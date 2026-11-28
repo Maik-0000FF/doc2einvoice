@@ -7,18 +7,13 @@
 
 mod support;
 
-use doc2einvoice_model::{
-    Draft, Entry, Invoice, Occurrence, Origin, Scheme, bt, invoice_from_draft,
-};
+use doc2einvoice_model::{Draft, Entry, Invoice, Occurrence, Origin, Scheme, invoice_from_draft};
 use doc2einvoice_syntax::{UblDocument, write_cii, write_ubl};
 use doc2einvoice_validation::Profile;
 use support::{BUSINESS_PROCESS, CREDIT_NOTE, EN16931, XRECHNUNG, findings};
 
 /// The kind of invoice that is a commercial invoice (UNTDID 1001).
 const INVOICE: &str = "380";
-/// The two numbers of a line whose product is its net amount.
-const INVOICED_QUANTITY: u16 = bt::INVOICED_QUANTITY;
-const NET_PRICE: u16 = bt::ITEM_NET_PRICE;
 /// The repeatable groups of the draft.
 const CREDIT_TRANSFER: u16 = 17;
 const BREAKDOWN: u16 = 23;
@@ -162,25 +157,6 @@ fn a_credit_note_printed_with_negative_amounts_conforms_to_en16931() {
 #[test]
 fn a_credit_note_printed_with_positive_amounts_conforms_to_en16931() {
     let invoice = made(&draft(CREDIT_NOTE, ""), EN16931);
-
-    assert_clean(&ubl(&invoice, UblDocument::CreditNote), Profile::En16931);
-    assert_clean(&cii(&invoice), Profile::En16931);
-}
-
-/// A credit note whose page prints the price of one unit negative and the
-/// quantity positive: the price takes the reversed sign, and the written
-/// document holds no negative price.
-#[test]
-fn a_credit_note_printed_with_a_negative_price_conforms_to_en16931() {
-    let mut draft = draft(CREDIT_NOTE, "-");
-    for entry in &mut draft.entries {
-        match entry.term {
-            INVOICED_QUANTITY => "2".clone_into(&mut entry.text),
-            NET_PRICE => "-50".clone_into(&mut entry.text),
-            _ => {}
-        }
-    }
-    let invoice = made(&draft, EN16931);
 
     assert_clean(&ubl(&invoice, UblDocument::CreditNote), Profile::En16931);
     assert_clean(&cii(&invoice), Profile::En16931);

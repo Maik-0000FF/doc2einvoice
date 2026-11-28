@@ -8,6 +8,11 @@
 /// The numbers of the business terms, each under the name the standard gives
 /// the term: 27 for BT-27, the name of the seller.
 pub mod bt {
+    /// The highest number of a business term in EN 16931-1:2017.
+    pub const LAST: u16 = DELIVER_TO_ADDRESS_LINE_3;
+    /// The numbers up to [`LAST`] the standard assigns no term: BT-4.
+    pub const UNASSIGNED: [u16; 1] = [4];
+
     /// BT-1, "Invoice number".
     pub const INVOICE_NUMBER: u16 = 1;
     /// BT-2, "Invoice issue date".
@@ -340,6 +345,9 @@ pub mod bt {
 
 /// The numbers of the business groups: 25 for BG-25, an invoice line.
 pub mod bg {
+    /// The business groups are numbered from 1 to this.
+    pub const LAST: u16 = ITEM_ATTRIBUTE;
+
     /// BG-1, a note on the invoice.
     pub const NOTE: u16 = 1;
     /// BG-2, the business process and the specification.

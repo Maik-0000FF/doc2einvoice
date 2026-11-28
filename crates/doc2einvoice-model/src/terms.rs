@@ -15,13 +15,13 @@ const TERM_PREFIX: &str = "BT-";
 const GROUP_PREFIX: &str = "BG-";
 
 /// The highest number of a business term in EN 16931-1:2017.
-pub const LAST_TERM: u16 = 165;
+pub const LAST_TERM: u16 = bt::LAST;
 
 /// The numbers up to [`LAST_TERM`] the standard assigns no term: BT-4.
-pub const UNASSIGNED_TERMS: [u16; 1] = [4];
+pub const UNASSIGNED_TERMS: [u16; 1] = bt::UNASSIGNED;
 
 /// The business groups are numbered from 1 to this.
-pub const LAST_GROUP: u16 = 32;
+pub const LAST_GROUP: u16 = bg::LAST;
 
 /// The semantic data type of a business term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

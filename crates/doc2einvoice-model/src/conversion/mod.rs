@@ -28,14 +28,15 @@
 //!
 //! A credit note is often printed with negative amounts, and the standard
 //! writes it with positive ones under its own kind of invoice. Where the
-//! draft is such a credit note, the sign of every amount is reversed, all
-//! together, and on each line the sign of the number that carries it: the
-//! invoiced quantity, or the price of one unit where the page prints that
-//! negative. So the invoice still adds up, and no line keeps a negative price
-//! the reversal could have taken. Each reversed value is named in the result
-//! with its reason: the
+//! draft is such a credit note, the sign of every amount and of every
+//! invoiced quantity is reversed, all together, so that the invoice still
+//! adds up. Each reversed value is named in the result with its reason: the
 //! invoice then states a value the page prints with another sign, and whoever
 //! shows it has to be able to say so.
+//!
+//! A price of one unit is never reversed. A negative one is refused, on a
+//! credit note and on every other invoice: nothing printed says which sign
+//! was meant, and the conversion does not choose.
 
 mod build;
 mod form;
@@ -51,6 +52,7 @@ use crate::numbers::bt;
 
 /// The kind of invoice that is a credit note, a code of UNTDID 1001.
 const CREDIT_NOTE: &str = "381";
+
 /// What a problem is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subject {
@@ -77,6 +79,9 @@ pub enum ProblemKind {
     NotANumber,
     /// The amount has more decimal places than an amount may have.
     TooManyDecimals,
+    /// A price of one unit is negative: the net price, the gross price, or
+    /// the discount between the two.
+    NegativePrice,
     /// The code is not one its list holds, or not in the form of its list.
     UnknownCode,
     /// The standard asks for the scheme of the identifier, and none is
@@ -191,6 +196,7 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | says two different things about one term                     | refused: conflict           |
 /// | says the same thing twice                                    | the invoice                 |
 /// | holds a text that is empty or not in its form                | refused, by its kind        |
+/// | holds a negative price of one unit, on any kind of invoice   | refused: negative price     |
 /// | counts lines 0 and 2 without 1                               | refused: gap                |
 /// | counts a line with a number far beyond any count             | refused: one gap            |
 /// | holds an entry where its term cannot stand, or an unknown one | refused                    |

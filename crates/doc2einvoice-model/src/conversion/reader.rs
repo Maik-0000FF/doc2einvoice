@@ -4,10 +4,11 @@
 //! Finds the entries of a draft by the business term and the place they
 //! stand at, and keeps track of which were taken up.
 //!
-//! Nothing is typed here. Whether a term occurs once, whether two entries
-//! contradict each other and whether the occurrences of a group are counted
-//! without a gap is decided here, so that every part of the invoice is built
-//! on the same answers.
+//! Whether a term occurs once, whether two entries contradict each other and
+//! whether the occurrences of a group are counted without a gap is decided
+//! here, so that every part of the invoice is built on the same answers. No
+//! value is given its type here; a number is read only to tell whether two
+//! entries write the same one.
 //!
 //! The entries are sorted once, when the draft is read: by term and place, by
 //! the groups a value is held of, and by the occurrences each group is

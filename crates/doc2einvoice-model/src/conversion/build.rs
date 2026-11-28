@@ -226,48 +226,43 @@ fn deeper(within: &[Occurrence], group: u16, index: usize) -> Vec<Occurrence> {
     place
 }
 
-/// The number of an invoice line that carries the reversed sign.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SignCarrier {
-    /// The invoiced quantity.
-    Quantity,
-    /// The prices of one unit: net, gross and discount.
-    Prices,
-}
-
-/// Which number of an invoice line carries the sign when the signs of a
-/// credit note are reversed.
+/// A price of one unit: the net price, the gross price, or the discount
+/// between the two.
 ///
-/// The net amount of a line is its quantity times the price of one unit, and
-/// it is reversed with every amount. One of the two has to go with it, or
-/// the line no longer adds up. It is the one the page prints negative: a
-/// price that was printed negative would stay negative otherwise, and the
-/// quantity would get a sign the page does not print.
+/// A negative price is refused, on every invoice. The standard forbids a
+/// negative net price and a negative gross price (BR-27, BR-28). It has no
+/// rule on the sign of the discount; that one is refused here by a decision
+/// of this conversion: with a negative discount it is not settled which of
+/// the three prices the page meant with which sign, and the conversion
+/// settles nothing the page does not.
 ///
-/// | Invoiced quantity as written | Net price as written | Carries the sign                   |
-/// |------------------------------|----------------------|------------------------------------|
-/// | negative                     | positive or zero     | the quantity                       |
-/// | positive or zero             | negative             | the prices                         |
-/// | positive or zero             | positive or zero     | the quantity: a line the other way round |
-/// | negative                     | negative             | the quantity                       |
-/// | missing, or not a number     | any                  | the quantity                       |
-/// | positive or zero             | missing, or not a number | the quantity                   |
-fn sign_carrier(quantity: Option<Decimal>, net_price: Option<Decimal>) -> SignCarrier {
-    let negative = |value: Option<Decimal>| {
-        value.is_some_and(|value| value.is_sign_negative() && !value.is_zero())
-    };
-    if quantity.is_some() && !negative(quantity) && negative(net_price) {
-        SignCarrier::Prices
-    } else {
-        SignCarrier::Quantity
+/// Whoever shows the draft has the line corrected. The conversion does not
+/// reverse a price, not even with the signs of a credit note: the prices say
+/// what one unit costs, and nothing printed says a negative one was meant
+/// the other way round.
+///
+/// | Price as written          | Outcome                         |
+/// |---------------------------|---------------------------------|
+/// | positive                  | the price                       |
+/// | zero, also written `-0`   | the price, zero                 |
+/// | negative                  | refused: negative price         |
+/// | not a number              | refused: not a number           |
+/// | beside a scheme           | refused: scheme not allowed     |
+/// | missing                   | not asked here: none, or missing where the standard asks for the price |
+fn price(entry: &Entry) -> Result<UnitPriceAmount, ProblemKind> {
+    let value = number(entry)?;
+    if value.is_sign_negative() && !value.is_zero() {
+        return Err(ProblemKind::NegativePrice);
     }
+    Ok(UnitPriceAmount(value))
 }
 
 /// Builds an invoice from the entries of a draft.
 pub struct Builder<'a> {
     reader: Reader<'a>,
-    /// Whether the sign of every amount and of every invoiced quantity is
-    /// reversed.
+    /// Whether the signs of a credit note are reversed: that of every amount
+    /// and of every invoiced quantity, all together. A price of one unit is
+    /// never reversed; a negative one is refused on every invoice.
     reverse: bool,
     adjustments: Vec<Adjustment>,
 }
@@ -379,15 +374,10 @@ impl<'a> Builder<'a> {
         values
     }
 
-    /// A number whose sign is reversed where that is asked for, and names the
-    /// reversal. A value of zero has no sign to reverse.
-    fn signed(
-        &mut self,
-        term: u16,
-        within: &[Occurrence],
-        asked_for: bool,
-        reverse: bool,
-    ) -> Option<Decimal> {
+    /// A number whose sign is reversed with those of a credit note, and names
+    /// the reversal. A value of zero has no sign to reverse.
+    fn signed(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Decimal> {
+        let reverse = self.reverse;
         let mut written = None;
         let value = self.read(term, within, asked_for, |entry| {
             let value = number(entry)?;
@@ -409,17 +399,9 @@ impl<'a> Builder<'a> {
         Some(value)
     }
 
-    /// The number a term holds at a place, without taking its entries up or
-    /// noting anything. None where the draft holds no number there.
-    fn peeked(&self, term: u16, within: &[Occurrence]) -> Option<Decimal> {
-        self.reader
-            .peek(term, within)
-            .and_then(|text| form::number(text).ok())
-    }
-
     /// An amount. Its sign is reversed with those of a credit note.
     fn amount(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Amount> {
-        let value = self.signed(term, within, asked_for, self.reverse)?;
+        let value = self.signed(term, within, asked_for)?;
         match amount_of(value) {
             Ok(amount) => Some(amount),
             Err(problem) => {
@@ -1011,17 +993,9 @@ impl<'a> Builder<'a> {
         let note = self.optional(bt::INVOICE_LINE_NOTE, line, plain);
         let object_identifier =
             self.optional(bt::INVOICE_LINE_OBJECT_IDENTIFIER, line, optional_scheme);
-        // The net amount of the line is reversed with every amount. One of the
-        // two numbers it is the product of goes with it.
-        let carrier = sign_carrier(
-            self.peeked(bt::INVOICED_QUANTITY, line),
-            self.peeked(bt::ITEM_NET_PRICE, line),
-        );
-        let reverse_quantity = self.reverse && carrier == SignCarrier::Quantity;
-        let reverse_prices = self.reverse && carrier == SignCarrier::Prices;
-        let invoiced = self
-            .signed(bt::INVOICED_QUANTITY, line, true, reverse_quantity)
-            .map(Quantity);
+        // The invoiced quantity goes with the amounts: a credit note printed
+        // with negative amounts counts its lines the same way.
+        let invoiced = self.signed(bt::INVOICED_QUANTITY, line, true).map(Quantity);
         let unit = self.required(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, line, code);
         let net_amount = self.amount(bt::INVOICE_LINE_NET_AMOUNT, line, true);
         let purchase_order_line =
@@ -1038,18 +1012,11 @@ impl<'a> Builder<'a> {
         );
         let allowances = self.line_adjustments(bg::LINE_ALLOWANCE, &LINE_ALLOWANCE, line);
         let charges = self.line_adjustments(bg::LINE_CHARGE, &LINE_CHARGE, line);
-        // The three prices of one unit go together: the net price is the
-        // gross price less the discount. The quantity they are the prices of
-        // keeps its sign.
-        let net_price = self
-            .signed(bt::ITEM_NET_PRICE, line, true, reverse_prices)
-            .map(UnitPriceAmount);
-        let discount = self
-            .signed(bt::ITEM_PRICE_DISCOUNT, line, false, reverse_prices)
-            .map(UnitPriceAmount);
-        let gross_price = self
-            .signed(bt::ITEM_GROSS_PRICE, line, false, reverse_prices)
-            .map(UnitPriceAmount);
+        // The prices of one unit and the quantity they are the prices of keep
+        // their signs: they say what one unit costs, not what was invoiced.
+        let net_price = self.required(bt::ITEM_NET_PRICE, line, price);
+        let discount = self.optional(bt::ITEM_PRICE_DISCOUNT, line, price);
+        let gross_price = self.optional(bt::ITEM_GROSS_PRICE, line, price);
         let base_quantity = self.optional(bt::ITEM_PRICE_BASE_QUANTITY, line, quantity);
         let base_quantity_unit = self.optional(
             bt::ITEM_PRICE_BASE_QUANTITY_UNIT_OF_MEASURE_CODE,
@@ -1093,38 +1060,5 @@ impl<'a> Builder<'a> {
             lines.push(self.line(&within));
         }
         self.at_least_one(bg::LINE, lines)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::str::FromStr;
-
-    use rust_decimal::Decimal;
-
-    use super::{SignCarrier, sign_carrier};
-
-    #[test]
-    fn the_number_that_carries_the_sign_follows_its_table() {
-        let number = |text: &str| Decimal::from_str(text).ok();
-        let table = [
-            (number("-2"), number("50"), SignCarrier::Quantity),
-            (number("-2"), number("0"), SignCarrier::Quantity),
-            (number("2"), number("-50"), SignCarrier::Prices),
-            (number("0"), number("-50"), SignCarrier::Prices),
-            (number("2"), number("50"), SignCarrier::Quantity),
-            (number("0"), number("0"), SignCarrier::Quantity),
-            (number("-2"), number("-50"), SignCarrier::Quantity),
-            (None, number("-50"), SignCarrier::Quantity),
-            (None, None, SignCarrier::Quantity),
-            (number("2"), None, SignCarrier::Quantity),
-        ];
-        for (quantity, net_price, expected) in table {
-            assert_eq!(
-                sign_carrier(quantity, net_price),
-                expected,
-                "{quantity:?} {net_price:?}"
-            );
-        }
     }
 }
