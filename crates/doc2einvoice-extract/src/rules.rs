@@ -306,6 +306,7 @@ fn invoice_type(
         term: INVOICE_TYPE,
         within: Vec::new(),
         text: code.to_owned(),
+        scheme: None,
         origin,
         location: Span {
             page,
@@ -395,6 +396,7 @@ fn add_occurrence(
             term,
             within: vec![Occurrence { group, index }],
             text: stated.text,
+            scheme: None,
             origin: stated.origin,
             location: stated.location,
         });
@@ -606,6 +608,7 @@ fn add_address(draft: &mut Draft, party: Party, found: &Address) {
             term,
             within: Vec::new(),
             text,
+            scheme: None,
             origin: Origin::Rule,
             location: span.location(0, span.words.len()),
         });
@@ -620,6 +623,7 @@ fn add_address(draft: &mut Draft, party: Party, found: &Address) {
             term: terms.country,
             within: Vec::new(),
             text: country.code.to_owned(),
+            scheme: None,
             origin: if country.as_code {
                 Origin::Rule
             } else {
@@ -868,6 +872,7 @@ fn entry(rule: &Rule, span: &Span, read: &Read) -> Option<Entry> {
             .into_iter()
             .collect(),
         text: read.text.clone(),
+        scheme: None,
         origin: Origin::Rule,
         location: Some(span.location(read.skipped, read.used)?),
     })
@@ -916,6 +921,7 @@ fn marked_currency(lines: &[Line]) -> Option<Entry> {
         term: CURRENCY,
         within: Vec::new(),
         text: code.clone(),
+        scheme: None,
         origin: Origin::Rule,
         location: span.location(0, 1),
     })

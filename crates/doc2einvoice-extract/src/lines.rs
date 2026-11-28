@@ -1821,6 +1821,7 @@ mod tests {
             term: 0,
             within: Vec::new(),
             text: text.to_owned(),
+            scheme: None,
             origin: Origin::Rule,
             location: None,
         }

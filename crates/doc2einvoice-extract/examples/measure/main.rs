@@ -381,6 +381,7 @@ mod tests {
             term,
             within: occurrence.into_iter().collect(),
             text: text.to_owned(),
+            scheme: None,
             origin: Origin::Rule,
             location: None,
         }

@@ -16,6 +16,9 @@
 //! | amount, unit price, quantity, percentage   | `1234.5`      | 1.234,50 €     |
 //! | code, identifier, reference, text          | as printed    |                |
 //!
+//! An identifier may be formed after a scheme. The scheme is not part of the
+//! text: it stands beside it, as the standard holds it.
+//!
 //! The form of a date is [`DATE_FORMAT`].
 //!
 //! Nothing in a draft is required; what an invoice requires is checked when
@@ -66,6 +69,18 @@ pub struct Occurrence {
     pub index: usize,
 }
 
+/// The scheme an identifier is formed after, such as the code of the register
+/// a register number is taken from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scheme {
+    /// The identifier of the scheme, a code of the list the business term
+    /// names.
+    pub identifier: String,
+    /// The version of the scheme. Only the classification of an item
+    /// (BT-158) states one.
+    pub version: Option<String>,
+}
+
 /// One value of a draft.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -77,6 +92,11 @@ pub struct Entry {
     pub within: Vec<Occurrence>,
     /// The value as text.
     pub text: String,
+    /// The scheme the value is formed after, for an identifier that states
+    /// one. The standard asks for it with some identifiers, as the electronic
+    /// addresses (BT-34, BT-49), and allows it with others; a value of any
+    /// other kind has none.
+    pub scheme: Option<Scheme>,
     /// Where it came from.
     pub origin: Origin,
     /// Where it was found on a page, if it was.
@@ -109,6 +129,7 @@ mod tests {
             term,
             within,
             text: text.to_owned(),
+            scheme: None,
             origin: Origin::Rule,
             location: None,
         }
