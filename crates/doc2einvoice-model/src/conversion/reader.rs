@@ -180,13 +180,20 @@ impl<'a> Reader<'a> {
     /// The occurrences of a repeatable group at a place, in order. The place
     /// names the occurrences of the repeatable groups around it.
     ///
+    /// A gap is noted once, at the first occurrence that is missing, however
+    /// many are missing: the number a draft counts an occurrence with is a
+    /// value of the draft, and what is noted must not grow with it.
+    ///
     /// | Occurrences the draft names   | Given back   | Noted                       |
     /// |-------------------------------|--------------|-----------------------------|
     /// | none                          | none         | nothing                     |
     /// | 0, 1, 2                       | 0, 1, 2      | nothing                     |
     /// | 0, 2                          | 0, 2         | a gap at 1                  |
-    /// | 2                             | 2            | a gap at 0 and at 1         |
+    /// | 2                             | 2            | a gap at 0                  |
+    /// | 0, 5, 9                       | 0, 5, 9      | a gap at 1, a gap at 6      |
     /// | 1, 0, 1                       | 0, 1         | nothing                     |
+    /// | 0 and the highest number      | both         | a gap at 1                  |
+    /// | the highest number alone      | that one     | a gap at 0                  |
     pub fn occurrences(&mut self, group: u16, within: &[Occurrence]) -> Vec<usize> {
         let mut named: Vec<usize> = self
             .open()
@@ -197,17 +204,19 @@ impl<'a> Reader<'a> {
             .collect();
         named.sort_unstable();
         named.dedup();
-        let mut expected = 0;
+        let mut expected = Some(0);
         for index in &named {
-            for missing in expected..*index {
+            // After the highest number there is no next one, and nothing
+            // sorted after it either.
+            if let Some(first_missing) = expected.filter(|expected| expected < index) {
                 let mut place = within.to_vec();
                 place.push(Occurrence {
                     group,
-                    index: missing,
+                    index: first_missing,
                 });
                 self.problem(Subject::Group(group), &place, ProblemKind::Gap);
             }
-            expected = index + 1;
+            expected = index.checked_add(1);
         }
         named
     }
@@ -383,12 +392,15 @@ mod tests {
                     .collect(),
             )
         };
-        let table: [(&[usize], &[usize], &[usize]); 5] = [
+        let table: [(&[usize], &[usize], &[usize]); 8] = [
             (&[], &[], &[]),
             (&[0, 1, 2], &[0, 1, 2], &[]),
             (&[0, 2], &[0, 2], &[1]),
-            (&[2], &[2], &[0, 1]),
+            (&[2], &[2], &[0]),
+            (&[0, 5, 9], &[0, 5, 9], &[1, 6]),
             (&[1, 0, 1], &[0, 1], &[]),
+            (&[0, usize::MAX], &[0, usize::MAX], &[1]),
+            (&[usize::MAX], &[usize::MAX], &[0]),
         ];
         for (named, expected, gaps) in table {
             let draft = lines(named);

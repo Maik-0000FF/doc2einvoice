@@ -101,7 +101,8 @@ pub enum ProblemKind {
     /// The entry names occurrences of groups its term does not stand in.
     Misplaced,
     /// The occurrences of a group are not counted without a gap: the one
-    /// named is missing, and a later one is there.
+    /// named is the first that is missing, and a later one is there. A gap is
+    /// named once, however many occurrences are missing in it.
     Gap,
     /// The term is not converted yet: an attached file (BT-125) does not fit
     /// into the text of a draft.
@@ -193,6 +194,7 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | says the same thing twice                                    | the invoice                 |
 /// | holds a text that is empty or not in its form                | refused, by its kind        |
 /// | counts lines 0 and 2 without 1                               | refused: gap                |
+/// | counts a line with a number far beyond any count             | refused: one gap            |
 /// | holds an entry where its term cannot stand, or an unknown one | refused                    |
 /// | holds the identifier of the specification                    | refused: given by profile   |
 /// | holds an attached file                                       | refused: not supported      |

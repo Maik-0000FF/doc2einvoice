@@ -464,6 +464,30 @@ fn the_occurrences_of_a_group_are_counted_without_a_gap() {
     );
 }
 
+/// What is named does not grow with the number a draft counts an occurrence
+/// with: one entry with the highest number there is names one gap.
+#[test]
+fn a_line_counted_far_beyond_any_count_is_one_gap() {
+    let far = [at(LINE, usize::MAX)];
+
+    let found = problems(with(vec![entry(153, &far, "Far Item")]));
+
+    // The gap, and what the line that is there lacks.
+    assert_eq!(
+        found.first(),
+        Some(&(Subject::Group(LINE), vec![at(LINE, 1)], ProblemKind::Gap))
+    );
+    assert!(found.len() < 10, "{}", found.len());
+    assert!(
+        found[1..].iter().all(
+            |(subject, within, kind)| matches!(subject, Subject::Term(_))
+                && *within == far
+                && *kind == ProblemKind::Missing
+        ),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn an_entry_where_its_term_cannot_stand_is_refused() {
     assert_eq!(
