@@ -26,6 +26,7 @@ mod draft;
 mod invoice;
 mod line;
 mod list;
+mod numbers;
 mod party;
 mod payment;
 mod terms;
@@ -45,6 +46,7 @@ pub use line::{
     InvoiceLine, ItemAttribute, ItemInformation, LineAdjustment, LineVat, PriceDetails,
 };
 pub use list::NonEmpty;
+pub use numbers::{bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
