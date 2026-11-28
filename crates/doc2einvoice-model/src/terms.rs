@@ -640,6 +640,98 @@ pub const TERMS: [Term; 164] = [
     term(165, "Deliver to address line 3", DataType::Text, Some(15)),
 ];
 
+/// A business group (BG) of EN 16931, as far as its place among the groups
+/// goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Group {
+    /// The number, 25 for BG-25.
+    pub number: u16,
+    /// The number of the group it belongs to, none for a group of the invoice
+    /// itself.
+    pub parent: Option<u16>,
+    /// Whether it may occur more than once where it stands.
+    pub repeatable: bool,
+}
+
+const fn group(number: u16, parent: Option<u16>, repeatable: bool) -> Group {
+    Group {
+        number,
+        parent,
+        repeatable,
+    }
+}
+
+/// Every business group, by number.
+pub const GROUPS: [Group; 32] = [
+    group(1, None, true),
+    group(2, None, false),
+    group(3, None, true),
+    group(4, None, false),
+    group(5, Some(4), false),
+    group(6, Some(4), false),
+    group(7, None, false),
+    group(8, Some(7), false),
+    group(9, Some(7), false),
+    group(10, None, false),
+    group(11, None, false),
+    group(12, Some(11), false),
+    group(13, None, false),
+    group(14, Some(13), false),
+    group(15, Some(13), false),
+    group(16, None, false),
+    group(17, Some(16), true),
+    group(18, Some(16), false),
+    group(19, Some(16), false),
+    group(20, None, true),
+    group(21, None, true),
+    group(22, None, false),
+    group(23, None, true),
+    group(24, None, true),
+    group(25, None, true),
+    group(26, Some(25), false),
+    group(27, Some(25), true),
+    group(28, Some(25), true),
+    group(29, Some(25), false),
+    group(30, Some(25), false),
+    group(31, Some(25), false),
+    group(32, Some(31), true),
+];
+
+/// The business group with `number`, if there is one.
+#[must_use]
+pub fn group_by_number(number: u16) -> Option<&'static Group> {
+    GROUPS.iter().find(|group| group.number == number)
+}
+
+/// The repeatable groups a group stands in, itself included, outermost
+/// first: the groups whose occurrence has to be named to say where one of
+/// its values stands.
+///
+/// | Group                          | Repeatable groups |
+/// |--------------------------------|-------------------|
+/// | none: the invoice itself       | none              |
+/// | BG-4, the seller               | none              |
+/// | BG-5, in BG-4                  | none              |
+/// | BG-25, an invoice line         | BG-25             |
+/// | BG-29, in BG-25                | BG-25             |
+/// | BG-27, repeatable in BG-25     | BG-25, BG-27      |
+/// | BG-32, in BG-31, in BG-25      | BG-25, BG-32      |
+/// | BG-17, repeatable in BG-16     | BG-17             |
+/// | a number that is no group      | none              |
+#[must_use]
+pub fn repeatable_groups(group: Option<u16>) -> Vec<u16> {
+    let mut chain = Vec::new();
+    let mut current = group.and_then(group_by_number);
+    while let Some(group) = current {
+        if group.repeatable {
+            chain.push(group.number);
+        }
+        current = group.parent.and_then(group_by_number);
+    }
+    chain.reverse();
+    chain
+}
+
 /// The business term with `number`, if the standard assigns it.
 #[must_use]
 pub fn term_by_number(number: u16) -> Option<&'static Term> {
@@ -695,7 +787,8 @@ fn number_after(id: &str, prefix: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::{
-        LAST_TERM, TERMS, UNASSIGNED_TERMS, group_id, group_number, term_by_id, term_by_number,
+        GROUPS, LAST_GROUP, LAST_TERM, TERMS, UNASSIGNED_TERMS, group_by_number, group_id,
+        group_number, repeatable_groups, term_by_id, term_by_number,
     };
 
     #[test]
@@ -719,6 +812,45 @@ mod tests {
         );
         for number in UNASSIGNED_TERMS {
             assert!(term_by_number(number).is_none());
+        }
+    }
+
+    #[test]
+    fn the_groups_are_numbered_without_a_gap_and_stand_in_groups_before_them() {
+        for (place, group) in GROUPS.iter().enumerate() {
+            assert_eq!(usize::from(group.number), place + 1);
+            assert!(group.parent.is_none_or(|parent| parent < group.number));
+        }
+        assert_eq!(usize::from(LAST_GROUP), GROUPS.len());
+    }
+
+    #[test]
+    fn every_term_belongs_to_a_group_there_is() {
+        for term in &TERMS {
+            assert!(
+                term.group
+                    .is_none_or(|group| group_by_number(group).is_some()),
+                "{}",
+                term.id()
+            );
+        }
+    }
+
+    #[test]
+    fn the_repeatable_groups_follow_their_table() {
+        let table: [(Option<u16>, &[u16]); 9] = [
+            (None, &[]),
+            (Some(4), &[]),
+            (Some(5), &[]),
+            (Some(25), &[25]),
+            (Some(29), &[25]),
+            (Some(27), &[25, 27]),
+            (Some(32), &[25, 32]),
+            (Some(17), &[17]),
+            (Some(99), &[]),
+        ];
+        for (group, expected) in table {
+            assert_eq!(repeatable_groups(group), expected, "{group:?}");
         }
     }
 

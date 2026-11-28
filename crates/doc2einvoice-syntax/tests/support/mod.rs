@@ -32,7 +32,7 @@ pub const EN16931: &str = "urn:cen.eu:en16931:2017";
 /// The specification identifier of the CIUS XRechnung 3.0 (BT-24).
 pub const XRECHNUNG: &str = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";
 /// The default business process of the Peppol network (BT-23).
-const BUSINESS_PROCESS: &str = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
+pub const BUSINESS_PROCESS: &str = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
 
 /// A credit note (UNTDID 1001).
 pub const CREDIT_NOTE: &str = "381";

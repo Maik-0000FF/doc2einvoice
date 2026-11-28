@@ -1,0 +1,256 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Makes an invoice from a draft.
+//!
+//! A draft holds texts, each for a business term at a place; an invoice
+//! holds typed values in the form the standard gives it. The step between
+//! the two can fail, and it fails as a whole: either every entry of the draft
+//! finds its place in the invoice, or no invoice is made and everything that
+//! stands in the way is named, each with the business term and the place it
+//! concerns, so that whoever shows the draft can mark the field.
+//!
+//! The conversion makes nothing up. A value the standard asks for and the
+//! draft does not hold is a problem, not a default; so is a text that is not
+//! in the form a draft writes, and so are two entries that say different
+//! things about one term. Nothing is dropped either: an entry that stands
+//! nowhere in the invoice is a problem.
+//!
+//! One value does not come from the draft: the identifier of the
+//! specification the invoice follows (BT-24). No page prints it. It is given
+//! with the profile the invoice is written for.
+//!
+//! What a rule of the standard says about the content of an invoice, as that
+//! its totals add up, is not checked here. The validation rules check it
+//! against the written invoice.
+//!
+//! # The sign of a credit note
+//!
+//! A credit note is often printed with negative amounts, and the standard
+//! writes it with positive ones under its own kind of invoice. Where the
+//! draft is such a credit note, the sign of every amount and of every
+//! invoiced quantity is reversed, all together, so that the invoice still
+//! adds up. Each reversed value is named in the result with its reason: the
+//! invoice then states a value the page prints with another sign, and whoever
+//! shows it has to be able to say so.
+
+mod build;
+mod form;
+mod reader;
+
+use rust_decimal::Decimal;
+
+use self::build::Builder;
+use self::reader::Reader;
+use crate::draft::{Draft, Occurrence};
+use crate::invoice::Invoice;
+
+/// The kind of invoice that is a credit note, a code of UNTDID 1001.
+const CREDIT_NOTE: &str = "381";
+/// The kind of invoice (BT-3).
+const INVOICE_TYPE: u16 = 3;
+/// The total with VAT (BT-112), whose sign says how a credit note was
+/// printed.
+const TOTAL_WITH_VAT: u16 = 112;
+
+/// What a problem is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject {
+    /// A business term, by its number: 27 for BT-27.
+    Term(u16),
+    /// A business group, by its number: 25 for BG-25.
+    Group(u16),
+}
+
+/// Why a draft does not become an invoice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// The standard asks for the term or the group, and the draft holds no
+    /// value for it.
+    Missing,
+    /// The draft holds entries that say different things about a term that
+    /// occurs once.
+    Conflict,
+    /// The value is empty or only spaces.
+    Blank,
+    /// The text is not a day in the form a draft writes.
+    NotADate,
+    /// The text is not a number in the form a draft writes.
+    NotANumber,
+    /// The amount has more decimal places than an amount may have.
+    TooManyDecimals,
+    /// The code is not one its list holds, or not in the form of its list.
+    UnknownCode,
+    /// The standard asks for the scheme of the identifier, and none is
+    /// stated.
+    SchemeMissing,
+    /// A scheme is stated for a value that has none.
+    SchemeNotAllowed,
+    /// The scheme or its version is empty or only spaces.
+    SchemeBlank,
+    /// A version of the scheme is stated where the standard knows none.
+    SchemeVersionNotAllowed,
+    /// The draft holds a value the profile gives, not the page: the
+    /// identifier of the specification (BT-24).
+    GivenByProfile,
+    /// The draft names the code of a day and the day itself for the time VAT
+    /// becomes accountable; the standard allows one of the two.
+    BothVatPoints,
+    /// The number is no business term of the standard.
+    UnknownTerm,
+    /// The entry names occurrences of groups its term does not stand in.
+    Misplaced,
+    /// The occurrences of a group are not counted without a gap: the one
+    /// named is missing, and a later one is there.
+    Gap,
+    /// The term is not converted yet: an attached file (BT-125) does not fit
+    /// into the text of a draft.
+    NotSupported,
+    /// No part of the invoice took the entry up.
+    NotTakenUp,
+    /// No invoice was made though nothing else stands in the way: a fault of
+    /// the conversion itself.
+    Unfinished,
+}
+
+/// One thing that keeps a draft from becoming an invoice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// The business term or group it is about.
+    pub subject: Subject,
+    /// The occurrences of repeatable groups it stands in, outermost first:
+    /// the line for a term of an invoice line. For a gap, the last one is
+    /// the occurrence that is missing.
+    pub within: Vec<Occurrence>,
+    /// What is wrong.
+    pub kind: ProblemKind,
+}
+
+/// Why the invoice states a value otherwise than the draft holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdjustmentReason {
+    /// The draft is a credit note printed with negative amounts; the invoice
+    /// states it with the signs reversed.
+    CreditNoteSign,
+}
+
+/// A value the invoice states otherwise than the draft holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Adjustment {
+    /// The number of the business term.
+    pub term: u16,
+    /// The occurrences of repeatable groups the value stands in.
+    pub within: Vec<Occurrence>,
+    /// Why it was changed.
+    pub reason: AdjustmentReason,
+    /// The value as the draft holds it.
+    pub written: String,
+}
+
+/// An invoice made from a draft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conversion {
+    /// The invoice.
+    pub invoice: Invoice,
+    /// Every value it states otherwise than the draft holds it.
+    pub adjustments: Vec<Adjustment>,
+}
+
+/// Whether the signs of a draft are reversed.
+///
+/// The total with VAT decides, and nothing is reversed without it: a credit
+/// note printed with positive amounts stays as it is, and so does one with
+/// lines of both signs, whose total says which way the whole goes.
+///
+/// | Kind of invoice (BT-3) | Total with VAT (BT-112) as written | Reversed |
+/// |------------------------|------------------------------------|----------|
+/// | 381, a credit note     | negative                           | yes      |
+/// | 381                    | positive                           | no       |
+/// | 381                    | zero                               | no       |
+/// | 381                    | missing, or not a number           | no       |
+/// | 380, an invoice        | negative                           | no       |
+/// | 384, a correction      | negative                           | no       |
+/// | missing                | negative                           | no       |
+fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
+    kind == Some(CREDIT_NOTE)
+        && total_with_vat.is_some_and(|total| total.is_sign_negative() && !total.is_zero())
+}
+
+/// Makes an invoice from a draft, for the specification the invoice follows.
+///
+/// # Errors
+///
+/// Everything that keeps the draft from becoming an invoice, in the order it
+/// was found. The list is never empty.
+///
+/// | Draft                                                        | Outcome                     |
+/// |--------------------------------------------------------------|-----------------------------|
+/// | holds every value the standard asks for, each readable       | the invoice                 |
+/// | lacks a value the standard asks for                          | refused: missing            |
+/// | holds a group in part, without what the group asks for       | refused: missing            |
+/// | holds no invoice line, or no row of the VAT breakdown        | refused: missing, the group |
+/// | says two different things about one term                     | refused: conflict           |
+/// | says the same thing twice                                    | the invoice                 |
+/// | holds a text that is empty or not in its form                | refused, by its kind        |
+/// | counts lines 0 and 2 without 1                               | refused: gap                |
+/// | holds an entry where its term cannot stand, or an unknown one | refused                    |
+/// | holds the identifier of the specification                    | refused: given by profile   |
+/// | holds an attached file                                       | refused: not supported      |
+/// | is a credit note with a negative total                       | the invoice, signs reversed |
+/// | is given a blank specification                               | refused: missing            |
+pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversion, Vec<Problem>> {
+    let reader = Reader::new(draft);
+    let total = reader
+        .peek(TOTAL_WITH_VAT, &[])
+        .and_then(|text| form::number(text).ok());
+    let reverse = reverses(reader.peek(INVOICE_TYPE, &[]), total);
+
+    let mut builder = Builder::new(reader, reverse);
+    let invoice = builder.invoice(specification);
+    let (mut problems, adjustments) = builder.finish();
+    match invoice {
+        Some(invoice) if problems.is_empty() => Ok(Conversion {
+            invoice,
+            adjustments,
+        }),
+        _ => {
+            if problems.is_empty() {
+                problems.push(Problem {
+                    subject: Subject::Term(INVOICE_TYPE),
+                    within: Vec::new(),
+                    kind: ProblemKind::Unfinished,
+                });
+            }
+            Err(problems)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use rust_decimal::Decimal;
+
+    use super::reverses;
+
+    #[test]
+    fn whether_the_signs_are_reversed_follows_its_table() -> Result<(), rust_decimal::Error> {
+        let negative = Some(Decimal::from_str("-119")?);
+        let positive = Some(Decimal::from_str("119")?);
+        let zero = Some(Decimal::from_str("-0.00")?);
+        let table = [
+            (Some("381"), negative, true),
+            (Some("381"), positive, false),
+            (Some("381"), zero, false),
+            (Some("381"), None, false),
+            (Some("380"), negative, false),
+            (Some("384"), negative, false),
+            (None, negative, false),
+        ];
+        for (kind, total, expected) in table {
+            assert_eq!(reverses(kind, total), expected, "{kind:?} {total:?}");
+        }
+        Ok(())
+    }
+}
