@@ -103,6 +103,46 @@ pub struct Entry {
     pub location: Option<Location>,
 }
 
+impl Entry {
+    /// A value of a business term of the invoice itself: it stands in no
+    /// repeated group, is formed after no scheme and was found at no place of
+    /// a page. What differs is added with the methods below, so that a new
+    /// part of an entry changes only the places that set it.
+    pub fn new(term: u16, text: impl Into<String>, origin: Origin) -> Self {
+        Self {
+            term,
+            within: Vec::new(),
+            text: text.into(),
+            scheme: None,
+            origin,
+            location: None,
+        }
+    }
+
+    /// The value, standing in the given occurrences of repeated groups,
+    /// outermost first.
+    #[must_use]
+    pub fn in_occurrences(mut self, within: Vec<Occurrence>) -> Self {
+        self.within = within;
+        self
+    }
+
+    /// The value, formed after the given scheme.
+    #[must_use]
+    pub fn formed_after(mut self, scheme: Scheme) -> Self {
+        self.scheme = Some(scheme);
+        self
+    }
+
+    /// The value, found at the given place of a page, if it was found at
+    /// one.
+    #[must_use]
+    pub fn found_at(mut self, location: Option<Location>) -> Self {
+        self.location = location;
+        self
+    }
+}
+
 /// An invoice being put together.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Draft {
@@ -119,20 +159,73 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
-    use super::{Draft, Entry, Occurrence, Origin};
+    use super::{Draft, Entry, Location, Occurrence, Origin, Scheme};
 
     /// The business group of an invoice line.
     const LINE: u16 = 25;
 
     fn entry(term: u16, within: Vec<Occurrence>, text: &str) -> Entry {
-        Entry {
-            term,
-            within,
-            text: text.to_owned(),
-            scheme: None,
-            origin: Origin::Rule,
-            location: None,
-        }
+        Entry::new(term, text, Origin::Rule).in_occurrences(within)
+    }
+
+    #[test]
+    fn a_new_entry_holds_only_what_it_is_given() {
+        let made = Entry::new(27, "Sample Seller", Origin::User);
+
+        assert_eq!(
+            made,
+            Entry {
+                term: 27,
+                within: Vec::new(),
+                text: "Sample Seller".to_owned(),
+                scheme: None,
+                origin: Origin::User,
+                location: None,
+            }
+        );
+    }
+
+    #[test]
+    fn what_is_added_to_an_entry_changes_only_that_part() {
+        let line = Occurrence {
+            group: LINE,
+            index: 1,
+        };
+        let scheme = Scheme {
+            identifier: "0160".to_owned(),
+            version: None,
+        };
+        let place = Location {
+            page: 0,
+            left: 1.0,
+            top: 2.0,
+            right: 3.0,
+            bottom: 4.0,
+        };
+        let plain = Entry::new(157, "4012345000009", Origin::Rule);
+
+        assert_eq!(
+            plain.clone().in_occurrences(vec![line]),
+            Entry {
+                within: vec![line],
+                ..plain.clone()
+            }
+        );
+        assert_eq!(
+            plain.clone().formed_after(scheme.clone()),
+            Entry {
+                scheme: Some(scheme),
+                ..plain.clone()
+            }
+        );
+        assert_eq!(
+            plain.clone().found_at(Some(place)),
+            Entry {
+                location: Some(place),
+                ..plain.clone()
+            }
+        );
+        assert_eq!(plain.clone().found_at(None), plain);
     }
 
     #[test]

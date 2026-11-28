@@ -302,17 +302,14 @@ fn invoice_type(
     labelled: &[Labelled],
     number_line: Option<usize>,
 ) -> Option<Entry> {
-    let entry = |word: &Word, page: usize, code: &str, origin: Origin| Entry {
-        term: INVOICE_TYPE,
-        within: Vec::new(),
-        text: code.to_owned(),
-        scheme: None,
-        origin,
-        location: Span {
-            page,
-            words: vec![word],
-        }
-        .location(0, 1),
+    let entry = |word: &Word, page: usize, code: &str, origin: Origin| {
+        Entry::new(INVOICE_TYPE, code, origin).found_at(
+            Span {
+                page,
+                words: vec![word],
+            }
+            .location(0, 1),
+        )
     };
     let printed = labelled
         .iter()
@@ -392,14 +389,11 @@ fn add_occurrence(
         let Some(stated) = part else {
             continue;
         };
-        draft.entries.push(Entry {
-            term,
-            within: vec![Occurrence { group, index }],
-            text: stated.text,
-            scheme: None,
-            origin: stated.origin,
-            location: stated.location,
-        });
+        draft.entries.push(
+            Entry::new(term, stated.text, stated.origin)
+                .in_occurrences(vec![Occurrence { group, index }])
+                .found_at(stated.location),
+        );
     }
 }
 
@@ -604,14 +598,9 @@ fn add_address(draft: &mut Draft, party: Party, found: &Address) {
         if draft.values_of(term).next().is_some() || span.words.is_empty() {
             continue;
         }
-        draft.entries.push(Entry {
-            term,
-            within: Vec::new(),
-            text,
-            scheme: None,
-            origin: Origin::Rule,
-            location: span.location(0, span.words.len()),
-        });
+        draft.entries.push(
+            Entry::new(term, text, Origin::Rule).found_at(span.location(0, span.words.len())),
+        );
     }
     // The code of the country is read where it is written itself; an older
     // mark of the country, as the "D" of "D-80333", stands for the code,
@@ -619,18 +608,18 @@ fn add_address(draft: &mut Draft, party: Party, found: &Address) {
     if let Some(country) = &found.country
         && draft.values_of(terms.country).next().is_none()
     {
-        draft.entries.push(Entry {
-            term: terms.country,
-            within: Vec::new(),
-            text: country.code.to_owned(),
-            scheme: None,
-            origin: if country.as_code {
-                Origin::Rule
-            } else {
-                Origin::Derived
-            },
-            location: country.word.location(0, country.word.words.len()),
-        });
+        draft.entries.push(
+            Entry::new(
+                terms.country,
+                country.code.to_owned(),
+                if country.as_code {
+                    Origin::Rule
+                } else {
+                    Origin::Derived
+                },
+            )
+            .found_at(country.word.location(0, country.word.words.len())),
+        );
     }
 }
 
@@ -864,18 +853,16 @@ fn read_after_separators(rule: &Rule, span: &Span) -> Option<Read> {
 }
 
 fn entry(rule: &Rule, span: &Span, read: &Read) -> Option<Entry> {
-    Some(Entry {
-        term: rule.term,
-        within: rule
-            .group
-            .map(|group| Occurrence { group, index: 0 })
-            .into_iter()
-            .collect(),
-        text: read.text.clone(),
-        scheme: None,
-        origin: Origin::Rule,
-        location: Some(span.location(read.skipped, read.used)?),
-    })
+    Some(
+        Entry::new(rule.term, read.text.clone(), Origin::Rule)
+            .in_occurrences(
+                rule.group
+                    .map(|group| Occurrence { group, index: 0 })
+                    .into_iter()
+                    .collect(),
+            )
+            .found_at(Some(span.location(read.skipped, read.used)?)),
+    )
 }
 
 /// The currency the amounts of the invoice are marked with, if they are all
@@ -917,14 +904,7 @@ fn marked_currency(lines: &[Line]) -> Option<Entry> {
     if seen.iter().any(|(other, _)| other != code) {
         return None;
     }
-    Some(Entry {
-        term: CURRENCY,
-        within: Vec::new(),
-        text: code.clone(),
-        scheme: None,
-        origin: Origin::Rule,
-        location: span.location(0, 1),
-    })
+    Some(Entry::new(CURRENCY, code.clone(), Origin::Rule).found_at(span.location(0, 1)))
 }
 
 #[cfg(test)]
