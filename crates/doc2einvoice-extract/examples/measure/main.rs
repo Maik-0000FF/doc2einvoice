@@ -377,13 +377,7 @@ mod tests {
     }
 
     fn entry(term: u16, occurrence: Option<Occurrence>, text: &str) -> Entry {
-        Entry {
-            term,
-            within: occurrence.into_iter().collect(),
-            text: text.to_owned(),
-            origin: Origin::Rule,
-            location: None,
-        }
+        Entry::new(term, text, Origin::Rule).in_occurrences(occurrence.into_iter().collect())
     }
 
     fn xml(values: &[(u16, Option<Occurrence>, &str)]) -> BTreeMap<Place, Vec<String>> {

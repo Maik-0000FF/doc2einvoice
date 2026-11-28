@@ -30,7 +30,7 @@ mod unit_codes;
 mod values;
 
 pub use delivery::{DeliveryInformation, Period};
-pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin};
+pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
 pub use invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,
 };

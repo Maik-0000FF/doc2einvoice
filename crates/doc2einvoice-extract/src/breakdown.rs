@@ -775,13 +775,7 @@ mod tests {
     }
 
     fn total(text: &str) -> Entry {
-        Entry {
-            term: 0,
-            within: Vec::new(),
-            text: text.to_owned(),
-            origin: Origin::Rule,
-            location: None,
-        }
+        Entry::new(0, text, Origin::Rule)
     }
 
     fn borne_out_rows(
