@@ -848,7 +848,7 @@ fn priced(
 #[test]
 fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
     let line = [at(LINE, 0)];
-    let refused: [(&str, Option<Scheme>, ProblemKind); 5] = [
+    let refused: [(&str, Option<Scheme>, ProblemKind); 6] = [
         ("-50", None, ProblemKind::NegativePrice),
         ("-0.01", None, ProblemKind::NegativePrice),
         ("-fifty", None, ProblemKind::NotANumber),
@@ -858,6 +858,7 @@ fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
             ProblemKind::SchemeNotAllowed,
         ),
         (" ", None, ProblemKind::Blank),
+        ("", None, ProblemKind::Blank),
     ];
     let taken = [
         ("50", "50"),

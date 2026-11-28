@@ -20,11 +20,13 @@
 //! specification the invoice follows (BT-24). No page prints it. It is given
 //! with the profile the invoice is written for.
 //!
-//! What a rule of the standard says about the content of an invoice, as that
+//! What a rule of the standard says about the invoice as a whole, as that
 //! its totals add up, is not checked here. The validation rules check it
-//! against the written invoice. One kind of content is refused here all the
-//! same: a negative price of one unit, because the reversal of the signs of a
-//! credit note has to know that no price takes part in it.
+//! against the written invoice. A single value is refused here where an
+//! invoice cannot hold it or the standard forbids it outright: a code
+//! outside its list, an amount with too many decimal places, both ways of
+//! naming the day VAT becomes accountable, and a negative price of one unit
+//! (BR-27, BR-28).
 //!
 //! # The sign of a credit note
 //!
@@ -39,6 +41,11 @@
 //! A price of one unit is never reversed. A negative one is refused, on a
 //! credit note and on every other invoice: nothing printed says which sign
 //! was meant, and the conversion does not choose.
+//!
+//! Whoever has such a price corrected settles what belongs to it as well:
+//! with the net price the invoiced quantity, which makes the net amount of
+//! the line with it, and with the discount or the gross price the other two
+//! prices. The conversion does not check that a corrected line adds up.
 
 mod build;
 mod form;
@@ -82,9 +89,10 @@ pub enum ProblemKind {
     /// The amount has more decimal places than an amount may have.
     TooManyDecimals,
     /// A price of one unit is negative: the net price, the gross price, or
-    /// the discount between the two. Whoever has it corrected settles the
-    /// invoiced quantity with it: the two together make the net amount of the
-    /// line, and the conversion does not check that they do.
+    /// the discount between the two. Whoever has it corrected settles what
+    /// belongs to it as well: with the net price the invoiced quantity, with
+    /// the discount or the gross price the other two prices. The conversion
+    /// does not check that the line adds up afterwards.
     NegativePrice,
     /// The code is not one its list holds, or not in the form of its list.
     UnknownCode,

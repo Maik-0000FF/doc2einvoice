@@ -1018,9 +1018,10 @@ impl<'a> Builder<'a> {
         );
         let allowances = self.line_adjustments(bg::LINE_ALLOWANCE, &LINE_ALLOWANCE, line);
         let charges = self.line_adjustments(bg::LINE_CHARGE, &LINE_CHARGE, line);
-        // The prices of one unit keep their signs, and so does the quantity
-        // they are the prices of, the price base quantity: they say what one
-        // unit costs, not what was invoiced.
+        // The prices of one unit are never reversed, and a negative one is
+        // refused. The quantity they are the prices of, the price base
+        // quantity, keeps its sign: all of them say what one unit costs, not
+        // what was invoiced.
         let net_price = self.required(bt::ITEM_NET_PRICE, line, price);
         let discount = self.optional(bt::ITEM_PRICE_DISCOUNT, line, price);
         let gross_price = self.optional(bt::ITEM_GROSS_PRICE, line, price);
