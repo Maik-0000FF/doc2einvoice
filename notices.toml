@@ -141,6 +141,14 @@ libraries = ["@tauri-apps/api"]
 license = "MIT"
 file = "LICENSE-MIT"
 
+# Files in the root of a package whose name says licence, notice or copyright
+# and which are none of these.
+
+# A template for the head of the source files.
+[[no-notice]]
+libraries = ["javascriptcore-rs", "wry"]
+file = ".license_template"
+
 # Libraries the application contains as a changed copy, with what was changed.
 [[changed]]
 library = "xee-interpreter"

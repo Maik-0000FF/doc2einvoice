@@ -9,6 +9,7 @@
 //! the build script of the application, which includes it by its path. It
 //! uses nothing but the standard library and the JSON reader both have.
 
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 /// The manifest of a package of the interface; the one in the root of the
@@ -52,9 +53,16 @@ pub fn stays_below(path: &str) -> bool {
 /// | `../x`                      | no       |
 /// | `..`, `.`                   | no       |
 /// | `/x`                        | no       |
+/// | `x/`, `x/.`                 | no       |
 /// | empty, or only spaces       | no       |
 pub fn is_one_name(text: &str) -> bool {
-    !text.trim().is_empty() && stays_below(text) && Path::new(text).components().count() == 1
+    // The one part of the path has to be the text itself: what a path leaves
+    // out when it is taken apart, as a slash at its end, is not part of a
+    // name.
+    !text.trim().is_empty()
+        && Path::new(text)
+            .components()
+            .eq(std::iter::once(Component::Normal(OsStr::new(text))))
 }
 
 /// Where the lists lie.
@@ -163,6 +171,8 @@ mod tests {
             ("..", false),
             (".", false),
             ("/x", false),
+            ("x/", false),
+            ("x/.", false),
             ("", false),
             (" ", false),
         ];

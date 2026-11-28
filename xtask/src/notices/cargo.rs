@@ -17,6 +17,8 @@ use super::Error;
 const CARGO_VARIABLE: &str = "CARGO";
 /// How Cargo is called where that variable is not set.
 const CARGO_PROGRAM: &str = "cargo";
+/// How the command that asks Cargo for the workspace is named where it fails.
+const METADATA_COMMAND: &str = "cargo metadata";
 /// The package whose dependencies a package of the application contains.
 const APPLICATION_PACKAGE: &str = "doc2einvoice";
 
@@ -54,7 +56,7 @@ impl Workspace {
             run(cargo().args(["metadata", "--no-deps", "--format-version", "1", "--locked"]))?;
         let metadata: Metadata =
             serde_json::from_slice(&output).map_err(|error| Error::Command {
-                command: "cargo metadata".to_owned(),
+                command: METADATA_COMMAND.to_owned(),
                 detail: error.to_string(),
             })?;
         let application = metadata
@@ -63,7 +65,7 @@ impl Workspace {
             .find(|member| member.name == APPLICATION_PACKAGE)
             .map(|member| member.manifest_path.clone())
             .ok_or_else(|| Error::Command {
-                command: "cargo metadata".to_owned(),
+                command: METADATA_COMMAND.to_owned(),
                 detail: format!("the workspace has no package {APPLICATION_PACKAGE}"),
             })?;
         Ok(Self {

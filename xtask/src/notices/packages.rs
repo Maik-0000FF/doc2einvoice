@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use super::files::{names_license, regular_files};
 use super::license::Stated;
-use super::location::MANIFEST_FILE;
+use super::location::{MANIFEST_FILE, stays_below};
 use super::{Candidate, Error, Reason, read_text};
 
 /// The manifest of a package, as far as it is read here.
@@ -42,14 +42,34 @@ fn license_held(stated: &Stated, holds_license_file: bool) -> Option<String> {
     stated.only().filter(|_| holds_license_file)
 }
 
+/// The directories of the packages the list of the interface build names,
+/// each relative to the root of the repository.
+///
+/// | The list                                        | Outcome          |
+/// |-------------------------------------------------|------------------|
+/// | paths that stay below the root                  | the directories  |
+/// | empty                                           | none             |
+/// | not JSON, or not a list of texts                | refused          |
+/// | a path that leaves the root, as `../x` or `/x`  | refused          |
+/// | an empty path                                   | refused          |
+fn listed_directories(listed: &str) -> Result<Vec<PathBuf>, String> {
+    let directories: Vec<String> =
+        serde_json::from_str(listed).map_err(|error| error.to_string())?;
+    match directories.iter().find(|directory| !stays_below(directory)) {
+        Some(directory) => Err(format!(
+            "`{directory}` is not a directory below the root of the repository"
+        )),
+        None => Ok(directories.into_iter().map(PathBuf::from).collect()),
+    }
+}
+
 /// Reads the packages the list of the interface build names.
 pub fn read(root: &Path, list: &Path) -> Result<Vec<Candidate>, Error> {
     let listed = read_text(list).map_err(|_| Error::InterfaceNotBuilt(list.to_path_buf()))?;
-    let directories: Vec<PathBuf> =
-        serde_json::from_str(&listed).map_err(|error| Error::Unreadable {
-            path: list.to_path_buf(),
-            message: error.to_string(),
-        })?;
+    let directories = listed_directories(&listed).map_err(|message| Error::Unreadable {
+        path: list.to_path_buf(),
+        message,
+    })?;
 
     directories
         .into_iter()
@@ -89,8 +109,34 @@ fn package(directory: &Path) -> Result<Candidate, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::license_held;
+    use std::path::PathBuf;
+
+    use super::{license_held, listed_directories};
     use crate::notices::license::Stated;
+
+    #[test]
+    fn the_listed_directories_follow_their_table() {
+        let below = r#"["node_modules/one", "node_modules/@scope/two"]"#;
+
+        assert_eq!(
+            listed_directories(below),
+            Ok(vec![
+                PathBuf::from("node_modules/one"),
+                PathBuf::from("node_modules/@scope/two")
+            ])
+        );
+        assert_eq!(listed_directories("[]"), Ok(Vec::new()));
+        for refused in [
+            "not JSON",
+            r#"{"node_modules/one": true}"#,
+            "[1]",
+            r#"["node_modules/one", "../two"]"#,
+            r#"["/two"]"#,
+            r#"[""]"#,
+        ] {
+            assert!(listed_directories(refused).is_err(), "{refused}");
+        }
+    }
 
     #[test]
     fn the_licence_a_package_holds_follows_its_table() {
