@@ -378,6 +378,16 @@ fn two_entries_that_say_different_things_are_a_conflict() {
     );
     // The same value entered twice is one value.
     assert!(convert(with(vec![entry(1, &[], "RE-2026-001")])).is_ok());
+    // So is one number written in two ways; a text is not a number.
+    let twice = invoice(with(vec![
+        entry(112, &[], "119"),
+        entry(146, &[at(LINE, 0)], "50.0"),
+    ]));
+    assert_eq!(Some(twice.totals.total_with_vat), amount("119"));
+    assert_eq!(
+        problems(with(vec![entry(1, &[], "RE-2026-001.0")])),
+        [term_problem(1, &[], ProblemKind::Conflict)]
+    );
     // The scheme belongs to the value.
     assert_eq!(
         problems(with(vec![
@@ -409,11 +419,14 @@ fn a_term_that_may_occur_several_times_takes_every_value_once() {
 fn a_text_that_is_not_in_its_form_is_refused_by_its_kind() {
     let line = [at(LINE, 0)];
     let top: [Occurrence; 0] = [];
-    let table: [(u16, &str, &[Occurrence], ProblemKind); 16] = [
+    let table: [(u16, &str, &[Occurrence], ProblemKind); 19] = [
         (1, "", &top, ProblemKind::Blank),
         (27, "  ", &top, ProblemKind::Blank),
         (2, "21.11.2026", &top, ProblemKind::NotADate),
         (2, "2026-02-30", &top, ProblemKind::NotADate),
+        (2, "0000-01-01", &top, ProblemKind::NotADate),
+        (2, "-0001-01-01", &top, ProblemKind::NotADate),
+        (2, "+10000-01-01", &top, ProblemKind::NotADate),
         (112, "119,00", &top, ProblemKind::NotANumber),
         (112, "+119", &top, ProblemKind::NotANumber),
         (112, "1_190", &top, ProblemKind::NotANumber),
@@ -799,4 +812,58 @@ fn signs_are_reversed_for_nothing_but_a_credit_note_with_a_negative_total() {
             amount(total)
         );
     }
+}
+
+/// A credit note whose page prints the price negative and the quantity
+/// positive: one unit at -50.00.
+#[test]
+fn a_line_with_a_negative_price_has_its_price_reversed_and_not_its_quantity() {
+    let row = [at(BREAKDOWN, 0)];
+    let line = [at(LINE, 0)];
+    let mut entries: Vec<Entry> = least()
+        .into_iter()
+        .filter(|entry| entry.within.is_empty() && ![3, 106, 109, 112, 115].contains(&entry.term))
+        .collect();
+    entries.extend([
+        entry(3, &[], "381"),
+        entry(106, &[], "-50.00"),
+        entry(109, &[], "-50.00"),
+        entry(112, &[], "-50.00"),
+        entry(115, &[], "-50.00"),
+        entry(116, &row, "-50.00"),
+        entry(117, &row, "0"),
+        entry(118, &row, "E"),
+        entry(126, &line, "1"),
+        entry(129, &line, "1"),
+        entry(130, &line, "C62"),
+        entry(131, &line, "-50.00"),
+        entry(146, &line, "-50"),
+        entry(147, &line, "-5"),
+        entry(148, &line, "-55"),
+        entry(149, &line, "1"),
+        entry(151, &line, "E"),
+        entry(153, &line, "Returned Item"),
+    ]);
+
+    let conversion = convert(entries);
+
+    let Ok(conversion) = conversion else {
+        unreachable!("refused: {conversion:?}")
+    };
+    let made = conversion.invoice.lines.first();
+    // One unit at 50.00 is 50.00: the price took the sign, the quantity is
+    // as the page prints it.
+    assert_eq!(made.quantity, Quantity(decimal("1")));
+    assert_eq!(made.price.net_price, UnitPriceAmount(decimal("50")));
+    assert_eq!(made.price.discount, Some(UnitPriceAmount(decimal("5"))));
+    assert_eq!(made.price.gross_price, Some(UnitPriceAmount(decimal("55"))));
+    assert_eq!(made.price.base_quantity, Some(Quantity(decimal("1"))));
+    assert_eq!(Some(made.net_amount), amount("50"));
+    let reversed: Vec<u16> = conversion
+        .adjustments
+        .iter()
+        .filter(|adjustment| adjustment.within == line)
+        .map(|adjustment| adjustment.term)
+        .collect();
+    assert_eq!(reversed, [131, 146, 147, 148]);
 }

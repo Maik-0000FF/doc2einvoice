@@ -28,9 +28,12 @@
 //!
 //! A credit note is often printed with negative amounts, and the standard
 //! writes it with positive ones under its own kind of invoice. Where the
-//! draft is such a credit note, the sign of every amount and of every
-//! invoiced quantity is reversed, all together, so that the invoice still
-//! adds up. Each reversed value is named in the result with its reason: the
+//! draft is such a credit note, the sign of every amount is reversed, all
+//! together, and on each line the sign of the number that carries it: the
+//! invoiced quantity, or the price of one unit where the page prints that
+//! negative. So the invoice still adds up, and no line keeps a negative price
+//! the reversal could have taken. Each reversed value is named in the result
+//! with its reason: the
 //! invoice then states a value the page prints with another sign, and whoever
 //! shows it has to be able to say so.
 
@@ -44,15 +47,10 @@ use self::build::Builder;
 use self::reader::Reader;
 use crate::draft::{Draft, Occurrence};
 use crate::invoice::Invoice;
+use crate::numbers::bt;
 
 /// The kind of invoice that is a credit note, a code of UNTDID 1001.
 const CREDIT_NOTE: &str = "381";
-/// The kind of invoice (BT-3).
-const INVOICE_TYPE: u16 = 3;
-/// The total with VAT (BT-112), whose sign says how a credit note was
-/// printed.
-const TOTAL_WITH_VAT: u16 = 112;
-
 /// What a problem is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subject {
@@ -203,9 +201,9 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversion, Vec<Problem>> {
     let reader = Reader::new(draft);
     let total = reader
-        .peek(TOTAL_WITH_VAT, &[])
+        .peek(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])
         .and_then(|text| form::number(text).ok());
-    let reverse = reverses(reader.peek(INVOICE_TYPE, &[]), total);
+    let reverse = reverses(reader.peek(bt::INVOICE_TYPE_CODE, &[]), total);
 
     let mut builder = Builder::new(reader, reverse);
     let invoice = builder.invoice(specification);
@@ -218,7 +216,7 @@ pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversi
         _ => {
             if problems.is_empty() {
                 problems.push(Problem {
-                    subject: Subject::Term(INVOICE_TYPE),
+                    subject: Subject::Term(bt::INVOICE_TYPE_CODE),
                     within: Vec::new(),
                     kind: ProblemKind::Unfinished,
                 });

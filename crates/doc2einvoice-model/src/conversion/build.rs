@@ -23,6 +23,7 @@ use crate::line::{
     InvoiceLine, ItemAttribute, ItemInformation, LineAdjustment, LineVat, PriceDetails,
 };
 use crate::list::NonEmpty;
+use crate::numbers::{bg, bt};
 use crate::party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 use crate::payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 use crate::totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
@@ -31,41 +32,6 @@ use crate::values::{
     OptionalSchemeIdentifier, Percentage, Quantity, RequiredSchemeIdentifier, UnitPriceAmount,
     VatCategory,
 };
-
-/// The identifier of the specification (BT-24), which the profile gives.
-const SPECIFICATION: u16 = 24;
-/// The code of the day VAT becomes accountable (BT-8), which excludes the day
-/// itself (BT-7).
-const VAT_POINT_DATE: u16 = 7;
-const VAT_POINT_CODE: u16 = 8;
-/// The attached file (BT-125), which a draft cannot hold.
-const ATTACHMENT: u16 = 125;
-
-/// The business groups that are read by their number here.
-mod groups {
-    pub const NOTE: u16 = 1;
-    pub const PRECEDING_INVOICE: u16 = 3;
-    pub const SELLER_CONTACT: u16 = 6;
-    pub const BUYER_CONTACT: u16 = 9;
-    pub const PAYEE: u16 = 10;
-    pub const TAX_REPRESENTATIVE: u16 = 11;
-    pub const DELIVERY: u16 = 13;
-    pub const INVOICING_PERIOD: u16 = 14;
-    pub const DELIVERY_ADDRESS: u16 = 15;
-    pub const PAYMENT: u16 = 16;
-    pub const CREDIT_TRANSFER: u16 = 17;
-    pub const PAYMENT_CARD: u16 = 18;
-    pub const DIRECT_DEBIT: u16 = 19;
-    pub const ALLOWANCE: u16 = 20;
-    pub const CHARGE: u16 = 21;
-    pub const VAT_BREAKDOWN: u16 = 23;
-    pub const SUPPORTING_DOCUMENT: u16 = 24;
-    pub const LINE: u16 = 25;
-    pub const LINE_PERIOD: u16 = 26;
-    pub const LINE_ALLOWANCE: u16 = 27;
-    pub const LINE_CHARGE: u16 = 28;
-    pub const ITEM_ATTRIBUTE: u16 = 32;
-}
 
 /// The business terms of a postal address, in the order of its parts: the
 /// three lines, the city, the post code, the subdivision, the country.
@@ -80,40 +46,40 @@ struct AddressTerms {
 }
 
 const SELLER_ADDRESS: AddressTerms = AddressTerms {
-    line_1: 35,
-    line_2: 36,
-    line_3: 162,
-    city: 37,
-    post_code: 38,
-    country_subdivision: 39,
-    country: 40,
+    line_1: bt::SELLER_ADDRESS_LINE_1,
+    line_2: bt::SELLER_ADDRESS_LINE_2,
+    line_3: bt::SELLER_ADDRESS_LINE_3,
+    city: bt::SELLER_CITY,
+    post_code: bt::SELLER_POST_CODE,
+    country_subdivision: bt::SELLER_COUNTRY_SUBDIVISION,
+    country: bt::SELLER_COUNTRY_CODE,
 };
 const BUYER_ADDRESS: AddressTerms = AddressTerms {
-    line_1: 50,
-    line_2: 51,
-    line_3: 163,
-    city: 52,
-    post_code: 53,
-    country_subdivision: 54,
-    country: 55,
+    line_1: bt::BUYER_ADDRESS_LINE_1,
+    line_2: bt::BUYER_ADDRESS_LINE_2,
+    line_3: bt::BUYER_ADDRESS_LINE_3,
+    city: bt::BUYER_CITY,
+    post_code: bt::BUYER_POST_CODE,
+    country_subdivision: bt::BUYER_COUNTRY_SUBDIVISION,
+    country: bt::BUYER_COUNTRY_CODE,
 };
 const TAX_REPRESENTATIVE_ADDRESS: AddressTerms = AddressTerms {
-    line_1: 64,
-    line_2: 65,
-    line_3: 164,
-    city: 66,
-    post_code: 67,
-    country_subdivision: 68,
-    country: 69,
+    line_1: bt::TAX_REPRESENTATIVE_ADDRESS_LINE_1,
+    line_2: bt::TAX_REPRESENTATIVE_ADDRESS_LINE_2,
+    line_3: bt::TAX_REPRESENTATIVE_ADDRESS_LINE_3,
+    city: bt::TAX_REPRESENTATIVE_CITY,
+    post_code: bt::TAX_REPRESENTATIVE_POST_CODE,
+    country_subdivision: bt::TAX_REPRESENTATIVE_COUNTRY_SUBDIVISION,
+    country: bt::TAX_REPRESENTATIVE_COUNTRY_CODE,
 };
 const DELIVERY_ADDRESS: AddressTerms = AddressTerms {
-    line_1: 75,
-    line_2: 76,
-    line_3: 165,
-    city: 77,
-    post_code: 78,
-    country_subdivision: 79,
-    country: 80,
+    line_1: bt::DELIVER_TO_ADDRESS_LINE_1,
+    line_2: bt::DELIVER_TO_ADDRESS_LINE_2,
+    line_3: bt::DELIVER_TO_ADDRESS_LINE_3,
+    city: bt::DELIVER_TO_CITY,
+    post_code: bt::DELIVER_TO_POST_CODE,
+    country_subdivision: bt::DELIVER_TO_COUNTRY_SUBDIVISION,
+    country: bt::DELIVER_TO_COUNTRY_CODE,
 };
 
 /// The business terms of an allowance or a charge on the invoice as a whole.
@@ -128,22 +94,22 @@ struct DocumentAdjustmentTerms {
 }
 
 const ALLOWANCE: DocumentAdjustmentTerms = DocumentAdjustmentTerms {
-    amount: 92,
-    base_amount: 93,
-    percentage: 94,
-    vat_category: 95,
-    vat_rate: 96,
-    reason: 97,
-    reason_code: 98,
+    amount: bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+    base_amount: bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT,
+    percentage: bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE,
+    vat_category: bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+    vat_rate: bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE,
+    reason: bt::DOCUMENT_LEVEL_ALLOWANCE_REASON,
+    reason_code: bt::DOCUMENT_LEVEL_ALLOWANCE_REASON_CODE,
 };
 const CHARGE: DocumentAdjustmentTerms = DocumentAdjustmentTerms {
-    amount: 99,
-    base_amount: 100,
-    percentage: 101,
-    vat_category: 102,
-    vat_rate: 103,
-    reason: 104,
-    reason_code: 105,
+    amount: bt::DOCUMENT_LEVEL_CHARGE_AMOUNT,
+    base_amount: bt::DOCUMENT_LEVEL_CHARGE_BASE_AMOUNT,
+    percentage: bt::DOCUMENT_LEVEL_CHARGE_PERCENTAGE,
+    vat_category: bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
+    vat_rate: bt::DOCUMENT_LEVEL_CHARGE_VAT_RATE,
+    reason: bt::DOCUMENT_LEVEL_CHARGE_REASON,
+    reason_code: bt::DOCUMENT_LEVEL_CHARGE_REASON_CODE,
 };
 
 /// The business terms of an allowance or a charge on an invoice line.
@@ -156,18 +122,18 @@ struct LineAdjustmentTerms {
 }
 
 const LINE_ALLOWANCE: LineAdjustmentTerms = LineAdjustmentTerms {
-    amount: 136,
-    base_amount: 137,
-    percentage: 138,
-    reason: 139,
-    reason_code: 140,
+    amount: bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
+    base_amount: bt::INVOICE_LINE_ALLOWANCE_BASE_AMOUNT,
+    percentage: bt::INVOICE_LINE_ALLOWANCE_PERCENTAGE,
+    reason: bt::INVOICE_LINE_ALLOWANCE_REASON,
+    reason_code: bt::INVOICE_LINE_ALLOWANCE_REASON_CODE,
 };
 const LINE_CHARGE: LineAdjustmentTerms = LineAdjustmentTerms {
-    amount: 141,
-    base_amount: 142,
-    percentage: 143,
-    reason: 144,
-    reason_code: 145,
+    amount: bt::INVOICE_LINE_CHARGE_AMOUNT,
+    base_amount: bt::INVOICE_LINE_CHARGE_BASE_AMOUNT,
+    percentage: bt::INVOICE_LINE_CHARGE_PERCENTAGE,
+    reason: bt::INVOICE_LINE_CHARGE_REASON,
+    reason_code: bt::INVOICE_LINE_CHARGE_REASON_CODE,
 };
 
 /// A value that stands beside no scheme, as its text.
@@ -206,10 +172,6 @@ fn number(entry: &Entry) -> Result<Decimal, ProblemKind> {
 
 fn percentage(entry: &Entry) -> Result<Percentage, ProblemKind> {
     number(entry).map(Percentage)
-}
-
-fn unit_price(entry: &Entry) -> Result<UnitPriceAmount, ProblemKind> {
-    number(entry).map(UnitPriceAmount)
 }
 
 fn quantity(entry: &Entry) -> Result<Quantity, ProblemKind> {
@@ -262,6 +224,43 @@ fn deeper(within: &[Occurrence], group: u16, index: usize) -> Vec<Occurrence> {
     let mut place = within.to_vec();
     place.push(Occurrence { group, index });
     place
+}
+
+/// The number of an invoice line that carries the reversed sign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SignCarrier {
+    /// The invoiced quantity.
+    Quantity,
+    /// The prices of one unit: net, gross and discount.
+    Prices,
+}
+
+/// Which number of an invoice line carries the sign when the signs of a
+/// credit note are reversed.
+///
+/// The net amount of a line is its quantity times the price of one unit, and
+/// it is reversed with every amount. One of the two has to go with it, or
+/// the line no longer adds up. It is the one the page prints negative: a
+/// price that was printed negative would stay negative otherwise, and the
+/// quantity would get a sign the page does not print.
+///
+/// | Invoiced quantity as written | Net price as written | Carries the sign                   |
+/// |------------------------------|----------------------|------------------------------------|
+/// | negative                     | positive or zero     | the quantity                       |
+/// | positive or zero             | negative             | the prices                         |
+/// | positive or zero             | positive or zero     | the quantity: a line the other way round |
+/// | negative                     | negative             | the quantity                       |
+/// | missing, or not a number     | any                  | the quantity                       |
+/// | positive or zero             | missing, or not a number | the quantity                   |
+fn sign_carrier(quantity: Option<Decimal>, net_price: Option<Decimal>) -> SignCarrier {
+    let negative = |value: Option<Decimal>| {
+        value.is_some_and(|value| value.is_sign_negative() && !value.is_zero())
+    };
+    if quantity.is_some() && !negative(quantity) && negative(net_price) {
+        SignCarrier::Prices
+    } else {
+        SignCarrier::Quantity
+    }
 }
 
 /// Builds an invoice from the entries of a draft.
@@ -380,10 +379,15 @@ impl<'a> Builder<'a> {
         values
     }
 
-    /// A number whose sign is reversed with those of a credit note, and
-    /// names the reversal. A value of zero has no sign to reverse.
-    fn signed(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Decimal> {
-        let reverse = self.reverse;
+    /// A number whose sign is reversed where that is asked for, and names the
+    /// reversal. A value of zero has no sign to reverse.
+    fn signed(
+        &mut self,
+        term: u16,
+        within: &[Occurrence],
+        asked_for: bool,
+        reverse: bool,
+    ) -> Option<Decimal> {
         let mut written = None;
         let value = self.read(term, within, asked_for, |entry| {
             let value = number(entry)?;
@@ -405,9 +409,17 @@ impl<'a> Builder<'a> {
         Some(value)
     }
 
+    /// The number a term holds at a place, without taking its entries up or
+    /// noting anything. None where the draft holds no number there.
+    fn peeked(&self, term: u16, within: &[Occurrence]) -> Option<Decimal> {
+        self.reader
+            .peek(term, within)
+            .and_then(|text| form::number(text).ok())
+    }
+
     /// An amount. Its sign is reversed with those of a credit note.
     fn amount(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Amount> {
-        let value = self.signed(term, within, asked_for)?;
+        let value = self.signed(term, within, asked_for, self.reverse)?;
         match amount_of(value) {
             Ok(amount) => Some(amount),
             Err(problem) => {
@@ -421,24 +433,25 @@ impl<'a> Builder<'a> {
     /// could not be made.
     pub fn invoice(&mut self, specification: &str) -> Option<Invoice> {
         let top: &[Occurrence] = &[];
-        let number = self.required(1, top, identifier);
-        let issue_date = self.required(2, top, day);
-        let type_code = self.required(3, top, code);
-        let currency_code = self.required(5, top, currency);
-        let vat_accounting_currency = self.optional(6, top, currency);
+        let number = self.required(bt::INVOICE_NUMBER, top, identifier);
+        let issue_date = self.required(bt::INVOICE_ISSUE_DATE, top, day);
+        let type_code = self.required(bt::INVOICE_TYPE_CODE, top, code);
+        let currency_code = self.required(bt::INVOICE_CURRENCY_CODE, top, currency);
+        let vat_accounting_currency =
+            self.optional(bt::VAT_ACCOUNTING_CURRENCY_CODE, top, currency);
         let vat_point = self.vat_point();
-        let payment_due_date = self.optional(9, top, day);
-        let buyer_reference = self.optional(10, top, plain);
-        let project_reference = self.optional(11, top, plain);
-        let contract_reference = self.optional(12, top, plain);
-        let purchase_order_reference = self.optional(13, top, plain);
-        let sales_order_reference = self.optional(14, top, plain);
-        let receiving_advice_reference = self.optional(15, top, plain);
-        let despatch_advice_reference = self.optional(16, top, plain);
-        let tender_or_lot_reference = self.optional(17, top, plain);
-        let invoiced_object = self.optional(18, top, optional_scheme);
-        let buyer_accounting_reference = self.optional(19, top, plain);
-        let payment_terms = self.optional(20, top, plain);
+        let payment_due_date = self.optional(bt::PAYMENT_DUE_DATE, top, day);
+        let buyer_reference = self.optional(bt::BUYER_REFERENCE, top, plain);
+        let project_reference = self.optional(bt::PROJECT_REFERENCE, top, plain);
+        let contract_reference = self.optional(bt::CONTRACT_REFERENCE, top, plain);
+        let purchase_order_reference = self.optional(bt::PURCHASE_ORDER_REFERENCE, top, plain);
+        let sales_order_reference = self.optional(bt::SALES_ORDER_REFERENCE, top, plain);
+        let receiving_advice_reference = self.optional(bt::RECEIVING_ADVICE_REFERENCE, top, plain);
+        let despatch_advice_reference = self.optional(bt::DESPATCH_ADVICE_REFERENCE, top, plain);
+        let tender_or_lot_reference = self.optional(bt::TENDER_OR_LOT_REFERENCE, top, plain);
+        let invoiced_object = self.optional(bt::INVOICED_OBJECT_IDENTIFIER, top, optional_scheme);
+        let buyer_accounting_reference = self.optional(bt::BUYER_ACCOUNTING_REFERENCE, top, plain);
+        let payment_terms = self.optional(bt::PAYMENT_TERMS, top, plain);
         let notes = self.notes();
         let process_control = self.process_control(specification);
         let preceding_invoices = self.preceding_invoices();
@@ -448,8 +461,8 @@ impl<'a> Builder<'a> {
         let tax_representative = self.tax_representative();
         let delivery = self.delivery();
         let payment_instructions = self.payment_instructions();
-        let allowances = self.document_adjustments(groups::ALLOWANCE, &ALLOWANCE);
-        let charges = self.document_adjustments(groups::CHARGE, &CHARGE);
+        let allowances = self.document_adjustments(bg::ALLOWANCE, &ALLOWANCE);
+        let charges = self.document_adjustments(bg::CHARGE, &CHARGE);
         let totals = self.totals();
         let vat_breakdown = self.vat_breakdown();
         let supporting_documents = self.supporting_documents();
@@ -494,11 +507,15 @@ impl<'a> Builder<'a> {
 
     /// When VAT becomes accountable: the day or its code, never both.
     fn vat_point(&mut self) -> Option<VatPoint> {
-        let date = self.optional(VAT_POINT_DATE, &[], day);
-        let code = self.optional(VAT_POINT_CODE, &[], code);
+        let date = self.optional(bt::VALUE_ADDED_TAX_POINT_DATE, &[], day);
+        let code = self.optional(bt::VALUE_ADDED_TAX_POINT_DATE_CODE, &[], code);
         match (date, code) {
             (Some(_), Some(_)) => {
-                self.note(VAT_POINT_CODE, &[], ProblemKind::BothVatPoints);
+                self.note(
+                    bt::VALUE_ADDED_TAX_POINT_DATE_CODE,
+                    &[],
+                    ProblemKind::BothVatPoints,
+                );
                 None
             }
             (Some(date), None) => Some(VatPoint::Date(date)),
@@ -509,10 +526,10 @@ impl<'a> Builder<'a> {
 
     fn notes(&mut self) -> Vec<InvoiceNote> {
         let mut notes = Vec::new();
-        for index in self.reader.occurrences(groups::NOTE, &[]) {
-            let within = deeper(&[], groups::NOTE, index);
-            let subject_code = self.optional(21, &within, code);
-            let text = self.required(22, &within, plain);
+        for index in self.reader.occurrences(bg::NOTE, &[]) {
+            let within = deeper(&[], bg::NOTE, index);
+            let subject_code = self.optional(bt::INVOICE_NOTE_SUBJECT_CODE, &within, code);
+            let text = self.required(bt::INVOICE_NOTE, &within, plain);
             notes.extend(text.map(|text| InvoiceNote { subject_code, text }));
         }
         notes
@@ -521,12 +538,20 @@ impl<'a> Builder<'a> {
     /// The business process and the specification. The specification comes
     /// with the profile; an entry for it in the draft is refused.
     fn process_control(&mut self, specification: &str) -> Option<ProcessControl> {
-        let business_process = self.optional(23, &[], plain);
-        if !self.reader.values(SPECIFICATION, &[]).is_empty() {
-            self.note(SPECIFICATION, &[], ProblemKind::GivenByProfile);
+        let business_process = self.optional(bt::BUSINESS_PROCESS_TYPE, &[], plain);
+        if !self
+            .reader
+            .values(bt::SPECIFICATION_IDENTIFIER, &[])
+            .is_empty()
+        {
+            self.note(
+                bt::SPECIFICATION_IDENTIFIER,
+                &[],
+                ProblemKind::GivenByProfile,
+            );
         }
         if specification.trim().is_empty() {
-            self.note(SPECIFICATION, &[], ProblemKind::Missing);
+            self.note(bt::SPECIFICATION_IDENTIFIER, &[], ProblemKind::Missing);
             return None;
         }
         Some(ProcessControl {
@@ -537,10 +562,10 @@ impl<'a> Builder<'a> {
 
     fn preceding_invoices(&mut self) -> Vec<PrecedingInvoice> {
         let mut invoices = Vec::new();
-        for index in self.reader.occurrences(groups::PRECEDING_INVOICE, &[]) {
-            let within = deeper(&[], groups::PRECEDING_INVOICE, index);
-            let reference = self.required(25, &within, plain);
-            let issue_date = self.optional(26, &within, day);
+        for index in self.reader.occurrences(bg::PRECEDING_INVOICE, &[]) {
+            let within = deeper(&[], bg::PRECEDING_INVOICE, index);
+            let reference = self.required(bt::PRECEDING_INVOICE_REFERENCE, &within, plain);
+            let issue_date = self.optional(bt::PRECEDING_INVOICE_ISSUE_DATE, &within, day);
             invoices.extend(reference.map(|reference| PrecedingInvoice {
                 reference,
                 issue_date,
@@ -584,16 +609,29 @@ impl<'a> Builder<'a> {
 
     fn seller(&mut self) -> Option<Seller> {
         let top: &[Occurrence] = &[];
-        let name = self.required(27, top, plain);
-        let trading_name = self.optional(28, top, plain);
-        let identifiers = self.every(29, top, optional_scheme);
-        let legal_registration = self.optional(30, top, optional_scheme);
-        let vat_identifier = self.optional(31, top, identifier);
-        let tax_registration = self.optional(32, top, identifier);
-        let additional_legal_information = self.optional(33, top, plain);
-        let electronic_address = self.optional(34, top, required_scheme);
+        let name = self.required(bt::SELLER_NAME, top, plain);
+        let trading_name = self.optional(bt::SELLER_TRADING_NAME, top, plain);
+        let identifiers = self.every(bt::SELLER_IDENTIFIER, top, optional_scheme);
+        let legal_registration = self.optional(
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+            top,
+            optional_scheme,
+        );
+        let vat_identifier = self.optional(bt::SELLER_VAT_IDENTIFIER, top, identifier);
+        let tax_registration =
+            self.optional(bt::SELLER_TAX_REGISTRATION_IDENTIFIER, top, identifier);
+        let additional_legal_information =
+            self.optional(bt::SELLER_ADDITIONAL_LEGAL_INFORMATION, top, plain);
+        let electronic_address = self.optional(bt::SELLER_ELECTRONIC_ADDRESS, top, required_scheme);
         let address = self.address(&SELLER_ADDRESS, top);
-        let contact = self.contact(groups::SELLER_CONTACT, [41, 42, 43]);
+        let contact = self.contact(
+            bg::SELLER_CONTACT,
+            [
+                bt::SELLER_CONTACT_POINT,
+                bt::SELLER_CONTACT_TELEPHONE_NUMBER,
+                bt::SELLER_CONTACT_EMAIL_ADDRESS,
+            ],
+        );
         Some(Seller {
             name: name?,
             trading_name,
@@ -610,14 +648,25 @@ impl<'a> Builder<'a> {
 
     fn buyer(&mut self) -> Option<Buyer> {
         let top: &[Occurrence] = &[];
-        let name = self.required(44, top, plain);
-        let trading_name = self.optional(45, top, plain);
-        let buyer_identifier = self.optional(46, top, optional_scheme);
-        let legal_registration = self.optional(47, top, optional_scheme);
-        let vat_identifier = self.optional(48, top, identifier);
-        let electronic_address = self.optional(49, top, required_scheme);
+        let name = self.required(bt::BUYER_NAME, top, plain);
+        let trading_name = self.optional(bt::BUYER_TRADING_NAME, top, plain);
+        let buyer_identifier = self.optional(bt::BUYER_IDENTIFIER, top, optional_scheme);
+        let legal_registration = self.optional(
+            bt::BUYER_LEGAL_REGISTRATION_IDENTIFIER,
+            top,
+            optional_scheme,
+        );
+        let vat_identifier = self.optional(bt::BUYER_VAT_IDENTIFIER, top, identifier);
+        let electronic_address = self.optional(bt::BUYER_ELECTRONIC_ADDRESS, top, required_scheme);
         let address = self.address(&BUYER_ADDRESS, top);
-        let contact = self.contact(groups::BUYER_CONTACT, [56, 57, 58]);
+        let contact = self.contact(
+            bg::BUYER_CONTACT,
+            [
+                bt::BUYER_CONTACT_POINT,
+                bt::BUYER_CONTACT_TELEPHONE_NUMBER,
+                bt::BUYER_CONTACT_EMAIL_ADDRESS,
+            ],
+        );
         Some(Buyer {
             name: name?,
             trading_name,
@@ -648,10 +697,14 @@ impl<'a> Builder<'a> {
     }
 
     fn payee(&mut self) -> Part<Payee> {
-        self.group(groups::PAYEE, &[], |builder| {
-            let name = builder.required(59, &[], plain);
-            let payee_identifier = builder.optional(60, &[], optional_scheme);
-            let legal_registration = builder.optional(61, &[], optional_scheme);
+        self.group(bg::PAYEE, &[], |builder| {
+            let name = builder.required(bt::PAYEE_NAME, &[], plain);
+            let payee_identifier = builder.optional(bt::PAYEE_IDENTIFIER, &[], optional_scheme);
+            let legal_registration = builder.optional(
+                bt::PAYEE_LEGAL_REGISTRATION_IDENTIFIER,
+                &[],
+                optional_scheme,
+            );
             Some(Payee {
                 name: name?,
                 identifier: payee_identifier,
@@ -661,9 +714,13 @@ impl<'a> Builder<'a> {
     }
 
     fn tax_representative(&mut self) -> Part<TaxRepresentative> {
-        self.group(groups::TAX_REPRESENTATIVE, &[], |builder| {
-            let name = builder.required(62, &[], plain);
-            let vat_identifier = builder.required(63, &[], identifier);
+        self.group(bg::TAX_REPRESENTATIVE, &[], |builder| {
+            let name = builder.required(bt::SELLER_TAX_REPRESENTATIVE_NAME, &[], plain);
+            let vat_identifier = builder.required(
+                bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
+                &[],
+                identifier,
+            );
             let address = builder.address(&TAX_REPRESENTATIVE_ADDRESS, &[]);
             Some(TaxRepresentative {
                 name: name?,
@@ -686,12 +743,20 @@ impl<'a> Builder<'a> {
     }
 
     fn delivery(&mut self) -> Part<DeliveryInformation> {
-        self.group(groups::DELIVERY, &[], |builder| {
-            let party_name = builder.optional(70, &[], plain);
-            let location = builder.optional(71, &[], optional_scheme);
-            let actual_date = builder.optional(72, &[], day);
-            let invoicing_period = builder.period(groups::INVOICING_PERIOD, &[], [73, 74]);
-            let address = builder.group(groups::DELIVERY_ADDRESS, &[], |builder| {
+        self.group(bg::DELIVERY, &[], |builder| {
+            let party_name = builder.optional(bt::DELIVER_TO_PARTY_NAME, &[], plain);
+            let location =
+                builder.optional(bt::DELIVER_TO_LOCATION_IDENTIFIER, &[], optional_scheme);
+            let actual_date = builder.optional(bt::ACTUAL_DELIVERY_DATE, &[], day);
+            let invoicing_period = builder.period(
+                bg::INVOICING_PERIOD,
+                &[],
+                [
+                    bt::INVOICING_PERIOD_START_DATE,
+                    bt::INVOICING_PERIOD_END_DATE,
+                ],
+            );
+            let address = builder.group(bg::DELIVERY_ADDRESS, &[], |builder| {
                 builder.address(&DELIVERY_ADDRESS, &[])
             });
             Some(DeliveryInformation {
@@ -705,24 +770,37 @@ impl<'a> Builder<'a> {
     }
 
     fn payment_instructions(&mut self) -> Part<PaymentInstructions> {
-        self.group(groups::PAYMENT, &[], |builder| {
-            let means_code = builder.required(81, &[], code);
-            let means_text = builder.optional(82, &[], plain);
-            let remittance_information = builder.optional(83, &[], plain);
+        self.group(bg::PAYMENT, &[], |builder| {
+            let means_code = builder.required(bt::PAYMENT_MEANS_TYPE_CODE, &[], code);
+            let means_text = builder.optional(bt::PAYMENT_MEANS_TEXT, &[], plain);
+            let remittance_information = builder.optional(bt::REMITTANCE_INFORMATION, &[], plain);
             let credit_transfers = builder.credit_transfers();
-            let card = builder.group(groups::PAYMENT_CARD, &[], |builder| {
-                let primary_account_number = builder.required(87, &[], plain);
-                let holder_name = builder.optional(88, &[], plain);
+            let card = builder.group(bg::PAYMENT_CARD, &[], |builder| {
+                let primary_account_number =
+                    builder.required(bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER, &[], plain);
+                let holder_name = builder.optional(bt::PAYMENT_CARD_HOLDER_NAME, &[], plain);
                 Some(PaymentCard {
                     primary_account_number: primary_account_number?,
                     holder_name,
                 })
             });
-            let direct_debit = builder.group(groups::DIRECT_DEBIT, &[], |builder| {
+            let direct_debit = builder.group(bg::DIRECT_DEBIT, &[], |builder| {
                 Some(DirectDebit {
-                    mandate_reference: builder.optional(89, &[], identifier),
-                    creditor_identifier: builder.optional(90, &[], identifier),
-                    debited_account: builder.optional(91, &[], identifier),
+                    mandate_reference: builder.optional(
+                        bt::MANDATE_REFERENCE_IDENTIFIER,
+                        &[],
+                        identifier,
+                    ),
+                    creditor_identifier: builder.optional(
+                        bt::BANK_ASSIGNED_CREDITOR_IDENTIFIER,
+                        &[],
+                        identifier,
+                    ),
+                    debited_account: builder.optional(
+                        bt::DEBITED_ACCOUNT_IDENTIFIER,
+                        &[],
+                        identifier,
+                    ),
                 })
             });
             Some(PaymentInstructions {
@@ -738,11 +816,12 @@ impl<'a> Builder<'a> {
 
     fn credit_transfers(&mut self) -> Vec<CreditTransfer> {
         let mut transfers = Vec::new();
-        for index in self.reader.occurrences(groups::CREDIT_TRANSFER, &[]) {
-            let within = deeper(&[], groups::CREDIT_TRANSFER, index);
-            let account = self.required(84, &within, identifier);
-            let account_name = self.optional(85, &within, plain);
-            let service_provider = self.optional(86, &within, identifier);
+        for index in self.reader.occurrences(bg::CREDIT_TRANSFER, &[]) {
+            let within = deeper(&[], bg::CREDIT_TRANSFER, index);
+            let account = self.required(bt::PAYMENT_ACCOUNT_IDENTIFIER, &within, identifier);
+            let account_name = self.optional(bt::PAYMENT_ACCOUNT_NAME, &within, plain);
+            let service_provider =
+                self.optional(bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER, &within, identifier);
             transfers.extend(account.map(|account| CreditTransfer {
                 account,
                 account_name,
@@ -784,16 +863,20 @@ impl<'a> Builder<'a> {
 
     fn totals(&mut self) -> Option<DocumentTotals> {
         let top: &[Occurrence] = &[];
-        let line_net_total = self.amount(106, top, true);
-        let allowance_total = self.amount(107, top, false);
-        let charge_total = self.amount(108, top, false);
-        let total_without_vat = self.amount(109, top, true);
-        let vat_total = self.amount(110, top, false);
-        let vat_total_in_accounting_currency = self.amount(111, top, false);
-        let total_with_vat = self.amount(112, top, true);
-        let paid = self.amount(113, top, false);
-        let rounding = self.amount(114, top, false);
-        let due_for_payment = self.amount(115, top, true);
+        let line_net_total = self.amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, top, true);
+        let allowance_total = self.amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, top, false);
+        let charge_total = self.amount(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, top, false);
+        let total_without_vat = self.amount(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, top, true);
+        let vat_total = self.amount(bt::INVOICE_TOTAL_VAT_AMOUNT, top, false);
+        let vat_total_in_accounting_currency = self.amount(
+            bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY,
+            top,
+            false,
+        );
+        let total_with_vat = self.amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, top, true);
+        let paid = self.amount(bt::PAID_AMOUNT, top, false);
+        let rounding = self.amount(bt::ROUNDING_AMOUNT, top, false);
+        let due_for_payment = self.amount(bt::AMOUNT_DUE_FOR_PAYMENT, top, true);
         Some(DocumentTotals {
             line_net_total: line_net_total?,
             allowance_total,
@@ -819,14 +902,14 @@ impl<'a> Builder<'a> {
 
     fn vat_breakdown(&mut self) -> Option<NonEmpty<VatBreakdown>> {
         let mut rows = Vec::new();
-        for index in self.reader.occurrences(groups::VAT_BREAKDOWN, &[]) {
-            let within = deeper(&[], groups::VAT_BREAKDOWN, index);
-            let taxable_amount = self.amount(116, &within, true);
-            let tax_amount = self.amount(117, &within, true);
-            let category = self.required(118, &within, vat_category);
-            let rate = self.optional(119, &within, percentage);
-            let exemption_reason = self.optional(120, &within, plain);
-            let exemption_reason_code = self.optional(121, &within, code);
+        for index in self.reader.occurrences(bg::VAT_BREAKDOWN, &[]) {
+            let within = deeper(&[], bg::VAT_BREAKDOWN, index);
+            let taxable_amount = self.amount(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &within, true);
+            let tax_amount = self.amount(bt::VAT_CATEGORY_TAX_AMOUNT, &within, true);
+            let category = self.required(bt::VAT_CATEGORY_CODE, &within, vat_category);
+            let rate = self.optional(bt::VAT_CATEGORY_RATE, &within, percentage);
+            let exemption_reason = self.optional(bt::VAT_EXEMPTION_REASON_TEXT, &within, plain);
+            let exemption_reason_code = self.optional(bt::VAT_EXEMPTION_REASON_CODE, &within, code);
             rows.push(match (taxable_amount, tax_amount, category) {
                 (Some(taxable_amount), Some(tax_amount), Some(category)) => Some(VatBreakdown {
                     taxable_amount,
@@ -839,20 +922,24 @@ impl<'a> Builder<'a> {
                 _ => None,
             });
         }
-        self.at_least_one(groups::VAT_BREAKDOWN, rows)
+        self.at_least_one(bg::VAT_BREAKDOWN, rows)
     }
 
     /// The supporting documents, without their attached files: a draft holds
     /// text, and a file is none.
     fn supporting_documents(&mut self) -> Vec<SupportingDocument> {
         let mut documents = Vec::new();
-        for index in self.reader.occurrences(groups::SUPPORTING_DOCUMENT, &[]) {
-            let within = deeper(&[], groups::SUPPORTING_DOCUMENT, index);
-            let reference = self.required(122, &within, plain);
-            let description = self.optional(123, &within, plain);
-            let external_location = self.optional(124, &within, plain);
-            if !self.reader.values(ATTACHMENT, &within).is_empty() {
-                self.note(ATTACHMENT, &within, ProblemKind::NotSupported);
+        for index in self.reader.occurrences(bg::SUPPORTING_DOCUMENT, &[]) {
+            let within = deeper(&[], bg::SUPPORTING_DOCUMENT, index);
+            let reference = self.required(bt::SUPPORTING_DOCUMENT_REFERENCE, &within, plain);
+            let description = self.optional(bt::SUPPORTING_DOCUMENT_DESCRIPTION, &within, plain);
+            let external_location = self.optional(bt::EXTERNAL_DOCUMENT_LOCATION, &within, plain);
+            if !self
+                .reader
+                .values(bt::ATTACHED_DOCUMENT, &within)
+                .is_empty()
+            {
+                self.note(bt::ATTACHED_DOCUMENT, &within, ProblemKind::NotSupported);
             }
             documents.extend(reference.map(|reference| SupportingDocument {
                 reference,
@@ -890,18 +977,19 @@ impl<'a> Builder<'a> {
     }
 
     fn item(&mut self, line: &[Occurrence]) -> Option<ItemInformation> {
-        let name = self.required(153, line, plain);
-        let description = self.optional(154, line, plain);
-        let seller_identifier = self.optional(155, line, identifier);
-        let buyer_identifier = self.optional(156, line, identifier);
-        let standard_identifier = self.optional(157, line, required_scheme);
-        let classifications = self.every(158, line, classification);
-        let country_of_origin = self.optional(159, line, country);
+        let name = self.required(bt::ITEM_NAME, line, plain);
+        let description = self.optional(bt::ITEM_DESCRIPTION, line, plain);
+        let seller_identifier = self.optional(bt::ITEM_SELLERS_IDENTIFIER, line, identifier);
+        let buyer_identifier = self.optional(bt::ITEM_BUYERS_IDENTIFIER, line, identifier);
+        let standard_identifier =
+            self.optional(bt::ITEM_STANDARD_IDENTIFIER, line, required_scheme);
+        let classifications = self.every(bt::ITEM_CLASSIFICATION_IDENTIFIER, line, classification);
+        let country_of_origin = self.optional(bt::ITEM_COUNTRY_OF_ORIGIN, line, country);
         let mut attributes = Vec::new();
-        for index in self.reader.occurrences(groups::ITEM_ATTRIBUTE, line) {
-            let within = deeper(line, groups::ITEM_ATTRIBUTE, index);
-            let attribute = self.required(160, &within, plain);
-            let value = self.required(161, &within, plain);
+        for index in self.reader.occurrences(bg::ITEM_ATTRIBUTE, line) {
+            let within = deeper(line, bg::ITEM_ATTRIBUTE, index);
+            let attribute = self.required(bt::ITEM_ATTRIBUTE_NAME, &within, plain);
+            let value = self.required(bt::ITEM_ATTRIBUTE_VALUE, &within, plain);
             if let (Some(name), Some(value)) = (attribute, value) {
                 attributes.push(ItemAttribute { name, value });
             }
@@ -919,28 +1007,57 @@ impl<'a> Builder<'a> {
     }
 
     fn line(&mut self, line: &[Occurrence]) -> Option<InvoiceLine> {
-        let line_identifier = self.required(126, line, identifier);
-        let note = self.optional(127, line, plain);
-        let object_identifier = self.optional(128, line, optional_scheme);
-        // The invoiced quantity goes with the amounts: a credit note printed
-        // with negative amounts counts its lines the same way.
-        let invoiced = self.signed(129, line, true).map(Quantity);
-        let unit = self.required(130, line, code);
-        let net_amount = self.amount(131, line, true);
-        let purchase_order_line = self.optional(132, line, plain);
-        let buyer_accounting_reference = self.optional(133, line, plain);
-        let period = self.period(groups::LINE_PERIOD, line, [134, 135]);
-        let allowances = self.line_adjustments(groups::LINE_ALLOWANCE, &LINE_ALLOWANCE, line);
-        let charges = self.line_adjustments(groups::LINE_CHARGE, &LINE_CHARGE, line);
-        // The price of one unit and the quantity it is the price of keep
-        // their signs: they say what one unit costs, not what was invoiced.
-        let net_price = self.required(146, line, unit_price);
-        let discount = self.optional(147, line, unit_price);
-        let gross_price = self.optional(148, line, unit_price);
-        let base_quantity = self.optional(149, line, quantity);
-        let base_quantity_unit = self.optional(150, line, code);
-        let category = self.required(151, line, vat_category);
-        let rate = self.optional(152, line, percentage);
+        let line_identifier = self.required(bt::INVOICE_LINE_IDENTIFIER, line, identifier);
+        let note = self.optional(bt::INVOICE_LINE_NOTE, line, plain);
+        let object_identifier =
+            self.optional(bt::INVOICE_LINE_OBJECT_IDENTIFIER, line, optional_scheme);
+        // The net amount of the line is reversed with every amount. One of the
+        // two numbers it is the product of goes with it.
+        let carrier = sign_carrier(
+            self.peeked(bt::INVOICED_QUANTITY, line),
+            self.peeked(bt::ITEM_NET_PRICE, line),
+        );
+        let reverse_quantity = self.reverse && carrier == SignCarrier::Quantity;
+        let reverse_prices = self.reverse && carrier == SignCarrier::Prices;
+        let invoiced = self
+            .signed(bt::INVOICED_QUANTITY, line, true, reverse_quantity)
+            .map(Quantity);
+        let unit = self.required(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, line, code);
+        let net_amount = self.amount(bt::INVOICE_LINE_NET_AMOUNT, line, true);
+        let purchase_order_line =
+            self.optional(bt::REFERENCED_PURCHASE_ORDER_LINE_REFERENCE, line, plain);
+        let buyer_accounting_reference =
+            self.optional(bt::INVOICE_LINE_BUYER_ACCOUNTING_REFERENCE, line, plain);
+        let period = self.period(
+            bg::LINE_PERIOD,
+            line,
+            [
+                bt::INVOICE_LINE_PERIOD_START_DATE,
+                bt::INVOICE_LINE_PERIOD_END_DATE,
+            ],
+        );
+        let allowances = self.line_adjustments(bg::LINE_ALLOWANCE, &LINE_ALLOWANCE, line);
+        let charges = self.line_adjustments(bg::LINE_CHARGE, &LINE_CHARGE, line);
+        // The three prices of one unit go together: the net price is the
+        // gross price less the discount. The quantity they are the prices of
+        // keeps its sign.
+        let net_price = self
+            .signed(bt::ITEM_NET_PRICE, line, true, reverse_prices)
+            .map(UnitPriceAmount);
+        let discount = self
+            .signed(bt::ITEM_PRICE_DISCOUNT, line, false, reverse_prices)
+            .map(UnitPriceAmount);
+        let gross_price = self
+            .signed(bt::ITEM_GROSS_PRICE, line, false, reverse_prices)
+            .map(UnitPriceAmount);
+        let base_quantity = self.optional(bt::ITEM_PRICE_BASE_QUANTITY, line, quantity);
+        let base_quantity_unit = self.optional(
+            bt::ITEM_PRICE_BASE_QUANTITY_UNIT_OF_MEASURE_CODE,
+            line,
+            code,
+        );
+        let category = self.required(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, line, vat_category);
+        let rate = self.optional(bt::INVOICED_ITEM_VAT_RATE, line, percentage);
         let item = self.item(line);
         Some(InvoiceLine {
             identifier: line_identifier?,
@@ -971,10 +1088,43 @@ impl<'a> Builder<'a> {
 
     fn lines(&mut self) -> Option<NonEmpty<InvoiceLine>> {
         let mut lines = Vec::new();
-        for index in self.reader.occurrences(groups::LINE, &[]) {
-            let within = deeper(&[], groups::LINE, index);
+        for index in self.reader.occurrences(bg::LINE, &[]) {
+            let within = deeper(&[], bg::LINE, index);
             lines.push(self.line(&within));
         }
-        self.at_least_one(groups::LINE, lines)
+        self.at_least_one(bg::LINE, lines)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use rust_decimal::Decimal;
+
+    use super::{SignCarrier, sign_carrier};
+
+    #[test]
+    fn the_number_that_carries_the_sign_follows_its_table() {
+        let number = |text: &str| Decimal::from_str(text).ok();
+        let table = [
+            (number("-2"), number("50"), SignCarrier::Quantity),
+            (number("-2"), number("0"), SignCarrier::Quantity),
+            (number("2"), number("-50"), SignCarrier::Prices),
+            (number("0"), number("-50"), SignCarrier::Prices),
+            (number("2"), number("50"), SignCarrier::Quantity),
+            (number("0"), number("0"), SignCarrier::Quantity),
+            (number("-2"), number("-50"), SignCarrier::Quantity),
+            (None, number("-50"), SignCarrier::Quantity),
+            (None, None, SignCarrier::Quantity),
+            (number("2"), None, SignCarrier::Quantity),
+        ];
+        for (quantity, net_price, expected) in table {
+            assert_eq!(
+                sign_carrier(quantity, net_price),
+                expected,
+                "{quantity:?} {net_price:?}"
+            );
+        }
     }
 }

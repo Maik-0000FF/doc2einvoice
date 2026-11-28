@@ -8,10 +8,18 @@
 //! contradict each other and whether the occurrences of a group are counted
 //! without a gap is decided here, so that every part of the invoice is built
 //! on the same answers.
+//!
+//! The entries are sorted once, when the draft is read: by term and place, by
+//! the groups a value is held of, and by the occurrences each group is
+//! counted with. Every question after that is answered from what was sorted,
+//! so that reading an invoice of many lines takes time in proportion to its
+//! entries.
 
-use super::{Problem, ProblemKind, Subject};
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{Problem, ProblemKind, Subject, form};
 use crate::draft::{Draft, Entry, Occurrence};
-use crate::terms::{group_by_number, repeatable_groups, term_by_number};
+use crate::terms::{DataType, group_by_number, repeatable_groups, term_by_number};
 
 /// What a draft holds for a business term that occurs once where it stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,28 +55,66 @@ fn stands(entry: &Entry) -> Result<(), ProblemKind> {
     }
 }
 
-/// Whether a business term belongs to a group, directly or through the
-/// groups that group holds.
-fn belongs_to(term: u16, group: u16) -> bool {
+/// The groups a business term belongs to: its own, and each group around
+/// that one, innermost first.
+fn groups_of(term: u16) -> Vec<u16> {
+    let mut groups = Vec::new();
     let mut current = term_by_number(term).and_then(|term| term.group);
     while let Some(number) = current {
-        if number == group {
-            return true;
-        }
+        groups.push(number);
         current = group_by_number(number).and_then(|group| group.parent);
     }
-    false
+    groups
+}
+
+/// Whether two entries of one business term say the same thing.
+///
+/// A number may be written in more than one way, and two ways of writing one
+/// number are one value. Every other kind of value has one form in a draft:
+/// there the text decides.
+///
+/// | Kind of the term       | First          | Second         | The same |
+/// |------------------------|----------------|----------------|----------|
+/// | any                    | a text         | the same text  | yes      |
+/// | a number               | `19`           | `19.00`        | yes      |
+/// | a number               | `19`           | `20`           | no       |
+/// | a number               | `19`           | `x`            | no       |
+/// | a number               | `x`            | `y`            | no       |
+/// | not a number           | `19`           | `19.00`        | no       |
+/// | a day                  | `2026-11-21`   | `2026-11-22`   | no       |
+/// | any, schemes differ    | a text         | the same text  | no       |
+fn same_value(kind: DataType, first: &Entry, second: &Entry) -> bool {
+    if first.scheme != second.scheme {
+        return false;
+    }
+    if first.text == second.text {
+        return true;
+    }
+    let is_number = matches!(
+        kind,
+        DataType::Amount | DataType::Percentage | DataType::Quantity | DataType::UnitPriceAmount
+    );
+    is_number
+        && matches!(
+            (form::number(&first.text), form::number(&second.text)),
+            (Ok(first), Ok(second)) if first == second
+        )
 }
 
 /// The entries of a draft, as the conversion reads them.
 #[derive(Debug)]
 pub struct Reader<'a> {
     entries: &'a [Entry],
-    /// Whether the entry of the same place stands where its term can stand.
-    /// One that does not was refused when the draft was read and plays no
-    /// further part.
-    stands: Vec<bool>,
-    /// Whether the entry of the same place was taken up or refused.
+    /// The places in the draft of the entries of a term at a place.
+    by_place: BTreeMap<u16, BTreeMap<&'a [Occurrence], Vec<usize>>>,
+    /// The places at which the draft holds a value of a group, or of a group
+    /// that group holds. A place names the occurrences of the repeatable
+    /// groups the group stands in, its own among them.
+    held: BTreeMap<u16, BTreeSet<&'a [Occurrence]>>,
+    /// The occurrences a repeatable group is counted with inside a place.
+    counted: BTreeMap<u16, BTreeMap<&'a [Occurrence], BTreeSet<usize>>>,
+    /// Whether the entry of the same place in the draft was taken up or
+    /// refused.
     settled: Vec<bool>,
     /// What keeps the draft from becoming an invoice, in the order found.
     pub problems: Vec<Problem>,
@@ -80,15 +126,45 @@ impl<'a> Reader<'a> {
     pub fn new(draft: &'a Draft) -> Self {
         let mut reader = Self {
             entries: &draft.entries,
-            stands: vec![true; draft.entries.len()],
+            by_place: BTreeMap::new(),
+            held: BTreeMap::new(),
+            counted: BTreeMap::new(),
             settled: vec![false; draft.entries.len()],
             problems: Vec::new(),
         };
         for (place, entry) in draft.entries.iter().enumerate() {
             if let Err(kind) = stands(entry) {
-                reader.stands[place] = false;
                 reader.settled[place] = true;
                 reader.problem(Subject::Term(entry.term), &entry.within, kind);
+                continue;
+            }
+            let within = entry.within.as_slice();
+            reader
+                .by_place
+                .entry(entry.term)
+                .or_default()
+                .entry(within)
+                .or_default()
+                .push(place);
+            for (depth, occurrence) in within.iter().enumerate() {
+                reader
+                    .counted
+                    .entry(occurrence.group)
+                    .or_default()
+                    .entry(&within[..depth])
+                    .or_default()
+                    .insert(occurrence.index);
+            }
+            for group in groups_of(entry.term) {
+                // The place of a group names as many occurrences as there
+                // are repeatable groups it stands in, and those are the
+                // outermost ones of the entry.
+                let depth = repeatable_groups(Some(group)).len().min(within.len());
+                reader
+                    .held
+                    .entry(group)
+                    .or_default()
+                    .insert(&within[..depth]);
             }
         }
         reader
@@ -103,34 +179,34 @@ impl<'a> Reader<'a> {
         });
     }
 
-    /// The entries that still play a part, each with its place in the draft.
-    fn open(&self) -> impl Iterator<Item = (usize, &'a Entry)> + '_ {
-        // An entry that was taken up may be asked for again.
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(place, _)| self.stands[*place])
+    /// The places in the draft of the entries of a term at a place.
+    fn places(&self, term: u16, within: &[Occurrence]) -> &[usize] {
+        self.by_place
+            .get(&term)
+            .and_then(|places| places.get(within))
+            .map_or(&[], Vec::as_slice)
     }
 
-    /// Every value of a term at a place, each once, in the order entered,
-    /// and takes the entries up. Two entries are one value when their text
-    /// and their scheme are the same.
-    pub fn values(&mut self, term: u16, within: &[Occurrence]) -> Vec<&'a Entry> {
+    /// The values among the entries of a term at a place, each once, in the
+    /// order entered.
+    fn distinct(&self, term: u16, within: &[Occurrence]) -> Vec<&'a Entry> {
+        let kind = term_by_number(term).map_or(DataType::Text, |term| term.data_type);
         let mut values: Vec<&'a Entry> = Vec::new();
-        let mut taken = Vec::new();
-        for (place, entry) in self.open() {
-            if entry.term != term || entry.within != within {
-                continue;
-            }
-            taken.push(place);
-            if !values
-                .iter()
-                .any(|value| value.text == entry.text && value.scheme == entry.scheme)
-            {
+        for &place in self.places(term, within) {
+            let entry = &self.entries[place];
+            if !values.iter().any(|value| same_value(kind, value, entry)) {
                 values.push(entry);
             }
         }
-        for place in taken {
+        values
+    }
+
+    /// Every value of a term at a place, each once, in the order entered,
+    /// and takes the entries up. Of two entries that say the same thing the
+    /// first is the value.
+    pub fn values(&mut self, term: u16, within: &[Occurrence]) -> Vec<&'a Entry> {
+        let values = self.distinct(term, within);
+        for place in self.places(term, within).to_vec() {
             self.settled[place] = true;
         }
         values
@@ -143,9 +219,8 @@ impl<'a> Reader<'a> {
     /// |------------------------------------------|--------------------------|
     /// | none                                     | nothing                  |
     /// | one                                      | that value               |
-    /// | several with the same text and scheme    | that value               |
-    /// | several with different texts             | a conflict, noted        |
-    /// | several that differ in the scheme only   | a conflict, noted        |
+    /// | several that say the same thing          | the first of them        |
+    /// | several that say different things        | a conflict, noted        |
     pub fn value(&mut self, term: u16, within: &[Occurrence]) -> Found<'a> {
         match self.values(term, within).as_slice() {
             [] => Found::Nothing,
@@ -161,20 +236,19 @@ impl<'a> Reader<'a> {
     /// its entries up or noting anything. None where the draft holds no
     /// value or contradicts itself.
     pub fn peek(&self, term: u16, within: &[Occurrence]) -> Option<&'a str> {
-        let mut texts = self
-            .open()
-            .filter(|(_, entry)| entry.term == term && entry.within == within)
-            .map(|(_, entry)| entry.text.as_str());
-        let first = texts.next()?;
-        texts.all(|text| text == first).then_some(first)
+        match self.distinct(term, within).as_slice() {
+            [entry] => Some(entry.text.as_str()),
+            _ => None,
+        }
     }
 
     /// Whether the draft holds a value of a group, or of a group it holds, at
     /// a place. The place names the occurrences of the repeatable groups the
     /// group stands in, its own among them.
     pub fn holds(&self, group: u16, within: &[Occurrence]) -> bool {
-        self.open()
-            .any(|(_, entry)| belongs_to(entry.term, group) && entry.within.starts_with(within))
+        self.held
+            .get(&group)
+            .is_some_and(|places| places.contains(within))
     }
 
     /// The occurrences of a repeatable group at a place, in order. The place
@@ -195,15 +269,12 @@ impl<'a> Reader<'a> {
     /// | 0 and the highest number      | both         | a gap at 1                  |
     /// | the highest number alone      | that one     | a gap at 0                  |
     pub fn occurrences(&mut self, group: u16, within: &[Occurrence]) -> Vec<usize> {
-        let mut named: Vec<usize> = self
-            .open()
-            .filter(|(_, entry)| belongs_to(entry.term, group) && entry.within.starts_with(within))
-            .filter_map(|(_, entry)| entry.within.get(within.len()))
-            .filter(|occurrence| occurrence.group == group)
-            .map(|occurrence| occurrence.index)
-            .collect();
-        named.sort_unstable();
-        named.dedup();
+        let named: Vec<usize> = self
+            .counted
+            .get(&group)
+            .and_then(|places| places.get(within))
+            .map(|indices| indices.iter().copied().collect())
+            .unwrap_or_default();
         let mut expected = Some(0);
         for index in &named {
             // After the highest number there is no next one, and nothing
@@ -244,13 +315,11 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Reader, belongs_to, stands};
+    use super::{Found, Reader, groups_of, same_value, stands};
     use crate::conversion::{Problem, ProblemKind, Subject};
     use crate::draft::{Draft, Entry, Occurrence, Origin, Scheme};
-
-    const LINE: u16 = 25;
-    const ATTRIBUTE: u16 = 32;
-    const BREAKDOWN: u16 = 23;
+    use crate::numbers::{bg, bt};
+    use crate::terms::DataType;
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }
@@ -264,20 +333,35 @@ mod tests {
         Draft { entries }
     }
 
+    fn scheme() -> Scheme {
+        Scheme {
+            identifier: "0088".to_owned(),
+            version: None,
+        }
+    }
+
     #[test]
     fn where_an_entry_stands_follows_its_table() {
+        let line = at(bg::LINE, 0);
+        let attribute = at(bg::ITEM_ATTRIBUTE, 1);
         let table = [
-            (entry(1, &[], "x"), Ok(())),
-            (entry(153, &[at(LINE, 0)], "x"), Ok(())),
-            (entry(160, &[at(LINE, 0), at(ATTRIBUTE, 1)], "x"), Ok(())),
-            (entry(1, &[at(LINE, 0)], "x"), Err(ProblemKind::Misplaced)),
-            (entry(153, &[], "x"), Err(ProblemKind::Misplaced)),
+            (entry(bt::INVOICE_NUMBER, &[], "x"), Ok(())),
+            (entry(bt::ITEM_NAME, &[line], "x"), Ok(())),
             (
-                entry(153, &[at(BREAKDOWN, 0)], "x"),
+                entry(bt::ITEM_ATTRIBUTE_NAME, &[line, attribute], "x"),
+                Ok(()),
+            ),
+            (
+                entry(bt::INVOICE_NUMBER, &[line], "x"),
+                Err(ProblemKind::Misplaced),
+            ),
+            (entry(bt::ITEM_NAME, &[], "x"), Err(ProblemKind::Misplaced)),
+            (
+                entry(bt::ITEM_NAME, &[at(bg::VAT_BREAKDOWN, 0)], "x"),
                 Err(ProblemKind::Misplaced),
             ),
             (
-                entry(160, &[at(ATTRIBUTE, 0), at(LINE, 0)], "x"),
+                entry(bt::ITEM_ATTRIBUTE_NAME, &[attribute, line], "x"),
                 Err(ProblemKind::Misplaced),
             ),
             (entry(4, &[], "x"), Err(ProblemKind::UnknownTerm)),
@@ -291,26 +375,55 @@ mod tests {
 
     #[test]
     fn a_term_belongs_to_its_group_and_to_the_groups_around_it() {
-        // BT-160 stands in BG-32, in BG-31, in BG-25.
-        assert!(belongs_to(160, 32));
-        assert!(belongs_to(160, 31));
-        assert!(belongs_to(160, 25));
-        assert!(!belongs_to(160, 29));
-        // BT-1 stands in no group.
-        assert!(!belongs_to(1, 25));
-        assert!(!belongs_to(999, 25));
+        assert_eq!(
+            groups_of(bt::ITEM_ATTRIBUTE_NAME),
+            [bg::ITEM_ATTRIBUTE, bg::ITEM, bg::LINE]
+        );
+        assert_eq!(groups_of(bt::SELLER_CITY), [bg::SELLER_ADDRESS, bg::SELLER]);
+        // The number of the invoice stands in no group.
+        assert_eq!(groups_of(bt::INVOICE_NUMBER), []);
+        assert_eq!(groups_of(999), []);
+    }
+
+    #[test]
+    fn whether_two_entries_say_the_same_follows_its_table() {
+        let plain = |text: &str| entry(bt::SELLER_NAME, &[], text);
+        let table = [
+            (DataType::Text, "Sample", "Sample", true),
+            (DataType::Amount, "19", "19.00", true),
+            (DataType::Percentage, "19", "19.0", true),
+            (DataType::Quantity, "-2", "-2.000", true),
+            (DataType::UnitPriceAmount, "0.5", "0.50", true),
+            (DataType::Amount, "19", "20", false),
+            (DataType::Amount, "19", "x", false),
+            (DataType::Amount, "x", "y", false),
+            (DataType::Text, "19", "19.00", false),
+            (DataType::Identifier, "19", "19.00", false),
+            (DataType::Date, "2026-11-21", "2026-11-22", false),
+        ];
+        for (kind, first, second, expected) in table {
+            assert_eq!(
+                same_value(kind, &plain(first), &plain(second)),
+                expected,
+                "{kind:?} {first} {second}"
+            );
+        }
+        // The scheme belongs to the value.
+        let formed = plain("4711").formed_after(scheme());
+        assert!(!same_value(DataType::Identifier, &plain("4711"), &formed));
+        assert!(same_value(DataType::Identifier, &formed, &formed.clone()));
     }
 
     #[test]
     fn an_entry_that_stands_nowhere_is_refused_and_plays_no_part() {
-        let draft = draft(vec![entry(153, &[], "Apple"), entry(4, &[], "x")]);
+        let draft = draft(vec![entry(bt::ITEM_NAME, &[], "Apple"), entry(4, &[], "x")]);
         let mut reader = Reader::new(&draft);
 
         assert_eq!(
             reader.problems,
             [
                 Problem {
-                    subject: Subject::Term(153),
+                    subject: Subject::Term(bt::ITEM_NAME),
                     within: Vec::new(),
                     kind: ProblemKind::Misplaced,
                 },
@@ -321,34 +434,44 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(reader.value(153, &[]), Found::Nothing);
-        assert!(!reader.holds(LINE, &[]));
+        assert_eq!(reader.value(bt::ITEM_NAME, &[]), Found::Nothing);
+        assert!(!reader.holds(bg::LINE, &[at(bg::LINE, 0)]));
+        assert!(reader.occurrences(bg::LINE, &[]).is_empty());
         reader.refuse_what_is_left();
         assert_eq!(reader.problems.len(), 2);
     }
 
     #[test]
     fn the_value_of_a_term_follows_its_table() {
-        let scheme = Scheme {
-            identifier: "0088".to_owned(),
-            version: None,
-        };
         let draft = draft(vec![
-            entry(1, &[], "RE-1"),
-            entry(27, &[], "Sample"),
-            entry(27, &[], "Sample"),
-            entry(44, &[], "One"),
-            entry(44, &[], "Another"),
-            entry(46, &[], "123"),
-            entry(46, &[], "123").formed_after(scheme),
+            entry(bt::INVOICE_NUMBER, &[], "RE-1"),
+            entry(bt::SELLER_NAME, &[], "Sample"),
+            entry(bt::SELLER_NAME, &[], "Sample"),
+            entry(bt::BUYER_NAME, &[], "One"),
+            entry(bt::BUYER_NAME, &[], "Another"),
+            entry(bt::BUYER_IDENTIFIER, &[], "123"),
+            entry(bt::BUYER_IDENTIFIER, &[], "123").formed_after(scheme()),
+            entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119.00"),
+            entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119"),
         ]);
         let mut reader = Reader::new(&draft);
 
-        assert_eq!(reader.value(2, &[]), Found::Nothing);
-        assert_eq!(reader.value(1, &[]), Found::One(&draft.entries[0]));
-        assert_eq!(reader.value(27, &[]), Found::One(&draft.entries[1]));
-        assert_eq!(reader.value(44, &[]), Found::Conflict);
-        assert_eq!(reader.value(46, &[]), Found::Conflict);
+        assert_eq!(reader.value(bt::INVOICE_ISSUE_DATE, &[]), Found::Nothing);
+        assert_eq!(
+            reader.value(bt::INVOICE_NUMBER, &[]),
+            Found::One(&draft.entries[0])
+        );
+        assert_eq!(
+            reader.value(bt::SELLER_NAME, &[]),
+            Found::One(&draft.entries[1])
+        );
+        assert_eq!(reader.value(bt::BUYER_NAME, &[]), Found::Conflict);
+        assert_eq!(reader.value(bt::BUYER_IDENTIFIER, &[]), Found::Conflict);
+        // One number written in two ways is one value: the first entered.
+        assert_eq!(
+            reader.value(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[]),
+            Found::One(&draft.entries[7])
+        );
         assert_eq!(
             reader
                 .problems
@@ -356,8 +479,8 @@ mod tests {
                 .map(|problem| (problem.subject, problem.kind))
                 .collect::<Vec<_>>(),
             [
-                (Subject::Term(44), ProblemKind::Conflict),
-                (Subject::Term(46), ProblemKind::Conflict),
+                (Subject::Term(bt::BUYER_NAME), ProblemKind::Conflict),
+                (Subject::Term(bt::BUYER_IDENTIFIER), ProblemKind::Conflict),
             ]
         );
         // Every entry was taken up, the contradicting ones as well.
@@ -367,19 +490,23 @@ mod tests {
 
     #[test]
     fn a_peek_takes_nothing_up_and_notes_nothing() {
+        let total = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
         let draft = draft(vec![
-            entry(3, &[], "381"),
-            entry(112, &[], "-5"),
-            entry(112, &[], "5"),
+            entry(bt::INVOICE_TYPE_CODE, &[], "381"),
+            entry(total, &[], "-5"),
+            entry(total, &[], "5"),
+            entry(bt::PAID_AMOUNT, &[], "5"),
+            entry(bt::PAID_AMOUNT, &[], "5.00"),
         ]);
         let mut reader = Reader::new(&draft);
 
-        assert_eq!(reader.peek(3, &[]), Some("381"));
-        assert_eq!(reader.peek(112, &[]), None);
-        assert_eq!(reader.peek(1, &[]), None);
+        assert_eq!(reader.peek(bt::INVOICE_TYPE_CODE, &[]), Some("381"));
+        assert_eq!(reader.peek(total, &[]), None);
+        assert_eq!(reader.peek(bt::PAID_AMOUNT, &[]), Some("5"));
+        assert_eq!(reader.peek(bt::INVOICE_NUMBER, &[]), None);
         assert!(reader.problems.is_empty());
         reader.refuse_what_is_left();
-        assert_eq!(reader.problems.len(), 3);
+        assert_eq!(reader.problems.len(), 5);
     }
 
     #[test]
@@ -388,7 +515,7 @@ mod tests {
             draft(
                 indices
                     .iter()
-                    .map(|&index| entry(153, &[at(LINE, index)], "Item"))
+                    .map(|&index| entry(bt::ITEM_NAME, &[at(bg::LINE, index)], "Item"))
                     .collect(),
             )
         };
@@ -406,13 +533,13 @@ mod tests {
             let draft = lines(named);
             let mut reader = Reader::new(&draft);
 
-            assert_eq!(reader.occurrences(LINE, &[]), expected, "{named:?}");
+            assert_eq!(reader.occurrences(bg::LINE, &[]), expected, "{named:?}");
             assert_eq!(
                 reader.problems,
                 gaps.iter()
                     .map(|&index| Problem {
-                        subject: Subject::Group(LINE),
-                        within: vec![at(LINE, index)],
+                        subject: Subject::Group(bg::LINE),
+                        within: vec![at(bg::LINE, index)],
                         kind: ProblemKind::Gap,
                     })
                     .collect::<Vec<_>>(),
@@ -422,20 +549,35 @@ mod tests {
     }
 
     #[test]
-    fn a_group_inside_a_group_is_counted_in_its_own_occurrence() {
+    fn a_group_inside_a_group_is_counted_and_held_in_its_own_occurrence() {
+        let name = bt::ITEM_ATTRIBUTE_NAME;
+        let attribute = |line, index| [at(bg::LINE, line), at(bg::ITEM_ATTRIBUTE, index)];
         let draft = draft(vec![
-            entry(160, &[at(LINE, 0), at(ATTRIBUTE, 0)], "Colour"),
-            entry(160, &[at(LINE, 1), at(ATTRIBUTE, 0)], "Size"),
-            entry(160, &[at(LINE, 1), at(ATTRIBUTE, 1)], "Weight"),
+            entry(name, &attribute(0, 0), "Colour"),
+            entry(name, &attribute(1, 0), "Size"),
+            entry(name, &attribute(1, 1), "Weight"),
+            entry(bt::SELLER_CITY, &[], "Sample City"),
         ]);
         let mut reader = Reader::new(&draft);
+        let second = [at(bg::LINE, 1)];
 
-        assert_eq!(reader.occurrences(LINE, &[]), [0, 1]);
-        assert_eq!(reader.occurrences(ATTRIBUTE, &[at(LINE, 0)]), [0]);
-        assert_eq!(reader.occurrences(ATTRIBUTE, &[at(LINE, 1)]), [0, 1]);
-        assert!(reader.holds(31, &[at(LINE, 1)]));
-        assert!(!reader.holds(29, &[at(LINE, 1)]));
-        assert!(!reader.holds(LINE, &[at(LINE, 2)]));
+        assert_eq!(reader.occurrences(bg::LINE, &[]), [0, 1]);
+        assert_eq!(
+            reader.occurrences(bg::ITEM_ATTRIBUTE, &[at(bg::LINE, 0)]),
+            [0]
+        );
+        assert_eq!(reader.occurrences(bg::ITEM_ATTRIBUTE, &second), [0, 1]);
+        // A value of an attribute is a value of the item and of the line.
+        assert!(reader.holds(bg::ITEM_ATTRIBUTE, &attribute(1, 1)));
+        assert!(reader.holds(bg::ITEM, &second));
+        assert!(reader.holds(bg::LINE, &second));
+        assert!(!reader.holds(bg::PRICE, &second));
+        assert!(!reader.holds(bg::LINE, &[at(bg::LINE, 2)]));
+        assert!(!reader.holds(bg::ITEM_ATTRIBUTE, &attribute(0, 1)));
+        // A value of the address of the seller is a value of the seller.
+        assert!(reader.holds(bg::SELLER_ADDRESS, &[]));
+        assert!(reader.holds(bg::SELLER, &[]));
+        assert!(!reader.holds(bg::BUYER, &[]));
         assert!(reader.problems.is_empty());
     }
 }

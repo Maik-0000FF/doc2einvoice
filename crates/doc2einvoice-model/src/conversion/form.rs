@@ -10,7 +10,7 @@
 
 use std::str::FromStr;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 
 use super::ProblemKind;
@@ -75,22 +75,33 @@ pub fn number(text: &str) -> Result<Decimal, ProblemKind> {
     }
 }
 
+/// The first and the last year a day of an invoice lies in. A draft writes a
+/// year in four digits; the reader of dates also takes the year 0, years
+/// before it and years of five digits, which are no year of an invoice.
+const FIRST_YEAR: i32 = 1;
+const LAST_YEAR: i32 = 9999;
+
 /// The day a draft wrote.
 ///
-/// | Text          | Outcome                                          |
-/// |---------------|--------------------------------------------------|
-/// | `2026-11-21`  | the day                                          |
-/// | `2026-1-5`    | refused: a draft writes two digits               |
-/// | `21.11.2026`  | refused: the form of a page, not of a draft      |
-/// | `2026-02-30`  | refused: no such day                             |
-/// | `2026-11-21 ` | refused                                          |
-/// | `+2026-11-21` | refused                                          |
-/// | empty         | refused                                          |
+/// | Text                            | Outcome                                     |
+/// |---------------------------------|---------------------------------------------|
+/// | `2026-11-21`                    | the day                                     |
+/// | `0001-01-01`, `9999-12-31`      | the day: the first and the last year        |
+/// | `0000-01-01`                    | refused: no year 0                          |
+/// | `-0001-01-01`                   | refused: no year before the first           |
+/// | `10000-01-01`, `+10000-01-01`   | refused: a year has four digits             |
+/// | `2026-1-5`                      | refused: a draft writes two digits          |
+/// | `21.11.2026`                    | refused: the form of a page, not of a draft |
+/// | `2026-02-30`                    | refused: no such day                        |
+/// | `2026-11-21 `                   | refused                                     |
+/// | `+2026-11-21`                   | refused                                     |
+/// | empty                           | refused                                     |
 pub fn date(text: &str) -> Result<NaiveDate, ProblemKind> {
     let day = NaiveDate::parse_from_str(text, DATE_FORMAT).map_err(|_| ProblemKind::NotADate)?;
     // The reader of dates takes more than the one form; written back, a day
     // in that form is the text itself.
-    if day.format(DATE_FORMAT).to_string() == text {
+    let in_the_form = day.format(DATE_FORMAT).to_string() == text;
+    if in_the_form && (FIRST_YEAR..=LAST_YEAR).contains(&day.year()) {
         Ok(day)
     } else {
         Err(ProblemKind::NotADate)
@@ -213,7 +224,16 @@ mod tests {
         let day = NaiveDate::from_ymd_opt(2026, 11, 21);
 
         assert_eq!(date("2026-11-21").ok(), day);
+        assert_eq!(date("0001-01-01").ok(), NaiveDate::from_ymd_opt(1, 1, 1));
+        assert_eq!(
+            date("9999-12-31").ok(),
+            NaiveDate::from_ymd_opt(9999, 12, 31)
+        );
         for text in [
+            "0000-01-01",
+            "-0001-01-01",
+            "10000-01-01",
+            "+10000-01-01",
             "2026-1-5",
             "21.11.2026",
             "2026-02-30",
