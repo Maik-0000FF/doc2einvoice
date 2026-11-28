@@ -22,7 +22,9 @@
 //!
 //! What a rule of the standard says about the content of an invoice, as that
 //! its totals add up, is not checked here. The validation rules check it
-//! against the written invoice.
+//! against the written invoice. One kind of content is refused here all the
+//! same: a negative price of one unit, because the reversal of the signs of a
+//! credit note has to know that no price takes part in it.
 //!
 //! # The sign of a credit note
 //!
@@ -80,7 +82,9 @@ pub enum ProblemKind {
     /// The amount has more decimal places than an amount may have.
     TooManyDecimals,
     /// A price of one unit is negative: the net price, the gross price, or
-    /// the discount between the two.
+    /// the discount between the two. Whoever has it corrected settles the
+    /// invoiced quantity with it: the two together make the net amount of the
+    /// line, and the conversion does not check that they do.
     NegativePrice,
     /// The code is not one its list holds, or not in the form of its list.
     UnknownCode,

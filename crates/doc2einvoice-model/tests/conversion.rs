@@ -814,47 +814,93 @@ fn signs_are_reversed_for_nothing_but_a_credit_note_with_a_negative_total() {
     }
 }
 
-/// A negative price of one unit is refused: on a credit note whose signs are
-/// reversed, and on every other invoice.
-#[test]
-fn a_negative_price_of_one_unit_is_refused_on_every_invoice() {
-    let line = [at(LINE, 0)];
-    let prices: [(u16, &str); 3] = [(146, "-50"), (147, "-5"), (148, "-55")];
-    for (term, text) in prices {
-        // An invoice with every other value as the standard asks for it.
-        let mut on_invoice = without(term);
-        on_invoice.push(entry(term, &line, text));
-        assert_eq!(
-            problems(on_invoice),
-            [term_problem(term, &line, ProblemKind::NegativePrice)],
-            "BT-{term} on an invoice"
-        );
+/// The three prices of one unit: net, discount, gross.
+const PRICES: [u16; 3] = [146, 147, 148];
 
-        // A credit note printed with a negative total: nothing is reversed
-        // for the price, and it is refused all the same.
-        let mut on_credit_note: Vec<Entry> = credit_note("381", "-")
-            .into_iter()
-            .filter(|entry| !(entry.term == term && entry.within == line))
-            .collect();
-        on_credit_note.push(entry(term, &line, text));
-        assert_eq!(
-            problems(on_credit_note),
-            [term_problem(term, &line, ProblemKind::NegativePrice)],
-            "BT-{term} on a credit note"
-        );
+/// The least draft, or a credit note printed with a negative total, with
+/// one price of its first line given the text and the scheme named.
+fn priced(
+    credit_note_printed_negative: bool,
+    term: u16,
+    text: &str,
+    formed: Option<Scheme>,
+) -> Vec<Entry> {
+    let line = [at(LINE, 0)];
+    let base = if credit_note_printed_negative {
+        credit_note("381", "-")
+    } else {
+        least()
+    };
+    let mut entries: Vec<Entry> = base
+        .into_iter()
+        .filter(|entry| !(entry.term == term && entry.within == line))
+        .collect();
+    let added = entry(term, &line, text);
+    entries.push(match formed {
+        Some(scheme) => added.formed_after(scheme),
+        None => added,
+    });
+    entries
+}
+
+/// Every row of the table of a price, for each of the three prices, on an
+/// invoice and on a credit note whose signs are reversed.
+#[test]
+fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
+    let line = [at(LINE, 0)];
+    let refused: [(&str, Option<Scheme>, ProblemKind); 5] = [
+        ("-50", None, ProblemKind::NegativePrice),
+        ("-0.01", None, ProblemKind::NegativePrice),
+        ("-fifty", None, ProblemKind::NotANumber),
+        (
+            "50",
+            Some(scheme("0088", None)),
+            ProblemKind::SchemeNotAllowed,
+        ),
+        (" ", None, ProblemKind::Blank),
+    ];
+    let taken = [
+        ("50", "50"),
+        ("0", "0"),
+        ("-0", "0"),
+        ("0.12345", "0.12345"),
+    ];
+    for term in PRICES {
+        for reversed in [false, true] {
+            for (text, formed, kind) in &refused {
+                assert_eq!(
+                    problems(priced(reversed, term, text, formed.clone())),
+                    [term_problem(term, &line, *kind)],
+                    "BT-{term} {text:?}, signs reversed: {reversed}"
+                );
+            }
+            for (text, expected) in taken {
+                let made = invoice(priced(reversed, term, text, None));
+                let price = &made.lines.first().price;
+                let read = match term {
+                    146 => Some(price.net_price),
+                    147 => price.discount,
+                    _ => price.gross_price,
+                };
+                // A price keeps its sign also where the signs of the credit
+                // note are reversed.
+                assert_eq!(
+                    read,
+                    Some(UnitPriceAmount(decimal(expected))),
+                    "BT-{term} {text:?}, signs reversed: {reversed}"
+                );
+            }
+        }
     }
-    // Zero is no negative price, however it is written; a discount and a
-    // gross price may be there or not.
-    let made = invoice(with(vec![
-        entry(147, &line, "-0"),
-        entry(148, &line, "50.00"),
-    ]));
-    let price = &made.lines.first().price;
-    assert_eq!(price.discount, Some(UnitPriceAmount(decimal("0"))));
-    assert_eq!(price.gross_price, Some(UnitPriceAmount(decimal("50"))));
-    // A price that is no number is refused as such, not as negative.
+    // The discount and the gross price may be missing; the net price may not.
+    let least_invoice = invoice(least());
+    let line_prices = &least_invoice.lines.first().price;
     assert_eq!(
-        problems(replaced(146, "-fifty")),
-        [term_problem(146, &line, ProblemKind::NotANumber)]
+        (line_prices.discount, line_prices.gross_price),
+        (None, None)
+    );
+    assert_eq!(
+        problems(without(146)),
+        [term_problem(146, &line, ProblemKind::Missing)]
     );
 }

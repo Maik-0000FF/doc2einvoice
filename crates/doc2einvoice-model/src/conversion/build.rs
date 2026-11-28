@@ -241,6 +241,11 @@ fn deeper(within: &[Occurrence], group: u16, index: usize) -> Vec<Occurrence> {
 /// what one unit costs, and nothing printed says a negative one was meant
 /// the other way round.
 ///
+/// The price is not corrected alone. Price and invoiced quantity together
+/// make the net amount of the line, and nothing here checks that they still
+/// do once one of them is changed: a line printed as one unit at -50.00 whose
+/// price alone is set to 50.00 passes, and no longer adds up.
+///
 /// | Price as written          | Outcome                         |
 /// |---------------------------|---------------------------------|
 /// | positive                  | the price                       |
@@ -248,6 +253,7 @@ fn deeper(within: &[Occurrence], group: u16, index: usize) -> Vec<Occurrence> {
 /// | negative                  | refused: negative price         |
 /// | not a number              | refused: not a number           |
 /// | beside a scheme           | refused: scheme not allowed     |
+/// | empty, or only spaces     | not asked here: refused before, as blank |
 /// | missing                   | not asked here: none, or missing where the standard asks for the price |
 fn price(entry: &Entry) -> Result<UnitPriceAmount, ProblemKind> {
     let value = number(entry)?;
@@ -1012,8 +1018,9 @@ impl<'a> Builder<'a> {
         );
         let allowances = self.line_adjustments(bg::LINE_ALLOWANCE, &LINE_ALLOWANCE, line);
         let charges = self.line_adjustments(bg::LINE_CHARGE, &LINE_CHARGE, line);
-        // The prices of one unit and the quantity they are the prices of keep
-        // their signs: they say what one unit costs, not what was invoiced.
+        // The prices of one unit keep their signs, and so does the quantity
+        // they are the prices of, the price base quantity: they say what one
+        // unit costs, not what was invoiced.
         let net_price = self.required(bt::ITEM_NET_PRICE, line, price);
         let discount = self.optional(bt::ITEM_PRICE_DISCOUNT, line, price);
         let gross_price = self.optional(bt::ITEM_GROSS_PRICE, line, price);

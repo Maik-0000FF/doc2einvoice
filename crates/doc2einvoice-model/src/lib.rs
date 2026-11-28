@@ -46,12 +46,12 @@ pub use line::{
     InvoiceLine, ItemAttribute, ItemInformation, LineAdjustment, LineVat, PriceDetails,
 };
 pub use list::NonEmpty;
-pub use numbers::{bg, bt};
+pub use numbers::{LAST_GROUP, LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
-    DataType, GROUPS, Group, LAST_GROUP, LAST_TERM, TERMS, Term, UNASSIGNED_TERMS, group_by_number,
-    group_id, group_number, repeatable_groups, term_by_id, term_by_number,
+    DataType, GROUPS, Group, TERMS, Term, group_by_number, group_id, group_number,
+    repeatable_groups, term_by_id, term_by_number,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::UNIT_CODES;

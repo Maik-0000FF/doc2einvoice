@@ -6,22 +6,13 @@
 //! belongs to. Labels for a form and the comparison of values read from a
 //! page take them from here.
 
-use crate::numbers::{bg, bt};
+use crate::numbers::{LAST_GROUP, bg, bt};
 
 /// What the identifier of a business term starts with, as in `BT-27`.
 const TERM_PREFIX: &str = "BT-";
 
 /// What the identifier of a business group starts with, as in `BG-25`.
 const GROUP_PREFIX: &str = "BG-";
-
-/// The highest number of a business term in EN 16931-1:2017.
-pub const LAST_TERM: u16 = bt::LAST;
-
-/// The numbers up to [`LAST_TERM`] the standard assigns no term: BT-4.
-pub const UNASSIGNED_TERMS: [u16; 1] = bt::UNASSIGNED;
-
-/// The business groups are numbered from 1 to this.
-pub const LAST_GROUP: u16 = bg::LAST;
 
 /// The semantic data type of a business term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1202,9 +1193,11 @@ fn number_after(id: &str, prefix: &str) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
+    use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS};
+
     use super::{
-        GROUPS, LAST_GROUP, LAST_TERM, TERMS, UNASSIGNED_TERMS, group_by_number, group_id,
-        group_number, repeatable_groups, term_by_id, term_by_number,
+        GROUPS, LAST_GROUP, TERMS, group_by_number, group_id, group_number, repeatable_groups,
+        term_by_id, term_by_number,
     };
 
     #[test]
