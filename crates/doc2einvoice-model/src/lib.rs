@@ -7,6 +7,9 @@
 //! writing UBL and CII, and the form the user confirms all work towards. It
 //! reads and writes nothing itself.
 //!
+//! What reads a document fills a [`Draft`]; [`invoice_from_draft`] makes the
+//! [`Invoice`] from it, or says what stands in the way.
+//!
 //! Every business term (BT) and business group (BG) of the standard is a
 //! field or a type here, named after what it means; the identifier of the
 //! standard is given in its documentation. Its cardinality is its type: a
@@ -17,11 +20,13 @@
 //! more terms mandatory, such as XRechnung. Such a usage is checked by its own
 //! validation rules.
 
+mod conversion;
 mod delivery;
 mod draft;
 mod invoice;
 mod line;
 mod list;
+mod numbers;
 mod party;
 mod payment;
 mod terms;
@@ -29,6 +34,9 @@ mod totals;
 mod unit_codes;
 mod values;
 
+pub use conversion::{
+    Adjustment, AdjustmentReason, Conversion, Problem, ProblemKind, Subject, invoice_from_draft,
+};
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
 pub use invoice::{
@@ -38,11 +46,12 @@ pub use line::{
     InvoiceLine, ItemAttribute, ItemInformation, LineAdjustment, LineVat, PriceDetails,
 };
 pub use list::NonEmpty;
+pub use numbers::{LAST_GROUP, LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
-    DataType, LAST_GROUP, LAST_TERM, TERMS, Term, UNASSIGNED_TERMS, group_id, group_number,
-    term_by_id, term_by_number,
+    DataType, GROUPS, Group, TERMS, Term, group_by_number, group_id, group_number,
+    repeatable_groups, term_by_id, term_by_number,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::UNIT_CODES;
