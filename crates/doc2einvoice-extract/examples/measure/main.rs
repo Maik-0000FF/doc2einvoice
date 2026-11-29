@@ -364,16 +364,14 @@ mod tests {
 
     use super::{Count, Place, cell, pdf_files, tally};
 
-    /// The business group of an invoice line, and two terms: the invoice
-    /// number and the item name.
-    const LINE: u16 = bg::LINE;
-    const NUMBER: u16 = bt::INVOICE_NUMBER;
-    const ITEM: u16 = bt::ITEM_NAME;
     /// A number the model assigns no term.
     const UNKNOWN: u16 = UNASSIGNED_TERMS[0];
 
     fn line(index: usize) -> Occurrence {
-        Occurrence { group: LINE, index }
+        Occurrence {
+            group: bg::LINE,
+            index,
+        }
     }
 
     fn entry(term: u16, occurrence: Option<Occurrence>, text: &str) -> Entry {
@@ -414,36 +412,57 @@ mod tests {
 
     #[test]
     fn tallies_follow_their_table() {
-        let a = [(NUMBER, None, "A")];
+        let a = [(bt::INVOICE_NUMBER, None, "A")];
         assert_eq!(
-            counted(&[entry(NUMBER, None, "A")], &a, NUMBER),
+            counted(
+                &[entry(bt::INVOICE_NUMBER, None, "A")],
+                &a,
+                bt::INVOICE_NUMBER
+            ),
             count(1, 1, 1)
         );
-        assert_eq!(counted(&[], &a, NUMBER), count(1, 0, 0));
+        assert_eq!(counted(&[], &a, bt::INVOICE_NUMBER), count(1, 0, 0));
         assert_eq!(
-            counted(&[entry(NUMBER, None, "A")], &[], NUMBER),
+            counted(
+                &[entry(bt::INVOICE_NUMBER, None, "A")],
+                &[],
+                bt::INVOICE_NUMBER
+            ),
             count(0, 1, 0)
         );
-        let lines = [(ITEM, Some(line(0)), "A"), (ITEM, Some(line(1)), "B")];
+        let lines = [
+            (bt::ITEM_NAME, Some(line(0)), "A"),
+            (bt::ITEM_NAME, Some(line(1)), "B"),
+        ];
         let placed = [
-            entry(ITEM, Some(line(0)), "A"),
-            entry(ITEM, Some(line(1)), "B"),
+            entry(bt::ITEM_NAME, Some(line(0)), "A"),
+            entry(bt::ITEM_NAME, Some(line(1)), "B"),
         ];
-        assert_eq!(counted(&placed, &lines, ITEM), count(2, 2, 2));
+        assert_eq!(counted(&placed, &lines, bt::ITEM_NAME), count(2, 2, 2));
         let swapped = [
-            entry(ITEM, Some(line(0)), "B"),
-            entry(ITEM, Some(line(1)), "A"),
+            entry(bt::ITEM_NAME, Some(line(0)), "B"),
+            entry(bt::ITEM_NAME, Some(line(1)), "A"),
         ];
-        assert_eq!(counted(&swapped, &lines, ITEM), count(2, 2, 0));
-        let twice = [(NUMBER, None, "A"), (NUMBER, None, "A")];
+        assert_eq!(counted(&swapped, &lines, bt::ITEM_NAME), count(2, 2, 0));
+        let twice = [
+            (bt::INVOICE_NUMBER, None, "A"),
+            (bt::INVOICE_NUMBER, None, "A"),
+        ];
         assert_eq!(
-            counted(&[entry(NUMBER, None, "A")], &twice, NUMBER),
+            counted(
+                &[entry(bt::INVOICE_NUMBER, None, "A")],
+                &twice,
+                bt::INVOICE_NUMBER
+            ),
             count(2, 1, 1)
         );
-        let doubled = [entry(NUMBER, None, "A"), entry(NUMBER, None, "A")];
-        assert_eq!(counted(&doubled, &a, NUMBER), count(1, 2, 1));
+        let doubled = [
+            entry(bt::INVOICE_NUMBER, None, "A"),
+            entry(bt::INVOICE_NUMBER, None, "A"),
+        ];
+        assert_eq!(counted(&doubled, &a, bt::INVOICE_NUMBER), count(1, 2, 1));
         let unknown = [entry(UNKNOWN, None, "A")];
-        assert_eq!(counted(&unknown, &a, NUMBER), count(1, 0, 0));
+        assert_eq!(counted(&unknown, &a, bt::INVOICE_NUMBER), count(1, 0, 0));
         assert_eq!(counted(&unknown, &a, UNKNOWN), count(0, 1, 0));
     }
 
