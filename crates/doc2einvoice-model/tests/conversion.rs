@@ -1166,7 +1166,7 @@ fn by_totals(written: &str) -> Vec<(String, AdjustmentReason)> {
 /// allowances: the least draft sums its lines to 100.00.
 #[test]
 fn the_sum_of_allowances_takes_its_sign_from_the_total_without_vat() {
-    let table: [(&[(u16, &str)], Settled); 10] = [
+    let table: [(&[(u16, &str)], Settled); 12] = [
         // As the standard states it.
         (
             &[
@@ -1211,6 +1211,20 @@ fn the_sum_of_allowances_takes_its_sign_from_the_total_without_vat() {
             &[(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-0.00")],
             Ok((amount("0"), Vec::new())),
         ),
+        // The totals are asked only for a sign: without a sum of allowances,
+        // or with zero for it, totals that do not add up are left to the
+        // rules.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "0"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "95.00"),
+            ],
+            Ok((amount("0"), Vec::new())),
+        ),
+        (
+            &[(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "95.00")],
+            Ok((None, Vec::new())),
+        ),
         // Neither sign makes the totals add up.
         (
             &[
@@ -1254,7 +1268,7 @@ fn the_sum_of_allowances_takes_its_sign_from_the_total_without_vat() {
 /// VAT.
 #[test]
 fn the_paid_amount_takes_its_sign_from_the_amount_due() {
-    let table: [(&[(u16, &str)], Settled); 6] = [
+    let table: [(&[(u16, &str)], Settled); 8] = [
         (
             &[
                 (bt::PAID_AMOUNT, "19.00"),
@@ -1290,6 +1304,19 @@ fn the_paid_amount_takes_its_sign_from_the_amount_due() {
             Err(vec![ProblemKind::TotalsDoNotAddUp]),
         ),
         (&[(bt::PAID_AMOUNT, "0")], Ok((amount("0"), Vec::new()))),
+        // Without a paid amount, or with zero for it, an amount due that
+        // does not add up is left to the rules.
+        (
+            &[
+                (bt::PAID_AMOUNT, "0"),
+                (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            ],
+            Ok((amount("0"), Vec::new())),
+        ),
+        (
+            &[(bt::AMOUNT_DUE_FOR_PAYMENT, "100.00")],
+            Ok((None, Vec::new())),
+        ),
     ];
     for (texts, expected) in table {
         assert_eq!(
