@@ -25,21 +25,14 @@
 //! number is printed before any reference to it; a total takes the last, as
 //! the totals of an invoice close it.
 
-use doc2einvoice_model::{Draft, Entry, Occurrence, Origin};
+use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, bg, bt};
 use doc2einvoice_pdf::{PageLayout, Word};
 
 use crate::address::{self, Address};
 use crate::breakdown::{self, Breakdown};
 use crate::kinds;
 use crate::labels::{
-    self, ALLOWANCES, AMOUNT_DUE, BUYER_ADDRESS_LINES, BUYER_CITY, BUYER_COUNTRY, BUYER_NAME,
-    BUYER_POST_CODE, BUYER_VAT_IDENTIFIER, CHARGES, CURRENCY, DELIVERY_DATE, DUE_DATE, Found,
-    INVOICE_NUMBER, INVOICE_TYPE, ISSUE_DATE, ITEM_GROSS_PRICE, ITEM_NAME, ITEM_NET_PRICE,
-    ITEM_PRICE_BASE, ITEM_PRICE_BASE_UNIT, ITEM_VAT_CATEGORY, ITEM_VAT_RATE, LINE_IDENTIFIER,
-    LINE_NET_AMOUNT, LINE_QUANTITY, LINE_QUANTITY_UNIT, LINE_TOTAL, Names, PAID, PAYMENT_ACCOUNT,
-    PURCHASE_ORDER, Party, SELLER_ADDRESS_LINES, SELLER_CITY, SELLER_COUNTRY, SELLER_NAME,
-    SELLER_POST_CODE, SELLER_VAT_IDENTIFIER, Scope, Section, TOTAL_WITH_VAT, TOTAL_WITHOUT_VAT,
-    VAT_CATEGORY, VAT_RATE, VAT_TAX_AMOUNT, VAT_TAXABLE_AMOUNT, VAT_TOTAL, Weight,
+    self, BUYER_ADDRESS_LINES, Found, Names, Party, SELLER_ADDRESS_LINES, Scope, Section, Weight,
 };
 use crate::lines::{self, Line as InvoiceLine};
 use crate::page::{self, Line, Span};
@@ -117,36 +110,31 @@ struct Rule {
     group: Option<u16>,
 }
 
-/// The repeated group of a credit transfer (BG-17).
-const CREDIT_TRANSFER: u16 = 17;
-
-/// The repeated group of a row of the VAT breakdown (BG-23).
-const VAT_BREAKDOWN: u16 = 23;
-
-/// The repeated group of an invoice line (BG-25).
-const INVOICE_LINE: u16 = 25;
-
 /// The terms read, the invoice number first: the issue date may follow it.
 const RULES: [Rule; 19] = [
-    header(INVOICE_NUMBER, values::identifier),
-    header(ISSUE_DATE, values::date),
-    header(CURRENCY, values::currency),
-    header(DUE_DATE, values::date),
-    header(DELIVERY_DATE, values::date),
-    header(PURCHASE_ORDER, values::identifier),
-    name(SELLER_NAME),
-    name(BUYER_NAME),
-    header(SELLER_VAT_IDENTIFIER, values::vat_identifier),
-    header(BUYER_VAT_IDENTIFIER, values::vat_identifier),
-    header_in(PAYMENT_ACCOUNT, values::iban, CREDIT_TRANSFER),
-    total(LINE_TOTAL),
-    total(ALLOWANCES),
-    total(CHARGES),
-    total(TOTAL_WITHOUT_VAT),
-    total(VAT_TOTAL),
-    total(TOTAL_WITH_VAT),
-    total(PAID),
-    total(AMOUNT_DUE),
+    header(bt::INVOICE_NUMBER, values::identifier),
+    header(bt::INVOICE_ISSUE_DATE, values::date),
+    header(bt::INVOICE_CURRENCY_CODE, values::currency),
+    header(bt::PAYMENT_DUE_DATE, values::date),
+    header(bt::ACTUAL_DELIVERY_DATE, values::date),
+    header(bt::PURCHASE_ORDER_REFERENCE, values::identifier),
+    name(bt::SELLER_NAME),
+    name(bt::BUYER_NAME),
+    header(bt::SELLER_VAT_IDENTIFIER, values::vat_identifier),
+    header(bt::BUYER_VAT_IDENTIFIER, values::vat_identifier),
+    header_in(
+        bt::PAYMENT_ACCOUNT_IDENTIFIER,
+        values::iban,
+        bg::CREDIT_TRANSFER,
+    ),
+    total(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT),
+    total(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
+    total(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL),
+    total(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT),
+    total(bt::INVOICE_TOTAL_VAT_AMOUNT),
+    total(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT),
+    total(bt::PAID_AMOUNT),
+    total(bt::AMOUNT_DUE_FOR_PAYMENT),
 ];
 
 const fn header(term: u16, read: fn(&[&str]) -> Option<Read>) -> Rule {
@@ -233,12 +221,12 @@ pub fn draft(pages: &[PageLayout]) -> Draft {
     for rule in &RULES {
         let chosen = chosen(rule, &lines, &labelled, number);
         if let Some(candidate) = chosen {
-            if rule.term == INVOICE_NUMBER {
+            if rule.term == bt::INVOICE_NUMBER {
                 number = candidate.end_in_line.map(|end| (candidate.line, end));
                 number_line = Some(candidate.line);
             }
             draft.entries.push(candidate.entry);
-        } else if rule.term == CURRENCY
+        } else if rule.term == bt::INVOICE_CURRENCY_CODE
             && let Some(entry) = marked_currency(&lines)
         {
             draft.entries.push(entry);
@@ -259,8 +247,8 @@ pub fn draft(pages: &[PageLayout]) -> Draft {
     let rows = page::rows(&lines);
     let breakdown = breakdown::borne_out(
         breakdown::read(&rows),
-        draft.values_of(TOTAL_WITHOUT_VAT).next(),
-        draft.values_of(VAT_TOTAL).next(),
+        draft.values_of(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT).next(),
+        draft.values_of(bt::INVOICE_TOTAL_VAT_AMOUNT).next(),
     );
     for (index, row) in breakdown.iter().enumerate() {
         add_breakdown(&mut draft, index, row);
@@ -269,8 +257,8 @@ pub fn draft(pages: &[PageLayout]) -> Draft {
         &rows,
         &lines,
         [
-            draft.values_of(LINE_TOTAL).next(),
-            draft.values_of(TOTAL_WITHOUT_VAT).next(),
+            draft.values_of(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT).next(),
+            draft.values_of(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT).next(),
         ],
     );
     for (index, line) in invoice_lines.iter().enumerate() {
@@ -303,7 +291,7 @@ fn invoice_type(
     number_line: Option<usize>,
 ) -> Option<Entry> {
     let entry = |word: &Word, page: usize, code: &str, origin: Origin| {
-        Entry::new(INVOICE_TYPE, code, origin).found_at(
+        Entry::new(bt::INVOICE_TYPE_CODE, code, origin).found_at(
             Span {
                 page,
                 words: vec![word],
@@ -316,7 +304,7 @@ fn invoice_type(
         .filter(|line| {
             line.found
                 .iter()
-                .any(|found| found.names == Names::Term(INVOICE_NUMBER))
+                .any(|found| found.names == Names::Term(bt::INVOICE_NUMBER))
         })
         .find_map(|line| {
             let printed = lines.get(line.line)?;
@@ -344,12 +332,15 @@ fn invoice_type(
 /// rate, each where the row has it.
 fn add_breakdown(draft: &mut Draft, index: usize, row: &Breakdown) {
     let parts = [
-        (VAT_TAXABLE_AMOUNT, row.base.as_ref().map(Part::stated)),
-        (VAT_TAX_AMOUNT, Some(row.tax.stated())),
-        (VAT_CATEGORY, row.category.clone()),
-        (VAT_RATE, Some(row.rate.stated())),
+        (
+            bt::VAT_CATEGORY_TAXABLE_AMOUNT,
+            row.base.as_ref().map(Part::stated),
+        ),
+        (bt::VAT_CATEGORY_TAX_AMOUNT, Some(row.tax.stated())),
+        (bt::VAT_CATEGORY_CODE, row.category.clone()),
+        (bt::VAT_CATEGORY_RATE, Some(row.rate.stated())),
     ];
-    add_occurrence(draft, VAT_BREAKDOWN, index, parts);
+    add_occurrence(draft, bg::VAT_BREAKDOWN, index, parts);
 }
 
 /// The values of `line` as the entries of the invoice line at `index`: its
@@ -358,22 +349,37 @@ fn add_breakdown(draft: &mut Draft, index: usize, row: &Breakdown) {
 /// has it.
 fn add_line(draft: &mut Draft, index: usize, line: &InvoiceLine) {
     let parts = [
-        (LINE_IDENTIFIER, line.identifier.as_ref().map(Part::stated)),
-        (LINE_QUANTITY, Some(line.quantity.stated())),
-        (LINE_QUANTITY_UNIT, line.unit.clone()),
-        (LINE_NET_AMOUNT, Some(line.net.stated())),
-        (ITEM_NET_PRICE, line.price.as_ref().map(Part::stated)),
         (
-            ITEM_GROSS_PRICE,
+            bt::INVOICE_LINE_IDENTIFIER,
+            line.identifier.as_ref().map(Part::stated),
+        ),
+        (bt::INVOICED_QUANTITY, Some(line.quantity.stated())),
+        (
+            bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE,
+            line.unit.clone(),
+        ),
+        (bt::INVOICE_LINE_NET_AMOUNT, Some(line.net.stated())),
+        (bt::ITEM_NET_PRICE, line.price.as_ref().map(Part::stated)),
+        (
+            bt::ITEM_GROSS_PRICE,
             line.gross_price.as_ref().map(Part::stated),
         ),
-        (ITEM_PRICE_BASE, line.price_base.as_ref().map(Part::stated)),
-        (ITEM_PRICE_BASE_UNIT, line.price_base_unit.clone()),
-        (ITEM_VAT_CATEGORY, line.category.clone()),
-        (ITEM_VAT_RATE, line.rate.as_ref().map(Part::stated)),
-        (ITEM_NAME, line.name.clone()),
+        (
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            line.price_base.as_ref().map(Part::stated),
+        ),
+        (
+            bt::ITEM_PRICE_BASE_QUANTITY_UNIT_OF_MEASURE_CODE,
+            line.price_base_unit.clone(),
+        ),
+        (bt::INVOICED_ITEM_VAT_CATEGORY_CODE, line.category.clone()),
+        (
+            bt::INVOICED_ITEM_VAT_RATE,
+            line.rate.as_ref().map(Part::stated),
+        ),
+        (bt::ITEM_NAME, line.name.clone()),
     ];
-    add_occurrence(draft, INVOICE_LINE, index, parts);
+    add_occurrence(draft, bg::LINE, index, parts);
 }
 
 /// The values of `parts` that are there, as the entries of their terms in
@@ -413,19 +419,19 @@ struct AddressTerms {
 }
 
 const SELLER_ADDRESS: AddressTerms = AddressTerms {
-    name: SELLER_NAME,
+    name: bt::SELLER_NAME,
     lines: SELLER_ADDRESS_LINES,
-    place: SELLER_CITY,
-    postcode: SELLER_POST_CODE,
-    country: SELLER_COUNTRY,
+    place: bt::SELLER_CITY,
+    postcode: bt::SELLER_POST_CODE,
+    country: bt::SELLER_COUNTRY_CODE,
 };
 
 const BUYER_ADDRESS: AddressTerms = AddressTerms {
-    name: BUYER_NAME,
+    name: bt::BUYER_NAME,
     lines: BUYER_ADDRESS_LINES,
-    place: BUYER_CITY,
-    postcode: BUYER_POST_CODE,
-    country: BUYER_COUNTRY,
+    place: bt::BUYER_CITY,
+    postcode: bt::BUYER_POST_CODE,
+    country: bt::BUYER_COUNTRY_CODE,
 };
 
 fn address_terms(party: Party) -> Option<&'static AddressTerms> {
@@ -904,25 +910,19 @@ fn marked_currency(lines: &[Line]) -> Option<Entry> {
     if seen.iter().any(|(other, _)| other != code) {
         return None;
     }
-    Some(Entry::new(CURRENCY, code.clone(), Origin::Rule).found_at(span.location(0, 1)))
+    Some(
+        Entry::new(bt::INVOICE_CURRENCY_CODE, code.clone(), Origin::Rule)
+            .found_at(span.location(0, 1)),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::Origin;
+    use doc2einvoice_model::{Origin, bg, bt};
     use doc2einvoice_pdf::{Block, Line, PageLayout, Word};
 
     use super::draft;
-    use crate::labels::{
-        ALLOWANCES, AMOUNT_DUE, BUYER_ADDRESS_LINES, BUYER_CITY, BUYER_COUNTRY, BUYER_NAME,
-        BUYER_POST_CODE, BUYER_VAT_IDENTIFIER, CHARGES, CURRENCY, DELIVERY_DATE, DUE_DATE,
-        INVOICE_NUMBER, INVOICE_TYPE, ISSUE_DATE, ITEM_NAME, ITEM_NET_PRICE, ITEM_PRICE_BASE,
-        ITEM_PRICE_BASE_UNIT, ITEM_VAT_RATE, LINE_IDENTIFIER, LINE_NET_AMOUNT, LINE_QUANTITY,
-        LINE_QUANTITY_UNIT, LINE_TOTAL, PAID, PAYMENT_ACCOUNT, PURCHASE_ORDER,
-        SELLER_ADDRESS_LINES, SELLER_CITY, SELLER_COUNTRY, SELLER_NAME, SELLER_POST_CODE,
-        SELLER_VAT_IDENTIFIER, TOTAL_WITH_VAT, TOTAL_WITHOUT_VAT, VAT_CATEGORY, VAT_RATE,
-        VAT_TAX_AMOUNT, VAT_TAXABLE_AMOUNT, VAT_TOTAL,
-    };
+    use crate::labels::{BUYER_ADDRESS_LINES, SELLER_ADDRESS_LINES};
 
     /// The font size of every word, and the width of one character.
     const FONT: f64 = 10.0;
@@ -975,10 +975,10 @@ mod tests {
             100.0,
             &["Rechnungsnummer:", "RE-17"],
         )])];
-        assert_eq!(value(&pages, INVOICE_NUMBER).as_deref(), Some("RE-17"));
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER).as_deref(), Some("RE-17"));
         let found = draft(&pages);
         let location = found
-            .values_of(INVOICE_NUMBER)
+            .values_of(bt::INVOICE_NUMBER)
             .next()
             .and_then(|entry| entry.location);
         let place = location.map(|at| (at.page, at.top, at.bottom));
@@ -991,7 +991,7 @@ mod tests {
             .values_of(term)
             .map(|entry| {
                 let row = entry.within.first().map(|occurrence| {
-                    assert_eq!(occurrence.group, super::VAT_BREAKDOWN);
+                    assert_eq!(occurrence.group, bg::VAT_BREAKDOWN);
                     occurrence.index
                 });
                 (row.unwrap_or(usize::MAX), entry.text.clone())
@@ -1021,21 +1021,24 @@ mod tests {
             block(250.0, 124.0, &["63,84", "€"]),
         ])];
         assert_eq!(
-            breakdown_values(&pages, VAT_TAXABLE_AMOUNT),
+            breakdown_values(&pages, bt::VAT_CATEGORY_TAXABLE_AMOUNT),
             numbered(&["160", "336"])
         );
         assert_eq!(
-            breakdown_values(&pages, VAT_TAX_AMOUNT),
+            breakdown_values(&pages, bt::VAT_CATEGORY_TAX_AMOUNT),
             numbered(&["11.2", "63.84"])
         );
-        assert_eq!(breakdown_values(&pages, VAT_RATE), numbered(&["7", "19"]));
         assert_eq!(
-            breakdown_values(&pages, VAT_CATEGORY),
+            breakdown_values(&pages, bt::VAT_CATEGORY_RATE),
+            numbered(&["7", "19"])
+        );
+        assert_eq!(
+            breakdown_values(&pages, bt::VAT_CATEGORY_CODE),
             numbered(&["S", "S"])
         );
         let found = draft(&pages);
         let place = found
-            .values_of(VAT_TAX_AMOUNT)
+            .values_of(bt::VAT_CATEGORY_TAX_AMOUNT)
             .next()
             .and_then(|entry| entry.location)
             .map(|at| (at.page, at.left, at.bottom));
@@ -1062,16 +1065,22 @@ mod tests {
         ])];
         let read = |text: &str| vec![(text.to_owned(), Origin::Rule)];
         let worked_out = |text: &str| vec![(text.to_owned(), Origin::Derived)];
-        assert_eq!(origins(&pages, VAT_TAX_AMOUNT), read("16.61"));
-        assert_eq!(origins(&pages, VAT_RATE), read("19"));
-        assert_eq!(origins(&pages, VAT_TAXABLE_AMOUNT), worked_out("87.39"));
-        assert_eq!(origins(&pages, VAT_CATEGORY), worked_out("S"));
-        assert_eq!(origins(&pages, TOTAL_WITHOUT_VAT), read("87.39"));
+        assert_eq!(origins(&pages, bt::VAT_CATEGORY_TAX_AMOUNT), read("16.61"));
+        assert_eq!(origins(&pages, bt::VAT_CATEGORY_RATE), read("19"));
+        assert_eq!(
+            origins(&pages, bt::VAT_CATEGORY_TAXABLE_AMOUNT),
+            worked_out("87.39")
+        );
+        assert_eq!(origins(&pages, bt::VAT_CATEGORY_CODE), worked_out("S"));
+        assert_eq!(
+            origins(&pages, bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT),
+            read("87.39")
+        );
         let unconfirmed = [page(vec![
             block(50.0, 112.0, &["USt.", "(19", "%)"]),
             block(300.0, 112.0, &["16,61", "€"]),
         ])];
-        assert_eq!(breakdown_values(&unconfirmed, VAT_RATE), []);
+        assert_eq!(breakdown_values(&unconfirmed, bt::VAT_CATEGORY_RATE), []);
     }
 
     /// The values of `term` with the invoice line each stands in.
@@ -1080,7 +1089,7 @@ mod tests {
             .values_of(term)
             .map(|entry| {
                 let line = entry.within.first().map(|occurrence| {
-                    assert_eq!(occurrence.group, super::INVOICE_LINE);
+                    assert_eq!(occurrence.group, bg::LINE);
                     occurrence.index
                 });
                 (line.unwrap_or(usize::MAX), entry.text.clone())
@@ -1110,31 +1119,40 @@ mod tests {
             block(300.0, 160.0, &["Summe", "netto"]),
             block(460.0, 160.0, &["235,50", "€"]),
         ])];
-        assert_eq!(line_values(&pages, LINE_IDENTIFIER), numbered(&["1", "2"]));
         assert_eq!(
-            line_values(&pages, ITEM_NAME),
+            line_values(&pages, bt::INVOICE_LINE_IDENTIFIER),
+            numbered(&["1", "2"])
+        );
+        assert_eq!(
+            line_values(&pages, bt::ITEM_NAME),
             numbered(&["Miete Halle", "Strom"])
         );
-        assert_eq!(line_values(&pages, LINE_QUANTITY), numbered(&["2", "1"]));
+        assert_eq!(
+            line_values(&pages, bt::INVOICED_QUANTITY),
+            numbered(&["2", "1"])
+        );
         // "Monate" after the quantity of the first line is its unit, looked
         // up and marked; the second line prints none.
         assert_eq!(
-            origins(&pages, LINE_QUANTITY_UNIT),
+            origins(&pages, bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE),
             [("MON".to_owned(), Origin::Derived)]
         );
         assert_eq!(
-            line_values(&pages, ITEM_NET_PRICE),
+            line_values(&pages, bt::ITEM_NET_PRICE),
             numbered(&["100", "35.5"])
         );
         assert_eq!(
-            line_values(&pages, LINE_NET_AMOUNT),
+            line_values(&pages, bt::INVOICE_LINE_NET_AMOUNT),
             numbered(&["200", "35.5"])
         );
-        assert_eq!(line_values(&pages, ITEM_VAT_RATE), []);
-        assert_eq!(value(&pages, TOTAL_WITHOUT_VAT).as_deref(), Some("235.5"));
+        assert_eq!(line_values(&pages, bt::INVOICED_ITEM_VAT_RATE), []);
+        assert_eq!(
+            value(&pages, bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT).as_deref(),
+            Some("235.5")
+        );
         let found = draft(&pages);
         let place = found
-            .values_of(ITEM_NAME)
+            .values_of(bt::ITEM_NAME)
             .next()
             .and_then(|entry| entry.location)
             .map(|at| (at.page, at.left, at.bottom));
@@ -1159,20 +1177,20 @@ mod tests {
         ])];
         let read = |text: &str| vec![(text.to_owned(), Origin::Rule)];
         assert_eq!(
-            origins(&pages, ITEM_PRICE_BASE),
+            origins(&pages, bt::ITEM_PRICE_BASE_QUANTITY),
             [("100".to_owned(), Origin::Derived)]
         );
         assert_eq!(
-            origins(&pages, ITEM_PRICE_BASE_UNIT),
+            origins(&pages, bt::ITEM_PRICE_BASE_QUANTITY_UNIT_OF_MEASURE_CODE),
             [("H87".to_owned(), Origin::Derived)]
         );
         assert_eq!(
-            origins(&pages, LINE_QUANTITY_UNIT),
+            origins(&pages, bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE),
             [("H87".to_owned(), Origin::Derived)]
         );
-        assert_eq!(origins(&pages, ITEM_NET_PRICE), read("32.76"));
-        assert_eq!(origins(&pages, LINE_QUANTITY), read("400"));
-        assert_eq!(origins(&pages, LINE_NET_AMOUNT), read("131.04"));
+        assert_eq!(origins(&pages, bt::ITEM_NET_PRICE), read("32.76"));
+        assert_eq!(origins(&pages, bt::INVOICED_QUANTITY), read("400"));
+        assert_eq!(origins(&pages, bt::INVOICE_LINE_NET_AMOUNT), read("131.04"));
     }
 
     #[test]
@@ -1188,7 +1206,15 @@ mod tests {
             block(300.0, 136.0, &["50,00"]),
         ])];
         assert_eq!(
-            values(&pages, &[LINE_TOTAL, CHARGES, ALLOWANCES, PAID]),
+            values(
+                &pages,
+                &[
+                    bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+                    bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL,
+                    bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+                    bt::PAID_AMOUNT
+                ]
+            ),
             [
                 Some("220".to_owned()),
                 Some("5.8".to_owned()),
@@ -1206,8 +1232,14 @@ mod tests {
             block(50.0, 120.0, &["Rechnungssumme", "ohne", "USt."]),
             block(400.0, 120.0, &["1.234,50"]),
         ])];
-        assert_eq!(value(&pages, CURRENCY).as_deref(), Some("EUR"));
-        assert_eq!(value(&pages, TOTAL_WITHOUT_VAT).as_deref(), Some("1234.5"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_CURRENCY_CODE).as_deref(),
+            Some("EUR")
+        );
+        assert_eq!(
+            value(&pages, bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT).as_deref(),
+            Some("1234.5")
+        );
     }
 
     /// Lines below each other as one block, each from `left`, the first on
@@ -1240,8 +1272,11 @@ mod tests {
                 &["05.03.2018"],
             ],
         )])];
-        assert_eq!(value(&pages, INVOICE_NUMBER).as_deref(), Some("471102"));
-        assert_eq!(value(&pages, ISSUE_DATE).as_deref(), Some("2018-03-05"));
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER).as_deref(), Some("471102"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_ISSUE_DATE).as_deref(),
+            Some("2018-03-05")
+        );
     }
 
     #[test]
@@ -1251,7 +1286,7 @@ mod tests {
             100.0,
             &[&["Pos", "Menge", "Gesamtbetrag"], &["1", "10", "5,00"]],
         )])];
-        assert_eq!(value(&pages, TOTAL_WITH_VAT), None);
+        assert_eq!(value(&pages, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT), None);
     }
 
     #[test]
@@ -1260,8 +1295,8 @@ mod tests {
             block(50.0, 100.0, &["Rechnung", "Nr.", "17", "vom"]),
             block(50.0, 100.0 + LINE_PITCH, &["05.03.2018"]),
         ])];
-        assert_eq!(value(&pages, INVOICE_NUMBER).as_deref(), Some("17"));
-        assert_eq!(value(&pages, ISSUE_DATE), None);
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER).as_deref(), Some("17"));
+        assert_eq!(value(&pages, bt::INVOICE_ISSUE_DATE), None);
     }
 
     #[test]
@@ -1271,7 +1306,7 @@ mod tests {
             100.0,
             &[&["Gesamtbetrag"], &["160,00"]],
         )])];
-        assert_eq!(value(&pages, TOTAL_WITH_VAT), None);
+        assert_eq!(value(&pages, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT), None);
     }
 
     #[test]
@@ -1291,10 +1326,10 @@ mod tests {
             block(50.0, 220.0, &["Name:", "Kunden", "AG"]),
         ])];
         assert_eq!(
-            value(&pages, SELLER_NAME).as_deref(),
+            value(&pages, bt::SELLER_NAME).as_deref(),
             Some("MVM Musterhafter Versicherungsverein a.G.")
         );
-        assert_eq!(value(&pages, BUYER_NAME).as_deref(), Some("Kunden AG"));
+        assert_eq!(value(&pages, bt::BUYER_NAME).as_deref(), Some("Kunden AG"));
     }
 
     #[test]
@@ -1304,7 +1339,7 @@ mod tests {
             block(50.0, 120.0, &["Abweichender", "Warenempfänger"]),
             block(50.0, 140.0, &["Name:", "Lager", "Nord"]),
         ])];
-        assert_eq!(value(&pages, BUYER_NAME), None);
+        assert_eq!(value(&pages, bt::BUYER_NAME), None);
     }
 
     #[test]
@@ -1314,7 +1349,7 @@ mod tests {
             block(50.0, 120.0, &["Bankverbindung"]),
             block(50.0, 140.0, &["Name:", "Sparkasse", "Musterstadt"]),
         ])];
-        assert_eq!(value(&pages, SELLER_NAME), None);
+        assert_eq!(value(&pages, bt::SELLER_NAME), None);
     }
 
     #[test]
@@ -1334,7 +1369,10 @@ mod tests {
             labels,
             values,
         ])];
-        assert_eq!(value(&pages, SELLER_NAME).as_deref(), Some("Muster GmbH"));
+        assert_eq!(
+            value(&pages, bt::SELLER_NAME).as_deref(),
+            Some("Muster GmbH")
+        );
     }
 
     #[test]
@@ -1344,13 +1382,13 @@ mod tests {
             block(50.0, 100.0 + LINE_PITCH, &["Kunden", "AG"]),
             block(50.0, 200.0, &["USt-IdNr:", "DE136695976"]),
         ])];
-        assert_eq!(value(&pages, BUYER_VAT_IDENTIFIER), None);
+        assert_eq!(value(&pages, bt::BUYER_VAT_IDENTIFIER), None);
         let close = [page(vec![
             block(50.0, 100.0, &["Käufer:"]),
             block(50.0, 100.0 + LINE_PITCH, &["USt-IdNr:", "DE136695976"]),
         ])];
         assert_eq!(
-            value(&close, BUYER_VAT_IDENTIFIER).as_deref(),
+            value(&close, bt::BUYER_VAT_IDENTIFIER).as_deref(),
             Some("DE136695976")
         );
     }
@@ -1371,15 +1409,15 @@ mod tests {
             block(50.0, 140.0, &["N°", "TVA", "client", "FR19787878784"]),
         ])];
         assert_eq!(
-            value(&pages, PURCHASE_ORDER).as_deref(),
+            value(&pages, bt::PURCHASE_ORDER_REFERENCE).as_deref(),
             Some("2018-471331")
         );
         assert_eq!(
-            value(&pages, BUYER_VAT_IDENTIFIER).as_deref(),
+            value(&pages, bt::BUYER_VAT_IDENTIFIER).as_deref(),
             Some("FR19787878784")
         );
         let found = draft(&pages);
-        let account = found.values_of(PAYMENT_ACCOUNT).next();
+        let account = found.values_of(bt::PAYMENT_ACCOUNT_IDENTIFIER).next();
         assert_eq!(
             account.map(|entry| entry.text.as_str()),
             Some("DE02120300000000202051")
@@ -1388,7 +1426,7 @@ mod tests {
         assert_eq!(
             within,
             Some(vec![doc2einvoice_model::Occurrence {
-                group: 17,
+                group: bg::CREDIT_TRANSFER,
                 index: 0
             }])
         );
@@ -1400,7 +1438,7 @@ mod tests {
             block(50.0, 300.0, &["Verkäufer"]),
             block(300.0, 100.0, &["USt-IdNr.:", "DE136695976"]),
         ])];
-        assert_eq!(value(&pages, SELLER_VAT_IDENTIFIER), None);
+        assert_eq!(value(&pages, bt::SELLER_VAT_IDENTIFIER), None);
     }
 
     #[test]
@@ -1413,7 +1451,7 @@ mod tests {
                 &["IBAN:", "DE02120300000000202051"],
             ),
         ])];
-        assert_eq!(value(&debit, PAYMENT_ACCOUNT), None);
+        assert_eq!(value(&debit, bt::PAYMENT_ACCOUNT_IDENTIFIER), None);
         // A statement that denies the debit leaves the account after it the
         // one to transfer to.
         let denied = [page(vec![
@@ -1429,7 +1467,7 @@ mod tests {
             ),
         ])];
         assert_eq!(
-            value(&denied, PAYMENT_ACCOUNT).as_deref(),
+            value(&denied, bt::PAYMENT_ACCOUNT_IDENTIFIER).as_deref(),
             Some("DE02120300000000202051")
         );
         // A mandate mentioned above an account hides it, whoever's it is:
@@ -1442,7 +1480,7 @@ mod tests {
                 &["IBAN:", "DE02120300000000202051"],
             ),
         ])];
-        assert_eq!(value(&mandate, PAYMENT_ACCOUNT), None);
+        assert_eq!(value(&mandate, bt::PAYMENT_ACCOUNT_IDENTIFIER), None);
         let buyer = [page(vec![
             block(50.0, 100.0, &["Käufer"]),
             block(
@@ -1451,14 +1489,14 @@ mod tests {
                 &["IBAN:", "DE02120300000000202051"],
             ),
         ])];
-        assert_eq!(value(&buyer, PAYMENT_ACCOUNT), None);
+        assert_eq!(value(&buyer, bt::PAYMENT_ACCOUNT_IDENTIFIER), None);
         let footer = [page(vec![block(
             50.0,
             100.0,
             &["IBAN:", "DE02120300000000202051"],
         )])];
         assert_eq!(
-            value(&footer, PAYMENT_ACCOUNT).as_deref(),
+            value(&footer, bt::PAYMENT_ACCOUNT_IDENTIFIER).as_deref(),
             Some("DE02120300000000202051")
         );
     }
@@ -1478,7 +1516,7 @@ mod tests {
                 ),
             ])];
             assert_eq!(
-                value(&pages, PAYMENT_ACCOUNT).as_deref(),
+                value(&pages, bt::PAYMENT_ACCOUNT_IDENTIFIER).as_deref(),
                 Some("DE02120300000000202051"),
                 "{offer:?}"
             );
@@ -1512,10 +1550,10 @@ mod tests {
             values(
                 &pages,
                 &[
-                    SELLER_NAME,
+                    bt::SELLER_NAME,
                     SELLER_ADDRESS_LINES[0],
-                    SELLER_CITY,
-                    SELLER_POST_CODE
+                    bt::SELLER_CITY,
+                    bt::SELLER_POST_CODE
                 ]
             ),
             [
@@ -1546,22 +1584,25 @@ mod tests {
         let read = |text: &str| vec![(text.to_owned(), Origin::Rule)];
         let worked_out = |text: &str| vec![(text.to_owned(), Origin::Derived)];
         let as_code = seller_in(&["DE", "99199", "Musterhausen"]);
-        assert_eq!(origins(&as_code, SELLER_COUNTRY), read("DE"));
-        assert_eq!(origins(&as_code, SELLER_POST_CODE), read("99199"));
+        assert_eq!(origins(&as_code, bt::SELLER_COUNTRY_CODE), read("DE"));
+        assert_eq!(origins(&as_code, bt::SELLER_POST_CODE), read("99199"));
         let place = draft(&as_code)
-            .values_of(SELLER_COUNTRY)
+            .values_of(bt::SELLER_COUNTRY_CODE)
             .next()
             .and_then(|entry| entry.location)
             .map(|at| (at.left, at.right));
         assert_eq!(place, Some((50.0, 50.0 + 2.0 * CHARACTER)));
         let joined = seller_in(&["DE-99199", "Musterhausen"]);
-        assert_eq!(origins(&joined, SELLER_COUNTRY), read("DE"));
+        assert_eq!(origins(&joined, bt::SELLER_COUNTRY_CODE), read("DE"));
         let older_mark = seller_in(&["D-99199", "Musterhausen"]);
-        assert_eq!(origins(&older_mark, SELLER_COUNTRY), worked_out("DE"));
-        assert_eq!(origins(&older_mark, SELLER_POST_CODE), read("99199"));
+        assert_eq!(
+            origins(&older_mark, bt::SELLER_COUNTRY_CODE),
+            worked_out("DE")
+        );
+        assert_eq!(origins(&older_mark, bt::SELLER_POST_CODE), read("99199"));
         let none = seller_in(&["99199", "Musterhausen"]);
-        assert_eq!(origins(&none, SELLER_COUNTRY), []);
-        assert_eq!(origins(&none, BUYER_COUNTRY), []);
+        assert_eq!(origins(&none, bt::SELLER_COUNTRY_CODE), []);
+        assert_eq!(origins(&none, bt::BUYER_COUNTRY_CODE), []);
         // The name of the country on the line below the place stands for
         // its code; written before the postal code, the code itself counts.
         let named = |place: &[&str], below: &[&str]| {
@@ -1578,12 +1619,15 @@ mod tests {
             )])]
         };
         let written_out = named(&["99199", "Musterhausen"], &["Deutschland"]);
-        assert_eq!(origins(&written_out, SELLER_COUNTRY), worked_out("DE"));
-        assert_eq!(origins(&written_out, SELLER_CITY), read("Musterhausen"));
+        assert_eq!(
+            origins(&written_out, bt::SELLER_COUNTRY_CODE),
+            worked_out("DE")
+        );
+        assert_eq!(origins(&written_out, bt::SELLER_CITY), read("Musterhausen"));
         let both = named(&["FR", "75001", "Paris"], &["Deutschland"]);
-        assert_eq!(origins(&both, SELLER_COUNTRY), read("FR"));
+        assert_eq!(origins(&both, bt::SELLER_COUNTRY_CODE), read("FR"));
         let no_country = named(&["99199", "Musterhausen"], &["Bayern"]);
-        assert_eq!(origins(&no_country, SELLER_COUNTRY), []);
+        assert_eq!(origins(&no_country, bt::SELLER_COUNTRY_CODE), []);
     }
 
     #[test]
@@ -1593,7 +1637,7 @@ mod tests {
                 block(50.0, 80.0, &["phone", "(555)", "123456"]),
                 block(50.0, 100.0, title),
             ])];
-            origins(&pages, INVOICE_TYPE)
+            origins(&pages, bt::INVOICE_TYPE_CODE)
         };
         let read = |text: &str| vec![(text.to_owned(), Origin::Rule)];
         assert_eq!(
@@ -1619,7 +1663,10 @@ mod tests {
                 block(50.0, 100.0, title),
                 block(50.0, 120.0, reference),
             ])];
-            (value(&pages, INVOICE_NUMBER), origins(&pages, INVOICE_TYPE))
+            (
+                value(&pages, bt::INVOICE_NUMBER),
+                origins(&pages, bt::INVOICE_TYPE_CODE),
+            )
         };
         assert_eq!(
             referred(&["Gutschrift", "Nr.", "2"], &["Rechnung", "Nr.", "1"]),
@@ -1643,14 +1690,17 @@ mod tests {
             block(50.0, 100.0, &["Rechnung", "Nr.", "1"]),
             block(50.0, 120.0, &["Gutschrift", "(381)", "Nr.", "2"]),
         ])];
-        assert_eq!(origins(&printed_later, INVOICE_TYPE), read("381"));
+        assert_eq!(origins(&printed_later, bt::INVOICE_TYPE_CODE), read("381"));
         assert_eq!(kind(&["Bau", "(877)"]), []);
         let number = [page(vec![block(
             50.0,
             100.0,
             &["Handelsrechnung", "(380)", "Nr.", "471102"],
         )])];
-        assert_eq!(value(&number, INVOICE_NUMBER).as_deref(), Some("471102"));
+        assert_eq!(
+            value(&number, bt::INVOICE_NUMBER).as_deref(),
+            Some("471102")
+        );
     }
 
     #[test]
@@ -1667,10 +1717,10 @@ mod tests {
             ],
         )])];
         assert_eq!(
-            values(&pages, &[BUYER_NAME, BUYER_ADDRESS_LINES[0]]),
+            values(&pages, &[bt::BUYER_NAME, BUYER_ADDRESS_LINES[0]]),
             [None, None]
         );
-        assert_eq!(value(&pages, BUYER_POST_CODE).as_deref(), Some("69876"));
+        assert_eq!(value(&pages, bt::BUYER_POST_CODE).as_deref(), Some("69876"));
     }
 
     #[test]
@@ -1704,10 +1754,10 @@ mod tests {
             values(
                 &pages,
                 &[
-                    BUYER_NAME,
+                    bt::BUYER_NAME,
                     BUYER_ADDRESS_LINES[0],
-                    BUYER_CITY,
-                    BUYER_POST_CODE
+                    bt::BUYER_CITY,
+                    bt::BUYER_POST_CODE
                 ]
             ),
             [
@@ -1721,10 +1771,10 @@ mod tests {
             values(
                 &pages,
                 &[
-                    SELLER_NAME,
+                    bt::SELLER_NAME,
                     SELLER_ADDRESS_LINES[0],
-                    SELLER_CITY,
-                    SELLER_POST_CODE
+                    bt::SELLER_CITY,
+                    bt::SELLER_POST_CODE
                 ]
             ),
             [
@@ -1752,7 +1802,7 @@ mod tests {
                 "Stadthausen",
             ],
         )])];
-        assert_eq!(value(&pages, SELLER_NAME), None);
+        assert_eq!(value(&pages, bt::SELLER_NAME), None);
     }
 
     #[test]
@@ -1774,7 +1824,7 @@ mod tests {
             values(
                 &pages,
                 &[
-                    SELLER_NAME,
+                    bt::SELLER_NAME,
                     SELLER_ADDRESS_LINES[0],
                     SELLER_ADDRESS_LINES[1]
                 ]
@@ -1807,7 +1857,7 @@ mod tests {
             window_address(60.0),
             block(mm(130.0), mm(60.0), &["Kundennummer:", "4711"]),
         ])];
-        assert_eq!(value(&pages, BUYER_NAME).as_deref(), Some("Kunden AG"));
+        assert_eq!(value(&pages, bt::BUYER_NAME).as_deref(), Some("Kunden AG"));
         assert_eq!(
             value(&pages, BUYER_ADDRESS_LINES[0]).as_deref(),
             Some("Bahnstr. 42")
@@ -1826,7 +1876,7 @@ mod tests {
             ],
         );
         let pages = [page(vec![letterhead, window_address(60.0)])];
-        assert_eq!(value(&pages, BUYER_NAME).as_deref(), Some("Kunden AG"));
+        assert_eq!(value(&pages, bt::BUYER_NAME).as_deref(), Some("Kunden AG"));
     }
 
     #[test]
@@ -1839,7 +1889,7 @@ mod tests {
             ),
             block(mm(140.0), mm(55.0), &["Datum:", "21.11.2026"]),
         ])];
-        assert_eq!(value(&pages, SELLER_CITY).as_deref(), Some("München"));
+        assert_eq!(value(&pages, bt::SELLER_CITY).as_deref(), Some("München"));
     }
 
     /// A line of a sender, parted by hyphens, from `left` on `baseline`.
@@ -1850,11 +1900,11 @@ mod tests {
     }
 
     const SELLER_ADDRESS: [u16; 5] = [
-        SELLER_NAME,
+        bt::SELLER_NAME,
         SELLER_ADDRESS_LINES[0],
-        SELLER_POST_CODE,
-        SELLER_CITY,
-        SELLER_COUNTRY,
+        bt::SELLER_POST_CODE,
+        bt::SELLER_CITY,
+        bt::SELLER_COUNTRY_CODE,
     ];
 
     #[test]
@@ -1880,7 +1930,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            origins(&letterhead, SELLER_COUNTRY),
+            origins(&letterhead, bt::SELLER_COUNTRY_CODE),
             [("FR".to_owned(), Origin::Derived)]
         );
         // A place the table of places does not know makes no address.
@@ -1888,13 +1938,13 @@ mod tests {
             sender_line(mm(40.0), mm(13.0), &["12345", "Stadthausen"]),
             title(),
         ])];
-        assert_eq!(value(&unknown, SELLER_NAME), None);
+        assert_eq!(value(&unknown, bt::SELLER_NAME), None);
         // Below the first labelled line the line stands in no letterhead.
         let footer = [page(vec![
             title(),
             sender_line(mm(40.0), mm(280.0), &["75001", "Paris"]),
         ])];
-        assert_eq!(value(&footer, SELLER_NAME), None);
+        assert_eq!(value(&footer, bt::SELLER_NAME), None);
         // A line that starts with the place has no name before it: it ends
         // an address set below each other, as that of the recipient.
         let place_first = [page(vec![
@@ -1911,7 +1961,7 @@ mod tests {
             mm(13.0),
             &["75001", "Paris"],
         )])];
-        assert_eq!(value(&alone, SELLER_NAME), None);
+        assert_eq!(value(&alone, bt::SELLER_NAME), None);
     }
 
     #[test]
@@ -1941,11 +1991,11 @@ mod tests {
             values(
                 &pages,
                 &[
-                    BUYER_NAME,
+                    bt::BUYER_NAME,
                     BUYER_ADDRESS_LINES[0],
-                    BUYER_POST_CODE,
-                    BUYER_CITY,
-                    BUYER_COUNTRY
+                    bt::BUYER_POST_CODE,
+                    bt::BUYER_CITY,
+                    bt::BUYER_COUNTRY_CODE
                 ]
             ),
             [
@@ -1957,7 +2007,7 @@ mod tests {
             ]
         );
         let place = draft(&pages)
-            .values_of(BUYER_CITY)
+            .values_of(bt::BUYER_CITY)
             .next()
             .and_then(|entry| entry.location)
             .map(|at| at.left);
@@ -1969,14 +2019,17 @@ mod tests {
             beside(&[&["Auftrag"], &["2026", "Lieferung"]]),
         ])];
         assert_eq!(
-            values(&no_address, &[BUYER_NAME, BUYER_POST_CODE, BUYER_CITY]),
+            values(
+                &no_address,
+                &[bt::BUYER_NAME, bt::BUYER_POST_CODE, bt::BUYER_CITY]
+            ),
             [None, None, None]
         );
         let abroad = [page(vec![
             delivery.clone(),
             beside(&[&["Me", "gusta", "olive"], &["41700", "Dos", "Hermanas"]]),
         ])];
-        assert_eq!(value(&abroad, BUYER_CITY), None);
+        assert_eq!(value(&abroad, bt::BUYER_CITY), None);
         // Under another name the address beside is not that of the party
         // delivered to, and nothing says whose it is.
         let another = [page(vec![
@@ -1987,7 +2040,7 @@ mod tests {
                 &["75001", "Paris"],
             ]),
         ])];
-        assert_eq!(value(&another, BUYER_CITY), None);
+        assert_eq!(value(&another, bt::BUYER_CITY), None);
         // Nor beside the address of another party than the one delivered to.
         let seller = [page(vec![
             wrapped_block(
@@ -2006,12 +2059,12 @@ mod tests {
                 &["69001", "Lyon"],
             ]),
         ])];
-        assert_eq!(value(&seller, BUYER_CITY), None);
-        assert_eq!(value(&seller, SELLER_CITY).as_deref(), Some("Lyon"));
+        assert_eq!(value(&seller, bt::BUYER_CITY), None);
+        assert_eq!(value(&seller, bt::SELLER_CITY).as_deref(), Some("Lyon"));
         // The address under the heading alone is that of the delivery, not
         // of the buyer.
         let alone = [page(vec![delivery])];
-        assert_eq!(value(&alone, BUYER_CITY), None);
+        assert_eq!(value(&alone, bt::BUYER_CITY), None);
     }
 
     #[test]
@@ -2030,7 +2083,7 @@ mod tests {
                 "München",
             ],
         )])];
-        assert_eq!(value(&pages, SELLER_NAME), None);
+        assert_eq!(value(&pages, bt::SELLER_NAME), None);
     }
 
     #[test]
@@ -2039,7 +2092,7 @@ mod tests {
             block(mm(25.0), mm(58.0), &["Persönlich"]),
             window_address(58.0 + LINE_PITCH / crate::address::POINTS_PER_MM),
         ])];
-        assert_eq!(value(&pages, BUYER_NAME).as_deref(), Some("Kunden AG"));
+        assert_eq!(value(&pages, bt::BUYER_NAME).as_deref(), Some("Kunden AG"));
         assert_eq!(
             value(&pages, BUYER_ADDRESS_LINES[0]).as_deref(),
             Some("Bahnstr. 42")
@@ -2058,7 +2111,7 @@ mod tests {
             ],
         )])];
         assert_eq!(
-            value(&pages, BUYER_NAME).as_deref(),
+            value(&pages, bt::BUYER_NAME).as_deref(),
             Some("Personal Partner GmbH")
         );
         assert_eq!(
@@ -2080,7 +2133,7 @@ mod tests {
             ],
         )])];
         assert_eq!(
-            value(&pages, SELLER_NAME).as_deref(),
+            value(&pages, bt::SELLER_NAME).as_deref(),
             Some("Lieferant GmbH")
         );
     }
@@ -2093,8 +2146,8 @@ mod tests {
             &[&["Käufer"], &["Kunden", "AG"], &["80333", "München"]],
         );
         let pages = [page(vec![window_address(60.0), section])];
-        assert_eq!(value(&pages, BUYER_NAME).as_deref(), Some("Kunden AG"));
-        assert_eq!(value(&pages, BUYER_CITY).as_deref(), Some("München"));
+        assert_eq!(value(&pages, bt::BUYER_NAME).as_deref(), Some("Kunden AG"));
+        assert_eq!(value(&pages, bt::BUYER_CITY).as_deref(), Some("München"));
         assert_eq!(value(&pages, BUYER_ADDRESS_LINES[0]), None);
     }
 
@@ -2104,7 +2157,7 @@ mod tests {
             page(vec![block(50.0, 100.0, &["Verkäufer"])]),
             page(vec![block(50.0, 100.0, &["Name:", "Kunden", "AG"])]),
         ];
-        assert_eq!(value(&pages, SELLER_NAME), None);
+        assert_eq!(value(&pages, bt::SELLER_NAME), None);
     }
 
     #[test]
@@ -2126,13 +2179,22 @@ mod tests {
                 &["Liefer-", "und", "Leistungsdatum:", "05.08.2026"],
             ),
         ])];
-        assert_eq!(value(&pages, DUE_DATE).as_deref(), Some("2025-12-31"));
-        assert_eq!(value(&pages, DELIVERY_DATE).as_deref(), Some("2026-08-05"));
+        assert_eq!(
+            value(&pages, bt::PAYMENT_DUE_DATE).as_deref(),
+            Some("2025-12-31")
+        );
+        assert_eq!(
+            value(&pages, bt::ACTUAL_DELIVERY_DATE).as_deref(),
+            Some("2026-08-05")
+        );
         let column = [page(vec![
             block(226.0, 100.0, &["Fälligkeit"]),
             block(226.0, 100.0 + LINE_PITCH, &["04.04.2026"]),
         ])];
-        assert_eq!(value(&column, DUE_DATE).as_deref(), Some("2026-04-04"));
+        assert_eq!(
+            value(&column, bt::PAYMENT_DUE_DATE).as_deref(),
+            Some("2026-04-04")
+        );
     }
 
     #[test]
@@ -2142,8 +2204,11 @@ mod tests {
             block(300.0, 100.0, &[":", "EUR"]),
             block(50.0, 120.0, &["Rechnungsnummer", ":", "RE-17"]),
         ])];
-        assert_eq!(value(&pages, CURRENCY).as_deref(), Some("EUR"));
-        assert_eq!(value(&pages, INVOICE_NUMBER).as_deref(), Some("RE-17"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_CURRENCY_CODE).as_deref(),
+            Some("EUR")
+        );
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER).as_deref(), Some("RE-17"));
     }
 
     #[test]
@@ -2154,8 +2219,11 @@ mod tests {
             block(300.0, 100.0, &["Steuerbetrag"]),
             block(300.0, 112.0, &["11,20"]),
         ])];
-        assert_eq!(value(&pages, ISSUE_DATE).as_deref(), Some("2026-09-16"));
-        assert_eq!(value(&pages, VAT_TOTAL), None);
+        assert_eq!(
+            value(&pages, bt::INVOICE_ISSUE_DATE).as_deref(),
+            Some("2026-09-16")
+        );
+        assert_eq!(value(&pages, bt::INVOICE_TOTAL_VAT_AMOUNT), None);
     }
 
     #[test]
@@ -2176,8 +2244,11 @@ mod tests {
                 ],
             ),
         ])];
-        assert_eq!(value(&pages, INVOICE_NUMBER).as_deref(), Some("471102"));
-        assert_eq!(value(&pages, ISSUE_DATE).as_deref(), Some("2026-09-16"));
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER).as_deref(), Some("471102"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_ISSUE_DATE).as_deref(),
+            Some("2026-09-16")
+        );
     }
 
     #[test]
@@ -2186,7 +2257,7 @@ mod tests {
             block(50.0, 100.0, &["Rechnung", "gemäß", "Bestellung"]),
             block(300.0, 100.0, &["4.284,00"]),
         ])];
-        assert_eq!(value(&pages, INVOICE_NUMBER), None);
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER), None);
     }
 
     #[test]
@@ -2197,8 +2268,14 @@ mod tests {
             block(50.0, 140.0, &["Gesamtbetrag:", "571,04", "€"]),
             block(50.0, 160.0, &["Zahlbetrag", "EUR", "571,04"]),
         ])];
-        assert_eq!(value(&pages, TOTAL_WITH_VAT).as_deref(), Some("571.04"));
-        assert_eq!(value(&pages, AMOUNT_DUE).as_deref(), Some("571.04"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT).as_deref(),
+            Some("571.04")
+        );
+        assert_eq!(
+            value(&pages, bt::AMOUNT_DUE_FOR_PAYMENT).as_deref(),
+            Some("571.04")
+        );
     }
 
     #[test]
@@ -2208,7 +2285,10 @@ mod tests {
             100.0,
             &["Facture", "du", "16/11/2017", "N°", "FA-2017-1"],
         )])];
-        assert_eq!(value(&pages, INVOICE_NUMBER).as_deref(), Some("FA-2017-1"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_NUMBER).as_deref(),
+            Some("FA-2017-1")
+        );
     }
 
     #[test]
@@ -2218,7 +2298,7 @@ mod tests {
             100.0,
             &["Rechnung", "Kunden", "Nr.", "4711"],
         )])];
-        assert_eq!(value(&pages, INVOICE_NUMBER), None);
+        assert_eq!(value(&pages, bt::INVOICE_NUMBER), None);
     }
 
     #[test]
@@ -2227,18 +2307,21 @@ mod tests {
             block(50.0, 100.0, &["Order", "Date:", "01.01.2026"]),
             block(50.0, 120.0, &["Invoice", "Date:", "02.01.2026"]),
         ])];
-        assert_eq!(value(&ordered, ISSUE_DATE).as_deref(), Some("2026-01-02"));
+        assert_eq!(
+            value(&ordered, bt::INVOICE_ISSUE_DATE).as_deref(),
+            Some("2026-01-02")
+        );
         let general_first = [page(vec![
             block(50.0, 100.0, &["Datum:", "01.01.2026"]),
             block(50.0, 120.0, &["Rechnungsdatum:", "02.01.2026"]),
         ])];
         assert_eq!(
-            value(&general_first, ISSUE_DATE).as_deref(),
+            value(&general_first, bt::INVOICE_ISSUE_DATE).as_deref(),
             Some("2026-01-02")
         );
         let only_general = [page(vec![block(50.0, 100.0, &["Datum:", "01.01.2026"])])];
         assert_eq!(
-            value(&only_general, ISSUE_DATE).as_deref(),
+            value(&only_general, bt::INVOICE_ISSUE_DATE).as_deref(),
             Some("2026-01-01")
         );
     }
@@ -2250,7 +2333,7 @@ mod tests {
             100.0,
             &["Gesamtbetrag:", "1234,567"],
         )])];
-        assert_eq!(value(&pages, TOTAL_WITH_VAT), None);
+        assert_eq!(value(&pages, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT), None);
     }
 
     #[test]
@@ -2260,21 +2343,27 @@ mod tests {
             100.0,
             &["Steuerbetrag", "19", "%", "11,20"],
         )])];
-        assert_eq!(value(&pages, VAT_TOTAL).as_deref(), Some("11.2"));
+        assert_eq!(
+            value(&pages, bt::INVOICE_TOTAL_VAT_AMOUNT).as_deref(),
+            Some("11.2")
+        );
     }
 
     #[test]
     fn an_unlabelled_currency_is_taken_from_the_marks_of_amounts_if_they_agree() {
         let euro = [page(vec![block(50.0, 100.0, &["Summe", "571,04", "€"])])];
-        assert_eq!(value(&euro, CURRENCY).as_deref(), Some("EUR"));
+        assert_eq!(
+            value(&euro, bt::INVOICE_CURRENCY_CODE).as_deref(),
+            Some("EUR")
+        );
         let mixed = [page(vec![
             block(50.0, 100.0, &["571,04", "€"]),
             block(50.0, 120.0, &["CHF", "12,00"]),
         ])];
-        assert_eq!(value(&mixed, CURRENCY), None);
+        assert_eq!(value(&mixed, bt::INVOICE_CURRENCY_CODE), None);
         let register = [page(vec![block(50.0, 100.0, &["HRB", "372876"])])];
-        assert_eq!(value(&register, CURRENCY), None);
+        assert_eq!(value(&register, bt::INVOICE_CURRENCY_CODE), None);
         let no_currency = [page(vec![block(50.0, 100.0, &["VAT", "19,00"])])];
-        assert_eq!(value(&no_currency, CURRENCY), None);
+        assert_eq!(value(&no_currency, bt::INVOICE_CURRENCY_CODE), None);
     }
 }
