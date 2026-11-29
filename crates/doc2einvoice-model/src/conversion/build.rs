@@ -463,7 +463,7 @@ impl<'a> Builder<'a> {
     /// | yes                  | as written | reversed     | sign of the credit note |
     /// | no                   | reversed   | reversed     | sign by the totals      |
     /// | yes                  | reversed   | as written   | nothing: the two reversals undo each other |
-    /// | either               | unsettled  | as for "as written": the totals are refused where they are read |
+    /// | either               | unsettled  | as for "as written" | nothing: the totals are refused where they are read |
     fn signed_as(
         &mut self,
         term: u16,

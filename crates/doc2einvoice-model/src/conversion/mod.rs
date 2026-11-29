@@ -247,6 +247,7 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | is a credit note with a negative total                       | the invoice, signs reversed |
 /// | prints allowances or the paid amount with a minus, and the totals add up without it | the invoice, that sign reversed |
 /// | holds allowances or a paid amount that add up with neither sign | refused: totals do not add up |
+/// | holds neither allowances nor a paid amount, or zero for them, and totals that do not add up | the invoice: the totals are asked only for a sign, the rules check them |
 /// | is given a blank specification                               | refused: missing            |
 pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversion, Vec<Problem>> {
     let reader = Reader::new(draft);
