@@ -7,14 +7,22 @@
 use std::str::FromStr;
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice, LAST_TERM,
-    Occurrence, Origin, Problem, ProblemKind, Quantity, Scheme, Subject, TERMS, UNASSIGNED_TERMS,
-    UnitPriceAmount, VatPoint, bg, bt, invoice_from_draft, repeatable_groups,
+    Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice,
+    InvoiceProfile, LAST_TERM, Occurrence, Origin, Problem, ProblemKind, Quantity, Scheme, Subject,
+    TERMS, UNASSIGNED_TERMS, UnitPriceAmount, VatPoint, bg, bt, invoice_from_draft,
+    repeatable_groups,
 };
 use rust_decimal::Decimal;
 
 /// The specification the invoices of these tests follow.
 const SPECIFICATION: &str = "urn:cen.eu:en16931:2017";
+/// The profile of these tests: the specification, and no business process.
+const PROFILE: InvoiceProfile<'static> = InvoiceProfile {
+    specification: SPECIFICATION,
+    business_process: None,
+};
+/// A business process, as a profile or a draft may state it.
+const PROCESS: &str = "urn:sample:process";
 
 /// A number the standard assigns no term.
 const UNASSIGNED: u16 = UNASSIGNED_TERMS[0];
@@ -104,7 +112,7 @@ fn replaced(term: u16, text: &str) -> Vec<Entry> {
 }
 
 fn convert(entries: Vec<Entry>) -> Result<Conversion, Vec<Problem>> {
-    invoice_from_draft(&Draft { entries }, SPECIFICATION)
+    invoice_from_draft(&Draft { entries }, &PROFILE)
 }
 
 fn invoice(entries: Vec<Entry>) -> Invoice {
@@ -642,26 +650,70 @@ fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
             ProblemKind::GivenByProfile
         )]
     );
-    let blank = invoice_from_draft(&Draft { entries: least() }, " ");
+    let blank = InvoiceProfile {
+        specification: " ",
+        ..PROFILE
+    };
     assert_eq!(
-        blank.map_err(|problems| problems
-            .into_iter()
-            .map(|problem| (problem.subject, problem.kind))
-            .collect::<Vec<_>>()),
-        Err(vec![(
-            Subject::Term(bt::SPECIFICATION_IDENTIFIER),
-            ProblemKind::Missing
-        )])
+        kinds_for(least(), &blank),
+        Err(vec![(bt::SPECIFICATION_IDENTIFIER, ProblemKind::Missing)])
     );
-    // The business process is a value like any other.
-    let made = invoice(with(vec![entry(
-        bt::BUSINESS_PROCESS_TYPE,
-        &[],
-        "urn:sample:process",
-    )]));
+}
+
+/// What a conversion for a profile states as the business process, or the
+/// terms it refuses with their kinds.
+fn kinds_for(
+    entries: Vec<Entry>,
+    profile: &InvoiceProfile<'_>,
+) -> Result<Option<String>, Vec<(u16, ProblemKind)>> {
+    match invoice_from_draft(&Draft { entries }, profile) {
+        Ok(conversion) => Ok(conversion.invoice.process_control.business_process),
+        Err(problems) => Err(problems
+            .into_iter()
+            .filter_map(|problem| match problem.subject {
+                Subject::Term(term) => Some((term, problem.kind)),
+                Subject::Group(_) => None,
+            })
+            .collect()),
+    }
+}
+
+/// Every row of the table of the business process.
+#[test]
+fn the_business_process_comes_with_the_profile_where_it_states_one() {
+    let with_process = |stated: &'static str| InvoiceProfile {
+        business_process: Some(stated),
+        ..PROFILE
+    };
+    let in_draft = |text: &str| with(vec![entry(bt::BUSINESS_PROCESS_TYPE, &[], text)]);
+    let given = (bt::BUSINESS_PROCESS_TYPE, ProblemKind::GivenByProfile);
+    let blank = (bt::BUSINESS_PROCESS_TYPE, ProblemKind::Blank);
+
+    // Without one in the profile it is a value of the draft like any other.
+    assert_eq!(kinds_for(least(), &PROFILE), Ok(None));
     assert_eq!(
-        made.process_control.business_process.as_deref(),
-        Some("urn:sample:process")
+        kinds_for(in_draft(PROCESS), &PROFILE),
+        Ok(Some(PROCESS.to_owned()))
+    );
+    // The profile states it.
+    assert_eq!(
+        kinds_for(least(), &with_process(PROCESS)),
+        Ok(Some(PROCESS.to_owned()))
+    );
+    assert_eq!(
+        kinds_for(in_draft("urn:sample:other"), &with_process(PROCESS)),
+        Err(vec![given])
+    );
+    assert_eq!(
+        kinds_for(in_draft(PROCESS), &with_process(PROCESS)),
+        Err(vec![given])
+    );
+    // A profile that states an empty one states none that can be written.
+    assert_eq!(kinds_for(least(), &with_process("")), Err(vec![blank]));
+    assert_eq!(kinds_for(least(), &with_process("  ")), Err(vec![blank]));
+    assert_eq!(
+        kinds_for(in_draft(PROCESS), &with_process(" ")),
+        Err(vec![given, blank])
     );
 }
 

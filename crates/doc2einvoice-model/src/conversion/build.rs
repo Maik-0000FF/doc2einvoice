@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 
 use super::form::{self, SchemeUse};
 use super::reader::{Found, Reader};
-use super::{Adjustment, AdjustmentReason, Problem, ProblemKind, Subject};
+use super::{Adjustment, AdjustmentReason, InvoiceProfile, Problem, ProblemKind, Subject};
 use crate::delivery::{DeliveryInformation, Period};
 use crate::draft::{Entry, Occurrence};
 use crate::invoice::{
@@ -735,7 +735,7 @@ impl<'a> Builder<'a> {
 
     /// The whole invoice, or nothing where a part the standard asks for
     /// could not be made.
-    pub fn invoice(&mut self, specification: &str) -> Option<Invoice> {
+    pub fn invoice(&mut self, profile: &InvoiceProfile<'_>) -> Option<Invoice> {
         let top: &[Occurrence] = &[];
         let number = self.required(bt::INVOICE_NUMBER, top, identifier);
         let issue_date = self.required(bt::INVOICE_ISSUE_DATE, top, day);
@@ -757,7 +757,7 @@ impl<'a> Builder<'a> {
         let buyer_accounting_reference = self.optional(bt::BUYER_ACCOUNTING_REFERENCE, top, plain);
         let payment_terms = self.optional(bt::PAYMENT_TERMS, top, plain);
         let notes = self.notes();
-        let process_control = self.process_control(specification);
+        let process_control = self.process_control(profile);
         let preceding_invoices = self.preceding_invoices();
         let seller = self.seller();
         let buyer = self.buyer();
@@ -840,28 +840,52 @@ impl<'a> Builder<'a> {
         notes
     }
 
-    /// The business process and the specification. The specification comes
-    /// with the profile; an entry for it in the draft is refused.
-    fn process_control(&mut self, specification: &str) -> Option<ProcessControl> {
-        let business_process = self.optional(bt::BUSINESS_PROCESS_TYPE, &[], plain);
-        if !self
-            .reader
-            .values(bt::SPECIFICATION_IDENTIFIER, &[])
-            .is_empty()
-        {
-            self.note(
-                bt::SPECIFICATION_IDENTIFIER,
-                &[],
-                ProblemKind::GivenByProfile,
-            );
+    /// A value the profile gives is not a value of the draft: an entry for
+    /// its term is refused.
+    fn refuse_what_the_profile_gives(&mut self, term: u16) {
+        if !self.reader.values(term, &[]).is_empty() {
+            self.note(term, &[], ProblemKind::GivenByProfile);
         }
-        if specification.trim().is_empty() {
+    }
+
+    /// The business process and the specification, as the profile gives
+    /// them.
+    ///
+    /// | Specification of the profile | Draft holds BT-24 | Outcome                     |
+    /// |------------------------------|-------------------|-----------------------------|
+    /// | a text                       | no                | the specification           |
+    /// | a text                       | yes               | refused: given by profile   |
+    /// | empty, or only spaces        | either            | refused: missing            |
+    ///
+    /// | Business process of the profile | Draft holds BT-23 | Outcome                   |
+    /// |---------------------------------|-------------------|---------------------------|
+    /// | none                            | no                | none                      |
+    /// | none                            | yes               | the value of the draft    |
+    /// | a text                          | no                | the value of the profile  |
+    /// | a text                          | yes, also the same text | refused: given by profile |
+    /// | empty, or only spaces           | no                | refused: blank            |
+    /// | empty, or only spaces           | yes               | refused: given by profile, and blank |
+    fn process_control(&mut self, profile: &InvoiceProfile<'_>) -> Option<ProcessControl> {
+        let business_process = match profile.business_process {
+            None => self.optional(bt::BUSINESS_PROCESS_TYPE, &[], plain),
+            Some(stated) => {
+                self.refuse_what_the_profile_gives(bt::BUSINESS_PROCESS_TYPE);
+                if stated.trim().is_empty() {
+                    self.note(bt::BUSINESS_PROCESS_TYPE, &[], ProblemKind::Blank);
+                    None
+                } else {
+                    Some(stated.to_owned())
+                }
+            }
+        };
+        self.refuse_what_the_profile_gives(bt::SPECIFICATION_IDENTIFIER);
+        if profile.specification.trim().is_empty() {
             self.note(bt::SPECIFICATION_IDENTIFIER, &[], ProblemKind::Missing);
             return None;
         }
         Some(ProcessControl {
             business_process,
-            specification: Identifier(specification.to_owned()),
+            specification: Identifier(profile.specification.to_owned()),
         })
     }
 

@@ -16,9 +16,10 @@
 //! things about one term. Nothing is dropped either: an entry that stands
 //! nowhere in the invoice is a problem.
 //!
-//! One value does not come from the draft: the identifier of the
-//! specification the invoice follows (BT-24). No page prints it. It is given
-//! with the profile the invoice is written for.
+//! What no page prints does not come from the draft. It is given with the
+//! profile the invoice is written for: the identifier of the specification
+//! the invoice follows (BT-24), and the business process it belongs to
+//! (BT-23) where the profile states one.
 //!
 //! What a rule of the standard says about the invoice as a whole, as that
 //! its totals add up, is not checked here. The validation rules check it
@@ -142,7 +143,8 @@ pub enum ProblemKind {
     /// A version of the scheme is stated where the standard knows none.
     SchemeVersionNotAllowed,
     /// The draft holds a value the profile gives, not the page: the
-    /// identifier of the specification (BT-24).
+    /// identifier of the specification (BT-24), or the business process
+    /// (BT-23) where the profile states one.
     GivenByProfile,
     /// The draft names the code of a day and the day itself for the time VAT
     /// becomes accountable; the standard allows one of the two.
@@ -232,7 +234,21 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
         && total_with_vat.is_some_and(|total| total.is_sign_negative() && !total.is_zero())
 }
 
-/// Makes an invoice from a draft, for the specification the invoice follows.
+/// What an invoice is written for and no page prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvoiceProfile<'a> {
+    /// The identifier of the specification the invoice follows (BT-24).
+    pub specification: &'a str,
+    /// The business process the invoice belongs to (BT-23), where the
+    /// profile states one. A specification may name a value to use unless
+    /// the buyer asks for another; whoever gives the profile settles which.
+    /// Without one, the business process is a value of the draft like any
+    /// other.
+    pub business_process: Option<&'a str>,
+}
+
+/// Makes an invoice from a draft, for the profile the invoice is written
+/// for.
 ///
 /// # Errors
 ///
@@ -261,7 +277,12 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | holds allowances or a paid amount that add up with neither sign | refused: totals do not add up |
 /// | holds neither allowances nor a paid amount, or zero for them, and totals that do not add up | the invoice: the totals are asked only for a sign, the rules check them |
 /// | is given a blank specification                               | refused: missing            |
-pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversion, Vec<Problem>> {
+/// | holds the business process, and so does the profile          | refused: given by profile   |
+/// | is given a blank business process                            | refused: blank              |
+pub fn invoice_from_draft(
+    draft: &Draft,
+    profile: &InvoiceProfile<'_>,
+) -> Result<Conversion, Vec<Problem>> {
     let reader = Reader::new(draft);
     let total = reader
         .peek(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])
@@ -269,7 +290,7 @@ pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversi
     let reverse = reverses(reader.peek(bt::INVOICE_TYPE_CODE, &[]), total);
 
     let mut builder = Builder::new(reader, reverse);
-    let invoice = builder.invoice(specification);
+    let invoice = builder.invoice(profile);
     let (mut problems, adjustments) = builder.finish();
     match invoice {
         Some(invoice) if problems.is_empty() => Ok(Conversion {
