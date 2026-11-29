@@ -294,17 +294,34 @@ enum Sign {
 /// | none         | not asked          | not asked        | as written: nothing to settle |
 /// | any, without a result or a sum | not asked | not asked | as written: what is missing is named where it is read |
 /// | any, one of the three being no amount | not asked | not asked | as written: it is named where it is read |
+/// | any, the sum less or plus the value being beyond what a number holds | not asked | not asked | as written: nothing is settled |
 fn sign_by_totals(result: Option<Decimal>, sum: Option<Decimal>, value: Option<Decimal>) -> Sign {
     let (Some(result), Some(sum), Some(value)) = (result, sum, value) else {
         return Sign::AsWritten;
     };
-    if value.is_zero() || result == sum - value {
+    if value.is_zero() {
+        return Sign::AsWritten;
+    }
+    let (Some(as_written), Some(reversed)) = (sum.checked_sub(value), sum.checked_add(value))
+    else {
+        return Sign::AsWritten;
+    };
+    if result == as_written {
         Sign::AsWritten
-    } else if result == sum + value {
+    } else if result == reversed {
         Sign::Reversed
     } else {
         Sign::Unsettled
     }
+}
+
+/// The sum of numbers a draft holds: none where one of them is none, and
+/// none where the sum is beyond what a number holds. A draft may hold any
+/// number, and what cannot be reckoned with settles nothing.
+fn sum_of(numbers: impl IntoIterator<Item = Option<Decimal>>) -> Option<Decimal> {
+    numbers
+        .into_iter()
+        .try_fold(Decimal::ZERO, |sum, number| sum.checked_add(number?))
 }
 
 /// The sign of the single allowances, settled by their sum: the sum of
@@ -323,6 +340,7 @@ fn sign_by_totals(result: Option<Decimal>, sum: Option<Decimal>, value: Option<D
 /// | a number          | another amount                 | as written: left to the rule |
 /// | none              | anything                       | as written: nothing to hold them against |
 /// | any               | nothing, one of them being no amount | as written: it is named where it is read |
+/// | any               | nothing, their sum being beyond what a number holds | as written: nothing is settled |
 fn sign_by_sum(sum: Option<Decimal>, parts: Option<Decimal>) -> Sign {
     match (sum, parts) {
         (Some(sum), Some(parts)) if parts != sum && -parts == sum => Sign::Reversed,
@@ -540,9 +558,10 @@ impl<'a> Builder<'a> {
     fn allowance_total_sign(&self) -> Sign {
         sign_by_totals(
             self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[]),
-            self.written_amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[])
-                .zip(self.written_or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL))
-                .map(|(lines, charges)| lines + charges),
+            sum_of([
+                self.written_amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[]),
+                self.written_or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL),
+            ]),
             self.written_amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]),
         )
     }
@@ -553,9 +572,10 @@ impl<'a> Builder<'a> {
     fn paid_sign(&self) -> Sign {
         sign_by_totals(
             self.written_amount(bt::AMOUNT_DUE_FOR_PAYMENT, &[]),
-            self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])
-                .zip(self.written_or_zero(bt::ROUNDING_AMOUNT))
-                .map(|(total, rounding)| total + rounding),
+            sum_of([
+                self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[]),
+                self.written_or_zero(bt::ROUNDING_AMOUNT),
+            ]),
             self.written_amount(bt::PAID_AMOUNT, &[]),
         )
     }
@@ -569,15 +589,12 @@ impl<'a> Builder<'a> {
             Sign::Reversed => written.map(|sum| -sum),
             Sign::Unsettled => None,
         };
-        let parts = occurrences
-            .iter()
-            .map(|index| {
-                self.written_amount(
-                    bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
-                    &deeper(&[], bg::ALLOWANCE, *index),
-                )
-            })
-            .sum::<Option<Decimal>>();
+        let parts = sum_of(occurrences.iter().map(|index| {
+            self.written_amount(
+                bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+                &deeper(&[], bg::ALLOWANCE, *index),
+            )
+        }));
         sign_by_sum(sum, parts)
     }
 
@@ -1290,7 +1307,7 @@ mod tests {
 
     use rust_decimal::Decimal;
 
-    use super::{Sign, sign_by_sum, sign_by_totals};
+    use super::{Sign, sign_by_sum, sign_by_totals, sum_of};
 
     fn decimal(text: &str) -> Option<Decimal> {
         Decimal::from_str(text).ok()
@@ -1320,11 +1337,31 @@ mod tests {
                 "{result} = {sum} - {value}"
             );
         }
+        // A sum less or plus its value that no number holds settles nothing,
+        // also where the other of the two would give the result.
+        let most = Some(Decimal::MAX);
+        let least = Some(Decimal::MIN);
+        assert_eq!(sign_by_totals(decimal("0"), most, most), Sign::AsWritten);
+        assert_eq!(sign_by_totals(decimal("0"), least, most), Sign::AsWritten);
+        assert_eq!(sign_by_totals(decimal("0"), most, least), Sign::AsWritten);
         // Nothing is settled without all three numbers.
         let ten = decimal("10");
         assert_eq!(sign_by_totals(None, ten, ten), Sign::AsWritten);
         assert_eq!(sign_by_totals(ten, None, ten), Sign::AsWritten);
         assert_eq!(sign_by_totals(ten, ten, None), Sign::AsWritten);
+    }
+
+    #[test]
+    fn a_sum_is_none_where_a_number_is_missing_or_it_holds_no_number() {
+        let most = Some(Decimal::MAX);
+        assert_eq!(sum_of([decimal("1"), decimal("2.5")]), decimal("3.5"));
+        assert_eq!(sum_of([]), decimal("0"));
+        assert_eq!(sum_of([decimal("1"), None]), None);
+        assert_eq!(sum_of([most, decimal("1")]), None);
+        assert_eq!(sum_of([most, most]), None);
+        assert_eq!(sum_of([Some(Decimal::MIN), Some(Decimal::MIN)]), None);
+        // What is beyond a number in between is none, whatever follows.
+        assert_eq!(sum_of([most, most, Some(Decimal::MIN)]), None);
     }
 
     #[test]

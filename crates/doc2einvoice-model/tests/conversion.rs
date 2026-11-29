@@ -1502,3 +1502,78 @@ fn the_allowances_take_their_sign_from_their_sum() {
     ));
     assert_eq!(invoice(with_base).allowances[0].base_amount, amount("100"));
 }
+
+/// An amount so large that two of it are beyond what a number holds.
+const HUGE: &str = "70000000000000000000000000000";
+
+/// A draft may hold any number. Totals too large to be reckoned with settle
+/// no sign: the values stay as they are written, and nothing breaks.
+#[test]
+fn totals_too_large_to_be_reckoned_with_settle_no_sign() {
+    // The sum of the lines and the charges.
+    assert_eq!(
+        settled(
+            set(
+                least(),
+                &[
+                    (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, HUGE),
+                    (bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, HUGE),
+                    (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-10.00"),
+                ]
+            ),
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL
+        ),
+        Ok((amount("-10"), Vec::new()))
+    );
+    // The sum of the lines plus the allowances, and less them.
+    for lines in [HUGE, "-70000000000000000000000000000"] {
+        assert_eq!(
+            settled(
+                set(
+                    least(),
+                    &[
+                        (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, lines),
+                        (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, HUGE),
+                    ]
+                ),
+                bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL
+            ),
+            Ok((amount(HUGE), Vec::new())),
+            "{lines}"
+        );
+    }
+    // The total with VAT and the rounding amount.
+    assert_eq!(
+        settled(
+            set(
+                least(),
+                &[
+                    (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, HUGE),
+                    (bt::ROUNDING_AMOUNT, HUGE),
+                    (bt::PAID_AMOUNT, "-19.00"),
+                ]
+            ),
+            bt::PAID_AMOUNT
+        ),
+        Ok((amount("-19"), Vec::new()))
+    );
+    // The total with VAT plus what is paid.
+    assert_eq!(
+        settled(
+            set(
+                least(),
+                &[
+                    (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, HUGE),
+                    (bt::PAID_AMOUNT, HUGE),
+                ]
+            ),
+            bt::PAID_AMOUNT
+        ),
+        Ok((amount(HUGE), Vec::new()))
+    );
+    // The single allowances, whose sum no number holds.
+    assert_eq!(
+        allowance_amounts(with_allowances(&[HUGE, HUGE], "10.00")),
+        (vec![decimal(HUGE), decimal(HUGE)], Vec::new())
+    );
+}
