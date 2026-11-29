@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use doc2einvoice_model::{Occurrence, group_id, group_number, term_by_id};
+use doc2einvoice_model::{Occurrence, bg, group_id, group_number, term_by_id};
 use doc2einvoice_syntax::bindings::{PREFIXES, bindings};
 use xee_xpath::context::StaticContextBuilder;
 use xee_xpath::query::SequenceQuery;
@@ -21,20 +21,26 @@ use xee_xpath::{Documents, Item, Queries, Query};
 /// invoice line: notes, preceding invoices, credit transfers, document level
 /// allowances and charges, the VAT breakdown, supporting documents and the
 /// lines themselves.
-const REPEATED_GROUPS: [u16; 8] = [1, 3, 17, 20, 21, 23, 24, LINE];
-
-/// The business group of an invoice line.
-const LINE: u16 = 25;
+const REPEATED_GROUPS: [u16; 8] = [
+    bg::NOTE,
+    bg::PRECEDING_INVOICE,
+    bg::CREDIT_TRANSFER,
+    bg::ALLOWANCE,
+    bg::CHARGE,
+    bg::VAT_BREAKDOWN,
+    bg::SUPPORTING_DOCUMENT,
+    bg::LINE,
+];
 
 /// The business groups that stand within an invoice line: its period,
 /// allowances, charges, price, VAT, item and item attributes.
-const WITHIN_LINE: std::ops::RangeInclusive<u16> = 26..=32;
+const WITHIN_LINE: std::ops::RangeInclusive<u16> = bg::LINE_PERIOD..=bg::ITEM_ATTRIBUTE;
 
 /// Repeated groups whose occurrence is the element of an enclosing group
 /// that holds them, because some of their terms stand beside them in it: a
 /// credit transfer (BG-17) is a payment means element (BG-16) with an
 /// account, and its BIC (BT-86) stands beside the account, not in it.
-const HELD_BY: [(u16, u16); 1] = [(17, 16)];
+const HELD_BY: [(u16, u16); 1] = [(bg::CREDIT_TRANSFER, bg::PAYMENT)];
 
 /// What separates the alternatives of a path.
 const ALTERNATIVE: &str = " | ";
@@ -84,7 +90,7 @@ pub struct Expected {
 fn outermost_repeated(group: Option<u16>) -> Option<u16> {
     let group = group?;
     if WITHIN_LINE.contains(&group) {
-        Some(LINE)
+        Some(bg::LINE)
     } else {
         REPEATED_GROUPS.contains(&group).then_some(group)
     }
@@ -263,9 +269,9 @@ fn read(documents: &mut Documents, query: &SequenceQuery, item: &Item) -> Option
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{Occurrence, TERMS};
+    use doc2einvoice_model::{Occurrence, TERMS, bg, bt};
 
-    use super::{Expected, LINE, Place, outermost_repeated, relative};
+    use super::{Expected, Place, outermost_repeated, relative};
 
     /// Two lines; a payment in cash and a credit transfer, whose BIC stands
     /// beside the account; and a tender reference (BT-17), which CII writes
@@ -305,22 +311,25 @@ mod tests {
       </rsm:SupplyChainTradeTransaction>
     </rsm:CrossIndustryInvoice>"#;
 
-    /// The business group of a credit transfer.
-    const CREDIT_TRANSFER: u16 = 17;
-
     fn line(index: usize) -> Occurrence {
-        Occurrence { group: LINE, index }
+        Occurrence {
+            group: bg::LINE,
+            index,
+        }
     }
 
     #[test]
     fn outermost_groups_follow_their_table() {
         assert_eq!(outermost_repeated(None), None);
-        assert_eq!(outermost_repeated(Some(4)), None);
-        assert_eq!(outermost_repeated(Some(16)), None);
-        assert_eq!(outermost_repeated(Some(23)), Some(23));
-        assert_eq!(outermost_repeated(Some(LINE)), Some(LINE));
-        assert_eq!(outermost_repeated(Some(27)), Some(LINE));
-        assert_eq!(outermost_repeated(Some(32)), Some(LINE));
+        assert_eq!(outermost_repeated(Some(bg::SELLER)), None);
+        assert_eq!(outermost_repeated(Some(bg::PAYMENT)), None);
+        assert_eq!(
+            outermost_repeated(Some(bg::VAT_BREAKDOWN)),
+            Some(bg::VAT_BREAKDOWN)
+        );
+        assert_eq!(outermost_repeated(Some(bg::LINE)), Some(bg::LINE));
+        assert_eq!(outermost_repeated(Some(bg::LINE_ALLOWANCE)), Some(bg::LINE));
+        assert_eq!(outermost_repeated(Some(bg::ITEM_ATTRIBUTE)), Some(bg::LINE));
     }
 
     #[test]
@@ -345,20 +354,37 @@ mod tests {
             .values(INVOICE)
             .unwrap_or_else(|| unreachable!("the invoice is well-formed"));
         let at = |term, occurrence| values.found.get(&Place { term, occurrence }).cloned();
-        assert_eq!(at(1, None), Some(vec!["RE-1".to_owned()]));
-        assert_eq!(at(153, Some(line(0))), Some(vec!["Apfel".to_owned()]));
-        assert_eq!(at(153, Some(line(1))), Some(vec!["Birne".to_owned()]));
-        assert_eq!(at(17, None), Some(vec!["V-7".to_owned()]));
-        assert!(values.found.keys().all(|place| place.term != 122));
+        assert_eq!(at(bt::INVOICE_NUMBER, None), Some(vec!["RE-1".to_owned()]));
+        assert_eq!(
+            at(bt::ITEM_NAME, Some(line(0))),
+            Some(vec!["Apfel".to_owned()])
+        );
+        assert_eq!(
+            at(bt::ITEM_NAME, Some(line(1))),
+            Some(vec!["Birne".to_owned()])
+        );
+        assert_eq!(
+            at(bt::TENDER_OR_LOT_REFERENCE, None),
+            Some(vec!["V-7".to_owned()])
+        );
+        assert!(
+            values
+                .found
+                .keys()
+                .all(|place| place.term != bt::SUPPORTING_DOCUMENT_REFERENCE)
+        );
         let transfer = Some(Occurrence {
-            group: CREDIT_TRANSFER,
+            group: bg::CREDIT_TRANSFER,
             index: 0,
         });
         assert_eq!(
-            at(84, transfer),
+            at(bt::PAYMENT_ACCOUNT_IDENTIFIER, transfer),
             Some(vec!["DE02120300000000202051".to_owned()])
         );
-        assert_eq!(at(86, transfer), Some(vec!["BYLADEM1001".to_owned()]));
+        assert_eq!(
+            at(bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER, transfer),
+            Some(vec!["BYLADEM1001".to_owned()])
+        );
         assert!(values.unevaluated.is_empty());
     }
 }

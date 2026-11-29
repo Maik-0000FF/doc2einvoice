@@ -360,17 +360,17 @@ fn report(files: &Files, counts: &BTreeMap<u16, Count>) -> String {
 mod tests {
     use std::collections::BTreeMap;
 
-    use doc2einvoice_model::{Draft, Entry, Occurrence, Origin};
+    use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, UNASSIGNED_TERMS, bg, bt};
 
     use super::{Count, Place, cell, pdf_files, tally};
 
     /// The business group of an invoice line, and two terms: the invoice
     /// number and the item name.
-    const LINE: u16 = 25;
-    const NUMBER: u16 = 1;
-    const ITEM: u16 = 153;
+    const LINE: u16 = bg::LINE;
+    const NUMBER: u16 = bt::INVOICE_NUMBER;
+    const ITEM: u16 = bt::ITEM_NAME;
     /// A number the model assigns no term.
-    const UNKNOWN: u16 = 4;
+    const UNKNOWN: u16 = UNASSIGNED_TERMS[0];
 
     fn line(index: usize) -> Occurrence {
         Occurrence { group: LINE, index }
