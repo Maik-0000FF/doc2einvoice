@@ -8,20 +8,22 @@ import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
 
 import { type FileRefusal, fileRefusalMessage, isFileRefusal } from './summary.ts';
 
+// The size limit of the tests, and the same in bytes, worked out here and not
+// taken from the code: the test checks the conversion, not with itself.
 const SIZE_LIMIT_MEBIBYTES = 32;
+const SIZE_LIMIT_BYTES = SIZE_LIMIT_MEBIBYTES * 1024 * 1024;
 
 const REFUSALS: readonly FileRefusal[] = [
   { reason: 'notAFile' },
   { reason: 'unreadable' },
-  { reason: 'tooLarge', limitBytes: SIZE_LIMIT_MEBIBYTES * 1024 * 1024 },
+  { reason: 'tooLarge', limitBytes: SIZE_LIMIT_BYTES },
 ];
 
 describe('fileRefusalMessage', () => {
   it('states the size limit in mebibytes', () => {
-    expect(
-      fileRefusalMessage({ reason: 'tooLarge', limitBytes: SIZE_LIMIT_MEBIBYTES * 1024 * 1024 })
-        .values,
-    ).toEqual({ mebibytes: SIZE_LIMIT_MEBIBYTES });
+    expect(fileRefusalMessage({ reason: 'tooLarge', limitBytes: SIZE_LIMIT_BYTES }).values).toEqual(
+      { mebibytes: SIZE_LIMIT_MEBIBYTES },
+    );
   });
 
   it.each(REFUSALS)('gives $reason every value its text asks for', (refusal) => {
