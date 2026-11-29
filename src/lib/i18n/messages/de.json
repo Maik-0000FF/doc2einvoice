@@ -33,7 +33,7 @@
   "check.open": "E-Rechnung prüfen",
   "check.running": "Prüfung läuft …",
   "check.failed": "Die Prüfung konnte nicht durchgeführt werden: {detail}",
-  "check.file": "Datei",
+  "file.name": "Datei",
   "check.syntax": "Syntax",
   "check.profile": "Geprüft als",
   "check.verdict.conforms": "Die Rechnung ist konform.",

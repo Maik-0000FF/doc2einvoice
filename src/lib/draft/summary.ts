@@ -6,7 +6,7 @@
 // and what the reader left out of a page. The texts themselves are in the
 // language files.
 
-import type { Message } from '#lib/check/summary.ts';
+import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
@@ -28,9 +28,6 @@ const NOTE_KEYS: Readonly<Record<keyof PageNotes, MessageKey>> = {
   copied: 'draft.note.copied',
 };
 
-/** Sizes of files are stated in mebibytes. */
-const BYTES_PER_MEBIBYTE = 1024 * 1024;
-
 /** The first page, line or occurrence is shown as number one. */
 const FIRST_SHOWN = 1;
 
@@ -39,16 +36,10 @@ const PLACE_SEPARATOR = ', ';
 
 /** The text that tells the user why no invoice was read from a file. */
 export function draftRefusalMessage(refusal: DraftRefusal): Message {
+  if (isFileRefusal(refusal)) {
+    return fileRefusalMessage(refusal);
+  }
   switch (refusal.reason) {
-    case 'notAFile':
-      return { name: 'refusal.notAFile' };
-    case 'unreadable':
-      return { name: 'refusal.unreadable' };
-    case 'tooLarge':
-      return {
-        name: 'refusal.tooLarge',
-        values: { mebibytes: refusal.limitBytes / BYTES_PER_MEBIBYTE },
-      };
     case 'notAPdf':
       return { name: 'draft.refusal.notAPdf' };
     case 'encrypted':

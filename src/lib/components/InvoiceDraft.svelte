@@ -56,6 +56,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     try {
       show(await draftInvoice());
     } catch (error) {
+      // The core may have let go of the draft before the call failed: what
+      // was shown before is no longer shown, as after a refusal.
+      draft = undefined;
+      refusal = undefined;
       failure = String(error);
     } finally {
       busy = false;
@@ -114,7 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <FactList facts={[{ term: i18n.t('check.file'), value: draft.fileName }]} />
+    <FactList facts={[{ term: i18n.t('file.name'), value: draft.fileName }]} />
     <!-- The reader names what it left out; the list keeps its order. -->
     {#each notes as note, index (index)}
       <Note tone="warning">{i18n.t(note.name, note.values)}</Note>

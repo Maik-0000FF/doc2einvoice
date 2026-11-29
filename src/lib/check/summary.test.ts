@@ -77,12 +77,6 @@ describe('countBySeverity', () => {
 });
 
 describe('refusalMessage', () => {
-  it('states the size limit in mebibytes', () => {
-    expect(refusalMessage({ reason: 'tooLarge', limitBytes: 32 * 1024 * 1024 }).values).toEqual({
-      mebibytes: 32,
-    });
-  });
-
   it.each(REFUSALS)('gives $reason every value its text asks for', (refusal) => {
     const message = refusalMessage(refusal);
     const given = new Set(Object.keys(message.values ?? {}));

@@ -33,7 +33,7 @@
   "check.open": "Check an e-invoice",
   "check.running": "Checking …",
   "check.failed": "The check could not be carried out: {detail}",
-  "check.file": "File",
+  "file.name": "File",
   "check.syntax": "Syntax",
   "check.profile": "Checked as",
   "check.verdict.conforms": "The invoice conforms.",

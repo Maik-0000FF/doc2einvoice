@@ -42,12 +42,6 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
 }
 
 describe('draftRefusalMessage', () => {
-  it('states the size limit in mebibytes', () => {
-    expect(
-      draftRefusalMessage({ reason: 'tooLarge', limitBytes: 64 * 1024 * 1024 }).values,
-    ).toEqual({ mebibytes: 64 });
-  });
-
   it.each(REFUSALS)('gives $reason every value its text asks for', (refusal) => {
     const message = draftRefusalMessage(refusal);
     const given = new Set(Object.keys(message.values ?? {}));
