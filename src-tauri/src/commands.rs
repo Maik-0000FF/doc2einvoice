@@ -139,16 +139,15 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
 #[tauri::command]
 pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcome {
     off_the_event_loop(
-        move || match choose(&app, &window, PDF_FILE_KIND, PDF_EXTENSION) {
-            Chosen::Nothing => DraftOutcome::Cancelled,
-            Chosen::NoPath => DraftOutcome::Refused {
-                refusal: DraftRefusal::Unreadable,
-            },
-            Chosen::File(path) => drafting::draft_file(&app.state::<DraftSession>(), &path),
+        move || {
+            let path = match choose(&app, &window, PDF_FILE_KIND, PDF_EXTENSION) {
+                Chosen::Nothing => return DraftOutcome::Cancelled,
+                Chosen::NoPath => None,
+                Chosen::File(path) => Some(path),
+            };
+            drafting::draft_file(&app.state::<DraftSession>(), path.as_deref())
         },
-        DraftOutcome::Refused {
-            refusal: DraftRefusal::Internal,
-        },
+        DRAFT_LOST,
     )
     .await
 }
@@ -181,6 +180,11 @@ pub async fn check_invoice_again(app: AppHandle, profile: ProfileKind) -> CheckO
 /// What a check answers whose work ended without an answer.
 const CHECK_LOST: CheckOutcome = CheckOutcome::Refused {
     refusal: Refusal::Internal,
+};
+
+/// What a request for a draft answers whose work ended without an answer.
+const DRAFT_LOST: DraftOutcome = DraftOutcome::Refused {
+    refusal: DraftRefusal::Internal,
 };
 
 /// Runs work that waits (for the user, for the validation, for a file to be

@@ -21,20 +21,29 @@ use self::session::{DraftSession, Held};
 use self::view::{DraftOutcome, DraftRefusal, InvoiceDraft, PageNotes};
 
 /// Reads the PDF at the given path and makes it the draft that is held.
+/// Without a path, the dialog returned something that is no file in the
+/// file system, and it is refused as unreadable.
 ///
 /// The draft held before is let go as soon as a file is to be read, whatever
 /// becomes of that file: the window never shows a draft beside a file it was
-/// not read from ([`DraftSession`]).
+/// not read from ([`DraftSession`]). A request that a later one overtook
+/// leaves the draft to that one and answers that it was superseded.
 #[must_use]
-pub fn draft_file(session: &DraftSession, path: &Path) -> DraftOutcome {
-    match drafted(session, path) {
-        Ok(draft) => DraftOutcome::Drafted { draft },
-        Err(refusal) => DraftOutcome::Refused { refusal },
-    }
+pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
+    let request = session.begin();
+    let outcome = match path.ok_or(DraftRefusal::Unreadable).and_then(drafted) {
+        Ok((held, draft)) => session
+            .hold(request, held)
+            .then_some(DraftOutcome::Drafted { draft }),
+        Err(refusal) => session
+            .is_latest(request)
+            .then_some(DraftOutcome::Refused { refusal }),
+    };
+    outcome.unwrap_or(DraftOutcome::Superseded)
 }
 
-fn drafted(session: &DraftSession, path: &Path) -> Result<InvoiceDraft, DraftRefusal> {
-    session.let_go().map_err(|_| DraftRefusal::Internal)?;
+/// What is held and what is shown of the PDF at the given path.
+fn drafted(path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusal> {
     let document = document::load(path)?;
     let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
     let draft = doc2einvoice_extract::extract(&layouts);
@@ -45,13 +54,13 @@ fn drafted(session: &DraftSession, path: &Path) -> Result<InvoiceDraft, DraftRef
         .map(|(page, layout)| PageNotes::of(page, layout))
         .collect();
     let view = InvoiceDraft::of(&document.file_name, &draft, notes);
-    session
-        .hold(Held {
+    Ok((
+        Held {
             file_name: document.file_name,
             draft,
-        })
-        .map_err(|_| DraftRefusal::Internal)?;
-    Ok(view)
+        },
+        view,
+    ))
 }
 
 // The files of the tests are written by the module that writes those the
@@ -112,7 +121,7 @@ mod tests {
 
     /// The invoice numbers the session holds, with the file they are from.
     fn held_numbers(session: &DraftSession) -> Option<(String, Vec<String>)> {
-        let held = session.held().ok()??;
+        let held = session.held()?;
         Some((
             held.file_name,
             held.draft
@@ -132,7 +141,7 @@ mod tests {
         )?;
         let session = DraftSession::default();
 
-        let DraftOutcome::Drafted { draft } = draft_file(&session, &path) else {
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&path)) else {
             unreachable!("the file is a PDF with text")
         };
 
@@ -165,8 +174,8 @@ mod tests {
         let second = written(&directory, "second.pdf", &pdf_of(&[&invoice_page("RE-2")]))?;
         let session = DraftSession::default();
 
-        let _first = draft_file(&session, &first);
-        let _second = draft_file(&session, &second);
+        let _first = draft_file(&session, Some(&first));
+        let _second = draft_file(&session, Some(&second));
 
         assert_eq!(
             held_numbers(&session),
@@ -196,17 +205,35 @@ mod tests {
         let session = DraftSession::default();
 
         for (path, refusal) in refused {
-            let _held = draft_file(&session, &invoice);
+            let _held = draft_file(&session, Some(&invoice));
             assert!(held_numbers(&session).is_some());
 
             assert_eq!(
-                draft_file(&session, &path),
+                draft_file(&session, Some(&path)),
                 DraftOutcome::Refused { refusal },
                 "{}",
                 path.display()
             );
             assert_eq!(held_numbers(&session), None, "{}", path.display());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_choice_without_a_path_is_refused_and_leaves_no_draft_behind() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let invoice = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let _held = draft_file(&session, Some(&invoice));
+        assert!(held_numbers(&session).is_some());
+
+        assert_eq!(
+            draft_file(&session, None),
+            DraftOutcome::Refused {
+                refusal: DraftRefusal::Unreadable
+            }
+        );
+        assert_eq!(held_numbers(&session), None);
         Ok(())
     }
 }

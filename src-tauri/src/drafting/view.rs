@@ -37,6 +37,9 @@ pub enum DraftOutcome {
         /// Why not.
         refusal: DraftRefusal,
     },
+    /// A file was chosen for a later request before this one ended. The
+    /// later one decides the draft, and this answer is not shown.
+    Superseded,
 }
 
 /// Why no draft was made from a file.
@@ -80,8 +83,7 @@ pub enum DraftRefusal {
     /// The PDF interpreter failed on this file in a way it could not report.
     ReaderFailed,
     /// Reading failed for a reason that lies in the program, not in the
-    /// file: the work ended without an answer, or the draft that is held
-    /// could not be reached.
+    /// file: the work ended without an answer.
     Internal,
 }
 
@@ -422,7 +424,7 @@ mod tests {
 
     use super::{
         DataTypeKind, DraftRefusal, EntryPlace, EntryScheme, InvoiceDraft, KnownTerm, OriginKind,
-        PageLocation,
+        PageLocation, bytes,
     };
     use crate::file::FileRefusal;
 
@@ -586,8 +588,12 @@ mod tests {
             (FileRefusal::NotAFile, DraftRefusal::NotAFile),
             (FileRefusal::Unreadable, DraftRefusal::Unreadable),
             (
-                FileRefusal::TooLarge { limit_bytes: 7 },
-                DraftRefusal::TooLarge { limit_bytes: 7 },
+                FileRefusal::TooLarge {
+                    limit_bytes: bytes(LIMIT),
+                },
+                DraftRefusal::TooLarge {
+                    limit_bytes: bytes(LIMIT),
+                },
             ),
         ];
         for (refusal, expected) in files {
@@ -598,7 +604,9 @@ mod tests {
             (PdfError::Encrypted, DraftRefusal::Encrypted),
             (
                 PdfError::TooLarge { limit: LIMIT },
-                DraftRefusal::TooLarge { limit_bytes: 7 },
+                DraftRefusal::TooLarge {
+                    limit_bytes: bytes(LIMIT),
+                },
             ),
             (
                 PdfError::TooManyPages {
