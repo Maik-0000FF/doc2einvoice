@@ -49,7 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   ]);
 
   const facts: readonly Fact[] = $derived([
-    { term: i18n.t('check.file'), value: check.fileName, long: true },
+    { term: i18n.t('file.name'), value: check.fileName, long: true },
     { term: i18n.t('check.syntax'), value: i18n.t(SYNTAX_KEYS[check.syntax]) },
     { term: i18n.t('check.profile'), value: profileControl, labelFor: profileId },
   ]);
