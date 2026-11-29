@@ -28,6 +28,11 @@ use self::view::{DraftOutcome, DraftRefusal, InvoiceDraft, PageNotes};
 /// becomes of that file: the window never shows a draft beside a file it was
 /// not read from ([`DraftSession`]). A request that a later one overtook
 /// leaves the draft to that one and answers that it was superseded.
+///
+/// A request can still begin between the check that this one is the latest
+/// and the moment its answer reaches the window. That is left open on
+/// purpose: the later request has to read its file first, so its answer
+/// arrives after this one.
 #[must_use]
 pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
     let request = session.begin();
