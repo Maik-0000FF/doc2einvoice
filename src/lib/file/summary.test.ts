@@ -9,7 +9,7 @@ import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
 import { type FileRefusal, fileRefusalMessage, isFileRefusal } from './summary.ts';
 
 // The size limit of the tests, and the same in bytes, worked out here and not
-// taken from the code: the test checks the conversion, not with itself.
+// taken from the code: the test checks the conversion instead of repeating it.
 const SIZE_LIMIT_MEBIBYTES = 32;
 const SIZE_LIMIT_BYTES = SIZE_LIMIT_MEBIBYTES * 1024 * 1024;
 
