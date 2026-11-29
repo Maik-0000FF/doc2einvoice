@@ -160,9 +160,7 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::{Draft, Entry, Location, Occurrence, Origin, Scheme};
-
-    /// The business group of an invoice line.
-    const LINE: u16 = 25;
+    use crate::numbers::{bg, bt};
 
     fn entry(term: u16, within: Vec<Occurrence>, text: &str) -> Entry {
         Entry::new(term, text, Origin::Rule).in_occurrences(within)
@@ -170,12 +168,12 @@ mod tests {
 
     #[test]
     fn a_new_entry_holds_only_what_it_is_given() {
-        let made = Entry::new(27, "Sample Seller", Origin::User);
+        let made = Entry::new(bt::SELLER_NAME, "Sample Seller", Origin::User);
 
         assert_eq!(
             made,
             Entry {
-                term: 27,
+                term: bt::SELLER_NAME,
                 within: Vec::new(),
                 text: "Sample Seller".to_owned(),
                 scheme: None,
@@ -188,7 +186,7 @@ mod tests {
     #[test]
     fn what_is_added_to_an_entry_changes_only_that_part() {
         let line = Occurrence {
-            group: LINE,
+            group: bg::LINE,
             index: 1,
         };
         let scheme = Scheme {
@@ -202,7 +200,7 @@ mod tests {
             right: 3.0,
             bottom: 4.0,
         };
-        let plain = Entry::new(157, "4012345000009", Origin::Rule);
+        let plain = Entry::new(bt::ITEM_STANDARD_IDENTIFIER, "4012345000009", Origin::Rule);
 
         assert_eq!(
             plain.clone().in_occurrences(vec![line]),
@@ -232,19 +230,19 @@ mod tests {
     fn the_values_of_a_term_are_found_in_every_occurrence() {
         let draft = Draft {
             entries: vec![
-                entry(1, Vec::new(), "RE-1"),
+                entry(bt::INVOICE_NUMBER, Vec::new(), "RE-1"),
                 entry(
-                    153,
+                    bt::ITEM_NAME,
                     vec![Occurrence {
-                        group: LINE,
+                        group: bg::LINE,
                         index: 0,
                     }],
                     "Apfel",
                 ),
                 entry(
-                    153,
+                    bt::ITEM_NAME,
                     vec![Occurrence {
-                        group: LINE,
+                        group: bg::LINE,
                         index: 1,
                     }],
                     "Birne",
@@ -252,10 +250,10 @@ mod tests {
             ],
         };
         let names: Vec<&str> = draft
-            .values_of(153)
+            .values_of(bt::ITEM_NAME)
             .map(|entry| entry.text.as_str())
             .collect();
         assert_eq!(names, ["Apfel", "Birne"]);
-        assert_eq!(draft.values_of(2).count(), 0);
+        assert_eq!(draft.values_of(bt::INVOICE_ISSUE_DATE).count(), 0);
     }
 }
