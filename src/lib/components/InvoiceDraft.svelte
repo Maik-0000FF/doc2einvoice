@@ -41,10 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const columns: readonly TableColumn<DraftEntry>[] = $derived([
     { heading: i18n.t('draft.column.term'), cell: termCell, wrap: 'never' },
-    {
-      heading: i18n.t(i18n.hasOwnTermNames ? 'draft.column.name' : 'draft.column.nameInEnglish'),
-      cell: nameCell,
-    },
+    { heading: i18n.t('draft.column.name'), cell: nameCell },
     { heading: i18n.t('draft.column.place'), cell: placeCell, wrap: 'never' },
     { heading: i18n.t('draft.column.value'), cell: valueCell, wrap: 'anywhere' },
     { heading: i18n.t('draft.column.origin'), cell: originCell },

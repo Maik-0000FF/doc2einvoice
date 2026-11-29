@@ -6,6 +6,7 @@ import termNamesEn from '#lib/ipc/bindings/terms.en.json';
 import type { Locale } from './locale.ts';
 import de from './messages/de.json';
 import en from './messages/en.json';
+import termNamesDe from './terms/de.json';
 
 /** The name of a text of the interface. The English file defines the names. */
 export type MessageKey = keyof typeof en;
@@ -26,29 +27,26 @@ export type TermIdentifier = keyof typeof termNamesEn;
 type TermNames = Readonly<Record<TermIdentifier, string>>;
 
 /**
- * The names of the business terms in every language that has its own. A
- * language has all of them or none: a file that lacks a name does not
- * compile, so that no column shows two languages. The English names are
- * written from the model; a language without its own shows those.
+ * The names of the business terms in every language. A file that lacks a
+ * name does not compile, so that no column shows two languages. The English
+ * names are written from the model; the German ones are kept by hand.
  */
-const TERM_NAMES: Readonly<Partial<Record<Locale, TermNames>>> = { en: termNamesEn };
-
-/** Whether the given language has names of its own for the business terms. */
-export function hasOwnTermNames(locale: Locale): boolean {
-  return TERM_NAMES[locale] !== undefined;
-}
+export const TERM_NAMES: Readonly<Record<Locale, TermNames>> = {
+  en: termNamesEn,
+  de: termNamesDe,
+};
 
 /**
  * The name of a business term in the given language.
  *
- * | Identifier          | Language               | Result                       |
- * | ------------------- | ---------------------- | ---------------------------- |
- * | a business term     | with names of its own  | its name in that language    |
- * | a business term     | without names of its own | its name in English        |
- * | none the files name | any                    | the identifier, never a gap  |
+ * | Identifier                      | Result                          |
+ * | ------------------------------- | ------------------------------- |
+ * | a business term                 | its name in that language       |
+ * | none the files name, `BT-999`   | the identifier, never a gap     |
+ * | a name of the object, `toString`| the identifier: only own keys   |
  */
 export function termName(locale: Locale, identifier: string): string {
-  const names = TERM_NAMES[locale] ?? termNamesEn;
+  const names = TERM_NAMES[locale];
   return Object.hasOwn(names, identifier) ? names[identifier as TermIdentifier] : identifier;
 }
 
