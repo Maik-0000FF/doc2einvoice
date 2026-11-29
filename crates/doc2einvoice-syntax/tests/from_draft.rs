@@ -7,17 +7,15 @@
 
 mod support;
 
-use doc2einvoice_model::{Draft, Entry, Invoice, Occurrence, Origin, Scheme, invoice_from_draft};
+use doc2einvoice_model::{
+    Draft, Entry, Invoice, Occurrence, Origin, Scheme, bg, bt, invoice_from_draft,
+};
 use doc2einvoice_syntax::{UblDocument, write_cii, write_ubl};
 use doc2einvoice_validation::Profile;
 use support::{BUSINESS_PROCESS, CREDIT_NOTE, EN16931, XRECHNUNG, findings};
 
 /// The kind of invoice that is a commercial invoice (UNTDID 1001).
 const INVOICE: &str = "380";
-/// The repeatable groups of the draft.
-const CREDIT_TRANSFER: u16 = 17;
-const BREAKDOWN: u16 = 23;
-const LINE: u16 = 25;
 
 fn entry(term: u16, within: &[Occurrence], text: &str) -> Entry {
     Entry::new(term, text, Origin::Rule).in_occurrences(within.to_vec())
@@ -35,61 +33,69 @@ fn email(term: u16, address: &str) -> Entry {
 /// amounts and its quantity with.
 fn draft(kind: &str, sign: &str) -> Draft {
     let transfer = [Occurrence {
-        group: CREDIT_TRANSFER,
+        group: bg::CREDIT_TRANSFER,
         index: 0,
     }];
     let row = [Occurrence {
-        group: BREAKDOWN,
+        group: bg::VAT_BREAKDOWN,
         index: 0,
     }];
     let line = [Occurrence {
-        group: LINE,
+        group: bg::LINE,
         index: 0,
     }];
     let signed = |text: &str| format!("{sign}{text}");
     Draft {
         entries: vec![
-            entry(1, &[], "RE-2026-001"),
-            entry(2, &[], "2026-11-21"),
-            entry(3, &[], kind),
-            entry(5, &[], "EUR"),
-            entry(9, &[], "2026-12-21"),
-            entry(10, &[], "04011000-12345-06"),
-            entry(27, &[], "Sample Seller GmbH"),
-            entry(31, &[], "DE123456789"),
-            email(34, "billing@seller.example"),
-            entry(35, &[], "Sample Street 1"),
-            entry(37, &[], "Sample City"),
-            entry(38, &[], "12345"),
-            entry(40, &[], "DE"),
-            entry(41, &[], "Sample Contact"),
-            entry(42, &[], "+49 30 1234567"),
-            entry(43, &[], "contact@seller.example"),
-            entry(44, &[], "Sample Buyer AG"),
-            email(49, "invoices@buyer.example"),
-            entry(50, &[], "Buyer Street 2"),
-            entry(52, &[], "Buyer City"),
-            entry(53, &[], "54321"),
-            entry(55, &[], "DE"),
-            entry(81, &[], "58"),
-            entry(84, &transfer, "DE02120300000000202051"),
-            entry(106, &[], &signed("100.00")),
-            entry(109, &[], &signed("100.00")),
-            entry(110, &[], &signed("19.00")),
-            entry(112, &[], &signed("119.00")),
-            entry(115, &[], &signed("119.00")),
-            entry(116, &row, &signed("100.00")),
-            entry(117, &row, &signed("19.00")),
-            entry(118, &row, "S"),
-            entry(119, &row, "19"),
-            entry(126, &line, "1"),
-            entry(129, &line, &signed("2")),
-            entry(130, &line, "C62"),
-            entry(131, &line, &signed("100.00")),
-            entry(146, &line, "50"),
-            entry(151, &line, "S"),
-            entry(152, &line, "19"),
-            entry(153, &line, "Sample Item"),
+            entry(bt::INVOICE_NUMBER, &[], "RE-2026-001"),
+            entry(bt::INVOICE_ISSUE_DATE, &[], "2026-11-21"),
+            entry(bt::INVOICE_TYPE_CODE, &[], kind),
+            entry(bt::INVOICE_CURRENCY_CODE, &[], "EUR"),
+            entry(bt::PAYMENT_DUE_DATE, &[], "2026-12-21"),
+            entry(bt::BUYER_REFERENCE, &[], "04011000-12345-06"),
+            entry(bt::SELLER_NAME, &[], "Sample Seller GmbH"),
+            entry(bt::SELLER_VAT_IDENTIFIER, &[], "DE123456789"),
+            email(bt::SELLER_ELECTRONIC_ADDRESS, "billing@seller.example"),
+            entry(bt::SELLER_ADDRESS_LINE_1, &[], "Sample Street 1"),
+            entry(bt::SELLER_CITY, &[], "Sample City"),
+            entry(bt::SELLER_POST_CODE, &[], "12345"),
+            entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+            entry(bt::SELLER_CONTACT_POINT, &[], "Sample Contact"),
+            entry(bt::SELLER_CONTACT_TELEPHONE_NUMBER, &[], "+49 30 1234567"),
+            entry(
+                bt::SELLER_CONTACT_EMAIL_ADDRESS,
+                &[],
+                "contact@seller.example",
+            ),
+            entry(bt::BUYER_NAME, &[], "Sample Buyer AG"),
+            email(bt::BUYER_ELECTRONIC_ADDRESS, "invoices@buyer.example"),
+            entry(bt::BUYER_ADDRESS_LINE_1, &[], "Buyer Street 2"),
+            entry(bt::BUYER_CITY, &[], "Buyer City"),
+            entry(bt::BUYER_POST_CODE, &[], "54321"),
+            entry(bt::BUYER_COUNTRY_CODE, &[], "DE"),
+            entry(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
+            entry(
+                bt::PAYMENT_ACCOUNT_IDENTIFIER,
+                &transfer,
+                "DE02120300000000202051",
+            ),
+            entry(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], &signed("100.00")),
+            entry(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], &signed("100.00")),
+            entry(bt::INVOICE_TOTAL_VAT_AMOUNT, &[], &signed("19.00")),
+            entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], &signed("119.00")),
+            entry(bt::AMOUNT_DUE_FOR_PAYMENT, &[], &signed("119.00")),
+            entry(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &row, &signed("100.00")),
+            entry(bt::VAT_CATEGORY_TAX_AMOUNT, &row, &signed("19.00")),
+            entry(bt::VAT_CATEGORY_CODE, &row, "S"),
+            entry(bt::VAT_CATEGORY_RATE, &row, "19"),
+            entry(bt::INVOICE_LINE_IDENTIFIER, &line, "1"),
+            entry(bt::INVOICED_QUANTITY, &line, &signed("2")),
+            entry(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, &line, "C62"),
+            entry(bt::INVOICE_LINE_NET_AMOUNT, &line, &signed("100.00")),
+            entry(bt::ITEM_NET_PRICE, &line, "50"),
+            entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &line, "S"),
+            entry(bt::INVOICED_ITEM_VAT_RATE, &line, "19"),
+            entry(bt::ITEM_NAME, &line, "Sample Item"),
         ],
     }
 }
@@ -135,8 +141,8 @@ fn an_invoice_from_a_draft_conforms_to_en16931() {
 fn an_invoice_from_a_draft_conforms_to_xrechnung() {
     let mut draft = draft(INVOICE, "");
     draft.entries.extend([
-        Entry::new(23, BUSINESS_PROCESS, Origin::User),
-        Entry::new(72, "2026-11-20", Origin::User),
+        Entry::new(bt::BUSINESS_PROCESS_TYPE, BUSINESS_PROCESS, Origin::User),
+        Entry::new(bt::ACTUAL_DELIVERY_DATE, "2026-11-20", Origin::User),
     ]);
     let invoice = made(&draft, XRECHNUNG);
 

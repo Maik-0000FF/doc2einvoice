@@ -7,17 +7,19 @@
 use std::str::FromStr;
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice, Occurrence,
-    Origin, Problem, ProblemKind, Quantity, Scheme, Subject, TERMS, UnitPriceAmount, VatPoint,
-    invoice_from_draft, repeatable_groups,
+    Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice, LAST_TERM,
+    Occurrence, Origin, Problem, ProblemKind, Quantity, Scheme, Subject, TERMS, UNASSIGNED_TERMS,
+    UnitPriceAmount, VatPoint, bg, bt, invoice_from_draft, repeatable_groups,
 };
 use rust_decimal::Decimal;
 
 /// The specification the invoices of these tests follow.
 const SPECIFICATION: &str = "urn:cen.eu:en16931:2017";
 
-const BREAKDOWN: u16 = 23;
-const LINE: u16 = 25;
+/// A number the standard assigns no term.
+const UNASSIGNED: u16 = UNASSIGNED_TERMS[0];
+/// The first number beyond the last term.
+const BEYOND_THE_LAST: u16 = LAST_TERM + 1;
 
 fn at(group: u16, index: usize) -> Occurrence {
     Occurrence { group, index }
@@ -45,31 +47,31 @@ fn amount(text: &str) -> Option<Amount> {
 /// The values the standard asks of every invoice, and nothing else: one line
 /// and one row of the VAT breakdown.
 fn least() -> Vec<Entry> {
-    let row = [at(BREAKDOWN, 0)];
-    let line = [at(LINE, 0)];
+    let row = [at(bg::VAT_BREAKDOWN, 0)];
+    let line = [at(bg::LINE, 0)];
     vec![
-        entry(1, &[], "RE-2026-001"),
-        entry(2, &[], "2026-11-21"),
-        entry(3, &[], "380"),
-        entry(5, &[], "EUR"),
-        entry(27, &[], "Sample Seller"),
-        entry(40, &[], "DE"),
-        entry(44, &[], "Sample Buyer"),
-        entry(55, &[], "FR"),
-        entry(106, &[], "100.00"),
-        entry(109, &[], "100.00"),
-        entry(112, &[], "119.00"),
-        entry(115, &[], "119.00"),
-        entry(116, &row, "100.00"),
-        entry(117, &row, "19.00"),
-        entry(118, &row, "S"),
-        entry(126, &line, "1"),
-        entry(129, &line, "2"),
-        entry(130, &line, "C62"),
-        entry(131, &line, "100.00"),
-        entry(146, &line, "50"),
-        entry(151, &line, "S"),
-        entry(153, &line, "Sample Item"),
+        entry(bt::INVOICE_NUMBER, &[], "RE-2026-001"),
+        entry(bt::INVOICE_ISSUE_DATE, &[], "2026-11-21"),
+        entry(bt::INVOICE_TYPE_CODE, &[], "380"),
+        entry(bt::INVOICE_CURRENCY_CODE, &[], "EUR"),
+        entry(bt::SELLER_NAME, &[], "Sample Seller"),
+        entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+        entry(bt::BUYER_NAME, &[], "Sample Buyer"),
+        entry(bt::BUYER_COUNTRY_CODE, &[], "FR"),
+        entry(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], "100.00"),
+        entry(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], "100.00"),
+        entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119.00"),
+        entry(bt::AMOUNT_DUE_FOR_PAYMENT, &[], "119.00"),
+        entry(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &row, "100.00"),
+        entry(bt::VAT_CATEGORY_TAX_AMOUNT, &row, "19.00"),
+        entry(bt::VAT_CATEGORY_CODE, &row, "S"),
+        entry(bt::INVOICE_LINE_IDENTIFIER, &line, "1"),
+        entry(bt::INVOICED_QUANTITY, &line, "2"),
+        entry(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, &line, "C62"),
+        entry(bt::INVOICE_LINE_NET_AMOUNT, &line, "100.00"),
+        entry(bt::ITEM_NET_PRICE, &line, "50"),
+        entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &line, "S"),
+        entry(bt::ITEM_NAME, &line, "Sample Item"),
     ]
 }
 
@@ -165,30 +167,30 @@ fn a_draft_with_what_the_standard_asks_for_becomes_the_invoice() {
 
 #[test]
 fn every_value_the_standard_asks_for_is_missed_by_its_term() {
-    let row = [at(BREAKDOWN, 0)];
-    let line = [at(LINE, 0)];
+    let row = [at(bg::VAT_BREAKDOWN, 0)];
+    let line = [at(bg::LINE, 0)];
     let top: [Occurrence; 0] = [];
     let asked_for: [(u16, &[Occurrence]); 20] = [
-        (1, &top),
-        (2, &top),
-        (3, &top),
-        (5, &top),
-        (27, &top),
-        (40, &top),
-        (44, &top),
-        (55, &top),
-        (106, &top),
-        (109, &top),
-        (112, &top),
-        (115, &top),
-        (116, &row),
-        (117, &row),
-        (126, &line),
-        (129, &line),
-        (130, &line),
-        (131, &line),
-        (146, &line),
-        (151, &line),
+        (bt::INVOICE_NUMBER, &top),
+        (bt::INVOICE_ISSUE_DATE, &top),
+        (bt::INVOICE_TYPE_CODE, &top),
+        (bt::INVOICE_CURRENCY_CODE, &top),
+        (bt::SELLER_NAME, &top),
+        (bt::SELLER_COUNTRY_CODE, &top),
+        (bt::BUYER_NAME, &top),
+        (bt::BUYER_COUNTRY_CODE, &top),
+        (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &top),
+        (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &top),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &top),
+        (bt::AMOUNT_DUE_FOR_PAYMENT, &top),
+        (bt::VAT_CATEGORY_TAXABLE_AMOUNT, &row),
+        (bt::VAT_CATEGORY_TAX_AMOUNT, &row),
+        (bt::INVOICE_LINE_IDENTIFIER, &line),
+        (bt::INVOICED_QUANTITY, &line),
+        (bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, &line),
+        (bt::INVOICE_LINE_NET_AMOUNT, &line),
+        (bt::ITEM_NET_PRICE, &line),
+        (bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &line),
     ];
     for (term, within) in asked_for {
         assert_eq!(
@@ -203,7 +205,12 @@ fn every_value_the_standard_asks_for_is_missed_by_its_term() {
 fn a_draft_without_a_line_or_a_row_of_the_breakdown_misses_the_group() {
     let no_lines: Vec<Entry> = least()
         .into_iter()
-        .filter(|entry| entry.within.first().is_none_or(|place| place.group != LINE))
+        .filter(|entry| {
+            entry
+                .within
+                .first()
+                .is_none_or(|place| place.group != bg::LINE)
+        })
         .collect();
     let no_rows: Vec<Entry> = least()
         .into_iter()
@@ -211,17 +218,21 @@ fn a_draft_without_a_line_or_a_row_of_the_breakdown_misses_the_group() {
             entry
                 .within
                 .first()
-                .is_none_or(|place| place.group != BREAKDOWN)
+                .is_none_or(|place| place.group != bg::VAT_BREAKDOWN)
         })
         .collect();
 
     assert_eq!(
         problems(no_lines),
-        [(Subject::Group(LINE), Vec::new(), ProblemKind::Missing)]
+        [(Subject::Group(bg::LINE), Vec::new(), ProblemKind::Missing)]
     );
     assert_eq!(
         problems(no_rows),
-        [(Subject::Group(BREAKDOWN), Vec::new(), ProblemKind::Missing)]
+        [(
+            Subject::Group(bg::VAT_BREAKDOWN),
+            Vec::new(),
+            ProblemKind::Missing
+        )]
     );
 }
 
@@ -229,9 +240,16 @@ fn a_draft_without_a_line_or_a_row_of_the_breakdown_misses_the_group() {
 fn everything_that_stands_in_the_way_is_named_in_one_run() {
     let entries: Vec<Entry> = least()
         .into_iter()
-        .filter(|entry| ![1, 27, 131].contains(&entry.term))
+        .filter(|entry| {
+            ![
+                bt::INVOICE_NUMBER,
+                bt::SELLER_NAME,
+                bt::INVOICE_LINE_NET_AMOUNT,
+            ]
+            .contains(&entry.term)
+        })
         .map(|mut entry| {
-            if entry.term == 2 {
+            if entry.term == bt::INVOICE_ISSUE_DATE {
                 "21.11.2026".clone_into(&mut entry.text);
             }
             entry
@@ -241,10 +259,14 @@ fn everything_that_stands_in_the_way_is_named_in_one_run() {
     assert_eq!(
         problems(entries),
         [
-            term_problem(1, &[], ProblemKind::Missing),
-            term_problem(2, &[], ProblemKind::NotADate),
-            term_problem(27, &[], ProblemKind::Missing),
-            term_problem(131, &[at(LINE, 0)], ProblemKind::Missing),
+            term_problem(bt::INVOICE_NUMBER, &[], ProblemKind::Missing),
+            term_problem(bt::INVOICE_ISSUE_DATE, &[], ProblemKind::NotADate),
+            term_problem(bt::SELLER_NAME, &[], ProblemKind::Missing),
+            term_problem(
+                bt::INVOICE_LINE_NET_AMOUNT,
+                &[at(bg::LINE, 0)],
+                ProblemKind::Missing
+            ),
         ]
     );
 }
@@ -252,9 +274,22 @@ fn everything_that_stands_in_the_way_is_named_in_one_run() {
 /// A text every kind of value reads, for a term of the given number.
 fn readable(term: u16, data_type: DataType) -> &'static str {
     match (term, data_type) {
-        (5 | 6, _) => "EUR",
-        (40 | 55 | 69 | 80 | 159, _) => "DE",
-        (95 | 102 | 118 | 151, _) => "S",
+        (bt::INVOICE_CURRENCY_CODE | bt::VAT_ACCOUNTING_CURRENCY_CODE, _) => "EUR",
+        (
+            bt::SELLER_COUNTRY_CODE
+            | bt::BUYER_COUNTRY_CODE
+            | bt::TAX_REPRESENTATIVE_COUNTRY_CODE
+            | bt::DELIVER_TO_COUNTRY_CODE
+            | bt::ITEM_COUNTRY_OF_ORIGIN,
+            _,
+        ) => "DE",
+        (
+            bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE
+            | bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE
+            | bt::VAT_CATEGORY_CODE
+            | bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+            _,
+        ) => "S",
         (_, DataType::Amount) => "10.00",
         (_, DataType::Date) => "2026-11-21",
         (_, DataType::Percentage) => "19",
@@ -267,9 +302,9 @@ fn readable(term: u16, data_type: DataType) -> &'static str {
 /// The scheme a term has to state, if the standard asks for one.
 fn asked_scheme(term: u16) -> Option<Scheme> {
     match term {
-        34 | 49 => Some(scheme("EM", None)),
-        157 => Some(scheme("0160", None)),
-        158 => Some(scheme("STI", Some("2.0"))),
+        bt::SELLER_ELECTRONIC_ADDRESS | bt::BUYER_ELECTRONIC_ADDRESS => Some(scheme("EM", None)),
+        bt::ITEM_STANDARD_IDENTIFIER => Some(scheme("0160", None)),
+        bt::ITEM_CLASSIFICATION_IDENTIFIER => Some(scheme("STI", Some("2.0"))),
         _ => None,
     }
 }
@@ -291,10 +326,10 @@ fn entry_of(term: u16) -> Option<Entry> {
 
 /// The terms a draft cannot hold a value for: the specification the profile
 /// gives, and the attached file.
-const NOT_FROM_A_DRAFT: [u16; 2] = [24, 125];
+const NOT_FROM_A_DRAFT: [u16; 2] = [bt::SPECIFICATION_IDENTIFIER, bt::ATTACHED_DOCUMENT];
 /// The code of the day VAT becomes accountable, which the day itself
 /// excludes.
-const VAT_POINT_CODE: u16 = 8;
+const VAT_POINT_CODE: u16 = bt::VALUE_ADDED_TAX_POINT_DATE_CODE;
 
 #[test]
 fn a_draft_that_holds_every_business_term_becomes_an_invoice() {
@@ -373,37 +408,41 @@ fn every_business_term_is_taken_up_where_it_stands() {
 #[test]
 fn two_entries_that_say_different_things_are_a_conflict() {
     assert_eq!(
-        problems(with(vec![entry(1, &[], "RE-2026-002")])),
-        [term_problem(1, &[], ProblemKind::Conflict)]
+        problems(with(vec![entry(bt::INVOICE_NUMBER, &[], "RE-2026-002")])),
+        [term_problem(bt::INVOICE_NUMBER, &[], ProblemKind::Conflict)]
     );
     // The same value entered twice is one value.
-    assert!(convert(with(vec![entry(1, &[], "RE-2026-001")])).is_ok());
+    assert!(convert(with(vec![entry(bt::INVOICE_NUMBER, &[], "RE-2026-001")])).is_ok());
     // So is one number written in two ways; a text is not a number.
     let twice = invoice(with(vec![
-        entry(112, &[], "119"),
-        entry(146, &[at(LINE, 0)], "50.0"),
+        entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119"),
+        entry(bt::ITEM_NET_PRICE, &[at(bg::LINE, 0)], "50.0"),
     ]));
     assert_eq!(Some(twice.totals.total_with_vat), amount("119"));
     assert_eq!(
-        problems(with(vec![entry(1, &[], "RE-2026-001.0")])),
-        [term_problem(1, &[], ProblemKind::Conflict)]
+        problems(with(vec![entry(bt::INVOICE_NUMBER, &[], "RE-2026-001.0")])),
+        [term_problem(bt::INVOICE_NUMBER, &[], ProblemKind::Conflict)]
     );
     // The scheme belongs to the value.
     assert_eq!(
         problems(with(vec![
-            entry(46, &[], "4711"),
-            entry(46, &[], "4711").formed_after(scheme("0088", None)),
+            entry(bt::BUYER_IDENTIFIER, &[], "4711"),
+            entry(bt::BUYER_IDENTIFIER, &[], "4711").formed_after(scheme("0088", None)),
         ])),
-        [term_problem(46, &[], ProblemKind::Conflict)]
+        [term_problem(
+            bt::BUYER_IDENTIFIER,
+            &[],
+            ProblemKind::Conflict
+        )]
     );
 }
 
 #[test]
 fn a_term_that_may_occur_several_times_takes_every_value_once() {
     let made = invoice(with(vec![
-        entry(29, &[], "4711"),
-        entry(29, &[], "4712").formed_after(scheme("0088", None)),
-        entry(29, &[], "4711"),
+        entry(bt::SELLER_IDENTIFIER, &[], "4711"),
+        entry(bt::SELLER_IDENTIFIER, &[], "4712").formed_after(scheme("0088", None)),
+        entry(bt::SELLER_IDENTIFIER, &[], "4711"),
     ]));
 
     let identifiers: Vec<(&str, Option<&str>)> = made
@@ -415,40 +454,88 @@ fn a_term_that_may_occur_several_times_takes_every_value_once() {
     assert_eq!(identifiers, [("4711", None), ("4712", Some("0088"))]);
 }
 
+/// The texts a term refuses, each with what it is refused as.
+type Refusals = &'static [(&'static str, ProblemKind)];
+
+/// The rows of the table of texts that are not in their form.
+const ROWS_OF_ILL_FORMED_TEXTS: usize = 19;
+
 #[test]
 fn a_text_that_is_not_in_its_form_is_refused_by_its_kind() {
-    let line = [at(LINE, 0)];
+    let line = [at(bg::LINE, 0)];
     let top: [Occurrence; 0] = [];
-    let table: [(u16, &str, &[Occurrence], ProblemKind); 19] = [
-        (1, "", &top, ProblemKind::Blank),
-        (27, "  ", &top, ProblemKind::Blank),
-        (2, "21.11.2026", &top, ProblemKind::NotADate),
-        (2, "2026-02-30", &top, ProblemKind::NotADate),
-        (2, "0000-01-01", &top, ProblemKind::NotADate),
-        (2, "-0001-01-01", &top, ProblemKind::NotADate),
-        (2, "+10000-01-01", &top, ProblemKind::NotADate),
-        (112, "119,00", &top, ProblemKind::NotANumber),
-        (112, "+119", &top, ProblemKind::NotANumber),
-        (112, "1_190", &top, ProblemKind::NotANumber),
-        (112, "1.19e2", &top, ProblemKind::NotANumber),
-        (112, "119.001", &top, ProblemKind::TooManyDecimals),
-        (129, "two", &line, ProblemKind::NotANumber),
-        (146, ".5", &line, ProblemKind::NotANumber),
-        (5, "EURO", &top, ProblemKind::UnknownCode),
-        (5, "XXA", &top, ProblemKind::UnknownCode),
-        (40, "de", &top, ProblemKind::UnknownCode),
-        (40, "DEU", &top, ProblemKind::UnknownCode),
-        (151, "Q", &line, ProblemKind::UnknownCode),
+    // Each term with the texts it refuses, and what it refuses them as.
+    let table: [(u16, &[Occurrence], Refusals); 9] = [
+        (bt::INVOICE_NUMBER, &top, &[("", ProblemKind::Blank)]),
+        (bt::SELLER_NAME, &top, &[("  ", ProblemKind::Blank)]),
+        (
+            bt::INVOICE_ISSUE_DATE,
+            &top,
+            &[
+                ("21.11.2026", ProblemKind::NotADate),
+                ("2026-02-30", ProblemKind::NotADate),
+                ("0000-01-01", ProblemKind::NotADate),
+                ("-0001-01-01", ProblemKind::NotADate),
+                ("+10000-01-01", ProblemKind::NotADate),
+            ],
+        ),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            &top,
+            &[
+                ("119,00", ProblemKind::NotANumber),
+                ("+119", ProblemKind::NotANumber),
+                ("1_190", ProblemKind::NotANumber),
+                ("1.19e2", ProblemKind::NotANumber),
+                ("119.001", ProblemKind::TooManyDecimals),
+            ],
+        ),
+        (
+            bt::INVOICED_QUANTITY,
+            &line,
+            &[("two", ProblemKind::NotANumber)],
+        ),
+        (
+            bt::ITEM_NET_PRICE,
+            &line,
+            &[(".5", ProblemKind::NotANumber)],
+        ),
+        (
+            bt::INVOICE_CURRENCY_CODE,
+            &top,
+            &[
+                ("EURO", ProblemKind::UnknownCode),
+                ("XXA", ProblemKind::UnknownCode),
+            ],
+        ),
+        (
+            bt::SELLER_COUNTRY_CODE,
+            &top,
+            &[
+                ("de", ProblemKind::UnknownCode),
+                ("DEU", ProblemKind::UnknownCode),
+            ],
+        ),
+        (
+            bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+            &line,
+            &[("Q", ProblemKind::UnknownCode)],
+        ),
     ];
-    for (term, text, within, kind) in table {
-        assert_eq!(
-            problems(replaced(term, text)),
-            [term_problem(term, within, kind)],
-            "BT-{term} {text:?}"
-        );
+    let mut rows = 0;
+    for (term, within, refused) in table {
+        for (text, kind) in refused {
+            assert_eq!(
+                problems(replaced(term, text)),
+                [term_problem(term, within, *kind)],
+                "BT-{term} {text:?}"
+            );
+            rows += 1;
+        }
     }
+    assert_eq!(rows, ROWS_OF_ILL_FORMED_TEXTS);
     // A price of one unit and a quantity may have any number of decimals.
-    let made = invoice(replaced(146, "0.12345"));
+    let made = invoice(replaced(bt::ITEM_NET_PRICE, "0.12345"));
     assert_eq!(
         made.lines.first().price.net_price,
         UnitPriceAmount(decimal("0.12345"))
@@ -463,17 +550,21 @@ fn the_occurrences_of_a_group_are_counted_without_a_gap() {
             entry
                 .within
                 .first()
-                .is_some_and(|place| place.group == LINE)
+                .is_some_and(|place| place.group == bg::LINE)
         })
         .map(|mut entry| {
-            entry.within = vec![at(LINE, 2)];
+            entry.within = vec![at(bg::LINE, 2)];
             entry
         })
         .collect();
 
     assert_eq!(
         problems(with(third)),
-        [(Subject::Group(LINE), vec![at(LINE, 1)], ProblemKind::Gap)]
+        [(
+            Subject::Group(bg::LINE),
+            vec![at(bg::LINE, 1)],
+            ProblemKind::Gap
+        )]
     );
 }
 
@@ -481,14 +572,18 @@ fn the_occurrences_of_a_group_are_counted_without_a_gap() {
 /// with: one entry with the highest number there is names one gap.
 #[test]
 fn a_line_counted_far_beyond_any_count_is_one_gap() {
-    let far = [at(LINE, usize::MAX)];
+    let far = [at(bg::LINE, usize::MAX)];
 
-    let found = problems(with(vec![entry(153, &far, "Far Item")]));
+    let found = problems(with(vec![entry(bt::ITEM_NAME, &far, "Far Item")]));
 
     // The gap, and what the line that is there lacks.
     assert_eq!(
         found.first(),
-        Some(&(Subject::Group(LINE), vec![at(LINE, 1)], ProblemKind::Gap))
+        Some(&(
+            Subject::Group(bg::LINE),
+            vec![at(bg::LINE, 1)],
+            ProblemKind::Gap
+        ))
     );
     assert!(found.len() < 10, "{}", found.len());
     assert!(
@@ -504,18 +599,29 @@ fn a_line_counted_far_beyond_any_count_is_one_gap() {
 #[test]
 fn an_entry_where_its_term_cannot_stand_is_refused() {
     assert_eq!(
-        problems(with(vec![entry(153, &[], "Loose Item")])),
-        [term_problem(153, &[], ProblemKind::Misplaced)]
+        problems(with(vec![entry(bt::ITEM_NAME, &[], "Loose Item")])),
+        [term_problem(bt::ITEM_NAME, &[], ProblemKind::Misplaced)]
     );
     assert_eq!(
-        problems(with(vec![entry(10, &[at(LINE, 0)], "Reference")])),
-        [term_problem(10, &[at(LINE, 0)], ProblemKind::Misplaced)]
+        problems(with(vec![entry(
+            bt::BUYER_REFERENCE,
+            &[at(bg::LINE, 0)],
+            "Reference"
+        )])),
+        [term_problem(
+            bt::BUYER_REFERENCE,
+            &[at(bg::LINE, 0)],
+            ProblemKind::Misplaced
+        )]
     );
     assert_eq!(
-        problems(with(vec![entry(4, &[], "x"), entry(999, &[], "y")])),
+        problems(with(vec![
+            entry(UNASSIGNED, &[], "x"),
+            entry(BEYOND_THE_LAST, &[], "y")
+        ])),
         [
-            term_problem(4, &[], ProblemKind::UnknownTerm),
-            term_problem(999, &[], ProblemKind::UnknownTerm),
+            term_problem(UNASSIGNED, &[], ProblemKind::UnknownTerm),
+            term_problem(BEYOND_THE_LAST, &[], ProblemKind::UnknownTerm),
         ]
     );
 }
@@ -523,8 +629,16 @@ fn an_entry_where_its_term_cannot_stand_is_refused() {
 #[test]
 fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
     assert_eq!(
-        problems(with(vec![entry(24, &[], SPECIFICATION)])),
-        [term_problem(24, &[], ProblemKind::GivenByProfile)]
+        problems(with(vec![entry(
+            bt::SPECIFICATION_IDENTIFIER,
+            &[],
+            SPECIFICATION
+        )])),
+        [term_problem(
+            bt::SPECIFICATION_IDENTIFIER,
+            &[],
+            ProblemKind::GivenByProfile
+        )]
     );
     let blank = invoice_from_draft(&Draft { entries: least() }, " ");
     assert_eq!(
@@ -532,10 +646,17 @@ fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
             .into_iter()
             .map(|problem| (problem.subject, problem.kind))
             .collect::<Vec<_>>()),
-        Err(vec![(Subject::Term(24), ProblemKind::Missing)])
+        Err(vec![(
+            Subject::Term(bt::SPECIFICATION_IDENTIFIER),
+            ProblemKind::Missing
+        )])
     );
     // The business process is a value like any other.
-    let made = invoice(with(vec![entry(23, &[], "urn:sample:process")]));
+    let made = invoice(with(vec![entry(
+        bt::BUSINESS_PROCESS_TYPE,
+        &[],
+        "urn:sample:process",
+    )]));
     assert_eq!(
         made.process_control.business_process.as_deref(),
         Some("urn:sample:process")
@@ -544,52 +665,107 @@ fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
 
 #[test]
 fn an_attached_file_is_not_converted_yet() {
-    let document = [at(24, 0)];
+    let document = [at(bg::SUPPORTING_DOCUMENT, 0)];
 
     assert_eq!(
         problems(with(vec![
-            entry(122, &document, "ATT-1"),
-            entry(125, &document, "file content"),
+            entry(bt::SUPPORTING_DOCUMENT_REFERENCE, &document, "ATT-1"),
+            entry(bt::ATTACHED_DOCUMENT, &document, "file content"),
         ])),
-        [term_problem(125, &document, ProblemKind::NotSupported)]
+        [term_problem(
+            bt::ATTACHED_DOCUMENT,
+            &document,
+            ProblemKind::NotSupported
+        )]
     );
-    let made = invoice(with(vec![entry(122, &document, "ATT-1")]));
+    let made = invoice(with(vec![entry(
+        bt::SUPPORTING_DOCUMENT_REFERENCE,
+        &document,
+        "ATT-1",
+    )]));
     assert_eq!(made.supporting_documents[0].attachment, None);
 }
 
 #[test]
 fn the_day_and_the_code_of_the_vat_point_exclude_each_other() {
     assert_eq!(
-        problems(with(vec![entry(7, &[], "2026-11-30"), entry(8, &[], "35")])),
-        [term_problem(8, &[], ProblemKind::BothVatPoints)]
+        problems(with(vec![
+            entry(bt::VALUE_ADDED_TAX_POINT_DATE, &[], "2026-11-30"),
+            entry(bt::VALUE_ADDED_TAX_POINT_DATE_CODE, &[], "35")
+        ])),
+        [term_problem(
+            bt::VALUE_ADDED_TAX_POINT_DATE_CODE,
+            &[],
+            ProblemKind::BothVatPoints
+        )]
     );
-    let coded = invoice(with(vec![entry(8, &[], "35")]));
+    let coded = invoice(with(vec![entry(
+        bt::VALUE_ADDED_TAX_POINT_DATE_CODE,
+        &[],
+        "35",
+    )]));
     assert!(matches!(coded.vat_point, Some(VatPoint::Code(code)) if code.0 == "35"));
 }
 
 #[test]
 fn a_group_that_is_begun_asks_for_what_the_group_asks_for() {
-    let transfer = [at(17, 0)];
+    let transfer = [at(bg::CREDIT_TRANSFER, 0)];
     let table: [(Entry, u16, &[Occurrence]); 8] = [
         // A payee with an identifier and no name.
-        (entry(60, &[], "4711"), 59, &[]),
+        (
+            entry(bt::PAYEE_IDENTIFIER, &[], "4711"),
+            bt::PAYEE_NAME,
+            &[],
+        ),
         // A tax representative with a name: its VAT identifier and country.
-        (entry(63, &[], "DE123456789"), 62, &[]),
+        (
+            entry(
+                bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
+                &[],
+                "DE123456789",
+            ),
+            bt::SELLER_TAX_REPRESENTATIVE_NAME,
+            &[],
+        ),
         // A place of delivery with a city and no country.
-        (entry(77, &[], "Sample City"), 80, &[]),
+        (
+            entry(bt::DELIVER_TO_CITY, &[], "Sample City"),
+            bt::DELIVER_TO_COUNTRY_CODE,
+            &[],
+        ),
         // Payment instructions with a text and no code.
-        (entry(82, &[], "Transfer"), 81, &[]),
+        (
+            entry(bt::PAYMENT_MEANS_TEXT, &[], "Transfer"),
+            bt::PAYMENT_MEANS_TYPE_CODE,
+            &[],
+        ),
         // A credit transfer with the name of the account and no account.
-        (entry(85, &transfer, "Sample Seller"), 84, &transfer),
+        (
+            entry(bt::PAYMENT_ACCOUNT_NAME, &transfer, "Sample Seller"),
+            bt::PAYMENT_ACCOUNT_IDENTIFIER,
+            &transfer,
+        ),
         // A card with the name of its holder and no number.
-        (entry(88, &[], "Sample Holder"), 87, &[]),
+        (
+            entry(bt::PAYMENT_CARD_HOLDER_NAME, &[], "Sample Holder"),
+            bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER,
+            &[],
+        ),
         // A note with a subject and no text.
-        (entry(21, &[at(1, 0)], "AAI"), 22, &[at(1, 0)]),
+        (
+            entry(bt::INVOICE_NOTE_SUBJECT_CODE, &[at(bg::NOTE, 0)], "AAI"),
+            bt::INVOICE_NOTE,
+            &[at(bg::NOTE, 0)],
+        ),
         // An attribute of an item with a name and no value.
         (
-            entry(160, &[at(LINE, 0), at(32, 0)], "Colour"),
-            161,
-            &[at(LINE, 0), at(32, 0)],
+            entry(
+                bt::ITEM_ATTRIBUTE_NAME,
+                &[at(bg::LINE, 0), at(bg::ITEM_ATTRIBUTE, 0)],
+                "Colour",
+            ),
+            bt::ITEM_ATTRIBUTE_VALUE,
+            &[at(bg::LINE, 0), at(bg::ITEM_ATTRIBUTE, 0)],
         ),
     ];
     for (begun, missed, within) in table {
@@ -603,52 +779,64 @@ fn a_group_that_is_begun_asks_for_what_the_group_asks_for() {
     // The tax representative also lacks its country.
     assert_eq!(
         problems(with(vec![
-            entry(62, &[], "Sample Representative"),
-            entry(63, &[], "DE123456789"),
+            entry(
+                bt::SELLER_TAX_REPRESENTATIVE_NAME,
+                &[],
+                "Sample Representative"
+            ),
+            entry(
+                bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
+                &[],
+                "DE123456789"
+            ),
         ])),
-        [term_problem(69, &[], ProblemKind::Missing)]
+        [term_problem(
+            bt::TAX_REPRESENTATIVE_COUNTRY_CODE,
+            &[],
+            ProblemKind::Missing
+        )]
     );
 }
 
 #[test]
 fn a_scheme_stands_only_where_the_standard_knows_one() {
-    let line = [at(LINE, 0)];
+    let line = [at(bg::LINE, 0)];
     let plain = || scheme("0088", None);
     let versioned = || scheme("STI", Some("2.0"));
     let top: [Occurrence; 0] = [];
     let refused: [(Entry, &[Occurrence], ProblemKind); 7] = [
         (
-            entry(34, &[], "seller@example.org"),
+            entry(bt::SELLER_ELECTRONIC_ADDRESS, &[], "seller@example.org"),
             &top,
             ProblemKind::SchemeMissing,
         ),
         (
-            entry(49, &[], "buyer@example.org"),
+            entry(bt::BUYER_ELECTRONIC_ADDRESS, &[], "buyer@example.org"),
             &top,
             ProblemKind::SchemeMissing,
         ),
         (
-            entry(157, &line, "4012345000009"),
+            entry(bt::ITEM_STANDARD_IDENTIFIER, &line, "4012345000009"),
             &line,
             ProblemKind::SchemeMissing,
         ),
         (
-            entry(158, &line, "43211503"),
+            entry(bt::ITEM_CLASSIFICATION_IDENTIFIER, &line, "43211503"),
             &line,
             ProblemKind::SchemeMissing,
         ),
         (
-            entry(10, &[], "Reference").formed_after(plain()),
+            entry(bt::BUYER_REFERENCE, &[], "Reference").formed_after(plain()),
             &top,
             ProblemKind::SchemeNotAllowed,
         ),
         (
-            entry(29, &[], "4711").formed_after(versioned()),
+            entry(bt::SELLER_IDENTIFIER, &[], "4711").formed_after(versioned()),
             &top,
             ProblemKind::SchemeVersionNotAllowed,
         ),
         (
-            entry(29, &[], "4711").formed_after(scheme(" ", None)),
+            entry(bt::SELLER_IDENTIFIER, &[], "4711").formed_after(scheme(" ", None)),
             &top,
             ProblemKind::SchemeBlank,
         ),
@@ -663,9 +851,10 @@ fn a_scheme_stands_only_where_the_standard_knows_one() {
     }
 
     let made = invoice(with(vec![
-        entry(34, &[], "seller@example.org").formed_after(scheme("EM", None)),
-        entry(46, &[], "4711"),
-        entry(158, &line, "43211503").formed_after(versioned()),
+        entry(bt::SELLER_ELECTRONIC_ADDRESS, &[], "seller@example.org")
+            .formed_after(scheme("EM", None)),
+        entry(bt::BUYER_IDENTIFIER, &[], "4711"),
+        entry(bt::ITEM_CLASSIFICATION_IDENTIFIER, &line, "43211503").formed_after(versioned()),
     ]));
     assert_eq!(
         made.seller
@@ -682,41 +871,51 @@ fn a_scheme_stands_only_where_the_standard_knows_one() {
 
 /// A credit note with two lines of different signs: 20 credited, 5 charged.
 fn credit_note(kind: &str, sign: &str) -> Vec<Entry> {
-    let row = [at(BREAKDOWN, 0)];
-    let first = [at(LINE, 0)];
-    let second = [at(LINE, 1)];
+    let row = [at(bg::VAT_BREAKDOWN, 0)];
+    let first = [at(bg::LINE, 0)];
+    let second = [at(bg::LINE, 1)];
     let other = if sign == "-" { "" } else { "-" };
     let signed = |text: &str| format!("{sign}{text}");
     let opposite = |text: &str| format!("{other}{text}");
     let mut entries: Vec<Entry> = least()
         .into_iter()
-        .filter(|entry| entry.within.is_empty() && ![3, 106, 109, 112, 115].contains(&entry.term))
+        .filter(|entry| {
+            entry.within.is_empty()
+                && ![
+                    bt::INVOICE_TYPE_CODE,
+                    bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+                    bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+                    bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+                    bt::AMOUNT_DUE_FOR_PAYMENT,
+                ]
+                .contains(&entry.term)
+        })
         .collect();
     entries.extend([
-        entry(3, &[], kind),
-        entry(106, &[], &signed("15.00")),
-        entry(109, &[], &signed("15.00")),
-        entry(110, &[], "0"),
-        entry(112, &[], &signed("15.00")),
-        entry(115, &[], &signed("15.00")),
-        entry(116, &row, &signed("15.00")),
-        entry(117, &row, "0.00"),
-        entry(118, &row, "E"),
-        entry(126, &first, "1"),
-        entry(129, &first, &signed("2")),
-        entry(130, &first, "C62"),
-        entry(131, &first, &signed("20.00")),
-        entry(146, &first, "10"),
-        entry(149, &first, "1"),
-        entry(151, &first, "E"),
-        entry(153, &first, "Returned Item"),
-        entry(126, &second, "2"),
-        entry(129, &second, &opposite("1")),
-        entry(130, &second, "C62"),
-        entry(131, &second, &opposite("5.00")),
-        entry(146, &second, "5"),
-        entry(151, &second, "E"),
-        entry(153, &second, "Handling"),
+        entry(bt::INVOICE_TYPE_CODE, &[], kind),
+        entry(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], &signed("15.00")),
+        entry(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], &signed("15.00")),
+        entry(bt::INVOICE_TOTAL_VAT_AMOUNT, &[], "0"),
+        entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], &signed("15.00")),
+        entry(bt::AMOUNT_DUE_FOR_PAYMENT, &[], &signed("15.00")),
+        entry(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &row, &signed("15.00")),
+        entry(bt::VAT_CATEGORY_TAX_AMOUNT, &row, "0.00"),
+        entry(bt::VAT_CATEGORY_CODE, &row, "E"),
+        entry(bt::INVOICE_LINE_IDENTIFIER, &first, "1"),
+        entry(bt::INVOICED_QUANTITY, &first, &signed("2")),
+        entry(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, &first, "C62"),
+        entry(bt::INVOICE_LINE_NET_AMOUNT, &first, &signed("20.00")),
+        entry(bt::ITEM_NET_PRICE, &first, "10"),
+        entry(bt::ITEM_PRICE_BASE_QUANTITY, &first, "1"),
+        entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &first, "E"),
+        entry(bt::ITEM_NAME, &first, "Returned Item"),
+        entry(bt::INVOICE_LINE_IDENTIFIER, &second, "2"),
+        entry(bt::INVOICED_QUANTITY, &second, &opposite("1")),
+        entry(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE, &second, "C62"),
+        entry(bt::INVOICE_LINE_NET_AMOUNT, &second, &opposite("5.00")),
+        entry(bt::ITEM_NET_PRICE, &second, "5"),
+        entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &second, "E"),
+        entry(bt::ITEM_NAME, &second, "Handling"),
     ]);
     entries
 }
@@ -773,15 +972,19 @@ fn a_credit_note_printed_with_a_negative_total_has_all_its_signs_reversed() {
     assert_eq!(
         reversed,
         [
-            (106, vec![], "-15.00"),
-            (109, vec![], "-15.00"),
-            (112, vec![], "-15.00"),
-            (115, vec![], "-15.00"),
-            (116, vec![at(BREAKDOWN, 0)], "-15.00"),
-            (129, vec![at(LINE, 0)], "-2"),
-            (131, vec![at(LINE, 0)], "-20.00"),
-            (129, vec![at(LINE, 1)], "1"),
-            (131, vec![at(LINE, 1)], "5.00"),
+            (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, vec![], "-15.00"),
+            (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, vec![], "-15.00"),
+            (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, vec![], "-15.00"),
+            (bt::AMOUNT_DUE_FOR_PAYMENT, vec![], "-15.00"),
+            (
+                bt::VAT_CATEGORY_TAXABLE_AMOUNT,
+                vec![at(bg::VAT_BREAKDOWN, 0)],
+                "-15.00"
+            ),
+            (bt::INVOICED_QUANTITY, vec![at(bg::LINE, 0)], "-2"),
+            (bt::INVOICE_LINE_NET_AMOUNT, vec![at(bg::LINE, 0)], "-20.00"),
+            (bt::INVOICED_QUANTITY, vec![at(bg::LINE, 1)], "1"),
+            (bt::INVOICE_LINE_NET_AMOUNT, vec![at(bg::LINE, 1)], "5.00"),
         ]
     );
     assert!(
@@ -815,7 +1018,11 @@ fn signs_are_reversed_for_nothing_but_a_credit_note_with_a_negative_total() {
 }
 
 /// The three prices of one unit: net, discount, gross.
-const PRICES: [u16; 3] = [146, 147, 148];
+const PRICES: [u16; 3] = [
+    bt::ITEM_NET_PRICE,
+    bt::ITEM_PRICE_DISCOUNT,
+    bt::ITEM_GROSS_PRICE,
+];
 
 /// The least draft, or a credit note printed with a negative total, with
 /// one price of its first line given the text and the scheme named.
@@ -825,7 +1032,7 @@ fn priced(
     text: &str,
     formed: Option<Scheme>,
 ) -> Vec<Entry> {
-    let line = [at(LINE, 0)];
+    let line = [at(bg::LINE, 0)];
     let base = if credit_note_printed_negative {
         credit_note("381", "-")
     } else {
@@ -847,7 +1054,7 @@ fn priced(
 /// invoice and on a credit note whose signs are reversed.
 #[test]
 fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
-    let line = [at(LINE, 0)];
+    let line = [at(bg::LINE, 0)];
     let refused: [(&str, Option<Scheme>, ProblemKind); 6] = [
         ("-50", None, ProblemKind::NegativePrice),
         ("-0.01", None, ProblemKind::NegativePrice),
@@ -879,8 +1086,8 @@ fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
                 let made = invoice(priced(reversed, term, text, None));
                 let price = &made.lines.first().price;
                 let read = match term {
-                    146 => Some(price.net_price),
-                    147 => price.discount,
+                    bt::ITEM_NET_PRICE => Some(price.net_price),
+                    bt::ITEM_PRICE_DISCOUNT => price.discount,
                     _ => price.gross_price,
                 };
                 // A price keeps its sign also where the signs of the credit
@@ -901,7 +1108,11 @@ fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
         (None, None)
     );
     assert_eq!(
-        problems(without(146)),
-        [term_problem(146, &line, ProblemKind::Missing)]
+        problems(without(bt::ITEM_NET_PRICE)),
+        [term_problem(
+            bt::ITEM_NET_PRICE,
+            &line,
+            ProblemKind::Missing
+        )]
     );
 }

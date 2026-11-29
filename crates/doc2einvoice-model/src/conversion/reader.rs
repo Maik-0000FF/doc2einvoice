@@ -319,7 +319,7 @@ mod tests {
     use super::{Found, Reader, groups_of, same_value, stands};
     use crate::conversion::{Problem, ProblemKind, Subject};
     use crate::draft::{Draft, Entry, Occurrence, Origin, Scheme};
-    use crate::numbers::{bg, bt};
+    use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS, bg, bt};
     use crate::terms::DataType;
 
     fn at(group: u16, index: usize) -> Occurrence {
@@ -365,8 +365,14 @@ mod tests {
                 entry(bt::ITEM_ATTRIBUTE_NAME, &[attribute, line], "x"),
                 Err(ProblemKind::Misplaced),
             ),
-            (entry(4, &[], "x"), Err(ProblemKind::UnknownTerm)),
-            (entry(166, &[], "x"), Err(ProblemKind::UnknownTerm)),
+            (
+                entry(UNASSIGNED_TERMS[0], &[], "x"),
+                Err(ProblemKind::UnknownTerm),
+            ),
+            (
+                entry(LAST_TERM + 1, &[], "x"),
+                Err(ProblemKind::UnknownTerm),
+            ),
             (entry(0, &[], "x"), Err(ProblemKind::UnknownTerm)),
         ];
         for (entry, expected) in table {
@@ -417,7 +423,10 @@ mod tests {
 
     #[test]
     fn an_entry_that_stands_nowhere_is_refused_and_plays_no_part() {
-        let draft = draft(vec![entry(bt::ITEM_NAME, &[], "Apple"), entry(4, &[], "x")]);
+        let draft = draft(vec![
+            entry(bt::ITEM_NAME, &[], "Apple"),
+            entry(UNASSIGNED_TERMS[0], &[], "x"),
+        ]);
         let mut reader = Reader::new(&draft);
 
         assert_eq!(
@@ -429,7 +438,7 @@ mod tests {
                     kind: ProblemKind::Misplaced,
                 },
                 Problem {
-                    subject: Subject::Term(4),
+                    subject: Subject::Term(UNASSIGNED_TERMS[0]),
                     within: Vec::new(),
                     kind: ProblemKind::UnknownTerm,
                 },
