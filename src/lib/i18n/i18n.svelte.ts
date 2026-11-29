@@ -4,7 +4,7 @@
 import { formatDate } from './format.ts';
 import { resolveLocale } from './locale.ts';
 import type { Locale } from './locale.ts';
-import { translate } from './translate.ts';
+import { termName, translate } from './translate.ts';
 import type { MessageKey, MessageValues } from './translate.ts';
 
 // The language of the interface. It starts as the first available one of the
@@ -26,6 +26,10 @@ export const i18n = {
   /** The text of the given name, with its placeholders replaced. */
   t(key: MessageKey, values?: MessageValues): string {
     return translate(locale, key, values);
+  },
+  /** The name of a business term; its identifier if it names none. */
+  termName(identifier: string): string {
+    return termName(locale, identifier);
   },
   /** A date of the form `YYYY-MM-DD`, written out. */
   date(isoDate: string): string {

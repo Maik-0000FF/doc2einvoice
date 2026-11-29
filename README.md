@@ -260,4 +260,8 @@ the typeface of the interface, [Inter](https://rsms.me/inter/), licensed under
 the SIL Open Font License 1.1, and the postal codes and places the extraction
 confirms addresses with, from [GeoNames](https://www.geonames.org/), licensed
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and reduced to
-the country, the postal code and the place.
+the country, the postal code and the place. The German names of the business
+terms are based on the German labels of the
+[XRechnung visualisation](https://github.com/itplr-kosit/xrechnung-visualization)
+(KoSIT), licensed under Apache-2.0, and changed so that each names its term
+without the context of its group.

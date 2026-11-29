@@ -216,7 +216,6 @@ impl DraftEntry {
             number: entry.term,
             term: term_by_number(entry.term).map(|term| KnownTerm {
                 identifier: term.id(),
-                name: term.name.to_owned(),
                 data_type: term.data_type.into(),
             }),
             within: entry.within.iter().map(EntryPlace::of).collect(),
@@ -228,15 +227,14 @@ impl DraftEntry {
     }
 }
 
-/// A business term as the standard describes it.
+/// A business term as the standard describes it. Its name is not part of it:
+/// the interface takes it from its language files, by the identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct KnownTerm {
     /// The identifier as the standard writes it, such as `BT-27`.
     pub identifier: String,
-    /// The name the standard gives it, in English.
-    pub name: String,
     /// Its semantic data type.
     pub data_type: DataTypeKind,
 }
@@ -419,7 +417,11 @@ impl PageNotes {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, bg, bt};
+    use std::fs;
+    use std::io;
+    use std::path::Path;
+
+    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, TERMS, bg, bt};
     use doc2einvoice_pdf::PdfError;
 
     use super::{
@@ -530,7 +532,6 @@ mod tests {
             shown.term,
             Some(KnownTerm {
                 identifier: "BT-157".to_owned(),
-                name: "Item standard identifier".to_owned(),
                 data_type: DataTypeKind::Identifier,
             })
         );
@@ -627,5 +628,30 @@ mod tests {
         for (error, expected) in pdfs {
             assert_eq!(DraftRefusal::from(error), expected);
         }
+    }
+
+    /// The file the English names of the business terms are written to, next
+    /// to the bindings: the names are defined once, in the model, and the
+    /// interface reads them from there by the identifier of the term.
+    const TERM_NAMES_FILE: &str = "terms.en.json";
+
+    /// Writes the names like the bindings are written, so that the check of
+    /// the bindings reports a file that differs from the model.
+    #[test]
+    fn the_names_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
+        let lines = TERMS
+            .iter()
+            .map(|term| {
+                Ok(format!(
+                    "  {}: {}",
+                    serde_json::to_string(&term.id())?,
+                    serde_json::to_string(term.name)?
+                ))
+            })
+            .collect::<Result<Vec<_>, serde_json::Error>>()?;
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(TERM_NAMES_FILE),
+            format!("{{\n{}\n}}\n", lines.join(",\n")),
+        )
     }
 }

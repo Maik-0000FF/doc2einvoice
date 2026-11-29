@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import termNamesEn from '#lib/ipc/bindings/terms.en.json';
+
 import type { Locale } from './locale.ts';
 import de from './messages/de.json';
 import en from './messages/en.json';
+import termNamesDe from './terms/de.json';
 
 /** The name of a text of the interface. The English file defines the names. */
 export type MessageKey = keyof typeof en;
@@ -16,6 +19,36 @@ export type MessageValues = Readonly<Record<string, string | number>>;
  * compile.
  */
 export const MESSAGES: Readonly<Record<Locale, Readonly<Record<MessageKey, string>>>> = { en, de };
+
+/** The identifier of a business term as the standard writes it, such as `BT-27`. */
+export type TermIdentifier = keyof typeof termNamesEn;
+
+/** The name of every business term in one language. */
+type TermNames = Readonly<Record<TermIdentifier, string>>;
+
+/**
+ * The names of the business terms in every language. A file that lacks a
+ * name does not compile, so that no column shows two languages. The English
+ * names are written from the model; the German ones are kept by hand.
+ */
+export const TERM_NAMES: Readonly<Record<Locale, TermNames>> = {
+  en: termNamesEn,
+  de: termNamesDe,
+};
+
+/**
+ * The name of a business term in the given language.
+ *
+ * | Identifier                      | Result                          |
+ * | ------------------------------- | ------------------------------- |
+ * | a business term                 | its name in that language       |
+ * | none the files name, `BT-999`   | the identifier, never a gap     |
+ * | a name of the object, `toString`| the identifier: only own keys   |
+ */
+export function termName(locale: Locale, identifier: string): string {
+  const names = TERM_NAMES[locale];
+  return Object.hasOwn(names, identifier) ? names[identifier as TermIdentifier] : identifier;
+}
 
 /** A placeholder in a text: a name in braces, for example `{name}`. */
 const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g;

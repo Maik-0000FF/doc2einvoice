@@ -31,7 +31,7 @@ const NOTHING_LEFT_OUT: PageNotes = { unreadable: 0, offAxis: 0, copied: 0 };
 function entry(part: Partial<DraftEntry>): DraftEntry {
   return {
     number: 153,
-    term: { identifier: 'BT-153', name: 'Item name', dataType: 'text' },
+    term: { identifier: 'BT-153', dataType: 'text' },
     within: [],
     text: 'Sample Item',
     scheme: null,

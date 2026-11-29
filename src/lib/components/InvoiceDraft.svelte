@@ -93,7 +93,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet termCell(entry: DraftEntry)}
   {entry.term === null ? String(entry.number) : entry.term.identifier}
 {/snippet}
-{#snippet nameCell(entry: DraftEntry)}{entry.term?.name ?? ''}{/snippet}
+{#snippet nameCell(entry: DraftEntry)}{entry.term === null
+    ? ''
+    : i18n.termName(entry.term.identifier)}{/snippet}
 {#snippet placeCell(entry: DraftEntry)}{placeOf(entry)}{/snippet}
 {#snippet valueCell(entry: DraftEntry)}{entry.text}{/snippet}
 {#snippet originCell(entry: DraftEntry)}{i18n.t(ORIGIN_KEYS[entry.origin])}{/snippet}
