@@ -9,6 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Note from '#lib/components/base/Note.svelte';
   import PageTitle from '#lib/components/base/PageTitle.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
+  import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -35,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <PageTitle text={info.name} />
     <Note>{info.version}</Note>
     <InvoiceCheck />
+    <InvoiceDraft />
     <Button
       onclick={() => {
         aboutOpen = true;
