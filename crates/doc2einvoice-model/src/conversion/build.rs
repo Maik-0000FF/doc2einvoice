@@ -293,6 +293,7 @@ enum Sign {
 /// | not zero     | yes                | yes              | cannot be: the two differ by twice the value |
 /// | none         | not asked          | not asked        | as written: nothing to settle |
 /// | any, without a result or a sum | not asked | not asked | as written: what is missing is named where it is read |
+/// | any, one of the three being no amount | not asked | not asked | as written: it is named where it is read |
 fn sign_by_totals(result: Option<Decimal>, sum: Option<Decimal>, value: Option<Decimal>) -> Sign {
     let (Some(result), Some(sum), Some(value)) = (result, sum, value) else {
         return Sign::AsWritten;
@@ -303,6 +304,29 @@ fn sign_by_totals(result: Option<Decimal>, sum: Option<Decimal>, value: Option<D
         Sign::Reversed
     } else {
         Sign::Unsettled
+    }
+}
+
+/// The sign of the single allowances, settled by their sum: the sum of
+/// allowances is the sum of every allowance (BR-CO-11).
+///
+/// A page that prints its sum of allowances with a minus mostly prints each
+/// allowance the same way. They are reversed all together, and only where
+/// that alone makes them give their sum, taken with the sign the totals
+/// settled for it. Both numbers are given as the draft holds them.
+///
+/// | Sum of allowances | The allowances sum to          | Sign       |
+/// |-------------------|--------------------------------|------------|
+/// | a number          | the same                       | as written |
+/// | a number          | the same with the other sign   | reversed   |
+/// | zero              | zero                           | as written |
+/// | a number          | another amount                 | as written: left to the rule |
+/// | none              | anything                       | as written: nothing to hold them against |
+/// | any               | nothing, one of them being no amount | as written: it is named where it is read |
+fn sign_by_sum(sum: Option<Decimal>, parts: Option<Decimal>) -> Sign {
+    match (sum, parts) {
+        (Some(sum), Some(parts)) if parts != sum && -parts == sum => Sign::Reversed,
+        _ => Sign::AsWritten,
     }
 }
 
@@ -433,13 +457,13 @@ impl<'a> Builder<'a> {
     /// about it. Each reversal is named with its reason; a value of zero has
     /// no sign to reverse.
     ///
-    /// | Credit note reversed | Totals say | Value stated   | Named as                |
-    /// |----------------------|------------|----------------|-------------------------|
-    /// | no                   | as written | as written     | nothing                 |
-    /// | yes                  | as written | reversed       | sign of the credit note |
-    /// | no                   | reversed   | reversed       | sign by the totals      |
-    /// | yes                  | reversed   | as written     | nothing: the two reversals undo each other |
-    /// | either               | unsettled  | none           | refused: sign not settled |
+    /// | Credit note reversed | Totals say | Value stated | Named as                |
+    /// |----------------------|------------|--------------|-------------------------|
+    /// | no                   | as written | as written   | nothing                 |
+    /// | yes                  | as written | reversed     | sign of the credit note |
+    /// | no                   | reversed   | reversed     | sign by the totals      |
+    /// | yes                  | reversed   | as written   | nothing: the two reversals undo each other |
+    /// | either               | unsettled  | as for "as written": the totals are refused where they are read |
     fn signed_as(
         &mut self,
         term: u16,
@@ -454,14 +478,10 @@ impl<'a> Builder<'a> {
         if value.is_zero() {
             return Some(value);
         }
-        let reason = match (self.reverse, sign) {
-            (_, Sign::Unsettled) => {
-                self.note(term, within, ProblemKind::SignNotSettled);
-                return None;
-            }
-            (false, Sign::AsWritten) | (true, Sign::Reversed) => return Some(value),
-            (true, Sign::AsWritten) => AdjustmentReason::CreditNoteSign,
-            (false, Sign::Reversed) => AdjustmentReason::SignByTotals,
+        let reason = match (self.reverse, sign == Sign::Reversed) {
+            (false, false) | (true, true) => return Some(value),
+            (true, false) => AdjustmentReason::CreditNoteSign,
+            (false, true) => AdjustmentReason::SignByTotals,
         };
         self.adjustments.push(Adjustment {
             term,
@@ -492,6 +512,85 @@ impl<'a> Builder<'a> {
             Err(problem) => {
                 self.note(term, within, problem);
                 None
+            }
+        }
+    }
+
+    /// An amount as the draft holds it, without taking it up: none where the
+    /// draft holds none, contradicts itself, or holds no amount.
+    fn written_amount(&self, term: u16, within: &[Occurrence]) -> Option<Decimal> {
+        self.reader
+            .peek(term, within)
+            .and_then(|text| form::number(text).ok())
+            .filter(|value| amount_of(*value).is_ok())
+    }
+
+    /// A total the standard does not ask for, as the draft holds it: zero
+    /// where the draft holds none, and none where it holds no amount.
+    fn written_or_zero(&self, term: u16) -> Option<Decimal> {
+        match self.reader.peek(term, &[]) {
+            Some(_) => self.written_amount(term, &[]),
+            None => Some(Decimal::ZERO),
+        }
+    }
+
+    /// What the total without VAT says about the sign of the sum of
+    /// allowances: it is the sum of the lines, less the allowances, plus the
+    /// charges (BR-CO-13).
+    fn allowance_total_sign(&self) -> Sign {
+        sign_by_totals(
+            self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[]),
+            self.written_amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[])
+                .zip(self.written_or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL))
+                .map(|(lines, charges)| lines + charges),
+            self.written_amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]),
+        )
+    }
+
+    /// What the amount due says about the sign of the paid amount: it is the
+    /// total with VAT, less what is paid, plus the rounding amount
+    /// (BR-CO-16).
+    fn paid_sign(&self) -> Sign {
+        sign_by_totals(
+            self.written_amount(bt::AMOUNT_DUE_FOR_PAYMENT, &[]),
+            self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])
+                .zip(self.written_or_zero(bt::ROUNDING_AMOUNT))
+                .map(|(total, rounding)| total + rounding),
+            self.written_amount(bt::PAID_AMOUNT, &[]),
+        )
+    }
+
+    /// What the sum of allowances says about the sign of the single
+    /// allowances, at the occurrences given ([`sign_by_sum`]).
+    fn allowance_amounts_sign(&self, occurrences: &[usize]) -> Sign {
+        let written = self.written_amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]);
+        let sum = match self.allowance_total_sign() {
+            Sign::AsWritten => written,
+            Sign::Reversed => written.map(|sum| -sum),
+            Sign::Unsettled => None,
+        };
+        let parts = occurrences
+            .iter()
+            .map(|index| {
+                self.written_amount(
+                    bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+                    &deeper(&[], bg::ALLOWANCE, *index),
+                )
+            })
+            .sum::<Option<Decimal>>();
+        sign_by_sum(sum, parts)
+    }
+
+    /// Refuses totals that add up with neither sign of the value taken off
+    /// them. Every total of the sum the draft holds is named, the value
+    /// among them: nothing says which of them is not what the page prints.
+    fn refuse_unsettled(&mut self, sign: Sign, totals: [u16; 4]) {
+        if sign != Sign::Unsettled {
+            return;
+        }
+        for term in totals {
+            if self.reader.peek(term, &[]).is_some() {
+                self.note(term, &[], ProblemKind::TotalsDoNotAddUp);
             }
         }
     }
@@ -528,8 +627,9 @@ impl<'a> Builder<'a> {
         let tax_representative = self.tax_representative();
         let delivery = self.delivery();
         let payment_instructions = self.payment_instructions();
-        let allowances = self.document_adjustments(bg::ALLOWANCE, &ALLOWANCE);
-        let charges = self.document_adjustments(bg::CHARGE, &CHARGE);
+        let allowances =
+            self.document_adjustments(bg::ALLOWANCE, &ALLOWANCE, Self::allowance_amounts_sign);
+        let charges = self.document_adjustments(bg::CHARGE, &CHARGE, |_, _| Sign::AsWritten);
         let totals = self.totals();
         let vat_breakdown = self.vat_breakdown();
         let supporting_documents = self.supporting_documents();
@@ -898,16 +998,22 @@ impl<'a> Builder<'a> {
         transfers
     }
 
+    /// The allowances or the charges on the invoice as a whole. Their
+    /// amounts, and the amounts they are taken of, take the sign given for
+    /// the occurrences found.
     fn document_adjustments(
         &mut self,
         group: u16,
         terms: &DocumentAdjustmentTerms,
+        sign_of: fn(&Self, &[usize]) -> Sign,
     ) -> Vec<DocumentAdjustment> {
         let mut adjustments = Vec::new();
-        for index in self.reader.occurrences(group, &[]) {
+        let occurrences = self.reader.occurrences(group, &[]);
+        let sign = sign_of(self, &occurrences);
+        for index in occurrences {
             let within = deeper(&[], group, index);
-            let amount = self.amount(terms.amount, &within, true);
-            let base_amount = self.amount(terms.base_amount, &within, false);
+            let amount = self.amount_as(terms.amount, &within, true, sign);
+            let base_amount = self.amount_as(terms.base_amount, &within, false, sign);
             let rate = self.optional(terms.percentage, &within, percentage);
             let category = self.required(terms.vat_category, &within, vat_category);
             let vat_rate = self.optional(terms.vat_rate, &within, percentage);
@@ -928,45 +1034,30 @@ impl<'a> Builder<'a> {
         adjustments
     }
 
-    /// A total as the draft holds it, without taking it up: none where the
-    /// draft holds none, contradicts itself, or holds no number.
-    fn written_total(&self, term: u16) -> Option<Decimal> {
-        self.reader
-            .peek(term, &[])
-            .and_then(|text| form::number(text).ok())
-    }
-
-    /// A total the standard does not ask for, as the draft holds it: zero
-    /// where the draft holds none, and none where it holds no number.
-    fn written_or_zero(&self, term: u16) -> Option<Decimal> {
-        match self.reader.peek(term, &[]) {
-            Some(text) => form::number(text).ok(),
-            None => Some(Decimal::ZERO),
-        }
-    }
-
     /// The totals. The sum of allowances and the paid amount take their sign
-    /// from the totals they are taken off:
-    ///
-    /// - the total without VAT is the sum of the lines, less the allowances,
-    ///   plus the charges (BR-CO-13);
-    /// - the amount due is the total with VAT, less what is paid, plus the
-    ///   rounding amount (BR-CO-16).
+    /// from the totals they are taken off; where neither sign makes those
+    /// add up, they are refused.
     fn totals(&mut self) -> Option<DocumentTotals> {
         let top: &[Occurrence] = &[];
-        let allowance_sign = sign_by_totals(
-            self.written_total(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT),
-            self.written_total(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT)
-                .zip(self.written_or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL))
-                .map(|(lines, charges)| lines + charges),
-            self.written_total(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
+        let allowance_sign = self.allowance_total_sign();
+        let paid_sign = self.paid_sign();
+        self.refuse_unsettled(
+            allowance_sign,
+            [
+                bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+                bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+                bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL,
+                bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+            ],
         );
-        let paid_sign = sign_by_totals(
-            self.written_total(bt::AMOUNT_DUE_FOR_PAYMENT),
-            self.written_total(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT)
-                .zip(self.written_or_zero(bt::ROUNDING_AMOUNT))
-                .map(|(total, rounding)| total + rounding),
-            self.written_total(bt::PAID_AMOUNT),
+        self.refuse_unsettled(
+            paid_sign,
+            [
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+                bt::PAID_AMOUNT,
+                bt::ROUNDING_AMOUNT,
+                bt::AMOUNT_DUE_FOR_PAYMENT,
+            ],
         );
         let line_net_total = self.amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, top, true);
         let allowance_total = self.amount_as(
@@ -1199,7 +1290,7 @@ mod tests {
 
     use rust_decimal::Decimal;
 
-    use super::{Sign, sign_by_totals};
+    use super::{Sign, sign_by_sum, sign_by_totals};
 
     fn decimal(text: &str) -> Option<Decimal> {
         Decimal::from_str(text).ok()
@@ -1234,5 +1325,29 @@ mod tests {
         assert_eq!(sign_by_totals(None, ten, ten), Sign::AsWritten);
         assert_eq!(sign_by_totals(ten, None, ten), Sign::AsWritten);
         assert_eq!(sign_by_totals(ten, ten, None), Sign::AsWritten);
+    }
+
+    #[test]
+    fn the_sign_allowances_take_from_their_sum_follows_its_table() {
+        // The sum of allowances, what the allowances sum to.
+        let table = [
+            ((Some("10"), Some("10")), Sign::AsWritten),
+            ((Some("10"), Some("-10")), Sign::Reversed),
+            ((Some("-10"), Some("10")), Sign::Reversed),
+            ((Some("-10"), Some("-10")), Sign::AsWritten),
+            ((Some("0"), Some("0")), Sign::AsWritten),
+            ((Some("0"), Some("-0.00")), Sign::AsWritten),
+            ((Some("10"), Some("4")), Sign::AsWritten),
+            ((Some("10"), Some("-4")), Sign::AsWritten),
+            ((None, Some("-10")), Sign::AsWritten),
+            ((Some("10"), None), Sign::AsWritten),
+        ];
+        for ((sum, parts), expected) in table {
+            assert_eq!(
+                sign_by_sum(sum.and_then(decimal), parts.and_then(decimal)),
+                expected,
+                "{sum:?} {parts:?}"
+            );
+        }
     }
 }

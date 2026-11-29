@@ -43,7 +43,12 @@
 //! credit note and on every other invoice: nothing printed says which sign
 //! was meant, and the conversion does not choose.
 //!
-//! # The sign of the sum of allowances and of the paid amount
+//! Whoever has such a price corrected settles what belongs to it as well:
+//! with the net price the invoiced quantity, which makes the net amount of
+//! the line with it, and with the discount or the gross price the other two
+//! prices. The conversion does not check that a corrected line adds up.
+//!
+//! # The sign of allowances and of the paid amount
 //!
 //! Many pages print the sum of allowances (BT-107) and the paid amount
 //! (BT-113) with a minus, because they are taken off; the standard states
@@ -53,13 +58,13 @@
 //! the total with VAT, less what is paid, plus the rounding amount
 //! (BR-CO-16). A value is reversed where the reversed one alone makes its
 //! totals add up, and the reversal is named in the result. Where neither
-//! sign does, the value is refused: such an invoice fails the rule in any
-//! case, and here the field can still be marked.
+//! sign does, the totals of that sum are refused, all the draft holds of
+//! them: one of them is not what the page prints, nothing says which, and
+//! such an invoice fails the rule in any case.
 //!
-//! Whoever has such a price corrected settles what belongs to it as well:
-//! with the net price the invoiced quantity, which makes the net amount of
-//! the line with it, and with the discount or the gross price the other two
-//! prices. The conversion does not check that a corrected line adds up.
+//! The single allowances (BT-92) follow their sum: they are reversed all
+//! together, each with the amount it is taken of (BT-93), where that alone
+//! makes them give the sum of allowances (BR-CO-11).
 
 mod build;
 mod form;
@@ -108,12 +113,13 @@ pub enum ProblemKind {
     /// the discount or the gross price the other two prices. The conversion
     /// does not check that the line adds up afterwards.
     NegativePrice,
-    /// The sum of allowances (BT-107) or the paid amount (BT-113) makes its
-    /// totals add up with neither sign: the total without VAT is not the sum
-    /// of the lines less the allowances plus the charges, or the amount due
-    /// is not the total with VAT less what is paid plus the rounding amount.
-    /// One of the totals concerned is not what the page says.
-    SignNotSettled,
+    /// The totals do not add up, whichever sign the value taken off them
+    /// has: the total without VAT is not the sum of the lines less the
+    /// allowances (BT-107) plus the charges, or the amount due is not the
+    /// total with VAT less what is paid (BT-113) plus the rounding amount. It
+    /// is noted for every total of the sum the draft holds: one of them is
+    /// not what the page prints, and nothing says which.
+    TotalsDoNotAddUp,
     /// The code is not one its list holds, or not in the form of its list.
     UnknownCode,
     /// The standard asks for the scheme of the identifier, and none is
@@ -168,9 +174,9 @@ pub enum AdjustmentReason {
     /// The draft is a credit note printed with negative amounts; the invoice
     /// states it with the signs reversed.
     CreditNoteSign,
-    /// The page prints the sum of allowances or the paid amount with the
-    /// other sign, and its totals add up only with the sign the invoice
-    /// states.
+    /// The page prints an allowance, the sum of allowances or the paid
+    /// amount with the other sign, and its totals add up only with the sign
+    /// the invoice states.
     SignByTotals,
 }
 
@@ -240,7 +246,7 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | holds an attached file                                       | refused: not supported      |
 /// | is a credit note with a negative total                       | the invoice, signs reversed |
 /// | prints allowances or the paid amount with a minus, and the totals add up without it | the invoice, that sign reversed |
-/// | holds allowances or a paid amount that add up with neither sign | refused: sign not settled |
+/// | holds allowances or a paid amount that add up with neither sign | refused: totals do not add up |
 /// | is given a blank specification                               | refused: missing            |
 pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversion, Vec<Problem>> {
     let reader = Reader::new(draft);

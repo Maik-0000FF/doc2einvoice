@@ -169,8 +169,9 @@ fn a_credit_note_printed_with_positive_amounts_conforms_to_en16931() {
 }
 
 /// A page that prints what it takes off with a minus: an allowance of 10.00
-/// on the lines, and 7.10 already paid. The invoice states both without the
-/// minus, and adds up.
+/// on the lines, as the allowance and as the sum of allowances, and 7.10
+/// already paid. The invoice states all three without the minus, and adds
+/// up.
 #[test]
 fn allowances_and_a_paid_amount_printed_with_a_minus_conform_to_en16931() {
     let allowance = [Occurrence {
@@ -192,7 +193,7 @@ fn allowances_and_a_paid_amount_printed_with_a_minus_conform_to_en16931() {
         }
     }
     draft.entries.extend([
-        entry(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &allowance, "10.00"),
+        entry(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &allowance, "-10.00"),
         entry(
             bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
             &allowance,
