@@ -47,6 +47,7 @@ standard-text = [
   "genawaiter",
   "genawaiter-macro",
   "genawaiter-proc-macro",
+  "iban_validate",
   "next-gen-proc_macros",
   "objc2",
   "objc2-app-kit",
