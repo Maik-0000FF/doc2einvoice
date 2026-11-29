@@ -658,6 +658,21 @@ fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
         kinds_for(least(), &blank),
         Err(vec![(bt::SPECIFICATION_IDENTIFIER, ProblemKind::Missing)])
     );
+    // A draft that holds it as well is told both.
+    assert_eq!(
+        kinds_for(
+            with(vec![entry(
+                bt::SPECIFICATION_IDENTIFIER,
+                &[],
+                SPECIFICATION
+            )]),
+            &blank
+        ),
+        Err(vec![
+            (bt::SPECIFICATION_IDENTIFIER, ProblemKind::GivenByProfile),
+            (bt::SPECIFICATION_IDENTIFIER, ProblemKind::Missing),
+        ])
+    );
 }
 
 /// What a conversion for a profile states as the business process, or the

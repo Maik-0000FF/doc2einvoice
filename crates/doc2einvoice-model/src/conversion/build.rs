@@ -855,7 +855,8 @@ impl<'a> Builder<'a> {
     /// |------------------------------|-------------------|-----------------------------|
     /// | a text                       | no                | the specification           |
     /// | a text                       | yes               | refused: given by profile   |
-    /// | empty, or only spaces        | either            | refused: missing            |
+    /// | empty, or only spaces        | no                | refused: missing            |
+    /// | empty, or only spaces        | yes               | refused: given by profile, and missing |
     ///
     /// | Business process of the profile | Draft holds BT-23 | Outcome                   |
     /// |---------------------------------|-------------------|---------------------------|
@@ -865,6 +866,11 @@ impl<'a> Builder<'a> {
     /// | a text                          | yes, also the same text | refused: given by profile |
     /// | empty, or only spaces           | no                | refused: blank            |
     /// | empty, or only spaces           | yes               | refused: given by profile, and blank |
+    ///
+    /// An empty specification is named as missing and an empty business
+    /// process as blank: the standard asks for the specification, so an
+    /// empty one leaves out a value every invoice has; it does not ask for
+    /// the business process, so an empty one is a value that says nothing.
     fn process_control(&mut self, profile: &InvoiceProfile<'_>) -> Option<ProcessControl> {
         let business_process = match profile.business_process {
             None => self.optional(bt::BUSINESS_PROCESS_TYPE, &[], plain),
