@@ -8,7 +8,7 @@
 mod support;
 
 use doc2einvoice_model::{
-    Draft, Entry, Invoice, Occurrence, Origin, Scheme, bg, bt, invoice_from_draft,
+    Draft, Entry, Invoice, InvoiceProfile, Occurrence, Origin, Scheme, bg, bt, invoice_from_draft,
 };
 use doc2einvoice_syntax::{UblDocument, write_cii, write_ubl};
 use doc2einvoice_validation::Profile;
@@ -100,8 +100,16 @@ fn draft(kind: &str, sign: &str) -> Draft {
     }
 }
 
-fn made(draft: &Draft, specification: &str) -> Invoice {
-    match invoice_from_draft(draft, specification) {
+/// The profile of a specification that states no business process.
+const fn plain(specification: &'static str) -> InvoiceProfile<'static> {
+    InvoiceProfile {
+        specification,
+        business_process: None,
+    }
+}
+
+fn made(draft: &Draft, profile: &InvoiceProfile<'_>) -> Invoice {
+    match invoice_from_draft(draft, profile) {
         Ok(conversion) => conversion.invoice,
         Err(problems) => unreachable!("no invoice: {problems:?}"),
     }
@@ -128,23 +136,28 @@ fn cii(invoice: &Invoice) -> Vec<u8> {
 
 #[test]
 fn an_invoice_from_a_draft_conforms_to_en16931() {
-    let invoice = made(&draft(INVOICE, ""), EN16931);
+    let invoice = made(&draft(INVOICE, ""), &plain(EN16931));
 
     assert_clean(&ubl(&invoice, UblDocument::Invoice), Profile::En16931);
     assert_clean(&cii(&invoice), Profile::En16931);
 }
 
 /// XRechnung asks for more than a page prints: the business process the
-/// invoice belongs to, and the day of the delivery. Both are entered here as
-/// a user would give them.
+/// invoice belongs to, and the day of the delivery. The business process
+/// comes with the profile; the day is entered here as a user would give it.
 #[test]
 fn an_invoice_from_a_draft_conforms_to_xrechnung() {
     let mut draft = draft(INVOICE, "");
-    draft.entries.extend([
-        Entry::new(bt::BUSINESS_PROCESS_TYPE, BUSINESS_PROCESS, Origin::User),
-        Entry::new(bt::ACTUAL_DELIVERY_DATE, "2026-11-20", Origin::User),
-    ]);
-    let invoice = made(&draft, XRECHNUNG);
+    draft.entries.push(Entry::new(
+        bt::ACTUAL_DELIVERY_DATE,
+        "2026-11-20",
+        Origin::User,
+    ));
+    let profile = InvoiceProfile {
+        specification: XRECHNUNG,
+        business_process: Some(BUSINESS_PROCESS),
+    };
+    let invoice = made(&draft, &profile);
 
     assert_clean(&ubl(&invoice, UblDocument::Invoice), Profile::XRechnung);
     assert_clean(&cii(&invoice), Profile::XRechnung);
@@ -154,7 +167,7 @@ fn an_invoice_from_a_draft_conforms_to_xrechnung() {
 /// ones, as the standard writes a credit note, and still adds up.
 #[test]
 fn a_credit_note_printed_with_negative_amounts_conforms_to_en16931() {
-    let invoice = made(&draft(CREDIT_NOTE, "-"), EN16931);
+    let invoice = made(&draft(CREDIT_NOTE, "-"), &plain(EN16931));
 
     assert_clean(&ubl(&invoice, UblDocument::CreditNote), Profile::En16931);
     assert_clean(&cii(&invoice), Profile::En16931);
@@ -162,7 +175,7 @@ fn a_credit_note_printed_with_negative_amounts_conforms_to_en16931() {
 
 #[test]
 fn a_credit_note_printed_with_positive_amounts_conforms_to_en16931() {
-    let invoice = made(&draft(CREDIT_NOTE, ""), EN16931);
+    let invoice = made(&draft(CREDIT_NOTE, ""), &plain(EN16931));
 
     assert_clean(&ubl(&invoice, UblDocument::CreditNote), Profile::En16931);
     assert_clean(&cii(&invoice), Profile::En16931);
@@ -204,7 +217,7 @@ fn allowances_and_a_paid_amount_printed_with_a_minus_conform_to_en16931() {
         entry(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[], "-10.00"),
         entry(bt::PAID_AMOUNT, &[], "-7.10"),
     ]);
-    let invoice = made(&draft, EN16931);
+    let invoice = made(&draft, &plain(EN16931));
 
     assert_clean(&ubl(&invoice, UblDocument::Invoice), Profile::En16931);
     assert_clean(&cii(&invoice), Profile::En16931);
