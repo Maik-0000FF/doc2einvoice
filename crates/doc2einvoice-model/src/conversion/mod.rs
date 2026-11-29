@@ -47,9 +47,9 @@
 //! with the net price the invoiced quantity, which makes the net amount of
 //! the line with it, and with the discount or the gross price the other two
 //! prices. A line whose quantity and price make its net amount with the
-//! other sign is refused: it was corrected in part. Whether the product
-//! gives the amount to the cent is left to the validation rules, because a
-//! page may print a rounded price.
+//! other sign is refused: it was corrected in part. The product is held
+//! against the amount with a tolerance, because a page may print a rounded
+//! price; whether it gives the amount is left to the validation rules.
 //!
 //! # The sign of allowances and of the paid amount
 //!

@@ -9,7 +9,7 @@
 //! value the standard asks for is not made; the problem is noted where the
 //! value was asked for.
 
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 
 use super::form::{self, SchemeUse};
 use super::reader::{Found, Reader};
@@ -28,9 +28,9 @@ use crate::party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentati
 use crate::payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 use crate::totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 use crate::values::{
-    AMOUNT_DECIMAL_PLACES, Amount, Code, CountryCode, CurrencyCode, Date, Identifier,
-    ItemClassification, OptionalSchemeIdentifier, Percentage, Quantity, RequiredSchemeIdentifier,
-    UnitPriceAmount, VatCategory,
+    Amount, Code, CountryCode, CurrencyCode, Date, Identifier, ItemClassification,
+    OptionalSchemeIdentifier, Percentage, Quantity, RequiredSchemeIdentifier, UnitPriceAmount,
+    VatCategory,
 };
 
 /// The business terms of a postal address, in the order of its parts: the
@@ -283,6 +283,24 @@ fn base_quantity(entry: &Entry) -> Result<Quantity, ProblemKind> {
     Ok(Quantity(value))
 }
 
+/// How far quantity and price of a line may be off its net amount and still
+/// give it: 0.02, in every currency. It is the tolerance of the rule that
+/// checks the product (PEPPOL-EN16931-R120), which is wider for one currency;
+/// the narrower one refuses less, never more.
+const LINE_SUM_TOLERANCE: Decimal = Decimal::from_parts(2, 0, 0, false, 2);
+
+/// The business terms whose values make the net amount of a line: the
+/// invoiced quantity, the net amount, the net price, the quantity the price
+/// is for, and the amounts of the allowances and charges of the line.
+const LINE_SUM_TERMS: [u16; 6] = [
+    bt::INVOICED_QUANTITY,
+    bt::INVOICE_LINE_NET_AMOUNT,
+    bt::ITEM_NET_PRICE,
+    bt::ITEM_PRICE_BASE_QUANTITY,
+    bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
+    bt::INVOICE_LINE_CHARGE_AMOUNT,
+];
+
 /// The numbers of an invoice line that make its net amount, as the invoice
 /// states them.
 struct LineSum {
@@ -295,35 +313,74 @@ struct LineSum {
     allowances: Decimal,
 }
 
+/// The numbers that make the net amount of a line, where the line states
+/// all of them: none where one the standard asks for is missing, or where
+/// the charges or the allowances sum to more than a number holds.
+fn line_sum(
+    quantity: Option<Quantity>,
+    net_amount: Option<Amount>,
+    net_price: Option<UnitPriceAmount>,
+    base_quantity: Option<Quantity>,
+    charges: &[LineAdjustment],
+    allowances: &[LineAdjustment],
+) -> Option<LineSum> {
+    let amounts_of = |adjustments: &[LineAdjustment]| {
+        sum_of(
+            adjustments
+                .iter()
+                .map(|adjustment| Some(adjustment.amount.value())),
+        )
+    };
+    Some(LineSum {
+        net_amount: net_amount?.value(),
+        quantity: quantity?.0,
+        net_price: net_price?.0,
+        base_quantity: base_quantity.map_or(Decimal::ONE, |base| base.0),
+        charges: amounts_of(charges)?,
+        allowances: amounts_of(allowances)?,
+    })
+}
+
+/// Whether two amounts are within the tolerance of each other. They are not
+/// where their difference is beyond what a number holds.
+fn within_tolerance(one: Decimal, other: Decimal) -> bool {
+    one.checked_sub(other)
+        .is_some_and(|difference| difference.abs() <= LINE_SUM_TOLERANCE)
+}
+
 /// Whether quantity and price of a line make its net amount with the other
 /// sign.
 ///
 /// The net amount of a line is its quantity times the price of one unit,
-/// plus its charges, less its allowances, as an amount. Only the sign is
-/// asked here: a line that gives exactly its net amount the other way round
-/// was corrected in part, as a credit note line whose negative price alone
-/// was set right. Any other difference is left to the rule that checks the
-/// product with its tolerance (PEPPOL-EN16931-R120): a page may print a
-/// rounded price, and then the product does not give the amount to the cent.
+/// plus its charges, less its allowances. Only the sign is asked here: a
+/// line that gives its net amount the other way round was corrected in part,
+/// as a credit note line whose negative price alone was set right. The
+/// product is held against the net amount with a tolerance, because a page
+/// may print a rounded price. Any other difference is left to the rule that
+/// checks the product (PEPPOL-EN16931-R120).
 ///
-/// | Net amount | Quantity, price, charges and allowances give | Disagree |
-/// |------------|----------------------------------------------|----------|
-/// | zero       | anything                                     | no: zero has no sign |
-/// | not zero   | the net amount                               | no       |
-/// | not zero   | the net amount with the other sign           | yes      |
-/// | not zero   | another amount                               | no: left to the rule |
-/// | any        | nothing, the base quantity being zero        | no: refused where it is read |
+/// | Net amount            | Quantity, price, charges and allowances give | Disagree |
+/// |-----------------------|----------------------------------------------|----------|
+/// | any                   | the net amount, within the tolerance         | no       |
+/// | beyond the tolerance  | the net amount with the other sign, within the tolerance | yes |
+/// | up to half the tolerance, either way | the net amount with the other sign | no: both signs lie within the tolerance |
+/// | zero                  | anything                                     | no: zero has no sign |
+/// | any                   | another amount                               | no: left to the rule |
+/// | any                   | nothing, the base quantity being zero        | no: refused where it is read |
+/// | any                   | nothing, being beyond what a number holds    | no: nothing to hold against |
 fn signs_disagree(line: &LineSum) -> bool {
-    if line.net_amount.is_zero() || line.base_quantity.is_zero() {
+    if line.base_quantity.is_zero() {
         return false;
     }
-    let made = (line.quantity * line.net_price / line.base_quantity + line.charges
-        - line.allowances)
-        .round_dp_with_strategy(
-            AMOUNT_DECIMAL_PLACES,
-            RoundingStrategy::MidpointAwayFromZero,
-        );
-    made == -line.net_amount
+    let made = line
+        .net_price
+        .checked_div(line.base_quantity)
+        .and_then(|price| price.checked_mul(line.quantity))
+        .and_then(|product| product.checked_add(line.charges))
+        .and_then(|sum| sum.checked_sub(line.allowances));
+    made.is_some_and(|made| {
+        within_tolerance(made, -line.net_amount) && !within_tolerance(made, line.net_amount)
+    })
 }
 
 /// What the totals say about the sign of a value they are made with.
@@ -1287,10 +1344,37 @@ impl<'a> Builder<'a> {
         })
     }
 
-    /// An invoice line. Where every value of it was read, its quantity and
-    /// its price are held against its net amount: a line that makes its net
-    /// amount with the other sign is refused, with the quantity and the net
-    /// amount named, the two a sign was set for.
+    /// Holds the quantity and the price of a line against its net amount: a
+    /// line that makes its net amount with the other sign is refused, with
+    /// the quantity and the net amount named, the two a sign was set for.
+    /// `noted_before` is the number of problems noted before the line was
+    /// read.
+    ///
+    /// | Problems noted for the line                            | Held against its amount |
+    /// |--------------------------------------------------------|-------------------------|
+    /// | none                                                   | yes                     |
+    /// | for values the amount is not made of, as the VAT category or the name of the item | yes: everything is named in one run |
+    /// | for a value the amount is made of ([`LINE_SUM_TERMS`]) | no: there is nothing to reckon with |
+    fn refuse_signs_that_disagree(
+        &mut self,
+        line: &[Occurrence],
+        noted_before: usize,
+        sum: Option<&LineSum>,
+    ) {
+        let sum_was_read = !self.reader.problems[noted_before..].iter().any(|problem| {
+            matches!(problem.subject, Subject::Term(term) if LINE_SUM_TERMS.contains(&term))
+        });
+        if sum_was_read && sum.is_some_and(signs_disagree) {
+            self.note(bt::INVOICED_QUANTITY, line, ProblemKind::LineSignsDisagree);
+            self.note(
+                bt::INVOICE_LINE_NET_AMOUNT,
+                line,
+                ProblemKind::LineSignsDisagree,
+            );
+        }
+    }
+
+    /// An invoice line.
     fn line(&mut self, line: &[Occurrence]) -> Option<InvoiceLine> {
         let noted_before = self.reader.problems.len();
         let line_identifier = self.required(bt::INVOICE_LINE_IDENTIFIER, line, identifier);
@@ -1332,33 +1416,15 @@ impl<'a> Builder<'a> {
         let category = self.required(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, line, vat_category);
         let rate = self.optional(bt::INVOICED_ITEM_VAT_RATE, line, percentage);
         let item = self.item(line);
-        let read_whole = self.reader.problems.len() == noted_before;
-        if let (true, Some(invoiced), Some(net_amount), Some(net_price)) =
-            (read_whole, invoiced, net_amount, net_price)
-        {
-            let sum_of = |adjustments: &[LineAdjustment]| -> Decimal {
-                adjustments
-                    .iter()
-                    .map(|adjustment| adjustment.amount.value())
-                    .sum()
-            };
-            let sum = LineSum {
-                net_amount: net_amount.value(),
-                quantity: invoiced.0,
-                net_price: net_price.0,
-                base_quantity: base_quantity.map_or(Decimal::ONE, |base| base.0),
-                charges: sum_of(&charges),
-                allowances: sum_of(&allowances),
-            };
-            if signs_disagree(&sum) {
-                self.note(bt::INVOICED_QUANTITY, line, ProblemKind::LineSignsDisagree);
-                self.note(
-                    bt::INVOICE_LINE_NET_AMOUNT,
-                    line,
-                    ProblemKind::LineSignsDisagree,
-                );
-            }
-        }
+        let sum = line_sum(
+            invoiced,
+            net_amount,
+            net_price,
+            base_quantity,
+            &charges,
+            &allowances,
+        );
+        self.refuse_signs_that_disagree(line, noted_before, sum.as_ref());
         Some(InvoiceLine {
             identifier: line_identifier?,
             note,
@@ -1492,8 +1558,10 @@ mod tests {
             (["100", "-2", "50", "1", "0", "0"], true),
             (["-100", "2", "50", "1", "0", "0"], true),
             (["-100", "-2", "50", "1", "0", "0"], false),
+            // Zero has no sign.
             (["0", "0", "50", "1", "0", "0"], false),
             (["0.00", "-2", "0", "1", "0", "0"], false),
+            (["0", "2", "50", "1", "0", "0"], false),
             // Another amount than the net amount, either way round.
             (["100", "2", "49", "1", "0", "0"], false),
             (["100", "-2", "49", "1", "0", "0"], false),
@@ -1504,14 +1572,57 @@ mod tests {
             (["-95", "2", "50", "1", "5", "10"], true),
             (["95", "2", "50", "1", "5", "10"], false),
             (["-100", "2", "50", "1", "5", "10"], false),
-            // The product is rounded as an amount is: 3 at 0.335 is 1.005.
-            (["-1.01", "3", "0.335", "1", "0", "0"], true),
-            (["-1.00", "3", "0.335", "1", "0", "0"], false),
-            (["1.01", "-3", "0.335", "1", "0", "0"], true),
+            // A rounded price: three at 0.33 are printed as 1.00.
+            (["1.00", "3", "0.33", "1", "0", "0"], false),
+            (["1.00", "-3", "0.33", "1", "0", "0"], true),
+            (["-1.00", "3", "0.33", "1", "0", "0"], true),
+            // The tolerance is 0.02 to either side, and no more.
+            (["1.00", "-1", "0.98", "1", "0", "0"], true),
+            (["1.00", "-1", "1.02", "1", "0", "0"], true),
+            (["1.00", "-1", "0.97", "1", "0", "0"], false),
+            (["1.00", "-1", "1.03", "1", "0", "0"], false),
+            // Up to 0.01 both signs lie within the tolerance: never refused.
+            (["0.01", "-1", "0.01", "1", "0", "0"], false),
+            (["-0.01", "1", "0.01", "1", "0", "0"], false),
+            (["0.02", "-1", "0.02", "1", "0", "0"], true),
             // A third of a unit price does not divide evenly.
             (["-0.33", "1", "1", "3", "0", "0"], true),
             // No price is made with a base quantity of zero.
             (["-100", "2", "50", "0", "0", "0"], false),
+            // What is beyond a number is held against nothing.
+            (
+                [
+                    "-100",
+                    "10000000000000000",
+                    "10000000000000000",
+                    "1",
+                    "0",
+                    "0",
+                ],
+                false,
+            ),
+            (
+                [
+                    "-100",
+                    "2",
+                    "50",
+                    "1",
+                    "70000000000000000000000000000",
+                    "-70000000000000000000000000000",
+                ],
+                false,
+            ),
+            (
+                [
+                    "70000000000000000000000000000",
+                    "1",
+                    "70000000000000000000000000000",
+                    "1",
+                    "0",
+                    "0",
+                ],
+                false,
+            ),
         ];
         for (texts, expected) in table {
             let [
