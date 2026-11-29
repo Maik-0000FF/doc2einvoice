@@ -22,6 +22,7 @@ pub mod app_info;
 pub mod checking;
 pub mod cli;
 pub mod commands;
+pub mod drafting;
 pub mod file;
 pub mod notices;
 // Only the watch over the web view shows a text, and only Linux has one.
@@ -61,11 +62,13 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .plugin(tauri_plugin_dialog::init())
         .manage(checking::service::ValidationService::start()?)
         .manage(commands::StartFile::new(file))
+        .manage(drafting::session::DraftSession::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::check_invoice,
             commands::check_invoice_again,
             commands::check_start_file,
+            commands::draft_invoice,
             commands::library_notices,
         ])
         .setup(move |app| Ok(watch_at_setup.start(app.handle())?))

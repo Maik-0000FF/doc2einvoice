@@ -951,6 +951,9 @@ name = "doc2einvoice"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "doc2einvoice-extract",
+ "doc2einvoice-model",
+ "doc2einvoice-pdf",
  "doc2einvoice-validation",
  "serde",
  "serde_json",

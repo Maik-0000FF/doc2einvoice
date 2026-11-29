@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -22,10 +22,54 @@ use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
+use crate::drafting;
+use crate::drafting::document::PDF_EXTENSION;
+use crate::drafting::session::DraftSession;
+use crate::drafting::view::{DraftOutcome, DraftRefusal};
 use crate::notices;
 
-/// The kind of file the dialog offers, as it names it.
+/// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
+
+/// The kind of file the dialog offers to read an invoice from, as it names
+/// it.
+const PDF_FILE_KIND: &str = "PDF";
+
+/// What became of a file dialog.
+enum Chosen {
+    /// The user closed the dialog without choosing a file.
+    Nothing,
+    /// The dialog returned something that is no path in the file system, and
+    /// so cannot be read as a file.
+    NoPath,
+    /// The file the user chose.
+    File(PathBuf),
+}
+
+/// Lets the user choose a file of one kind.
+///
+/// The dialog is given the window that asked as its parent. Windows and macOS
+/// then keep it in front of that window, which takes no input until the dialog
+/// is closed. The dialogs of GTK on Linux take no parent: there the window
+/// stays usable, and a second request opens a second dialog. Nothing here
+/// relies on the window being blocked.
+fn choose<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    kind: &str,
+    extension: &str,
+) -> Chosen {
+    let Some(chosen) = app
+        .dialog()
+        .file()
+        .set_parent(window)
+        .add_filter(kind, &[extension])
+        .blocking_pick_file()
+    else {
+        return Chosen::Nothing;
+    };
+    chosen.into_path().map_or(Chosen::NoPath, Chosen::File)
+}
 
 /// The file the program was started with, until the interface has asked for
 /// it. It is handed out once: a window that loads again does not check the
@@ -72,33 +116,40 @@ pub fn library_notices() -> Option<&'static str> {
 }
 
 /// Lets the user choose an invoice and checks it as the profile it suggests.
-///
-/// The dialog is given the window that asked as its parent. Windows and macOS
-/// then keep it in front of that window, which takes no input until the dialog
-/// is closed. The dialogs of GTK on Linux take no parent: there the window
-/// stays usable, and a second request opens a second dialog. Nothing here
-/// relies on the window being blocked.
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {
-    off_the_event_loop(move || {
-        let Some(chosen) = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .add_filter(INVOICE_FILE_KIND, &[INVOICE_EXTENSION])
-            .blocking_pick_file()
-        else {
-            return CheckOutcome::Cancelled;
-        };
-        // What the dialog returns that is no path in the file system cannot be
-        // read as a file.
-        let Ok(path) = chosen.into_path() else {
-            return CheckOutcome::Refused {
+    off_the_event_loop(
+        move || match choose(&app, &window, INVOICE_FILE_KIND, INVOICE_EXTENSION) {
+            Chosen::Nothing => CheckOutcome::Cancelled,
+            Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
-            };
-        };
-        checking::check_file(&app.state::<ValidationService>(), &path)
-    })
+            },
+            Chosen::File(path) => checking::check_file(&app.state::<ValidationService>(), &path),
+        },
+        CHECK_LOST,
+    )
+    .await
+}
+
+/// Lets the user choose a PDF, reads the invoice on its pages and makes it
+/// the draft the window works on.
+///
+/// Reading and searching the pages run off the event loop: a large file, or
+/// one made to take long, does not hold up the window.
+#[tauri::command]
+pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcome {
+    off_the_event_loop(
+        move || match choose(&app, &window, PDF_FILE_KIND, PDF_EXTENSION) {
+            Chosen::Nothing => DraftOutcome::Cancelled,
+            Chosen::NoPath => DraftOutcome::Refused {
+                refusal: DraftRefusal::Unreadable,
+            },
+            Chosen::File(path) => drafting::draft_file(&app.state::<DraftSession>(), &path),
+        },
+        DraftOutcome::Refused {
+            refusal: DraftRefusal::Internal,
+        },
+    )
     .await
 }
 
@@ -109,29 +160,39 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
 pub async fn check_start_file(app: AppHandle) -> Option<CheckOutcome> {
     let file = app.state::<StartFile>().take()?;
     Some(
-        off_the_event_loop(move || checking::check_file(&app.state::<ValidationService>(), &file))
-            .await,
+        off_the_event_loop(
+            move || checking::check_file(&app.state::<ValidationService>(), &file),
+            CHECK_LOST,
+        )
+        .await,
     )
 }
 
 /// Checks the invoice of the last check again, as the given profile.
 #[tauri::command]
 pub async fn check_invoice_again(app: AppHandle, profile: ProfileKind) -> CheckOutcome {
-    off_the_event_loop(move || {
-        checking::check_again(&app.state::<ValidationService>(), profile.into())
-    })
+    off_the_event_loop(
+        move || checking::check_again(&app.state::<ValidationService>(), profile.into()),
+        CHECK_LOST,
+    )
     .await
 }
 
-/// Runs work that waits (for the user, for the validation) where it does not
-/// hold up the window. Work that ends without an answer failed inside the
-/// program.
-async fn off_the_event_loop(work: impl FnOnce() -> CheckOutcome + Send + 'static) -> CheckOutcome {
+/// What a check answers whose work ended without an answer.
+const CHECK_LOST: CheckOutcome = CheckOutcome::Refused {
+    refusal: Refusal::Internal,
+};
+
+/// Runs work that waits (for the user, for the validation, for a file to be
+/// read) where it does not hold up the window. Work that ends without an
+/// answer failed inside the program; `lost` is what is answered then.
+async fn off_the_event_loop<Outcome: Send + 'static>(
+    work: impl FnOnce() -> Outcome + Send + 'static,
+    lost: Outcome,
+) -> Outcome {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .unwrap_or(CheckOutcome::Refused {
-            refusal: Refusal::Internal,
-        })
+        .unwrap_or(lost)
 }
 
 #[cfg(test)]

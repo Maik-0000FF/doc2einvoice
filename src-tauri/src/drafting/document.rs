@@ -1,0 +1,119 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Loading the PDF a user chose: its pages with the characters they show.
+
+use std::path::Path;
+
+use doc2einvoice_pdf::{Limits, Page, read_within};
+
+use super::view::{DraftRefusal, bytes};
+use crate::file;
+
+/// The extension of the files an invoice is read from. The file dialog
+/// offers files of this kind.
+pub const PDF_EXTENSION: &str = "pdf";
+
+/// How large a PDF may be to be read: what the reader takes as its measure
+/// for an invoice.
+const LIMITS: Limits = Limits::DEFAULT;
+
+/// A PDF read into memory.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfDocument {
+    /// The name of the file, without its directory.
+    pub file_name: String,
+    /// Its pages, in their order.
+    pub pages: Vec<Page>,
+}
+
+/// Reads the PDF at the given path. What a path may lead to is told beside
+/// [`file::read`].
+///
+/// | File                                                | Result                  |
+/// |-----------------------------------------------------|-------------------------|
+/// | a PDF whose pages show text                         | the document            |
+/// | a PDF with pages of which only some show text       | the document            |
+/// | a PDF no page of which shows a readable character   | refused: no text        |
+/// | not a PDF, or damaged beyond reading                | refused: not a PDF      |
+/// | a PDF that needs a password to be opened            | refused: encrypted      |
+/// | a PDF beyond a limit of the reader                  | refused, by that limit  |
+/// | a PDF the interpreter fails on                      | refused: reader failed  |
+/// | not read                                            | refused, as the reading says |
+///
+/// Whether the PDF is an invoice is not decided here.
+///
+/// # Errors
+///
+/// Returns the [`DraftRefusal`] that says why the file was not read.
+pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
+    let read = file::read(path, bytes(LIMITS.bytes))?;
+    let pages = read_within(&read.bytes, LIMITS)?;
+    if pages.iter().all(|page| page.glyphs.is_empty()) {
+        return Err(DraftRefusal::NoText);
+    }
+    Ok(PdfDocument {
+        file_name: read.file_name,
+        pages,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io;
+
+    use tempfile::TempDir;
+
+    use super::load;
+    use crate::drafting::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
+    use crate::drafting::view::DraftRefusal;
+
+    const NAME: &str = "invoice.pdf";
+
+    fn loaded(content: &[u8]) -> io::Result<Result<(String, usize), DraftRefusal>> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join(NAME);
+        fs::write(&path, content)?;
+        Ok(load(&path).map(|document| (document.file_name, document.pages.len())))
+    }
+
+    #[test]
+    fn a_pdf_with_text_is_read_with_its_name_and_its_pages() -> io::Result<()> {
+        let page = invoice_page("RE-1");
+
+        assert_eq!(
+            loaded(&pdf_of(&[&page, PAGE_WITHOUT_TEXT]))?,
+            Ok((NAME.to_owned(), 2))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pdf_without_a_readable_character_is_refused() -> io::Result<()> {
+        assert_eq!(
+            loaded(&pdf_of(&[PAGE_WITHOUT_TEXT]))?,
+            Err(DraftRefusal::NoText)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn what_is_no_pdf_is_refused() -> io::Result<()> {
+        assert_eq!(loaded(b"<Invoice/>")?, Err(DraftRefusal::NotAPdf));
+        assert_eq!(loaded(b"")?, Err(DraftRefusal::NotAPdf));
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_that_is_not_read_is_refused_as_the_reading_says() -> io::Result<()> {
+        let directory = TempDir::new()?;
+
+        assert_eq!(
+            load(&directory.path().join("missing.pdf")),
+            Err(DraftRefusal::Unreadable)
+        );
+        assert_eq!(load(directory.path()), Err(DraftRefusal::NotAFile));
+        Ok(())
+    }
+}
