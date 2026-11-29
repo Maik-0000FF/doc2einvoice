@@ -64,8 +64,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // A cancelled dialog changes nothing. A refused file is explained, and the
   // draft read before is no longer shown: the core let go of it when it
-  // began to read the file.
+  // began to read the file. A superseded answer belongs to a request a later
+  // one overtook; that one decides what is shown, and this one is passed
+  // over without a trace.
   function show(outcome: DraftOutcome): void {
+    if (outcome.kind === 'superseded') {
+      return;
+    }
     failure = undefined;
     switch (outcome.kind) {
       case 'cancelled':
