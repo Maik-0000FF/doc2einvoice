@@ -357,7 +357,8 @@ fn within_tolerance(one: Decimal, other: Decimal) -> bool {
 /// as a credit note line whose negative price alone was set right. The
 /// product is held against the net amount with a tolerance, because a page
 /// may print a rounded price. Any other difference is left to the rule that
-/// checks the product (PEPPOL-EN16931-R120).
+/// checks the product, where the profile has such a rule: EN 16931 has none,
+/// XRechnung warns (PEPPOL-EN16931-R120).
 ///
 /// | Net amount            | Quantity, price, charges and allowances give | Disagree |
 /// |-----------------------|----------------------------------------------|----------|
@@ -365,7 +366,7 @@ fn within_tolerance(one: Decimal, other: Decimal) -> bool {
 /// | beyond the tolerance  | the net amount with the other sign, within the tolerance | yes |
 /// | up to half the tolerance, either way | the net amount with the other sign | no: both signs lie within the tolerance |
 /// | zero                  | anything                                     | no: zero has no sign |
-/// | any                   | another amount                               | no: left to the rule |
+/// | any                   | another amount                               | no: left to the rule, where the profile has one |
 /// | any                   | nothing, the base quantity being zero        | no: refused where it is read |
 /// | any                   | nothing, being beyond what a number holds    | no: nothing to hold against |
 fn signs_disagree(line: &LineSum) -> bool {

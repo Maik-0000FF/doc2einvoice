@@ -49,7 +49,9 @@
 //! prices. A line whose quantity and price make its net amount with the
 //! other sign is refused: it was corrected in part. The product is held
 //! against the amount with a tolerance, because a page may print a rounded
-//! price; whether it gives the amount is left to the validation rules.
+//! price; whether it gives the amount is left to the validation rules, where
+//! the profile has a rule for it. EN 16931 has none, XRechnung warns
+//! (PEPPOL-EN16931-R120).
 //!
 //! # The sign of allowances and of the paid amount
 //!

@@ -1606,7 +1606,7 @@ fn a_line_that_makes_its_net_amount_with_the_other_sign_is_refused() {
         )),
         disagree
     );
-    // Another amount than the net amount is left to the rules.
+    // Another amount than the net amount is left to the rules of the profile.
     assert!(convert(set_in_first_line(least(), bt::ITEM_NET_PRICE, "49")).is_ok());
     assert!(
         convert(set_in_first_line(
