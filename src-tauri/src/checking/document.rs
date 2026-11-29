@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Loading the file a user chose into memory.
+//! Loading the file a user chose into memory, as the text of an invoice.
 
-use std::fs::{self, File};
-use std::io::Read;
 use std::path::Path;
 
 use super::outcome::Refusal;
+use crate::file::{self, FileRefusal};
 
 /// The largest file that is read. An invoice with its attachments embedded is
 /// a few megabytes; what is far larger is not an invoice, and reading it would
@@ -31,24 +30,16 @@ pub struct Document {
     pub text: String,
 }
 
-/// Reads the file at the given path.
+/// Reads the file at the given path as text. What a path may lead to is
+/// told beside [`file::read`]; a file is read up to [`MAX_DOCUMENT_BYTES`].
 ///
-/// | Path leads to                                  | Result                       |
+/// | File                                           | Result                       |
 /// |------------------------------------------------|------------------------------|
-/// | a file in UTF-8, up to the size limit          | the document                 |
+/// | in UTF-8                                       | the document                 |
 /// | the same with a byte order mark in front       | the document without it      |
-/// | an empty file                                  | the document, with no text   |
-/// | a symbolic link to such a file                 | the document it leads to     |
-/// | a file of exactly the size limit               | the document                 |
-/// | a file larger than the size limit              | refused: too large           |
-/// | a file that grows beyond the limit while read  | refused: too large           |
-/// | a directory, on every operating system         | refused: not a file          |
-/// | a path replaced between the look and the read  | judged by what was opened    |
-/// | a device or a pipe, which may never end        | refused: not a file          |
-/// | nothing, or a file that may not be read        | refused: not readable        |
-/// | a file in another encoding (Latin-1, UTF-16)   | refused: not UTF-8           |
-/// | a file whose name is not valid Unicode         | the document, the name shown |
-/// |                                                | with replacement characters  |
+/// | empty                                          | the document, with no text   |
+/// | in another encoding (Latin-1, UTF-16)          | refused: not UTF-8           |
+/// | not read                                       | refused, as the reading says |
 ///
 /// Whether the content is an invoice is not decided here.
 ///
@@ -56,49 +47,25 @@ pub struct Document {
 ///
 /// Returns the [`Refusal`] that says why the file was not read.
 pub fn load(path: &Path) -> Result<Document, Refusal> {
-    // Asked of the path before anything is opened: some systems refuse to open
-    // a directory at all, which would look like a file that may not be read.
-    if !fs::metadata(path)
-        .map_err(|_| Refusal::Unreadable)?
-        .is_file()
-    {
-        return Err(Refusal::NotAFile);
-    }
-    let file = File::open(path).map_err(|_| Refusal::Unreadable)?;
-    // Asked again of what was opened: the path may lead elsewhere by now.
-    let metadata = file.metadata().map_err(|_| Refusal::Unreadable)?;
-    if !metadata.is_file() {
-        return Err(Refusal::NotAFile);
-    }
-    if metadata.len() > MAX_DOCUMENT_BYTES {
-        return Err(too_large());
-    }
-
-    // One byte more than allowed is asked for, so that a file that grew after
-    // its size was read is noticed.
-    let mut bytes = Vec::new();
-    file.take(MAX_DOCUMENT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Refusal::Unreadable)?;
-    if u64::try_from(bytes.len()).map_or(true, |length| length > MAX_DOCUMENT_BYTES) {
-        return Err(too_large());
-    }
-
-    let mut text = String::from_utf8(bytes).map_err(|_| Refusal::NotUtf8)?;
+    let read = file::read(path, MAX_DOCUMENT_BYTES)?;
+    let mut text = String::from_utf8(read.bytes).map_err(|_| Refusal::NotUtf8)?;
     if text.starts_with(BYTE_ORDER_MARK) {
         text.drain(..BYTE_ORDER_MARK.len_utf8());
     }
     Ok(Document {
-        file_name: path
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        file_name: read.file_name,
         text,
     })
 }
 
-fn too_large() -> Refusal {
-    Refusal::TooLarge {
-        limit_bytes: MAX_DOCUMENT_BYTES,
+/// Why a file was not read, as a check names it.
+impl From<FileRefusal> for Refusal {
+    fn from(refusal: FileRefusal) -> Self {
+        match refusal {
+            FileRefusal::NotAFile => Self::NotAFile,
+            FileRefusal::Unreadable => Self::Unreadable,
+            FileRefusal::TooLarge { limit_bytes } => Self::TooLarge { limit_bytes },
+        }
     }
 }
 
@@ -163,21 +130,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_symbolic_link_leads_to_its_file() -> io::Result<()> {
-        let directory = TempDir::new()?;
-        let path = written(&directory, TEXT.as_bytes())?;
-        let link = directory.path().join("link.xml");
-        std::os::unix::fs::symlink(&path, &link)?;
-
-        assert_eq!(
-            load(&link).map(|document| document.text),
-            Ok(TEXT.to_owned())
-        );
-        Ok(())
-    }
-
     #[test]
     fn the_size_limit_itself_is_allowed_and_one_byte_more_is_not() -> io::Result<()> {
         let directory = TempDir::new()?;
@@ -202,12 +154,6 @@ mod tests {
 
         assert_eq!(load(directory.path()), Err(Refusal::NotAFile));
         Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_device_that_never_ends_is_not_a_file() {
-        assert_eq!(load(Path::new("/dev/zero")), Err(Refusal::NotAFile));
     }
 
     #[test]
