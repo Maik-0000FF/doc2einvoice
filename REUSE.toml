@@ -69,6 +69,18 @@ precedence = "override"
 SPDX-FileCopyrightText = "Koordinierungsstelle für IT-Standards (KoSIT)"
 SPDX-License-Identifier = "Apache-2.0"
 
+# The German names of the business terms, from the German labels of the
+# XRechnung visualisation published by KoSIT (version 2026-10-13,
+# src/xsl/l10n/de.xml). Changed from the original: a label that names a term
+# only within its group, such as "Name" or "PLZ", carries the group, a few
+# labels are written out or made exact, and the names of BT-128, BT-160 and
+# BT-161, which the original lacks, are added.
+[[annotations]]
+path = "src/lib/i18n/terms/de.json"
+precedence = "override"
+SPDX-FileCopyrightText = ["Koordinierungsstelle für IT-Standards (KoSIT)", "Maik-0000FF"]
+SPDX-License-Identifier = "Apache-2.0"
+
 # Postal codes and the places they belong to, from the postal code files
 # GeoNames publishes, changed from the original by keeping only the country,
 # the postal code and the place (tools/update-postcodes.sh).

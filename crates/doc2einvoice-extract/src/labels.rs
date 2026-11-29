@@ -13,6 +13,7 @@
 
 use Scope::{AfterNumber, Anywhere, LineStart};
 use Word::{EndsWith, Is};
+use doc2einvoice_model::bt;
 
 /// One word of a label, compared with a printed word in lower case and
 /// without a colon or point at its end.
@@ -82,65 +83,17 @@ pub struct Label {
     pub weight: Weight,
 }
 
-/// The business terms of the labels.
-pub const INVOICE_NUMBER: u16 = 1;
-pub const INVOICE_TYPE: u16 = 3;
-pub const ISSUE_DATE: u16 = 2;
-pub const CURRENCY: u16 = 5;
-pub const DUE_DATE: u16 = 9;
-pub const PURCHASE_ORDER: u16 = 13;
-const PRECEDING_INVOICE: u16 = 25;
-pub const DELIVERY_DATE: u16 = 72;
-pub const LINE_TOTAL: u16 = 106;
-pub const ALLOWANCES: u16 = 107;
-pub const CHARGES: u16 = 108;
-pub const TOTAL_WITHOUT_VAT: u16 = 109;
-pub const VAT_TOTAL: u16 = 110;
-pub const TOTAL_WITH_VAT: u16 = 112;
-pub const PAID: u16 = 113;
-/// The account to transfer to (BT-84), and the account a direct debit
-/// takes from (BT-91), which only keeps its words from the other.
-pub const PAYMENT_ACCOUNT: u16 = 84;
-const DEBITED_ACCOUNT: u16 = 91;
-/// Terms whose labels only keep their words from the labels read here.
-const BUYER_IDENTIFIER: u16 = 46;
-const SELLER_TAX_NUMBER: u16 = 32;
-const DESPATCH_ADVICE: u16 = 16;
-const SALES_ORDER: u16 = 14;
-pub const AMOUNT_DUE: u16 = 115;
-/// The terms of a row of the VAT breakdown: the amount the tax is charged
-/// on, the tax, the category and the rate.
-pub const VAT_TAXABLE_AMOUNT: u16 = 116;
-pub const VAT_TAX_AMOUNT: u16 = 117;
-pub const VAT_CATEGORY: u16 = 118;
-pub const VAT_RATE: u16 = 119;
-/// The terms of an invoice line: its number, its quantity with the unit of
-/// it and its amount, the net price, gross price, the quantity the price is
-/// for with the unit of it, VAT category and VAT rate of its item, and the
-/// name of the item.
-pub const LINE_IDENTIFIER: u16 = 126;
-pub const LINE_QUANTITY: u16 = 129;
-pub const LINE_QUANTITY_UNIT: u16 = 130;
-pub const LINE_NET_AMOUNT: u16 = 131;
-pub const ITEM_NET_PRICE: u16 = 146;
-pub const ITEM_GROSS_PRICE: u16 = 148;
-pub const ITEM_PRICE_BASE: u16 = 149;
-pub const ITEM_PRICE_BASE_UNIT: u16 = 150;
-pub const ITEM_VAT_CATEGORY: u16 = 151;
-pub const ITEM_VAT_RATE: u16 = 152;
-pub const ITEM_NAME: u16 = 153;
-
 /// The terms that are totals of the invoice: their labels stand below its
 /// lines.
 pub const TOTALS: [u16; 8] = [
-    LINE_TOTAL,
-    ALLOWANCES,
-    CHARGES,
-    TOTAL_WITHOUT_VAT,
-    VAT_TOTAL,
-    TOTAL_WITH_VAT,
-    PAID,
-    AMOUNT_DUE,
+    bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+    bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+    bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL,
+    bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+    bt::INVOICE_TOTAL_VAT_AMOUNT,
+    bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+    bt::PAID_AMOUNT,
+    bt::AMOUNT_DUE_FOR_PAYMENT,
 ];
 
 const fn label(words: &'static [Word], term: u16, scope: Scope) -> Label {
@@ -182,328 +135,209 @@ const fn blocking(words: &'static [Word], scope: Scope) -> Label {
     }
 }
 
-/// Every label.
+/// Every label, one a row: the table is read by its rows, so it is kept out
+/// of the formatter, which would spread a row over several lines.
+#[rustfmt::skip]
 pub const LABELS: &[Label] = &[
     // The invoice number (BT-1).
-    label(&[Is("rechnungsnummer")], INVOICE_NUMBER, Anywhere),
-    label(&[Is("rechnungs-nr")], INVOICE_NUMBER, Anywhere),
-    label(&[Is("rechnungsnr")], INVOICE_NUMBER, Anywhere),
-    label(&[Is("rechnung-nr")], INVOICE_NUMBER, Anywhere),
-    label(&[EndsWith("rechnung"), Is("nr")], INVOICE_NUMBER, Anywhere),
-    label(&[EndsWith("rechnung"), Is("#")], INVOICE_NUMBER, Anywhere),
-    label(
-        &[Is("rechnungskorrektur"), Is("nr")],
-        INVOICE_NUMBER,
-        Anywhere,
-    ),
-    label(
-        &[EndsWith("gutschrift"), Is("nr")],
-        INVOICE_NUMBER,
-        Anywhere,
-    ),
-    label(&[Is("gutschriftsnummer")], INVOICE_NUMBER, Anywhere),
-    general(&[EndsWith("rechnung")], INVOICE_NUMBER, LineStart),
-    general(&[Is("gutschrift")], INVOICE_NUMBER, LineStart),
-    label(&[Is("invoice"), Is("number")], INVOICE_NUMBER, Anywhere),
-    label(&[Is("invoice"), Is("no")], INVOICE_NUMBER, Anywhere),
-    label(&[Is("invoice"), Is("nr")], INVOICE_NUMBER, Anywhere),
-    label(&[Is("invoice"), Is("#")], INVOICE_NUMBER, Anywhere),
-    general(&[Is("invoice")], INVOICE_NUMBER, LineStart),
-    label(
-        &[Is("credit"), Is("note"), Is("number")],
-        INVOICE_NUMBER,
-        Anywhere,
-    ),
-    general(&[Is("credit"), Is("note")], INVOICE_NUMBER, LineStart),
-    label(
-        &[Is("numéro"), Is("de"), Is("facture")],
-        INVOICE_NUMBER,
-        Anywhere,
-    ),
-    label(
-        &[Is("n°"), Is("de"), Is("facture")],
-        INVOICE_NUMBER,
-        Anywhere,
-    ),
-    label(&[Is("facture"), Is("n°")], INVOICE_NUMBER, Anywhere),
-    general(&[Is("facture")], INVOICE_NUMBER, LineStart),
-    label(&[Is("avoir"), Is("n°")], INVOICE_NUMBER, Anywhere),
-    general(&[Is("avoir")], INVOICE_NUMBER, LineStart),
+    label(&[Is("rechnungsnummer")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("rechnungs-nr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("rechnungsnr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("rechnung-nr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[EndsWith("rechnung"), Is("nr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[EndsWith("rechnung"), Is("#")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("rechnungskorrektur"), Is("nr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[EndsWith("gutschrift"), Is("nr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("gutschriftsnummer")], bt::INVOICE_NUMBER, Anywhere),
+    general(&[EndsWith("rechnung")], bt::INVOICE_NUMBER, LineStart),
+    general(&[Is("gutschrift")], bt::INVOICE_NUMBER, LineStart),
+    label(&[Is("invoice"), Is("number")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("invoice"), Is("no")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("invoice"), Is("nr")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("invoice"), Is("#")], bt::INVOICE_NUMBER, Anywhere),
+    general(&[Is("invoice")], bt::INVOICE_NUMBER, LineStart),
+    label(&[Is("credit"), Is("note"), Is("number")], bt::INVOICE_NUMBER, Anywhere),
+    general(&[Is("credit"), Is("note")], bt::INVOICE_NUMBER, LineStart),
+    label(&[Is("numéro"), Is("de"), Is("facture")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("n°"), Is("de"), Is("facture")], bt::INVOICE_NUMBER, Anywhere),
+    label(&[Is("facture"), Is("n°")], bt::INVOICE_NUMBER, Anywhere),
+    general(&[Is("facture")], bt::INVOICE_NUMBER, LineStart),
+    label(&[Is("avoir"), Is("n°")], bt::INVOICE_NUMBER, Anywhere),
+    general(&[Is("avoir")], bt::INVOICE_NUMBER, LineStart),
     // The issue date (BT-2).
-    label(&[Is("rechnungsdatum")], ISSUE_DATE, Anywhere),
-    label(&[Is("gutschriftsdatum")], ISSUE_DATE, Anywhere),
-    general(&[Is("datum")], ISSUE_DATE, Anywhere),
-    label(&[Is("invoice"), Is("date")], ISSUE_DATE, Anywhere),
-    label(&[Is("date"), Is("of"), Is("issue")], ISSUE_DATE, Anywhere),
-    label(&[Is("issue"), Is("date")], ISSUE_DATE, Anywhere),
-    general(&[Is("date")], ISSUE_DATE, Anywhere),
-    label(&[Is("date"), Is("de"), Is("facture")], ISSUE_DATE, Anywhere),
-    label(&[Is("date"), Is("d'émission")], ISSUE_DATE, Anywhere),
-    label(&[Is("vom")], ISSUE_DATE, AfterNumber),
-    label(&[Is("von")], ISSUE_DATE, AfterNumber),
-    label(&[Is("issued"), Is("at")], ISSUE_DATE, AfterNumber),
-    label(&[Is("issued"), Is("on")], ISSUE_DATE, AfterNumber),
-    label(&[Is("dated")], ISSUE_DATE, AfterNumber),
-    label(&[Is("of")], ISSUE_DATE, AfterNumber),
-    label(&[Is("du")], ISSUE_DATE, AfterNumber),
+    label(&[Is("rechnungsdatum")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("gutschriftsdatum")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    general(&[Is("datum")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("invoice"), Is("date")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("date"), Is("of"), Is("issue")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("issue"), Is("date")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    general(&[Is("date")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("date"), Is("de"), Is("facture")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("date"), Is("d'émission")], bt::INVOICE_ISSUE_DATE, Anywhere),
+    label(&[Is("vom")], bt::INVOICE_ISSUE_DATE, AfterNumber),
+    label(&[Is("von")], bt::INVOICE_ISSUE_DATE, AfterNumber),
+    label(&[Is("issued"), Is("at")], bt::INVOICE_ISSUE_DATE, AfterNumber),
+    label(&[Is("issued"), Is("on")], bt::INVOICE_ISSUE_DATE, AfterNumber),
+    label(&[Is("dated")], bt::INVOICE_ISSUE_DATE, AfterNumber),
+    label(&[Is("of")], bt::INVOICE_ISSUE_DATE, AfterNumber),
+    label(&[Is("du")], bt::INVOICE_ISSUE_DATE, AfterNumber),
     // The invoice currency (BT-5).
-    label(&[Is("währung")], CURRENCY, Anywhere),
-    label(&[Is("rechnungswährung")], CURRENCY, Anywhere),
-    label(&[Is("currency")], CURRENCY, Anywhere),
-    label(&[Is("invoice"), Is("currency")], CURRENCY, Anywhere),
-    label(&[Is("devise")], CURRENCY, Anywhere),
+    label(&[Is("währung")], bt::INVOICE_CURRENCY_CODE, Anywhere),
+    label(&[Is("rechnungswährung")], bt::INVOICE_CURRENCY_CODE, Anywhere),
+    label(&[Is("currency")], bt::INVOICE_CURRENCY_CODE, Anywhere),
+    label(&[Is("invoice"), Is("currency")], bt::INVOICE_CURRENCY_CODE, Anywhere),
+    label(&[Is("devise")], bt::INVOICE_CURRENCY_CODE, Anywhere),
     // The total without VAT (BT-109).
-    label(
-        &[Is("rechnungssumme"), Is("ohne"), Is("ust")],
-        TOTAL_WITHOUT_VAT,
-        Anywhere,
-    ),
-    label(&[Is("summe"), Is("netto")], TOTAL_WITHOUT_VAT, Anywhere),
-    label(&[Is("nettosumme")], TOTAL_WITHOUT_VAT, Anywhere),
-    label(
-        &[Is("gesamtsumme"), Is("netto")],
-        TOTAL_WITHOUT_VAT,
-        Anywhere,
-    ),
-    label(
-        &[Is("gesamtbetrag"), Is("netto")],
-        TOTAL_WITHOUT_VAT,
-        Anywhere,
-    ),
-    label(&[Is("nettobetrag")], TOTAL_WITHOUT_VAT, Anywhere),
-    label(&[Is("net"), Is("total")], TOTAL_WITHOUT_VAT, Anywhere),
-    label(&[Is("total"), Is("net")], TOTAL_WITHOUT_VAT, Anywhere),
-    label(
-        &[Is("total"), Is("before"), Is("tax")],
-        TOTAL_WITHOUT_VAT,
-        Anywhere,
-    ),
-    label(
-        &[Is("total"), Is("excl"), Is("vat")],
-        TOTAL_WITHOUT_VAT,
-        Anywhere,
-    ),
-    label(
-        &[Is("total"), Is("without"), Is("vat")],
-        TOTAL_WITHOUT_VAT,
-        Anywhere,
-    ),
-    label(&[Is("total"), Is("ht")], TOTAL_WITHOUT_VAT, Anywhere),
+    label(&[Is("rechnungssumme"), Is("ohne"), Is("ust")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("summe"), Is("netto")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("nettosumme")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("gesamtsumme"), Is("netto")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("gesamtbetrag"), Is("netto")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("nettobetrag")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("net"), Is("total")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("total"), Is("net")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("total"), Is("before"), Is("tax")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("total"), Is("excl"), Is("vat")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("total"), Is("without"), Is("vat")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
+    label(&[Is("total"), Is("ht")], bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, Anywhere),
     // The VAT total (BT-110).
-    label(&[Is("steuerbetrag")], VAT_TOTAL, Anywhere),
-    label(&[Is("umsatzsteuer"), Is("gesamt")], VAT_TOTAL, Anywhere),
-    label(&[Is("ust"), Is("gesamt")], VAT_TOTAL, Anywhere),
-    label(&[Is("mwst"), Is("gesamt")], VAT_TOTAL, Anywhere),
-    label(&[Is("summe"), Is("ust")], VAT_TOTAL, Anywhere),
-    label(&[Is("summe"), Is("mwst")], VAT_TOTAL, Anywhere),
-    label(&[Is("vat"), Is("total")], VAT_TOTAL, Anywhere),
-    label(&[Is("total"), Is("vat")], VAT_TOTAL, Anywhere),
-    label(&[Is("tax"), Is("total")], VAT_TOTAL, Anywhere),
-    label(&[Is("total"), Is("taxes")], VAT_TOTAL, Anywhere),
-    label(&[Is("total"), Is("tva")], VAT_TOTAL, Anywhere),
-    label(&[Is("montant"), Is("tva")], VAT_TOTAL, Anywhere),
+    label(&[Is("steuerbetrag")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("umsatzsteuer"), Is("gesamt")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("ust"), Is("gesamt")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("mwst"), Is("gesamt")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("summe"), Is("ust")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("summe"), Is("mwst")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("vat"), Is("total")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("total"), Is("vat")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("tax"), Is("total")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("total"), Is("taxes")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("total"), Is("tva")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
+    label(&[Is("montant"), Is("tva")], bt::INVOICE_TOTAL_VAT_AMOUNT, Anywhere),
     // The total with VAT (BT-112).
-    label(&[Is("bruttosumme")], TOTAL_WITH_VAT, Anywhere),
-    label(&[Is("gesamtbetrag")], TOTAL_WITH_VAT, Anywhere),
-    label(&[Is("rechnungsbetrag")], TOTAL_WITH_VAT, Anywhere),
-    label(&[Is("gesamtsumme"), Is("brutto")], TOTAL_WITH_VAT, Anywhere),
-    label(&[Is("summe"), Is("brutto")], TOTAL_WITH_VAT, Anywhere),
-    label(
-        &[Is("rechnungssumme"), Is("mit"), Is("ust")],
-        TOTAL_WITH_VAT,
-        Anywhere,
-    ),
-    label(&[Is("invoice"), Is("total")], TOTAL_WITH_VAT, Anywhere),
-    label(&[Is("total"), Is("amount")], TOTAL_WITH_VAT, Anywhere),
-    label(&[Is("grand"), Is("total")], TOTAL_WITH_VAT, Anywhere),
-    label(
-        &[Is("total"), Is("incl"), Is("vat")],
-        TOTAL_WITH_VAT,
-        Anywhere,
-    ),
-    label(&[Is("total"), Is("ttc")], TOTAL_WITH_VAT, Anywhere),
+    label(&[Is("bruttosumme")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("gesamtbetrag")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("rechnungsbetrag")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("gesamtsumme"), Is("brutto")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("summe"), Is("brutto")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("rechnungssumme"), Is("mit"), Is("ust")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("invoice"), Is("total")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("total"), Is("amount")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("grand"), Is("total")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("total"), Is("incl"), Is("vat")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
+    label(&[Is("total"), Is("ttc")], bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, Anywhere),
     // The amount due (BT-115).
-    label(&[Is("zahlbetrag")], AMOUNT_DUE, Anywhere),
-    label(&[Is("zu"), Is("zahlen")], AMOUNT_DUE, Anywhere),
-    label(
-        &[Is("zu"), Is("zahlender"), Is("betrag")],
-        AMOUNT_DUE,
-        Anywhere,
-    ),
-    label(&[Is("fälliger"), Is("betrag")], AMOUNT_DUE, Anywhere),
-    label(&[Is("offener"), Is("betrag")], AMOUNT_DUE, Anywhere),
-    label(&[Is("amount"), Is("due")], AMOUNT_DUE, Anywhere),
-    label(&[Is("balance"), Is("due")], AMOUNT_DUE, Anywhere),
-    label(&[Is("due"), Is("payable")], AMOUNT_DUE, Anywhere),
-    label(&[Is("net"), Is("à"), Is("payer")], AMOUNT_DUE, Anywhere),
-    label(&[Is("solde"), Is("à"), Is("payer")], AMOUNT_DUE, Anywhere),
-    label(&[Is("montant"), Is("à"), Is("payer")], AMOUNT_DUE, Anywhere),
+    label(&[Is("zahlbetrag")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("zu"), Is("zahlen")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("zu"), Is("zahlender"), Is("betrag")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("fälliger"), Is("betrag")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("offener"), Is("betrag")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("amount"), Is("due")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("balance"), Is("due")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("due"), Is("payable")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("net"), Is("à"), Is("payer")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("solde"), Is("à"), Is("payer")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
+    label(&[Is("montant"), Is("à"), Is("payer")], bt::AMOUNT_DUE_FOR_PAYMENT, Anywhere),
     // The payment due date (BT-9).
-    label(&[Is("fälligkeitsdatum")], DUE_DATE, Anywhere),
-    label(&[Is("fälligkeit")], DUE_DATE, Anywhere),
-    label(&[Is("netto"), Is("bis")], DUE_DATE, Anywhere),
-    label(&[Is("ohne"), Is("abzug"), Is("bis")], DUE_DATE, Anywhere),
-    label(&[Is("ohne"), Is("abschlag"), Is("bis")], DUE_DATE, Anywhere),
-    label(
-        &[Is("überweisen"), Is("sie"), Is("bis"), Is("zum")],
-        DUE_DATE,
-        Anywhere,
-    ),
-    label(&[Is("fällig"), Is("am")], DUE_DATE, Anywhere),
-    label(&[Is("fällig"), Is("bis")], DUE_DATE, Anywhere),
-    label(&[Is("zahlbar"), Is("bis")], DUE_DATE, Anywhere),
-    label(&[Is("zahlbar"), Is("bis"), Is("zum")], DUE_DATE, Anywhere),
-    label(&[Is("due"), Is("date")], DUE_DATE, Anywhere),
-    label(&[Is("payment"), Is("due")], DUE_DATE, Anywhere),
-    label(&[Is("payable"), Is("by")], DUE_DATE, Anywhere),
-    label(&[Is("date"), Is("d'échéance")], DUE_DATE, Anywhere),
-    label(&[Is("échéance")], DUE_DATE, Anywhere),
+    label(&[Is("fälligkeitsdatum")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("fälligkeit")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("netto"), Is("bis")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("ohne"), Is("abzug"), Is("bis")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("ohne"), Is("abschlag"), Is("bis")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("überweisen"), Is("sie"), Is("bis"), Is("zum")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("fällig"), Is("am")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("fällig"), Is("bis")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("zahlbar"), Is("bis")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("zahlbar"), Is("bis"), Is("zum")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("due"), Is("date")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("payment"), Is("due")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("payable"), Is("by")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("date"), Is("d'échéance")], bt::PAYMENT_DUE_DATE, Anywhere),
+    label(&[Is("échéance")], bt::PAYMENT_DUE_DATE, Anywhere),
     // The actual delivery date (BT-72).
-    label(&[Is("leistungsdatum")], DELIVERY_DATE, Anywhere),
-    label(&[Is("lieferdatum")], DELIVERY_DATE, Anywhere),
-    label(
-        &[Is("liefer-"), Is("und"), Is("leistungsdatum")],
-        DELIVERY_DATE,
-        Anywhere,
-    ),
-    label(
-        &[Is("date"), Is("of"), Is("delivery")],
-        DELIVERY_DATE,
-        Anywhere,
-    ),
-    label(&[Is("delivery"), Is("date")], DELIVERY_DATE, Anywhere),
-    label(
-        &[Is("date"), Is("de"), Is("livraison")],
-        DELIVERY_DATE,
-        Anywhere,
-    ),
+    label(&[Is("leistungsdatum")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
+    label(&[Is("lieferdatum")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
+    label(&[Is("liefer-"), Is("und"), Is("leistungsdatum")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
+    label(&[Is("date"), Is("of"), Is("delivery")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
+    label(&[Is("delivery"), Is("date")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
+    label(&[Is("date"), Is("de"), Is("livraison")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
     // The purchase order reference (BT-13).
-    label(&[Is("bestellung"), Is("nr")], PURCHASE_ORDER, Anywhere),
-    label(
-        &[Is("bestellung"), Is("nr"), Is("kunde")],
-        PURCHASE_ORDER,
-        Anywhere,
-    ),
-    label(&[Is("ihre"), Is("bestellung")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("ihre"), Is("bestellnummer")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("purchase"), Is("order")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("order"), Is("reference")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("po"), Is("number")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("votre"), Is("commande")], PURCHASE_ORDER, Anywhere),
-    label(
-        &[Is("n°"), Is("de"), Is("commande")],
-        PURCHASE_ORDER,
-        Anywhere,
-    ),
-    label(&[Is("bestellnummer")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("your"), Is("order")], PURCHASE_ORDER, Anywhere),
+    label(&[Is("bestellung"), Is("nr")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("bestellung"), Is("nr"), Is("kunde")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("ihre"), Is("bestellung")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("ihre"), Is("bestellnummer")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("purchase"), Is("order")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("order"), Is("reference")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("po"), Is("number")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("votre"), Is("commande")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("n°"), Is("de"), Is("commande")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("bestellnummer")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("your"), Is("order")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
     // The account to transfer to (BT-84), or the account a direct debit
     // takes from (BT-91), by the section the label stands in.
     party(&[Is("iban")], PartyField::Account),
-    label(&[Is("verkäufer-iban")], PAYMENT_ACCOUNT, Anywhere),
-    label(&[Is("käufer-iban")], DEBITED_ACCOUNT, Anywhere),
+    label(&[Is("verkäufer-iban")], bt::PAYMENT_ACCOUNT_IDENTIFIER, Anywhere),
+    label(&[Is("käufer-iban")], bt::DEBITED_ACCOUNT_IDENTIFIER, Anywhere),
     // A term not read yet, which keeps its words from shorter labels.
-    label(&[Is("facture"), Is("liée")], PRECEDING_INVOICE, Anywhere),
+    label(&[Is("facture"), Is("liée")], bt::PRECEDING_INVOICE_REFERENCE, Anywhere),
     // The sums of the lines, of the allowances and of the charges, and what
     // is paid already.
-    label(&[Is("positionssumme")], LINE_TOTAL, Anywhere),
-    label(&[Is("summe"), Is("positionen")], LINE_TOTAL, Anywhere),
-    label(
-        &[Is("gesamtbetrag"), Is("der"), Is("abschläge")],
-        ALLOWANCES,
-        Anywhere,
-    ),
-    label(
-        &[Is("gesamtbetrag"), Is("der"), Is("zuschläge")],
-        CHARGES,
-        Anywhere,
-    ),
-    label(&[Is("erhaltene"), Is("anzahlungen")], PAID, Anywhere),
-    label(&[Is("bereits"), Is("gezahlt")], PAID, Anywhere),
-    label(&[Is("paid"), Is("amount")], PAID, Anywhere),
+    label(&[Is("positionssumme")], bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, Anywhere),
+    label(&[Is("summe"), Is("positionen")], bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, Anywhere),
+    label(&[Is("gesamtbetrag"), Is("der"), Is("abschläge")], bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, Anywhere),
+    label(&[Is("gesamtbetrag"), Is("der"), Is("zuschläge")], bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, Anywhere),
+    label(&[Is("erhaltene"), Is("anzahlungen")], bt::PAID_AMOUNT, Anywhere),
+    label(&[Is("bereits"), Is("gezahlt")], bt::PAID_AMOUNT, Anywhere),
+    label(&[Is("paid"), Is("amount")], bt::PAID_AMOUNT, Anywhere),
     // "Name" outside any section; a section gives it its term.
     party(NAME, PartyField::Name),
     // Other numbers, which keep a title such as "Rechnung" from them.
-    label(&[Is("kunden"), Is("nr")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("kunden-nr")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("kundennr")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("kundennummer")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("customer"), Is("no")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("customer"), Is("number")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("n°"), Is("client")], BUYER_IDENTIFIER, Anywhere),
-    label(&[Is("bestell-nr")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("bestellnr")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("order"), Is("no")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("order"), Is("number")], PURCHASE_ORDER, Anywhere),
-    label(&[Is("auftrags-nr")], SALES_ORDER, Anywhere),
-    label(&[Is("auftragsnummer")], SALES_ORDER, Anywhere),
-    label(&[Is("auftrag"), Is("nr")], SALES_ORDER, Anywhere),
-    label(&[Is("lieferschein-nr")], DESPATCH_ADVICE, Anywhere),
-    label(&[Is("lieferscheinnummer")], DESPATCH_ADVICE, Anywhere),
-    label(&[Is("lieferschein"), Is("nr")], DESPATCH_ADVICE, Anywhere),
-    label(&[Is("steuer-nr")], SELLER_TAX_NUMBER, Anywhere),
-    label(&[Is("steuernummer")], SELLER_TAX_NUMBER, Anywhere),
-    label(&[Is("steuer"), Is("nr")], SELLER_TAX_NUMBER, Anywhere),
+    label(&[Is("kunden"), Is("nr")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("kunden-nr")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("kundennr")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("kundennummer")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("customer"), Is("no")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("customer"), Is("number")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("n°"), Is("client")], bt::BUYER_IDENTIFIER, Anywhere),
+    label(&[Is("bestell-nr")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("bestellnr")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("order"), Is("no")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("order"), Is("number")], bt::PURCHASE_ORDER_REFERENCE, Anywhere),
+    label(&[Is("auftrags-nr")], bt::SALES_ORDER_REFERENCE, Anywhere),
+    label(&[Is("auftragsnummer")], bt::SALES_ORDER_REFERENCE, Anywhere),
+    label(&[Is("auftrag"), Is("nr")], bt::SALES_ORDER_REFERENCE, Anywhere),
+    label(&[Is("lieferschein-nr")], bt::DESPATCH_ADVICE_REFERENCE, Anywhere),
+    label(&[Is("lieferscheinnummer")], bt::DESPATCH_ADVICE_REFERENCE, Anywhere),
+    label(&[Is("lieferschein"), Is("nr")], bt::DESPATCH_ADVICE_REFERENCE, Anywhere),
+    label(&[Is("steuer-nr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
+    label(&[Is("steuernummer")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
+    label(&[Is("steuer"), Is("nr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
     // The VAT identifier of the party whose section it stands in.
     party(&[Is("ust-idnr")], PartyField::VatIdentifier),
     party(&[Is("ust.-id.-nr")], PartyField::VatIdentifier),
     party(&[Is("ust-id")], PartyField::VatIdentifier),
     party(&[Is("ust-id-nr")], PartyField::VatIdentifier),
     party(&[Is("ust.-idnr")], PartyField::VatIdentifier),
-    party(
-        &[Is("umsatzsteuer-identifikationsnummer")],
-        PartyField::VatIdentifier,
-    ),
+    party(&[Is("umsatzsteuer-identifikationsnummer")], PartyField::VatIdentifier),
     party(&[Is("vat"), Is("id")], PartyField::VatIdentifier),
     party(&[Is("vat"), Is("number")], PartyField::VatIdentifier),
     party(&[Is("vat"), Is("no")], PartyField::VatIdentifier),
     party(&[Is("vat"), Is("reg"), Is("no")], PartyField::VatIdentifier),
     party(&[Is("n°"), Is("tva")], PartyField::VatIdentifier),
-    party(
-        &[Is("numéro"), Is("de"), Is("tva")],
-        PartyField::VatIdentifier,
-    ),
-    party(
-        &[Is("tva"), Is("intracommunautaire")],
-        PartyField::VatIdentifier,
-    ),
+    party(&[Is("numéro"), Is("de"), Is("tva")], PartyField::VatIdentifier),
+    party(&[Is("tva"), Is("intracommunautaire")], PartyField::VatIdentifier),
     // VAT identifiers whose label says whose they are.
-    label(
-        &[Is("unsere"), Is("ust-idnr")],
-        SELLER_VAT_IDENTIFIER,
-        Anywhere,
-    ),
-    label(
-        &[Is("our"), Is("vat"), Is("id")],
-        SELLER_VAT_IDENTIFIER,
-        Anywhere,
-    ),
-    label(
-        &[Is("ihre"), Is("ust-idnr")],
-        BUYER_VAT_IDENTIFIER,
-        Anywhere,
-    ),
-    label(
-        &[Is("your"), Is("vat"), Is("id")],
-        BUYER_VAT_IDENTIFIER,
-        Anywhere,
-    ),
-    label(
-        &[Is("n°"), Is("tva"), Is("client")],
-        BUYER_VAT_IDENTIFIER,
-        Anywhere,
-    ),
+    label(&[Is("unsere"), Is("ust-idnr")], bt::SELLER_VAT_IDENTIFIER, Anywhere),
+    label(&[Is("our"), Is("vat"), Is("id")], bt::SELLER_VAT_IDENTIFIER, Anywhere),
+    label(&[Is("ihre"), Is("ust-idnr")], bt::BUYER_VAT_IDENTIFIER, Anywhere),
+    label(&[Is("your"), Is("vat"), Is("id")], bt::BUYER_VAT_IDENTIFIER, Anywhere),
+    label(&[Is("n°"), Is("tva"), Is("client")], bt::BUYER_VAT_IDENTIFIER, Anywhere),
     // Other dates, which keep "Datum" and "Date" from them.
     blocking(&[Is("bestelldatum")], Anywhere),
     blocking(&[Is("order"), Is("date")], Anywhere),
     blocking(&[Is("date"), Is("de"), Is("commande")], Anywhere),
     blocking(&[Is("auftragsdatum")], Anywhere),
     blocking(&[Is("lieferscheindatum")], Anywhere),
-    label(
-        &[Is("datum"), Is("der"), Is("lieferung")],
-        DELIVERY_DATE,
-        Anywhere,
-    ),
+    label(&[Is("datum"), Is("der"), Is("lieferung")], bt::ACTUAL_DELIVERY_DATE, Anywhere),
     blocking(&[Is("druckdatum")], Anywhere),
     blocking(&[Is("print"), Is("date")], Anywhere),
 ];
@@ -524,23 +358,16 @@ pub enum Party {
     Debited,
 }
 
-/// The business terms of the fields of the parties.
-pub const SELLER_NAME: u16 = 27;
-pub const SELLER_VAT_IDENTIFIER: u16 = 31;
-pub const SELLER_ADDRESS_LINES: [u16; 3] = [35, 36, 162];
-pub const SELLER_CITY: u16 = 37;
-pub const SELLER_POST_CODE: u16 = 38;
-pub const SELLER_COUNTRY: u16 = 40;
-pub const BUYER_NAME: u16 = 44;
-pub const BUYER_VAT_IDENTIFIER: u16 = 48;
-pub const BUYER_ADDRESS_LINES: [u16; 3] = [50, 51, 163];
-pub const BUYER_CITY: u16 = 52;
-pub const BUYER_POST_CODE: u16 = 53;
-pub const BUYER_COUNTRY: u16 = 55;
-const PAYEE_NAME: u16 = 59;
-const TAX_REPRESENTATIVE_NAME: u16 = 62;
-const TAX_REPRESENTATIVE_VAT_IDENTIFIER: u16 = 63;
-const DELIVER_TO_NAME: u16 = 70;
+pub const SELLER_ADDRESS_LINES: [u16; 3] = [
+    bt::SELLER_ADDRESS_LINE_1,
+    bt::SELLER_ADDRESS_LINE_2,
+    bt::SELLER_ADDRESS_LINE_3,
+];
+pub const BUYER_ADDRESS_LINES: [u16; 3] = [
+    bt::BUYER_ADDRESS_LINE_1,
+    bt::BUYER_ADDRESS_LINE_2,
+    bt::BUYER_ADDRESS_LINE_3,
+];
 
 /// The label "Name", which names the name of the party whose section it
 /// stands in.
@@ -663,18 +490,20 @@ pub fn heading(words: &[&str]) -> Option<Section> {
 /// | account        | BT-84  | BT-91 | none       | BT-84 | none               | BT-91   |
 pub fn party_term(field: PartyField, party: Party) -> Option<u16> {
     match (field, party) {
-        (PartyField::Name, Party::Seller) => Some(SELLER_NAME),
-        (PartyField::Name, Party::Buyer) => Some(BUYER_NAME),
-        (PartyField::Name, Party::DeliverTo) => Some(DELIVER_TO_NAME),
-        (PartyField::Name, Party::Payee) => Some(PAYEE_NAME),
-        (PartyField::Name, Party::TaxRepresentative) => Some(TAX_REPRESENTATIVE_NAME),
-        (PartyField::VatIdentifier, Party::Seller) => Some(SELLER_VAT_IDENTIFIER),
-        (PartyField::VatIdentifier, Party::Buyer) => Some(BUYER_VAT_IDENTIFIER),
+        (PartyField::Name, Party::Seller) => Some(bt::SELLER_NAME),
+        (PartyField::Name, Party::Buyer) => Some(bt::BUYER_NAME),
+        (PartyField::Name, Party::DeliverTo) => Some(bt::DELIVER_TO_PARTY_NAME),
+        (PartyField::Name, Party::Payee) => Some(bt::PAYEE_NAME),
+        (PartyField::Name, Party::TaxRepresentative) => Some(bt::SELLER_TAX_REPRESENTATIVE_NAME),
+        (PartyField::VatIdentifier, Party::Seller) => Some(bt::SELLER_VAT_IDENTIFIER),
+        (PartyField::VatIdentifier, Party::Buyer) => Some(bt::BUYER_VAT_IDENTIFIER),
         (PartyField::VatIdentifier, Party::TaxRepresentative) => {
-            Some(TAX_REPRESENTATIVE_VAT_IDENTIFIER)
+            Some(bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER)
         }
-        (PartyField::Account, Party::Seller | Party::Payee) => Some(PAYMENT_ACCOUNT),
-        (PartyField::Account, Party::Buyer | Party::Debited) => Some(DEBITED_ACCOUNT),
+        (PartyField::Account, Party::Seller | Party::Payee) => Some(bt::PAYMENT_ACCOUNT_IDENTIFIER),
+        (PartyField::Account, Party::Buyer | Party::Debited) => {
+            Some(bt::DEBITED_ACCOUNT_IDENTIFIER)
+        }
         (PartyField::Name | PartyField::VatIdentifier, Party::Debited)
         | (PartyField::VatIdentifier, Party::DeliverTo | Party::Payee)
         | (PartyField::Account, Party::DeliverTo | Party::TaxRepresentative) => None,
@@ -686,7 +515,7 @@ pub fn party_term(field: PartyField, party: Party) -> Option<u16> {
 /// could be anyone's.
 pub fn unsectioned_term(field: PartyField) -> Option<u16> {
     match field {
-        PartyField::Account => Some(PAYMENT_ACCOUNT),
+        PartyField::Account => Some(bt::PAYMENT_ACCOUNT_IDENTIFIER),
         PartyField::Name | PartyField::VatIdentifier => None,
     }
 }
@@ -973,9 +802,10 @@ fn covered(label: &Label, words: &[&str], normal: &[String], at: usize) -> Optio
 
 #[cfg(test)]
 mod tests {
+    use doc2einvoice_model::bt;
+
     use super::{
-        CHARGES, INVOICE_NUMBER, ISSUE_DATE, Names, Party, Section, TOTAL_WITH_VAT, bracketed,
-        find, heading, is_window_note, says_direct_debit,
+        Names, Party, Section, bracketed, find, heading, is_window_note, says_direct_debit,
     };
 
     #[test]
@@ -1008,25 +838,25 @@ mod tests {
     fn labels_are_found_after_their_table() {
         assert_eq!(
             found(&["Rechnungsnummer:", "RE-1"]),
-            [(INVOICE_NUMBER, 0, 1)]
+            [(bt::INVOICE_NUMBER, 0, 1)]
         );
         assert_eq!(
             found(&["Handelsrechnung", "(380)", "Nr.", "17"]),
-            [(INVOICE_NUMBER, 0, 3)]
+            [(bt::INVOICE_NUMBER, 0, 3)]
         );
         assert_eq!(
             found(&["Gesamtbetrag", "der", "Zuschläge", "5,00"]),
-            [(CHARGES, 0, 3)]
+            [(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, 0, 3)]
         );
         assert_eq!(
             found(&["Gesamtbetrag:", "571,04"]),
-            [(TOTAL_WITH_VAT, 0, 1)]
+            [(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, 0, 1)]
         );
-        assert_eq!(found(&["Rechnung", "RE-1"]), [(INVOICE_NUMBER, 0, 1)]);
+        assert_eq!(found(&["Rechnung", "RE-1"]), [(bt::INVOICE_NUMBER, 0, 1)]);
         assert!(found(&["zur", "Rechnung", "RE-1"]).is_empty());
         assert_eq!(
             found(&["Nr.", "17", "vom", "16.09.2026"]),
-            [(ISSUE_DATE, 2, 3)]
+            [(bt::INVOICE_ISSUE_DATE, 2, 3)]
         );
     }
 

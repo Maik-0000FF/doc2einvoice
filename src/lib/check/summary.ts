@@ -5,7 +5,8 @@
 // profile, a syntax, a severity or a refusal, and how many findings there are.
 // The texts themselves are in the language files.
 
-import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
@@ -34,16 +35,6 @@ export const SEVERITY_KEYS: Readonly<Record<SeverityKind, MessageKey>> = {
   information: 'severity.information',
 };
 
-/** Sizes of files are stated in mebibytes. */
-const BYTES_PER_MEBIBYTE = 1024 * 1024;
-
-/** A text of the language files with the values for its placeholders. */
-export interface Message {
-  /** The name of the text. */
-  readonly name: MessageKey;
-  readonly values?: MessageValues;
-}
-
 /** How many rules of each severity the invoice does not satisfy. */
 export function countBySeverity(check: InvoiceCheck): Record<SeverityKind, number> {
   const counts: Record<SeverityKind, number> = { fatal: 0, warning: 0, information: 0 };
@@ -57,16 +48,10 @@ export function countBySeverity(check: InvoiceCheck): Record<SeverityKind, numbe
 
 /** The text that tells the user why a file was not checked. */
 export function refusalMessage(refusal: Refusal): Message {
+  if (isFileRefusal(refusal)) {
+    return fileRefusalMessage(refusal);
+  }
   switch (refusal.reason) {
-    case 'notAFile':
-      return { name: 'refusal.notAFile' };
-    case 'unreadable':
-      return { name: 'refusal.unreadable' };
-    case 'tooLarge':
-      return {
-        name: 'refusal.tooLarge',
-        values: { mebibytes: refusal.limitBytes / BYTES_PER_MEBIBYTE },
-      };
     case 'notUtf8':
       return { name: 'refusal.notUtf8' };
     case 'malformed':

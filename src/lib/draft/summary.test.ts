@@ -1,0 +1,120 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { describe, expect, it } from 'vitest';
+
+import { LOCALES } from '#lib/i18n/locale.ts';
+import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
+import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
+
+import { draftRefusalMessage, ORIGIN_KEYS, pageNoteMessages, pageOf, placeOf } from './summary.ts';
+
+// One of every reason no invoice is read from a file. A reason the core gains
+// does not compile in `draftRefusalMessage` before it is added there.
+const REFUSALS: readonly DraftRefusal[] = [
+  { reason: 'notAFile' },
+  { reason: 'unreadable' },
+  { reason: 'tooLarge', limitBytes: 64 * 1024 * 1024 },
+  { reason: 'notAPdf' },
+  { reason: 'encrypted' },
+  { reason: 'tooManyPages', pages: 1200, limit: 1000 },
+  { reason: 'tooMuchText', limit: 2_000_000 },
+  { reason: 'noText' },
+  { reason: 'readerFailed' },
+  { reason: 'internal' },
+];
+
+const NOTHING_LEFT_OUT: PageNotes = { unreadable: 0, offAxis: 0, copied: 0 };
+
+function entry(part: Partial<DraftEntry>): DraftEntry {
+  return {
+    number: 153,
+    term: { identifier: 'BT-153', dataType: 'text' },
+    within: [],
+    text: 'Sample Item',
+    scheme: null,
+    origin: 'rule',
+    location: null,
+    ...part,
+  };
+}
+
+describe('draftRefusalMessage', () => {
+  it.each(REFUSALS)('gives $reason every value its text asks for', (refusal) => {
+    const message = draftRefusalMessage(refusal);
+    const given = new Set(Object.keys(message.values ?? {}));
+
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale][message.name]), locale).toEqual(given);
+    }
+  });
+
+  it('gives every refusal a text of its own', () => {
+    const keys = REFUSALS.map((refusal) => draftRefusalMessage(refusal).name);
+
+    expect(new Set(keys).size).toBe(REFUSALS.length);
+  });
+});
+
+describe('placeOf and pageOf', () => {
+  it('name nothing for a value of the invoice itself that was found nowhere', () => {
+    expect(placeOf(entry({}))).toBe('');
+    expect(pageOf(entry({}))).toBe('');
+  });
+
+  it('count occurrences and pages from one', () => {
+    const found = entry({
+      within: [
+        { group: 'BG-25', index: 1 },
+        { group: 'BG-32', index: 0 },
+      ],
+      location: { page: 0, left: 1, top: 2, right: 3, bottom: 4 },
+    });
+
+    expect(placeOf(found)).toBe('BG-25 2, BG-32 1');
+    expect(pageOf(found)).toBe('1');
+  });
+});
+
+describe('pageNoteMessages', () => {
+  it('says nothing where nothing was left out', () => {
+    expect(pageNoteMessages([])).toEqual([]);
+    expect(pageNoteMessages([NOTHING_LEFT_OUT, NOTHING_LEFT_OUT])).toEqual([]);
+  });
+
+  it('names every kind that was left out, page by page', () => {
+    const messages = pageNoteMessages([
+      NOTHING_LEFT_OUT,
+      { unreadable: 3, offAxis: 0, copied: 12 },
+      { unreadable: 0, offAxis: 40, copied: 0 },
+    ]);
+
+    expect(messages).toEqual([
+      { name: 'draft.note.unreadable', values: { page: 2, count: 3 } },
+      { name: 'draft.note.copied', values: { page: 2, count: 12 } },
+      { name: 'draft.note.offAxis', values: { page: 3, count: 40 } },
+    ]);
+  });
+
+  it('gives every text the values it asks for', () => {
+    const messages = pageNoteMessages([{ unreadable: 1, offAxis: 1, copied: 1 }]);
+
+    expect(messages).toHaveLength(3);
+    for (const message of messages) {
+      const given = new Set(Object.keys(message.values ?? {}));
+      for (const locale of LOCALES) {
+        expect(placeholdersOf(MESSAGES[locale][message.name]), locale).toEqual(given);
+      }
+    }
+  });
+});
+
+describe('the names of the origins', () => {
+  it('gives every one a text of its own', () => {
+    const texts = Object.values(ORIGIN_KEYS);
+
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+});

@@ -16,13 +16,15 @@
 //! things about one term. Nothing is dropped either: an entry that stands
 //! nowhere in the invoice is a problem.
 //!
-//! One value does not come from the draft: the identifier of the
-//! specification the invoice follows (BT-24). No page prints it. It is given
-//! with the profile the invoice is written for.
+//! What no page prints does not come from the draft. It is given with the
+//! profile the invoice is written for: the identifier of the specification
+//! the invoice follows (BT-24), and the business process it belongs to
+//! (BT-23) where the profile states one.
 //!
 //! What a rule of the standard says about the invoice as a whole, as that
 //! its totals add up, is not checked here. The validation rules check it
-//! against the written invoice. A single value is refused here where an
+//! against the written invoice. The totals are asked only where they settle
+//! the sign of a value, as told below. A single value is refused here where an
 //! invoice cannot hold it or the standard forbids it outright: a code
 //! outside its list, an amount with too many decimal places, both ways of
 //! naming the day VAT becomes accountable, and a negative price of one unit
@@ -45,7 +47,30 @@
 //! Whoever has such a price corrected settles what belongs to it as well:
 //! with the net price the invoiced quantity, which makes the net amount of
 //! the line with it, and with the discount or the gross price the other two
-//! prices. The conversion does not check that a corrected line adds up.
+//! prices. A line whose quantity and price make its net amount with the
+//! other sign is refused: it was corrected in part. The product is held
+//! against the amount with a tolerance, because a page may print a rounded
+//! price; whether it gives the amount is left to the validation rules, where
+//! the profile has a rule for it. EN 16931 has none, XRechnung warns
+//! (PEPPOL-EN16931-R120).
+//!
+//! # The sign of allowances and of the paid amount
+//!
+//! Many pages print the sum of allowances (BT-107) and the paid amount
+//! (BT-113) with a minus, because they are taken off; the standard states
+//! both as what is taken off, without the minus. The totals of the page say
+//! which way it means them: the total without VAT is the sum of the lines,
+//! less the allowances, plus the charges (BR-CO-13), and the amount due is
+//! the total with VAT, less what is paid, plus the rounding amount
+//! (BR-CO-16). A value is reversed where the reversed one alone makes its
+//! totals add up, and the reversal is named in the result. Where neither
+//! sign does, the totals of that sum are refused, all the draft holds of
+//! them: one of them is not what the page prints, nothing says which, and
+//! such an invoice fails the rule in any case.
+//!
+//! The single allowances (BT-92) follow their sum: they are reversed all
+//! together, each with the amount it is taken of (BT-93), where that alone
+//! makes them give the sum of allowances (BR-CO-11).
 
 mod build;
 mod form;
@@ -91,9 +116,21 @@ pub enum ProblemKind {
     /// A price of one unit is negative: the net price, the gross price, or
     /// the discount between the two. Whoever has it corrected settles what
     /// belongs to it as well: with the net price the invoiced quantity, with
-    /// the discount or the gross price the other two prices. The conversion
-    /// does not check that the line adds up afterwards.
+    /// the discount or the gross price the other two prices.
     NegativePrice,
+    /// The quantity a price of one unit is for (BT-149) is zero or negative.
+    BaseQuantityNotPositive,
+    /// The invoiced quantity and the price of a line make its net amount
+    /// with the other sign. It is noted for the quantity and for the net
+    /// amount: one of the two has the wrong sign.
+    LineSignsDisagree,
+    /// The totals do not add up, whichever sign the value taken off them
+    /// has: the total without VAT is not the sum of the lines less the
+    /// allowances (BT-107) plus the charges, or the amount due is not the
+    /// total with VAT less what is paid (BT-113) plus the rounding amount. It
+    /// is noted for every total of the sum the draft holds: one of them is
+    /// not what the page prints, and nothing says which.
+    TotalsDoNotAddUp,
     /// The code is not one its list holds, or not in the form of its list.
     UnknownCode,
     /// The standard asks for the scheme of the identifier, and none is
@@ -106,7 +143,8 @@ pub enum ProblemKind {
     /// A version of the scheme is stated where the standard knows none.
     SchemeVersionNotAllowed,
     /// The draft holds a value the profile gives, not the page: the
-    /// identifier of the specification (BT-24).
+    /// identifier of the specification (BT-24), or the business process
+    /// (BT-23) where the profile states one.
     GivenByProfile,
     /// The draft names the code of a day and the day itself for the time VAT
     /// becomes accountable; the standard allows one of the two.
@@ -148,6 +186,10 @@ pub enum AdjustmentReason {
     /// The draft is a credit note printed with negative amounts; the invoice
     /// states it with the signs reversed.
     CreditNoteSign,
+    /// The page prints an allowance, the sum of allowances or the paid
+    /// amount with the other sign, and its totals add up only with the sign
+    /// the invoice states.
+    SignByTotals,
 }
 
 /// A value the invoice states otherwise than the draft holds it.
@@ -192,7 +234,21 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
         && total_with_vat.is_some_and(|total| total.is_sign_negative() && !total.is_zero())
 }
 
-/// Makes an invoice from a draft, for the specification the invoice follows.
+/// What an invoice is written for and no page prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvoiceProfile<'a> {
+    /// The identifier of the specification the invoice follows (BT-24).
+    pub specification: &'a str,
+    /// The business process the invoice belongs to (BT-23), where the
+    /// profile states one. A specification may name a value to use unless
+    /// the buyer asks for another; whoever gives the profile settles which.
+    /// Without one, the business process is a value of the draft like any
+    /// other.
+    pub business_process: Option<&'a str>,
+}
+
+/// Makes an invoice from a draft, for the profile the invoice is written
+/// for.
 ///
 /// # Errors
 ///
@@ -209,14 +265,24 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | says the same thing twice                                    | the invoice                 |
 /// | holds a text that is empty or not in its form                | refused, by its kind        |
 /// | holds a negative price of one unit, on any kind of invoice   | refused: negative price     |
+/// | holds a price base quantity that is zero or negative         | refused: base quantity not positive |
+/// | holds a line whose quantity and price make its net amount with the other sign | refused: line signs disagree |
 /// | counts lines 0 and 2 without 1                               | refused: gap                |
 /// | counts a line with a number far beyond any count             | refused: one gap            |
 /// | holds an entry where its term cannot stand, or an unknown one | refused                    |
 /// | holds the identifier of the specification                    | refused: given by profile   |
 /// | holds an attached file                                       | refused: not supported      |
 /// | is a credit note with a negative total                       | the invoice, signs reversed |
+/// | prints allowances or the paid amount with a minus, and the totals add up without it | the invoice, that sign reversed |
+/// | holds allowances or a paid amount that add up with neither sign | refused: totals do not add up |
+/// | holds neither allowances nor a paid amount, or zero for them, and totals that do not add up | the invoice: the totals are asked only for a sign, the rules check them |
 /// | is given a blank specification                               | refused: missing            |
-pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversion, Vec<Problem>> {
+/// | holds the business process, and so does the profile          | refused: given by profile   |
+/// | is given a blank business process                            | refused: blank              |
+pub fn invoice_from_draft(
+    draft: &Draft,
+    profile: &InvoiceProfile<'_>,
+) -> Result<Conversion, Vec<Problem>> {
     let reader = Reader::new(draft);
     let total = reader
         .peek(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[])
@@ -224,7 +290,7 @@ pub fn invoice_from_draft(draft: &Draft, specification: &str) -> Result<Conversi
     let reverse = reverses(reader.peek(bt::INVOICE_TYPE_CODE, &[]), total);
 
     let mut builder = Builder::new(reader, reverse);
-    let invoice = builder.invoice(specification);
+    let invoice = builder.invoice(profile);
     let (mut problems, adjustments) = builder.finish();
     match invoice {
         Some(invoice) if problems.is_empty() => Ok(Conversion {

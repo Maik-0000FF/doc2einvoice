@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 
 use super::form::{self, SchemeUse};
 use super::reader::{Found, Reader};
-use super::{Adjustment, AdjustmentReason, Problem, ProblemKind, Subject};
+use super::{Adjustment, AdjustmentReason, InvoiceProfile, Problem, ProblemKind, Subject};
 use crate::delivery::{DeliveryInformation, Period};
 use crate::draft::{Entry, Occurrence};
 use crate::invoice::{
@@ -174,10 +174,6 @@ fn percentage(entry: &Entry) -> Result<Percentage, ProblemKind> {
     number(entry).map(Percentage)
 }
 
-fn quantity(entry: &Entry) -> Result<Quantity, ProblemKind> {
-    number(entry).map(Quantity)
-}
-
 fn amount_of(value: Decimal) -> Result<Amount, ProblemKind> {
     Amount::new(value).map_err(|_| ProblemKind::TooManyDecimals)
 }
@@ -242,9 +238,9 @@ fn deeper(within: &[Occurrence], group: u16, index: usize) -> Vec<Occurrence> {
 /// the other way round.
 ///
 /// The price is not corrected alone. Price and invoiced quantity together
-/// make the net amount of the line, and nothing here checks that they still
-/// do once one of them is changed: a line printed as one unit at -50.00 whose
-/// price alone is set to 50.00 passes, and no longer adds up.
+/// make the net amount of the line: a line printed as one unit at -50.00 whose
+/// price alone is set to 50.00 makes its net amount with the other sign, and
+/// is refused for that ([`signs_disagree`]).
 ///
 /// | Price as written          | Outcome                         |
 /// |---------------------------|---------------------------------|
@@ -261,6 +257,216 @@ fn price(entry: &Entry) -> Result<UnitPriceAmount, ProblemKind> {
         return Err(ProblemKind::NegativePrice);
     }
     Ok(UnitPriceAmount(value))
+}
+
+/// The quantity the price of one unit is for (BT-149).
+///
+/// The price is divided by it, and a price for no units or for less than
+/// none says nothing: XRechnung and Peppol ask for a number above zero
+/// (PEPPOL-EN16931-R121), and so does this conversion on every invoice. It
+/// keeps its sign with a credit note, like the prices it belongs to.
+///
+/// | Base quantity as written   | Outcome                              |
+/// |----------------------------|--------------------------------------|
+/// | positive                   | the quantity                         |
+/// | zero, also `-0` and `0.00` | refused: base quantity not positive  |
+/// | negative                   | refused: base quantity not positive  |
+/// | not a number               | refused: not a number                |
+/// | beside a scheme            | refused: scheme not allowed          |
+/// | empty, or only spaces      | not asked here: refused before, as blank |
+/// | missing                    | not asked here: none, the price is for one unit |
+fn base_quantity(entry: &Entry) -> Result<Quantity, ProblemKind> {
+    let value = number(entry)?;
+    if value.is_sign_negative() || value.is_zero() {
+        return Err(ProblemKind::BaseQuantityNotPositive);
+    }
+    Ok(Quantity(value))
+}
+
+/// How far quantity and price of a line may be off its net amount and still
+/// give it: 0.02, in every currency. It is the tolerance of the rule that
+/// checks the product (PEPPOL-EN16931-R120), which is wider for one currency;
+/// the narrower one refuses less, never more.
+const LINE_SUM_TOLERANCE: Decimal = Decimal::from_parts(2, 0, 0, false, 2);
+
+/// The business terms whose values make the net amount of a line: the
+/// invoiced quantity, the net amount, the net price, the quantity the price
+/// is for, and the amounts of the allowances and charges of the line.
+const LINE_SUM_TERMS: [u16; 6] = [
+    bt::INVOICED_QUANTITY,
+    bt::INVOICE_LINE_NET_AMOUNT,
+    bt::ITEM_NET_PRICE,
+    bt::ITEM_PRICE_BASE_QUANTITY,
+    bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
+    bt::INVOICE_LINE_CHARGE_AMOUNT,
+];
+
+/// The numbers of an invoice line that make its net amount, as the invoice
+/// states them.
+struct LineSum {
+    net_amount: Decimal,
+    quantity: Decimal,
+    net_price: Decimal,
+    /// The quantity the price is for; one where the line names none.
+    base_quantity: Decimal,
+    charges: Decimal,
+    allowances: Decimal,
+}
+
+/// The numbers that make the net amount of a line, where the line states
+/// all of them: none where one the standard asks for is missing, or where
+/// the charges or the allowances sum to more than a number holds.
+fn line_sum(
+    quantity: Option<Quantity>,
+    net_amount: Option<Amount>,
+    net_price: Option<UnitPriceAmount>,
+    base_quantity: Option<Quantity>,
+    charges: &[LineAdjustment],
+    allowances: &[LineAdjustment],
+) -> Option<LineSum> {
+    let amounts_of = |adjustments: &[LineAdjustment]| {
+        sum_of(
+            adjustments
+                .iter()
+                .map(|adjustment| Some(adjustment.amount.value())),
+        )
+    };
+    Some(LineSum {
+        net_amount: net_amount?.value(),
+        quantity: quantity?.0,
+        net_price: net_price?.0,
+        base_quantity: base_quantity.map_or(Decimal::ONE, |base| base.0),
+        charges: amounts_of(charges)?,
+        allowances: amounts_of(allowances)?,
+    })
+}
+
+/// Whether two amounts are within the tolerance of each other. They are not
+/// where their difference is beyond what a number holds.
+fn within_tolerance(one: Decimal, other: Decimal) -> bool {
+    one.checked_sub(other)
+        .is_some_and(|difference| difference.abs() <= LINE_SUM_TOLERANCE)
+}
+
+/// Whether quantity and price of a line make its net amount with the other
+/// sign.
+///
+/// The net amount of a line is its quantity times the price of one unit,
+/// plus its charges, less its allowances. Only the sign is asked here: a
+/// line that gives its net amount the other way round was corrected in part,
+/// as a credit note line whose negative price alone was set right. The
+/// product is held against the net amount with a tolerance, because a page
+/// may print a rounded price. Any other difference is left to the rule that
+/// checks the product, where the profile has such a rule: EN 16931 has none,
+/// XRechnung warns (PEPPOL-EN16931-R120).
+///
+/// | Net amount            | Quantity, price, charges and allowances give | Disagree |
+/// |-----------------------|----------------------------------------------|----------|
+/// | any                   | the net amount, within the tolerance         | no       |
+/// | beyond the tolerance  | the net amount with the other sign, within the tolerance | yes |
+/// | up to half the tolerance, either way | the net amount with the other sign | no: both signs lie within the tolerance |
+/// | zero                  | anything                                     | no: zero has no sign |
+/// | any                   | another amount                               | no: left to the rule, where the profile has one |
+/// | any                   | nothing, the base quantity being zero        | no: refused where it is read |
+/// | any                   | nothing, being beyond what a number holds    | no: nothing to hold against |
+fn signs_disagree(line: &LineSum) -> bool {
+    if line.base_quantity.is_zero() {
+        return false;
+    }
+    let made = line
+        .net_price
+        .checked_div(line.base_quantity)
+        .and_then(|price| price.checked_mul(line.quantity))
+        .and_then(|product| product.checked_add(line.charges))
+        .and_then(|sum| sum.checked_sub(line.allowances));
+    made.is_some_and(|made| {
+        within_tolerance(made, -line.net_amount) && !within_tolerance(made, line.net_amount)
+    })
+}
+
+/// What the totals say about the sign of a value they are made with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    /// The value stands as the draft holds it.
+    AsWritten,
+    /// The value stands with the other sign.
+    Reversed,
+    /// Neither sign makes the totals add up.
+    Unsettled,
+}
+
+/// The sign of a value that is taken off a sum, settled by the result the
+/// page prints: `result = sum - value`.
+///
+/// Many pages print the sum of allowances and the paid amount with a minus,
+/// and the standard takes both off as positive values. Which way a page
+/// means its value is read from its own totals, and from nothing else: the
+/// value is reversed only where the reversed one alone makes them add up.
+/// Each number is given as the draft holds it, before the signs of a credit
+/// note are reversed; reversing all of them leaves the outcome as it is.
+///
+/// | Value        | Adds up as written | Adds up reversed | Sign       |
+/// |--------------|--------------------|------------------|------------|
+/// | zero         | either             | either           | as written |
+/// | not zero     | yes                | no               | as written |
+/// | not zero     | no                 | yes              | reversed   |
+/// | not zero     | no                 | no               | unsettled  |
+/// | not zero     | yes                | yes              | cannot be: the two differ by twice the value |
+/// | none         | not asked          | not asked        | as written: nothing to settle |
+/// | any, without a result or a sum | not asked | not asked | as written: what is missing is named where it is read |
+/// | any, one of the three being no amount | not asked | not asked | as written: it is named where it is read |
+/// | any, the sum less or plus the value being beyond what a number holds | not asked | not asked | as written: nothing is settled |
+fn sign_by_totals(result: Option<Decimal>, sum: Option<Decimal>, value: Option<Decimal>) -> Sign {
+    let (Some(result), Some(sum), Some(value)) = (result, sum, value) else {
+        return Sign::AsWritten;
+    };
+    if value.is_zero() {
+        return Sign::AsWritten;
+    }
+    let (Some(as_written), Some(reversed)) = (sum.checked_sub(value), sum.checked_add(value))
+    else {
+        return Sign::AsWritten;
+    };
+    if result == as_written {
+        Sign::AsWritten
+    } else if result == reversed {
+        Sign::Reversed
+    } else {
+        Sign::Unsettled
+    }
+}
+
+/// The sum of numbers a draft holds: none where one of them is none, and
+/// none where the sum is beyond what a number holds. A draft may hold any
+/// number, and what cannot be reckoned with settles nothing.
+fn sum_of(numbers: impl IntoIterator<Item = Option<Decimal>>) -> Option<Decimal> {
+    numbers
+        .into_iter()
+        .try_fold(Decimal::ZERO, |sum, number| sum.checked_add(number?))
+}
+
+/// The sign of the single allowances, settled by their sum: the sum of
+/// allowances is the sum of every allowance (BR-CO-11).
+///
+/// A page that prints its sum of allowances with a minus mostly prints each
+/// allowance the same way. They are reversed all together, and only where
+/// that alone makes them give their sum, taken with the sign the totals
+/// settled for it. Both numbers are given as the draft holds them.
+///
+/// | Sum of allowances | The allowances sum to          | Sign       |
+/// |-------------------|--------------------------------|------------|
+/// | a number          | the same                       | as written |
+/// | a number          | the same with the other sign   | reversed   |
+/// | zero              | zero                           | as written |
+/// | a number          | another amount                 | as written: left to the rule |
+/// | none              | anything                       | as written: nothing to hold them against |
+/// | any               | nothing, one of them being no amount | as written: it is named where it is read |
+/// | any               | nothing, their sum being beyond what a number holds | as written: nothing is settled |
+fn sign_by_sum(sum: Option<Decimal>, parts: Option<Decimal>) -> Sign {
+    match (sum, parts) {
+        (Some(sum), Some(parts)) if parts != sum && -parts == sum => Sign::Reversed,
+        _ => Sign::AsWritten,
+    }
 }
 
 /// Builds an invoice from the entries of a draft.
@@ -383,31 +589,63 @@ impl<'a> Builder<'a> {
     /// A number whose sign is reversed with those of a credit note, and names
     /// the reversal. A value of zero has no sign to reverse.
     fn signed(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Decimal> {
-        let reverse = self.reverse;
-        let mut written = None;
-        let value = self.read(term, within, asked_for, |entry| {
-            let value = number(entry)?;
-            if reverse && !value.is_zero() {
-                written = Some(entry.text.clone());
-                Ok(-value)
-            } else {
-                Ok(value)
-            }
-        })?;
-        if let Some(written) = written {
-            self.adjustments.push(Adjustment {
-                term,
-                within: within.to_vec(),
-                reason: AdjustmentReason::CreditNoteSign,
-                written,
-            });
+        self.signed_as(term, within, asked_for, Sign::AsWritten)
+    }
+
+    /// A number whose sign follows the credit note and what the totals say
+    /// about it. Each reversal is named with its reason; a value of zero has
+    /// no sign to reverse.
+    ///
+    /// | Credit note reversed | Totals say | Value stated | Named as                |
+    /// |----------------------|------------|--------------|-------------------------|
+    /// | no                   | as written | as written   | nothing                 |
+    /// | yes                  | as written | reversed     | sign of the credit note |
+    /// | no                   | reversed   | reversed     | sign by the totals      |
+    /// | yes                  | reversed   | as written   | nothing: the two reversals undo each other |
+    /// | either               | unsettled  | as for "as written" | nothing: the totals are refused where they are read |
+    fn signed_as(
+        &mut self,
+        term: u16,
+        within: &[Occurrence],
+        asked_for: bool,
+        sign: Sign,
+    ) -> Option<Decimal> {
+        let written = self.read(term, within, asked_for, |entry| {
+            number(entry).map(|value| (value, entry.text.clone()))
+        });
+        let (value, text) = written?;
+        if value.is_zero() {
+            return Some(value);
         }
-        Some(value)
+        let reason = match (self.reverse, sign == Sign::Reversed) {
+            (false, false) | (true, true) => return Some(value),
+            (true, false) => AdjustmentReason::CreditNoteSign,
+            (false, true) => AdjustmentReason::SignByTotals,
+        };
+        self.adjustments.push(Adjustment {
+            term,
+            within: within.to_vec(),
+            reason,
+            written: text,
+        });
+        Some(-value)
     }
 
     /// An amount. Its sign is reversed with those of a credit note.
     fn amount(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Amount> {
-        let value = self.signed(term, within, asked_for)?;
+        self.amount_as(term, within, asked_for, Sign::AsWritten)
+    }
+
+    /// An amount whose sign follows the credit note and what the totals say
+    /// about it.
+    fn amount_as(
+        &mut self,
+        term: u16,
+        within: &[Occurrence],
+        asked_for: bool,
+        sign: Sign,
+    ) -> Option<Amount> {
+        let value = self.signed_as(term, within, asked_for, sign)?;
         match amount_of(value) {
             Ok(amount) => Some(amount),
             Err(problem) => {
@@ -417,9 +655,87 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// An amount as the draft holds it, without taking it up: none where the
+    /// draft holds none, contradicts itself, or holds no amount.
+    fn written_amount(&self, term: u16, within: &[Occurrence]) -> Option<Decimal> {
+        self.reader
+            .peek(term, within)
+            .and_then(|text| form::number(text).ok())
+            .filter(|value| amount_of(*value).is_ok())
+    }
+
+    /// A total the standard does not ask for, as the draft holds it: zero
+    /// where the draft holds none, and none where it holds no amount.
+    fn written_or_zero(&self, term: u16) -> Option<Decimal> {
+        match self.reader.peek(term, &[]) {
+            Some(_) => self.written_amount(term, &[]),
+            None => Some(Decimal::ZERO),
+        }
+    }
+
+    /// What the total without VAT says about the sign of the sum of
+    /// allowances: it is the sum of the lines, less the allowances, plus the
+    /// charges (BR-CO-13).
+    fn allowance_total_sign(&self) -> Sign {
+        sign_by_totals(
+            self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[]),
+            sum_of([
+                self.written_amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[]),
+                self.written_or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL),
+            ]),
+            self.written_amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]),
+        )
+    }
+
+    /// What the amount due says about the sign of the paid amount: it is the
+    /// total with VAT, less what is paid, plus the rounding amount
+    /// (BR-CO-16).
+    fn paid_sign(&self) -> Sign {
+        sign_by_totals(
+            self.written_amount(bt::AMOUNT_DUE_FOR_PAYMENT, &[]),
+            sum_of([
+                self.written_amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[]),
+                self.written_or_zero(bt::ROUNDING_AMOUNT),
+            ]),
+            self.written_amount(bt::PAID_AMOUNT, &[]),
+        )
+    }
+
+    /// What the sum of allowances says about the sign of the single
+    /// allowances, at the occurrences given ([`sign_by_sum`]).
+    fn allowance_amounts_sign(&self, occurrences: &[usize]) -> Sign {
+        let written = self.written_amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]);
+        let sum = match self.allowance_total_sign() {
+            Sign::AsWritten => written,
+            Sign::Reversed => written.map(|sum| -sum),
+            Sign::Unsettled => None,
+        };
+        let parts = sum_of(occurrences.iter().map(|index| {
+            self.written_amount(
+                bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT,
+                &deeper(&[], bg::ALLOWANCE, *index),
+            )
+        }));
+        sign_by_sum(sum, parts)
+    }
+
+    /// Refuses totals that add up with neither sign of the value taken off
+    /// them. Every total of the sum the draft holds is named, the value
+    /// among them: nothing says which of them is not what the page prints.
+    fn refuse_unsettled(&mut self, sign: Sign, totals: [u16; 4]) {
+        if sign != Sign::Unsettled {
+            return;
+        }
+        for term in totals {
+            if self.reader.peek(term, &[]).is_some() {
+                self.note(term, &[], ProblemKind::TotalsDoNotAddUp);
+            }
+        }
+    }
+
     /// The whole invoice, or nothing where a part the standard asks for
     /// could not be made.
-    pub fn invoice(&mut self, specification: &str) -> Option<Invoice> {
+    pub fn invoice(&mut self, profile: &InvoiceProfile<'_>) -> Option<Invoice> {
         let top: &[Occurrence] = &[];
         let number = self.required(bt::INVOICE_NUMBER, top, identifier);
         let issue_date = self.required(bt::INVOICE_ISSUE_DATE, top, day);
@@ -441,7 +757,7 @@ impl<'a> Builder<'a> {
         let buyer_accounting_reference = self.optional(bt::BUYER_ACCOUNTING_REFERENCE, top, plain);
         let payment_terms = self.optional(bt::PAYMENT_TERMS, top, plain);
         let notes = self.notes();
-        let process_control = self.process_control(specification);
+        let process_control = self.process_control(profile);
         let preceding_invoices = self.preceding_invoices();
         let seller = self.seller();
         let buyer = self.buyer();
@@ -449,8 +765,9 @@ impl<'a> Builder<'a> {
         let tax_representative = self.tax_representative();
         let delivery = self.delivery();
         let payment_instructions = self.payment_instructions();
-        let allowances = self.document_adjustments(bg::ALLOWANCE, &ALLOWANCE);
-        let charges = self.document_adjustments(bg::CHARGE, &CHARGE);
+        let allowances =
+            self.document_adjustments(bg::ALLOWANCE, &ALLOWANCE, Self::allowance_amounts_sign);
+        let charges = self.document_adjustments(bg::CHARGE, &CHARGE, |_, _| Sign::AsWritten);
         let totals = self.totals();
         let vat_breakdown = self.vat_breakdown();
         let supporting_documents = self.supporting_documents();
@@ -523,28 +840,58 @@ impl<'a> Builder<'a> {
         notes
     }
 
-    /// The business process and the specification. The specification comes
-    /// with the profile; an entry for it in the draft is refused.
-    fn process_control(&mut self, specification: &str) -> Option<ProcessControl> {
-        let business_process = self.optional(bt::BUSINESS_PROCESS_TYPE, &[], plain);
-        if !self
-            .reader
-            .values(bt::SPECIFICATION_IDENTIFIER, &[])
-            .is_empty()
-        {
-            self.note(
-                bt::SPECIFICATION_IDENTIFIER,
-                &[],
-                ProblemKind::GivenByProfile,
-            );
+    /// A value the profile gives is not a value of the draft: an entry for
+    /// its term is refused.
+    fn refuse_what_the_profile_gives(&mut self, term: u16) {
+        if !self.reader.values(term, &[]).is_empty() {
+            self.note(term, &[], ProblemKind::GivenByProfile);
         }
-        if specification.trim().is_empty() {
+    }
+
+    /// The business process and the specification, as the profile gives
+    /// them.
+    ///
+    /// | Specification of the profile | Draft holds BT-24 | Outcome                     |
+    /// |------------------------------|-------------------|-----------------------------|
+    /// | a text                       | no                | the specification           |
+    /// | a text                       | yes               | refused: given by profile   |
+    /// | empty, or only spaces        | no                | refused: missing            |
+    /// | empty, or only spaces        | yes               | refused: given by profile, and missing |
+    ///
+    /// | Business process of the profile | Draft holds BT-23 | Outcome                   |
+    /// |---------------------------------|-------------------|---------------------------|
+    /// | none                            | no                | none                      |
+    /// | none                            | yes               | the value of the draft    |
+    /// | a text                          | no                | the value of the profile  |
+    /// | a text                          | yes, also the same text | refused: given by profile |
+    /// | empty, or only spaces           | no                | refused: blank            |
+    /// | empty, or only spaces           | yes               | refused: given by profile, and blank |
+    ///
+    /// An empty specification is named as missing and an empty business
+    /// process as blank: the standard asks for the specification, so an
+    /// empty one leaves out a value every invoice has; it does not ask for
+    /// the business process, so an empty one is a value that says nothing.
+    fn process_control(&mut self, profile: &InvoiceProfile<'_>) -> Option<ProcessControl> {
+        let business_process = match profile.business_process {
+            None => self.optional(bt::BUSINESS_PROCESS_TYPE, &[], plain),
+            Some(stated) => {
+                self.refuse_what_the_profile_gives(bt::BUSINESS_PROCESS_TYPE);
+                if stated.trim().is_empty() {
+                    self.note(bt::BUSINESS_PROCESS_TYPE, &[], ProblemKind::Blank);
+                    None
+                } else {
+                    Some(stated.to_owned())
+                }
+            }
+        };
+        self.refuse_what_the_profile_gives(bt::SPECIFICATION_IDENTIFIER);
+        if profile.specification.trim().is_empty() {
             self.note(bt::SPECIFICATION_IDENTIFIER, &[], ProblemKind::Missing);
             return None;
         }
         Some(ProcessControl {
             business_process,
-            specification: Identifier(specification.to_owned()),
+            specification: Identifier(profile.specification.to_owned()),
         })
     }
 
@@ -819,16 +1166,22 @@ impl<'a> Builder<'a> {
         transfers
     }
 
+    /// The allowances or the charges on the invoice as a whole. Their
+    /// amounts, and the amounts they are taken of, take the sign given for
+    /// the occurrences found.
     fn document_adjustments(
         &mut self,
         group: u16,
         terms: &DocumentAdjustmentTerms,
+        sign_of: fn(&Self, &[usize]) -> Sign,
     ) -> Vec<DocumentAdjustment> {
         let mut adjustments = Vec::new();
-        for index in self.reader.occurrences(group, &[]) {
+        let occurrences = self.reader.occurrences(group, &[]);
+        let sign = sign_of(self, &occurrences);
+        for index in occurrences {
             let within = deeper(&[], group, index);
-            let amount = self.amount(terms.amount, &within, true);
-            let base_amount = self.amount(terms.base_amount, &within, false);
+            let amount = self.amount_as(terms.amount, &within, true, sign);
+            let base_amount = self.amount_as(terms.base_amount, &within, false, sign);
             let rate = self.optional(terms.percentage, &within, percentage);
             let category = self.required(terms.vat_category, &within, vat_category);
             let vat_rate = self.optional(terms.vat_rate, &within, percentage);
@@ -849,10 +1202,38 @@ impl<'a> Builder<'a> {
         adjustments
     }
 
+    /// The totals. The sum of allowances and the paid amount take their sign
+    /// from the totals they are taken off; where neither sign makes those
+    /// add up, they are refused.
     fn totals(&mut self) -> Option<DocumentTotals> {
         let top: &[Occurrence] = &[];
+        let allowance_sign = self.allowance_total_sign();
+        let paid_sign = self.paid_sign();
+        self.refuse_unsettled(
+            allowance_sign,
+            [
+                bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+                bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+                bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL,
+                bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+            ],
+        );
+        self.refuse_unsettled(
+            paid_sign,
+            [
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+                bt::PAID_AMOUNT,
+                bt::ROUNDING_AMOUNT,
+                bt::AMOUNT_DUE_FOR_PAYMENT,
+            ],
+        );
         let line_net_total = self.amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, top, true);
-        let allowance_total = self.amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, top, false);
+        let allowance_total = self.amount_as(
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+            top,
+            false,
+            allowance_sign,
+        );
         let charge_total = self.amount(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, top, false);
         let total_without_vat = self.amount(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, top, true);
         let vat_total = self.amount(bt::INVOICE_TOTAL_VAT_AMOUNT, top, false);
@@ -862,7 +1243,7 @@ impl<'a> Builder<'a> {
             false,
         );
         let total_with_vat = self.amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, top, true);
-        let paid = self.amount(bt::PAID_AMOUNT, top, false);
+        let paid = self.amount_as(bt::PAID_AMOUNT, top, false, paid_sign);
         let rounding = self.amount(bt::ROUNDING_AMOUNT, top, false);
         let due_for_payment = self.amount(bt::AMOUNT_DUE_FOR_PAYMENT, top, true);
         Some(DocumentTotals {
@@ -994,7 +1375,39 @@ impl<'a> Builder<'a> {
         })
     }
 
+    /// Holds the quantity and the price of a line against its net amount: a
+    /// line that makes its net amount with the other sign is refused, with
+    /// the quantity and the net amount named, the two a sign was set for.
+    /// `noted_before` is the number of problems noted before the line was
+    /// read.
+    ///
+    /// | Problems noted for the line                            | Held against its amount |
+    /// |--------------------------------------------------------|-------------------------|
+    /// | none                                                   | yes                     |
+    /// | for values the amount is not made of, as the VAT category or the name of the item | yes: everything is named in one run |
+    /// | for a value the amount is made of ([`LINE_SUM_TERMS`]) | no: there is nothing to reckon with |
+    fn refuse_signs_that_disagree(
+        &mut self,
+        line: &[Occurrence],
+        noted_before: usize,
+        sum: Option<&LineSum>,
+    ) {
+        let sum_was_read = !self.reader.problems[noted_before..].iter().any(|problem| {
+            matches!(problem.subject, Subject::Term(term) if LINE_SUM_TERMS.contains(&term))
+        });
+        if sum_was_read && sum.is_some_and(signs_disagree) {
+            self.note(bt::INVOICED_QUANTITY, line, ProblemKind::LineSignsDisagree);
+            self.note(
+                bt::INVOICE_LINE_NET_AMOUNT,
+                line,
+                ProblemKind::LineSignsDisagree,
+            );
+        }
+    }
+
+    /// An invoice line.
     fn line(&mut self, line: &[Occurrence]) -> Option<InvoiceLine> {
+        let noted_before = self.reader.problems.len();
         let line_identifier = self.required(bt::INVOICE_LINE_IDENTIFIER, line, identifier);
         let note = self.optional(bt::INVOICE_LINE_NOTE, line, plain);
         let object_identifier =
@@ -1025,7 +1438,7 @@ impl<'a> Builder<'a> {
         let net_price = self.required(bt::ITEM_NET_PRICE, line, price);
         let discount = self.optional(bt::ITEM_PRICE_DISCOUNT, line, price);
         let gross_price = self.optional(bt::ITEM_GROSS_PRICE, line, price);
-        let base_quantity = self.optional(bt::ITEM_PRICE_BASE_QUANTITY, line, quantity);
+        let base_quantity = self.optional(bt::ITEM_PRICE_BASE_QUANTITY, line, base_quantity);
         let base_quantity_unit = self.optional(
             bt::ITEM_PRICE_BASE_QUANTITY_UNIT_OF_MEASURE_CODE,
             line,
@@ -1034,6 +1447,15 @@ impl<'a> Builder<'a> {
         let category = self.required(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, line, vat_category);
         let rate = self.optional(bt::INVOICED_ITEM_VAT_RATE, line, percentage);
         let item = self.item(line);
+        let sum = line_sum(
+            invoiced,
+            net_amount,
+            net_price,
+            base_quantity,
+            &charges,
+            &allowances,
+        );
+        self.refuse_signs_that_disagree(line, noted_before, sum.as_ref());
         Some(InvoiceLine {
             identifier: line_identifier?,
             note,
@@ -1068,5 +1490,189 @@ impl<'a> Builder<'a> {
             lines.push(self.line(&within));
         }
         self.at_least_one(bg::LINE, lines)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use rust_decimal::Decimal;
+
+    use super::{LineSum, Sign, sign_by_sum, sign_by_totals, signs_disagree, sum_of};
+
+    fn decimal(text: &str) -> Option<Decimal> {
+        Decimal::from_str(text).ok()
+    }
+
+    #[test]
+    fn the_sign_a_value_takes_from_its_totals_follows_its_table() {
+        // The result, the sum the value is taken off, the value.
+        let table = [
+            (("100", "100", "0"), Sign::AsWritten),
+            (("90", "100", "-0.00"), Sign::AsWritten),
+            (("90", "100", "10"), Sign::AsWritten),
+            (("90", "100", "-10"), Sign::Reversed),
+            (("110", "100", "-10"), Sign::AsWritten),
+            (("110", "100", "10"), Sign::Reversed),
+            (("-90", "-100", "-10"), Sign::AsWritten),
+            (("-90", "-100", "10"), Sign::Reversed),
+            (("95", "100", "10"), Sign::Unsettled),
+            (("95", "100", "-10"), Sign::Unsettled),
+            (("90.00", "100", "10.0"), Sign::AsWritten),
+            (("90", "100", "10.001"), Sign::Unsettled),
+        ];
+        for ((result, sum, value), expected) in table {
+            assert_eq!(
+                sign_by_totals(decimal(result), decimal(sum), decimal(value)),
+                expected,
+                "{result} = {sum} - {value}"
+            );
+        }
+        // A sum less or plus its value that no number holds settles nothing,
+        // also where the other of the two would give the result.
+        let most = Some(Decimal::MAX);
+        let least = Some(Decimal::MIN);
+        assert_eq!(sign_by_totals(decimal("0"), most, most), Sign::AsWritten);
+        assert_eq!(sign_by_totals(decimal("0"), least, most), Sign::AsWritten);
+        assert_eq!(sign_by_totals(decimal("0"), most, least), Sign::AsWritten);
+        // Nothing is settled without all three numbers.
+        let ten = decimal("10");
+        assert_eq!(sign_by_totals(None, ten, ten), Sign::AsWritten);
+        assert_eq!(sign_by_totals(ten, None, ten), Sign::AsWritten);
+        assert_eq!(sign_by_totals(ten, ten, None), Sign::AsWritten);
+    }
+
+    #[test]
+    fn a_sum_is_none_where_a_number_is_missing_or_it_holds_no_number() {
+        let most = Some(Decimal::MAX);
+        assert_eq!(sum_of([decimal("1"), decimal("2.5")]), decimal("3.5"));
+        assert_eq!(sum_of([]), decimal("0"));
+        assert_eq!(sum_of([decimal("1"), None]), None);
+        assert_eq!(sum_of([most, decimal("1")]), None);
+        assert_eq!(sum_of([most, most]), None);
+        assert_eq!(sum_of([Some(Decimal::MIN), Some(Decimal::MIN)]), None);
+        // What is beyond a number in between is none, whatever follows.
+        assert_eq!(sum_of([most, most, Some(Decimal::MIN)]), None);
+    }
+
+    #[test]
+    fn the_sign_allowances_take_from_their_sum_follows_its_table() {
+        // The sum of allowances, what the allowances sum to.
+        let table = [
+            ((Some("10"), Some("10")), Sign::AsWritten),
+            ((Some("10"), Some("-10")), Sign::Reversed),
+            ((Some("-10"), Some("10")), Sign::Reversed),
+            ((Some("-10"), Some("-10")), Sign::AsWritten),
+            ((Some("0"), Some("0")), Sign::AsWritten),
+            ((Some("0"), Some("-0.00")), Sign::AsWritten),
+            ((Some("10"), Some("4")), Sign::AsWritten),
+            ((Some("10"), Some("-4")), Sign::AsWritten),
+            ((None, Some("-10")), Sign::AsWritten),
+            ((Some("10"), None), Sign::AsWritten),
+        ];
+        for ((sum, parts), expected) in table {
+            assert_eq!(
+                sign_by_sum(sum.and_then(decimal), parts.and_then(decimal)),
+                expected,
+                "{sum:?} {parts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn whether_the_signs_of_a_line_disagree_follows_its_table() {
+        // Net amount, quantity, net price, base quantity, charges,
+        // allowances.
+        let table = [
+            (["100", "2", "50", "1", "0", "0"], false),
+            (["100", "-2", "50", "1", "0", "0"], true),
+            (["-100", "2", "50", "1", "0", "0"], true),
+            (["-100", "-2", "50", "1", "0", "0"], false),
+            // Zero has no sign.
+            (["0", "0", "50", "1", "0", "0"], false),
+            (["0.00", "-2", "0", "1", "0", "0"], false),
+            (["0", "2", "50", "1", "0", "0"], false),
+            // Another amount than the net amount, either way round.
+            (["100", "2", "49", "1", "0", "0"], false),
+            (["100", "-2", "49", "1", "0", "0"], false),
+            // The price is for a hundred units.
+            (["-1", "2", "50", "100", "0", "0"], true),
+            (["1", "2", "50", "100", "0", "0"], false),
+            // Charges and allowances belong to the amount.
+            (["-95", "2", "50", "1", "5", "10"], true),
+            (["95", "2", "50", "1", "5", "10"], false),
+            (["-100", "2", "50", "1", "5", "10"], false),
+            // A rounded price: three at 0.33 are printed as 1.00.
+            (["1.00", "3", "0.33", "1", "0", "0"], false),
+            (["1.00", "-3", "0.33", "1", "0", "0"], true),
+            (["-1.00", "3", "0.33", "1", "0", "0"], true),
+            // The tolerance is 0.02 to either side, and no more.
+            (["1.00", "-1", "0.98", "1", "0", "0"], true),
+            (["1.00", "-1", "1.02", "1", "0", "0"], true),
+            (["1.00", "-1", "0.97", "1", "0", "0"], false),
+            (["1.00", "-1", "1.03", "1", "0", "0"], false),
+            // Up to 0.01 both signs lie within the tolerance: never refused.
+            (["0.01", "-1", "0.01", "1", "0", "0"], false),
+            (["-0.01", "1", "0.01", "1", "0", "0"], false),
+            (["0.02", "-1", "0.02", "1", "0", "0"], true),
+            // A third of a unit price does not divide evenly.
+            (["-0.33", "1", "1", "3", "0", "0"], true),
+            // No price is made with a base quantity of zero.
+            (["-100", "2", "50", "0", "0", "0"], false),
+            // What is beyond a number is held against nothing.
+            (
+                [
+                    "-100",
+                    "10000000000000000",
+                    "10000000000000000",
+                    "1",
+                    "0",
+                    "0",
+                ],
+                false,
+            ),
+            (
+                [
+                    "-100",
+                    "2",
+                    "50",
+                    "1",
+                    "70000000000000000000000000000",
+                    "-70000000000000000000000000000",
+                ],
+                false,
+            ),
+            (
+                [
+                    "70000000000000000000000000000",
+                    "1",
+                    "70000000000000000000000000000",
+                    "1",
+                    "0",
+                    "0",
+                ],
+                false,
+            ),
+        ];
+        for (texts, expected) in table {
+            let [
+                net_amount,
+                quantity,
+                net_price,
+                base_quantity,
+                charges,
+                allowances,
+            ] = texts.map(|text| decimal(text).unwrap_or_default());
+            let line = LineSum {
+                net_amount,
+                quantity,
+                net_price,
+                base_quantity,
+                charges,
+                allowances,
+            };
+            assert_eq!(signs_disagree(&line), expected, "{texts:?}");
+        }
     }
 }

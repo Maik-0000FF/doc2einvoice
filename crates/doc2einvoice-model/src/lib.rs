@@ -35,7 +35,8 @@ mod unit_codes;
 mod values;
 
 pub use conversion::{
-    Adjustment, AdjustmentReason, Conversion, Problem, ProblemKind, Subject, invoice_from_draft,
+    Adjustment, AdjustmentReason, Conversion, InvoiceProfile, Problem, ProblemKind, Subject,
+    invoice_from_draft,
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
