@@ -2,17 +2,14 @@
 import type { DataTypeKind } from "./DataTypeKind";
 
 /**
- * A business term as the standard describes it.
+ * A business term as the standard describes it. Its name is not part of it:
+ * the interface takes it from its language files, by the identifier.
  */
 export type KnownTerm = { 
 /**
  * The identifier as the standard writes it, such as `BT-27`.
  */
 identifier: string, 
-/**
- * The name the standard gives it, in English.
- */
-name: string, 
 /**
  * Its semantic data type.
  */

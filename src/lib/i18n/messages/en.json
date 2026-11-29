@@ -78,6 +78,7 @@
   "draft.nothingFound": "No value of an invoice was found on the pages.",
   "draft.column.term": "Term",
   "draft.column.name": "Name",
+  "draft.column.nameInEnglish": "Name (English)",
   "draft.column.place": "Group",
   "draft.column.value": "Value",
   "draft.column.origin": "Origin",
