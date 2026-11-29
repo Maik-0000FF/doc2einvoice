@@ -263,6 +263,49 @@ fn price(entry: &Entry) -> Result<UnitPriceAmount, ProblemKind> {
     Ok(UnitPriceAmount(value))
 }
 
+/// What the totals say about the sign of a value they are made with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    /// The value stands as the draft holds it.
+    AsWritten,
+    /// The value stands with the other sign.
+    Reversed,
+    /// Neither sign makes the totals add up.
+    Unsettled,
+}
+
+/// The sign of a value that is taken off a sum, settled by the result the
+/// page prints: `result = sum - value`.
+///
+/// Many pages print the sum of allowances and the paid amount with a minus,
+/// and the standard takes both off as positive values. Which way a page
+/// means its value is read from its own totals, and from nothing else: the
+/// value is reversed only where the reversed one alone makes them add up.
+/// Each number is given as the draft holds it, before the signs of a credit
+/// note are reversed; reversing all of them leaves the outcome as it is.
+///
+/// | Value        | Adds up as written | Adds up reversed | Sign       |
+/// |--------------|--------------------|------------------|------------|
+/// | zero         | either             | either           | as written |
+/// | not zero     | yes                | no               | as written |
+/// | not zero     | no                 | yes              | reversed   |
+/// | not zero     | no                 | no               | unsettled  |
+/// | not zero     | yes                | yes              | cannot be: the two differ by twice the value |
+/// | none         | not asked          | not asked        | as written: nothing to settle |
+/// | any, without a result or a sum | not asked | not asked | as written: what is missing is named where it is read |
+fn sign_by_totals(result: Option<Decimal>, sum: Option<Decimal>, value: Option<Decimal>) -> Sign {
+    let (Some(result), Some(sum), Some(value)) = (result, sum, value) else {
+        return Sign::AsWritten;
+    };
+    if value.is_zero() || result == sum - value {
+        Sign::AsWritten
+    } else if result == sum + value {
+        Sign::Reversed
+    } else {
+        Sign::Unsettled
+    }
+}
+
 /// Builds an invoice from the entries of a draft.
 pub struct Builder<'a> {
     reader: Reader<'a>,
@@ -383,31 +426,67 @@ impl<'a> Builder<'a> {
     /// A number whose sign is reversed with those of a credit note, and names
     /// the reversal. A value of zero has no sign to reverse.
     fn signed(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Decimal> {
-        let reverse = self.reverse;
-        let mut written = None;
-        let value = self.read(term, within, asked_for, |entry| {
-            let value = number(entry)?;
-            if reverse && !value.is_zero() {
-                written = Some(entry.text.clone());
-                Ok(-value)
-            } else {
-                Ok(value)
-            }
-        })?;
-        if let Some(written) = written {
-            self.adjustments.push(Adjustment {
-                term,
-                within: within.to_vec(),
-                reason: AdjustmentReason::CreditNoteSign,
-                written,
-            });
+        self.signed_as(term, within, asked_for, Sign::AsWritten)
+    }
+
+    /// A number whose sign follows the credit note and what the totals say
+    /// about it. Each reversal is named with its reason; a value of zero has
+    /// no sign to reverse.
+    ///
+    /// | Credit note reversed | Totals say | Value stated   | Named as                |
+    /// |----------------------|------------|----------------|-------------------------|
+    /// | no                   | as written | as written     | nothing                 |
+    /// | yes                  | as written | reversed       | sign of the credit note |
+    /// | no                   | reversed   | reversed       | sign by the totals      |
+    /// | yes                  | reversed   | as written     | nothing: the two reversals undo each other |
+    /// | either               | unsettled  | none           | refused: sign not settled |
+    fn signed_as(
+        &mut self,
+        term: u16,
+        within: &[Occurrence],
+        asked_for: bool,
+        sign: Sign,
+    ) -> Option<Decimal> {
+        let written = self.read(term, within, asked_for, |entry| {
+            number(entry).map(|value| (value, entry.text.clone()))
+        });
+        let (value, text) = written?;
+        if value.is_zero() {
+            return Some(value);
         }
-        Some(value)
+        let reason = match (self.reverse, sign) {
+            (_, Sign::Unsettled) => {
+                self.note(term, within, ProblemKind::SignNotSettled);
+                return None;
+            }
+            (false, Sign::AsWritten) | (true, Sign::Reversed) => return Some(value),
+            (true, Sign::AsWritten) => AdjustmentReason::CreditNoteSign,
+            (false, Sign::Reversed) => AdjustmentReason::SignByTotals,
+        };
+        self.adjustments.push(Adjustment {
+            term,
+            within: within.to_vec(),
+            reason,
+            written: text,
+        });
+        Some(-value)
     }
 
     /// An amount. Its sign is reversed with those of a credit note.
     fn amount(&mut self, term: u16, within: &[Occurrence], asked_for: bool) -> Option<Amount> {
-        let value = self.signed(term, within, asked_for)?;
+        self.amount_as(term, within, asked_for, Sign::AsWritten)
+    }
+
+    /// An amount whose sign follows the credit note and what the totals say
+    /// about it.
+    fn amount_as(
+        &mut self,
+        term: u16,
+        within: &[Occurrence],
+        asked_for: bool,
+        sign: Sign,
+    ) -> Option<Amount> {
+        let value = self.signed_as(term, within, asked_for, sign)?;
         match amount_of(value) {
             Ok(amount) => Some(amount),
             Err(problem) => {
@@ -849,10 +928,53 @@ impl<'a> Builder<'a> {
         adjustments
     }
 
+    /// A total as the draft holds it, without taking it up: none where the
+    /// draft holds none, contradicts itself, or holds no number.
+    fn written_total(&self, term: u16) -> Option<Decimal> {
+        self.reader
+            .peek(term, &[])
+            .and_then(|text| form::number(text).ok())
+    }
+
+    /// A total the standard does not ask for, as the draft holds it: zero
+    /// where the draft holds none, and none where it holds no number.
+    fn written_or_zero(&self, term: u16) -> Option<Decimal> {
+        match self.reader.peek(term, &[]) {
+            Some(text) => form::number(text).ok(),
+            None => Some(Decimal::ZERO),
+        }
+    }
+
+    /// The totals. The sum of allowances and the paid amount take their sign
+    /// from the totals they are taken off:
+    ///
+    /// - the total without VAT is the sum of the lines, less the allowances,
+    ///   plus the charges (BR-CO-13);
+    /// - the amount due is the total with VAT, less what is paid, plus the
+    ///   rounding amount (BR-CO-16).
     fn totals(&mut self) -> Option<DocumentTotals> {
         let top: &[Occurrence] = &[];
+        let allowance_sign = sign_by_totals(
+            self.written_total(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT),
+            self.written_total(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT)
+                .zip(self.written_or_zero(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL))
+                .map(|(lines, charges)| lines + charges),
+            self.written_total(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
+        );
+        let paid_sign = sign_by_totals(
+            self.written_total(bt::AMOUNT_DUE_FOR_PAYMENT),
+            self.written_total(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT)
+                .zip(self.written_or_zero(bt::ROUNDING_AMOUNT))
+                .map(|(total, rounding)| total + rounding),
+            self.written_total(bt::PAID_AMOUNT),
+        );
         let line_net_total = self.amount(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, top, true);
-        let allowance_total = self.amount(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, top, false);
+        let allowance_total = self.amount_as(
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+            top,
+            false,
+            allowance_sign,
+        );
         let charge_total = self.amount(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, top, false);
         let total_without_vat = self.amount(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, top, true);
         let vat_total = self.amount(bt::INVOICE_TOTAL_VAT_AMOUNT, top, false);
@@ -862,7 +984,7 @@ impl<'a> Builder<'a> {
             false,
         );
         let total_with_vat = self.amount(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, top, true);
-        let paid = self.amount(bt::PAID_AMOUNT, top, false);
+        let paid = self.amount_as(bt::PAID_AMOUNT, top, false, paid_sign);
         let rounding = self.amount(bt::ROUNDING_AMOUNT, top, false);
         let due_for_payment = self.amount(bt::AMOUNT_DUE_FOR_PAYMENT, top, true);
         Some(DocumentTotals {
@@ -1068,5 +1190,49 @@ impl<'a> Builder<'a> {
             lines.push(self.line(&within));
         }
         self.at_least_one(bg::LINE, lines)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use rust_decimal::Decimal;
+
+    use super::{Sign, sign_by_totals};
+
+    fn decimal(text: &str) -> Option<Decimal> {
+        Decimal::from_str(text).ok()
+    }
+
+    #[test]
+    fn the_sign_a_value_takes_from_its_totals_follows_its_table() {
+        // The result, the sum the value is taken off, the value.
+        let table = [
+            (("100", "100", "0"), Sign::AsWritten),
+            (("90", "100", "-0.00"), Sign::AsWritten),
+            (("90", "100", "10"), Sign::AsWritten),
+            (("90", "100", "-10"), Sign::Reversed),
+            (("110", "100", "-10"), Sign::AsWritten),
+            (("110", "100", "10"), Sign::Reversed),
+            (("-90", "-100", "-10"), Sign::AsWritten),
+            (("-90", "-100", "10"), Sign::Reversed),
+            (("95", "100", "10"), Sign::Unsettled),
+            (("95", "100", "-10"), Sign::Unsettled),
+            (("90.00", "100", "10.0"), Sign::AsWritten),
+            (("90", "100", "10.001"), Sign::Unsettled),
+        ];
+        for ((result, sum, value), expected) in table {
+            assert_eq!(
+                sign_by_totals(decimal(result), decimal(sum), decimal(value)),
+                expected,
+                "{result} = {sum} - {value}"
+            );
+        }
+        // Nothing is settled without all three numbers.
+        let ten = decimal("10");
+        assert_eq!(sign_by_totals(None, ten, ten), Sign::AsWritten);
+        assert_eq!(sign_by_totals(ten, None, ten), Sign::AsWritten);
+        assert_eq!(sign_by_totals(ten, ten, None), Sign::AsWritten);
     }
 }

@@ -167,3 +167,44 @@ fn a_credit_note_printed_with_positive_amounts_conforms_to_en16931() {
     assert_clean(&ubl(&invoice, UblDocument::CreditNote), Profile::En16931);
     assert_clean(&cii(&invoice), Profile::En16931);
 }
+
+/// A page that prints what it takes off with a minus: an allowance of 10.00
+/// on the lines, and 7.10 already paid. The invoice states both without the
+/// minus, and adds up.
+#[test]
+fn allowances_and_a_paid_amount_printed_with_a_minus_conform_to_en16931() {
+    let allowance = [Occurrence {
+        group: bg::ALLOWANCE,
+        index: 0,
+    }];
+    let mut draft = draft(INVOICE, "");
+    let reprinted = [
+        (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "90.00"),
+        (bt::INVOICE_TOTAL_VAT_AMOUNT, "17.10"),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "107.10"),
+        (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+        (bt::VAT_CATEGORY_TAXABLE_AMOUNT, "90.00"),
+        (bt::VAT_CATEGORY_TAX_AMOUNT, "17.10"),
+    ];
+    for entry in &mut draft.entries {
+        if let Some((_, text)) = reprinted.iter().find(|(term, _)| *term == entry.term) {
+            (*text).clone_into(&mut entry.text);
+        }
+    }
+    draft.entries.extend([
+        entry(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &allowance, "10.00"),
+        entry(
+            bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+            &allowance,
+            "S",
+        ),
+        entry(bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE, &allowance, "19"),
+        entry(bt::DOCUMENT_LEVEL_ALLOWANCE_REASON, &allowance, "Discount"),
+        entry(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[], "-10.00"),
+        entry(bt::PAID_AMOUNT, &[], "-7.10"),
+    ]);
+    let invoice = made(&draft, EN16931);
+
+    assert_clean(&ubl(&invoice, UblDocument::Invoice), Profile::En16931);
+    assert_clean(&cii(&invoice), Profile::En16931);
+}
