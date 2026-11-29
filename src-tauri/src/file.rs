@@ -155,6 +155,34 @@ mod tests {
         Ok(())
     }
 
+    /// A name that is not valid Unicode is shown with the character that
+    /// stands for what cannot be shown; the file is read all the same.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_unicode_is_shown_with_replacement_characters() -> io::Result<()> {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let directory = TempDir::new()?;
+        // "caf", a byte that begins no character in UTF-8, ".bin".
+        let name = OsString::from_vec(b"caf\xE9.bin".to_vec());
+        let path = directory.path().join(name);
+        // Not every file system takes such a name; where it does not, there
+        // is no such file to read.
+        if fs::write(&path, CONTENT).is_err() {
+            return Ok(());
+        }
+
+        assert_eq!(
+            read(&path, LIMIT),
+            Ok(FileBytes {
+                file_name: "caf\u{FFFD}.bin".to_owned(),
+                bytes: CONTENT.to_vec(),
+            })
+        );
+        Ok(())
+    }
+
     #[test]
     fn the_size_limit_given_is_allowed_and_one_byte_more_is_not() -> io::Result<()> {
         let directory = TempDir::new()?;
