@@ -1503,6 +1503,179 @@ fn the_allowances_take_their_sign_from_their_sum() {
     assert_eq!(invoice(with_base).allowances[0].base_amount, amount("100"));
 }
 
+/// The entries given, with the text of a term of the first line set.
+fn set_in_first_line(mut entries: Vec<Entry>, term: u16, text: &str) -> Vec<Entry> {
+    let line = [at(bg::LINE, 0)];
+    entries.retain(|entry| !(entry.term == term && entry.within == line));
+    entries.push(entry(term, &line, text));
+    entries
+}
+
+/// Every row of the table of the quantity a price is for.
+#[test]
+fn the_quantity_a_price_is_for_follows_its_table() {
+    let line = [at(bg::LINE, 0)];
+    let refused = [
+        ("0", ProblemKind::BaseQuantityNotPositive),
+        ("-0", ProblemKind::BaseQuantityNotPositive),
+        ("0.00", ProblemKind::BaseQuantityNotPositive),
+        ("-1", ProblemKind::BaseQuantityNotPositive),
+        ("-0.5", ProblemKind::BaseQuantityNotPositive),
+        ("one", ProblemKind::NotANumber),
+        (" ", ProblemKind::Blank),
+    ];
+    for (text, kind) in refused {
+        assert_eq!(
+            problems(set_in_first_line(
+                least(),
+                bt::ITEM_PRICE_BASE_QUANTITY,
+                text
+            )),
+            [term_problem(bt::ITEM_PRICE_BASE_QUANTITY, &line, kind)],
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        problems(with(vec![
+            entry(bt::ITEM_PRICE_BASE_QUANTITY, &line, "1").formed_after(scheme("0088", None))
+        ])),
+        [term_problem(
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            &line,
+            ProblemKind::SchemeNotAllowed
+        )]
+    );
+    // The least draft invoices two units at 50 for 100.00; a price of 5000
+    // for a hundred units makes the same.
+    let per_hundred = set_in_first_line(
+        set_in_first_line(least(), bt::ITEM_NET_PRICE, "5000"),
+        bt::ITEM_PRICE_BASE_QUANTITY,
+        "100",
+    );
+    assert_eq!(
+        invoice(per_hundred).lines.first().price.base_quantity,
+        Some(Quantity(decimal("100")))
+    );
+    assert_eq!(invoice(least()).lines.first().price.base_quantity, None);
+}
+
+/// A line whose quantity and price make its net amount with the other sign
+/// is refused, with the quantity and the net amount named.
+#[test]
+fn a_line_that_makes_its_net_amount_with_the_other_sign_is_refused() {
+    let line = [at(bg::LINE, 0)];
+    let disagree = [
+        term_problem(bt::INVOICED_QUANTITY, &line, ProblemKind::LineSignsDisagree),
+        term_problem(
+            bt::INVOICE_LINE_NET_AMOUNT,
+            &line,
+            ProblemKind::LineSignsDisagree,
+        ),
+    ];
+
+    // Two units at 50 for 100.00, with the sign of one of the two changed.
+    assert_eq!(
+        problems(set_in_first_line(least(), bt::INVOICED_QUANTITY, "-2")),
+        disagree
+    );
+    assert_eq!(
+        problems(set_in_first_line(
+            least(),
+            bt::INVOICE_LINE_NET_AMOUNT,
+            "-100.00"
+        )),
+        disagree
+    );
+    // Both changed, the line adds up again.
+    assert!(
+        convert(set_in_first_line(
+            set_in_first_line(least(), bt::INVOICED_QUANTITY, "-2"),
+            bt::INVOICE_LINE_NET_AMOUNT,
+            "-100.00"
+        ))
+        .is_ok()
+    );
+    // A credit note line printed as two units at -10.00 for -20.00, whose
+    // price alone was set right: its signs are reversed with the credit note,
+    // and the quantity then says the opposite of the net amount.
+    assert_eq!(
+        problems(set_in_first_line(
+            credit_note("381", "-"),
+            bt::INVOICED_QUANTITY,
+            "2"
+        )),
+        disagree
+    );
+    // Another amount than the net amount is left to the rules of the profile.
+    assert!(convert(set_in_first_line(least(), bt::ITEM_NET_PRICE, "49")).is_ok());
+    assert!(
+        convert(set_in_first_line(
+            set_in_first_line(least(), bt::INVOICED_QUANTITY, "-2"),
+            bt::ITEM_NET_PRICE,
+            "49"
+        ))
+        .is_ok()
+    );
+    // A rounded price: three units at 0.33 are printed as 1.00, and the
+    // sign of the quantity alone says the opposite.
+    let rounded = |quantity: &str| {
+        let mut entries = least();
+        for (term, text) in [
+            (bt::INVOICED_QUANTITY, quantity),
+            (bt::ITEM_NET_PRICE, "0.33"),
+            (bt::INVOICE_LINE_NET_AMOUNT, "1.00"),
+        ] {
+            entries = set_in_first_line(entries, term, text);
+        }
+        entries
+    };
+    assert!(convert(rounded("3")).is_ok());
+    assert_eq!(problems(rounded("-3")), disagree);
+    // Numbers too large to be multiplied are held against nothing.
+    assert!(
+        convert(set_in_first_line(
+            set_in_first_line(least(), bt::INVOICED_QUANTITY, "10000000000000000"),
+            bt::ITEM_NET_PRICE,
+            "10000000000000000"
+        ))
+        .is_ok()
+    );
+    // What else is wrong with the line is named in the same run.
+    let mut both = problems(set_in_first_line(
+        set_in_first_line(least(), bt::INVOICED_QUANTITY, "-2"),
+        bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+        "Q",
+    ));
+    both.sort_by_key(|(subject, _, _)| match subject {
+        Subject::Term(term) | Subject::Group(term) => *term,
+    });
+    assert_eq!(
+        both,
+        [
+            disagree[0].clone(),
+            disagree[1].clone(),
+            term_problem(
+                bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+                &line,
+                ProblemKind::UnknownCode
+            ),
+        ]
+    );
+    // A line whose amount cannot be reckoned is not held against it.
+    assert_eq!(
+        problems(set_in_first_line(
+            set_in_first_line(least(), bt::INVOICED_QUANTITY, "-2"),
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            "0"
+        )),
+        [term_problem(
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            &line,
+            ProblemKind::BaseQuantityNotPositive
+        )]
+    );
+}
+
 /// An amount so large that two of it are beyond what a number holds.
 const HUGE: &str = "70000000000000000000000000000";
 

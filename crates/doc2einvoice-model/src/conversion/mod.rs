@@ -46,7 +46,12 @@
 //! Whoever has such a price corrected settles what belongs to it as well:
 //! with the net price the invoiced quantity, which makes the net amount of
 //! the line with it, and with the discount or the gross price the other two
-//! prices. The conversion does not check that a corrected line adds up.
+//! prices. A line whose quantity and price make its net amount with the
+//! other sign is refused: it was corrected in part. The product is held
+//! against the amount with a tolerance, because a page may print a rounded
+//! price; whether it gives the amount is left to the validation rules, where
+//! the profile has a rule for it. EN 16931 has none, XRechnung warns
+//! (PEPPOL-EN16931-R120).
 //!
 //! # The sign of allowances and of the paid amount
 //!
@@ -110,9 +115,14 @@ pub enum ProblemKind {
     /// A price of one unit is negative: the net price, the gross price, or
     /// the discount between the two. Whoever has it corrected settles what
     /// belongs to it as well: with the net price the invoiced quantity, with
-    /// the discount or the gross price the other two prices. The conversion
-    /// does not check that the line adds up afterwards.
+    /// the discount or the gross price the other two prices.
     NegativePrice,
+    /// The quantity a price of one unit is for (BT-149) is zero or negative.
+    BaseQuantityNotPositive,
+    /// The invoiced quantity and the price of a line make its net amount
+    /// with the other sign. It is noted for the quantity and for the net
+    /// amount: one of the two has the wrong sign.
+    LineSignsDisagree,
     /// The totals do not add up, whichever sign the value taken off them
     /// has: the total without VAT is not the sum of the lines less the
     /// allowances (BT-107) plus the charges, or the amount due is not the
@@ -239,6 +249,8 @@ fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
 /// | says the same thing twice                                    | the invoice                 |
 /// | holds a text that is empty or not in its form                | refused, by its kind        |
 /// | holds a negative price of one unit, on any kind of invoice   | refused: negative price     |
+/// | holds a price base quantity that is zero or negative         | refused: base quantity not positive |
+/// | holds a line whose quantity and price make its net amount with the other sign | refused: line signs disagree |
 /// | counts lines 0 and 2 without 1                               | refused: gap                |
 /// | counts a line with a number far beyond any count             | refused: one gap            |
 /// | holds an entry where its term cannot stand, or an unknown one | refused                    |
