@@ -290,6 +290,8 @@ fn readable(term: u16, data_type: DataType) -> &'static str {
             | bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
             _,
         ) => "S",
+        // Zero takes its sign from no total, whatever the totals of the draft.
+        (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL | bt::PAID_AMOUNT, _) => "0.00",
         (_, DataType::Amount) => "10.00",
         (_, DataType::Date) => "2026-11-21",
         (_, DataType::Percentage) => "19",
@@ -1115,4 +1117,388 @@ fn a_price_of_one_unit_follows_its_table_on_every_invoice() {
             ProblemKind::Missing
         )]
     );
+}
+
+/// The entries given, with the text of each term named set: replaced where
+/// the invoice as a whole holds the term, added where it does not.
+fn set(mut entries: Vec<Entry>, texts: &[(u16, &str)]) -> Vec<Entry> {
+    for (term, text) in texts {
+        entries.retain(|entry| !(entry.term == *term && entry.within.is_empty()));
+        entries.push(entry(*term, &[], text));
+    }
+    entries
+}
+
+/// The value a conversion states for a total, and the reversals it names for
+/// it, each with the text of the draft and its reason.
+type Settled = Result<(Option<Amount>, Vec<(String, AdjustmentReason)>), Vec<ProblemKind>>;
+
+fn settled(entries: Vec<Entry>, term: u16) -> Settled {
+    match convert(entries) {
+        Ok(conversion) => {
+            let totals = &conversion.invoice.totals;
+            let stated = if term == bt::PAID_AMOUNT {
+                totals.paid
+            } else {
+                totals.allowance_total
+            };
+            let named = conversion
+                .adjustments
+                .into_iter()
+                .filter(|adjustment| adjustment.term == term)
+                .map(|adjustment| (adjustment.written, adjustment.reason))
+                .collect();
+            Ok((stated, named))
+        }
+        Err(problems) => Err(problems
+            .into_iter()
+            .filter(|problem| problem.subject == Subject::Term(term))
+            .map(|problem| problem.kind)
+            .collect()),
+    }
+}
+
+fn by_totals(written: &str) -> Vec<(String, AdjustmentReason)> {
+    vec![(written.to_owned(), AdjustmentReason::SignByTotals)]
+}
+
+/// The rows of the table of a sign settled by the totals, for the sum of
+/// allowances: the least draft sums its lines to 100.00.
+#[test]
+fn the_sum_of_allowances_takes_its_sign_from_the_total_without_vat() {
+    let table: [(&[(u16, &str)], Settled); 12] = [
+        // As the standard states it.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "10.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "90.00"),
+            ],
+            Ok((amount("10"), Vec::new())),
+        ),
+        // Printed with a minus because it is taken off.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-10.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "90.00"),
+            ],
+            Ok((amount("10"), by_totals("-10.00"))),
+        ),
+        // A negative sum of allowances the totals bear out stays negative.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-10.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "110.00"),
+            ],
+            Ok((amount("-10"), Vec::new())),
+        ),
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "10.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "110.00"),
+            ],
+            Ok((amount("-10"), by_totals("10.00"))),
+        ),
+        // The charges belong to the sum.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-10.00"),
+                (bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL, "5.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "95.00"),
+            ],
+            Ok((amount("10"), by_totals("-10.00"))),
+        ),
+        (
+            &[(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-0.00")],
+            Ok((amount("0"), Vec::new())),
+        ),
+        // The totals are asked only for a sign: without a sum of allowances,
+        // or with zero for it, totals that do not add up are left to the
+        // rules.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "0"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "95.00"),
+            ],
+            Ok((amount("0"), Vec::new())),
+        ),
+        (
+            &[(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "95.00")],
+            Ok((None, Vec::new())),
+        ),
+        // Neither sign makes the totals add up.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-10.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "95.00"),
+            ],
+            Err(vec![ProblemKind::TotalsDoNotAddUp]),
+        ),
+        (
+            &[(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "10.00")],
+            Err(vec![ProblemKind::TotalsDoNotAddUp]),
+        ),
+        // Without a total that is a number nothing is settled; the total is
+        // what is named.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "-10.00"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "ninety"),
+            ],
+            Err(Vec::new()),
+        ),
+        // A value that is no amount is named as that, and settles nothing.
+        (
+            &[
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "10.001"),
+                (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "90.00"),
+            ],
+            Err(vec![ProblemKind::TooManyDecimals]),
+        ),
+    ];
+    for (texts, expected) in table {
+        assert_eq!(
+            settled(set(least(), texts), bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
+            expected,
+            "{texts:?}"
+        );
+    }
+}
+
+/// The same table for the paid amount: the least draft totals 119.00 with
+/// VAT.
+#[test]
+fn the_paid_amount_takes_its_sign_from_the_amount_due() {
+    let table: [(&[(u16, &str)], Settled); 8] = [
+        (
+            &[
+                (bt::PAID_AMOUNT, "19.00"),
+                (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            ],
+            Ok((amount("19"), Vec::new())),
+        ),
+        (
+            &[
+                (bt::PAID_AMOUNT, "-19.00"),
+                (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            ],
+            Ok((amount("19"), by_totals("-19.00"))),
+        ),
+        // The rounding amount belongs to the sum.
+        (
+            &[
+                (bt::PAID_AMOUNT, "-18.99"),
+                (bt::ROUNDING_AMOUNT, "-0.01"),
+                (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            ],
+            Ok((amount("18.99"), by_totals("-18.99"))),
+        ),
+        (
+            &[
+                (bt::PAID_AMOUNT, "-18.99"),
+                (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            ],
+            Err(vec![ProblemKind::TotalsDoNotAddUp]),
+        ),
+        (
+            &[(bt::PAID_AMOUNT, "19.00")],
+            Err(vec![ProblemKind::TotalsDoNotAddUp]),
+        ),
+        (&[(bt::PAID_AMOUNT, "0")], Ok((amount("0"), Vec::new()))),
+        // Without a paid amount, or with zero for it, an amount due that
+        // does not add up is left to the rules.
+        (
+            &[
+                (bt::PAID_AMOUNT, "0"),
+                (bt::AMOUNT_DUE_FOR_PAYMENT, "100.00"),
+            ],
+            Ok((amount("0"), Vec::new())),
+        ),
+        (
+            &[(bt::AMOUNT_DUE_FOR_PAYMENT, "100.00")],
+            Ok((None, Vec::new())),
+        ),
+    ];
+    for (texts, expected) in table {
+        assert_eq!(
+            settled(set(least(), texts), bt::PAID_AMOUNT),
+            expected,
+            "{texts:?}"
+        );
+    }
+}
+
+/// Totals that add up with neither sign are refused together: every total
+/// of the sum the draft holds is named, because nothing says which of them
+/// is not what the page prints.
+#[test]
+fn totals_that_do_not_add_up_are_named_together() {
+    let refused = |terms: &[u16]| -> Vec<(Subject, Vec<Occurrence>, ProblemKind)> {
+        terms
+            .iter()
+            .map(|term| term_problem(*term, &[], ProblemKind::TotalsDoNotAddUp))
+            .collect()
+    };
+
+    // The least draft holds no sum of charges and no rounding amount.
+    assert_eq!(
+        problems(set(
+            least(),
+            &[(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, "10.00")]
+        )),
+        refused(&[
+            bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL,
+            bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+        ])
+    );
+    assert_eq!(
+        problems(set(
+            least(),
+            &[(bt::PAID_AMOUNT, "19.00"), (bt::ROUNDING_AMOUNT, "0.01"),]
+        )),
+        refused(&[
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            bt::PAID_AMOUNT,
+            bt::ROUNDING_AMOUNT,
+            bt::AMOUNT_DUE_FOR_PAYMENT,
+        ])
+    );
+}
+
+/// On a credit note printed with negative amounts every sign is reversed,
+/// and what the totals say about the sum of allowances comes on top: printed
+/// the other way round than the totals, it stays as it is printed.
+#[test]
+fn a_sign_settled_by_the_totals_meets_the_signs_of_a_credit_note() {
+    let printed_negative = |allowances: &str| {
+        set(
+            credit_note("381", "-"),
+            &[
+                (bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, "-20.00"),
+                (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, allowances),
+            ],
+        )
+    };
+
+    // -15.00 = -20.00 - (-5.00): the page takes its negative sum off.
+    assert_eq!(
+        settled(
+            printed_negative("-5.00"),
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL
+        ),
+        Ok((
+            amount("5"),
+            vec![("-5.00".to_owned(), AdjustmentReason::CreditNoteSign)]
+        ))
+    );
+    // -15.00 = -20.00 + 5.00: the two reversals undo each other.
+    assert_eq!(
+        settled(
+            printed_negative("5.00"),
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL
+        ),
+        Ok((amount("5"), Vec::new()))
+    );
+    assert_eq!(
+        settled(
+            printed_negative("4.00"),
+            bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL
+        ),
+        Err(vec![ProblemKind::TotalsDoNotAddUp])
+    );
+}
+
+/// The least draft with allowances of the amounts given, a sum of allowances
+/// and the total without VAT that goes with 10.00 taken off.
+fn with_allowances(amounts: &[&str], sum: &str) -> Vec<Entry> {
+    let mut entries = set(
+        least(),
+        &[
+            (bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, sum),
+            (bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "90.00"),
+        ],
+    );
+    for (index, amount) in amounts.iter().enumerate() {
+        let within = [at(bg::ALLOWANCE, index)];
+        entries.extend([
+            entry(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &within, amount),
+            entry(bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE, &within, "S"),
+        ]);
+    }
+    entries
+}
+
+/// The amounts of the allowances an invoice states, and the texts of those
+/// whose sign was settled by the totals.
+fn allowance_amounts(entries: Vec<Entry>) -> (Vec<Decimal>, Vec<String>) {
+    let Ok(conversion) = convert(entries) else {
+        unreachable!("refused")
+    };
+    let amounts = conversion
+        .invoice
+        .allowances
+        .iter()
+        .map(|allowance| allowance.amount.value())
+        .collect();
+    let reversed = conversion
+        .adjustments
+        .into_iter()
+        .filter(|adjustment| {
+            adjustment.term == bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT
+                && adjustment.reason == AdjustmentReason::SignByTotals
+        })
+        .map(|adjustment| adjustment.written)
+        .collect();
+    (amounts, reversed)
+}
+
+/// The rows of the table of the single allowances, which follow their sum.
+#[test]
+fn the_allowances_take_their_sign_from_their_sum() {
+    let texts = |written: &[&str]| -> Vec<String> {
+        written.iter().map(|text| (*text).to_owned()).collect()
+    };
+    // A page that prints the sum and each allowance with a minus.
+    assert_eq!(
+        allowance_amounts(with_allowances(&["-10.00"], "-10.00")),
+        (vec![decimal("10")], texts(&["-10.00"]))
+    );
+    assert_eq!(
+        allowance_amounts(with_allowances(&["-4.00", "-6.00"], "-10.00")),
+        (vec![decimal("4"), decimal("6")], texts(&["-4.00", "-6.00"]))
+    );
+    // Only the sum, or only the allowance, is printed with a minus.
+    assert_eq!(
+        allowance_amounts(with_allowances(&["10.00"], "-10.00")),
+        (vec![decimal("10")], texts(&[]))
+    );
+    assert_eq!(
+        allowance_amounts(with_allowances(&["-10.00"], "10.00")),
+        (vec![decimal("10")], texts(&["-10.00"]))
+    );
+    // Allowances that give their sum with neither sign are left to the rule.
+    assert_eq!(
+        allowance_amounts(with_allowances(&["-4.00"], "-10.00")),
+        (vec![decimal("-4")], texts(&[]))
+    );
+    // Without a sum there is nothing to hold them against.
+    let no_sum: Vec<Entry> = with_allowances(&["-10.00"], "0")
+        .into_iter()
+        .filter(|entry| entry.term != bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL)
+        .collect();
+    assert_eq!(
+        allowance_amounts(set(
+            no_sum,
+            &[(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, "100.00")]
+        )),
+        (vec![decimal("-10")], texts(&[]))
+    );
+    // The amount an allowance is taken of goes with it.
+    let mut with_base = with_allowances(&["-10.00"], "-10.00");
+    with_base.push(entry(
+        bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT,
+        &[at(bg::ALLOWANCE, 0)],
+        "-100.00",
+    ));
+    assert_eq!(invoice(with_base).allowances[0].base_amount, amount("100"));
 }
