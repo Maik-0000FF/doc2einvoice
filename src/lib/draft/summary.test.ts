@@ -20,7 +20,9 @@ import {
   pageNoteMessages,
   pageOf,
   placeOf,
+  placeholderKey,
   PROBLEM_KEYS,
+  problemTone,
 } from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
@@ -226,5 +228,28 @@ describe('the texts of the conversion', () => {
         groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
       }),
     ).toEqual({ name: 'draft.conversion.incomplete', values: { count: 3 } });
+  });
+});
+
+describe('problemTone and placeholderKey', () => {
+  it('show a value still to be filled in as a task and every other problem as an error', () => {
+    const tones = Object.keys(PROBLEM_KEYS).map((kind) => [kind, problemTone(kind as never)]);
+    const warnings = tones.filter(([, tone]) => tone === 'warning').map(([kind]) => kind);
+
+    expect(warnings).toEqual(['missing', 'gap']);
+  });
+
+  // | Data type                                 | Example shown  |
+  it.each([
+    ['date', 'draft.placeholder.date'],
+    ['amount', 'draft.placeholder.number'],
+    ['unitPriceAmount', 'draft.placeholder.number'],
+    ['quantity', 'draft.placeholder.number'],
+    ['percentage', 'draft.placeholder.number'],
+    ['text', undefined],
+    ['identifier', undefined],
+    ['code', undefined],
+  ] as const)('gives a field of type %s the example %s', (dataType, key) => {
+    expect(placeholderKey(dataType)).toBe(key);
   });
 });

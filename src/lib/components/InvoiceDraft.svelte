@@ -38,7 +38,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pageNoteMessages,
     pageOf,
     placeOf,
+    placeholderKey,
     PROBLEM_KEYS,
+    problemTone,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -210,8 +212,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
+  // An example of the form the value of a place is written in, if its data
+  // type has one.
+  function placeholderOf(slot: DraftSlot): string | undefined {
+    const key = slot.term === null ? undefined : placeholderKey(slot.term.dataType);
+    return key === undefined ? undefined : i18n.t(key);
+  }
+
   // A problem of a group, named with the occurrence it concerns, or with the
-  // group alone where it concerns the group as a whole.
+  // group alone where it concerns the group as a whole. For a gap, the
+  // occurrences the conversion names end with the first one of the group
+  // that is missing, so the group is named with its number.
   function groupProblemText(problem: GroupProblem): string {
     const place = placeOf(problem, groupNameOf);
     const group =
@@ -267,13 +278,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <TextField
     value={fieldText(slot)}
     label={i18n.t('draft.field.label', { term: termOf(slot) })}
+    placeholder={placeholderOf(slot)}
     disabled={busy || !slot.settable}
     oncommit={(text: string) =>
       changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
   />
   <!-- Each kind of problem stands once at a place. -->
   {#each slot.problems as problem (problem)}
-    <Note tone="danger">{i18n.t(PROBLEM_KEYS[problem])}</Note>
+    <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}
   {#if slot.adjustment !== null}
     <Note tone="warning">{messageText(adjustmentMessage(slot.adjustment))}</Note>
@@ -360,7 +372,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {/each}
     <!-- The problems of groups keep the order the conversion found them in. -->
     {#each draft.groupProblems as problem, index (index)}
-      <Note tone="danger">{groupProblemText(problem)}</Note>
+      <Note tone={problemTone(problem.kind)}>{groupProblemText(problem)}</Note>
     {/each}
     {#if draft.slots.length === 0}
       <Note>{i18n.t('draft.nothingFound')}</Note>

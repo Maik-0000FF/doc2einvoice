@@ -8,6 +8,7 @@
 
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
+import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
@@ -176,6 +177,10 @@ export function adjustmentMessage(adjustment: AdjustmentView): Message {
  * | complete    | it does                                      |
  * | incomplete  | how many problems stand in the way           |
  * | failed      | the conversion failed, the values are kept   |
+ *
+ * The count is that of the problems shown: each kind once at each place, and
+ * each problem of a group. Totals that do not add up count once for every
+ * total they are shown at, though one of them is wrong.
  */
 export function conversionMessage(draft: InvoiceDraft): Message {
   switch (draft.conversion) {
@@ -190,4 +195,35 @@ export function conversionMessage(draft: InvoiceDraft): Message {
     case 'failed':
       return { name: 'draft.conversion.failed' };
   }
+}
+
+/**
+ * How urgently a problem is shown: a value still to be filled in is a task
+ * that lies ahead, a value that is wrong is an error.
+ *
+ * | Problem                                        | Tone     |
+ * | ---------------------------------------------- | -------- |
+ * | a value or an occurrence the invoice still needs | warning |
+ * | any other                                      | danger   |
+ */
+export function problemTone(kind: ProblemKindView): 'warning' | 'danger' {
+  return kind === 'missing' || kind === 'gap' ? 'warning' : 'danger';
+}
+
+/**
+ * The example a field shows while it is empty: the form a draft writes the
+ * value of its data type in. Values of the other types are written as the
+ * page prints them and get none.
+ */
+const PLACEHOLDER_KEYS: Readonly<Partial<Record<DataTypeKind, MessageKey>>> = {
+  date: 'draft.placeholder.date',
+  amount: 'draft.placeholder.number',
+  unitPriceAmount: 'draft.placeholder.number',
+  quantity: 'draft.placeholder.number',
+  percentage: 'draft.placeholder.number',
+};
+
+/** The text an empty field shows of the form its value is written in, if it shows one. */
+export function placeholderKey(dataType: DataTypeKind): MessageKey | undefined {
+  return PLACEHOLDER_KEYS[dataType];
 }
