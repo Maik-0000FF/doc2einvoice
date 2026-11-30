@@ -4,21 +4,21 @@
 // The hint follows pointer, focus and keys around the control it explains.
 // The table of what it does stands beside the component (Tooltip.svelte);
 // each case below is one of its lines. Whether a hint is shown is read from
-// its class: the pause before it appears is a matter of style, not of state.
+// its class. The pauses come from the style; the tests set them on the
+// element around the control and let the time pass by hand.
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Button from './Button.svelte';
 import TextField from './TextField.svelte';
-
-/** A snippet that draws a text, as the label of a button. */
-function textSnippet(text: string): ReturnType<typeof createRawSnippet> {
-  return createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
-}
+import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, millisecondsOf } from './tooltip.ts';
 
 const HINT = 'Sets exactly this value.';
 const SHOWN = 'tooltip__hint--shown';
+const HOVER_PAUSE = 500;
+const FOCUS_PAUSE = 300;
+const JUST_BEFORE = 1;
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -29,6 +29,11 @@ interface Drawn {
   hint: HTMLElement;
 }
 
+/** A snippet that draws a text, as the label of a button. */
+function textSnippet(text: string): ReturnType<typeof createRawSnippet> {
+  return createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
+}
+
 function parts(selector: string): Drawn {
   flushSync();
   const wrapper = target.querySelector<HTMLElement>('.tooltip');
@@ -37,6 +42,8 @@ function parts(selector: string): Drawn {
   if (wrapper === null || control === null || hint === null) {
     throw new Error('the hint was not drawn');
   }
+  wrapper.style.setProperty(HOVER_DELAY_TOKEN, `${String(HOVER_PAUSE)}ms`);
+  wrapper.style.setProperty(FOCUS_DELAY_TOKEN, `${String(FOCUS_PAUSE)}ms`);
   return { wrapper, control, hint };
 }
 
@@ -53,8 +60,16 @@ function shown({ hint }: Drawn): boolean {
   return hint.classList.contains(SHOWN);
 }
 
-function pointer(element: HTMLElement, type: 'pointerenter' | 'pointerleave'): void {
-  element.dispatchEvent(new PointerEvent(type));
+function wait(milliseconds: number): void {
+  vi.advanceTimersByTime(milliseconds);
+  flushSync();
+}
+
+function pointer(
+  element: HTMLElement,
+  type: 'pointerenter' | 'pointerleave' | 'pointerdown',
+): void {
+  element.dispatchEvent(new PointerEvent(type, { bubbles: type === 'pointerdown' }));
   flushSync();
 }
 
@@ -70,7 +85,20 @@ function key(element: HTMLElement, name: string): KeyboardEvent {
   return event;
 }
 
+// Whether a key pressed in the control reaches what lies around the hint.
+function reaches(drawn: Drawn, name: string): { reached: boolean; event: KeyboardEvent } {
+  let reached = false;
+  const listen = (): void => {
+    reached = true;
+  };
+  target.addEventListener('keydown', listen);
+  const event = key(drawn.control, name);
+  target.removeEventListener('keydown', listen);
+  return { reached, event };
+}
+
 beforeEach(() => {
+  vi.useFakeTimers();
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -81,10 +109,28 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
+  vi.useRealTimers();
+});
+
+describe('millisecondsOf', () => {
+  it.each([
+    ['500ms', 500],
+    ['0.5s', 500],
+    [' 500ms ', 500],
+    ['0ms', 0],
+    ['0s', 0],
+    ['', 0],
+    ['500', 0],
+    ['-1s', 0],
+    ['fast', 0],
+    ['1e3ms', 0],
+  ])('reads %j as %d milliseconds', (value, milliseconds) => {
+    expect(millisecondsOf(value)).toBe(milliseconds);
+  });
 });
 
 describe('Tooltip', () => {
-  it('describes the control by the hint', () => {
+  it('describes the control by the hint, whose text is always there', () => {
     const drawn = button();
 
     expect(drawn.control.getAttribute('aria-describedby')).toBe(drawn.hint.id);
@@ -92,10 +138,13 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
-  it('is shown while the pointer is on the control or the hint, and gone after', () => {
+  it('is shown once the pause for hovering is over, and gone when the pointer leaves', () => {
     const drawn = button();
 
     pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE - JUST_BEFORE);
+    expect(shown(drawn)).toBe(false);
+    wait(JUST_BEFORE);
     expect(shown(drawn)).toBe(true);
     // The hint lies inside the element around the control: moving onto it
     // does not leave.
@@ -103,54 +152,80 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
-  it('is shown while the focus is inside, and stays while the pointer is on it', () => {
+  it('is never shown when the pointer leaves before the pause is over', () => {
     const drawn = button();
 
-    focus(drawn.control, 'focusin');
-    expect(shown(drawn)).toBe(true);
     pointer(drawn.wrapper, 'pointerenter');
-    focus(drawn.control, 'focusout', document.body);
-    expect(shown(drawn)).toBe(true);
+    wait(HOVER_PAUSE - JUST_BEFORE);
     pointer(drawn.wrapper, 'pointerleave');
+    wait(HOVER_PAUSE);
+
     expect(shown(drawn)).toBe(false);
   });
 
-  it('closes on Escape and lets the key go no further', () => {
+  it('is shown after the pause for focus while the keyboard focus is inside', () => {
     const drawn = button();
-    let reached = false;
-    target.addEventListener('keydown', () => {
-      reached = true;
-    });
-    focus(drawn.control, 'focusin');
 
-    const escape = key(drawn.control, 'Escape');
+    focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
+    expect(shown(drawn)).toBe(true);
+    // The pointer joining and leaving changes nothing while the focus stays.
+    pointer(drawn.wrapper, 'pointerenter');
+    pointer(drawn.wrapper, 'pointerleave');
+    expect(shown(drawn)).toBe(true);
+    focus(drawn.control, 'focusout', document.body);
+    expect(shown(drawn)).toBe(false);
+  });
+
+  it('is not held by the focus a click gives, and goes when the pointer leaves', () => {
+    const drawn = button();
+
+    pointer(drawn.wrapper, 'pointerenter');
+    pointer(drawn.control, 'pointerdown');
+    focus(drawn.control, 'focusin');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
+    pointer(drawn.wrapper, 'pointerleave');
 
     expect(shown(drawn)).toBe(false);
-    expect(escape.defaultPrevented).toBe(true);
+  });
+
+  it('closes on Escape while shown and lets the key go no further', () => {
+    const drawn = button();
+    focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
+
+    const { reached, event } = reaches(drawn, 'Escape');
+
+    expect(shown(drawn)).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
     expect(reached).toBe(false);
   });
 
-  it('lets Escape go on to the control while it is not shown', () => {
+  it('lets Escape go on while the hint is not shown yet, and does not show it after', () => {
     const drawn = button();
-    let reached = false;
-    target.addEventListener('keydown', () => {
-      reached = true;
-    });
+    focus(drawn.control, 'focusin');
 
-    key(drawn.control, 'Escape');
+    const { reached, event } = reaches(drawn, 'Escape');
+    wait(FOCUS_PAUSE);
 
     expect(reached).toBe(true);
+    expect(event.defaultPrevented).toBe(false);
+    expect(shown(drawn)).toBe(false);
+  });
+
+  it('lets Escape go on to the control while there is no hint at all', () => {
+    const drawn = button();
+
+    expect(reaches(drawn, 'Escape').reached).toBe(true);
   });
 
   it('closes on any other key and lets it go on to the control', () => {
     const drawn = button();
-    let reached = false;
-    target.addEventListener('keydown', () => {
-      reached = true;
-    });
     focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
 
-    key(drawn.control, 'a');
+    const { reached } = reaches(drawn, 'a');
 
     expect(shown(drawn)).toBe(false);
     expect(reached).toBe(true);
@@ -159,10 +234,12 @@ describe('Tooltip', () => {
   it('is shown again once pointer and focus have left and come back', () => {
     const drawn = button();
     focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
     key(drawn.control, 'Escape');
 
     focus(drawn.control, 'focusout', document.body);
     focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
 
     expect(shown(drawn)).toBe(true);
   });
@@ -171,6 +248,7 @@ describe('Tooltip', () => {
     const drawn = button(true);
 
     pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
 
     expect((drawn.control as HTMLButtonElement).disabled).toBe(true);
     expect(shown(drawn)).toBe(true);
@@ -195,6 +273,7 @@ describe('Tooltip at a text field', () => {
     field.value = 'RE-2';
     field.dispatchEvent(new Event('input', { bubbles: true }));
     focus(field, 'focusin');
+    wait(FOCUS_PAUSE);
     expect(shown(drawn)).toBe(true);
 
     key(field, 'Escape');
