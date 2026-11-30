@@ -9,9 +9,10 @@
  * appearance is set on :root, the dark one below on [data-theme='dark'],
  * which the application always sets itself (theme.ts), also when it follows
  * the system: so each colour stands once per appearance and nowhere else.
- * Every colour of the light appearance that is not the same in both is set
- * again in the dark block; tokens.test.ts checks that, and the contrast of
- * every text and control against the grounds it stands on.
+ * A colour that is the same in both stands once in a block set for both.
+ * Every other colour of the light appearance is set again in the dark block;
+ * tokens.test.ts checks that, and the contrast of every text and control
+ * against the grounds it stands on.
  */
 
 :root {
@@ -76,10 +77,10 @@
   --tooltip-layer: 10;
   --tooltip-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 
-  /* The view of the pages of a PDF (PdfView.svelte): paper on a muted ground,
-     and the pause after a change of size before the pages are drawn anew, so
-     that resizing does not draw every step. */
-  --color-paper: #ffffff;
+  /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
+     in both appearances) on a muted ground, and the pause after a change of
+     size before the pages are drawn anew, so that resizing does not draw
+     every step. */
   --color-pdf-ground: #e4e7ec;
   --pdf-page-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
   --pdf-redraw-pause: 150ms;
@@ -87,13 +88,20 @@
   --pdf-pane-height: 85vh;
   --pdf-page-field-width: 4em;
 
+  /* The width of the frame around the values of the row being edited. */
+  --pdf-mark-frame-width: 2px;
+}
+
+/* Colours that are the same in both appearances, set once for both. */
+:root,
+:root[data-theme='dark'] {
+  /* A page of a PDF is paper, white in the dark appearance as well. */
+  --color-paper: #ffffff;
   /* The marks on a page of the PDF: a highlighter over the values of the row
      pointed at, a frame around those of the row being edited. They lie on
-     paper, which is white in the dark appearance as well, so they are the
-     same in both. */
+     the paper, so they do not change with the appearance either. */
   --color-pdf-mark-fill: rgb(255 212 0 / 45%);
   --color-pdf-mark-frame: #e8590c;
-  --pdf-mark-frame-width: 2px;
 }
 
 :root[data-theme='dark'] {

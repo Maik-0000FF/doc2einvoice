@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The colours of both appearances in tokens.css: each one the light
-// appearance sets is set again for the dark one, unless it is the same in
-// both, and every text and control stands out enough from the grounds it is
+// appearance sets is set again for the dark one, unless it stands in the block
+// set for both, and every text and control stands out enough from the grounds it is
 // drawn on (WCAG 2.2: 4.5:1 for text, 1.4.3; 3:1 for the borders of controls
 // and the focus ring, 1.4.11).
 
@@ -17,9 +17,6 @@ import { THEME_ATTRIBUTE } from './theme.ts';
 /** The selectors the two appearances hang on. */
 const LIGHT = ':root';
 const DARK = `:root[${THEME_ATTRIBUTE}='dark']`;
-
-/** Colours that are the same in both appearances: the paper of a PDF page. */
-const SAME_IN_BOTH = new Set(['--color-paper']);
 
 const TEXT = 4.5;
 const NON_TEXT = 3;
@@ -43,16 +40,31 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
 ];
 
-/** The colour tokens each selector sets. */
-function colours(): Map<string, Map<string, string>> {
+/** The colour tokens of the light appearance, of the dark one, and of the block for both. */
+function colours(): {
+  light: Map<string, string>;
+  dark: Map<string, string>;
+  both: Map<string, string>;
+} {
   const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
-  const found = new Map<string, Map<string, string>>();
+  const found = {
+    light: new Map<string, string>(),
+    dark: new Map<string, string>(),
+    both: new Map<string, string>(),
+  };
   postcss.parse(css).walkRules((rule) => {
-    const set = found.get(rule.selector) ?? new Map<string, string>();
+    const selectors = new Set(rule.selectors);
+    const set =
+      selectors.has(LIGHT) && selectors.has(DARK)
+        ? found.both
+        : selectors.has(DARK)
+          ? found.dark
+          : selectors.has(LIGHT)
+            ? found.light
+            : undefined;
     rule.walkDecls(/^--color-/u, (declaration) => {
-      set.set(declaration.prop, declaration.value);
+      set?.set(declaration.prop, declaration.value);
     });
-    found.set(rule.selector, set);
   });
   return found;
 }
@@ -88,9 +100,7 @@ function contrast(one: string, other: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const all = colours();
-const light = all.get(LIGHT) ?? new Map<string, string>();
-const dark = all.get(DARK) ?? new Map<string, string>();
+const { light, dark, both } = colours();
 
 describe('the contrast formula', () => {
   it.each([
@@ -104,13 +114,18 @@ describe('the contrast formula', () => {
 
 describe('tokens.css', () => {
   it('sets every colour of the light appearance again for the dark one', () => {
-    const differing = [...light.keys()].filter((token) => !SAME_IN_BOTH.has(token));
-    expect([...dark.keys()].sort()).toEqual(differing.sort());
+    expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
+  });
+
+  it('sets a colour for both appearances only there', () => {
+    const twice = [...both.keys()].filter((token) => light.has(token) || dark.has(token));
+    expect(twice).toEqual([]);
+    expect(both.size).toBeGreaterThan(0);
   });
 
   describe.each([
-    ['light', light],
-    ['dark', { get: (token: string) => dark.get(token) ?? light.get(token) }],
+    ['light', { get: (token: string) => light.get(token) ?? both.get(token) }],
+    ['dark', { get: (token: string) => dark.get(token) ?? both.get(token) }],
   ])('in the %s appearance', (_name, theme) => {
     const value = (token: string): string => {
       const found = theme.get(token);

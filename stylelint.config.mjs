@@ -4,6 +4,10 @@
 // Colours stand in one place: the design tokens. Everywhere else a colour is
 // refused in every form it can take, so that a change of the light or the dark
 // appearance is made there and nowhere else.
+//
+// What this does not see: a colour written in the markup (a `style:`
+// directive of a component) or in TypeScript (drawn on a canvas, say). Neither
+// occurs; a colour there would come from a token as well.
 
 /** The functions that write a colour. */
 const COLOUR_FUNCTIONS = [
