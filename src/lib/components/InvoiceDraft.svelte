@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     failed,
     fieldText,
     keyOf,
+    marksOf,
     occurrencesOf,
     originOf,
     pagesOf,
@@ -54,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+  import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
@@ -100,6 +102,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The pages are shown beside the form until the user hides them.
   let pdfShown = $state(true);
   const draftId = $derived(draft?.id ?? 0);
+  // The rows of the draft the user points at and edits, by their keys: the
+  // view of the PDF marks where their values stand.
+  let pointedKey = $state<string>();
+  let focusedKey = $state<string>();
+  const marksAt = (key: string | undefined): PageLocation[] => {
+    const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
+    return row === undefined ? [] : marksOf(row);
+  };
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
   const profiles = $derived(
@@ -465,6 +475,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 pages={draft.pages}
                 source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
                 say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+                pointed={marksAt(pointedKey)}
+                focused={marksAt(focusedKey)}
+                {focusedKey}
               />
             {/key}
           {/if}
@@ -486,7 +499,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {#if draft.slots.length === 0}
           <Note>{i18n.t('draft.nothingFound')}</Note>
         {:else}
-          <Table {columns} rows={draft.slots} key={slotKey} />
+          <Table
+            {columns}
+            rows={draft.slots}
+            key={slotKey}
+            onpoint={(slot: DraftSlot | undefined) => {
+              pointedKey = slot === undefined ? undefined : keyOf(slot);
+            }}
+            onfocusrow={(slot: DraftSlot | undefined) => {
+              focusedKey = slot === undefined ? undefined : keyOf(slot);
+            }}
+          />
         {/if}
       </div>
     </div>

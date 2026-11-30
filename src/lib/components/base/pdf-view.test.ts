@@ -8,12 +8,14 @@ import {
   anchorAt,
   drawnWidth,
   hintOf,
+  markBox,
   nextStep,
   pageAt,
   pageOfTyped,
   POINT_IN_CSS,
   scaleOf,
   scrollFor,
+  scrollToShow,
   TOOLBAR,
   VIEW_ACTIONS,
   ZOOM_CHOICES,
@@ -189,5 +191,36 @@ describe('anchorAt and scrollFor', () => {
 
   it('holds nothing without pages', () => {
     expect(anchorAt([], { left: 0, top: 0 }, { x: 0, y: 0 })).toBeUndefined();
+  });
+});
+
+describe('markBox', () => {
+  const place = { page: 0, left: 10, top: 20, right: 50, bottom: 30 };
+  it.each([
+    [place, 1, 0, 0, { left: 8, top: 18, width: 44, height: 16.5 }],
+    [place, 2, 0, 0, { left: 16, top: 36, width: 88, height: 33 }],
+    [place, 1, 100, 200, { left: 108, top: 218, width: 44, height: 16.5 }],
+    [{ ...place, right: 10, bottom: 20 }, 1, 0, 0, { left: 8, top: 18, width: 4, height: 4 }],
+  ])('marks %j at scale %d from %d, %d as %j', (mark, scale, left, top, box) => {
+    expect(markBox(mark, scale, { left, top })).toEqual(box);
+  });
+});
+
+describe('scrollToShow', () => {
+  const view = { left: 0, top: 0, width: 100, height: 100 };
+  const box = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    width,
+    height,
+  });
+  it.each([
+    [box(10, 10, 20, 20), undefined],
+    [box(10, 150, 20, 20), { left: 0, top: 110 }],
+    [box(10, 95, 20, 20), { left: 0, top: 55 }],
+    [box(150, 10, 20, 20), { left: 110, top: 0 }],
+    [box(10, 0, 20, 300), { left: 0, top: 100 }],
+  ])('shows %j by scrolling to %j', (shown, target) => {
+    expect(scrollToShow(shown, view)).toEqual(target);
   });
 });

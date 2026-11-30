@@ -399,3 +399,79 @@ export function scrollFor(
     top: box.top + anchor.down * box.height - anchor.inView.y,
   };
 }
+
+/** A place on a page to mark, in points of the page as it is shown, from its top left. */
+export interface PageMark {
+  readonly page: number;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * The share of the height of a mark added below it: a place reaches from the
+ * height of the font down to the baseline, and the descenders of g, p, y and
+ * the comma hang below that.
+ */
+export const DESCENT_SHARE = 0.25;
+
+/** The points a mark reaches beyond the place on every side, so that it does not cut into the text. */
+export const MARK_MARGIN = 2;
+
+/**
+ * The box of a mark in CSS pixels, from `origin`: the top left of its page
+ * within the content to scroll to it, or 0, 0 to draw it within the page.
+ *
+ * | Place (left, top, right, bottom) | Scale | Origin   | Box (left, top, width × height) |
+ * | -------------------------------- | ----- | -------- | ------------------------------- |
+ * | 10, 20, 50, 30                   | 1     | 0, 0     | 8, 18, 44 × 16.5                |
+ * | 10, 20, 50, 30                   | 2     | 0, 0     | 16, 36, 88 × 33                 |
+ * | 10, 20, 50, 30                   | 1     | 100, 200 | 108, 218, 44 × 16.5             |
+ * | 10, 20, 10, 20 (no size)         | 1     | 0, 0     | 8, 18, 4 × 4                    |
+ */
+export function markBox(
+  mark: PageMark,
+  scale: number,
+  origin: { readonly left: number; readonly top: number },
+): PageBox {
+  const height = Math.max(0, mark.bottom - mark.top);
+  const width = Math.max(0, mark.right - mark.left);
+  return {
+    left: origin.left + (mark.left - MARK_MARGIN) * scale,
+    top: origin.top + (mark.top - MARK_MARGIN) * scale,
+    width: (width + 2 * MARK_MARGIN) * scale,
+    height: (height * (1 + DESCENT_SHARE) + 2 * MARK_MARGIN) * scale,
+  };
+}
+
+/**
+ * Where to scroll so that a box is in sight, or nothing if it is already:
+ * across and down each on their own, the box set in the middle of the view.
+ *
+ * | Box (left, top, w × h) | View (left, top, w × h) | Scroll to              |
+ * | ---------------------- | ----------------------- | ---------------------- |
+ * | 10, 10, 20 × 20        | 0, 0, 100 × 100         | nothing: in sight      |
+ * | 10, 150, 20 × 20       | 0, 0, 100 × 100         | left stays 0, top 110  |
+ * | 10, 95, 20 × 20        | 0, 0, 100 × 100         | top 55: partly in sight|
+ * | 150, 10, 20 × 20       | 0, 0, 100 × 100         | left 110, top stays 0  |
+ * | 10, 0, 20 × 300        | 0, 0, 100 × 100         | top 100: larger than the view, its middle |
+ */
+export function scrollToShow(
+  box: PageBox,
+  view: PageBox,
+): { left: number; top: number } | undefined {
+  const inSight = (start: number, size: number, viewStart: number, viewSize: number): boolean =>
+    start >= viewStart && start + size <= viewStart + viewSize;
+  const middle = (start: number, size: number, viewSize: number): number =>
+    start + size / 2 - viewSize / 2;
+  const across = inSight(box.left, box.width, view.left, view.width);
+  const down = inSight(box.top, box.height, view.top, view.height);
+  if (across && down) {
+    return undefined;
+  }
+  return {
+    left: across ? view.left : middle(box.left, box.width, view.width),
+    top: down ? view.top : middle(box.top, box.height, view.height),
+  };
+}
