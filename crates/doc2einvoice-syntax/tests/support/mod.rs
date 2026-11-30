@@ -24,15 +24,15 @@ use doc2einvoice_model::{
     RequiredSchemeIdentifier, Seller, SupportingDocument, TaxRepresentative, UnitPriceAmount,
     VatBreakdown, VatCategory, VatPoint,
 };
-use doc2einvoice_validation::{Profile, ValidationReport, Validator};
+use doc2einvoice_validation::{PEPPOL_BILLING_PROCESS, Profile, ValidationReport, Validator};
 use rust_decimal::Decimal;
 
-/// The specification identifier of EN 16931 (BT-24).
-pub const EN16931: &str = "urn:cen.eu:en16931:2017";
-/// The specification identifier of the CIUS XRechnung 3.0 (BT-24).
-pub const XRECHNUNG: &str = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";
-/// The default business process of the Peppol network (BT-23).
-pub const BUSINESS_PROCESS: &str = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
+/// The specification identifier of EN 16931 (BT-24), as the profile states it.
+pub const EN16931: &str = Profile::En16931.specification_identifier();
+/// The specification identifier of XRechnung (BT-24), as the profile states it.
+pub const XRECHNUNG: &str = Profile::XRechnung.specification_identifier();
+/// The business process the program gives an XRechnung (BT-23).
+pub const BUSINESS_PROCESS: &str = PEPPOL_BILLING_PROCESS;
 
 /// A credit note (UNTDID 1001).
 pub const CREDIT_NOTE: &str = "381";

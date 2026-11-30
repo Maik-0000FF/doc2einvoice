@@ -49,7 +49,7 @@ mod xml_schema;
 pub use embedded::EmbeddedFile;
 pub use error::{RuleSetError, ValidationError, XmlSchemaError};
 pub use nesting::MAX_NESTING_DEPTH;
-pub use profile::Profile;
+pub use profile::{EN16931_IDENTIFIER, PEPPOL_BILLING_PROCESS, Profile, XRECHNUNG_IDENTIFIER};
 pub use report::{RuleSetResult, SchemaFinding, Severity, ValidationFinding, ValidationReport};
 pub use rule_set::{RuleSet, RuleSetInfo};
 pub use specification::{RuleCoverage, specification_identifier};
