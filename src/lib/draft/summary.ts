@@ -66,7 +66,7 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
  */
 export function placeOf(entry: DraftEntry): string {
   return entry.within
-    .map((place) => `${place.group} ${String(place.index + FIRST_SHOWN)}`)
+    .map((place) => `${place.groupIdentifier} ${String(place.occurrence.index + FIRST_SHOWN)}`)
     .join(PLACE_SEPARATOR);
 }
 

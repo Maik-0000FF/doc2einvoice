@@ -7,26 +7,72 @@
 //! and asks for changes, so that there is one draft and one place that says
 //! where a value came from.
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
-use doc2einvoice_model::Draft;
+use doc2einvoice_model::{Draft, Entry};
 
-/// A draft with the file it was read from.
+use super::edit::Slot;
+
+/// A draft with the file it was read from, and what the user changed of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
     /// The name of the file, without its directory.
     pub file_name: String,
-    /// What was found on its pages, and what was changed since.
+    /// The values as they stand now: what was found on the pages, with what
+    /// the user changed in its place. Only this is made into an invoice.
     pub draft: Draft,
+    /// What stood at a place before the user first changed it there, for a
+    /// place the user changed: the values found there, or nothing if none
+    /// were. It is shown beside the value of the user and brought back on
+    /// request, and never made into an invoice.
+    pub read: BTreeMap<Slot, Vec<Entry>>,
+    /// How often the draft was changed since it was read.
+    pub revision: u64,
 }
 
-/// A request for a draft, from the moment a file was chosen for it.
+impl Held {
+    /// A draft just read from the file named, not changed yet.
+    #[must_use]
+    pub const fn read_from(file_name: String, draft: Draft) -> Self {
+        Self {
+            file_name,
+            draft,
+            read: BTreeMap::new(),
+            revision: FIRST_REVISION,
+        }
+    }
+}
+
+/// The revision of a draft that was not changed since it was read.
+pub const FIRST_REVISION: u64 = 0;
+
+/// The identifier of a draft, from the moment a file was chosen for it.
 ///
 /// Only the latest request decides what is held: on Linux a second file
 /// dialog can be opened while the first is still running, and the window
-/// shows the answer of the latest one.
+/// shows the answer of the latest one. A change names the draft it is meant
+/// for by this identifier, so that it never reaches a draft read after it.
+///
+/// It counts the files chosen since the program started. The interface holds
+/// it as a number of JavaScript, which is exact up to 2^53: far more files
+/// than are ever chosen in one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Request(u64);
+pub struct DraftId(u64);
+
+impl DraftId {
+    /// The identifier the interface was given as a number.
+    #[must_use]
+    pub const fn from_number(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// The identifier as the interface is given it.
+    #[must_use]
+    pub const fn number(self) -> u64 {
+        self.0
+    }
+}
 
 #[derive(Debug, Default)]
 struct State {
@@ -46,31 +92,38 @@ struct State {
 /// | a file is chosen and the work fails         | nothing: it is let go before the file is read |
 /// | a later request began before this one ended | what the later request leaves      |
 /// | a thread failed while it held the draft     | nothing: the draft it was changing may be half done |
+///
+/// | Change of a draft                           | Done                               |
+/// |---------------------------------------------|------------------------------------|
+/// | for the draft that is held                  | yes                                |
+/// | for a draft a later request let go          | no                                 |
+/// | while a later request reads its file        | no: nothing is held                |
+/// | after the latest file was refused           | no: nothing is held                |
 #[derive(Debug, Default)]
 pub struct DraftSession(Mutex<State>);
 
 impl DraftSession {
     /// Begins a request for a draft and lets go of the draft that is held:
     /// the window never shows a draft beside a file it was not read from.
-    pub fn begin(&self) -> Request {
+    pub fn begin(&self) -> DraftId {
         let mut state = self.state();
         state.latest = state.latest.wrapping_add(1);
         state.held = None;
-        Request(state.latest)
+        DraftId(state.latest)
     }
 
     /// Whether no request began after this one.
     #[must_use]
-    pub fn is_latest(&self, request: Request) -> bool {
-        self.state().latest == request.0
+    pub fn is_latest(&self, id: DraftId) -> bool {
+        self.state().latest == id.0
     }
 
     /// Holds the draft of a request in place of the one held before, if no
     /// request began after it. Returns whether it is held.
     #[must_use]
-    pub fn hold(&self, request: Request, held: Held) -> bool {
+    pub fn hold(&self, id: DraftId, held: Held) -> bool {
         let mut state = self.state();
-        let latest = state.latest == request.0;
+        let latest = state.latest == id.0;
         if latest {
             state.held = Some(held);
         }
@@ -81,6 +134,22 @@ impl DraftSession {
     #[must_use]
     pub fn held(&self) -> Option<Held> {
         self.state().held.clone()
+    }
+
+    /// Changes the draft named, if it is the one held, and answers what
+    /// `change` answers; nothing if that draft is not held any more. The
+    /// change is made under the lock: no request and no other change comes
+    /// between finding the draft and changing it.
+    pub fn change<Answer>(
+        &self,
+        id: DraftId,
+        change: impl FnOnce(&mut Held) -> Answer,
+    ) -> Option<Answer> {
+        let mut state = self.state();
+        if state.latest != id.0 {
+            return None;
+        }
+        state.held.as_mut().map(change)
     }
 
     /// The state, also after a thread failed while it held it. The draft is
@@ -105,12 +174,17 @@ mod tests {
     use super::{DraftSession, Held};
 
     fn held(file_name: &str) -> Held {
-        Held {
-            file_name: file_name.to_owned(),
-            draft: Draft {
+        Held::read_from(
+            file_name.to_owned(),
+            Draft {
                 entries: vec![Entry::new(bt::INVOICE_NUMBER, file_name, Origin::Rule)],
             },
-        }
+        )
+    }
+
+    /// The name of the file of the draft held, as a change sees it.
+    fn changed_name(session: &DraftSession, id: super::DraftId) -> Option<String> {
+        session.change(id, |held| held.file_name.clone())
     }
 
     #[test]
@@ -143,10 +217,43 @@ mod tests {
     }
 
     #[test]
+    fn a_change_reaches_only_the_draft_it_names() {
+        let session = DraftSession::default();
+        let first = session.begin();
+        assert!(session.hold(first, held("first.pdf")));
+        assert_eq!(changed_name(&session, first), Some("first.pdf".to_owned()));
+
+        // A later request reads its file: nothing is held meanwhile.
+        let second = session.begin();
+        assert_eq!(changed_name(&session, first), None);
+        assert_eq!(changed_name(&session, second), None);
+
+        assert!(session.hold(second, held("second.pdf")));
+        assert_eq!(changed_name(&session, first), None);
+        assert_eq!(
+            changed_name(&session, second),
+            Some("second.pdf".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_change_after_a_refused_file_finds_no_draft() {
+        let session = DraftSession::default();
+        let first = session.begin();
+        assert!(session.hold(first, held("first.pdf")));
+
+        // The next file is refused: its request holds nothing.
+        let refused = session.begin();
+
+        assert_eq!(changed_name(&session, first), None);
+        assert_eq!(changed_name(&session, refused), None);
+    }
+
+    #[test]
     fn a_thread_that_failed_while_holding_the_draft_leaves_nothing_held() {
         let session = DraftSession::default();
-        let request = session.begin();
-        assert!(session.hold(request, held("invoice.pdf")));
+        let id = session.begin();
+        assert!(session.hold(id, held("invoice.pdf")));
 
         let failed = thread::scope(|scope| {
             scope
@@ -160,6 +267,7 @@ mod tests {
         assert!(session.0.is_poisoned());
 
         assert_eq!(session.held(), None);
+        assert_eq!(changed_name(&session, id), None);
         assert!(!session.0.is_poisoned());
         let next = session.begin();
         assert!(session.hold(next, held("next.pdf")));

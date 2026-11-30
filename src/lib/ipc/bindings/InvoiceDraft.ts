@@ -7,6 +7,16 @@ import type { PageNotes } from "./PageNotes";
  */
 export type InvoiceDraft = { 
 /**
+ * The identifier of the draft. Every change names it.
+ */
+id: number, 
+/**
+ * The revision of the draft. A draft is described this way only when it
+ * is read from its file, so this is the first revision; a command that
+ * describes a draft held again has to give its current one.
+ */
+revision: number, 
+/**
  * The name of the file, without its directory.
  */
 fileName: string, 
