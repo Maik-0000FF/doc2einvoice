@@ -12,7 +12,7 @@
 
 use doc2einvoice_model::{
     DataType, Draft, Entry, Location, Occurrence, Origin, Scheme, group_by_number, group_id,
-    term_by_number,
+    stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use serde::{Deserialize, Serialize};
@@ -328,6 +328,10 @@ pub struct DraftEntry {
     pub origin: OriginKind,
     /// Where it was found on a page, if it was.
     pub location: Option<PageLocation>,
+    /// Whether a value can be set at the place of the entry: false for a
+    /// number that is no business term and for a term at occurrences of
+    /// groups it does not stand in. Such an entry can only be removed.
+    pub settable: bool,
 }
 
 impl DraftEntry {
@@ -343,6 +347,7 @@ impl DraftEntry {
             scheme: entry.scheme.as_ref().map(EntryScheme::of),
             origin: entry.origin.into(),
             location: entry.location.as_ref().map(PageLocation::of),
+            settable: stands_at(entry.term, &entry.within).is_ok(),
         }
     }
 }
@@ -750,6 +755,26 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(4, None)]
         );
+    }
+
+    #[test]
+    fn an_entry_says_whether_a_value_can_be_set_at_its_place() {
+        /// A number the standard assigns no term.
+        const UNKNOWN: u16 = 4;
+        let line = [at(bg::LINE, 0)];
+        let entries = vec![
+            entry(bt::INVOICE_NUMBER, &[], "settable"),
+            entry(bt::ITEM_NAME, &line, "settable"),
+            entry(bt::INVOICE_NUMBER, &line, "misplaced"),
+            entry(bt::ITEM_NAME, &[], "misplaced"),
+            entry(UNKNOWN, &[], "unknown"),
+        ];
+
+        let view = InvoiceDraft::of(ID, "invoice.pdf", &Draft { entries }, Vec::new());
+
+        for shown in view.entries {
+            assert_eq!(shown.settable, shown.text == "settable", "{shown:?}");
+        }
     }
 
     #[test]
