@@ -28,6 +28,9 @@ describe('showNumber', () => {
     ['12.125', 0, '12,125'],
     ['-12.5', 0, '-12,5'],
     ['12345678901234567.89', 2, '12.345.678.901.234.567,89'],
+    ['1500', 0, '1500'],
+    ['150000', 0, '150000'],
+    ['1500000', 0, '1.500.000'],
     ['abc', 2, 'abc'],
     ['', 2, ''],
     ['1,5', 2, '1,5'],
@@ -71,15 +74,11 @@ describe('readNumber', () => {
     expect(readNumber(typed, notation)).toEqual(result);
   });
 
-  it('reads a single group as thousands where the user chose the notation', () => {
-    expect(readNumber('1.234', 'de-DE', true)).toEqual({ kind: 'number', value: '1234' });
-  });
-
   // What is shown is read back as it was, in every notation of the tables.
   it.each(['de-DE', 'en-US', 'en-GB', 'de-CH', 'fr-FR'])(
     'reads back what it shows in %s',
     (notation) => {
-      for (const draft of ['1234.50', '-12.5', '1234567.891', '0.5']) {
+      for (const draft of ['1234.50', '-12.5', '1234567.891', '0.5', '1500', '150000', '1500000']) {
         expect(readNumber(showNumber(draft, notation), notation), draft).toEqual({
           kind: 'number',
           value: draft,

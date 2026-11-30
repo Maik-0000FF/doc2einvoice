@@ -7,7 +7,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What is typed is reported when the field is left or Enter is pressed, and
   // once the owner has answered, the field shows what the owner holds then:
   // the text if the owner took it over, the old value if not. Escape brings
-  // the value of the owner back without reporting anything.
+  // the value of the owner back and reports only that the typing was given up.
   //
   // What the user is typing is never overwritten: a value the owner sets
   // meanwhile is shown once the field is left alone, and the end of a report
@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     show = (shown: string): string => shown,
     read = (typed: string): { value: string } => ({ value: typed }),
     onrefuse,
+    onrevert,
     oncommit,
   }: {
     value: string;
@@ -47,6 +48,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     read?: (typed: string) => { value: string } | { refused: Reason };
     /** Reports why a typed text cannot be read; nothing is reported to `oncommit` then. */
     onrefuse?: (reason: Reason) => void;
+    /** Reports that the user gave up what was typed: Escape, or the shown value typed again. */
+    onrevert?: () => void;
     /** Reports a value; the field waits until the owner has answered. */
     oncommit: (value: string) => Promise<void>;
   } = $props();
@@ -81,6 +84,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     if (text === shownValue) {
       typed = false;
+      onrevert?.();
       return;
     }
     const result = read(text);
@@ -129,6 +133,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       } else if (event.key === 'Escape') {
         event.preventDefault();
         showValue();
+        onrevert?.();
       }
     }}
   />

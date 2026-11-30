@@ -287,6 +287,7 @@ describe('TextField', () => {
 // | types the shown form again, Enter      | nothing            | nothing       | the shown form     |
 // | types a readable text, Enter           | the value read     | nothing       | what the owner holds, shown |
 // | types an unreadable text, Enter        | nothing            | the reason    | the typed text, to be corrected |
+// | Escape, or the shown value typed again | given up           | nothing       | the shown form     |
 describe('TextField with a shown form', () => {
   const SHOWN_OLD = '1.234,50';
   const NEW_VALUE = '99.5';
@@ -357,5 +358,36 @@ describe('TextField with a shown form', () => {
     expect(reported).toEqual([]);
     expect(refused).toEqual(['unreadable']);
     expect(field.value).toBe('99.5x');
+  });
+});
+
+describe('TextField when what was typed is given up', () => {
+  it('reports Escape, and the shown value typed again, as given up', async () => {
+    const reverted: string[] = [];
+    component = mount(TextField, {
+      target,
+      props: {
+        label: 'Amount',
+        value: OLD,
+        onrevert: () => {
+          reverted.push('given up');
+        },
+        oncommit: () => Promise.resolve(),
+      },
+    });
+    flushSync();
+    const field = target.querySelector('input');
+    if (field === null) {
+      throw new Error('the field was not drawn');
+    }
+
+    type(field, NEW);
+    press(field, 'Escape');
+    type(field, NEW);
+    type(field, OLD);
+    press(field, 'Enter');
+    await settle();
+
+    expect(reverted).toEqual(['given up', 'given up']);
   });
 });

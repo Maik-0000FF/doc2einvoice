@@ -14,6 +14,10 @@
 // what cannot be read without guessing is refused at the field and never
 // sent on. Showing works on the text of the draft and never on a number of
 // floating point, so that nothing is rounded and no digit is lost.
+//
+// Numbers are written and read with Latin digits and groups of three. A
+// notation with other digits or groups of two (as in India) is shown in that
+// form, and read back in it, not in its own.
 
 /** A number of the draft: digits, a point before the decimals, a minus in front. */
 const DRAFT_NUMBER = /^(-?)(\d+)(?:\.(\d+))?$/;
@@ -33,10 +37,13 @@ export const AMOUNT_PLACES = 2;
  * a straight apostrophe for the typographic one.
  */
 const TYPED_FOR: Readonly<Record<string, readonly string[]>> = {
-  ' ': [' ', ' '],
-  ' ': [' '],
-  '’': ["'"],
+  '\u202F': [' ', '\u00A0'],
+  '\u00A0': [' '],
+  '\u2019': ["'"],
 };
+
+/** The most digits a whole number shown without decimals has before it is grouped. */
+const UNGROUPED_DIGITS = 6;
 
 /** A number and a day the separators and the order are taken from. */
 const SAMPLE_NUMBER = 12345.6;
@@ -77,12 +84,39 @@ interface Separators {
   readonly decimal: string;
 }
 
+// The data of a notation does not change while the program runs: it is taken
+// from the platform once for each notation.
+const separatorsByNotation = new Map<string, Separators>();
+const daysByNotation = new Map<string, Intl.DateTimeFormat>();
+
 function separatorsOf(notation: string): Separators {
+  const known = separatorsByNotation.get(notation);
+  if (known !== undefined) {
+    return known;
+  }
   const parts = new Intl.NumberFormat(notation).formatToParts(SAMPLE_NUMBER);
-  return {
+  const separators = {
     group: parts.find((part) => part.type === 'group')?.value ?? '',
     decimal: parts.find((part) => part.type === 'decimal')?.value ?? '.',
   };
+  separatorsByNotation.set(notation, separators);
+  return separators;
+}
+
+/** The short form of a day in a notation, with the year in four digits. */
+function dayFormatOf(notation: string): Intl.DateTimeFormat {
+  const known = daysByNotation.get(notation);
+  if (known !== undefined) {
+    return known;
+  }
+  const format = new Intl.DateTimeFormat(notation, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: UTC,
+  });
+  daysByNotation.set(notation, format);
+  return format;
 }
 
 /**
@@ -97,7 +131,14 @@ function separatorsOf(notation: string): Separators {
  * | `12.125`               | 0      | `12,125`                     |
  * | `-12.5`                | 0      | `-12,5`                      |
  * | `12345678901234567.89` | 2      | `12.345.678.901.234.567,89`: no digit lost |
+ * | `1500`                 | 0      | `1500`: one group and no decimals would read two ways |
+ * | `150000`               | 0      | `150000`                     |
+ * | `1500000`              | 0      | `1.500.000`                  |
  * | `abc`, ``, `1,5`       | any    | unchanged: no number of the draft |
+ *
+ * What is shown is read back as it is (`readNumber`): a whole number with a
+ * single group of thousands is what the reading refuses as ambiguous, so
+ * such a number is shown without grouping.
  */
 export function showNumber(text: string, notation: string, places = 0): string {
   const match = DRAFT_NUMBER.exec(text);
@@ -106,8 +147,9 @@ export function showNumber(text: string, notation: string, places = 0): string {
   }
   const [, sign = '', whole = '', decimals = ''] = match;
   const { group, decimal } = separatorsOf(notation);
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
   const filled = decimals.padEnd(places, '0');
+  const ungrouped = filled === '' && whole.length <= UNGROUPED_DIGITS;
+  const grouped = ungrouped ? whole : whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
   return filled === '' ? `${sign}${grouped}` : `${sign}${grouped}${decimal}${filled}`;
 }
 
@@ -149,13 +191,8 @@ function escaped(text: string): string {
  * | `1,234` (`en-US`)      | ambiguous                                       |
  * | `1'234.50` (`de-CH`)   | `1234.50`: the straight apostrophe for the typographic one |
  * | `1 234,50` (`fr-FR`)   | `1234.50`: the plain space for the narrow one   |
- * | `1.234`, `settled` (`de-DE`) | `1234`: the user chose the notation       |
- *
- * `settled` says that the user chose the notation in the settings rather
- * than taking that of the system; then a single group of thousands is read
- * as one.
  */
-export function readNumber(typed: string, notation: string, settled = false): ReadNumber {
+export function readNumber(typed: string, notation: string): ReadNumber {
   const text = typed.trim();
   const { group, decimal } = separatorsOf(notation);
   const groups = [group, ...(TYPED_FOR[group] ?? [])].map(escaped).join('|');
@@ -172,9 +209,8 @@ export function readNumber(typed: string, notation: string, settled = false): Re
   const [, sign = '', whole = '', decimals] = match;
   const runs = whole.split(/\D+/);
   // One group mark and no decimals: thousands in the notation, but a decimal
-  // mark to someone used to the other one. Only a notation the user chose
-  // settles it.
-  if (decimals === undefined && runs.length === 2 && !settled) {
+  // mark to someone used to the other one.
+  if (decimals === undefined && runs.length === 2) {
     return { kind: 'ambiguous' };
   }
   const digits = runs.join('');
@@ -186,12 +222,7 @@ export function readNumber(typed: string, notation: string, settled = false): Re
 
 /** The parts of a day in the order and with the marks of a notation. */
 function dayParts(notation: string): Intl.DateTimeFormatPart[] {
-  return new Intl.DateTimeFormat(notation, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: UTC,
-  }).formatToParts(SAMPLE_DAY);
+  return dayFormatOf(notation).formatToParts(SAMPLE_DAY);
 }
 
 /**
@@ -209,12 +240,7 @@ export function showDay(text: string, notation: string): string {
   if (day === undefined) {
     return text;
   }
-  return new Intl.DateTimeFormat(notation, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: UTC,
-  }).format(day);
+  return dayFormatOf(notation).format(day);
 }
 
 /** The day a text of the draft names, if it names one that exists. */
