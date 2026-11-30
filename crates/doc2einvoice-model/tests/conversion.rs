@@ -12,10 +12,12 @@ use doc2einvoice_model::{
     TERMS, UNASSIGNED_TERMS, UnitPriceAmount, VatPoint, bg, bt, invoice_from_draft,
     repeatable_groups,
 };
+use doc2einvoice_validation::Profile;
 use rust_decimal::Decimal;
 
-/// The specification the invoices of these tests follow.
-const SPECIFICATION: &str = "urn:cen.eu:en16931:2017";
+/// The specification the invoices of these tests follow, as the profile of
+/// EN 16931 names it.
+const SPECIFICATION: &str = Profile::En16931.specification_identifier();
 /// The profile of these tests: the specification, and no business process.
 const PROFILE: InvoiceProfile<'static> = InvoiceProfile {
     specification: SPECIFICATION,

@@ -200,10 +200,9 @@ impl Profile {
 mod tests {
     use super::{RuleCoverage, specification_identifier};
     use crate::error::ValidationError;
-    use crate::profile::Profile;
+    use crate::profile::{EN16931_IDENTIFIER, Profile, XRECHNUNG_IDENTIFIER};
 
-    const XRECHNUNG_3: &str =
-        "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";
+    const XRECHNUNG_3: &str = XRECHNUNG_IDENTIFIER;
 
     fn ubl(content: &str) -> String {
         format!(
@@ -347,7 +346,7 @@ mod tests {
 
     #[test]
     fn rules_count_as_applied_only_if_they_were() {
-        const STANDARD: &str = "urn:cen.eu:en16931:2017";
+        const STANDARD: &str = EN16931_IDENTIFIER;
         const EXTENDED: &str = "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended";
         const PEPPOL: &str =
             "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0";
@@ -400,7 +399,7 @@ mod tests {
 
         for (identifier, expected) in [
             (None, Profile::En16931),
-            (Some("urn:cen.eu:en16931:2017"), Profile::En16931),
+            (Some(EN16931_IDENTIFIER), Profile::En16931),
             (Some(XRECHNUNG_3), Profile::XRechnung),
             (Some(extension.as_str()), Profile::XRechnung),
             (
