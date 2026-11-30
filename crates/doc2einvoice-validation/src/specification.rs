@@ -10,7 +10,7 @@
 
 use crate::error::ValidationError;
 use crate::nesting;
-use crate::profile::Profile;
+use crate::profile::{EN16931_IDENTIFIER, Profile};
 use crate::syntax::Syntax;
 
 const UBL_BASIC_NAMESPACE: &str =
@@ -23,9 +23,6 @@ const CII_ENTITY_NAMESPACE: &str =
 const CII_CONTEXT_ELEMENT: &str = "ExchangedDocumentContext";
 const CII_GUIDELINE_ELEMENT: &str = "GuidelineSpecifiedDocumentContextParameter";
 const CII_IDENTIFIER_ELEMENT: &str = "ID";
-
-/// The specification identifier of EN 16931 itself, without anything added.
-const EN16931_IDENTIFIER: &str = "urn:cen.eu:en16931:2017";
 
 /// What every specification identifier of an XRechnung contains, in lower
 /// case: the publisher names its specification `xrechnung` as one part of a

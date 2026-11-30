@@ -436,7 +436,7 @@ mod tests {
         let standard = written(
             directory.path(),
             "standard.xml",
-            &named("urn:cen.eu:en16931:2017"),
+            &named(Profile::En16931.specification_identifier()),
         )?;
 
         let (lines, _) = lines(&request(&[&extended, &standard]))?;
@@ -449,7 +449,7 @@ mod tests {
         let xrechnung = written(
             directory.path(),
             "xrechnung.xml",
-            &named("urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"),
+            &named(Profile::XRechnung.specification_identifier()),
         )?;
         let mut as_the_standard = request(&[&xrechnung]);
         as_the_standard.profile = Some(Profile::En16931);
