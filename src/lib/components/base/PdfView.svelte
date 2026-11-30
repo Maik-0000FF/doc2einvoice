@@ -41,7 +41,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { onMount, tick, untrack } from 'svelte';
 
   import Button from './Button.svelte';
-  import Icon from './Icon.svelte';
   import Note from './Note.svelte';
   import {
     actionOfKey,
@@ -397,14 +396,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {@const button = VIEW_ACTIONS[entry.action].button}
     {#if button !== undefined}
       <Button
+        icon={button.icon}
         label={say(button.label)}
         hint={hintOf(VIEW_ACTIONS[entry.action], say, MAC_OS)}
         onclick={() => {
           act(entry.action);
         }}
-      >
-        <Icon drawing={button.icon} />
-      </Button>
+      />
     {/if}
   {:else if entry.kind === 'zoom'}
     <Select

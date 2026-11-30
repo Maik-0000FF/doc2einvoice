@@ -10,7 +10,7 @@ import ChevronUp from '@lucide/svelte/icons/chevron-up';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
 
-import type { IconDrawing } from './Icon.svelte';
+import type { IconDrawing } from './icon.ts';
 import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
 
 /** The pixels a drawn width is rounded up to, so that a small change draws nothing anew. */

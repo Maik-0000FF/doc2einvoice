@@ -74,6 +74,18 @@
   --folded-text-height: 16rem;
   --content-width: 60rem;
 
+  /* The columns of the table of a draft keep their widths whatever a row
+     holds, so that a change in one row does not shift the others: shares of
+     the table for text, and room for two icon buttons for the actions. The
+     value takes what is left. */
+  --draft-column-term: 7%;
+  --draft-column-name: 18%;
+  --draft-column-place: 9%;
+  --draft-column-origin: 9%;
+  --draft-column-page: 5%;
+  --draft-column-read: 18%;
+  --draft-column-actions: 5.5rem;
+
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
      second, the pause desktop systems commonly wait before a tooltip. The
      same pause on focus keeps tabbing through a table from flashing a hint

@@ -38,12 +38,12 @@ function draw(size?: 'sm' | 'md'): SVGSVGElement {
 
 describe('Icon', () => {
   it.each([
-    [undefined, 'icon--md'],
-    ['sm', 'icon--sm'],
-    ['md', 'icon--md'],
+    [undefined, 'app-icon--md'],
+    ['sm', 'app-icon--sm'],
+    ['md', 'app-icon--md'],
   ] as const)('draws a vector of size %s, hidden from assistive technology', (size, sized) => {
     const drawn = draw(size);
-    expect(drawn.classList.contains('icon')).toBe(true);
+    expect(drawn.classList.contains('app-icon')).toBe(true);
     expect(drawn.classList.contains(sized)).toBe(true);
     expect(drawn.getAttribute('aria-hidden')).toBe('true');
   });

@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldText,
     keyOf,
     marksOf,
+    takeOverOf,
     occurrencesOf,
     originOf,
     pagesOf,
@@ -67,6 +68,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     setDraftProfile,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
+
+  import Check from '@lucide/svelte/icons/check';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
@@ -158,14 +163,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   const columns: readonly TableColumn<DraftSlot>[] = $derived([
-    { heading: i18n.t('draft.column.term'), cell: termCell, wrap: 'never' },
-    { heading: i18n.t('draft.column.name'), cell: nameCell },
-    { heading: i18n.t('draft.column.place'), cell: placeCell },
+    {
+      heading: i18n.t('draft.column.term'),
+      cell: termCell,
+      wrap: 'never',
+      width: 'var(--draft-column-term)',
+    },
+    { heading: i18n.t('draft.column.name'), cell: nameCell, width: 'var(--draft-column-name)' },
+    { heading: i18n.t('draft.column.place'), cell: placeCell, width: 'var(--draft-column-place)' },
+    // The value takes what the other columns leave.
     { heading: i18n.t('draft.column.value'), cell: valueCell, wrap: 'anywhere' },
-    { heading: i18n.t('draft.column.origin'), cell: originCell },
-    { heading: i18n.t('draft.column.page'), cell: pageCell, wrap: 'never' },
-    { heading: i18n.t('draft.column.read'), cell: readCell, wrap: 'anywhere' },
-    { heading: i18n.t('draft.column.actions'), cell: actionsCell, wrap: 'never' },
+    {
+      heading: i18n.t('draft.column.origin'),
+      cell: originCell,
+      width: 'var(--draft-column-origin)',
+    },
+    {
+      heading: i18n.t('draft.column.page'),
+      cell: pageCell,
+      wrap: 'never',
+      width: 'var(--draft-column-page)',
+    },
+    {
+      heading: i18n.t('draft.column.read'),
+      cell: readCell,
+      wrap: 'anywhere',
+      width: 'var(--draft-column-read)',
+    },
+    {
+      heading: i18n.t('draft.column.actions'),
+      cell: actionsCell,
+      wrap: 'never',
+      width: 'var(--draft-column-actions)',
+    },
   ]);
 
   async function read(): Promise<void> {
@@ -421,48 +451,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
       <span>{candidateText(slot, candidate)}</span>
-      <Button
-        disabled={busy || !slot.settable}
-        hint={i18n.t('draft.hint.takeOver')}
-        label={i18n.t('draft.action.takeOver.label', {
-          value: candidate.text,
-          term: termOf(slot),
-        })}
-        onclick={() => {
-          void changeAt(slot, (place) => setDraftValue(place, candidate.text, candidate.scheme));
-        }}
-      >
-        {i18n.t('draft.action.takeOver')}
-      </Button>
+      {#if takeOverOf(slot, candidate) !== 'none'}
+        <Button
+          icon={Check}
+          disabled={busy || !slot.settable || takeOverOf(slot, candidate) === 'taken'}
+          hint={i18n.t('draft.hint.takeOver')}
+          label={i18n.t('draft.action.takeOver.label', {
+            value: candidate.text,
+            term: termOf(slot),
+          })}
+          onclick={() => {
+            void changeAt(slot, (place) => setDraftValue(place, candidate.text, candidate.scheme));
+          }}
+        />
+      {/if}
     </div>
   {/each}
 {/snippet}
 {#snippet actionsCell(slot: DraftSlot)}
+  <!-- Both stand in every row, so that a row does not change its width when
+       one of them has something to do; the other waits, disabled. -->
   <div class="draft__actions">
-    {#if slot.read !== null}
-      <Button
-        disabled={busy}
-        hint={i18n.t('draft.hint.restore')}
-        label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
-        onclick={() => {
-          void changeAt(slot, restoreDraftValue);
-        }}
-      >
-        {i18n.t('draft.action.restore')}
-      </Button>
-    {/if}
-    {#if slot.entries.length > 0}
-      <Button
-        disabled={busy}
-        hint={i18n.t('draft.hint.remove')}
-        label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
-        onclick={() => {
-          void changeAt(slot, removeDraftValue);
-        }}
-      >
-        {i18n.t('draft.action.remove')}
-      </Button>
-    {/if}
+    <Button
+      icon={RotateCcw}
+      disabled={busy || slot.read === null}
+      hint={i18n.t('draft.hint.restore')}
+      label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
+      onclick={() => {
+        void changeAt(slot, restoreDraftValue);
+      }}
+    />
+    <Button
+      icon={Trash}
+      disabled={busy || slot.entries.length === 0}
+      hint={i18n.t('draft.hint.remove')}
+      label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
+      onclick={() => {
+        void changeAt(slot, removeDraftValue);
+      }}
+    />
   </div>
 {/snippet}
 

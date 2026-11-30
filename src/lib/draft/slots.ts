@@ -243,3 +243,26 @@ export function marksOf(slot: DraftSlot): PageLocation[] {
   }
   return [...places.values()];
 }
+
+/** Whether a value read is offered to be taken over, and whether that is still to do. */
+export type TakeOver = 'none' | 'offered' | 'taken';
+
+/**
+ * Whether a value read beside the field is offered to be taken over. Taking
+ * one over sets exactly that value, as typed: it is for choosing among
+ * several values. Where one value was read and the user changed it, bringing
+ * it back is what restoring does, so nothing is offered beside it.
+ *
+ * | Place                                             | The value read | Offered |
+ * | ------------------------------------------------- | -------------- | ------- |
+ * | changed, one value was read                       | that one       | none    |
+ * | changed, two were read, the field holds another   | either         | offered |
+ * | changed, two were read, the field holds this one  | this one       | taken   |
+ * | not changed, two read, the field holds none       | either         | offered |
+ */
+export function takeOverOf(slot: DraftSlot, candidate: DraftEntry): TakeOver {
+  if (slot.read !== null && slot.read.length === 1) {
+    return 'none';
+  }
+  return fieldText(slot) === candidate.text ? 'taken' : 'offered';
+}

@@ -176,6 +176,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .tooltip {
     position: relative;
     display: inline-block;
+    max-width: 100%;
   }
 
   .tooltip--wide {

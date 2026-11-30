@@ -53,12 +53,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<table class="table">
+<table class="table" class:table--fixed={columns.some((column) => column.width !== undefined)}>
   <thead>
     <tr>
       <!-- The columns never change order; the key is the one the lint rule requires. -->
       {#each columns as column, index (index)}
-        <th scope="col">{column.heading}</th>
+        <th scope="col" style:width={column.width}>{column.heading}</th>
       {/each}
     </tr>
   </thead>
@@ -124,6 +124,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-collapse: collapse;
     font-size: var(--font-size-sm);
     text-align: left;
+  }
+
+  /* The widths of the headings hold for every row. */
+  .table--fixed {
+    table-layout: fixed;
   }
 
   .table th,
