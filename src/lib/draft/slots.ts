@@ -18,6 +18,7 @@ import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
 import { editRefusalMessage, pageOf } from './summary.ts';
@@ -217,4 +218,28 @@ export function withoutProblem(shown: Shown, key: string): Shown {
   const problems = new Map(shown.problems);
   problems.delete(key);
   return { draft: shown.draft, problems };
+}
+
+/**
+ * Where the values of a place were found on the pages: the values it holds
+ * and, once changed, the ones read, each place once. A value typed or worked
+ * out has no place.
+ *
+ * | Values                                         | Places            |
+ * | ---------------------------------------------- | ----------------- |
+ * | one read on page 0                             | page 0            |
+ * | changed: typed, read on page 0                 | page 0 (the read) |
+ * | two read, on page 0 and page 1                 | page 0, page 1    |
+ * | read on page 0, and the same place read again  | page 0, once      |
+ * | typed only                                     | none              |
+ */
+export function marksOf(slot: DraftSlot): PageLocation[] {
+  const places = new Map<string, PageLocation>();
+  for (const value of [...slot.entries, ...(slot.read ?? [])]) {
+    const place = value.location;
+    if (place !== null) {
+      places.set(JSON.stringify(place), place);
+    }
+  }
+  return [...places.values()];
 }

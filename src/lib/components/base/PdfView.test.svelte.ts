@@ -14,11 +14,18 @@
 // | the wheel with Ctrl                    | the pages       | one step, nothing scrolls     |
 // | the view half as wide, at page width   | -               | the same page stays at the top |
 // | Page Down twice, padding wider than the gap | the pages  | on to the third page          |
+// | a row pointed at                       | -               | a highlight, no scroll        |
+// | another row takes the focus            | -               | a frame, scrolled into sight  |
+// | the row with the focus answered anew   | -               | no scroll                     |
+// | a row without places takes the focus   | -               | no frame, no scroll           |
+// | the focus before the pages have a size | -               | scrolled once they have one   |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PdfView from './PdfView.svelte';
+
+import type { PageMark } from './pdf-view.ts';
 
 /** Every page in these tests is a square of this many points, the view this wide at first. */
 const SIDE = 100;
@@ -64,15 +71,33 @@ async function resize(width: number): Promise<void> {
 }
 
 /** Draws the view of three pages and lets it take its size. */
+// What the owner gives the view about the rows of the draft; a test changes it.
+class Marks {
+  pointed = $state<PageMark[]>([]);
+  focused = $state<PageMark[]>([]);
+  focusedKey = $state<string>();
+}
+let marks: Marks;
+
 async function show(): Promise<void> {
   target = document.createElement('div');
   document.body.append(target);
+  marks = new Marks();
   component = mount(PdfView, {
     target,
     props: {
       pages: Array.from({ length: PAGES }, () => PAGE),
       source: (page: number, pixels: number) => `page/${String(page)}/${String(pixels)}`,
       say: (key: string) => key,
+      get pointed() {
+        return marks.pointed;
+      },
+      get focused() {
+        return marks.focused;
+      },
+      get focusedKey() {
+        return marks.focusedKey;
+      },
     },
   });
   flushSync();
@@ -254,5 +279,68 @@ describe('PdfView', () => {
     press(pages, 'PageDown');
     press(pages, 'PageDown');
     expect(scrolledTo).toEqual([start(1, side) - padding, start(2, side) - padding]);
+  });
+});
+
+describe('PdfView marking the places of a row', () => {
+  /** A place on a page, in points: at this scale a point is a CSS pixel. */
+  const place = (page: number): PageMark => ({ page, left: 10, top: 20, right: 50, bottom: 30 });
+
+  async function settle(): Promise<void> {
+    flushSync();
+    await tick();
+    flushSync();
+  }
+
+  it('highlights the places of the row pointed at, without scrolling', async () => {
+    marks.pointed = [place(0)];
+    await settle();
+    const mark = element('.pdf-view__mark--pointed', HTMLElement);
+    expect([mark.style.left, mark.style.top, mark.style.width, mark.style.height]).toEqual([
+      '8px',
+      '18px',
+      '44px',
+      '16.5px',
+    ]);
+    expect(scrolledTo).toEqual([]);
+  });
+
+  it('frames the places of another row with the focus, and scrolls them into sight', async () => {
+    marks.focused = [place(2)];
+    marks.focusedKey = 'total';
+    await settle();
+    expect(target.querySelectorAll('.pdf-view__mark--focused')).toHaveLength(1);
+    expect(scrolledTo).toHaveLength(1);
+  });
+
+  it('does not scroll again when the row with the focus is answered anew', async () => {
+    marks.focused = [place(2)];
+    marks.focusedKey = 'total';
+    await settle();
+    // The user scrolls elsewhere meanwhile; the answer to a change must not
+    // take the view back.
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    pages.scrollTop = 0;
+    pages.dispatchEvent(new Event('scroll'));
+    marks.focused = [place(2)];
+    await settle();
+    expect(scrolledTo).toHaveLength(1);
+  });
+
+  it('neither frames nor scrolls for a row without places', async () => {
+    marks.focusedKey = 'typed';
+    await settle();
+    expect(target.querySelectorAll('.pdf-view__mark--focused')).toHaveLength(0);
+    expect(scrolledTo).toEqual([]);
+  });
+
+  it('scrolls once the pages have a size, when the focus came before', async () => {
+    await resize(0);
+    marks.focused = [place(2)];
+    marks.focusedKey = 'total';
+    await settle();
+    expect(scrolledTo).toEqual([]);
+    await resize(SIDE);
+    expect(scrolledTo).toHaveLength(1);
   });
 });

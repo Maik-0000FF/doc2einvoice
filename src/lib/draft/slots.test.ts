@@ -15,6 +15,7 @@ import {
   failed,
   fieldText,
   keyOf,
+  marksOf,
   occurrencesOf,
   originOf,
   pagesOf,
@@ -223,5 +224,30 @@ describe('withoutProblem', () => {
     expect(withoutProblem(said, place).problems.has(place)).toBe(false);
     const quiet = shownOf(draft({}));
     expect(withoutProblem(quiet, place)).toBe(quiet);
+  });
+});
+
+describe('marksOf', () => {
+  const typed = entry({ origin: 'user', location: null });
+  it.each([
+    ['one read on page 0', slot({ entries: [entry({ location: onPage(0) })] }), [0]],
+    [
+      'changed: typed, read on page 0',
+      slot({ entries: [typed], read: [entry({ location: onPage(0) })] }),
+      [0],
+    ],
+    [
+      'two read, on page 0 and page 1',
+      slot({ entries: [entry({ location: onPage(0) }), entry({ location: onPage(1) })] }),
+      [0, 1],
+    ],
+    [
+      'the same place twice',
+      slot({ entries: [entry({ location: onPage(0) })], read: [entry({ location: onPage(0) })] }),
+      [0],
+    ],
+    ['typed only', slot({ entries: [typed] }), []],
+  ])('marks %s on pages %j', (_case, place, pages) => {
+    expect(marksOf(place).map((mark) => mark.page)).toEqual(pages);
   });
 });

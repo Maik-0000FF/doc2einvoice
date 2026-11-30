@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     failed,
     fieldText,
     keyOf,
+    marksOf,
     occurrencesOf,
     originOf,
     pagesOf,
@@ -54,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+  import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
@@ -68,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
+  import { whenFocusLeft } from './base/focus.ts';
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
@@ -100,6 +103,44 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The pages are shown beside the form until the user hides them.
   let pdfShown = $state(true);
   const draftId = $derived(draft?.id ?? 0);
+  // The rows of the draft the user points at and edits, by their keys: the
+  // view of the PDF marks where their values stand.
+  let pointedKey = $state<string>();
+  let focusedKey = $state<string>();
+  // The frame stays while the user looks into the PDF beside the row: the
+  // focus going from a row into the view keeps it, and leaving the view
+  // again takes it away unless a row took the focus.
+  let pdfPane = $state<HTMLElement>();
+  let rowFocused = false;
+
+  function focusRow(slot: DraftSlot | undefined, movedTo: Element | null): void {
+    rowFocused = slot !== undefined;
+    if (slot === undefined && movedTo !== null && pdfPane?.contains(movedTo) === true) {
+      return;
+    }
+    focusedKey = slot === undefined ? undefined : keyOf(slot);
+  }
+
+  function leavePdf(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node && pdfPane?.contains(next) === true) {
+      return;
+    }
+    // A row the focus goes to reports itself meanwhile; a switch to another
+    // window keeps the frame for the return.
+    whenFocusLeft(
+      () => pdfPane,
+      () => {
+        if (!rowFocused) {
+          focusedKey = undefined;
+        }
+      },
+    );
+  }
+  const marksAt = (key: string | undefined): PageLocation[] => {
+    const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
+    return row === undefined ? [] : marksOf(row);
+  };
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
   const profiles = $derived(
@@ -448,13 +489,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Button
       onclick={() => {
         pdfShown = !pdfShown;
+        // A view hidden with the focus in it reports no leaving: its frame
+        // is forgotten, so that showing it again does not scroll to it.
+        if (!pdfShown && !rowFocused) {
+          focusedKey = undefined;
+        }
       }}
     >
       {i18n.t(pdfShown ? 'draft.pdf.hide' : 'draft.pdf.show')}
     </Button>
     <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
       {#if pdfShown}
-        <div class="draft__pdf">
+        <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
           <!-- A new draft gets a view of its own: nothing of the pages of the
                draft before is kept. -->
           {#if !draft.pagesDrawable}
@@ -465,6 +511,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 pages={draft.pages}
                 source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
                 say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+                pointed={marksAt(pointedKey)}
+                focused={marksAt(focusedKey)}
+                {focusedKey}
               />
             {/key}
           {/if}
@@ -486,7 +535,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {#if draft.slots.length === 0}
           <Note>{i18n.t('draft.nothingFound')}</Note>
         {:else}
-          <Table {columns} rows={draft.slots} key={slotKey} />
+          <Table
+            {columns}
+            rows={draft.slots}
+            key={slotKey}
+            onpoint={(slot: DraftSlot | undefined) => {
+              pointedKey = slot === undefined ? undefined : keyOf(slot);
+            }}
+            onfocusrow={focusRow}
+          />
         {/if}
       </div>
     </div>
