@@ -24,8 +24,11 @@ use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::drafting;
 use crate::drafting::document::PDF_EXTENSION;
-use crate::drafting::session::DraftSession;
-use crate::drafting::view::{DraftOutcome, DraftRefusal};
+use crate::drafting::edit::{Change, Slot};
+use crate::drafting::session::{DraftId, DraftSession};
+use crate::drafting::view::{
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
+};
 use crate::notices;
 
 /// The kind of file the dialog offers for a check, as it names it.
@@ -152,6 +155,77 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
     .await
 }
 
+/// Sets the value of the user at a place of the draft named: the business
+/// term `term` at the occurrences `within`. It takes the place of what stood
+/// there.
+#[tauri::command]
+pub async fn set_draft_value(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+    text: String,
+    scheme: Option<EntryScheme>,
+) -> EditOutcome {
+    let change = Change::Set {
+        text,
+        scheme: scheme.map(Into::into),
+    };
+    change_draft(app, draft, term, within, change).await
+}
+
+/// Removes what stands at a place of the draft named: the value does not
+/// belong into the invoice.
+#[tauri::command]
+pub async fn remove_draft_value(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    change_draft(app, draft, term, within, Change::Remove).await
+}
+
+/// Brings back what was read at a place of the draft named.
+#[tauri::command]
+pub async fn restore_draft_value(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    change_draft(app, draft, term, within, Change::Restore).await
+}
+
+/// Makes a change at a place of a draft. It runs off the event loop like
+/// the other work on a draft: answers can then arrive in another order than
+/// the changes were made in, and the revision they carry tells which is the
+/// latest.
+async fn change_draft(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+    change: Change,
+) -> EditOutcome {
+    let slot = Slot {
+        term,
+        within: within.into_iter().map(Into::into).collect(),
+    };
+    off_the_event_loop(
+        move || {
+            drafting::change_value(
+                &app.state::<DraftSession>(),
+                DraftId::from_number(draft),
+                &slot,
+                change,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Checks the file the program was started with, as the profile it suggests.
 /// Answers with nothing if the program was started without a file, or if the
 /// file was asked for before.
@@ -185,6 +259,11 @@ const CHECK_LOST: CheckOutcome = CheckOutcome::Refused {
 /// What a request for a draft answers whose work ended without an answer.
 const DRAFT_LOST: DraftOutcome = DraftOutcome::Refused {
     refusal: DraftRefusal::Internal,
+};
+
+/// What a change of a draft answers whose work ended without an answer.
+const EDIT_LOST: EditOutcome = EditOutcome::Refused {
+    refusal: EditRefusal::Internal,
 };
 
 /// Runs work that waits (for the user, for the validation, for a file to be

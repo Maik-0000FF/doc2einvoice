@@ -67,8 +67,8 @@ describe('placeOf and pageOf', () => {
   it('count occurrences and pages from one', () => {
     const found = entry({
       within: [
-        { group: 'BG-25', index: 1 },
-        { group: 'BG-32', index: 0 },
+        { occurrence: { group: 25, index: 1 }, groupIdentifier: 'BG-25' },
+        { occurrence: { group: 32, index: 0 }, groupIdentifier: 'BG-32' },
       ],
       location: { page: 0, left: 1, top: 2, right: 3, bottom: 4 },
     });

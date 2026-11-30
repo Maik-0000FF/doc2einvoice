@@ -6,6 +6,7 @@
 //! belongs to. Labels for a form and the comparison of values read from a
 //! page take them from here.
 
+use crate::draft::Occurrence;
 use crate::numbers::{LAST_GROUP, bg, bt};
 
 /// What the identifier of a business term starts with, as in `BT-27`.
@@ -1139,6 +1140,51 @@ pub fn repeatable_groups(group: Option<u16>) -> Vec<u16> {
     chain
 }
 
+/// Why a value of a business term cannot stand at the place it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Misplacement {
+    /// The number is no business term of the standard.
+    UnknownTerm,
+    /// The place names occurrences of groups the term does not stand in.
+    Misplaced,
+}
+
+/// Whether a value of the business term `term` can stand at the place
+/// `within` names: the occurrences of the repeatable groups it stands in,
+/// outermost first, and no others.
+///
+/// | Term                 | Occurrences it names                 | Outcome              |
+/// |----------------------|--------------------------------------|----------------------|
+/// | of the invoice       | none                                 | stands               |
+/// | of an invoice line   | the line                             | stands               |
+/// | of an item attribute | the line, then the attribute         | stands               |
+/// | of an invoice line   | a line with a large index            | stands               |
+/// | of the invoice       | a line                               | refused: misplaced   |
+/// | of an invoice line   | none                                 | refused: misplaced   |
+/// | of an invoice line   | a row of the VAT breakdown           | refused: misplaced   |
+/// | of an invoice line   | the line twice                       | refused: misplaced   |
+/// | of an item attribute | the attribute, then the line         | refused: misplaced   |
+/// | not assigned, as 4   | any                                  | refused: unknown     |
+/// | beyond the last term | any                                  | refused: unknown     |
+/// | 0                    | any                                  | refused: unknown     |
+///
+/// How large the index of an occurrence is does not matter here: whether the
+/// occurrences of a group are counted without a gap is a question of the
+/// whole draft.
+///
+/// # Errors
+///
+/// Returns the [`Misplacement`] that says why the value cannot stand there.
+pub fn stands_at(term: u16, within: &[Occurrence]) -> Result<(), Misplacement> {
+    let term = term_by_number(term).ok_or(Misplacement::UnknownTerm)?;
+    let named = within.iter().map(|occurrence| occurrence.group);
+    if named.eq(repeatable_groups(term.group)) {
+        Ok(())
+    } else {
+        Err(Misplacement::Misplaced)
+    }
+}
+
 /// The business term with `number`, if the standard assigns it.
 #[must_use]
 pub fn term_by_number(number: u16) -> Option<&'static Term> {
@@ -1193,11 +1239,12 @@ fn number_after(id: &str, prefix: &str) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS};
+    use crate::draft::Occurrence;
+    use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 
     use super::{
-        GROUPS, LAST_GROUP, TERMS, group_by_number, group_id, group_number, repeatable_groups,
-        term_by_id, term_by_number,
+        GROUPS, LAST_GROUP, Misplacement, TERMS, group_by_number, group_id, group_number,
+        repeatable_groups, stands_at, term_by_id, term_by_number,
     };
 
     #[test]
@@ -1282,6 +1329,33 @@ mod tests {
             "BT-4", "BG-25", "BT-027", "BT-+27", "bt-27", "BT-", "27", "BT-27 ",
         ] {
             assert!(term_by_id(id).is_none(), "{id}");
+        }
+    }
+
+    #[test]
+    fn where_a_value_stands_follows_its_table() {
+        let at = |group, index| Occurrence { group, index };
+        let line = at(bg::LINE, 0);
+        let attribute = at(bg::ITEM_ATTRIBUTE, 1);
+        let far_line = at(bg::LINE, usize::MAX);
+        let misplaced = Err(Misplacement::Misplaced);
+        let unknown = Err(Misplacement::UnknownTerm);
+        let table: [(u16, &[Occurrence], Result<(), Misplacement>); 12] = [
+            (bt::INVOICE_NUMBER, &[], Ok(())),
+            (bt::ITEM_NAME, &[line], Ok(())),
+            (bt::ITEM_ATTRIBUTE_NAME, &[line, attribute], Ok(())),
+            (bt::ITEM_NAME, &[far_line], Ok(())),
+            (bt::INVOICE_NUMBER, &[line], misplaced),
+            (bt::ITEM_NAME, &[], misplaced),
+            (bt::ITEM_NAME, &[at(bg::VAT_BREAKDOWN, 0)], misplaced),
+            (bt::ITEM_NAME, &[line, line], misplaced),
+            (bt::ITEM_ATTRIBUTE_NAME, &[attribute, line], misplaced),
+            (UNASSIGNED_TERMS[0], &[], unknown),
+            (LAST_TERM + 1, &[], unknown),
+            (0, &[line], unknown),
+        ];
+        for (term, within, expected) in table {
+            assert_eq!(stands_at(term, within), expected, "{term} {within:?}");
         }
     }
 }

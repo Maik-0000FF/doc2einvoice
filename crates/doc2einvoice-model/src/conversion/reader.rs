@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Problem, ProblemKind, Subject, form};
 use crate::draft::{Draft, Entry, Occurrence};
-use crate::terms::{DataType, group_by_number, repeatable_groups, term_by_number};
+use crate::terms::{
+    DataType, Misplacement, group_by_number, repeatable_groups, stands_at, term_by_number,
+};
 
 /// What a draft holds for a business term that occurs once where it stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,27 +35,13 @@ pub enum Found<'a> {
     Conflict,
 }
 
-/// Whether an entry stands where its business term can stand.
-///
-/// | Term                 | Occurrences it names                 | Outcome              |
-/// |----------------------|--------------------------------------|----------------------|
-/// | of the invoice       | none                                 | stands               |
-/// | of an invoice line   | the line                             | stands               |
-/// | of an item attribute | the line, then the attribute         | stands               |
-/// | of the invoice       | a line                               | refused: misplaced   |
-/// | of an invoice line   | none                                 | refused: misplaced   |
-/// | of an invoice line   | a row of the VAT breakdown           | refused: misplaced   |
-/// | of an item attribute | the attribute, then the line         | refused: misplaced   |
-/// | not assigned, as 4   | any                                  | refused: unknown     |
-/// | beyond the last term | any                                  | refused: unknown     |
+/// Whether an entry stands where its business term can stand, as
+/// [`stands_at`] decides it.
 fn stands(entry: &Entry) -> Result<(), ProblemKind> {
-    let term = term_by_number(entry.term).ok_or(ProblemKind::UnknownTerm)?;
-    let named = entry.within.iter().map(|occurrence| occurrence.group);
-    if named.eq(repeatable_groups(term.group)) {
-        Ok(())
-    } else {
-        Err(ProblemKind::Misplaced)
-    }
+    stands_at(entry.term, &entry.within).map_err(|misplacement| match misplacement {
+        Misplacement::UnknownTerm => ProblemKind::UnknownTerm,
+        Misplacement::Misplaced => ProblemKind::Misplaced,
+    })
 }
 
 /// The groups a business term belongs to: its own, and each group around
