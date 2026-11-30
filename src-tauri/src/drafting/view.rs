@@ -238,8 +238,11 @@ impl From<EditError> for EditRefusal {
 
 /// One place of a draft after a change.
 ///
-/// An answer may reach the interface after the answer to a later change:
-/// the interface shows the one with the higher revision.
+/// An answer may reach the interface after the answer to a later change.
+/// The revision counts the changes of the whole draft, and an answer tells
+/// only of its own place: the interface drops an answer whose revision is
+/// lower than that of the answer it last showed for the same place, and
+/// never one for another place.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
