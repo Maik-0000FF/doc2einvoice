@@ -20,7 +20,7 @@ import {
   pageNoteMessages,
   pageOf,
   placeOf,
-  placeholderKey,
+  exampleOf,
   PROBLEM_KEYS,
   problemTone,
 } from './summary.ts';
@@ -231,7 +231,7 @@ describe('the texts of the conversion', () => {
   });
 });
 
-describe('problemTone and placeholderKey', () => {
+describe('problemTone and exampleOf', () => {
   it('show a value still to be filled in as a task and every other problem as an error', () => {
     const tones = Object.keys(PROBLEM_KEYS).map((kind) => [kind, problemTone(kind as never)]);
     const warnings = tones.filter(([, tone]) => tone === 'warning').map(([kind]) => kind);
@@ -239,17 +239,24 @@ describe('problemTone and placeholderKey', () => {
     expect(warnings).toEqual(['missing', 'gap']);
   });
 
-  // | Data type                                 | Example shown  |
+  // The examples are made and tested in the model; here only that they are
+  // found by the identifier of their term, and nothing else is.
   it.each([
-    ['date', 'draft.placeholder.date'],
-    ['amount', 'draft.placeholder.number'],
-    ['unitPriceAmount', 'draft.placeholder.number'],
-    ['quantity', 'draft.placeholder.number'],
-    ['percentage', 'draft.placeholder.number'],
-    ['text', undefined],
-    ['identifier', undefined],
-    ['code', undefined],
-  ] as const)('gives a field of type %s the example %s', (dataType, key) => {
-    expect(placeholderKey(dataType)).toBe(key);
+    ['BT-2', '2026-11-21'],
+    ['BT-5', 'EUR'],
+    ['BT-40', 'DE'],
+    ['BT-1', undefined],
+    ['BT-999', undefined],
+    ['toString', undefined],
+  ] as const)('gives %s the example %s', (identifier, example) => {
+    expect(exampleOf(identifier)).toBe(example);
+  });
+
+  it('gives every example its place in the text that shows it', () => {
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale]['draft.placeholder']), locale).toEqual(
+        new Set(['example']),
+      );
+    }
   });
 });

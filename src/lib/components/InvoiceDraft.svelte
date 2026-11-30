@@ -38,7 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pageNoteMessages,
     pageOf,
     placeOf,
-    placeholderKey,
+    exampleOf,
     PROBLEM_KEYS,
     problemTone,
   } from '#lib/draft/summary.ts';
@@ -212,11 +212,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
-  // An example of the form the value of a place is written in, if its data
-  // type has one.
+  // An example of a value of the place, as the model gives it, if it gives
+  // one.
   function placeholderOf(slot: DraftSlot): string | undefined {
-    const key = slot.term === null ? undefined : placeholderKey(slot.term.dataType);
-    return key === undefined ? undefined : i18n.t(key);
+    const example = slot.term === null ? undefined : exampleOf(slot.term.identifier);
+    return example === undefined ? undefined : i18n.t('draft.placeholder', { example });
   }
 
   // A problem of a group, named with the occurrence it concerns, or with the
