@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { LOCALES } from '#lib/i18n/locale.ts';
 import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
+import codeLists from '#lib/ipc/bindings/code-lists.json';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
@@ -20,6 +21,7 @@ import {
   pageNoteMessages,
   pageOf,
   placeOf,
+  codeListKey,
   exampleOf,
   PROBLEM_KEYS,
   problemTone,
@@ -257,6 +259,26 @@ describe('problemTone and exampleOf', () => {
       expect(placeholdersOf(MESSAGES[locale]['draft.placeholder']), locale).toEqual(
         new Set(['example']),
       );
+    }
+  });
+});
+
+describe('codeListKey', () => {
+  it.each([
+    ['BT-5', 'draft.codeList.currency'],
+    ['BT-40', 'draft.codeList.country'],
+    ['BT-151', 'draft.codeList.vatCategory'],
+    ['BT-130', 'draft.codeList.unit'],
+    ['BT-3', 'draft.codeList.invoiceType'],
+    ['BT-1', undefined],
+    ['toString', undefined],
+  ] as const)('gives %s the text %s', (identifier, key) => {
+    expect(codeListKey(identifier)).toBe(key);
+  });
+
+  it('names a text for every list the model names', () => {
+    for (const identifier of Object.keys(codeLists)) {
+      expect(codeListKey(identifier), identifier).toBeDefined();
     }
   });
 });

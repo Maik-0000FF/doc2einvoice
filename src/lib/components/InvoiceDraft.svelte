@@ -38,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pageNoteMessages,
     pageOf,
     placeOf,
+    codeListKey,
     exampleOf,
     PROBLEM_KEYS,
     problemTone,
@@ -68,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Table from './base/Table.svelte';
   import type { RowKey, TableColumn } from './base/table.ts';
   import TextField from './base/TextField.svelte';
+  import Tooltip from './base/Tooltip.svelte';
 
   // While a file is read, nothing starts another reading. The file dialog
   // does not block the window on every system, so the interface does it
@@ -212,6 +214,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
+  // What a place means and which codes it takes, if anything is known of it
+  // yet: the description of its term and the text of its code list.
+  function hintOf(slot: DraftSlot): string | undefined {
+    if (slot.term === null) {
+      return undefined;
+    }
+    const list = codeListKey(slot.term.identifier);
+    const parts = [
+      i18n.termDescription(slot.term.identifier),
+      list === undefined ? undefined : i18n.t(list),
+    ].filter((part) => part !== undefined);
+    return parts.length === 0 ? undefined : parts.join(' ');
+  }
+
   // An example of a value of the place, as the model gives it, if it gives
   // one.
   function placeholderOf(slot: DraftSlot): string | undefined {
@@ -270,9 +286,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet termCell(slot: DraftSlot)}
   {slot.term === null ? String(slot.number) : slot.term.identifier}
 {/snippet}
-{#snippet nameCell(slot: DraftSlot)}{slot.term === null
-    ? ''
-    : i18n.termName(slot.term.identifier)}{/snippet}
+{#snippet nameCell(slot: DraftSlot)}
+  {@const hint = hintOf(slot)}
+  {#if slot.term !== null}
+    {@const name = i18n.termName(slot.term.identifier)}
+    {#if hint === undefined}
+      {name}
+    {:else}
+      <!-- The same hint as at the field, on hover only: the field is where the
+         keyboard reaches it, so the name adds no stop to the way through. -->
+      <Tooltip text={hint}><span>{name}</span></Tooltip>
+    {/if}
+  {/if}
+{/snippet}
 {#snippet placeCell(slot: DraftSlot)}{placeOf(slot, groupNameOf)}{/snippet}
 {#snippet valueCell(slot: DraftSlot)}
   {@const changeProblem = shown?.problems.get(keyOf(slot))}
@@ -280,6 +306,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value={fieldText(slot)}
     label={i18n.t('draft.field.label', { term: termOf(slot) })}
     placeholder={placeholderOf(slot)}
+    hint={hintOf(slot)}
     disabled={busy || !slot.settable}
     oncommit={(text: string) =>
       changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}

@@ -832,8 +832,8 @@ mod tests {
     use std::path::Path;
 
     use doc2einvoice_model::{
-        Adjustment, AdjustmentReason, Draft, Entry, GROUPS, Location, Occurrence, Origin, Problem,
-        ProblemKind, Scheme, Subject, TERMS, bg, bt, example_of,
+        Adjustment, AdjustmentReason, CodeList, Draft, Entry, GROUPS, Location, Occurrence, Origin,
+        Problem, ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::Profile;
@@ -1297,6 +1297,20 @@ mod tests {
     /// The file the examples of values are written to, by the identifier of
     /// their term: made and tested in the model, shown in empty fields.
     const EXAMPLES_FILE: &str = "examples.json";
+    /// The file that names the code list of each coded term, by its
+    /// identifier, so that a hint can say which codes a field takes.
+    const CODE_LISTS_FILE: &str = "code-lists.json";
+
+    /// The name of a code list in the files of the interface.
+    const fn list_name(list: CodeList) -> &'static str {
+        match list {
+            CodeList::InvoiceType => "invoiceType",
+            CodeList::Currency => "currency",
+            CodeList::Country => "country",
+            CodeList::VatCategory => "vatCategory",
+            CodeList::Unit => "unit",
+        }
+    }
 
     /// Writes names by their identifiers like the bindings are written, so
     /// that the check of the bindings reports a file that differs from the
@@ -1344,5 +1358,49 @@ mod tests {
                 .iter()
                 .filter_map(|term| example_of(term.number).map(|example| (term.id(), example))),
         )
+    }
+
+    #[test]
+    fn the_code_lists_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            CODE_LISTS_FILE,
+            TERMS
+                .iter()
+                .filter_map(|term| code_list(term.number).map(|list| (term.id(), list_name(list)))),
+        )
+    }
+
+    /// The language files of the interface, each read as it is shipped.
+    const MESSAGE_FILES: [(&str, &str); 2] = [
+        ("en", include_str!("../../../src/lib/i18n/messages/en.json")),
+        ("de", include_str!("../../../src/lib/i18n/messages/de.json")),
+    ];
+
+    /// The text that names the codes of the VAT categories.
+    const VAT_CATEGORY_TEXT: &str = "draft.codeList.vatCategory";
+
+    /// The text names the codes of the VAT categories by hand, with what each
+    /// means. Every code the model knows has to stand in it, in every
+    /// language, so that a category the model gains does not go unnamed.
+    #[test]
+    fn the_text_of_the_vat_categories_names_every_code() -> serde_json::Result<()> {
+        for (language, file) in MESSAGE_FILES {
+            let messages: serde_json::Map<String, serde_json::Value> = serde_json::from_str(file)?;
+            let text = messages
+                .get(VAT_CATEGORY_TEXT)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let words: Vec<&str> = text
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .collect();
+            for category in VatCategory::ALL {
+                assert!(
+                    words.contains(&category.code()),
+                    "{language}: {}",
+                    category.code()
+                );
+            }
+        }
+        Ok(())
     }
 }

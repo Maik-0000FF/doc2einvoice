@@ -4,7 +4,7 @@
 import { formatDate } from './format.ts';
 import { resolveLocale } from './locale.ts';
 import type { Locale } from './locale.ts';
-import { groupName, termName, translate } from './translate.ts';
+import { groupName, termDescription, termName, translate } from './translate.ts';
 import type { MessageKey, MessageValues } from './translate.ts';
 
 // The language of the interface. It starts as the first available one of the
@@ -30,6 +30,10 @@ export const i18n = {
   /** The name of a business term; its identifier if it names none. */
   termName(identifier: string): string {
     return termName(locale, identifier);
+  },
+  /** What a business term means, if it is described yet. */
+  termDescription(identifier: string): string | undefined {
+    return termDescription(locale, identifier);
   },
   /** The name of a business group; its identifier if it names none. */
   groupName(identifier: string): string {
