@@ -214,8 +214,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
-  // An example of a value of the place, as the model gives it, if it gives
-  // one.
   // What a place means and which codes it takes, if anything is known of it
   // yet: the description of its term and the text of its code list.
   function hintOf(slot: DraftSlot): string | undefined {
@@ -230,6 +228,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return parts.length === 0 ? undefined : parts.join(' ');
   }
 
+  // An example of a value of the place, as the model gives it, if it gives
+  // one.
   function placeholderOf(slot: DraftSlot): string | undefined {
     const example = slot.term === null ? undefined : exampleOf(slot.term.identifier);
     return example === undefined ? undefined : i18n.t('draft.placeholder', { example });

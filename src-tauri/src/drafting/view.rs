@@ -833,7 +833,7 @@ mod tests {
 
     use doc2einvoice_model::{
         Adjustment, AdjustmentReason, CodeList, Draft, Entry, GROUPS, Location, Occurrence, Origin,
-        Problem, ProblemKind, Scheme, Subject, TERMS, bg, bt, code_list, example_of,
+        Problem, ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::Profile;
@@ -1368,5 +1368,39 @@ mod tests {
                 .iter()
                 .filter_map(|term| code_list(term.number).map(|list| (term.id(), list_name(list)))),
         )
+    }
+
+    /// The language files of the interface, each read as it is shipped.
+    const MESSAGE_FILES: [(&str, &str); 2] = [
+        ("en", include_str!("../../../src/lib/i18n/messages/en.json")),
+        ("de", include_str!("../../../src/lib/i18n/messages/de.json")),
+    ];
+
+    /// The text that names the codes of the VAT categories.
+    const VAT_CATEGORY_TEXT: &str = "draft.codeList.vatCategory";
+
+    /// The text names the codes of the VAT categories by hand, with what each
+    /// means. Every code the model knows has to stand in it, in every
+    /// language, so that a category the model gains does not go unnamed.
+    #[test]
+    fn the_text_of_the_vat_categories_names_every_code() -> serde_json::Result<()> {
+        for (language, file) in MESSAGE_FILES {
+            let messages: serde_json::Map<String, serde_json::Value> = serde_json::from_str(file)?;
+            let text = messages
+                .get(VAT_CATEGORY_TEXT)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let words: Vec<&str> = text
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .collect();
+            for category in VatCategory::ALL {
+                assert!(
+                    words.contains(&category.code()),
+                    "{language}: {}",
+                    category.code()
+                );
+            }
+        }
+        Ok(())
     }
 }
