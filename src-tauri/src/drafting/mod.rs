@@ -7,18 +7,27 @@
 //!
 //! - [`document`]: reads the chosen PDF into memory, within limits.
 //! - [`session`]: the draft the window is working on.
+//! - [`edit`]: changes the user makes to it, place by place.
+//! - [`conversion`]: what the draft makes as an invoice, after every change.
+//! - [`pages`]: the pages of the file, drawn for the view beside the draft.
 //! - [`view`]: the draft as data for the interface.
 
+pub mod conversion;
 pub mod document;
+pub mod edit;
+pub mod pages;
 pub mod session;
 pub mod view;
 
 use std::path::Path;
 
 use doc2einvoice_pdf::PageLayout;
+use doc2einvoice_validation::Profile;
 
-use self::session::{DraftSession, Held};
-use self::view::{DraftOutcome, DraftRefusal, InvoiceDraft, PageNotes};
+use self::edit::{Change, Slot};
+use self::pages::Original;
+use self::session::{DraftId, DraftSession, Held};
+use self::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft};
 
 /// Reads the PDF at the given path and makes it the draft that is held.
 /// Without a path, the dialog returned something that is no file in the
@@ -35,37 +44,88 @@ use self::view::{DraftOutcome, DraftRefusal, InvoiceDraft, PageNotes};
 /// arrives after this one.
 #[must_use]
 pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
-    let request = session.begin();
-    let outcome = match path.ok_or(DraftRefusal::Unreadable).and_then(drafted) {
+    let id = session.begin();
+    let read = path
+        .ok_or(DraftRefusal::Unreadable)
+        .and_then(|path| drafted(id, path));
+    let outcome = match read {
         Ok((held, draft)) => session
-            .hold(request, held)
+            .hold(id, held)
             .then_some(DraftOutcome::Drafted { draft }),
         Err(refusal) => session
-            .is_latest(request)
+            .is_latest(id)
             .then_some(DraftOutcome::Refused { refusal }),
     };
     outcome.unwrap_or(DraftOutcome::Superseded)
 }
 
+/// Makes a change at a place of the draft named, if that draft is held, and
+/// describes the whole draft afterwards.
+///
+/// A draft that is not held any more is answered as superseded. That is also
+/// the answer when the latest file was refused and no draft is held at all,
+/// though no later draft took its place: for the interface both mean that
+/// the draft it shows is gone.
+#[must_use]
+pub fn change_value(
+    session: &DraftSession,
+    id: DraftId,
+    slot: &Slot,
+    change: Change,
+) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        edit::apply(held, slot, change).map(|()| held.clone())
+    });
+    match changed {
+        Some(Ok(held)) => EditOutcome::Changed {
+            draft: described(id, &held),
+        },
+        Some(Err(error)) => EditOutcome::Refused {
+            refusal: error.into(),
+        },
+        None => EditOutcome::Superseded,
+    }
+}
+
+/// Writes the draft named for a profile, if that draft is held, and
+/// describes the whole draft afterwards. The same profile again changes
+/// nothing and is not counted.
+#[must_use]
+pub fn change_profile(session: &DraftSession, id: DraftId, profile: Profile) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        held.write_for(profile);
+        held.clone()
+    });
+    changed.map_or(EditOutcome::Superseded, |held| EditOutcome::Changed {
+        draft: described(id, &held),
+    })
+}
+
+/// The whole draft as the interface shows it, with what the conversion makes
+/// of it. It is given a copy of the draft held: the conversion runs outside
+/// the lock of the session.
+fn described(id: DraftId, held: &Held) -> InvoiceDraft {
+    InvoiceDraft::of(id, held, &conversion::convert(&held.draft, held.profile))
+}
+
 /// What is held and what is shown of the PDF at the given path.
-fn drafted(path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusal> {
+fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusal> {
     let document = document::load(path)?;
     let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
     let draft = doc2einvoice_extract::extract(&layouts);
-    let notes = document
+    let pages = document
         .pages
         .iter()
         .zip(&layouts)
-        .map(|(page, layout)| PageNotes::of(page, layout))
+        .map(|(page, layout)| DraftPage::of(page, layout))
         .collect();
-    let view = InvoiceDraft::of(&document.file_name, &draft, notes);
-    Ok((
-        Held {
-            file_name: document.file_name,
-            draft,
-        },
-        view,
-    ))
+    let read = Held::read_from(document.file_name, pages, draft);
+    let held = match Original::of(path.to_path_buf(), document.bytes) {
+        Some(original) => read.with_original(original),
+        None => read,
+    };
+    let view = described(id, &held);
+    Ok((held, view))
 }
 
 // The files of the tests are written by the module that writes those the
@@ -78,6 +138,7 @@ mod written_pdfs;
 #[cfg(test)]
 mod test_files {
     pub use super::written_pdfs::pdf_of;
+    pub use super::written_pdfs::text_at as text_line_at;
     use super::written_pdfs::text_at;
 
     /// Drawing instructions of a page that shows nothing.
@@ -108,15 +169,18 @@ mod test_files {
 mod tests {
     use std::fs;
     use std::io;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use doc2einvoice_model::bt;
+    use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::draft_file;
-    use super::session::DraftSession;
+    use super::edit::{Change, Slot};
+    use super::session::{DraftId, DraftSession};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
-    use super::view::{DraftOutcome, DraftRefusal, PageNotes};
+    use super::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
+    use super::{change_profile, change_value, draft_file};
+    use crate::checking::outcome::ProfileKind;
 
     fn written(directory: &TempDir, name: &str, content: &[u8]) -> io::Result<PathBuf> {
         let path = directory.path().join(name);
@@ -152,19 +216,28 @@ mod tests {
 
         assert_eq!(draft.file_name, "invoice.pdf");
         let numbers: Vec<&str> = draft
-            .entries
+            .slots
             .iter()
-            .filter(|entry| entry.number == bt::INVOICE_NUMBER)
-            .map(|entry| entry.text.as_str())
+            .filter(|slot| slot.number == bt::INVOICE_NUMBER)
+            .flat_map(|slot| slot.entries.iter().map(|entry| entry.text.as_str()))
             .collect();
         assert_eq!(numbers, ["RE-1"]);
-        // A note for every page, also for one that shows nothing.
+        // A note and a size for every page, also for one that shows nothing:
+        // the pages of the tests are A4.
         let nothing_left_out = PageNotes {
             unreadable: 0,
             off_axis: 0,
             copied: 0,
         };
-        assert_eq!(draft.pages, [nothing_left_out, nothing_left_out]);
+        let a4 = DraftPage {
+            width: 595.0,
+            height: 842.0,
+            notes: nothing_left_out,
+        };
+        assert_eq!(draft.pages, [a4, a4]);
+        assert!(draft.pages_drawable);
+        // The file is kept to draw its pages from.
+        assert!(session.held().is_some_and(|held| held.original.is_some()));
         assert_eq!(
             held_numbers(&session),
             Some(("invoice.pdf".to_owned(), vec!["RE-1".to_owned()]))
@@ -221,6 +294,125 @@ mod tests {
             );
             assert_eq!(held_numbers(&session), None, "{}", path.display());
         }
+        Ok(())
+    }
+
+    /// The identifier of the draft read from the file at the path.
+    fn drafted_id(session: &DraftSession, path: &Path) -> DraftId {
+        let DraftOutcome::Drafted { draft } = draft_file(session, Some(path)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        DraftId::from_number(draft.id)
+    }
+
+    /// The revision a change answers with, if it was made.
+    fn revision_of(outcome: &EditOutcome) -> Option<u64> {
+        match outcome {
+            EditOutcome::Changed { draft } => Some(draft.revision),
+            EditOutcome::Refused { .. } | EditOutcome::Superseded => None,
+        }
+    }
+
+    fn set(text: &str) -> Change {
+        Change::Set {
+            text: text.to_owned(),
+            scheme: None,
+        }
+    }
+
+    #[test]
+    fn changes_of_the_draft_held_are_counted_in_their_order() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &path);
+        let number = Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+
+        let first = change_value(&session, id, &number, set("RE-2"));
+        let second = change_value(&session, id, &number, set("RE-3"));
+        let refused = change_value(
+            &session,
+            id,
+            &Slot {
+                term: 4,
+                within: Vec::new(),
+            },
+            set("x"),
+        );
+        let third = change_value(&session, id, &number, Change::Restore);
+
+        assert_eq!(revision_of(&first), Some(1));
+        assert_eq!(revision_of(&second), Some(2));
+        assert_eq!(
+            refused,
+            EditOutcome::Refused {
+                refusal: EditRefusal::UnknownTerm
+            }
+        );
+        assert_eq!(revision_of(&third), Some(3));
+        assert_eq!(
+            held_numbers(&session),
+            Some(("invoice.pdf".to_owned(), vec!["RE-1".to_owned()]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn another_profile_is_a_change_of_the_draft() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &path);
+        let profile_of = |outcome: &EditOutcome| match outcome {
+            EditOutcome::Changed { draft } => Some((draft.revision, draft.profile)),
+            EditOutcome::Refused { .. } | EditOutcome::Superseded => None,
+        };
+
+        let other = change_profile(&session, id, Profile::XRechnung);
+        let same = change_profile(&session, id, Profile::XRechnung);
+
+        assert_eq!(profile_of(&other), Some((1, ProfileKind::XRechnung)));
+        assert_eq!(profile_of(&same), Some((1, ProfileKind::XRechnung)));
+        let _later = drafted_id(&session, &path);
+        assert_eq!(
+            change_profile(&session, id, Profile::En16931),
+            EditOutcome::Superseded
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_change_of_a_draft_let_go_is_superseded() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let first = written(&directory, "first.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let second = written(&directory, "second.pdf", &pdf_of(&[&invoice_page("RE-2")]))?;
+        let scan = written(&directory, "scan.pdf", &pdf_of(&[PAGE_WITHOUT_TEXT]))?;
+        let session = DraftSession::default();
+        let number = Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+        let old = drafted_id(&session, &first);
+        let _second = drafted_id(&session, &second);
+
+        assert_eq!(
+            change_value(&session, old, &number, set("RE-9")),
+            EditOutcome::Superseded
+        );
+        assert_eq!(
+            held_numbers(&session),
+            Some(("second.pdf".to_owned(), vec!["RE-2".to_owned()]))
+        );
+
+        // The latest file is refused: no draft is held to change.
+        let _refused = draft_file(&session, Some(&scan));
+        assert_eq!(
+            change_value(&session, old, &number, set("RE-9")),
+            EditOutcome::Superseded
+        );
         Ok(())
     }
 

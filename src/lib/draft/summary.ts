@@ -7,11 +7,19 @@
 // language files.
 
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
+import codeLists from '#lib/ipc/bindings/code-lists.json';
+import examples from '#lib/ipc/bindings/examples.json';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
+import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
+import type { AdjustmentReasonKind } from '#lib/ipc/bindings/AdjustmentReasonKind.ts';
+import type { AdjustmentView } from '#lib/ipc/bindings/AdjustmentView.ts';
+import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
+import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
 /** The text that names where a value came from. */
 export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
@@ -61,12 +69,20 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
 }
 
 /**
- * Where a value stands, as the groups of the standard name it: `BG-25 2` for
- * the second invoice line, nothing for a value of the invoice itself.
+ * Where a value stands, as the groups of the standard name it:
+ * `BG-25 Invoice line 2` for the second invoice line, nothing for a value of
+ * the invoice itself. It names the place of an entry or of a row of the table
+ * alike; `groupName` gives the name of a group in the language shown.
  */
-export function placeOf(entry: DraftEntry): string {
+export function placeOf(
+  entry: { readonly within: readonly EntryPlace[] },
+  groupName: (identifier: string) => string,
+): string {
   return entry.within
-    .map((place) => `${place.group} ${String(place.index + FIRST_SHOWN)}`)
+    .map(
+      (place) =>
+        `${place.groupIdentifier} ${groupName(place.groupIdentifier)} ${String(place.occurrence.index + FIRST_SHOWN)}`,
+    )
     .join(PLACE_SEPARATOR);
 }
 
@@ -96,4 +112,148 @@ export function pageNoteMessages(pages: readonly PageNotes[]): Message[] {
         values: { page: index + FIRST_SHOWN, count: notes[kind] },
       })),
   );
+}
+
+/** The text that tells the user why a change of a draft was not made. */
+export function editRefusalMessage(refusal: EditRefusal): Message {
+  switch (refusal.reason) {
+    case 'unknownTerm':
+      return { name: 'draft.edit.refusal.unknownTerm' };
+    case 'misplaced':
+      return { name: 'draft.edit.refusal.misplaced' };
+    case 'tooLong':
+      return { name: 'draft.edit.refusal.tooLong', values: { limit: refusal.limit } };
+    case 'nothingThere':
+      return { name: 'draft.edit.refusal.nothingThere' };
+    case 'nothingToRestore':
+      return { name: 'draft.edit.refusal.nothingToRestore' };
+    case 'internal':
+      return { name: 'draft.edit.refusal.internal' };
+  }
+}
+
+/** The text that says what keeps a value or a group from going into an invoice. */
+export const PROBLEM_KEYS: Readonly<Record<ProblemKindView, MessageKey>> = {
+  missing: 'draft.problem.missing',
+  conflict: 'draft.problem.conflict',
+  blank: 'draft.problem.blank',
+  notADate: 'draft.problem.notADate',
+  notANumber: 'draft.problem.notANumber',
+  tooManyDecimals: 'draft.problem.tooManyDecimals',
+  negativePrice: 'draft.problem.negativePrice',
+  baseQuantityNotPositive: 'draft.problem.baseQuantityNotPositive',
+  lineSignsDisagree: 'draft.problem.lineSignsDisagree',
+  totalsDoNotAddUp: 'draft.problem.totalsDoNotAddUp',
+  unknownCode: 'draft.problem.unknownCode',
+  schemeMissing: 'draft.problem.schemeMissing',
+  schemeNotAllowed: 'draft.problem.schemeNotAllowed',
+  schemeBlank: 'draft.problem.schemeBlank',
+  schemeVersionNotAllowed: 'draft.problem.schemeVersionNotAllowed',
+  givenByProfile: 'draft.problem.givenByProfile',
+  bothVatPoints: 'draft.problem.bothVatPoints',
+  unknownTerm: 'draft.problem.unknownTerm',
+  misplaced: 'draft.problem.misplaced',
+  gap: 'draft.problem.gap',
+  notSupported: 'draft.problem.notSupported',
+  notTakenUp: 'draft.problem.notTakenUp',
+  unfinished: 'draft.problem.unfinished',
+};
+
+/** The text that says why the invoice states a value otherwise than the page. */
+const ADJUSTMENT_KEYS: Readonly<Record<AdjustmentReasonKind, MessageKey>> = {
+  creditNoteSign: 'draft.adjustment.creditNoteSign',
+  signByTotals: 'draft.adjustment.signByTotals',
+};
+
+/** The text that says how and why the invoice states a value otherwise. */
+export function adjustmentMessage(adjustment: AdjustmentView): Message {
+  return { name: ADJUSTMENT_KEYS[adjustment.reason], values: { written: adjustment.written } };
+}
+
+/**
+ * The text that says whether a draft becomes an invoice.
+ *
+ * | Conversion  | Text                                         |
+ * | ----------- | -------------------------------------------- |
+ * | complete    | it does                                      |
+ * | incomplete  | how many problems stand in the way           |
+ * | failed      | the conversion failed, the values are kept   |
+ *
+ * The count is that of the problems shown: each kind once at each place, and
+ * each problem of a group. Totals that do not add up count once for every
+ * total they are shown at, though one of them is wrong.
+ */
+export function conversionMessage(draft: InvoiceDraft): Message {
+  switch (draft.conversion) {
+    case 'complete':
+      return { name: 'draft.conversion.complete' };
+    case 'incomplete': {
+      const count =
+        draft.slots.reduce((sum, slot) => sum + slot.problems.length, 0) +
+        draft.groupProblems.length;
+      return { name: 'draft.conversion.incomplete', values: { count } };
+    }
+    case 'failed':
+      return { name: 'draft.conversion.failed' };
+  }
+}
+
+/**
+ * How urgently a problem is shown: a value still to be filled in is a task
+ * that lies ahead, a value that is wrong is an error.
+ *
+ * | Problem                                        | Tone     |
+ * | ---------------------------------------------- | -------- |
+ * | a value or an occurrence the invoice still needs | warning |
+ * | any other                                      | danger   |
+ */
+export function problemTone(kind: ProblemKindView): 'warning' | 'danger' {
+  return kind === 'missing' || kind === 'gap' ? 'warning' : 'danger';
+}
+
+/** The examples of values, by the identifier of their term, as the model makes them. */
+const EXAMPLES: Readonly<Record<string, string>> = examples;
+
+/**
+ * An example of a value of the business term, in the form a draft writes
+ * it, if the model gives one: a day, a number, or a code of its list. A text,
+ * an identifier or a reference has none.
+ *
+ * | Identifier                         | Example          |
+ * | ---------------------------------- | ---------------- |
+ * | a term with an example (`BT-5`)    | it (`EUR`)       |
+ * | a term without one (`BT-1`)        | none             |
+ * | none the model names, `toString`   | none: only own keys |
+ */
+export function exampleOf(identifier: string): string | undefined {
+  return Object.hasOwn(EXAMPLES, identifier) ? EXAMPLES[identifier] : undefined;
+}
+
+/** The code list of each coded term, by its identifier, as the model names it. */
+const CODE_LISTS: Readonly<Record<string, string>> = codeLists;
+
+/** The text that says which codes a list holds, by the name of the list. */
+const CODE_LIST_KEYS: Readonly<Record<string, MessageKey>> = {
+  invoiceType: 'draft.codeList.invoiceType',
+  currency: 'draft.codeList.currency',
+  country: 'draft.codeList.country',
+  vatCategory: 'draft.codeList.vatCategory',
+  unit: 'draft.codeList.unit',
+};
+
+/**
+ * The text that says which codes the business term takes, if its values are
+ * codes of a list the model knows.
+ *
+ * | Identifier                        | Text                       |
+ * | --------------------------------- | -------------------------- |
+ * | a coded term (`BT-5`)             | that of its list           |
+ * | any other term (`BT-1`)           | none                       |
+ * | none the model names, `toString`  | none: only own keys        |
+ */
+export function codeListKey(identifier: string): MessageKey | undefined {
+  const list = Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+  return list !== undefined && Object.hasOwn(CODE_LIST_KEYS, list)
+    ? CODE_LIST_KEYS[list]
+    : undefined;
 }

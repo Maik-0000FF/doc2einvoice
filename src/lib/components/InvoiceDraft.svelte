@@ -5,47 +5,197 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // Reading an invoice from a PDF: the user chooses a file, the application
   // core reads its pages and finds the values of the invoice on them, and
-  // what it found is shown, or the reason the file was refused. The values
-  // are shown as they were found; nothing is changed here.
+  // what it found is shown, or the reason the file was refused.
+  //
+  // The values are shown place by place, and the user changes them there:
+  // types a value, takes over one that was read, removes one, or brings back
+  // what was read. The core holds the draft; every change goes to it, and it
+  // answers with the whole draft and what keeps it from becoming an invoice
+  // for the profile chosen. Where a value cannot stand, because the number is
+  // no term or the term does not stand in those groups, nothing can be typed
+  // or taken over; what stands there can only be removed.
+  import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
+  import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
+  import { inTurn } from '#lib/draft/in-turn.ts';
   import {
+    answered,
+    candidatesOf,
+    failed,
+    fieldText,
+    keyOf,
+    marksOf,
+    takeOverOf,
+    occurrencesOf,
+    originOf,
+    pagesOf,
+    refusedAtField,
+    withoutProblem,
+    schemeOf,
+    type Shown,
+    shownOf,
+    WHOLE_DRAFT,
+  } from '#lib/draft/slots.ts';
+  import {
+    adjustmentMessage,
+    conversionMessage,
     draftRefusalMessage,
     ORIGIN_KEYS,
     pageNoteMessages,
     pageOf,
     placeOf,
+    codeListKey,
+    exampleOf,
+    PROBLEM_KEYS,
+    problemTone,
   } from '#lib/draft/summary.ts';
+  import type { Message } from '#lib/file/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
   import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
-  import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+  import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+  import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
+  import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+  import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
+  import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
+  import { pageImageUrl } from '#lib/ipc/page-image.ts';
+  import {
+    type DraftPlace,
+    removeDraftValue,
+    restoreDraftValue,
+    setDraftProfile,
+    setDraftValue,
+  } from '#lib/ipc/edit-draft.ts';
+
+  import Check from '@lucide/svelte/icons/check';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
+  import { whenFocusLeft } from './base/focus.ts';
+  import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
+  import PdfView from './base/PdfView.svelte';
+  import Select from './base/Select.svelte';
   import Table from './base/Table.svelte';
-  import { byPosition, type TableColumn } from './base/table.ts';
+  import type { RowKey, TableColumn } from './base/table.ts';
+  import TextField from './base/TextField.svelte';
+  import Tooltip from './base/Tooltip.svelte';
 
   // While a file is read, nothing starts another reading. The file dialog
   // does not block the window on every system, so the interface does it
-  // itself.
+  // itself. The core lets go of the draft shown as soon as a file is chosen,
+  // so nothing in the table can be changed meanwhile either.
   let busy = $state(false);
-  let draft = $state<InvoiceDraft>();
+  let shown = $state<Shown>();
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
+  // Changes go to the core one after the other, so that the last thing the
+  // user did is what the core holds at the end.
+  const sendInTurn = inTurn();
+  // Identifies the control its label belongs to.
+  const profileId = $props.id();
 
+  const draft = $derived(shown?.draft);
   const refused = $derived(refusal === undefined ? undefined : draftRefusalMessage(refusal));
-  const notes = $derived(draft === undefined ? [] : pageNoteMessages(draft.pages));
+  const notes = $derived(
+    draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
+  );
+  // The pages are shown beside the form until the user hides them.
+  let pdfShown = $state(true);
+  const draftId = $derived(draft?.id ?? 0);
+  // The rows of the draft the user points at and edits, by their keys: the
+  // view of the PDF marks where their values stand.
+  let pointedKey = $state<string>();
+  let focusedKey = $state<string>();
+  // The frame stays while the user looks into the PDF beside the row: the
+  // focus going from a row into the view keeps it, and leaving the view
+  // again takes it away unless a row took the focus.
+  let pdfPane = $state<HTMLElement>();
+  let rowFocused = false;
 
-  const columns: readonly TableColumn<DraftEntry>[] = $derived([
-    { heading: i18n.t('draft.column.term'), cell: termCell, wrap: 'never' },
-    { heading: i18n.t('draft.column.name'), cell: nameCell },
-    { heading: i18n.t('draft.column.place'), cell: placeCell, wrap: 'never' },
+  function focusRow(slot: DraftSlot | undefined, movedTo: Element | null): void {
+    rowFocused = slot !== undefined;
+    if (slot === undefined && movedTo !== null && pdfPane?.contains(movedTo) === true) {
+      return;
+    }
+    focusedKey = slot === undefined ? undefined : keyOf(slot);
+  }
+
+  function leavePdf(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node && pdfPane?.contains(next) === true) {
+      return;
+    }
+    // A row the focus goes to reports itself meanwhile; a switch to another
+    // window keeps the frame for the return.
+    whenFocusLeft(
+      () => pdfPane,
+      () => {
+        if (!rowFocused) {
+          focusedKey = undefined;
+        }
+      },
+    );
+  }
+  const marksAt = (key: string | undefined): PageLocation[] => {
+    const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
+    return row === undefined ? [] : marksOf(row);
+  };
+  const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
+
+  const profiles = $derived(
+    PROFILES.map((profile) => ({ value: profile, label: i18n.t(PROFILE_KEYS[profile]) })),
+  );
+
+  const facts: readonly Fact[] = $derived(
+    draft === undefined
+      ? []
+      : [
+          { term: i18n.t('file.name'), value: draft.fileName },
+          { term: i18n.t('draft.profile'), value: profileControl, labelFor: profileId },
+          { term: i18n.t('draft.conversion'), value: messageText(conversionMessage(draft)) },
+        ],
+  );
+
+  const columns: readonly TableColumn<DraftSlot>[] = $derived([
+    {
+      heading: i18n.t('draft.column.term'),
+      cell: termCell,
+      wrap: 'never',
+      width: 'var(--draft-column-term)',
+    },
+    { heading: i18n.t('draft.column.name'), cell: nameCell, width: 'var(--draft-column-name)' },
+    { heading: i18n.t('draft.column.place'), cell: placeCell, width: 'var(--draft-column-place)' },
+    // The value takes what the other columns leave.
     { heading: i18n.t('draft.column.value'), cell: valueCell, wrap: 'anywhere' },
-    { heading: i18n.t('draft.column.origin'), cell: originCell },
-    { heading: i18n.t('draft.column.page'), cell: pageCell, wrap: 'never' },
+    {
+      heading: i18n.t('draft.column.origin'),
+      cell: originCell,
+      width: 'var(--draft-column-origin)',
+    },
+    {
+      heading: i18n.t('draft.column.page'),
+      cell: pageCell,
+      wrap: 'never',
+      width: 'var(--draft-column-page)',
+    },
+    {
+      heading: i18n.t('draft.column.read'),
+      cell: readCell,
+      wrap: 'anywhere',
+      width: 'var(--draft-column-read)',
+    },
+    {
+      heading: i18n.t('draft.column.actions'),
+      cell: actionsCell,
+      wrap: 'never',
+      width: 'var(--draft-column-actions)',
+    },
   ]);
 
   async function read(): Promise<void> {
@@ -58,7 +208,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     } catch (error) {
       // The core may have let go of the draft before the call failed: what
       // was shown before is no longer shown, as after a refusal.
-      draft = undefined;
+      shown = undefined;
       refusal = undefined;
       failure = String(error);
     } finally {
@@ -80,29 +230,272 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'cancelled':
         return;
       case 'drafted':
-        draft = outcome.draft;
+        shown = shownOf(outcome.draft);
         refusal = undefined;
         return;
       case 'refused':
-        draft = undefined;
+        shown = undefined;
         refusal = outcome.refusal;
+    }
+  }
+
+  // Sends a change of the draft shown and shows what the core answers.
+  // Changes are sent in turn, so their answers arrive in order; the draft of
+  // a lower revision is still not shown over a higher one, as a second guard.
+  // `key` names the place the change is made at, or the whole draft.
+  async function change(key: string, send: (draft: number) => Promise<EditOutcome>): Promise<void> {
+    if (shown === undefined) {
+      return;
+    }
+    const sentFor = shown.draft.id;
+    let update: (current: Shown) => Shown;
+    try {
+      const outcome = await sendInTurn(() => send(sentFor));
+      update = (current) => answered(current, key, sentFor, outcome);
+    } catch (error) {
+      update = (current) => failed(current, key, sentFor, error);
+    }
+    const current = shownNow();
+    if (current !== undefined) {
+      shown = update(current);
+    }
+  }
+
+  function changeAt(
+    slot: DraftSlot,
+    send: (place: DraftPlace) => Promise<EditOutcome>,
+  ): Promise<void> {
+    return change(keyOf(slot), (draftId) =>
+      send({ draft: draftId, term: slot.number, within: occurrencesOf(slot) }),
+    );
+  }
+
+  function changeProfile(profile: ProfileKind): void {
+    void change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile));
+  }
+
+  // What is shown now, read anew after a wait.
+  function shownNow(): Shown | undefined {
+    return shown;
+  }
+
+  const slotKey: RowKey<DraftSlot> = (slot) => keyOf(slot);
+
+  // The name of a group in the language shown.
+  const groupNameOf = (identifier: string): string => i18n.groupName(identifier);
+
+  function messageText(message: Message): string {
+    return i18n.t(message.name, message.values);
+  }
+
+  // The term of a row as assistive technology names it: identifier, name and
+  // place, so that the many fields and buttons of the table tell apart.
+  function termOf(slot: DraftSlot): string {
+    const identifier = slot.term === null ? String(slot.number) : slot.term.identifier;
+    const name = slot.term === null ? '' : i18n.termName(slot.term.identifier);
+    return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
+  }
+
+  // What a place means and which codes it takes, if anything is known of it
+  // yet: the description of its term and the text of its code list.
+  function hintOf(slot: DraftSlot): string | undefined {
+    if (slot.term === null) {
+      return undefined;
+    }
+    const list = codeListKey(slot.term.identifier);
+    const parts = [
+      i18n.termDescription(slot.term.identifier),
+      list === undefined ? undefined : i18n.t(list),
+    ].filter((part) => part !== undefined);
+    return parts.length === 0 ? undefined : parts.join(' ');
+  }
+
+  // An example of a value of the place, as the model gives it, if it gives
+  // one.
+  function placeholderOf(slot: DraftSlot): string | undefined {
+    const example = slot.term === null ? undefined : exampleOf(slot.term.identifier);
+    return example === undefined
+      ? undefined
+      : i18n.t('draft.placeholder', { example: formOf(slot).show(example) });
+  }
+
+  // How the field of a place shows its value and reads what is typed: days
+  // and numbers in the notation of the user.
+  function formOf(slot: DraftSlot): FieldForm {
+    return fieldForm(slot.term?.dataType, i18n.notation);
+  }
+
+  // Takes back what the field said of a text the user gave up: Escape, or
+  // the old value typed again.
+  function forgetRefusal(slot: DraftSlot): void {
+    if (shown !== undefined) {
+      shown = withoutProblem(shown, keyOf(slot));
+    }
+  }
+
+  // Shows at the field why what was typed into it cannot be read.
+  function refuse(slot: DraftSlot, reason: Message): void {
+    if (shown !== undefined) {
+      shown = refusedAtField(shown, keyOf(slot), reason);
+    }
+  }
+
+  // A problem of a group, named with the occurrence it concerns, or with the
+  // group alone where it concerns the group as a whole. For a gap, the
+  // occurrences the conversion names end with the first one of the group
+  // that is missing, so the group is named with its number.
+  function groupProblemText(problem: GroupProblem): string {
+    const place = placeOf(problem, groupNameOf);
+    const group =
+      place === ''
+        ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+        : place;
+    return i18n.t('draft.groupProblem', { group, problem: i18n.t(PROBLEM_KEYS[problem.kind]) });
+  }
+
+  // A value read at a place, shown as its field shows a value.
+  function candidateText(slot: DraftSlot, entry: DraftEntry): string {
+    const origin = i18n.t(ORIGIN_KEYS[entry.origin]);
+    const page = pageOf(entry);
+    const value = formOf(slot).show(entry.text);
+    return page === ''
+      ? i18n.t('draft.candidate', { value, origin })
+      : i18n.t('draft.candidate.onPage', { value, origin, page });
+  }
+
+  function originText(slot: DraftSlot): string {
+    const origin = originOf(slot);
+    switch (origin) {
+      case null:
+        return '';
+      case 'removed':
+        return i18n.t('draft.origin.removed');
+      case 'missing':
+        return i18n.t('draft.origin.missing');
+      default:
+        return i18n.t(ORIGIN_KEYS[origin]);
     }
   }
 </script>
 
-{#snippet termCell(entry: DraftEntry)}
-  {entry.term === null ? String(entry.number) : entry.term.identifier}
+{#snippet profileControl()}
+  {#if draft !== undefined}
+    <Select
+      id={profileId}
+      value={draft.profile}
+      options={profiles}
+      disabled={busy}
+      hint={i18n.t('draft.hint.profile')}
+      onchange={changeProfile}
+    />
+  {/if}
 {/snippet}
-{#snippet nameCell(entry: DraftEntry)}{entry.term === null
-    ? ''
-    : i18n.termName(entry.term.identifier)}{/snippet}
-{#snippet placeCell(entry: DraftEntry)}{placeOf(entry)}{/snippet}
-{#snippet valueCell(entry: DraftEntry)}{entry.text}{/snippet}
-{#snippet originCell(entry: DraftEntry)}{i18n.t(ORIGIN_KEYS[entry.origin])}{/snippet}
-{#snippet pageCell(entry: DraftEntry)}{pageOf(entry)}{/snippet}
+{#snippet termCell(slot: DraftSlot)}
+  {slot.term === null ? String(slot.number) : slot.term.identifier}
+{/snippet}
+{#snippet nameCell(slot: DraftSlot)}
+  {@const hint = hintOf(slot)}
+  {#if slot.term !== null}
+    {@const name = i18n.termName(slot.term.identifier)}
+    {#if hint === undefined}
+      {name}
+    {:else}
+      <!-- The same hint as at the field, on hover only: the field is where the
+         keyboard reaches it, so the name adds no stop to the way through. -->
+      <Tooltip text={hint}><span>{name}</span></Tooltip>
+    {/if}
+  {/if}
+{/snippet}
+{#snippet placeCell(slot: DraftSlot)}{placeOf(slot, groupNameOf)}{/snippet}
+{#snippet valueCell(slot: DraftSlot)}
+  {@const changeProblem = shown?.problems.get(keyOf(slot))}
+  <TextField
+    value={fieldText(slot)}
+    label={i18n.t('draft.field.label', { term: termOf(slot) })}
+    placeholder={placeholderOf(slot)}
+    show={formOf(slot).show}
+    read={formOf(slot).read}
+    onrefuse={(reason: Message) => {
+      refuse(slot, reason);
+    }}
+    onrevert={() => {
+      forgetRefusal(slot);
+    }}
+    hint={hintOf(slot)}
+    disabled={busy || !slot.settable}
+    oncommit={(text: string) =>
+      changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
+  />
+  <!-- Each kind of problem stands once at a place. -->
+  {#each slot.problems as problem (problem)}
+    <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
+  {/each}
+  {#if slot.adjustment !== null}
+    <Note tone="warning">
+      {messageText(
+        adjustmentMessage({
+          ...slot.adjustment,
+          written: formOf(slot).show(slot.adjustment.written),
+        }),
+      )}
+    </Note>
+  {/if}
+  {#if changeProblem !== undefined}
+    <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
+  {/if}
+{/snippet}
+{#snippet originCell(slot: DraftSlot)}{originText(slot)}{/snippet}
+{#snippet pageCell(slot: DraftSlot)}{pagesOf(slot)}{/snippet}
+{#snippet readCell(slot: DraftSlot)}
+  <!-- The values read keep their order; the same value may be read twice. -->
+  {#each candidatesOf(slot) as candidate, index (index)}
+    <div class="draft__candidate">
+      <span>{candidateText(slot, candidate)}</span>
+      {#if takeOverOf(slot, candidate) !== 'none'}
+        <Button
+          icon={Check}
+          disabled={busy || !slot.settable || takeOverOf(slot, candidate) === 'taken'}
+          hint={i18n.t('draft.hint.takeOver')}
+          label={i18n.t('draft.action.takeOver.label', {
+            value: candidate.text,
+            term: termOf(slot),
+          })}
+          onclick={() => {
+            void changeAt(slot, (place) => setDraftValue(place, candidate.text, candidate.scheme));
+          }}
+        />
+      {/if}
+    </div>
+  {/each}
+{/snippet}
+{#snippet actionsCell(slot: DraftSlot)}
+  <!-- Both stand in every row, so that a row does not change its width when
+       one of them has something to do; the other waits, disabled. -->
+  <div class="draft__actions">
+    <Button
+      icon={RotateCcw}
+      disabled={busy || slot.read === null}
+      hint={i18n.t('draft.hint.restore')}
+      label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
+      onclick={() => {
+        void changeAt(slot, restoreDraftValue);
+      }}
+    />
+    <Button
+      icon={Trash}
+      disabled={busy || slot.entries.length === 0}
+      hint={i18n.t('draft.hint.remove')}
+      label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
+      onclick={() => {
+        void changeAt(slot, removeDraftValue);
+      }}
+    />
+  </div>
+{/snippet}
 
 <section class="draft" aria-busy={busy}>
   <Button
+    hint={i18n.t('draft.hint.open')}
     {busy}
     onclick={() => {
       void read();
@@ -120,17 +513,68 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <FactList facts={[{ term: i18n.t('file.name'), value: draft.fileName }]} />
-    <!-- The reader names what it left out; the list keeps its order. -->
-    {#each notes as note, index (index)}
-      <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
-    {/each}
-    {#if draft.entries.length === 0}
-      <Note>{i18n.t('draft.nothingFound')}</Note>
-    {:else}
-      <!-- A term may be found several times at one place. -->
-      <Table {columns} rows={draft.entries} key={byPosition} />
-    {/if}
+    <Button
+      onclick={() => {
+        pdfShown = !pdfShown;
+        // A view hidden with the focus in it reports no leaving: its frame
+        // is forgotten, so that showing it again does not scroll to it.
+        if (!pdfShown && !rowFocused) {
+          focusedKey = undefined;
+        }
+      }}
+    >
+      {i18n.t(pdfShown ? 'draft.pdf.hide' : 'draft.pdf.show')}
+    </Button>
+    <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
+      {#if pdfShown}
+        <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
+          <!-- A new draft gets a view of its own: nothing of the pages of the
+               draft before is kept. -->
+          {#if !draft.pagesDrawable}
+            <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+          {:else}
+            {#key draftId}
+              <PdfView
+                pages={draft.pages}
+                source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+                say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+                pointed={marksAt(pointedKey)}
+                focused={marksAt(focusedKey)}
+                {focusedKey}
+              />
+            {/key}
+          {/if}
+        </div>
+      {/if}
+      <div class="draft__form">
+        <FactList {facts} />
+        {#if wholeProblem !== undefined}
+          <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
+        {/if}
+        <!-- The reader names what it left out; the list keeps its order. -->
+        {#each notes as note, index (index)}
+          <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
+        {/each}
+        <!-- The problems of groups keep the order the conversion found them in. -->
+        {#each draft.groupProblems as problem, index (index)}
+          <Note tone={problemTone(problem.kind)}>{groupProblemText(problem)}</Note>
+        {/each}
+        {#if draft.slots.length === 0}
+          <Note>{i18n.t('draft.nothingFound')}</Note>
+        {:else}
+          <Table
+            {columns}
+            rows={draft.slots}
+            key={slotKey}
+            minWidth="var(--draft-table-min-width)"
+            onpoint={(slot: DraftSlot | undefined) => {
+              pointedKey = slot === undefined ? undefined : keyOf(slot);
+            }}
+            onfocusrow={focusRow}
+          />
+        {/if}
+      </div>
+    </div>
   {/if}
 </section>
 
@@ -140,6 +584,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
-    width: min(var(--content-width), 100%);
+    width: 100%;
+  }
+
+  /* The form alone keeps the width of the content; beside the PDF it takes
+     what the PDF leaves. */
+  .draft__panes {
+    display: grid;
+    grid-template-columns: min(var(--content-width), 100%);
+    justify-content: center;
+    gap: var(--space-md);
+    width: 100%;
+  }
+
+  .draft__panes--pdf {
+    grid-template-columns: var(--pdf-pane-width) minmax(0, 1fr);
+  }
+
+  .draft__pdf {
+    position: sticky;
+    top: 0;
+    height: var(--pdf-pane-height);
+  }
+
+  .draft__form {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-md);
+    min-width: 0;
+  }
+
+  .draft__candidate,
+  .draft__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-xs);
   }
 </style>

@@ -23,6 +23,7 @@
 mod conversion;
 mod delivery;
 mod draft;
+mod examples;
 mod invoice;
 mod line;
 mod list;
@@ -40,6 +41,7 @@ pub use conversion::{
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
+pub use examples::{CodeList, code_list, example_of};
 pub use invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,
 };
@@ -51,8 +53,8 @@ pub use numbers::{LAST_GROUP, LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
-    DataType, GROUPS, Group, TERMS, Term, group_by_number, group_id, group_number,
-    repeatable_groups, term_by_id, term_by_number,
+    DataType, GROUPS, Group, Misplacement, TERMS, Term, group_by_number, group_id, group_number,
+    repeatable_groups, stands_at, term_by_id, term_by_number,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::UNIT_CODES;

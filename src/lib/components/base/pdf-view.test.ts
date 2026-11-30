@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  actionOfKey,
+  anchorAt,
+  drawnWidth,
+  hintOf,
+  markBox,
+  nextStep,
+  pageAt,
+  pageOfTyped,
+  POINT_IN_CSS,
+  scaleOf,
+  scrollFor,
+  scrollToShow,
+  TOOLBAR,
+  VIEW_ACTIONS,
+  ZOOM_CHOICES,
+  zoomText,
+} from './pdf-view.ts';
+
+describe('drawnWidth', () => {
+  it.each([
+    [600, 1, 640],
+    [600, 2, 1216],
+    [640, 1, 640],
+    [641, 1, 704],
+    [600, 1.25, 768],
+    [0, 2, 0],
+  ])('draws a page shown %d wide at density %d as %d pixels', (shown, density, drawn) => {
+    expect(drawnWidth(shown, density)).toBe(drawn);
+  });
+});
+
+describe('scaleOf', () => {
+  const a4 = { width: 595, height: 842 };
+  const landscape = { width: 842, height: 595 };
+  it.each([
+    ['width', [a4], 595, 400, 1],
+    ['width', [a4, landscape], 842, 400, 1],
+    ['page', [a4], 595, 421, 0.5],
+    ['page', [a4], 297.5, 842, 0.5],
+    [1, [a4], 10, 10, POINT_IN_CSS],
+    [2, [], 0, 0, 2 * POINT_IN_CSS],
+    ['width', [], 595, 400, 0],
+    ['width', [a4], 0, 0, 0],
+    ['page', [a4], 595, 0, 0],
+  ] as const)('%s of %j in %d × %d is %d', (zoom, pages, width, height, scale) => {
+    expect(scaleOf(zoom, pages, { width, height })).toBeCloseTo(scale);
+  });
+});
+
+describe('nextStep', () => {
+  it.each([
+    [1, 1.25, 0.75],
+    [0.9, 1, 0.75],
+    [4, 4, 3],
+    [0.5, 0.75, 0.5],
+    [0.3, 0.5, 0.5],
+    [5, 4, 4],
+  ])('from %d goes larger to %d and smaller to %d', (factor, larger, smaller) => {
+    expect(nextStep(factor * POINT_IN_CSS, true)).toBe(larger);
+    expect(nextStep(factor * POINT_IN_CSS, false)).toBe(smaller);
+  });
+});
+
+describe('pageOfTyped', () => {
+  it.each([
+    ['1', 0],
+    [' 3 ', 2],
+    ['03', 2],
+    ['0', undefined],
+    ['4', undefined],
+    ['-1', undefined],
+    ['1.5', undefined],
+    ['1e0', undefined],
+    ['abc', undefined],
+    ['', undefined],
+  ])('reads %j of 3 pages as %s', (typed, page) => {
+    expect(pageOfTyped(typed, 3)).toBe(page);
+  });
+});
+
+describe('actionOfKey', () => {
+  const press = (key: string, ctrl = false, shift = false, alt = false) => ({
+    key,
+    ctrlKey: ctrl,
+    metaKey: false,
+    shiftKey: shift,
+    altKey: alt,
+  });
+  it.each([
+    [press('PageDown'), 'next'],
+    [press('PageUp'), 'previous'],
+    [press('Home'), 'first'],
+    [press('End'), 'last'],
+    [press('+', true), 'larger'],
+    [press('+', true, true), 'larger'],
+    [press('=', true, true), 'larger'],
+    [press('-', true), 'smaller'],
+    [press('0', true), 'width'],
+    [press('0', true, false, true), undefined],
+    [press('PageDown', true), undefined],
+    [press('Home', false, true), undefined],
+    [press('+'), undefined],
+    [press('ArrowDown'), undefined],
+  ])('%j does %s', (key, action) => {
+    expect(actionOfKey(key)).toBe(action);
+  });
+
+  it('takes Command for Ctrl', () => {
+    expect(actionOfKey({ ...press('-'), metaKey: true })).toBe('smaller');
+  });
+
+  it('gives every key to one action only', () => {
+    const bindings = Object.values(VIEW_ACTIONS).flatMap((action) => action.keys);
+    const names = bindings.map((binding) => `${String(binding.command)}${binding.key}`);
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('the toolbar', () => {
+  it('holds only actions that have a button', () => {
+    const actions = TOOLBAR.flat().flatMap((item) => (item.kind === 'action' ? [item.action] : []));
+    expect(actions.every((action) => VIEW_ACTIONS[action].button !== undefined)).toBe(true);
+  });
+
+  it('names the first key of an action in its hint', () => {
+    const say = (key: string, values?: Readonly<Record<string, string | number>>): string =>
+      `${key}${values === undefined ? '' : JSON.stringify(values)}`;
+    expect(hintOf(VIEW_ACTIONS.next, say, false)).toBe(
+      'draft.pdf.hintWithKeys{"hint":"draft.pdf.nextHint","keys":"draft.pdf.keyPageDown"}',
+    );
+    expect(hintOf(VIEW_ACTIONS.smaller, say, true)).toContain('draft.pdf.keyCommand');
+  });
+
+  it('lists every step of the zoom once', () => {
+    expect(new Set(ZOOM_CHOICES).size).toBe(ZOOM_CHOICES.length);
+    expect(zoomText(1.25, (_key, values) => String(values?.['percent']))).toBe('125');
+  });
+});
+
+describe('anchorAt and scrollFor', () => {
+  const box = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    width,
+    height,
+  });
+  const two = [box(0, 0, 200, 100), box(0, 110, 200, 100)];
+
+  it.each([
+    [0, 0],
+    [99, 0],
+    [100, 1],
+    [105, 1],
+    [300, 1],
+  ])('finds the page at height %d: %d', (height, page) => {
+    expect(pageAt(two, height)).toBe(page);
+  });
+
+  it('finds page 0 without pages', () => {
+    expect(pageAt([], 50)).toBe(0);
+  });
+
+  it('holds the point under the pointer', () => {
+    const anchor = anchorAt([box(0, 0, 200, 100)], { left: 0, top: 0 }, { x: 100, y: 50 });
+    expect(anchor).toMatchObject({ page: 0, across: 0.5, down: 0.5 });
+    expect(
+      anchor && scrollFor({ ...anchor, inView: { x: 100, y: 100 } }, [box(0, 0, 400, 600)]),
+    ).toEqual({
+      left: 100,
+      top: 200,
+    });
+  });
+
+  it('takes a point in the gap for the page that follows', () => {
+    const anchor = anchorAt(two, { left: 0, top: 100 }, { x: 0, y: 5 });
+    expect(anchor?.page).toBe(1);
+    expect(anchor?.down).toBeCloseTo(-0.05);
+  });
+
+  it('keeps the start of a page at the top', () => {
+    const anchor = { page: 0, across: 0, down: 0.25, inView: { x: 0, y: 0 } };
+    expect(scrollFor(anchor, [box(10, 10, 200, 400)])).toEqual({ left: 10, top: 110 });
+    expect(scrollFor({ ...anchor, page: 3 }, two)).toBeUndefined();
+  });
+
+  it('holds nothing without pages', () => {
+    expect(anchorAt([], { left: 0, top: 0 }, { x: 0, y: 0 })).toBeUndefined();
+  });
+});
+
+describe('markBox', () => {
+  const place = { page: 0, left: 10, top: 20, right: 50, bottom: 30 };
+  it.each([
+    [place, 1, 0, 0, { left: 8, top: 18, width: 44, height: 16.5 }],
+    [place, 2, 0, 0, { left: 16, top: 36, width: 88, height: 33 }],
+    [place, 1, 100, 200, { left: 108, top: 218, width: 44, height: 16.5 }],
+    [{ ...place, right: 10, bottom: 20 }, 1, 0, 0, { left: 8, top: 18, width: 4, height: 4 }],
+  ])('marks %j at scale %d from %d, %d as %j', (mark, scale, left, top, box) => {
+    expect(markBox(mark, scale, { left, top })).toEqual(box);
+  });
+});
+
+describe('scrollToShow', () => {
+  const view = { left: 0, top: 0, width: 100, height: 100 };
+  const box = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    width,
+    height,
+  });
+  it.each([
+    [box(10, 10, 20, 20), undefined],
+    [box(10, 150, 20, 20), { left: 0, top: 110 }],
+    [box(10, 95, 20, 20), { left: 0, top: 55 }],
+    [box(150, 10, 20, 20), { left: 110, top: 0 }],
+    [box(10, 0, 20, 300), { left: 0, top: 100 }],
+  ])('shows %j by scrolling to %j', (shown, target) => {
+    expect(scrollToShow(shown, view)).toEqual(target);
+  });
+});

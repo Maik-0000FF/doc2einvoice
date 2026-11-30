@@ -6,6 +6,7 @@
 //! belongs to. Labels for a form and the comparison of values read from a
 //! page take them from here.
 
+use crate::draft::Occurrence;
 use crate::numbers::{LAST_GROUP, bg, bt};
 
 /// What the identifier of a business term starts with, as in `BT-27`.
@@ -1043,12 +1044,14 @@ pub const TERMS: [Term; 164] = [
     ),
 ];
 
-/// A business group (BG) of EN 16931, as far as its place among the groups
-/// goes.
+/// A business group (BG) of EN 16931: its name, and its place among the
+/// groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Group {
     /// The number, 25 for BG-25.
     pub number: u16,
+    /// The name the standard gives it.
+    pub name: &'static str,
     /// The number of the group it belongs to, none for a group of the invoice
     /// itself.
     pub parent: Option<u16>,
@@ -1056,52 +1059,127 @@ pub struct Group {
     pub repeatable: bool,
 }
 
-const fn group(number: u16, parent: Option<u16>, repeatable: bool) -> Group {
+impl Group {
+    /// The identifier as the standard writes it, such as `BG-25`.
+    #[must_use]
+    pub fn id(&self) -> String {
+        group_id(self.number)
+    }
+}
+
+const fn group(number: u16, name: &'static str, parent: Option<u16>, repeatable: bool) -> Group {
     Group {
         number,
+        name,
         parent,
         repeatable,
     }
 }
 
-/// Every business group, by number.
+/// Every business group, by number, with the name the standard gives it.
 pub const GROUPS: [Group; 32] = [
-    group(bg::NOTE, None, true),
-    group(bg::PROCESS_CONTROL, None, false),
-    group(bg::PRECEDING_INVOICE, None, true),
-    group(bg::SELLER, None, false),
-    group(bg::SELLER_ADDRESS, Some(bg::SELLER), false),
-    group(bg::SELLER_CONTACT, Some(bg::SELLER), false),
-    group(bg::BUYER, None, false),
-    group(bg::BUYER_ADDRESS, Some(bg::BUYER), false),
-    group(bg::BUYER_CONTACT, Some(bg::BUYER), false),
-    group(bg::PAYEE, None, false),
-    group(bg::TAX_REPRESENTATIVE, None, false),
+    group(bg::NOTE, "Invoice note", None, true),
+    group(bg::PROCESS_CONTROL, "Process control", None, false),
+    group(
+        bg::PRECEDING_INVOICE,
+        "Preceding invoice reference",
+        None,
+        true,
+    ),
+    group(bg::SELLER, "Seller", None, false),
+    group(
+        bg::SELLER_ADDRESS,
+        "Seller postal address",
+        Some(bg::SELLER),
+        false,
+    ),
+    group(
+        bg::SELLER_CONTACT,
+        "Seller contact",
+        Some(bg::SELLER),
+        false,
+    ),
+    group(bg::BUYER, "Buyer", None, false),
+    group(
+        bg::BUYER_ADDRESS,
+        "Buyer postal address",
+        Some(bg::BUYER),
+        false,
+    ),
+    group(bg::BUYER_CONTACT, "Buyer contact", Some(bg::BUYER), false),
+    group(bg::PAYEE, "Payee", None, false),
+    group(
+        bg::TAX_REPRESENTATIVE,
+        "Seller tax representative party",
+        None,
+        false,
+    ),
     group(
         bg::TAX_REPRESENTATIVE_ADDRESS,
+        "Seller tax representative postal address",
         Some(bg::TAX_REPRESENTATIVE),
         false,
     ),
-    group(bg::DELIVERY, None, false),
-    group(bg::INVOICING_PERIOD, Some(bg::DELIVERY), false),
-    group(bg::DELIVERY_ADDRESS, Some(bg::DELIVERY), false),
-    group(bg::PAYMENT, None, false),
-    group(bg::CREDIT_TRANSFER, Some(bg::PAYMENT), true),
-    group(bg::PAYMENT_CARD, Some(bg::PAYMENT), false),
-    group(bg::DIRECT_DEBIT, Some(bg::PAYMENT), false),
-    group(bg::ALLOWANCE, None, true),
-    group(bg::CHARGE, None, true),
-    group(bg::TOTALS, None, false),
-    group(bg::VAT_BREAKDOWN, None, true),
-    group(bg::SUPPORTING_DOCUMENT, None, true),
-    group(bg::LINE, None, true),
-    group(bg::LINE_PERIOD, Some(bg::LINE), false),
-    group(bg::LINE_ALLOWANCE, Some(bg::LINE), true),
-    group(bg::LINE_CHARGE, Some(bg::LINE), true),
-    group(bg::PRICE, Some(bg::LINE), false),
-    group(bg::LINE_VAT, Some(bg::LINE), false),
-    group(bg::ITEM, Some(bg::LINE), false),
-    group(bg::ITEM_ATTRIBUTE, Some(bg::ITEM), true),
+    group(bg::DELIVERY, "Delivery information", None, false),
+    group(
+        bg::INVOICING_PERIOD,
+        "Invoicing period",
+        Some(bg::DELIVERY),
+        false,
+    ),
+    group(
+        bg::DELIVERY_ADDRESS,
+        "Deliver to address",
+        Some(bg::DELIVERY),
+        false,
+    ),
+    group(bg::PAYMENT, "Payment instructions", None, false),
+    group(
+        bg::CREDIT_TRANSFER,
+        "Credit transfer",
+        Some(bg::PAYMENT),
+        true,
+    ),
+    group(
+        bg::PAYMENT_CARD,
+        "Payment card information",
+        Some(bg::PAYMENT),
+        false,
+    ),
+    group(bg::DIRECT_DEBIT, "Direct debit", Some(bg::PAYMENT), false),
+    group(bg::ALLOWANCE, "Document level allowances", None, true),
+    group(bg::CHARGE, "Document level charges", None, true),
+    group(bg::TOTALS, "Document totals", None, false),
+    group(bg::VAT_BREAKDOWN, "VAT breakdown", None, true),
+    group(
+        bg::SUPPORTING_DOCUMENT,
+        "Additional supporting documents",
+        None,
+        true,
+    ),
+    group(bg::LINE, "Invoice line", None, true),
+    group(
+        bg::LINE_PERIOD,
+        "Invoice line period",
+        Some(bg::LINE),
+        false,
+    ),
+    group(
+        bg::LINE_ALLOWANCE,
+        "Invoice line allowances",
+        Some(bg::LINE),
+        true,
+    ),
+    group(
+        bg::LINE_CHARGE,
+        "Invoice line charges",
+        Some(bg::LINE),
+        true,
+    ),
+    group(bg::PRICE, "Price details", Some(bg::LINE), false),
+    group(bg::LINE_VAT, "Line VAT information", Some(bg::LINE), false),
+    group(bg::ITEM, "Item information", Some(bg::LINE), false),
+    group(bg::ITEM_ATTRIBUTE, "Item attributes", Some(bg::ITEM), true),
 ];
 
 /// The business group with `number`, if there is one.
@@ -1137,6 +1215,51 @@ pub fn repeatable_groups(group: Option<u16>) -> Vec<u16> {
     }
     chain.reverse();
     chain
+}
+
+/// Why a value of a business term cannot stand at the place it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Misplacement {
+    /// The number is no business term of the standard.
+    UnknownTerm,
+    /// The place names occurrences of groups the term does not stand in.
+    Misplaced,
+}
+
+/// Whether a value of the business term `term` can stand at the place
+/// `within` names: the occurrences of the repeatable groups it stands in,
+/// outermost first, and no others.
+///
+/// | Term                 | Occurrences it names                 | Outcome              |
+/// |----------------------|--------------------------------------|----------------------|
+/// | of the invoice       | none                                 | stands               |
+/// | of an invoice line   | the line                             | stands               |
+/// | of an item attribute | the line, then the attribute         | stands               |
+/// | of an invoice line   | a line with a large index            | stands               |
+/// | of the invoice       | a line                               | refused: misplaced   |
+/// | of an invoice line   | none                                 | refused: misplaced   |
+/// | of an invoice line   | a row of the VAT breakdown           | refused: misplaced   |
+/// | of an invoice line   | the line twice                       | refused: misplaced   |
+/// | of an item attribute | the attribute, then the line         | refused: misplaced   |
+/// | not assigned, as 4   | any                                  | refused: unknown     |
+/// | beyond the last term | any                                  | refused: unknown     |
+/// | 0                    | any                                  | refused: unknown     |
+///
+/// How large the index of an occurrence is does not matter here: whether the
+/// occurrences of a group are counted without a gap is a question of the
+/// whole draft.
+///
+/// # Errors
+///
+/// Returns the [`Misplacement`] that says why the value cannot stand there.
+pub fn stands_at(term: u16, within: &[Occurrence]) -> Result<(), Misplacement> {
+    let term = term_by_number(term).ok_or(Misplacement::UnknownTerm)?;
+    let named = within.iter().map(|occurrence| occurrence.group);
+    if named.eq(repeatable_groups(term.group)) {
+        Ok(())
+    } else {
+        Err(Misplacement::Misplaced)
+    }
 }
 
 /// The business term with `number`, if the standard assigns it.
@@ -1193,11 +1316,12 @@ fn number_after(id: &str, prefix: &str) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS};
+    use crate::draft::Occurrence;
+    use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 
     use super::{
-        GROUPS, LAST_GROUP, TERMS, group_by_number, group_id, group_number, repeatable_groups,
-        term_by_id, term_by_number,
+        GROUPS, LAST_GROUP, Misplacement, TERMS, group_by_number, group_id, group_number,
+        repeatable_groups, stands_at, term_by_id, term_by_number,
     };
 
     #[test]
@@ -1283,5 +1407,42 @@ mod tests {
         ] {
             assert!(term_by_id(id).is_none(), "{id}");
         }
+    }
+
+    #[test]
+    fn where_a_value_stands_follows_its_table() {
+        let at = |group, index| Occurrence { group, index };
+        let line = at(bg::LINE, 0);
+        let attribute = at(bg::ITEM_ATTRIBUTE, 1);
+        let far_line = at(bg::LINE, usize::MAX);
+        let misplaced = Err(Misplacement::Misplaced);
+        let unknown = Err(Misplacement::UnknownTerm);
+        let table: [(u16, &[Occurrence], Result<(), Misplacement>); 12] = [
+            (bt::INVOICE_NUMBER, &[], Ok(())),
+            (bt::ITEM_NAME, &[line], Ok(())),
+            (bt::ITEM_ATTRIBUTE_NAME, &[line, attribute], Ok(())),
+            (bt::ITEM_NAME, &[far_line], Ok(())),
+            (bt::INVOICE_NUMBER, &[line], misplaced),
+            (bt::ITEM_NAME, &[], misplaced),
+            (bt::ITEM_NAME, &[at(bg::VAT_BREAKDOWN, 0)], misplaced),
+            (bt::ITEM_NAME, &[line, line], misplaced),
+            (bt::ITEM_ATTRIBUTE_NAME, &[attribute, line], misplaced),
+            (UNASSIGNED_TERMS[0], &[], unknown),
+            (LAST_TERM + 1, &[], unknown),
+            (0, &[line], unknown),
+        ];
+        for (term, within, expected) in table {
+            assert_eq!(stands_at(term, within), expected, "{term} {within:?}");
+        }
+    }
+
+    #[test]
+    fn every_group_has_a_name_of_its_own() {
+        let mut names: Vec<&str> = GROUPS.iter().map(|group| group.name).collect();
+        assert!(names.iter().all(|name| !name.trim().is_empty()));
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), GROUPS.len());
+        assert_eq!(GROUPS[0].id(), "BG-1");
     }
 }

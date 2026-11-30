@@ -1,0 +1,268 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The places of a draft, as the table shows them: one row for each business
+// term at the occurrences of the groups it stands in. A place is what the
+// user changes, so a place with two values read is one row, a place whose
+// value was removed stays a row, to be brought back, and a place that lacks a
+// value the invoice needs is a row, to be filled.
+//
+// The application core holds the draft and describes it whole after every
+// change. What is shown is the description with the highest revision of the
+// draft shown, and beside it why the last change of a place was not made.
+
+import type { Message } from '#lib/file/summary.ts';
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
+import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
+import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
+import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+
+import { editRefusalMessage, pageOf } from './summary.ts';
+
+/** Where a row stands: the origin of its value, that it was removed, or that it lacks one. */
+export type RowOrigin = OriginKind | 'removed' | 'missing';
+
+/** What the window shows of a draft. */
+export interface Shown {
+  /** The draft, as the core described it last. */
+  readonly draft: InvoiceDraft;
+  /** Why the last change of a place was not made, by the key of the place. */
+  readonly problems: ReadonlyMap<string, Message>;
+}
+
+/**
+ * The key of the draft as a whole, for a change that concerns no single
+ * place, such as its profile. No place has it.
+ */
+export const WHOLE_DRAFT = '';
+
+/** What stands between the parts of the key of a place. */
+const KEY_SEPARATOR = ' ';
+/** What stands between a group and the index of its occurrence in a key. */
+const INDEX_SEPARATOR = '.';
+/** What stands between two pages of a row. */
+const PAGE_SEPARATOR = ', ';
+
+/** Tells the place apart from every other place of the draft. */
+export function keyOf(slot: DraftSlot): string {
+  return [
+    String(slot.number),
+    ...slot.within.map(
+      ({ occurrence }) =>
+        `${String(occurrence.group)}${INDEX_SEPARATOR}${String(occurrence.index)}`,
+    ),
+  ].join(KEY_SEPARATOR);
+}
+
+/** A draft just read, shown without a problem of a change. */
+export function shownOf(draft: InvoiceDraft): Shown {
+  return { draft, problems: new Map() };
+}
+
+/** The occurrences of a place, exactly as the draft named them. */
+export function occurrencesOf(slot: DraftSlot): GroupOccurrence[] {
+  return slot.within.map((place) => place.occurrence);
+}
+
+/**
+ * The text the field of a row shows: the value, if one stands there; nothing
+ * if none does or if several do, so that the user chooses among them.
+ */
+export function fieldText(slot: DraftSlot): string {
+  const [only, ...others] = slot.entries;
+  return only !== undefined && others.length === 0 ? only.text : '';
+}
+
+/**
+ * The values read at a place that are shown beside its field, each to be
+ * taken over: what was read before the user changed the place, or the
+ * values found there if there are several.
+ */
+export function candidatesOf(slot: DraftSlot): readonly DraftEntry[] {
+  if (slot.read !== null) {
+    return slot.read;
+  }
+  return slot.entries.length > 1 ? slot.entries : [];
+}
+
+/**
+ * The scheme sent with a value typed into the field: the field holds only
+ * the text, and a value typed over must not lose the scheme it is formed
+ * after.
+ *
+ * | Place                                                  | Scheme sent                  |
+ * | ------------------------------------------------------ | ---------------------------- |
+ * | one value, with a scheme                               | that one                     |
+ * | one value, without a scheme                            | none                         |
+ * | no value or several, the values read share a scheme    | that one                     |
+ * | no value or several, the values read differ in theirs  | none                         |
+ * | no value and nothing read                              | none                         |
+ */
+export function schemeOf(slot: DraftSlot): EntryScheme | null {
+  const [only, ...others] = slot.entries;
+  if (only !== undefined && others.length === 0) {
+    return only.scheme;
+  }
+  const [first, ...rest] = candidatesOf(slot);
+  if (first === undefined) {
+    return null;
+  }
+  const same = rest.every(
+    (entry) =>
+      entry.scheme?.identifier === first.scheme?.identifier &&
+      entry.scheme?.version === first.scheme?.version,
+  );
+  return same ? first.scheme : null;
+}
+
+/**
+ * Where the value of a row came from; nothing for several values, each of
+ * which names its own beside the field.
+ *
+ * | Place                                   | Origin                 |
+ * | --------------------------------------- | ---------------------- |
+ * | one value                               | its origin             |
+ * | several values                          | none                   |
+ * | none, the user removed what was read    | removed                |
+ * | none, never held one                    | missing                |
+ */
+export function originOf(slot: DraftSlot): RowOrigin | null {
+  const [only, ...others] = slot.entries;
+  if (only === undefined) {
+    return slot.read === null ? 'missing' : 'removed';
+  }
+  return others.length === 0 ? only.origin : null;
+}
+
+/**
+ * The pages, counted from one, the value of a row was found on. A value the
+ * user typed was found on no page: its place is marked where the values read
+ * there were found. Several values each name their own page.
+ */
+export function pagesOf(slot: DraftSlot): string {
+  if (slot.entries.length > 1) {
+    return '';
+  }
+  const [only] = slot.entries;
+  const found = only === undefined ? '' : pageOf(only);
+  if (found !== '') {
+    return found;
+  }
+  const pages = (slot.read ?? []).map(pageOf).filter((page) => page !== '');
+  return [...new Set(pages)].join(PAGE_SEPARATOR);
+}
+
+/**
+ * What is shown after the core answered a change. `key` names the place the
+ * change was made at, or the whole draft; `sentFor` the draft it was sent for.
+ *
+ * | Answer                                              | Shown afterwards                            |
+ * | --------------------------------------------------- | ------------------------------------------- |
+ * | changed, revision not below the one shown           | the draft of the answer; the place without a problem |
+ * | changed, revision below the one shown               | unchanged: a later answer is shown already  |
+ * | any, while another draft is shown                   | unchanged                                   |
+ * | refused                                             | the draft unchanged, the place with the reason |
+ * | superseded                                          | unchanged: the draft is being replaced      |
+ */
+export function answered(shown: Shown, key: string, sentFor: number, outcome: EditOutcome): Shown {
+  if (sentFor !== shown.draft.id) {
+    return shown;
+  }
+  switch (outcome.kind) {
+    case 'changed': {
+      if (outcome.draft.revision < shown.draft.revision) {
+        return shown;
+      }
+      const problems = new Map(shown.problems);
+      problems.delete(key);
+      return { draft: outcome.draft, problems };
+    }
+    case 'refused':
+      return withProblem(shown, key, editRefusalMessage(outcome.refusal));
+    case 'superseded':
+      return shown;
+  }
+}
+
+/** What is shown when a change could not be sent to the core at all. */
+export function failed(shown: Shown, key: string, sentFor: number, error: unknown): Shown {
+  if (sentFor !== shown.draft.id) {
+    return shown;
+  }
+  return withProblem(shown, key, { name: 'draft.edit.failed', values: { detail: String(error) } });
+}
+
+function withProblem(shown: Shown, key: string, problem: Message): Shown {
+  const problems = new Map(shown.problems);
+  problems.set(key, problem);
+  return { draft: shown.draft, problems };
+}
+
+/** What is shown when a field refuses what was typed into it, before the core is asked. */
+export function refusedAtField(shown: Shown, key: string, reason: Message): Shown {
+  return withProblem(shown, key, reason);
+}
+
+/**
+ * What is shown when the user gives up what a field refused, by Escape or by
+ * typing the old value again: nothing is said of the place any more.
+ */
+export function withoutProblem(shown: Shown, key: string): Shown {
+  if (!shown.problems.has(key)) {
+    return shown;
+  }
+  const problems = new Map(shown.problems);
+  problems.delete(key);
+  return { draft: shown.draft, problems };
+}
+
+/**
+ * Where the values of a place were found on the pages: the values it holds
+ * and, once changed, the ones read, each place once. A value typed or worked
+ * out has no place.
+ *
+ * | Values                                         | Places            |
+ * | ---------------------------------------------- | ----------------- |
+ * | one read on page 0                             | page 0            |
+ * | changed: typed, read on page 0                 | page 0 (the read) |
+ * | two read, on page 0 and page 1                 | page 0, page 1    |
+ * | read on page 0, and the same place read again  | page 0, once      |
+ * | typed only                                     | none              |
+ */
+export function marksOf(slot: DraftSlot): PageLocation[] {
+  const places = new Map<string, PageLocation>();
+  for (const value of [...slot.entries, ...(slot.read ?? [])]) {
+    const place = value.location;
+    if (place !== null) {
+      places.set(JSON.stringify(place), place);
+    }
+  }
+  return [...places.values()];
+}
+
+/** Whether a value read is offered to be taken over, and whether that is still to do. */
+export type TakeOver = 'none' | 'offered' | 'taken';
+
+/**
+ * Whether a value read beside the field is offered to be taken over. Taking
+ * one over sets exactly that value, as typed: it is for choosing among
+ * several values. Where one value was read and the user changed it, bringing
+ * it back is what restoring does, so nothing is offered beside it.
+ *
+ * | Place                                             | The value read | Offered |
+ * | ------------------------------------------------- | -------------- | ------- |
+ * | changed, one value was read                       | that one       | none    |
+ * | changed, two were read, the field holds another   | either         | offered |
+ * | changed, two were read, the field holds this one  | this one       | taken   |
+ * | not changed, two read, the field holds none       | either         | offered |
+ */
+export function takeOverOf(slot: DraftSlot, candidate: DraftEntry): TakeOver {
+  if (slot.read !== null && slot.read.length === 1) {
+    return 'none';
+  }
+  return fieldText(slot) === candidate.text ? 'taken' : 'offered';
+}

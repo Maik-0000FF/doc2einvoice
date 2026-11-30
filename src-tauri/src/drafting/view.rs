@@ -7,17 +7,23 @@
 //! standard gives a business term, in English. What the interface says about
 //! a draft, it says in its own language files.
 //!
-//! The entries come in the order they are shown in: which group stands in
+//! The places come in the order they are shown in: which group stands in
 //! which is known here, and the interface only draws.
 
+use std::collections::BTreeMap;
+
 use doc2einvoice_model::{
-    DataType, Draft, Entry, Location, Occurrence, Origin, Scheme, group_by_number, group_id,
-    term_by_number,
+    Adjustment, AdjustmentReason, DataType, Entry, Location, Occurrence, Origin, ProblemKind,
+    Scheme, Subject, group_by_number, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::conversion::Converted;
+use super::edit::{EditError, Slot};
+use super::session::{DraftId, Held};
+use crate::checking::outcome::ProfileKind;
 use crate::file::FileRefusal;
 
 /// How a request to read an invoice from a PDF ended.
@@ -123,43 +129,403 @@ pub fn bytes(size: usize) -> u64 {
     u64::try_from(size).unwrap_or(u64::MAX)
 }
 
-/// What was found on the pages of a PDF.
+/// A draft as the table shows it: every place that holds a value, was
+/// changed by the user, or lacks a value the conversion asks for, with what
+/// stands in the way of an invoice.
+///
+/// The core describes the whole draft after it was read and after every
+/// change: a change at one place can settle or raise a problem at another,
+/// and a place can come to lack a value or stop lacking one.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct InvoiceDraft {
+    /// The identifier of the draft. Every change names it.
+    #[ts(type = "number")]
+    pub id: u64,
+    /// How often the draft was changed since it was read. Answers may reach
+    /// the interface in another order than they were given; the interface
+    /// shows the one with the highest revision of a draft.
+    #[ts(type = "number")]
+    pub revision: u64,
     /// The name of the file, without its directory.
     pub file_name: String,
-    /// The values, in the order they are shown in.
-    pub entries: Vec<DraftEntry>,
-    /// What the reader left out, page by page.
-    pub pages: Vec<PageNotes>,
+    /// The profile the invoice is written for.
+    pub profile: ProfileKind,
+    /// Whether the draft becomes an invoice.
+    pub conversion: ConversionKind,
+    /// The places, in the order they are shown in.
+    pub slots: Vec<DraftSlot>,
+    /// What stands in the way and concerns a group, not one place: a group
+    /// the invoice lacks, or a gap in the count of its occurrences.
+    pub group_problems: Vec<GroupProblem>,
+    /// The pages of the file: their size, and what the reader left out.
+    pub pages: Vec<DraftPage>,
+    /// Whether the pages can be drawn: the file was read for drawing as well.
+    pub pages_drawable: bool,
 }
 
 impl InvoiceDraft {
-    /// The view of a draft made from the pages of the file named.
+    /// The view of a draft held, with what the conversion made of it.
+    ///
+    /// | Place                                                    | Shown                           |
+    /// |----------------------------------------------------------|---------------------------------|
+    /// | holds values                                             | yes, with them                  |
+    /// | was changed by the user and holds nothing now            | yes, with what was read         |
+    /// | lacks a value the conversion asks for                    | yes, empty, with the problem    |
+    /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
+    /// | lacked a value, the profile changed, never filled        | no                              |
+    /// | a problem concerns a group                               | no place: among the group problems |
     #[must_use]
-    pub fn of(file_name: &str, draft: &Draft, pages: Vec<PageNotes>) -> Self {
-        let mut entries: Vec<&Entry> = draft.entries.iter().collect();
-        // The sort keeps the order of the draft where two entries stand at
-        // the same place.
-        entries.sort_by_cached_key(|entry| place_of(entry));
+    pub fn of(id: DraftId, held: &Held, converted: &Converted) -> Self {
+        let mut slots: BTreeMap<Slot, DraftSlot> = BTreeMap::new();
+        for entry in &held.draft.entries {
+            slot_at(&mut slots, entry.term, &entry.within)
+                .entries
+                .push(DraftEntry::of(entry));
+        }
+        for (slot, read) in &held.read {
+            slot_at(&mut slots, slot.term, &slot.within).read =
+                Some(read.iter().map(DraftEntry::of).collect());
+        }
+        let mut group_problems = Vec::new();
+        let conversion = match converted {
+            Converted::Invoice(conversion) => {
+                for adjustment in &conversion.adjustments {
+                    slot_at(&mut slots, adjustment.term, &adjustment.within).adjustment =
+                        Some(AdjustmentView::of(adjustment));
+                }
+                ConversionKind::Complete
+            }
+            Converted::Problems(problems) => {
+                for problem in problems {
+                    let kind = problem.kind.into();
+                    match problem.subject {
+                        Subject::Term(term) => {
+                            let slot = slot_at(&mut slots, term, &problem.within);
+                            if !slot.problems.contains(&kind) {
+                                slot.problems.push(kind);
+                            }
+                        }
+                        Subject::Group(group) => {
+                            group_problems.push(GroupProblem::of(group, &problem.within, kind));
+                        }
+                    }
+                }
+                ConversionKind::Incomplete
+            }
+            Converted::Failed => ConversionKind::Failed,
+        };
+        let mut slots: Vec<(Slot, DraftSlot)> = slots.into_iter().collect();
+        slots.sort_by_cached_key(|(slot, _)| place_of(slot.term, &slot.within));
         Self {
-            file_name: file_name.to_owned(),
-            entries: entries.into_iter().map(DraftEntry::of).collect(),
-            pages,
+            id: id.number(),
+            revision: held.revision,
+            file_name: held.file_name.clone(),
+            profile: held.profile.into(),
+            conversion,
+            slots: slots.into_iter().map(|(_, slot)| slot).collect(),
+            group_problems,
+            pages: held.pages.clone(),
+            pages_drawable: held.original.is_some(),
         }
     }
 }
 
-/// Where an entry stands among the entries of a draft: whether its term is
+/// The place of a term at the occurrences named, made empty the first time
+/// it is asked for.
+fn slot_at<'a>(
+    slots: &'a mut BTreeMap<Slot, DraftSlot>,
+    term: u16,
+    within: &[Occurrence],
+) -> &'a mut DraftSlot {
+    slots
+        .entry(Slot {
+            term,
+            within: within.to_vec(),
+        })
+        .or_insert_with(|| DraftSlot::empty(term, within))
+}
+
+/// Whether a draft becomes an invoice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ConversionKind {
+    /// It does.
+    Complete,
+    /// It does not: the problems of its places and groups say why.
+    Incomplete,
+    /// The conversion failed for a reason that lies in the program; the
+    /// draft and its changes are kept.
+    Failed,
+}
+
+/// One place of a draft: a business term at the occurrences of the groups it
+/// stands in. The form shows one field for each.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftSlot {
+    /// The number of the business term, 27 for BT-27.
+    pub number: u16,
+    /// What the standard says about the term; none for a number that is no
+    /// business term.
+    pub term: Option<KnownTerm>,
+    /// The occurrences of repeated groups the place lies in, outermost first,
+    /// exactly as the draft names them. A change names the place by these.
+    pub within: Vec<EntryPlace>,
+    /// Whether a value can be set at the place: false for a number that is
+    /// no business term and for a term at occurrences of groups it does not
+    /// stand in. What stands at such a place can only be removed.
+    pub settable: bool,
+    /// What stands at the place now, as it is made into an invoice.
+    pub entries: Vec<DraftEntry>,
+    /// What stood there before the user first changed it: nothing if the
+    /// user did not, an empty list if the place held nothing. A value of the
+    /// user was found on no page: where its place is marked on a page is
+    /// told by these.
+    pub read: Option<Vec<DraftEntry>>,
+    /// What keeps the value of the place from going into an invoice, each
+    /// kind once.
+    pub problems: Vec<ProblemKindView>,
+    /// How the invoice states the value otherwise than the draft holds it,
+    /// if it does.
+    pub adjustment: Option<AdjustmentView>,
+}
+
+impl DraftSlot {
+    fn empty(term: u16, within: &[Occurrence]) -> Self {
+        Self {
+            number: term,
+            term: KnownTerm::of(term),
+            within: within.iter().map(EntryPlace::of).collect(),
+            settable: stands_at(term, within).is_ok(),
+            entries: Vec::new(),
+            read: None,
+            problems: Vec::new(),
+            adjustment: None,
+        }
+    }
+}
+
+/// What stands in the way of an invoice and concerns a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GroupProblem {
+    /// The identifier of the group, such as `BG-25`.
+    pub group_identifier: String,
+    /// The occurrences of repeated groups it concerns, outermost first. For
+    /// a gap, the last one is the first occurrence that is missing.
+    pub within: Vec<EntryPlace>,
+    /// What is wrong.
+    pub kind: ProblemKindView,
+}
+
+impl GroupProblem {
+    fn of(group: u16, within: &[Occurrence], kind: ProblemKindView) -> Self {
+        Self {
+            group_identifier: group_id(group),
+            within: within.iter().map(EntryPlace::of).collect(),
+            kind,
+        }
+    }
+}
+
+/// Why a draft does not become an invoice, for one place or group. Every
+/// kind the conversion knows is named here: one it gains is settled here
+/// before the program builds again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ProblemKindView {
+    /// The standard asks for a value, and the draft holds none.
+    Missing,
+    /// The draft holds values that say different things about a term that
+    /// occurs once.
+    Conflict,
+    /// The value is empty or only spaces.
+    Blank,
+    /// The text is not a day in the form a draft writes.
+    NotADate,
+    /// The text is not a number in the form a draft writes.
+    NotANumber,
+    /// The amount has more decimal places than an amount may have.
+    TooManyDecimals,
+    /// A price of one unit is negative.
+    NegativePrice,
+    /// The quantity a price of one unit is for is zero or negative.
+    BaseQuantityNotPositive,
+    /// Quantity and price of a line make its net amount with the other sign.
+    LineSignsDisagree,
+    /// The totals do not add up, whichever sign the value taken off has.
+    TotalsDoNotAddUp,
+    /// The code is not one its list holds.
+    UnknownCode,
+    /// The standard asks for the scheme of the identifier, and none is given.
+    SchemeMissing,
+    /// A scheme is given for a value that has none.
+    SchemeNotAllowed,
+    /// The scheme or its version is empty.
+    SchemeBlank,
+    /// A version of the scheme is given where the standard knows none.
+    SchemeVersionNotAllowed,
+    /// The profile gives this value, not the page.
+    GivenByProfile,
+    /// The code of a day and the day itself are both given for the time VAT
+    /// becomes accountable.
+    BothVatPoints,
+    /// The number is no business term of the standard.
+    UnknownTerm,
+    /// The value names occurrences of groups its term does not stand in.
+    Misplaced,
+    /// The occurrences of a group are not counted without a gap.
+    Gap,
+    /// The term is not converted yet.
+    NotSupported,
+    /// No part of the invoice took the value up.
+    NotTakenUp,
+    /// No invoice was made though nothing else stands in the way.
+    Unfinished,
+}
+
+impl From<ProblemKind> for ProblemKindView {
+    fn from(kind: ProblemKind) -> Self {
+        match kind {
+            ProblemKind::Missing => Self::Missing,
+            ProblemKind::Conflict => Self::Conflict,
+            ProblemKind::Blank => Self::Blank,
+            ProblemKind::NotADate => Self::NotADate,
+            ProblemKind::NotANumber => Self::NotANumber,
+            ProblemKind::TooManyDecimals => Self::TooManyDecimals,
+            ProblemKind::NegativePrice => Self::NegativePrice,
+            ProblemKind::BaseQuantityNotPositive => Self::BaseQuantityNotPositive,
+            ProblemKind::LineSignsDisagree => Self::LineSignsDisagree,
+            ProblemKind::TotalsDoNotAddUp => Self::TotalsDoNotAddUp,
+            ProblemKind::UnknownCode => Self::UnknownCode,
+            ProblemKind::SchemeMissing => Self::SchemeMissing,
+            ProblemKind::SchemeNotAllowed => Self::SchemeNotAllowed,
+            ProblemKind::SchemeBlank => Self::SchemeBlank,
+            ProblemKind::SchemeVersionNotAllowed => Self::SchemeVersionNotAllowed,
+            ProblemKind::GivenByProfile => Self::GivenByProfile,
+            ProblemKind::BothVatPoints => Self::BothVatPoints,
+            ProblemKind::UnknownTerm => Self::UnknownTerm,
+            ProblemKind::Misplaced => Self::Misplaced,
+            ProblemKind::Gap => Self::Gap,
+            ProblemKind::NotSupported => Self::NotSupported,
+            ProblemKind::NotTakenUp => Self::NotTakenUp,
+            ProblemKind::Unfinished => Self::Unfinished,
+        }
+    }
+}
+
+/// A value the invoice states otherwise than the draft holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AdjustmentView {
+    /// Why it was changed.
+    pub reason: AdjustmentReasonKind,
+    /// The value as the draft holds it.
+    pub written: String,
+}
+
+impl AdjustmentView {
+    fn of(adjustment: &Adjustment) -> Self {
+        Self {
+            reason: adjustment.reason.into(),
+            written: adjustment.written.clone(),
+        }
+    }
+}
+
+/// Why the invoice states a value otherwise than the draft holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AdjustmentReasonKind {
+    /// A credit note printed with negative amounts is stated with the signs
+    /// reversed.
+    CreditNoteSign,
+    /// The totals add up only with the other sign.
+    SignByTotals,
+}
+
+impl From<AdjustmentReason> for AdjustmentReasonKind {
+    fn from(reason: AdjustmentReason) -> Self {
+        match reason {
+            AdjustmentReason::CreditNoteSign => Self::CreditNoteSign,
+            AdjustmentReason::SignByTotals => Self::SignByTotals,
+        }
+    }
+}
+
+/// How a change of a draft ended.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum EditOutcome {
+    /// The change was made, or there was nothing to change. The whole draft
+    /// is shown as it is now.
+    Changed {
+        /// The draft after the change.
+        draft: InvoiceDraft,
+    },
+    /// The change was not made.
+    Refused {
+        /// Why not.
+        refusal: EditRefusal,
+    },
+    /// The draft named is not held any more: a later file was chosen, or the
+    /// latest file was refused and no draft is held. Nothing was changed.
+    Superseded,
+}
+
+/// Why a change of a draft was not made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "camelCase")]
+#[ts(export)]
+pub enum EditRefusal {
+    /// The number is no business term of the standard.
+    UnknownTerm,
+    /// The term does not stand at the occurrences named.
+    Misplaced,
+    /// The value or its scheme has more characters than are taken.
+    TooLong {
+        /// The most characters taken.
+        #[ts(type = "number")]
+        limit: usize,
+    },
+    /// Nothing stands at the place, and nothing was read there.
+    NothingThere,
+    /// The place was not changed, so there is nothing to bring back.
+    NothingToRestore,
+    /// The change failed for a reason that lies in the program: the work
+    /// ended without an answer.
+    Internal,
+}
+
+impl From<EditError> for EditRefusal {
+    fn from(error: EditError) -> Self {
+        match error {
+            EditError::UnknownTerm => Self::UnknownTerm,
+            EditError::Misplaced => Self::Misplaced,
+            EditError::TooLong { limit } => Self::TooLong { limit },
+            EditError::NothingThere => Self::NothingThere,
+            EditError::NothingToRestore => Self::NothingToRestore,
+        }
+    }
+}
+
+/// Where a place stands among the places of a draft: whether its term is
 /// unknown, the groups it stands in from the outermost on, each with the
-/// occurrence the entry names, and the number of its term.
+/// occurrence the place names, and the number of its term.
 type Place = (bool, Vec<(u16, usize)>, u16);
 
-/// Where an entry stands among the entries shown.
+/// Where a place stands among the places shown.
 ///
-/// | Entry                                              | Stands                                   |
+/// | Place                                              | Stands                                   |
 /// |----------------------------------------------------|------------------------------------------|
 /// | a term of the invoice itself                       | first, by its number                     |
 /// | a term of a group                                  | after the terms of the group around it; the groups by their number |
@@ -167,16 +533,14 @@ type Place = (bool, Vec<(u16, usize)>, u16);
 /// | a term of a group within a repeated group          | with the occurrence of that group, after its own terms |
 /// | names no occurrence of a repeated group it stands in | as its first occurrence: where it belongs is settled when an invoice is made |
 /// | a number that is no business term                  | last, by its number                      |
-/// | the same term at the same place as another         | in the order of the draft                |
-fn place_of(entry: &Entry) -> Place {
-    let Some(term) = term_by_number(entry.term) else {
-        return (true, Vec::new(), entry.term);
+fn place_of(term: u16, within: &[Occurrence]) -> Place {
+    let Some(known) = term_by_number(term) else {
+        return (true, Vec::new(), term);
     };
     let mut groups = Vec::new();
-    let mut current = term.group.and_then(group_by_number);
+    let mut current = known.group.and_then(group_by_number);
     while let Some(group) = current {
-        let occurrence = entry
-            .within
+        let occurrence = within
             .iter()
             .find(|occurrence| occurrence.group == group.number)
             .map_or(0, |occurrence| occurrence.index);
@@ -184,7 +548,7 @@ fn place_of(entry: &Entry) -> Place {
         current = group.parent.and_then(group_by_number);
     }
     groups.reverse();
-    (false, groups, entry.term)
+    (false, groups, term)
 }
 
 /// One value of a draft.
@@ -214,10 +578,7 @@ impl DraftEntry {
     fn of(entry: &Entry) -> Self {
         Self {
             number: entry.term,
-            term: term_by_number(entry.term).map(|term| KnownTerm {
-                identifier: term.id(),
-                data_type: term.data_type.into(),
-            }),
+            term: KnownTerm::of(entry.term),
             within: entry.within.iter().map(EntryPlace::of).collect(),
             text: entry.text.clone(),
             scheme: entry.scheme.as_ref().map(EntryScheme::of),
@@ -239,32 +600,75 @@ pub struct KnownTerm {
     pub data_type: DataTypeKind,
 }
 
+impl KnownTerm {
+    /// What the standard says about the term with the number, if it assigns
+    /// one.
+    fn of(number: u16) -> Option<Self> {
+        term_by_number(number).map(|term| Self {
+            identifier: term.id(),
+            data_type: term.data_type.into(),
+        })
+    }
+}
+
 /// One occurrence of a repeated business group, such as the second invoice
-/// line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+/// line, as the interface is given it and names it back in a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct EntryPlace {
-    /// The identifier of the group as the standard writes it, such as
-    /// `BG-25`.
-    pub group: String,
+pub struct GroupOccurrence {
+    /// The number of the business group, 25 for BG-25.
+    pub group: u16,
     /// The place of the occurrence among those of the group, counted from
     /// zero.
     #[ts(type = "number")]
     pub index: usize,
 }
 
-impl EntryPlace {
-    fn of(occurrence: &Occurrence) -> Self {
+impl From<Occurrence> for GroupOccurrence {
+    fn from(occurrence: Occurrence) -> Self {
         Self {
-            group: group_id(occurrence.group),
+            group: occurrence.group,
             index: occurrence.index,
         }
     }
 }
 
-/// The scheme an identifier is formed after.
+impl From<GroupOccurrence> for Occurrence {
+    fn from(occurrence: GroupOccurrence) -> Self {
+        Self {
+            group: occurrence.group,
+            index: occurrence.index,
+        }
+    }
+}
+
+/// One occurrence of a repeated business group a value stands in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryPlace {
+    /// The occurrence, exactly as the draft holds it. A change names the
+    /// place of a value by these, also for a value that stands where its
+    /// term cannot stand.
+    pub occurrence: GroupOccurrence,
+    /// The identifier of the group as the standard writes it, such as
+    /// `BG-25`, to be shown.
+    pub group_identifier: String,
+}
+
+impl EntryPlace {
+    fn of(occurrence: &Occurrence) -> Self {
+        Self {
+            occurrence: (*occurrence).into(),
+            group_identifier: group_id(occurrence.group),
+        }
+    }
+}
+
+/// The scheme an identifier is formed after, as the interface is given it
+/// and names it back in a change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct EntryScheme {
@@ -279,6 +683,15 @@ impl EntryScheme {
         Self {
             identifier: scheme.identifier.clone(),
             version: scheme.version.clone(),
+        }
+    }
+}
+
+impl From<EntryScheme> for Scheme {
+    fn from(scheme: EntryScheme) -> Self {
+        Self {
+            identifier: scheme.identifier,
+            version: scheme.version,
         }
     }
 }
@@ -384,6 +797,31 @@ impl From<DataType> for DataTypeKind {
     }
 }
 
+/// One page of the file a draft was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftPage {
+    /// The width as the page is shown, in points: turned if the page is.
+    pub width: f64,
+    /// The height as the page is shown, in points.
+    pub height: f64,
+    /// What the reader left out of it.
+    pub notes: PageNotes,
+}
+
+impl DraftPage {
+    /// A page as it was read, with the order its text was put in.
+    #[must_use]
+    pub const fn of(page: &Page, layout: &PageLayout) -> Self {
+        Self {
+            width: page.width,
+            height: page.height,
+            notes: PageNotes::of(page, layout),
+        }
+    }
+}
+
 /// What the reader left out of one page. The interface explains each count
 /// that is not zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -421,14 +859,26 @@ mod tests {
     use std::io;
     use std::path::Path;
 
-    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, TERMS, bg, bt};
+    use doc2einvoice_model::{
+        Adjustment, AdjustmentReason, CodeList, Draft, Entry, GROUPS, Location, Occurrence, Origin,
+        Problem, ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
+    };
     use doc2einvoice_pdf::PdfError;
+    use doc2einvoice_validation::Profile;
 
     use super::{
-        DataTypeKind, DraftRefusal, EntryPlace, EntryScheme, InvoiceDraft, KnownTerm, OriginKind,
-        PageLocation, bytes,
+        AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
+        DraftSlot, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
+        InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes,
     };
+    use crate::checking::outcome::ProfileKind;
+    use crate::drafting::conversion::Converted;
+    use crate::drafting::edit::{EditError, Slot};
+    use crate::drafting::session::{DraftId, FIRST_REVISION, Held};
     use crate::file::FileRefusal;
+
+    /// The identifier of the drafts of these tests.
+    const ID: DraftId = DraftId::from_number(7);
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }
@@ -438,17 +888,38 @@ mod tests {
         Entry::new(term, text, Origin::Rule).in_occurrences(within.to_vec())
     }
 
-    /// The terms and texts of a view, in its order.
-    fn shown(entries: Vec<Entry>) -> Vec<(u16, String)> {
-        InvoiceDraft::of("invoice.pdf", &Draft { entries }, Vec::new())
-            .entries
-            .into_iter()
-            .map(|entry| (entry.number, entry.text))
+    fn held(entries: Vec<Entry>) -> Held {
+        Held::read_from("invoice.pdf".to_owned(), Vec::new(), Draft { entries })
+    }
+
+    /// A draft as it is shown, when the conversion was of no help.
+    fn shown(held: &Held) -> InvoiceDraft {
+        InvoiceDraft::of(ID, held, &Converted::Failed)
+    }
+
+    fn problem(subject: Subject, within: &[Occurrence], kind: ProblemKind) -> Problem {
+        Problem {
+            subject,
+            within: within.to_vec(),
+            kind,
+        }
+    }
+
+    /// The texts of the places of a view, in its order.
+    fn texts(view: &InvoiceDraft) -> Vec<Vec<&str>> {
+        view.slots
+            .iter()
+            .map(|slot| {
+                slot.entries
+                    .iter()
+                    .map(|entry| entry.text.as_str())
+                    .collect()
+            })
             .collect()
     }
 
     #[test]
-    fn the_entries_are_shown_in_the_order_of_their_table() {
+    fn the_places_are_shown_in_the_order_of_their_table() {
         /// A number the standard assigns no term.
         const UNKNOWN: u16 = 999;
         let second_line = [at(bg::LINE, 1)];
@@ -467,36 +938,36 @@ mod tests {
             entry(bt::INVOICE_NUMBER, &[], "number"),
             // Without the line it belongs to: shown with the first.
             entry(bt::INVOICED_QUANTITY, &[], "loose quantity"),
-            // The same term at the same place: the order of the draft.
+            // The same term at the same place: one place, in the order of
+            // the draft.
             entry(bt::SELLER_IDENTIFIER, &[], "first identifier"),
             entry(bt::SELLER_IDENTIFIER, &[], "second identifier"),
         ];
 
-        let texts: Vec<String> = shown(entries).into_iter().map(|(_, text)| text).collect();
+        let view = shown(&held(entries));
 
         assert_eq!(
-            texts,
+            texts(&view),
             [
-                "number",
-                "date",
-                "seller",
-                "first identifier",
-                "second identifier",
-                "seller city",
-                "buyer",
-                "loose quantity",
-                "first amount",
-                "first price",
-                "first item",
-                "second amount",
-                "second item",
-                "unknown",
+                vec!["number"],
+                vec!["date"],
+                vec!["seller"],
+                vec!["first identifier", "second identifier"],
+                vec!["seller city"],
+                vec!["buyer"],
+                vec!["loose quantity"],
+                vec!["first amount"],
+                vec!["first price"],
+                vec!["first item"],
+                vec!["second amount"],
+                vec!["second item"],
+                vec!["unknown"],
             ]
         );
     }
 
     #[test]
-    fn an_entry_is_shown_with_what_the_standard_says_about_its_term() {
+    fn a_value_is_shown_with_what_the_standard_says_about_its_term() {
         let place = Location {
             page: 1,
             left: 10.0,
@@ -508,51 +979,57 @@ mod tests {
             identifier: "0160".to_owned(),
             version: None,
         };
-        let draft = Draft {
-            entries: vec![
-                Entry::new(
-                    bt::ITEM_STANDARD_IDENTIFIER,
-                    "4012345000009",
-                    Origin::Derived,
-                )
-                .in_occurrences(vec![at(bg::LINE, 2)])
-                .formed_after(scheme)
-                .found_at(Some(place)),
-            ],
-        };
+        let held = held(vec![
+            Entry::new(
+                bt::ITEM_STANDARD_IDENTIFIER,
+                "4012345000009",
+                Origin::Derived,
+            )
+            .in_occurrences(vec![at(bg::LINE, 2)])
+            .formed_after(scheme)
+            .found_at(Some(place)),
+        ]);
 
-        let view = InvoiceDraft::of("invoice.pdf", &draft, Vec::new());
+        let view = shown(&held);
 
         assert_eq!(view.file_name, "invoice.pdf");
-        let [shown] = view.entries.as_slice() else {
-            unreachable!("one entry: {:?}", view.entries)
+        let [slot] = view.slots.as_slice() else {
+            unreachable!("one place: {:?}", view.slots)
         };
-        assert_eq!(shown.number, bt::ITEM_STANDARD_IDENTIFIER);
+        let line = [EntryPlace {
+            occurrence: GroupOccurrence {
+                group: bg::LINE,
+                index: 2,
+            },
+            group_identifier: "BG-25".to_owned(),
+        }];
+        let term = Some(KnownTerm {
+            identifier: "BT-157".to_owned(),
+            data_type: DataTypeKind::Identifier,
+        });
         assert_eq!(
-            shown.term,
-            Some(KnownTerm {
-                identifier: "BT-157".to_owned(),
-                data_type: DataTypeKind::Identifier,
-            })
+            (slot.number, &slot.term),
+            (bt::ITEM_STANDARD_IDENTIFIER, &term)
         );
+        assert_eq!(slot.within, line);
+        let [value] = slot.entries.as_slice() else {
+            unreachable!("one value: {:?}", slot.entries)
+        };
         assert_eq!(
-            shown.within,
-            [EntryPlace {
-                group: "BG-25".to_owned(),
-                index: 2
-            }]
+            (&value.term, value.within.as_slice()),
+            (&term, line.as_slice())
         );
-        assert_eq!(shown.text, "4012345000009");
+        assert_eq!(value.text, "4012345000009");
         assert_eq!(
-            shown.scheme,
+            value.scheme,
             Some(EntryScheme {
                 identifier: "0160".to_owned(),
                 version: None
             })
         );
-        assert_eq!(shown.origin, OriginKind::Derived);
+        assert_eq!(value.origin, OriginKind::Derived);
         assert_eq!(
-            shown.location,
+            value.location,
             Some(PageLocation {
                 page: 1,
                 left: 10.0,
@@ -564,22 +1041,232 @@ mod tests {
     }
 
     #[test]
-    fn a_number_that_is_no_term_is_shown_without_one() {
-        let view = InvoiceDraft::of(
-            "invoice.pdf",
-            &Draft {
-                entries: vec![Entry::new(4, "x", Origin::User)],
-            },
-            Vec::new(),
-        );
+    fn a_place_says_whether_a_value_can_be_set_there() {
+        /// A number the standard assigns no term.
+        const UNKNOWN: u16 = 4;
+        let line = [at(bg::LINE, 0)];
+        let view = shown(&held(vec![
+            entry(bt::INVOICE_NUMBER, &[], "settable"),
+            entry(bt::ITEM_NAME, &line, "settable"),
+            entry(bt::INVOICE_NUMBER, &line, "misplaced"),
+            entry(bt::ITEM_NAME, &[], "misplaced"),
+            entry(UNKNOWN, &[], "unknown"),
+        ]));
+
+        for slot in &view.slots {
+            let settable = slot.entries.iter().all(|value| value.text == "settable");
+            assert_eq!(slot.settable, settable, "{slot:?}");
+        }
+        let unknown = view.slots.iter().find(|slot| slot.number == UNKNOWN);
+        assert_eq!(unknown.map(|slot| &slot.term), Some(&None));
+    }
+
+    #[test]
+    fn a_draft_is_shown_with_its_identifier_revision_and_profile() {
+        let mut changed = held(Vec::new());
+        assert!(changed.write_for(Profile::XRechnung));
+
+        let first = shown(&held(Vec::new()));
+        let later = shown(&changed);
 
         assert_eq!(
-            view.entries
-                .iter()
-                .map(|entry| (entry.number, entry.term.clone()))
-                .collect::<Vec<_>>(),
-            [(4, None)]
+            (first.id, first.revision, first.profile),
+            (ID.number(), FIRST_REVISION, ProfileKind::En16931)
         );
+        assert_eq!((later.revision, later.profile), (1, ProfileKind::XRechnung));
+    }
+
+    #[test]
+    fn a_place_the_user_emptied_is_shown_with_what_was_read() {
+        let read = entry(bt::INVOICE_NUMBER, &[], "RE-1");
+        let mut emptied = held(Vec::new());
+        emptied.read.insert(
+            Slot {
+                term: bt::INVOICE_NUMBER,
+                within: Vec::new(),
+            },
+            vec![read],
+        );
+
+        let view = shown(&emptied);
+
+        let [slot] = view.slots.as_slice() else {
+            unreachable!("one place: {:?}", view.slots)
+        };
+        assert!(slot.entries.is_empty());
+        assert_eq!(
+            slot.read.as_ref().map(|read| read
+                .iter()
+                .map(|value| value.text.as_str())
+                .collect::<Vec<_>>()),
+            Some(vec!["RE-1"])
+        );
+    }
+
+    #[test]
+    fn the_problems_of_the_conversion_stand_at_their_places_and_groups() {
+        let line = [at(bg::LINE, 0)];
+        let gap = [at(bg::LINE, 1)];
+        let held = held(vec![
+            entry(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, &[], "119"),
+            entry(bt::ITEM_NAME, &line, "Item"),
+        ]);
+        let converted = Converted::Problems(vec![
+            problem(Subject::Term(bt::INVOICE_NUMBER), &[], ProblemKind::Missing),
+            problem(
+                Subject::Term(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT),
+                &[],
+                ProblemKind::TotalsDoNotAddUp,
+            ),
+            problem(
+                Subject::Term(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT),
+                &[],
+                ProblemKind::TotalsDoNotAddUp,
+            ),
+            problem(
+                Subject::Term(bt::INVOICED_QUANTITY),
+                &line,
+                ProblemKind::Missing,
+            ),
+            problem(Subject::Group(bg::LINE), &gap, ProblemKind::Gap),
+        ]);
+
+        let view = InvoiceDraft::of(ID, &held, &converted);
+
+        assert_eq!(view.conversion, ConversionKind::Incomplete);
+        let at_place = |term: u16| view.slots.iter().find(|slot| slot.number == term);
+        let missing = at_place(bt::INVOICE_NUMBER);
+        assert_eq!(
+            missing.map(|slot| (slot.entries.len(), slot.settable, slot.problems.clone())),
+            Some((0, true, vec![ProblemKindView::Missing]))
+        );
+        assert_eq!(
+            at_place(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT).map(|slot| slot.problems.clone()),
+            Some(vec![ProblemKindView::TotalsDoNotAddUp])
+        );
+        let quantity = at_place(bt::INVOICED_QUANTITY);
+        assert_eq!(
+            quantity.map(|slot| (slot.within.len(), slot.problems.clone())),
+            Some((1, vec![ProblemKindView::Missing]))
+        );
+        // The number of the invoice stands first, the missing quantity of
+        // the line with the line, before its name.
+        let numbers: Vec<u16> = view.slots.iter().map(|slot| slot.number).collect();
+        assert_eq!(
+            numbers,
+            [
+                bt::INVOICE_NUMBER,
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+                bt::INVOICED_QUANTITY,
+                bt::ITEM_NAME,
+            ]
+        );
+        assert_eq!(
+            view.group_problems,
+            [GroupProblem {
+                group_identifier: "BG-25".to_owned(),
+                within: vec![EntryPlace {
+                    occurrence: GroupOccurrence {
+                        group: bg::LINE,
+                        index: 1,
+                    },
+                    group_identifier: "BG-25".to_owned(),
+                }],
+                kind: ProblemKindView::Gap,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_failed_conversion_shows_the_draft_without_problems() {
+        let view = shown(&held(vec![entry(bt::INVOICE_NUMBER, &[], "RE-1")]));
+
+        assert_eq!(view.conversion, ConversionKind::Failed);
+        assert_eq!(texts(&view), [vec!["RE-1"]]);
+        assert!(
+            view.slots
+                .iter()
+                .all(|slot: &DraftSlot| slot.problems.is_empty())
+        );
+        assert!(view.group_problems.is_empty());
+    }
+
+    #[test]
+    fn an_adjustment_is_named_with_its_reason_and_the_value_written() {
+        let reasons = [
+            (
+                AdjustmentReason::CreditNoteSign,
+                AdjustmentReasonKind::CreditNoteSign,
+            ),
+            (
+                AdjustmentReason::SignByTotals,
+                AdjustmentReasonKind::SignByTotals,
+            ),
+        ];
+        for (reason, kind) in reasons {
+            let adjustment = Adjustment {
+                term: bt::PAID_AMOUNT,
+                within: Vec::new(),
+                reason,
+                written: "-10.00".to_owned(),
+            };
+
+            assert_eq!(
+                AdjustmentView::of(&adjustment),
+                AdjustmentView {
+                    reason: kind,
+                    written: "-10.00".to_owned(),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_place_and_a_scheme_come_back_as_the_draft_holds_them() -> serde_json::Result<()> {
+        let occurrence = at(bg::ITEM_ATTRIBUTE, 3);
+        let scheme = Scheme {
+            identifier: "0160".to_owned(),
+            version: Some("1.0".to_owned()),
+        };
+        let held = held(vec![
+            Entry::new(bt::ITEM_ATTRIBUTE_NAME, "Colour", Origin::Rule)
+                .in_occurrences(vec![occurrence])
+                .formed_after(scheme.clone()),
+        ]);
+        let view = shown(&held);
+        let [slot] = view.slots.as_slice() else {
+            unreachable!("one place: {:?}", view.slots)
+        };
+        let [value] = slot.entries.as_slice() else {
+            unreachable!("one value: {:?}", slot.entries)
+        };
+
+        // What the interface is given, it sends back as it is.
+        let sent_place: GroupOccurrence =
+            serde_json::from_str(&serde_json::to_string(&slot.within[0].occurrence)?)?;
+        let sent_scheme: EntryScheme =
+            serde_json::from_str(&serde_json::to_string(&value.scheme)?)?;
+
+        assert_eq!(Occurrence::from(sent_place), occurrence);
+        assert_eq!(Scheme::from(sent_scheme), scheme);
+        Ok(())
+    }
+
+    #[test]
+    fn every_way_a_change_is_refused_has_its_answer() {
+        let refusals = [
+            (EditError::UnknownTerm, EditRefusal::UnknownTerm),
+            (EditError::Misplaced, EditRefusal::Misplaced),
+            (
+                EditError::TooLong { limit: 5 },
+                EditRefusal::TooLong { limit: 5 },
+            ),
+            (EditError::NothingThere, EditRefusal::NothingThere),
+            (EditError::NothingToRestore, EditRefusal::NothingToRestore),
+        ];
+        for (error, refusal) in refusals {
+            assert_eq!(EditRefusal::from(error), refusal);
+        }
     }
 
     #[test]
@@ -630,28 +1317,118 @@ mod tests {
         }
     }
 
-    /// The file the English names of the business terms are written to, next
-    /// to the bindings: the names are defined once, in the model, and the
-    /// interface reads them from there by the identifier of the term.
+    /// The files the English names of the business terms and groups are
+    /// written to, next to the bindings: the names are defined once, in the
+    /// model, and the interface reads them from there by the identifier.
     const TERM_NAMES_FILE: &str = "terms.en.json";
+    const GROUP_NAMES_FILE: &str = "groups.en.json";
+    /// The file the examples of values are written to, by the identifier of
+    /// their term: made and tested in the model, shown in empty fields.
+    const EXAMPLES_FILE: &str = "examples.json";
+    /// The file that names the code list of each coded term, by its
+    /// identifier, so that a hint can say which codes a field takes.
+    const CODE_LISTS_FILE: &str = "code-lists.json";
 
-    /// Writes the names like the bindings are written, so that the check of
-    /// the bindings reports a file that differs from the model.
-    #[test]
-    fn the_names_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
-        let lines = TERMS
-            .iter()
-            .map(|term| {
+    /// The name of a code list in the files of the interface.
+    const fn list_name(list: CodeList) -> &'static str {
+        match list {
+            CodeList::InvoiceType => "invoiceType",
+            CodeList::Currency => "currency",
+            CodeList::Country => "country",
+            CodeList::VatCategory => "vatCategory",
+            CodeList::Unit => "unit",
+        }
+    }
+
+    /// Writes names by their identifiers like the bindings are written, so
+    /// that the check of the bindings reports a file that differs from the
+    /// model.
+    fn write_names(
+        file: &str,
+        names: impl Iterator<Item = (String, &'static str)>,
+    ) -> io::Result<()> {
+        let lines = names
+            .map(|(identifier, name)| {
                 Ok(format!(
                     "  {}: {}",
-                    serde_json::to_string(&term.id())?,
-                    serde_json::to_string(term.name)?
+                    serde_json::to_string(&identifier)?,
+                    serde_json::to_string(name)?
                 ))
             })
             .collect::<Result<Vec<_>, serde_json::Error>>()?;
         fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(TERM_NAMES_FILE),
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
             format!("{{\n{}\n}}\n", lines.join(",\n")),
         )
+    }
+
+    #[test]
+    fn the_names_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            TERM_NAMES_FILE,
+            TERMS.iter().map(|term| (term.id(), term.name)),
+        )
+    }
+
+    #[test]
+    fn the_names_of_the_groups_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            GROUP_NAMES_FILE,
+            GROUPS.iter().map(|group| (group.id(), group.name)),
+        )
+    }
+
+    #[test]
+    fn the_examples_of_values_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            EXAMPLES_FILE,
+            TERMS
+                .iter()
+                .filter_map(|term| example_of(term.number).map(|example| (term.id(), example))),
+        )
+    }
+
+    #[test]
+    fn the_code_lists_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            CODE_LISTS_FILE,
+            TERMS
+                .iter()
+                .filter_map(|term| code_list(term.number).map(|list| (term.id(), list_name(list)))),
+        )
+    }
+
+    /// The language files of the interface, each read as it is shipped.
+    const MESSAGE_FILES: [(&str, &str); 2] = [
+        ("en", include_str!("../../../src/lib/i18n/messages/en.json")),
+        ("de", include_str!("../../../src/lib/i18n/messages/de.json")),
+    ];
+
+    /// The text that names the codes of the VAT categories.
+    const VAT_CATEGORY_TEXT: &str = "draft.codeList.vatCategory";
+
+    /// The text names the codes of the VAT categories by hand, with what each
+    /// means. Every code the model knows has to stand in it, in every
+    /// language, so that a category the model gains does not go unnamed.
+    #[test]
+    fn the_text_of_the_vat_categories_names_every_code() -> serde_json::Result<()> {
+        for (language, file) in MESSAGE_FILES {
+            let messages: serde_json::Map<String, serde_json::Value> = serde_json::from_str(file)?;
+            let text = messages
+                .get(VAT_CATEGORY_TEXT)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let words: Vec<&str> = text
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .collect();
+            for category in VatCategory::ALL {
+                assert!(
+                    words.contains(&category.code()),
+                    "{language}: {}",
+                    category.code()
+                );
+            }
+        }
+        Ok(())
     }
 }

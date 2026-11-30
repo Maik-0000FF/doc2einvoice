@@ -14,7 +14,9 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::http::header::CONTENT_TYPE;
+use tauri::http::{Response, StatusCode};
+use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -24,8 +26,12 @@ use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::drafting;
 use crate::drafting::document::PDF_EXTENSION;
-use crate::drafting::session::DraftSession;
-use crate::drafting::view::{DraftOutcome, DraftRefusal};
+use crate::drafting::edit::{Change, Slot};
+use crate::drafting::pages::{self, DrawError, DrawingTurns};
+use crate::drafting::session::{DraftId, DraftSession};
+use crate::drafting::view::{
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
+};
 use crate::notices;
 
 /// The kind of file the dialog offers for a check, as it names it.
@@ -152,6 +158,93 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
     .await
 }
 
+/// Sets the value of the user at a place of the draft named: the business
+/// term `term` at the occurrences `within`. It takes the place of what stood
+/// there.
+#[tauri::command]
+pub async fn set_draft_value(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+    text: String,
+    scheme: Option<EntryScheme>,
+) -> EditOutcome {
+    let change = Change::Set {
+        text,
+        scheme: scheme.map(Into::into),
+    };
+    change_draft(app, draft, term, within, change).await
+}
+
+/// Removes what stands at a place of the draft named: the value does not
+/// belong into the invoice.
+#[tauri::command]
+pub async fn remove_draft_value(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    change_draft(app, draft, term, within, Change::Remove).await
+}
+
+/// Brings back what was read at a place of the draft named.
+#[tauri::command]
+pub async fn restore_draft_value(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    change_draft(app, draft, term, within, Change::Restore).await
+}
+
+/// Writes the draft named for another profile.
+#[tauri::command]
+pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::change_profile(
+                &app.state::<DraftSession>(),
+                DraftId::from_number(draft),
+                profile.into(),
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Makes a change at a place of a draft. It runs off the event loop like
+/// the other work on a draft: answers can then arrive in another order than
+/// the changes were made in, and the revision they carry tells which is the
+/// latest.
+async fn change_draft(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+    change: Change,
+) -> EditOutcome {
+    let slot = Slot {
+        term,
+        within: within.into_iter().map(Into::into).collect(),
+    };
+    off_the_event_loop(
+        move || {
+            drafting::change_value(
+                &app.state::<DraftSession>(),
+                DraftId::from_number(draft),
+                &slot,
+                change,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Checks the file the program was started with, as the profile it suggests.
 /// Answers with nothing if the program was started without a file, or if the
 /// file was asked for before.
@@ -177,6 +270,68 @@ pub async fn check_invoice_again(app: AppHandle, profile: ProfileKind) -> CheckO
     .await
 }
 
+/// The address scheme the window loads the pages of a draft from: `page`,
+/// reached as `page://localhost/...` or, on Windows, as
+/// `http://page.localhost/...`. The content security policy names both.
+pub const PAGE_SCHEME: &str = "page";
+
+/// Answers the window's request for a drawn page of the draft held.
+///
+/// | Request                                         | Answer                  |
+/// |-------------------------------------------------|-------------------------|
+/// | a page of the draft held, a width               | 200, the page as PNG    |
+/// | a path that names no page (see `request_of`)    | 400                     |
+/// | a draft no longer held, a page beyond the last  | 404                     |
+/// | a page the interpreter fails on                 | 500: the window shows that the page could not be drawn |
+///
+/// The page is drawn on a thread of its own, in turn with the others (at most
+/// as many at once as `DrawingTurns` lets), so that the window, on whose
+/// thread the request arrives, is not held up.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the signature Tauri asks of the handler of a scheme"
+)]
+pub fn answer_page<R: Runtime>(
+    context: UriSchemeContext<'_, R>,
+    request: tauri::http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = context.app_handle().clone();
+    let asked = pages::request_of(request.uri().path());
+    tauri::async_runtime::spawn_blocking(move || {
+        let answer = asked.map_or_else(
+            || status(StatusCode::BAD_REQUEST),
+            |asked| {
+                let Some(original) = app.state::<DraftSession>().original(asked.draft) else {
+                    return status(StatusCode::NOT_FOUND);
+                };
+                let turns = app.state::<DrawingTurns>();
+                let _turn = turns.wait();
+                match pages::draw(&original, asked.page, asked.width) {
+                    Ok(png) => Response::builder()
+                        .status(StatusCode::OK)
+                        .header(CONTENT_TYPE, PNG_TYPE)
+                        .body(png)
+                        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR)),
+                    Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
+                    Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                }
+            },
+        );
+        responder.respond(answer);
+    });
+}
+
+/// The media type of a drawn page.
+const PNG_TYPE: &str = "image/png";
+
+/// An answer that carries only its status.
+fn status(code: StatusCode) -> Response<Vec<u8>> {
+    let mut answer = Response::new(Vec::new());
+    *answer.status_mut() = code;
+    answer
+}
+
 /// What a check answers whose work ended without an answer.
 const CHECK_LOST: CheckOutcome = CheckOutcome::Refused {
     refusal: Refusal::Internal,
@@ -185,6 +340,11 @@ const CHECK_LOST: CheckOutcome = CheckOutcome::Refused {
 /// What a request for a draft answers whose work ended without an answer.
 const DRAFT_LOST: DraftOutcome = DraftOutcome::Refused {
     refusal: DraftRefusal::Internal,
+};
+
+/// What a change of a draft answers whose work ended without an answer.
+const EDIT_LOST: EditOutcome = EditOutcome::Refused {
+    refusal: EditRefusal::Internal,
 };
 
 /// Runs work that waits (for the user, for the validation, for a file to be
@@ -201,9 +361,25 @@ async fn off_the_event_loop<Outcome: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::fs;
+    use std::io;
+    use std::path::{Path, PathBuf};
 
-    use super::StartFile;
+    use super::{PAGE_SCHEME, StartFile};
+
+    /// The file the address schemes of the core are written to, next to the
+    /// bindings: the interface builds its addresses from them, so that a
+    /// scheme is named once.
+    const SCHEMES_FILE: &str = "schemes.json";
+
+    #[test]
+    fn the_schemes_are_written_for_the_interface() -> io::Result<()> {
+        let names = serde_json::json!({ "page": PAGE_SCHEME });
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(SCHEMES_FILE),
+            format!("{}\n", serde_json::to_string_pretty(&names)?),
+        )
+    }
 
     #[test]
     fn the_start_file_is_handed_out_once() {

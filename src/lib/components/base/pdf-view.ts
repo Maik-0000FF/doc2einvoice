@@ -1,0 +1,483 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The one view of the pages of a PDF (PdfView.svelte): how wide it has a page
+// drawn, how large it shows the pages, what its toolbar holds and its keys do,
+// and where it scrolls to.
+
+import ChevronDown from '@lucide/svelte/icons/chevron-down';
+import ChevronUp from '@lucide/svelte/icons/chevron-up';
+import ZoomIn from '@lucide/svelte/icons/zoom-in';
+import ZoomOut from '@lucide/svelte/icons/zoom-out';
+
+import type { IconDrawing } from './icon.ts';
+import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+
+/** The pixels a drawn width is rounded up to, so that a small change draws nothing anew. */
+export const WIDTH_STEP = 64;
+
+/**
+ * The width, in pixels of the screen, a page shown `shownWidth` CSS pixels
+ * wide is drawn at on a screen of the given pixel density: every pixel of the
+ * screen gets one of the page, so it is sharp.
+ *
+ * | Shown   | Density | Drawn |
+ * | ------- | ------- | ----- |
+ * | 600     | 1       | 640   |
+ * | 600     | 2       | 1216  |
+ * | 640     | 1       | 640   |
+ * | 641     | 1       | 704   |
+ * | 600     | 1.25    | 768   |
+ * | 0       | any     | 0: nothing is drawn |
+ */
+export function drawnWidth(shownWidth: number, density: number): number {
+  return Math.ceil((shownWidth * density) / WIDTH_STEP) * WIDTH_STEP;
+}
+
+/** CSS pixels a point of the page takes at the natural size: 96 per inch, a point is 1/72 inch. */
+export const POINT_IN_CSS = 96 / 72;
+
+/** The sizes a page can be shown at, as factors of the natural size, smallest first. */
+export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
+
+/** A size of `ZOOM_STEPS`. */
+export type ZoomStep = (typeof ZOOM_STEPS)[number];
+
+/** How large the pages are shown: fitted to the view, or a factor of the natural size. */
+export type Zoom = 'width' | 'page' | ZoomStep;
+
+/** The smallest and the largest step. */
+const SMALLEST_STEP = Math.min(...ZOOM_STEPS) as ZoomStep;
+const LARGEST_STEP = Math.max(...ZOOM_STEPS) as ZoomStep;
+
+/** The zoom a view starts with. */
+export const FIRST_ZOOM: Zoom = 'width';
+
+/** The choices of the zoom, in the order they are listed. */
+export const ZOOM_CHOICES: readonly Zoom[] = ['width', 'page', ...ZOOM_STEPS];
+
+/** The size of a page, in points. */
+export interface PageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The CSS pixels a point of every page takes. One scale holds for all pages,
+ * so pages keep their sizes against each other. The room is what the view
+ * has for the pages, in CSS pixels.
+ *
+ * | Zoom    | Pages                  | Room        | Scale                          |
+ * | ------- | ---------------------- | ----------- | ------------------------------ |
+ * | width   | A4 (595 × 842)         | 595 × 400   | 1: the page fills the width    |
+ * | width   | A4 and A4 landscape    | 842 × 400   | 1: the widest fills the width  |
+ * | page    | A4                     | 595 × 421   | 0.5: the height decides        |
+ * | page    | A4                     | 297.5 × 842 | 0.5: the width decides         |
+ * | 1       | any                    | any         | 96 / 72                        |
+ * | 2       | any                    | any         | 2 × 96 / 72                    |
+ * | width   | none                   | any         | 0: nothing is shown            |
+ * | width   | A4                     | 0 × 0       | 0: nothing is shown            |
+ * | page    | A4                     | 595 × 0     | 0: nothing is shown            |
+ */
+export function scaleOf(
+  zoom: Zoom,
+  pages: readonly PageSize[],
+  room: { readonly width: number; readonly height: number },
+): number {
+  if (typeof zoom === 'number') {
+    return zoom * POINT_IN_CSS;
+  }
+  if (pages.length === 0 || room.width <= 0) {
+    return 0;
+  }
+  const widest = Math.max(...pages.map((page) => page.width));
+  const fitted = room.width / widest;
+  if (zoom === 'width') {
+    return fitted;
+  }
+  const highest = Math.max(...pages.map((page) => page.height));
+  return Math.max(0, Math.min(fitted, room.height / highest));
+}
+
+/** Two scales closer than this are the same step: a fitted scale may fall on one. */
+const SAME_STEP = 1e-6;
+
+/**
+ * The step one larger or one smaller than the pages are shown at now, from
+ * any scale, also a fitted one between two steps. At either end of the steps
+ * the end stays.
+ *
+ * | Shown at (factor) | Larger | Smaller |
+ * | ----------------- | ------ | ------- |
+ * | 1                 | 1.25   | 0.75    |
+ * | 0.9 (fitted)      | 1      | 0.75    |
+ * | 4                 | 4      | 3       |
+ * | 0.5               | 0.75   | 0.5     |
+ * | 0.3               | 0.5    | 0.5     |
+ * | 5                 | 4      | 4       |
+ */
+export function nextStep(scale: number, larger: boolean): ZoomStep {
+  const factor = scale / POINT_IN_CSS;
+  if (larger) {
+    return ZOOM_STEPS.find((step) => step > factor + SAME_STEP) ?? LARGEST_STEP;
+  }
+  return ZOOM_STEPS.findLast((step) => step < factor - SAME_STEP) ?? SMALLEST_STEP;
+}
+
+/**
+ * The page a number typed into the page field names, counted from 0, or
+ * nothing if it names none of the `count` pages.
+ *
+ * | Typed   | Count | Page |
+ * | ------- | ----- | ---- |
+ * | 1       | 3     | 0    |
+ * | " 3 "   | 3     | 2    |
+ * | 03      | 3     | 2    |
+ * | 0       | 3     | none |
+ * | 4       | 3     | none |
+ * | -1      | 3     | none |
+ * | 1.5     | 3     | none |
+ * | 1e0     | 3     | none |
+ * | abc     | 3     | none |
+ * | (empty) | 3     | none |
+ */
+export function pageOfTyped(typed: string, count: number): number | undefined {
+  const digits = typed.trim();
+  if (!/^\d+$/u.test(digits)) {
+    return undefined;
+  }
+  const page = Number(digits);
+  return page >= 1 && page <= count ? page - 1 : undefined;
+}
+
+/** How the view gets its texts: by their names in the messages. */
+export type Say = (key: MessageKey, values?: MessageValues) => string;
+
+/** What the view can do: from its toolbar, from a key, or both. */
+export type ViewAction = 'smaller' | 'larger' | 'width' | 'previous' | 'next' | 'first' | 'last';
+
+/**
+ * A key that does an action. `command` is Ctrl, or Command on macOS; `shift`
+ * lets Shift be held as well, where a layout needs it to reach the key (`+`
+ * on a US layout is Shift and `=`). Alt never: Ctrl and Alt is AltGr on some
+ * layouts, which writes other characters.
+ */
+export interface KeyBinding {
+  readonly key: string;
+  readonly command?: boolean;
+  readonly shift?: boolean;
+}
+
+/** An action of the view: its button, if it has one, and its keys. */
+export interface ActionDefinition {
+  /** The button in the toolbar: its icon, its name and what it does. */
+  readonly button?: {
+    readonly icon: IconDrawing;
+    readonly label: MessageKey;
+    readonly hint: MessageKey;
+  };
+  /** The keys that do it, in the view; the first is named in the hint. */
+  readonly keys: readonly KeyBinding[];
+}
+
+/**
+ * Every action of the view, once: the toolbar, the keys and the hints are all
+ * taken from here. A new action is one entry here and, if it has a button,
+ * one place in `TOOLBAR`.
+ */
+export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
+  smaller: {
+    button: { icon: ZoomOut, label: 'draft.pdf.smaller', hint: 'draft.pdf.smallerHint' },
+    keys: [{ key: '-', command: true }],
+  },
+  larger: {
+    button: { icon: ZoomIn, label: 'draft.pdf.larger', hint: 'draft.pdf.largerHint' },
+    keys: [
+      { key: '+', command: true, shift: true },
+      { key: '=', command: true, shift: true },
+    ],
+  },
+  width: { keys: [{ key: '0', command: true }] },
+  previous: {
+    button: { icon: ChevronUp, label: 'draft.pdf.previous', hint: 'draft.pdf.previousHint' },
+    keys: [{ key: 'PageUp' }],
+  },
+  next: {
+    button: { icon: ChevronDown, label: 'draft.pdf.next', hint: 'draft.pdf.nextHint' },
+    keys: [{ key: 'PageDown' }],
+  },
+  first: { keys: [{ key: 'Home' }] },
+  last: { keys: [{ key: 'End' }] },
+};
+
+/** What stands in the toolbar: a button of an action, the choice of the zoom, or the page field. */
+export type ToolbarItem =
+  | { readonly kind: 'action'; readonly action: ViewAction }
+  | { readonly kind: 'zoom' }
+  | { readonly kind: 'page' };
+
+/** The toolbar, in groups from left to right. */
+export const TOOLBAR: readonly (readonly ToolbarItem[])[] = [
+  [{ kind: 'action', action: 'smaller' }, { kind: 'zoom' }, { kind: 'action', action: 'larger' }],
+  [{ kind: 'action', action: 'previous' }, { kind: 'page' }, { kind: 'action', action: 'next' }],
+];
+
+const PERCENT = 100;
+
+/** The text of a choice of the zoom. */
+export function zoomText(zoom: Zoom, say: Say): string {
+  if (zoom === 'width') {
+    return say('draft.pdf.zoomWidth');
+  }
+  if (zoom === 'page') {
+    return say('draft.pdf.zoomPage');
+  }
+  return say('draft.pdf.zoomPercent', { percent: Math.round(zoom * PERCENT) });
+}
+
+/** The names of keys that are not written as they are. */
+const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
+  PageUp: 'draft.pdf.keyPageUp',
+  PageDown: 'draft.pdf.keyPageDown',
+  Home: 'draft.pdf.keyHome',
+  End: 'draft.pdf.keyEnd',
+};
+
+/**
+ * The hint of a button: what it does, and the key that does it as well.
+ *
+ * | First key              | Keys named (English) |
+ * | ---------------------- | -------------------- |
+ * | Ctrl and -             | Ctrl+-               |
+ * | PageDown               | Page Down            |
+ * | Command and + (macOS)  | ⌘+                   |
+ */
+export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
+  const hint = definition.button === undefined ? '' : say(definition.button.hint);
+  const binding = definition.keys[0];
+  if (binding === undefined) {
+    return hint;
+  }
+  const name = KEY_NAMES[binding.key];
+  const key = name === undefined ? binding.key : say(name);
+  const keys =
+    binding.command === true
+      ? say('draft.pdf.keyWith', {
+          modifier: say(macOS ? 'draft.pdf.keyCommand' : 'draft.pdf.keyCtrl'),
+          key,
+        })
+      : key;
+  return say('draft.pdf.hintWithKeys', { hint, keys });
+}
+
+/**
+ * What a key pressed in the view does, or nothing: the view leaves it to the
+ * window then (arrow keys scroll). The key of the number pad gives the same
+ * `key` as the one of the main field.
+ *
+ * | Key           | Ctrl | Shift | Alt | Action                 |
+ * | ------------- | ---- | ----- | --- | ---------------------- |
+ * | PageDown      | no   | no    | no  | next                   |
+ * | PageUp        | no   | no    | no  | previous               |
+ * | Home          | no   | no    | no  | first                  |
+ * | End           | no   | no    | no  | last                   |
+ * | +             | yes  | any   | no  | larger                 |
+ * | = (US layout) | yes  | any   | no  | larger                 |
+ * | -             | yes  | no    | no  | smaller                |
+ * | 0             | yes  | no    | no  | width                  |
+ * | 0             | yes  | no    | yes | none: AltGr writes `}` |
+ * | PageDown      | yes  | no    | no  | none: the window's own |
+ * | Home          | no   | yes   | no  | none                   |
+ * | +             | no   | no    | no  | none                   |
+ * | ArrowDown     | no   | no    | no  | none: scrolls          |
+ */
+export function actionOfKey(pressed: {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+}): ViewAction | undefined {
+  if (pressed.altKey) {
+    return undefined;
+  }
+  const command = pressed.ctrlKey || pressed.metaKey;
+  const matches = (binding: KeyBinding): boolean =>
+    binding.key === pressed.key &&
+    (binding.command ?? false) === command &&
+    (!pressed.shiftKey || binding.shift === true);
+  return (Object.keys(VIEW_ACTIONS) as ViewAction[]).find((action) =>
+    VIEW_ACTIONS[action].keys.some(matches),
+  );
+}
+
+/**
+ * The pixels of the wheel that make one step of the zoom with Ctrl held: a
+ * notch of a mouse wheel is one step, a touchpad gathers its small moves.
+ */
+export const WHEEL_STEP = 50;
+
+/** Where a page lies within the scrolled content of the view, in CSS pixels. */
+export interface PageBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The page at a height of the scrolled content: the first page whose lower
+ * edge lies below it. A height in the gap between two pages belongs to the
+ * page that follows; one below the last page to the last.
+ *
+ * | Height (pages at 0–100 and 110–210) | Page |
+ * | ----------------------------------- | ---- |
+ * | 0                                   | 0    |
+ * | 99                                  | 0    |
+ * | 100 (lower edge of the first)       | 1    |
+ * | 105 (in the gap)                    | 1    |
+ * | 300 (below the last)                | 1    |
+ * | any, no pages                       | 0    |
+ */
+export function pageAt(boxes: readonly PageBox[], height: number): number {
+  const index = boxes.findIndex((box) => box.top + box.height > height);
+  return index >= 0 ? index : Math.max(0, boxes.length - 1);
+}
+
+/**
+ * A point of a page held in place while the pages change size: the page, the
+ * point as a share of its width and height, and where the point lies in the
+ * view.
+ */
+export interface Anchor {
+  readonly page: number;
+  readonly across: number;
+  readonly down: number;
+  readonly inView: { readonly x: number; readonly y: number };
+}
+
+/**
+ * The anchor for the point at `inView`, with the view scrolled to `scroll`;
+ * nothing while no page has a size.
+ *
+ * | Scroll   | In view  | Boxes                         | Anchor                       |
+ * | -------- | -------- | ----------------------------- | ---------------------------- |
+ * | 0, 0     | 100, 50  | 0, 0, 200 × 100               | page 0, 0.5, 0.5             |
+ * | 0, 100   | 0, 5     | 0–100 and 0, 110, 200 × 100   | page 1, 0, -0.05 (the gap)   |
+ * | any      | any      | none                          | none                         |
+ */
+export function anchorAt(
+  boxes: readonly PageBox[],
+  scroll: { readonly left: number; readonly top: number },
+  inView: { readonly x: number; readonly y: number },
+): Anchor | undefined {
+  const x = scroll.left + inView.x;
+  const y = scroll.top + inView.y;
+  const page = pageAt(boxes, y);
+  const box = boxes[page];
+  if (box === undefined || box.width <= 0 || box.height <= 0) {
+    return undefined;
+  }
+  return { page, across: (x - box.left) / box.width, down: (y - box.top) / box.height, inView };
+}
+
+/**
+ * Where the view is scrolled so that the point of the anchor lies where it
+ * did, after the pages took the sizes of `boxes`. The window keeps the
+ * scrolling within the content.
+ *
+ * | Anchor (page 0, across, down, in view) | Box of page 0 after | Scroll to |
+ * | -------------------------------------- | ------------------- | --------- |
+ * | 0.5, 0.5, at 100, 100                  | 0, 0, 400 × 600     | 100, 200  |
+ * | 0, 0.25, at 0, 0                       | 10, 10, 200 × 400   | 10, 110   |
+ * | page 3, of two pages                   | any                 | none      |
+ */
+export function scrollFor(
+  anchor: Anchor,
+  boxes: readonly PageBox[],
+): { left: number; top: number } | undefined {
+  const box = boxes[anchor.page];
+  if (box === undefined) {
+    return undefined;
+  }
+  return {
+    left: box.left + anchor.across * box.width - anchor.inView.x,
+    top: box.top + anchor.down * box.height - anchor.inView.y,
+  };
+}
+
+/** A place on a page to mark, in points of the page as it is shown, from its top left. */
+export interface PageMark {
+  readonly page: number;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * The share of the height of a mark added below it: a place reaches from the
+ * height of the font down to the baseline, and the descenders of g, p, y and
+ * the comma hang below that.
+ */
+export const DESCENT_SHARE = 0.25;
+
+/** The points a mark reaches beyond the place on every side, so that it does not cut into the text. */
+export const MARK_MARGIN = 2;
+
+/**
+ * The box of a mark in CSS pixels, from `origin`: the top left of its page
+ * within the content to scroll to it, or 0, 0 to draw it within the page.
+ *
+ * | Place (left, top, right, bottom) | Scale | Origin   | Box (left, top, width × height) |
+ * | -------------------------------- | ----- | -------- | ------------------------------- |
+ * | 10, 20, 50, 30                   | 1     | 0, 0     | 8, 18, 44 × 16.5                |
+ * | 10, 20, 50, 30                   | 2     | 0, 0     | 16, 36, 88 × 33                 |
+ * | 10, 20, 50, 30                   | 1     | 100, 200 | 108, 218, 44 × 16.5             |
+ * | 10, 20, 10, 20 (no size)         | 1     | 0, 0     | 8, 18, 4 × 4                    |
+ */
+export function markBox(
+  mark: PageMark,
+  scale: number,
+  origin: { readonly left: number; readonly top: number },
+): PageBox {
+  const height = Math.max(0, mark.bottom - mark.top);
+  const width = Math.max(0, mark.right - mark.left);
+  return {
+    left: origin.left + (mark.left - MARK_MARGIN) * scale,
+    top: origin.top + (mark.top - MARK_MARGIN) * scale,
+    width: (width + 2 * MARK_MARGIN) * scale,
+    height: (height * (1 + DESCENT_SHARE) + 2 * MARK_MARGIN) * scale,
+  };
+}
+
+/**
+ * Where to scroll so that a box is in sight, or nothing if it is already:
+ * across and down each on their own, the box set in the middle of the view.
+ *
+ * | Box (left, top, w × h) | View (left, top, w × h) | Scroll to              |
+ * | ---------------------- | ----------------------- | ---------------------- |
+ * | 10, 10, 20 × 20        | 0, 0, 100 × 100         | nothing: in sight      |
+ * | 10, 150, 20 × 20       | 0, 0, 100 × 100         | left stays 0, top 110  |
+ * | 10, 95, 20 × 20        | 0, 0, 100 × 100         | top 55: partly in sight|
+ * | 150, 10, 20 × 20       | 0, 0, 100 × 100         | left 110, top stays 0  |
+ * | 10, 0, 20 × 300        | 0, 0, 100 × 100         | top 100: larger than the view, its middle |
+ */
+export function scrollToShow(
+  box: PageBox,
+  view: PageBox,
+): { left: number; top: number } | undefined {
+  const inSight = (start: number, size: number, viewStart: number, viewSize: number): boolean =>
+    start >= viewStart && start + size <= viewStart + viewSize;
+  const middle = (start: number, size: number, viewSize: number): number =>
+    start + size / 2 - viewSize / 2;
+  const across = inSight(box.left, box.width, view.left, view.width);
+  const down = inSight(box.top, box.height, view.top, view.height);
+  if (across && down) {
+    return undefined;
+  }
+  return {
+    left: across ? view.left : middle(box.left, box.width, view.width),
+    top: down ? view.top : middle(box.top, box.height, view.height),
+  };
+}

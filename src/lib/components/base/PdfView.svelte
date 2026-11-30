@@ -1,0 +1,582 @@
+<!--
+SPDX-FileCopyrightText: Maik-0000FF
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script lang="ts">
+  // The one view of the pages of a PDF: a toolbar above the pages, the pages
+  // one below the other, all at one scale, on a muted ground.
+  //
+  // A page is always sharp: it is drawn as many pixels wide as the screen
+  // shows it (its width times the pixel density of the screen, rounded up to a
+  // step), and drawn anew whenever that changes, after a short pause. The page
+  // drawn before stays until the new one has arrived, so the view never goes
+  // blank while it sharpens. Only pages in or next to the view are drawn; the
+  // others give their image back.
+  //
+  // What the toolbar holds and what the keys do is set in `pdf-view.ts`, in one
+  // table of actions; this view only carries them out.
+  //
+  // | What happens                                    | Pages                              |
+  // | ----------------------------------------------- | ---------------------------------- |
+  // | the view is shown                               | the visible ones, at page width    |
+  // | the view gets wider or narrower                 | fitted anew, drawn anew after the pause |
+  // | the window moves to a screen of another density | drawn anew                         |
+  // | the zoom changes by the toolbar or a key        | the current page stays at the top  |
+  // | the zoom changes by Ctrl and the wheel          | the point under the pointer stays  |
+  // | a page scrolls out of reach                     | its image is given back            |
+  // | a page cannot be drawn                          | an empty page with a note          |
+  //
+  // Marks show where the values of a row of the draft stand: a highlighter
+  // over those of the row pointed at, a frame around those of the row being
+  // edited. The view scrolls to the first framed place only when another row
+  // takes the focus, not when the same row is answered anew after a change:
+  //
+  // | What happens                                  | The view                       |
+  // | --------------------------------------------- | ------------------------------ |
+  // | a row is pointed at                           | highlights, does not scroll    |
+  // | another row takes the focus                   | frames, scrolls the first place into sight |
+  // | the row with the focus is changed             | frames anew, does not scroll   |
+  // | a row without places takes the focus          | no frame, does not scroll      |
+  // | a row takes the focus before the pages have a size | scrolls once they have one |
+  import { onMount, tick, untrack } from 'svelte';
+
+  import Button from './Button.svelte';
+  import Note from './Note.svelte';
+  import {
+    actionOfKey,
+    anchorAt,
+    drawnWidth,
+    FIRST_ZOOM,
+    hintOf,
+    markBox,
+    nextStep,
+    pageAt,
+    pageOfTyped,
+    scaleOf,
+    scrollFor,
+    scrollToShow,
+    TOOLBAR,
+    VIEW_ACTIONS,
+    WHEEL_STEP,
+    ZOOM_CHOICES,
+    zoomText,
+  } from './pdf-view.ts';
+  import Select from './Select.svelte';
+  import TextField from './TextField.svelte';
+  import Toolbar from './Toolbar.svelte';
+  import { millisecondsOf } from './tooltip.ts';
+
+  import type { RevertedBy } from './TextField.svelte';
+  import type {
+    Anchor,
+    PageBox,
+    PageMark,
+    PageSize,
+    Say,
+    ToolbarItem,
+    ViewAction,
+    Zoom,
+  } from './pdf-view.ts';
+
+  const {
+    pages,
+    source,
+    say,
+    pointed = [],
+    focused = [],
+    focusedKey,
+  }: {
+    /** The size of each page as it is shown, in points. */
+    pages: readonly PageSize[];
+    /** The address of a page drawn the given number of pixels wide. */
+    source: (page: number, pixels: number) => string;
+    /** The texts of the view, by their names in the messages. */
+    say: Say;
+    /** The places to highlight: those of the row pointed at. */
+    pointed?: readonly PageMark[];
+    /** The places to frame: those of the row being edited. */
+    focused?: readonly PageMark[];
+    /** What tells the row being edited apart; the view scrolls when it changes. */
+    focusedKey?: string | undefined;
+  } = $props();
+
+  /** The kinds of marks, each drawn with its own look. */
+  const MARK_KINDS = ['pointed', 'focused'] as const;
+
+  /** The token of the pause before pages are drawn anew. */
+  const REDRAW_PAUSE_TOKEN = '--pdf-redraw-pause';
+  /** How far beyond the view a page is still drawn: one view above and below. */
+  const REACH = '100% 0px';
+  /** Whether the keys are named as on macOS, with Command for Ctrl. */
+  const MAC_OS = navigator.userAgent.includes('Mac');
+  /** Lets the name of the zoom name its choice list. */
+  const zoomId = $props.id();
+
+  let scroller = $state<HTMLElement>();
+  // What the scroller has for the pages: its inner size less its padding.
+  let innerWidth = $state(0);
+  let innerHeight = $state(0);
+  let inset = $state(0);
+  let density = $state(window.devicePixelRatio);
+  let zoom = $state<Zoom>(FIRST_ZOOM);
+  let current = $state(0);
+  // The page field was given a number that names no page.
+  let refused = $state(false);
+  // The point at the top of the view, held when the pages change size
+  // because the view did.
+  let held: Anchor | undefined;
+  // The move of the wheel gathered toward the next step of the zoom.
+  let wheeled = 0;
+  // Whether each page is in or next to the view.
+  const near = $state<boolean[]>([]);
+  // The address each page shows, and whether it could not be drawn.
+  const shown = $state<(string | undefined)[]>([]);
+  const failed = $state<boolean[]>([]);
+  // The address each page was last asked for: an image that arrives for an
+  // older ask is not shown over the one asked for since.
+  const asked: (string | undefined)[] = [];
+  const pageElements: HTMLElement[] = [];
+
+  const scale = $derived(
+    scaleOf(zoom, pages, { width: innerWidth - 2 * inset, height: innerHeight - 2 * inset }),
+  );
+  const zoomOptions = $derived(
+    ZOOM_CHOICES.map((choice) => ({ value: String(choice), label: zoomText(choice, say) })),
+  );
+
+  /** Where each page lies now within the scrolled content. */
+  function boxes(): PageBox[] {
+    return pageElements.map((element) => ({
+      left: element.offsetLeft,
+      top: element.offsetTop,
+      width: element.offsetWidth,
+      height: element.offsetHeight,
+    }));
+  }
+
+  /**
+   * The page at the top of the view. The top is taken below the padding of the
+   * view, where a page that was gone to starts: so the padding and the gap
+   * between pages may differ.
+   */
+  function pageAtTop(): number {
+    return scroller === undefined ? current : pageAt(boxes(), scroller.scrollTop + inset);
+  }
+
+  /** The point held in place while the pages change size: the middle of the top of the view. */
+  function topAnchor(): Anchor | undefined {
+    if (scroller === undefined) {
+      return undefined;
+    }
+    return anchorAt(
+      boxes(),
+      { left: scroller.scrollLeft, top: scroller.scrollTop },
+      { x: scroller.clientWidth / 2, y: inset },
+    );
+  }
+
+  function followScroll(): void {
+    current = pageAtTop();
+    held = topAnchor();
+  }
+
+  /** Scrolls to the start of a page, its shadow still in sight. */
+  function goTo(page: number): void {
+    const box = boxes()[page];
+    if (scroller !== undefined && box !== undefined) {
+      scroller.scrollTo({ left: scroller.scrollLeft, top: box.top - inset });
+    }
+  }
+
+  /**
+   * Shows the pages at another zoom, holding a point in place: the one under
+   * the pointer, or else the top of the current page.
+   */
+  async function zoomTo(next: Zoom, pointer?: { x: number; y: number }): Promise<void> {
+    const anchor =
+      pointer === undefined || scroller === undefined
+        ? topAnchor()
+        : anchorAt(boxes(), { left: scroller.scrollLeft, top: scroller.scrollTop }, pointer);
+    zoom = next;
+    await tick();
+    const target = anchor === undefined ? undefined : scrollFor(anchor, boxes());
+    if (scroller !== undefined && target !== undefined) {
+      scroller.scrollTo(target);
+    }
+    followScroll();
+  }
+
+  function act(action: ViewAction): void {
+    const here = pageAtTop();
+    const last = pages.length - 1;
+    const actions: Record<ViewAction, () => void> = {
+      smaller: () => void zoomTo(nextStep(scale, false)),
+      larger: () => void zoomTo(nextStep(scale, true)),
+      width: () => void zoomTo('width'),
+      previous: () => {
+        goTo(Math.max(0, here - 1));
+      },
+      next: () => {
+        goTo(Math.min(last, here + 1));
+      },
+      first: () => {
+        goTo(0);
+      },
+      last: () => {
+        goTo(last);
+      },
+    };
+    actions[action]();
+  }
+
+  function onkeydown(event: KeyboardEvent): void {
+    const action = actionOfKey(event);
+    if (action !== undefined) {
+      event.preventDefault();
+      act(action);
+    }
+  }
+
+  // Ctrl and the wheel zoom about the pointer, and do not also scroll.
+  function onwheel(event: WheelEvent): void {
+    if (!(event.ctrlKey || event.metaKey) || scroller === undefined) {
+      return;
+    }
+    event.preventDefault();
+    wheeled +=
+      event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+        ? event.deltaY
+        : Math.sign(event.deltaY) * WHEEL_STEP;
+    if (Math.abs(wheeled) < WHEEL_STEP) {
+      return;
+    }
+    const larger = wheeled < 0;
+    wheeled = 0;
+    const frame = scroller.getBoundingClientRect();
+    void zoomTo(nextStep(scale, larger), {
+      x: event.clientX - frame.left,
+      y: event.clientY - frame.top,
+    });
+  }
+
+  function readPage(typed: string): { value: string } | { refused: true } {
+    const page = pageOfTyped(typed, pages.length);
+    return page === undefined ? { refused: true } : { value: String(page) };
+  }
+
+  // A fitted zoom changes the size of the pages with the size of the view:
+  // the point at the top of the view stays. A zoom chosen holds its own point
+  // afterwards.
+  $effect(() => {
+    if (scale === 0 || scroller === undefined) {
+      return;
+    }
+    const target = untrack(() => (held === undefined ? undefined : scrollFor(held, boxes())));
+    if (target !== undefined) {
+      scroller.scrollTo(target);
+    }
+  });
+
+  // The row the view last scrolled to the places of. Only another row
+  // scrolls: the same row answered anew after a change does not.
+  let shownKey: string | undefined;
+
+  // Scrolls the first framed place into sight when another row takes the
+  // focus, once the pages have a size.
+  $effect(() => {
+    const key = focusedKey;
+    const at = scale;
+    if (key === shownKey || at === 0 || scroller === undefined) {
+      return;
+    }
+    shownKey = key;
+    const first = untrack(() => focused[0]);
+    const page = first === undefined ? undefined : untrack(() => boxes()[first.page]);
+    if (first === undefined || page === undefined) {
+      return;
+    }
+    const target = scrollToShow(markBox(first, at, page), {
+      left: scroller.scrollLeft,
+      top: scroller.scrollTop,
+      width: scroller.clientWidth,
+      height: scroller.clientHeight,
+    });
+    if (target !== undefined) {
+      scroller.scrollTo({ ...target, behavior: 'instant' });
+    }
+  });
+
+  // Follows a move of the window to a screen of another pixel density.
+  $effect(() => {
+    const query = window.matchMedia(`(resolution: ${String(density)}dppx)`);
+    const moved = (): void => {
+      density = window.devicePixelRatio;
+    };
+    query.addEventListener('change', moved);
+    return () => {
+      query.removeEventListener('change', moved);
+    };
+  });
+
+  // Draws the pages near the view at their current width, after the pause.
+  $effect(() => {
+    const at = scale;
+    const sharpness = density;
+    const reached = [...near];
+    if (scroller === undefined || at === 0) {
+      return;
+    }
+    const pause = millisecondsOf(getComputedStyle(scroller).getPropertyValue(REDRAW_PAUSE_TOKEN));
+    const timer = setTimeout(() => {
+      pages.forEach((page, index) => {
+        if (reached[index] !== true) {
+          shown[index] = undefined;
+          asked[index] = undefined;
+          return;
+        }
+        const address = source(index, drawnWidth(page.width * at, sharpness));
+        if (shown[index] === address || asked[index] === address) {
+          return;
+        }
+        asked[index] = address;
+        // Loaded beside the page: the page drawn before stays until this one
+        // is there.
+        const image = new Image();
+        image.onload = () => {
+          if (asked[index] === address) {
+            shown[index] = address;
+            failed[index] = false;
+          }
+        };
+        image.onerror = () => {
+          if (asked[index] === address) {
+            failed[index] = true;
+          }
+        };
+        image.src = address;
+      });
+    }, pause);
+    return () => {
+      clearTimeout(timer);
+    };
+  });
+
+  onMount(() => {
+    if (scroller !== undefined) {
+      inset = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      pages.forEach((_, index) => {
+        near[index] = true;
+      });
+      return undefined;
+    }
+    const watch = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const index = pageElements.indexOf(entry.target as HTMLElement);
+          if (index >= 0) {
+            near[index] = entry.isIntersecting;
+          }
+        }
+      },
+      { root: scroller ?? null, rootMargin: REACH },
+    );
+    for (const element of pageElements) {
+      watch.observe(element);
+    }
+    return () => {
+      watch.disconnect();
+    };
+  });
+</script>
+
+{#snippet tool(entry: ToolbarItem)}
+  {#if entry.kind === 'action'}
+    {@const button = VIEW_ACTIONS[entry.action].button}
+    {#if button !== undefined}
+      <Button
+        icon={button.icon}
+        label={say(button.label)}
+        hint={hintOf(VIEW_ACTIONS[entry.action], say, MAC_OS)}
+        onclick={() => {
+          act(entry.action);
+        }}
+      />
+    {/if}
+  {:else if entry.kind === 'zoom'}
+    <Select
+      id={zoomId}
+      label={say('draft.pdf.zoom')}
+      hint={say('draft.pdf.zoomHint')}
+      value={String(zoom)}
+      options={zoomOptions}
+      onchange={(value: string) => {
+        const chosen = ZOOM_CHOICES.find((choice) => String(choice) === value);
+        if (chosen !== undefined) {
+          void zoomTo(chosen);
+        }
+      }}
+    />
+  {:else}
+    <span class="pdf-view__page-field">
+      <TextField
+        value={String(current + 1)}
+        label={say('draft.pdf.pageField')}
+        hint={say('draft.pdf.pageRange', { count: pages.length })}
+        read={readPage}
+        onrefuse={() => {
+          refused = true;
+        }}
+        onrevert={(how: RevertedBy) => {
+          refused = false;
+          // The current page typed again still goes to its start.
+          if (how === 'unchanged') {
+            goTo(current);
+          }
+        }}
+        oncommit={(value: string) => {
+          refused = false;
+          goTo(Number(value));
+          return Promise.resolve();
+        }}
+      />
+    </span>
+    <span>{say('draft.pdf.pageOf', { count: pages.length })}</span>
+  {/if}
+{/snippet}
+
+<div class="pdf-view">
+  <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
+  {#if refused}
+    <Note role="status">{say('draft.pdf.pageRange', { count: pages.length })}</Note>
+  {/if}
+  <!-- The pages take the keys of the view; the toolbar stands outside, so its
+       fields keep their own. -->
+  <!-- A scrolled region takes the focus and the keys to be scrolled, paged
+       and zoomed. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="pdf-view__scroller"
+    role="region"
+    aria-label={say('draft.pdf.view')}
+    tabindex="0"
+    bind:this={scroller}
+    bind:clientWidth={innerWidth}
+    bind:clientHeight={innerHeight}
+    {onkeydown}
+    {onwheel}
+    onscroll={followScroll}
+  >
+    <div class="pdf-view__pages">
+      <!-- The pages never change order. -->
+      {#each pages as page, index (index)}
+        <div
+          class="pdf-view__page"
+          style:width="{page.width * scale}px"
+          style:height="{page.height * scale}px"
+          bind:this={pageElements[index]}
+        >
+          {#if failed[index] === true}
+            <span class="pdf-view__failed">{say('draft.pdf.failed')}</span>
+          {:else if shown[index] !== undefined}
+            <img
+              class="pdf-view__image"
+              src={shown[index]}
+              alt={say('draft.pdf.page', { page: index + 1, count: pages.length })}
+            />
+          {/if}
+          {#each MARK_KINDS as kind (kind)}
+            <!-- The marks of a row never change order. -->
+            {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
+              {@const box = markBox(mark, scale, { left: 0, top: 0 })}
+              <div
+                class="pdf-view__mark pdf-view__mark--{kind}"
+                style:left="{box.left}px"
+                style:top="{box.top}px"
+                style:width="{box.width}px"
+                style:height="{box.height}px"
+                aria-hidden="true"
+              ></div>
+            {/each}
+          {/each}
+        </div>
+      {/each}
+    </div>
+  </div>
+</div>
+
+<style>
+  .pdf-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    height: 100%;
+  }
+
+  .pdf-view__scroller {
+    position: relative;
+    flex: 1;
+    box-sizing: border-box;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--space-sm);
+    background: var(--color-pdf-ground);
+    scrollbar-gutter: stable;
+  }
+
+  /* At least as wide as the view, and as wide as the widest page beyond it:
+     narrower pages stand in the middle, wider ones scroll from their left. */
+  .pdf-view__pages {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-sm);
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .pdf-view__page {
+    position: relative;
+    flex: none;
+    background: var(--color-paper);
+    box-shadow: var(--pdf-page-shadow);
+  }
+
+  .pdf-view__image {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Marks lie over the page and let every pointer through to it. */
+  .pdf-view__mark {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+
+  .pdf-view__mark--pointed {
+    background: var(--color-pdf-mark-fill);
+    mix-blend-mode: multiply;
+  }
+
+  .pdf-view__mark--focused {
+    border: var(--pdf-mark-frame-width) solid var(--color-pdf-mark-frame);
+  }
+
+  .pdf-view__failed {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: var(--space-md);
+    color: var(--color-danger);
+    font-size: var(--font-size-sm);
+    text-align: center;
+  }
+
+  .pdf-view__page-field {
+    width: var(--pdf-page-field-width);
+  }
+</style>

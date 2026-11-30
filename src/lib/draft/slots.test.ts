@@ -1,0 +1,278 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { describe, expect, it } from 'vitest';
+
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
+import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
+import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+
+import {
+  answered,
+  candidatesOf,
+  failed,
+  fieldText,
+  keyOf,
+  marksOf,
+  occurrencesOf,
+  originOf,
+  pagesOf,
+  schemeOf,
+  type Shown,
+  shownOf,
+  takeOverOf,
+  WHOLE_DRAFT,
+  withoutProblem,
+} from './slots.ts';
+
+const INVOICE_NUMBER = 1;
+const ITEM_NAME = 153;
+const LINE = 25;
+const DRAFT = 7;
+const OTHER_DRAFT = 8;
+
+const ROUTING: EntryScheme = { identifier: '0088', version: null };
+const OTHER_ROUTING: EntryScheme = { identifier: '0204', version: null };
+
+function line(index: number): EntryPlace {
+  return { occurrence: { group: LINE, index }, groupIdentifier: 'BG-25' };
+}
+
+function entry(part: Partial<DraftEntry>): DraftEntry {
+  return {
+    number: INVOICE_NUMBER,
+    term: { identifier: 'BT-1', dataType: 'identifier' },
+    within: [],
+    text: 'RE-1',
+    scheme: null,
+    origin: 'rule',
+    location: null,
+    ...part,
+  };
+}
+
+function onPage(page: number): DraftEntry['location'] {
+  return { page, left: 1, top: 2, right: 3, bottom: 4 };
+}
+
+function slot(part: Partial<DraftSlot>): DraftSlot {
+  return {
+    number: INVOICE_NUMBER,
+    term: { identifier: 'BT-1', dataType: 'identifier' },
+    within: [],
+    settable: true,
+    entries: [entry({})],
+    read: null,
+    problems: [],
+    adjustment: null,
+    ...part,
+  };
+}
+
+function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
+  return {
+    id: DRAFT,
+    revision: 1,
+    fileName: 'invoice.pdf',
+    profile: 'en16931',
+    conversion: 'incomplete',
+    slots: [slot({})],
+    groupProblems: [],
+    pages: [],
+    pagesDrawable: true,
+    ...part,
+  };
+}
+
+describe('keyOf and occurrencesOf', () => {
+  it('tell every place apart and name its occurrences as the draft does', () => {
+    const places = [
+      slot({}),
+      slot({ number: ITEM_NAME, within: [line(0)] }),
+      slot({ number: ITEM_NAME, within: [line(1)] }),
+    ];
+
+    expect(new Set(places.map(keyOf)).size).toBe(places.length);
+    expect(places.map(keyOf)).not.toContain(WHOLE_DRAFT);
+    expect(occurrencesOf(places[1] ?? slot({}))).toEqual([{ group: LINE, index: 0 }]);
+  });
+});
+
+describe('what a row shows', () => {
+  const read = entry({ location: onPage(0) });
+  const derived = entry({ text: 'RE-7', origin: 'derived', location: onPage(2) });
+  const typed = entry({ text: 'RE-2', origin: 'user' });
+  const emptied = entry({ text: '', origin: 'user' });
+
+  // | Place                           | Field   | Origin    | Pages  | Candidates     |
+  const table: [string, Partial<DraftSlot>, string, string | null, string, DraftEntry[]][] = [
+    ['one read', { entries: [read] }, 'RE-1', 'rule', '1', []],
+    ['two read', { entries: [read, derived] }, '', null, '', [read, derived]],
+    ['removed', { entries: [], read: [read] }, '', 'removed', '1', [read]],
+    ['missing', { entries: [] }, '', 'missing', '', []],
+    ['typed empty', { entries: [emptied], read: [read] }, '', 'user', '1', [read]],
+    [
+      'typed over two',
+      { entries: [typed], read: [read, derived] },
+      'RE-2',
+      'user',
+      '1, 3',
+      [read, derived],
+    ],
+    ['typed where none', { entries: [typed], read: [] }, 'RE-2', 'user', '', []],
+  ];
+
+  it.each(table)('%s', (_, part, field, origin, pages, candidates) => {
+    const place = slot(part);
+    expect(fieldText(place)).toBe(field);
+    expect(originOf(place)).toBe(origin);
+    expect(pagesOf(place)).toBe(pages);
+    expect(candidatesOf(place)).toEqual(candidates);
+  });
+});
+
+describe('schemeOf', () => {
+  const withScheme = entry({ scheme: ROUTING });
+  const otherScheme = entry({ text: 'RE-7', scheme: OTHER_ROUTING });
+
+  const table: [string, Partial<DraftSlot>, EntryScheme | null][] = [
+    ['one value with a scheme', { entries: [withScheme] }, ROUTING],
+    ['one value without a scheme', { entries: [entry({})] }, null],
+    ['removed, the read share a scheme', { entries: [], read: [withScheme, withScheme] }, ROUTING],
+    ['several sharing a scheme', { entries: [withScheme, { ...withScheme, text: 'x' }] }, ROUTING],
+    ['several differing in their schemes', { entries: [withScheme, otherScheme] }, null],
+    ['nothing and nothing read', { entries: [], read: [] }, null],
+  ];
+
+  it.each(table)('%s', (_, part, scheme) => {
+    expect(schemeOf(slot(part))).toEqual(scheme);
+  });
+});
+
+describe('answered', () => {
+  const place = keyOf(slot({}));
+  const before: Shown = {
+    draft: draft({}),
+    problems: new Map([[place, { name: 'draft.edit.refusal.internal' }]]),
+  };
+
+  it('shows the draft a change answers with and drops the problem of its place', () => {
+    const later = draft({ revision: 2, conversion: 'complete' });
+
+    const after = answered(before, place, DRAFT, { kind: 'changed', draft: later });
+
+    expect(after.draft).toBe(later);
+    expect(after.problems.has(place)).toBe(false);
+  });
+
+  it('drops an answer whose revision is below the one shown', () => {
+    const after = answered(before, place, DRAFT, {
+      kind: 'changed',
+      draft: draft({ revision: 0 }),
+    });
+
+    expect(after).toBe(before);
+  });
+
+  it('drops an answer for a draft that is no longer shown', () => {
+    const after = answered(before, place, OTHER_DRAFT, {
+      kind: 'changed',
+      draft: draft({ id: OTHER_DRAFT, revision: 5 }),
+    });
+
+    expect(after).toBe(before);
+  });
+
+  it('keeps the draft and names why a change was refused', () => {
+    const after = answered(shownOf(draft({})), place, DRAFT, {
+      kind: 'refused',
+      refusal: { reason: 'tooLong', limit: 10 },
+    });
+
+    expect(after.problems.get(place)).toEqual({
+      name: 'draft.edit.refusal.tooLong',
+      values: { limit: 10 },
+    });
+  });
+
+  it('passes over a superseded answer', () => {
+    expect(answered(before, place, DRAFT, { kind: 'superseded' })).toBe(before);
+  });
+
+  it('names a change that could not be sent, for the draft it was meant for', () => {
+    const shown = shownOf(draft({}));
+
+    expect(
+      failed(shown, WHOLE_DRAFT, DRAFT, new Error('no core')).problems.get(WHOLE_DRAFT),
+    ).toEqual({
+      name: 'draft.edit.failed',
+      values: { detail: 'Error: no core' },
+    });
+    expect(failed(shown, WHOLE_DRAFT, OTHER_DRAFT, new Error('no core'))).toBe(shown);
+  });
+});
+
+describe('withoutProblem', () => {
+  it('forgets what was said of a place, and leaves what is shown alone where nothing was', () => {
+    const place = keyOf(slot({}));
+    const said: Shown = {
+      draft: draft({}),
+      problems: new Map([[place, { name: 'draft.read.unreadableDay', values: { example: 'x' } }]]),
+    };
+
+    expect(withoutProblem(said, place).problems.has(place)).toBe(false);
+    const quiet = shownOf(draft({}));
+    expect(withoutProblem(quiet, place)).toBe(quiet);
+  });
+});
+
+describe('marksOf', () => {
+  const typed = entry({ origin: 'user', location: null });
+  it.each([
+    ['one read on page 0', slot({ entries: [entry({ location: onPage(0) })] }), [0]],
+    [
+      'changed: typed, read on page 0',
+      slot({ entries: [typed], read: [entry({ location: onPage(0) })] }),
+      [0],
+    ],
+    [
+      'two read, on page 0 and page 1',
+      slot({ entries: [entry({ location: onPage(0) }), entry({ location: onPage(1) })] }),
+      [0, 1],
+    ],
+    [
+      'the same place twice',
+      slot({ entries: [entry({ location: onPage(0) })], read: [entry({ location: onPage(0) })] }),
+      [0],
+    ],
+    ['typed only', slot({ entries: [typed] }), []],
+  ])('marks %s on pages %j', (_case, place, pages) => {
+    expect(marksOf(place).map((mark) => mark.page)).toEqual(pages);
+  });
+});
+
+describe('takeOverOf', () => {
+  const first = entry({ text: 'RE-1', location: onPage(0) });
+  const second = entry({ text: 'RE-2', location: onPage(1) });
+  const typed = (text: string) => entry({ text, origin: 'user' });
+  it.each([
+    ['changed, one value was read', slot({ entries: [typed('X')], read: [first] }), first, 'none'],
+    [
+      'changed, two were read, the field holds another',
+      slot({ entries: [typed('X')], read: [first, second] }),
+      first,
+      'offered',
+    ],
+    [
+      'changed, two were read, the field holds this one',
+      slot({ entries: [typed('RE-1')], read: [first, second] }),
+      first,
+      'taken',
+    ],
+    ['not changed, two read', slot({ entries: [first, second] }), first, 'offered'],
+  ] as const)('%s: %s', (_case, place, candidate, offered) => {
+    expect(takeOverOf(place, candidate)).toBe(offered);
+  });
+});

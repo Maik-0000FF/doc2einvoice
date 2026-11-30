@@ -22,4 +22,11 @@ export interface TableColumn<Row> {
   /** Draws the value of this column for one row. */
   cell: Snippet<[Row]>;
   wrap?: CellWrap;
+  /**
+   * The width of the column, as a token (`var(--…)`). A table whose columns
+   * name widths keeps them whatever its rows hold: what does not fit wraps,
+   * and nothing shifts when a row changes. A column without one takes what
+   * the others leave.
+   */
+  width?: string;
 }

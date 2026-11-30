@@ -10,7 +10,7 @@
 
 use crate::error::ValidationError;
 use crate::nesting;
-use crate::profile::Profile;
+use crate::profile::{EN16931_IDENTIFIER, Profile};
 use crate::syntax::Syntax;
 
 const UBL_BASIC_NAMESPACE: &str =
@@ -23,9 +23,6 @@ const CII_ENTITY_NAMESPACE: &str =
 const CII_CONTEXT_ELEMENT: &str = "ExchangedDocumentContext";
 const CII_GUIDELINE_ELEMENT: &str = "GuidelineSpecifiedDocumentContextParameter";
 const CII_IDENTIFIER_ELEMENT: &str = "ID";
-
-/// The specification identifier of EN 16931 itself, without anything added.
-const EN16931_IDENTIFIER: &str = "urn:cen.eu:en16931:2017";
 
 /// What every specification identifier of an XRechnung contains, in lower
 /// case: the publisher names its specification `xrechnung` as one part of a
@@ -203,10 +200,7 @@ impl Profile {
 mod tests {
     use super::{RuleCoverage, specification_identifier};
     use crate::error::ValidationError;
-    use crate::profile::Profile;
-
-    const XRECHNUNG_3: &str =
-        "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";
+    use crate::profile::{EN16931_IDENTIFIER, Profile, XRECHNUNG_IDENTIFIER};
 
     fn ubl(content: &str) -> String {
         format!(
@@ -233,10 +227,13 @@ mod tests {
     #[test]
     fn reads_the_identifier_of_a_ubl_invoice() -> Result<(), ValidationError> {
         let document = ubl(&format!(
-            "<cbc:CustomizationID>\n  {XRECHNUNG_3} </cbc:CustomizationID>"
+            "<cbc:CustomizationID>\n  {XRECHNUNG_IDENTIFIER} </cbc:CustomizationID>"
         ));
 
-        assert_eq!(identifier(&document)?.as_deref(), Some(XRECHNUNG_3));
+        assert_eq!(
+            identifier(&document)?.as_deref(),
+            Some(XRECHNUNG_IDENTIFIER)
+        );
         Ok(())
     }
 
@@ -244,11 +241,14 @@ mod tests {
     fn reads_the_identifier_of_a_cii_invoice() -> Result<(), ValidationError> {
         let document = cii(&format!(
             "<rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter>\
-             <ram:ID>{XRECHNUNG_3}</ram:ID>\
+             <ram:ID>{XRECHNUNG_IDENTIFIER}</ram:ID>\
              </ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>"
         ));
 
-        assert_eq!(identifier(&document)?.as_deref(), Some(XRECHNUNG_3));
+        assert_eq!(
+            identifier(&document)?.as_deref(),
+            Some(XRECHNUNG_IDENTIFIER)
+        );
         Ok(())
     }
 
@@ -291,7 +291,7 @@ mod tests {
             ));
             let read = identifier(&document)?;
 
-            assert_eq!(read.as_deref(), Some(XRECHNUNG_3), "{content}");
+            assert_eq!(read.as_deref(), Some(XRECHNUNG_IDENTIFIER), "{content}");
             assert_eq!(Profile::suggested_for(read.as_deref()), Profile::XRechnung);
         }
         Ok(())
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn rules_count_as_applied_only_if_they_were() {
-        const STANDARD: &str = "urn:cen.eu:en16931:2017";
+        const STANDARD: &str = EN16931_IDENTIFIER;
         const EXTENDED: &str = "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended";
         const PEPPOL: &str =
             "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0";
@@ -362,14 +362,18 @@ mod tests {
             (None, Profile::XRechnung, RuleCoverage::NotNamed),
             (Some(STANDARD), Profile::En16931, RuleCoverage::Applied),
             (Some(STANDARD), Profile::XRechnung, RuleCoverage::Applied),
-            (Some(XRECHNUNG_3), Profile::XRechnung, RuleCoverage::Applied),
+            (
+                Some(XRECHNUNG_IDENTIFIER),
+                Profile::XRechnung,
+                RuleCoverage::Applied,
+            ),
             (
                 Some(OLD_XRECHNUNG),
                 Profile::XRechnung,
                 RuleCoverage::Applied,
             ),
             (
-                Some(XRECHNUNG_3),
+                Some(XRECHNUNG_IDENTIFIER),
                 Profile::En16931,
                 RuleCoverage::NotApplied,
             ),
@@ -398,13 +402,14 @@ mod tests {
 
     #[test]
     fn the_identifier_suggests_the_profile() {
-        let extension =
-            format!("{XRECHNUNG_3}#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0");
+        let extension = format!(
+            "{XRECHNUNG_IDENTIFIER}#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0"
+        );
 
         for (identifier, expected) in [
             (None, Profile::En16931),
-            (Some("urn:cen.eu:en16931:2017"), Profile::En16931),
-            (Some(XRECHNUNG_3), Profile::XRechnung),
+            (Some(EN16931_IDENTIFIER), Profile::En16931),
+            (Some(XRECHNUNG_IDENTIFIER), Profile::XRechnung),
             (Some(extension.as_str()), Profile::XRechnung),
             (
                 Some("urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_2.3"),

@@ -5,11 +5,27 @@ import { describe, expect, it } from 'vitest';
 
 import { LOCALES } from '#lib/i18n/locale.ts';
 import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
+import codeLists from '#lib/ipc/bindings/code-lists.json';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
+import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 
-import { draftRefusalMessage, ORIGIN_KEYS, pageNoteMessages, pageOf, placeOf } from './summary.ts';
+import {
+  draftRefusalMessage,
+  adjustmentMessage,
+  conversionMessage,
+  editRefusalMessage,
+  ORIGIN_KEYS,
+  pageNoteMessages,
+  pageOf,
+  placeOf,
+  codeListKey,
+  exampleOf,
+  PROBLEM_KEYS,
+  problemTone,
+} from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
 // does not compile in `draftRefusalMessage` before it is added there.
@@ -58,22 +74,29 @@ describe('draftRefusalMessage', () => {
   });
 });
 
+// Names groups as a language file would, so that the test does not hang on one.
+const GROUP_NAMES_OF_TEST: Readonly<Record<string, string>> = {
+  'BG-25': 'Line',
+  'BG-32': 'Attribute',
+};
+const NAMED = (identifier: string): string => GROUP_NAMES_OF_TEST[identifier] ?? identifier;
+
 describe('placeOf and pageOf', () => {
   it('name nothing for a value of the invoice itself that was found nowhere', () => {
-    expect(placeOf(entry({}))).toBe('');
+    expect(placeOf(entry({}), NAMED)).toBe('');
     expect(pageOf(entry({}))).toBe('');
   });
 
   it('count occurrences and pages from one', () => {
     const found = entry({
       within: [
-        { group: 'BG-25', index: 1 },
-        { group: 'BG-32', index: 0 },
+        { occurrence: { group: 25, index: 1 }, groupIdentifier: 'BG-25' },
+        { occurrence: { group: 32, index: 0 }, groupIdentifier: 'BG-32' },
       ],
       location: { page: 0, left: 1, top: 2, right: 3, bottom: 4 },
     });
 
-    expect(placeOf(found)).toBe('BG-25 2, BG-32 1');
+    expect(placeOf(found, NAMED)).toBe('BG-25 Line 2, BG-32 Attribute 1');
     expect(pageOf(found)).toBe('1');
   });
 });
@@ -116,5 +139,147 @@ describe('the names of the origins', () => {
     const texts = Object.values(ORIGIN_KEYS);
 
     expect(new Set(texts).size).toBe(texts.length);
+  });
+});
+
+// One of every reason a change of a draft is refused. A reason the core gains
+// does not compile in `editRefusalMessage` before it is added there.
+const EDIT_REFUSALS: readonly EditRefusal[] = [
+  { reason: 'unknownTerm' },
+  { reason: 'misplaced' },
+  { reason: 'tooLong', limit: 10_000 },
+  { reason: 'nothingThere' },
+  { reason: 'nothingToRestore' },
+  { reason: 'internal' },
+];
+
+describe('editRefusalMessage', () => {
+  it.each(EDIT_REFUSALS)('gives $reason every value its text asks for', (refusal) => {
+    const message = editRefusalMessage(refusal);
+    const given = new Set(Object.keys(message.values ?? {}));
+
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale][message.name]), locale).toEqual(given);
+    }
+  });
+
+  it('gives every refusal a text of its own', () => {
+    const keys = EDIT_REFUSALS.map((refusal) => editRefusalMessage(refusal).name);
+
+    expect(new Set(keys).size).toBe(EDIT_REFUSALS.length);
+  });
+});
+
+describe('the texts of the conversion', () => {
+  it('give every kind of problem a text of its own', () => {
+    const keys = Object.values(PROBLEM_KEYS);
+
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const locale of LOCALES) {
+      for (const key of keys) {
+        expect(placeholdersOf(MESSAGES[locale][key]), `${locale} ${key}`).toEqual(new Set());
+      }
+    }
+  });
+
+  it.each(['creditNoteSign', 'signByTotals'] as const)(
+    'give the adjustment %s every value its text asks for',
+    (reason) => {
+      const message = adjustmentMessage({ reason, written: '-10.00' });
+
+      for (const locale of LOCALES) {
+        expect(placeholdersOf(MESSAGES[locale][message.name]), locale).toEqual(
+          new Set(['written']),
+        );
+      }
+    },
+  );
+
+  // | Conversion | Problems of places and groups | Text               |
+  it('say whether a draft becomes an invoice, counting what stands in the way', () => {
+    const base: InvoiceDraft = {
+      id: 1,
+      revision: 0,
+      fileName: 'invoice.pdf',
+      profile: 'en16931',
+      conversion: 'complete',
+      slots: [],
+      groupProblems: [],
+      pages: [],
+      pagesDrawable: true,
+    };
+    const slot = {
+      number: 1,
+      term: null,
+      within: [],
+      settable: true,
+      entries: [],
+      read: null,
+      problems: ['missing', 'blank'] as const,
+      adjustment: null,
+    };
+
+    expect(conversionMessage(base)).toEqual({ name: 'draft.conversion.complete' });
+    expect(conversionMessage({ ...base, conversion: 'failed' })).toEqual({
+      name: 'draft.conversion.failed',
+    });
+    expect(
+      conversionMessage({
+        ...base,
+        conversion: 'incomplete',
+        slots: [{ ...slot, problems: [...slot.problems] }],
+        groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
+      }),
+    ).toEqual({ name: 'draft.conversion.incomplete', values: { count: 3 } });
+  });
+});
+
+describe('problemTone and exampleOf', () => {
+  it('show a value still to be filled in as a task and every other problem as an error', () => {
+    const tones = Object.keys(PROBLEM_KEYS).map((kind) => [kind, problemTone(kind as never)]);
+    const warnings = tones.filter(([, tone]) => tone === 'warning').map(([kind]) => kind);
+
+    expect(warnings).toEqual(['missing', 'gap']);
+  });
+
+  // The examples are made and tested in the model; here only that they are
+  // found by the identifier of their term, and nothing else is.
+  it.each([
+    ['BT-2', '2026-11-21'],
+    ['BT-5', 'EUR'],
+    ['BT-40', 'DE'],
+    ['BT-1', undefined],
+    ['BT-999', undefined],
+    ['toString', undefined],
+  ] as const)('gives %s the example %s', (identifier, example) => {
+    expect(exampleOf(identifier)).toBe(example);
+  });
+
+  it('gives every example its place in the text that shows it', () => {
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale]['draft.placeholder']), locale).toEqual(
+        new Set(['example']),
+      );
+    }
+  });
+});
+
+describe('codeListKey', () => {
+  it.each([
+    ['BT-5', 'draft.codeList.currency'],
+    ['BT-40', 'draft.codeList.country'],
+    ['BT-151', 'draft.codeList.vatCategory'],
+    ['BT-130', 'draft.codeList.unit'],
+    ['BT-3', 'draft.codeList.invoiceType'],
+    ['BT-1', undefined],
+    ['toString', undefined],
+  ] as const)('gives %s the text %s', (identifier, key) => {
+    expect(codeListKey(identifier)).toBe(key);
+  });
+
+  it('names a text for every list the model names', () => {
+    for (const identifier of Object.keys(codeLists)) {
+      expect(codeListKey(identifier), identifier).toBeDefined();
+    }
   });
 });

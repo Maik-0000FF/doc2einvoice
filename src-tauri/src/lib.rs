@@ -63,6 +63,8 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(checking::service::ValidationService::start()?)
         .manage(commands::StartFile::new(file))
         .manage(drafting::session::DraftSession::default())
+        .manage(drafting::pages::DrawingTurns::default())
+        .register_asynchronous_uri_scheme_protocol(commands::PAGE_SCHEME, commands::answer_page)
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::check_invoice,
@@ -70,6 +72,10 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::check_start_file,
             commands::draft_invoice,
             commands::library_notices,
+            commands::remove_draft_value,
+            commands::restore_draft_value,
+            commands::set_draft_profile,
+            commands::set_draft_value,
         ])
         .setup(move |app| Ok(watch_at_setup.start(app.handle())?))
         .build(tauri::generate_context!())?;

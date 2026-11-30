@@ -59,7 +59,7 @@ static XRECHNUNG_CII_FILE: EmbeddedFile = EmbeddedFile {
     sha256: "53bb5c0664fc603bbaaddeed26eb59525a05d3359d1a63f148876b2f2eedde1d",
     text: embedded!("xrechnung/cii/XRechnung-CII-validation.sch"),
 };
-static XRECHNUNG_COMMON_FILE: EmbeddedFile = EmbeddedFile {
+pub(crate) static XRECHNUNG_COMMON_FILE: EmbeddedFile = EmbeddedFile {
     name: "common.sch",
     sha256: "7443d2f4c12d3e1ffa6b38f7f83cea89a9b03343f31f726083018d8985492a12",
     text: embedded!("xrechnung/common.sch"),
