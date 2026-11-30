@@ -587,7 +587,9 @@ mod tests {
     use std::io;
     use std::path::Path;
 
-    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, TERMS, bg, bt};
+    use doc2einvoice_model::{
+        Draft, Entry, GROUPS, Location, Occurrence, Origin, Scheme, TERMS, bg, bt,
+    };
     use doc2einvoice_pdf::PdfError;
 
     use super::{
@@ -903,28 +905,47 @@ mod tests {
         }
     }
 
-    /// The file the English names of the business terms are written to, next
-    /// to the bindings: the names are defined once, in the model, and the
-    /// interface reads them from there by the identifier of the term.
+    /// The files the English names of the business terms and groups are
+    /// written to, next to the bindings: the names are defined once, in the
+    /// model, and the interface reads them from there by the identifier.
     const TERM_NAMES_FILE: &str = "terms.en.json";
+    const GROUP_NAMES_FILE: &str = "groups.en.json";
 
-    /// Writes the names like the bindings are written, so that the check of
-    /// the bindings reports a file that differs from the model.
-    #[test]
-    fn the_names_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
-        let lines = TERMS
-            .iter()
-            .map(|term| {
+    /// Writes names by their identifiers like the bindings are written, so
+    /// that the check of the bindings reports a file that differs from the
+    /// model.
+    fn write_names(
+        file: &str,
+        names: impl Iterator<Item = (String, &'static str)>,
+    ) -> io::Result<()> {
+        let lines = names
+            .map(|(identifier, name)| {
                 Ok(format!(
                     "  {}: {}",
-                    serde_json::to_string(&term.id())?,
-                    serde_json::to_string(term.name)?
+                    serde_json::to_string(&identifier)?,
+                    serde_json::to_string(name)?
                 ))
             })
             .collect::<Result<Vec<_>, serde_json::Error>>()?;
         fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(TERM_NAMES_FILE),
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
             format!("{{\n{}\n}}\n", lines.join(",\n")),
+        )
+    }
+
+    #[test]
+    fn the_names_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            TERM_NAMES_FILE,
+            TERMS.iter().map(|term| (term.id(), term.name)),
+        )
+    }
+
+    #[test]
+    fn the_names_of_the_groups_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            GROUP_NAMES_FILE,
+            GROUPS.iter().map(|group| (group.id(), group.name)),
         )
     }
 }

@@ -67,9 +67,16 @@ describe('draftRefusalMessage', () => {
   });
 });
 
+// Names groups as a language file would, so that the test does not hang on one.
+const GROUP_NAMES_OF_TEST: Readonly<Record<string, string>> = {
+  'BG-25': 'Line',
+  'BG-32': 'Attribute',
+};
+const NAMED = (identifier: string): string => GROUP_NAMES_OF_TEST[identifier] ?? identifier;
+
 describe('placeOf and pageOf', () => {
   it('name nothing for a value of the invoice itself that was found nowhere', () => {
-    expect(placeOf(entry({}))).toBe('');
+    expect(placeOf(entry({}), NAMED)).toBe('');
     expect(pageOf(entry({}))).toBe('');
   });
 
@@ -82,7 +89,7 @@ describe('placeOf and pageOf', () => {
       location: { page: 0, left: 1, top: 2, right: 3, bottom: 4 },
     });
 
-    expect(placeOf(found)).toBe('BG-25 2, BG-32 1');
+    expect(placeOf(found, NAMED)).toBe('BG-25 Line 2, BG-32 Attribute 1');
     expect(pageOf(found)).toBe('1');
   });
 });

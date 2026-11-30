@@ -81,6 +81,20 @@ precedence = "override"
 SPDX-FileCopyrightText = ["Koordinierungsstelle für IT-Standards (KoSIT)", "Maik-0000FF"]
 SPDX-License-Identifier = "Apache-2.0"
 
+# The German names of the business groups, from the same German labels of the
+# XRechnung visualisation published by KoSIT (src/xsl/l10n/de.xml, as
+# published on 2026-11-30). Changed from the original: a label in the plural
+# names one occurrence in the singular, the breakdown of VAT drops "auf Ebene
+# der Rechnung", the period of a line names the line, and the names of BG-2,
+# BG-5, BG-6, BG-8, BG-9, BG-12, BG-14, BG-15, BG-16, BG-24, BG-25 and BG-30,
+# for which the original has no label or only a heading of the view, are
+# added in the wording of the names of the business terms.
+[[annotations]]
+path = "src/lib/i18n/groups/de.json"
+precedence = "override"
+SPDX-FileCopyrightText = ["Koordinierungsstelle für IT-Standards (KoSIT)", "Maik-0000FF"]
+SPDX-License-Identifier = "Apache-2.0"
+
 # Postal codes and the places they belong to, from the postal code files
 # GeoNames publishes, changed from the original by keeping only the country,
 # the postal code and the place (tools/update-postcodes.sh).
