@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import groupNamesEn from '#lib/ipc/bindings/groups.en.json';
 import termNamesEn from '#lib/ipc/bindings/terms.en.json';
 
 import type { Locale } from './locale.ts';
 import de from './messages/de.json';
 import en from './messages/en.json';
+import groupNamesDe from './groups/de.json';
 import termNamesDe from './terms/de.json';
 
 /** The name of a text of the interface. The English file defines the names. */
@@ -36,18 +38,39 @@ export const TERM_NAMES: Readonly<Record<Locale, TermNames>> = {
   de: termNamesDe,
 };
 
+/** The identifier of a business group as the standard writes it, such as `BG-25`. */
+export type GroupIdentifier = keyof typeof groupNamesEn;
+
 /**
- * The name of a business term in the given language.
+ * The names of the business groups in every language, kept as those of the
+ * terms: a file that lacks a name does not compile.
+ */
+export const GROUP_NAMES: Readonly<Record<Locale, Readonly<Record<GroupIdentifier, string>>>> = {
+  en: groupNamesEn,
+  de: groupNamesDe,
+};
+
+/**
+ * The name an identifier has among the given names.
  *
  * | Identifier                      | Result                          |
  * | ------------------------------- | ------------------------------- |
- * | a business term                 | its name in that language       |
- * | none the files name, `BT-999`   | the identifier, never a gap     |
+ * | one the names hold              | its name                        |
+ * | none they hold, `BT-999`        | the identifier, never a gap     |
  * | a name of the object, `toString`| the identifier: only own keys   |
  */
+function nameOf(names: Readonly<Record<string, string>>, identifier: string): string {
+  return Object.hasOwn(names, identifier) ? (names[identifier] ?? identifier) : identifier;
+}
+
+/** The name of a business term in the given language; its identifier if it has none. */
 export function termName(locale: Locale, identifier: string): string {
-  const names = TERM_NAMES[locale];
-  return Object.hasOwn(names, identifier) ? names[identifier as TermIdentifier] : identifier;
+  return nameOf(TERM_NAMES[locale], identifier);
+}
+
+/** The name of a business group in the given language; its identifier if it has none. */
+export function groupName(locale: Locale, identifier: string): string {
+  return nameOf(GROUP_NAMES[locale], identifier);
 }
 
 /** A placeholder in a text: a name in braces, for example `{name}`. */

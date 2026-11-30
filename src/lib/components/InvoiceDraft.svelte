@@ -74,7 +74,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const columns: readonly TableColumn<SlotRow>[] = $derived([
     { heading: i18n.t('draft.column.term'), cell: termCell, wrap: 'never' },
     { heading: i18n.t('draft.column.name'), cell: nameCell },
-    { heading: i18n.t('draft.column.place'), cell: placeCell, wrap: 'never' },
+    { heading: i18n.t('draft.column.place'), cell: placeCell },
     { heading: i18n.t('draft.column.value'), cell: valueCell, wrap: 'anywhere' },
     { heading: i18n.t('draft.column.origin'), cell: originCell },
     { heading: i18n.t('draft.column.page'), cell: pageCell, wrap: 'never' },
@@ -162,12 +162,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const rowKey: RowKey<SlotRow> = (row) => row.key;
 
+  // The name of a group in the language shown.
+  const groupNameOf = (identifier: string): string => i18n.groupName(identifier);
+
   // The term of a row as assistive technology names it: identifier, name and
   // place, so that the many fields and buttons of the table tell apart.
   function termOf(row: SlotRow): string {
     const identifier = row.term === null ? String(row.number) : row.term.identifier;
     const name = row.term === null ? '' : i18n.termName(row.term.identifier);
-    return [identifier, name, placeOf(row)].filter((part) => part !== '').join(' ');
+    return [identifier, name, placeOf(row, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
   function candidateText(entry: DraftEntry): string {
@@ -193,7 +196,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet nameCell(row: SlotRow)}{row.term === null
     ? ''
     : i18n.termName(row.term.identifier)}{/snippet}
-{#snippet placeCell(row: SlotRow)}{placeOf(row)}{/snippet}
+{#snippet placeCell(row: SlotRow)}{placeOf(row, groupNameOf)}{/snippet}
 {#snippet valueCell(row: SlotRow)}
   <TextField
     value={fieldText(row)}

@@ -63,13 +63,20 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
 }
 
 /**
- * Where a value stands, as the groups of the standard name it: `BG-25 2` for
- * the second invoice line, nothing for a value of the invoice itself. It
- * names the place of an entry or of a row of the table alike.
+ * Where a value stands, as the groups of the standard name it:
+ * `BG-25 Invoice line 2` for the second invoice line, nothing for a value of
+ * the invoice itself. It names the place of an entry or of a row of the table
+ * alike; `groupName` gives the name of a group in the language shown.
  */
-export function placeOf(entry: { readonly within: readonly EntryPlace[] }): string {
+export function placeOf(
+  entry: { readonly within: readonly EntryPlace[] },
+  groupName: (identifier: string) => string,
+): string {
   return entry.within
-    .map((place) => `${place.groupIdentifier} ${String(place.occurrence.index + FIRST_SHOWN)}`)
+    .map(
+      (place) =>
+        `${place.groupIdentifier} ${groupName(place.groupIdentifier)} ${String(place.occurrence.index + FIRST_SHOWN)}`,
+    )
     .join(PLACE_SEPARATOR);
 }
 
