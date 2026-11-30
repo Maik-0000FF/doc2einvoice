@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { onMount, tick, untrack } from 'svelte';
 
   import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
   import Note from './Note.svelte';
   import {
     actionOfKey,
@@ -402,7 +403,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           act(entry.action);
         }}
       >
-        {button.symbol}
+        <Icon drawing={button.icon} />
       </Button>
     {/if}
   {:else if entry.kind === 'zoom'}

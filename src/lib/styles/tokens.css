@@ -62,6 +62,13 @@
   --radius-md: 0.375rem;
   --radius-lg: 0.75rem;
 
+  /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
+     whole multiples their lines lie on whole pixels; smaller sizes are for
+     beside text. The stroke keeps one width at every size. */
+  --icon-size-sm: 16px;
+  --icon-size-md: 24px;
+  --icon-stroke-width: 2px;
+
   --dialog-width: 40rem;
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
