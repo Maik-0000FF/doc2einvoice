@@ -15,6 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // no term or the term does not stand in those groups, nothing can be typed
   // or taken over; what stands there can only be removed.
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
+  import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -25,6 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     occurrencesOf,
     originOf,
     pagesOf,
+    refusedAtField,
+    withoutProblem,
     schemeOf,
     type Shown,
     shownOf,
@@ -232,7 +235,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // one.
   function placeholderOf(slot: DraftSlot): string | undefined {
     const example = slot.term === null ? undefined : exampleOf(slot.term.identifier);
-    return example === undefined ? undefined : i18n.t('draft.placeholder', { example });
+    return example === undefined
+      ? undefined
+      : i18n.t('draft.placeholder', { example: formOf(slot).show(example) });
+  }
+
+  // How the field of a place shows its value and reads what is typed: days
+  // and numbers in the notation of the user.
+  function formOf(slot: DraftSlot): FieldForm {
+    return fieldForm(slot.term?.dataType, i18n.notation);
+  }
+
+  // Takes back what the field said of a text the user gave up: Escape, or
+  // the old value typed again.
+  function forgetRefusal(slot: DraftSlot): void {
+    if (shown !== undefined) {
+      shown = withoutProblem(shown, keyOf(slot));
+    }
+  }
+
+  // Shows at the field why what was typed into it cannot be read.
+  function refuse(slot: DraftSlot, reason: Message): void {
+    if (shown !== undefined) {
+      shown = refusedAtField(shown, keyOf(slot), reason);
+    }
   }
 
   // A problem of a group, named with the occurrence it concerns, or with the
@@ -248,12 +274,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return i18n.t('draft.groupProblem', { group, problem: i18n.t(PROBLEM_KEYS[problem.kind]) });
   }
 
-  function candidateText(entry: DraftEntry): string {
+  // A value read at a place, shown as its field shows a value.
+  function candidateText(slot: DraftSlot, entry: DraftEntry): string {
     const origin = i18n.t(ORIGIN_KEYS[entry.origin]);
     const page = pageOf(entry);
+    const value = formOf(slot).show(entry.text);
     return page === ''
-      ? i18n.t('draft.candidate', { value: entry.text, origin })
-      : i18n.t('draft.candidate.onPage', { value: entry.text, origin, page });
+      ? i18n.t('draft.candidate', { value, origin })
+      : i18n.t('draft.candidate.onPage', { value, origin, page });
   }
 
   function originText(slot: DraftSlot): string {
@@ -306,6 +334,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value={fieldText(slot)}
     label={i18n.t('draft.field.label', { term: termOf(slot) })}
     placeholder={placeholderOf(slot)}
+    show={formOf(slot).show}
+    read={formOf(slot).read}
+    onrefuse={(reason: Message) => {
+      refuse(slot, reason);
+    }}
+    onrevert={() => {
+      forgetRefusal(slot);
+    }}
     hint={hintOf(slot)}
     disabled={busy || !slot.settable}
     oncommit={(text: string) =>
@@ -316,7 +352,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}
   {#if slot.adjustment !== null}
-    <Note tone="warning">{messageText(adjustmentMessage(slot.adjustment))}</Note>
+    <Note tone="warning">
+      {messageText(
+        adjustmentMessage({
+          ...slot.adjustment,
+          written: formOf(slot).show(slot.adjustment.written),
+        }),
+      )}
+    </Note>
   {/if}
   {#if changeProblem !== undefined}
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
@@ -328,7 +371,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- The values read keep their order; the same value may be read twice. -->
   {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
-      <span>{candidateText(candidate)}</span>
+      <span>{candidateText(slot, candidate)}</span>
       <Button
         disabled={busy || !slot.settable}
         hint={i18n.t('draft.hint.takeOver')}

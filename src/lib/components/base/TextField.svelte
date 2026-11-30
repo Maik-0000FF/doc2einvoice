@@ -2,12 +2,12 @@
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
-<script lang="ts">
+<script lang="ts" generics="Reason">
   // The one text field of the interface. It shows the value its owner holds.
   // What is typed is reported when the field is left or Enter is pressed, and
   // once the owner has answered, the field shows what the owner holds then:
   // the text if the owner took it over, the old value if not. Escape brings
-  // the value of the owner back without reporting anything.
+  // the value of the owner back and reports only that the typing was given up.
   //
   // What the user is typing is never overwritten: a value the owner sets
   // meanwhile is shown once the field is left alone, and the end of a report
@@ -22,6 +22,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeholder,
     hint,
     disabled = false,
+    show = (shown: string): string => shown,
+    read = (typed: string): { value: string } => ({ value: typed }),
+    onrefuse,
+    onrevert,
     oncommit,
   }: {
     value: string;
@@ -32,13 +36,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** What belongs into the field, shown as a hint on hover and focus. */
     hint?: string | undefined;
     disabled?: boolean;
-    /** Reports a text; the field waits until the owner has answered. */
-    oncommit: (text: string) => Promise<void>;
+    /**
+     * How the value of the owner is shown, as the user reads it; the value
+     * itself if not given.
+     */
+    show?: (value: string) => string;
+    /**
+     * How what the user typed is read as a value of the owner: the value, or
+     * why it cannot be read. Taken as it is if not given.
+     */
+    read?: (typed: string) => { value: string } | { refused: Reason };
+    /** Reports why a typed text cannot be read; nothing is reported to `oncommit` then. */
+    onrefuse?: (reason: Reason) => void;
+    /** Reports that the user gave up what was typed: Escape, or the shown value typed again. */
+    onrevert?: () => void;
+    /** Reports a value; the field waits until the owner has answered. */
+    oncommit: (value: string) => Promise<void>;
   } = $props();
+
+  // What the field shows of the value of the owner. Every comparison with
+  // what is typed is made with this, never with the value itself: a value
+  // shown as `1.234,50` and typed again as `1.234,50` is no change.
+  const shownValue = $derived(show(value));
 
   // `value` is read once here on purpose: the effect below follows it.
   // svelte-ignore state_referenced_locally
-  let text = $state(value);
+  let text = $state(show(value));
   // The user typed since the field last showed the value of the owner.
   let typed = $state(false);
   // The text reported last, until the owner has answered it.
@@ -46,12 +69,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   $effect(() => {
     if (!typed) {
-      text = value;
+      text = shownValue;
     }
   });
 
   function showValue(): void {
-    text = value;
+    text = shownValue;
     typed = false;
   }
 
@@ -59,14 +82,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!typed || text === pending) {
       return;
     }
-    if (text === value) {
+    if (text === shownValue) {
       typed = false;
+      onrevert?.();
+      return;
+    }
+    const result = read(text);
+    if ('refused' in result) {
+      // What cannot be read stays in the field, to be corrected.
+      onrefuse?.(result.refused);
       return;
     }
     const reported = text;
     pending = reported;
     try {
-      await oncommit(reported);
+      await oncommit(result.value);
     } catch {
       // The owner says why at its own place; the field shows its value.
     }
@@ -103,6 +133,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       } else if (event.key === 'Escape') {
         event.preventDefault();
         showValue();
+        onrevert?.();
       }
     }}
   />

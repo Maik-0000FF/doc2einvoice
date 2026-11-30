@@ -277,3 +277,117 @@ describe('TextField', () => {
     expect(field.value).toBe(OLD);
   });
 });
+
+// A field that shows its value in another form than the owner holds it, and
+// reads what is typed back into that form, as a field of an amount does:
+//
+// | User                                   | Reported           | Refused       | Shown at the end   |
+// | -------------------------------------- | ------------------ | ------------- | ------------------ |
+// | nothing                                | nothing            | nothing       | the shown form     |
+// | types the shown form again, Enter      | nothing            | nothing       | the shown form     |
+// | types a readable text, Enter           | the value read     | nothing       | what the owner holds, shown |
+// | types an unreadable text, Enter        | nothing            | the reason    | the typed text, to be corrected |
+// | Escape, or the shown value typed again | given up           | nothing       | the shown form     |
+describe('TextField with a shown form', () => {
+  const SHOWN_OLD = '1.234,50';
+  const NEW_VALUE = '99.5';
+
+  function setupShown(): { field: HTMLInputElement; refused: string[]; owner: Owner } {
+    const refused: string[] = [];
+    const owner: Owner = $state({
+      value: '1234.50',
+      disabled: false,
+      answer: () => Promise.resolve(),
+    });
+    component = mount(TextField, {
+      target,
+      props: {
+        label: 'Amount',
+        get value() {
+          return owner.value;
+        },
+        show: (value: string) => (value === '1234.50' ? SHOWN_OLD : value.replace('.', ',')),
+        read: (typed: string) =>
+          /^\d+,\d+$/.test(typed) ? { value: typed.replace(',', '.') } : { refused: 'unreadable' },
+        // `mount` does not carry the type parameter of the reason.
+        onrefuse: (reason: unknown) => {
+          refused.push(String(reason));
+        },
+        oncommit: (value: string) => {
+          reported.push(value);
+          owner.value = value;
+          return Promise.resolve();
+        },
+      },
+    });
+    flushSync();
+    const field = target.querySelector('input');
+    if (field === null) {
+      throw new Error('the field was not drawn');
+    }
+    return { field, refused, owner };
+  }
+
+  it('shows the value in its shown form', () => {
+    const { field } = setupShown();
+    expect(field.value).toBe(SHOWN_OLD);
+  });
+
+  it('reports nothing when the shown form is typed again', async () => {
+    const { field } = setupShown();
+    type(field, SHOWN_OLD);
+    press(field, 'Enter');
+    await settle();
+    expect(reported).toEqual([]);
+  });
+
+  it('reports the value it reads and shows what the owner holds', async () => {
+    const { field } = setupShown();
+    type(field, '99,5');
+    press(field, 'Enter');
+    await settle();
+    expect(reported).toEqual([NEW_VALUE]);
+    expect(field.value).toBe('99,5');
+  });
+
+  it('refuses what it cannot read and keeps the typed text', async () => {
+    const { field, refused } = setupShown();
+    type(field, '99.5x');
+    press(field, 'Enter');
+    await settle();
+    expect(reported).toEqual([]);
+    expect(refused).toEqual(['unreadable']);
+    expect(field.value).toBe('99.5x');
+  });
+});
+
+describe('TextField when what was typed is given up', () => {
+  it('reports Escape, and the shown value typed again, as given up', async () => {
+    const reverted: string[] = [];
+    component = mount(TextField, {
+      target,
+      props: {
+        label: 'Amount',
+        value: OLD,
+        onrevert: () => {
+          reverted.push('given up');
+        },
+        oncommit: () => Promise.resolve(),
+      },
+    });
+    flushSync();
+    const field = target.querySelector('input');
+    if (field === null) {
+      throw new Error('the field was not drawn');
+    }
+
+    type(field, NEW);
+    press(field, 'Escape');
+    type(field, NEW);
+    type(field, OLD);
+    press(field, 'Enter');
+    await settle();
+
+    expect(reverted).toEqual(['given up', 'given up']);
+  });
+});

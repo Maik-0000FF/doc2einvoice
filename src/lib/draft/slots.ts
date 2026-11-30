@@ -200,3 +200,21 @@ function withProblem(shown: Shown, key: string, problem: Message): Shown {
   problems.set(key, problem);
   return { draft: shown.draft, problems };
 }
+
+/** What is shown when a field refuses what was typed into it, before the core is asked. */
+export function refusedAtField(shown: Shown, key: string, reason: Message): Shown {
+  return withProblem(shown, key, reason);
+}
+
+/**
+ * What is shown when the user gives up what a field refused, by Escape or by
+ * typing the old value again: nothing is said of the place any more.
+ */
+export function withoutProblem(shown: Shown, key: string): Shown {
+  if (!shown.problems.has(key)) {
+    return shown;
+  }
+  const problems = new Map(shown.problems);
+  problems.delete(key);
+  return { draft: shown.draft, problems };
+}

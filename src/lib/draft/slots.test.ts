@@ -22,6 +22,7 @@ import {
   type Shown,
   shownOf,
   WHOLE_DRAFT,
+  withoutProblem,
 } from './slots.ts';
 
 const INVOICE_NUMBER = 1;
@@ -207,5 +208,19 @@ describe('answered', () => {
       values: { detail: 'Error: no core' },
     });
     expect(failed(shown, WHOLE_DRAFT, OTHER_DRAFT, new Error('no core'))).toBe(shown);
+  });
+});
+
+describe('withoutProblem', () => {
+  it('forgets what was said of a place, and leaves what is shown alone where nothing was', () => {
+    const place = keyOf(slot({}));
+    const said: Shown = {
+      draft: draft({}),
+      problems: new Map([[place, { name: 'draft.read.unreadableDay', values: { example: 'x' } }]]),
+    };
+
+    expect(withoutProblem(said, place).problems.has(place)).toBe(false);
+    const quiet = shownOf(draft({}));
+    expect(withoutProblem(quiet, place)).toBe(quiet);
   });
 });
