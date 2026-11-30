@@ -4,20 +4,39 @@
  *
  * Design tokens: the single place where colours, type and spacing are defined.
  * Components consume these custom properties and never state raw values.
+ *
+ * Colours are named by their role, not by how they look. The light
+ * appearance is set on :root, the dark one below on [data-theme='dark'],
+ * which the application always sets itself (theme.ts), also when it follows
+ * the system: so each colour stands once per appearance and nowhere else.
+ * Every colour of the light appearance that is not the same in both is set
+ * again in the dark block; tokens.test.ts checks that, and the contrast of
+ * every text and control against the grounds it stands on.
  */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
+  /* The ground of the window, and the raised surfaces on it: dialogs and
+     hints. */
+  --color-ground: #eef1f5;
   --color-surface: #ffffff;
-  --color-text: #16181d;
-  --color-text-muted: #5c6370;
+  /* Fields and buttons, with a border of at least 3:1 against them and the
+     grounds around them (WCAG 1.4.11). */
+  --color-control-fill: #ffffff;
+  --color-control-border: #7b8796;
+  /* The main action: text on it at least 4.5:1. */
+  --color-accent: #236ead;
+  --color-on-accent: #ffffff;
+  --color-text: #1f2733;
+  --color-text-muted: #556070;
   --color-danger: #b3261e;
   --color-warning: #8a5a00;
   --color-success: #1b6e3c;
-  --color-border: #d5d9e0;
+  /* Lines that part content, not controls. */
+  --color-border: #cfd6df;
   --color-backdrop: rgb(0 0 0 / 40%);
-  /* Marks the control the keyboard is on; at least 3:1 against the surface. */
+  /* Marks the control the keyboard is on; at least 3:1 against every ground. */
   --color-focus: #1d5fd1;
 
   /* The bundled typeface (fonts.css) first; the rest only if it fails to load. */
@@ -69,17 +88,22 @@
   --pdf-page-field-width: 4em;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-surface: #16181d;
-    --color-text: #eceef2;
-    --color-text-muted: #a0a7b4;
-    --color-danger: #f2b8b5;
-    --color-warning: #f2cf8a;
-    --color-success: #8fd3a8;
-    --color-border: #3a3f4a;
-    --color-backdrop: rgb(0 0 0 / 60%);
-    --color-focus: #8ab4f8;
-    --color-pdf-ground: #2a2e36;
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-ground: #2e3440;
+  --color-surface: #272b34;
+  --color-control-fill: #21252c;
+  --color-control-border: #788396;
+  --color-accent: #2369a8;
+  --color-on-accent: #ffffff;
+  --color-text: #e6eaf0;
+  --color-text-muted: #aab1bd;
+  --color-danger: #f2b8b5;
+  --color-warning: #f2cf8a;
+  --color-success: #8fd3a8;
+  --color-border: #3a3f4a;
+  --color-backdrop: rgb(0 0 0 / 60%);
+  --color-focus: #8ab4f8;
+  --color-pdf-ground: #1c1f26;
 }

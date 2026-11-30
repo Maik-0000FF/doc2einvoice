@@ -53,6 +53,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet list(describedBy: string | undefined)}
   <select
+    class="select"
     bind:this={control}
     {id}
     aria-label={label}
@@ -82,3 +83,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#snippet children(describedBy: string)}{@render list(describedBy)}{/snippet}
   </Tooltip>
 {/if}
+
+<style>
+  .select {
+    padding: var(--space-xs) var(--space-sm);
+    border: var(--border-width) solid var(--color-control-border);
+    border-radius: var(--radius-md);
+    background: var(--color-control-fill);
+  }
+</style>

@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Colours stand in one place: the design tokens. Everywhere else a colour is
+// refused in every form it can take, so that a change of the light or the dark
+// appearance is made there and nowhere else.
+
+/** The functions that write a colour. */
+const COLOUR_FUNCTIONS = [
+  'rgb',
+  'rgba',
+  'hsl',
+  'hsla',
+  'hwb',
+  'lab',
+  'lch',
+  'oklab',
+  'oklch',
+  'color',
+  'color-mix',
+  'light-dark',
+];
+
+/** @type {import('stylelint').Config} */
+export default {
+  ignoreFiles: ['src/lib/styles/tokens.css'],
+  overrides: [{ files: ['**/*.svelte'], customSyntax: 'postcss-html' }],
+  rules: {
+    'color-no-hex': true,
+    'color-named': 'never',
+    'function-disallowed-list': COLOUR_FUNCTIONS,
+  },
+};

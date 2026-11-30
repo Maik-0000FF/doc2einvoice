@@ -64,15 +64,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .button {
-    border: var(--border-width) solid var(--color-border);
+    border: var(--border-width) solid var(--color-control-border);
     border-radius: var(--radius-md);
-    background: var(--color-surface);
+    background: var(--color-control-fill);
     cursor: pointer;
   }
 
   .button--primary {
     padding: var(--space-sm) var(--space-lg);
     font-weight: var(--font-weight-bold);
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
   }
 
   .button--secondary {
@@ -82,6 +85,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .button:disabled {
     color: var(--color-text-muted);
     cursor: not-allowed;
+  }
+
+  /* A main action that cannot be pressed looks like any other that cannot. */
+  .button--primary:disabled {
+    border-color: var(--color-control-border);
+    background: var(--color-control-fill);
   }
 
   .button--busy:disabled {
