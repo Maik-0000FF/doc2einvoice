@@ -454,13 +454,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
       {#if pdfShown}
         <div class="draft__pdf">
-          <PdfView
-            pages={draft.pages}
-            source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
-            pageLabel={(page: number) =>
-              i18n.t('draft.pdf.page', { page: page + 1, count: draft.pages.length })}
-            failedText={i18n.t('draft.pdf.failed')}
-          />
+          <!-- A new draft gets a view of its own: nothing of the pages of the
+               draft before is kept. -->
+          {#key draftId}
+            <PdfView
+              pages={draft.pages}
+              source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+              pageLabel={(page: number) =>
+                i18n.t('draft.pdf.page', { page: page + 1, count: draft.pages.length })}
+              failedText={i18n.t('draft.pdf.failed')}
+            />
+          {/key}
         </div>
       {/if}
       <div class="draft__form">

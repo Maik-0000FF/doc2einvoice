@@ -39,6 +39,11 @@ pub const MAX_PIXELS: u64 = 40_000_000;
 /// The threads of the processor left to the window while pages are drawn.
 const KEPT_FOR_THE_WINDOW: usize = 1;
 
+/// The most pages drawn at once. A page drawn for a sharp screen takes some
+/// tens of megabytes while it is drawn; more at once would add up to a
+/// gigabyte on a processor with many threads.
+const MOST_AT_ONCE: usize = 4;
+
 /// The PDF a draft was read from, as it was read.
 pub struct Original {
     /// Where the file was read from. It never reaches the interface.
@@ -199,8 +204,9 @@ fn png_of(width: u32, height: u32, rgb: &[u8]) -> Option<Vec<u8>> {
     Some(written)
 }
 
-/// Lets only so many pages be drawn at once that the window stays quick: as
-/// many as the processor has threads, less those kept for the window.
+/// Lets only so many pages be drawn at once that the window stays quick and
+/// the memory small: as many as the processor has threads, less those kept
+/// for the window, and never more than [`MOST_AT_ONCE`].
 #[derive(Debug)]
 pub struct DrawingTurns {
     free: Mutex<usize>,
@@ -211,7 +217,11 @@ impl Default for DrawingTurns {
     fn default() -> Self {
         let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         Self {
-            free: Mutex::new(threads.saturating_sub(KEPT_FOR_THE_WINDOW).max(1)),
+            free: Mutex::new(
+                threads
+                    .saturating_sub(KEPT_FOR_THE_WINDOW)
+                    .clamp(1, MOST_AT_ONCE),
+            ),
             released: Condvar::new(),
         }
     }

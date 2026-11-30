@@ -54,6 +54,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The address each page shows, and whether it could not be drawn.
   const shown = $state<(string | undefined)[]>([]);
   const failed = $state<boolean[]>([]);
+  // The address each page was last asked for: an image that arrives for an
+  // older ask is not shown over the one asked for since.
+  const asked: (string | undefined)[] = [];
   const pageElements: HTMLElement[] = [];
 
   const pixels = $derived(drawnWidth(width, density));
@@ -82,21 +85,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
       pages.forEach((_, index) => {
         if (reached[index] !== true) {
           shown[index] = undefined;
+          asked[index] = undefined;
           return;
         }
         const address = source(index, wanted);
-        if (shown[index] === address) {
+        if (shown[index] === address || asked[index] === address) {
           return;
         }
+        asked[index] = address;
         // Loaded beside the page: the page drawn before stays until this one
         // is there.
         const image = new Image();
         image.onload = () => {
-          shown[index] = address;
-          failed[index] = false;
+          if (asked[index] === address) {
+            shown[index] = address;
+            failed[index] = false;
+          }
         };
         image.onerror = () => {
-          failed[index] = true;
+          if (asked[index] === address) {
+            failed[index] = true;
+          }
         };
         image.src = address;
       });
