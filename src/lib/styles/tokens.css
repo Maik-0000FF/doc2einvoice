@@ -56,6 +56,16 @@
   --tooltip-width: 22rem;
   --tooltip-layer: 10;
   --tooltip-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
+
+  /* The view of the pages of a PDF (PdfView.svelte): paper on a muted ground,
+     and the pause after a change of size before the pages are drawn anew, so
+     that resizing does not draw every step. */
+  --color-paper: #ffffff;
+  --color-pdf-ground: #e4e7ec;
+  --pdf-page-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
+  --pdf-redraw-pause: 150ms;
+  --pdf-pane-width: 40%;
+  --pdf-pane-height: 85vh;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,5 +79,6 @@
     --color-border: #3a3f4a;
     --color-backdrop: rgb(0 0 0 / 60%);
     --color-focus: #8ab4f8;
+    --color-pdf-ground: #2a2e36;
   }
 }
