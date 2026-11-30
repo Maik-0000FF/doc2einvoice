@@ -160,9 +160,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-sizing: border-box;
     width: 100%;
     padding: var(--space-xs) var(--space-sm);
-    border: var(--border-width) solid var(--color-border);
+    border: var(--border-width) solid var(--color-control-border);
     border-radius: var(--radius-md);
-    background: var(--color-surface);
+    background: var(--color-control-fill);
     color: inherit;
     font: inherit;
   }
