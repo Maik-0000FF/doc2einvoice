@@ -1,0 +1,132 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Each case is a line of the tables beside the functions (notation.ts).
+
+import { describe, expect, it } from 'vitest';
+
+import { readDay, readNumber, resolveNotation, showDay, showNumber } from './notation.ts';
+
+describe('resolveNotation', () => {
+  it.each([
+    [['de-DE'], 'de-DE'],
+    [['en-GB', 'de'], 'en-GB'],
+    [['de-ch'], 'de-CH'],
+    [['', 'de-AT'], 'de-AT'],
+    [['de_DE', 'fr'], 'fr'],
+    [[], 'en'],
+  ])('takes %j as %s', (preferred, notation) => {
+    expect(resolveNotation(preferred)).toBe(notation);
+  });
+});
+
+describe('showNumber', () => {
+  it.each([
+    ['1234.5', 2, '1.234,50'],
+    ['496', 2, '496,00'],
+    ['1234.567', 2, '1.234,567'],
+    ['12.125', 0, '12,125'],
+    ['-12.5', 0, '-12,5'],
+    ['12345678901234567.89', 2, '12.345.678.901.234.567,89'],
+    ['abc', 2, 'abc'],
+    ['', 2, ''],
+    ['1,5', 2, '1,5'],
+  ])('shows %s with %d places as %s in de-DE', (draft, places, shown) => {
+    expect(showNumber(draft, 'de-DE', places)).toBe(shown);
+  });
+
+  it('puts in the separators of other notations', () => {
+    expect(showNumber('1234.5', 'en-US', 2)).toBe('1,234.50');
+  });
+});
+
+describe('readNumber', () => {
+  it.each([
+    ['1.234,50', { kind: 'number', value: '1234.50' }],
+    ['1234,5', { kind: 'number', value: '1234.5' }],
+    ['1234', { kind: 'number', value: '1234' }],
+    ['-12,5', { kind: 'number', value: '-12.5' }],
+    [' 1.234,50 ', { kind: 'number', value: '1234.50' }],
+    ['1.234.567', { kind: 'number', value: '1234567' }],
+    ['1.234', { kind: 'ambiguous' }],
+    ['12.34', { kind: 'unreadable' }],
+    ['1234.5', { kind: 'unreadable' }],
+    ['1,234.50', { kind: 'unreadable' }],
+    ['1.234,5,6', { kind: 'unreadable' }],
+    ['1 234,50', { kind: 'unreadable' }],
+    ['€ 1.234,50', { kind: 'unreadable' }],
+    ['', { kind: 'unreadable' }],
+    ['-', { kind: 'unreadable' }],
+    [',5', { kind: 'unreadable' }],
+  ])('reads %j in de-DE', (typed, result) => {
+    expect(readNumber(typed, 'de-DE')).toEqual(result);
+  });
+
+  it.each([
+    ['1,234.50', 'en-US', { kind: 'number', value: '1234.50' }],
+    ['1,234', 'en-US', { kind: 'ambiguous' }],
+    ["1'234.50", 'de-CH', { kind: 'number', value: '1234.50' }],
+    ['1 234,50', 'fr-FR', { kind: 'number', value: '1234.50' }],
+  ])('reads %j in %s', (typed, notation, result) => {
+    expect(readNumber(typed, notation)).toEqual(result);
+  });
+
+  it('reads a single group as thousands where the user chose the notation', () => {
+    expect(readNumber('1.234', 'de-DE', true)).toEqual({ kind: 'number', value: '1234' });
+  });
+
+  // What is shown is read back as it was, in every notation of the tables.
+  it.each(['de-DE', 'en-US', 'en-GB', 'de-CH', 'fr-FR'])(
+    'reads back what it shows in %s',
+    (notation) => {
+      for (const draft of ['1234.50', '-12.5', '1234567.891', '0.5']) {
+        expect(readNumber(showNumber(draft, notation), notation), draft).toEqual({
+          kind: 'number',
+          value: draft,
+        });
+      }
+    },
+  );
+});
+
+describe('showDay', () => {
+  it.each([
+    ['2026-11-21', 'de-DE', '21.11.2026'],
+    ['2026-11-21', 'en-GB', '21/11/2026'],
+    ['2026-11-21', 'en-US', '11/21/2026'],
+    ['2026-02-30', 'de-DE', '2026-02-30'],
+    ['21.11.2026', 'de-DE', '21.11.2026'],
+    ['abc', 'de-DE', 'abc'],
+    ['', 'de-DE', ''],
+  ])('shows %s in %s as %s', (draft, notation, shown) => {
+    expect(showDay(draft, notation)).toBe(shown);
+  });
+});
+
+describe('readDay', () => {
+  it.each([
+    ['21.11.2026', 'de-DE', { kind: 'day', value: '2026-11-21' }],
+    ['1.2.2026', 'de-DE', { kind: 'day', value: '2026-02-01' }],
+    ['05/06/2026', 'en-GB', { kind: 'day', value: '2026-06-05' }],
+    ['05/06/2026', 'en-US', { kind: 'day', value: '2026-05-06' }],
+    ['2026-11-21', 'de-DE', { kind: 'day', value: '2026-11-21' }],
+    ['30.02.2026', 'de-DE', { kind: 'unreadable' }],
+    ['21.11.26', 'de-DE', { kind: 'unreadable' }],
+    ['21/11/2026', 'de-DE', { kind: 'unreadable' }],
+    ['21. November 2026', 'de-DE', { kind: 'unreadable' }],
+    ['abc', 'de-DE', { kind: 'unreadable' }],
+    ['', 'de-DE', { kind: 'unreadable' }],
+  ])('reads %j in %s', (typed, notation, result) => {
+    expect(readDay(typed, notation)).toEqual(result);
+  });
+
+  it.each(['de-DE', 'en-US', 'en-GB', 'de-CH', 'fr-FR'])(
+    'reads back what it shows in %s',
+    (notation) => {
+      expect(readDay(showDay('2026-11-21', notation), notation)).toEqual({
+        kind: 'day',
+        value: '2026-11-21',
+      });
+    },
+  );
+});

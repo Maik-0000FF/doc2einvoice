@@ -200,3 +200,8 @@ function withProblem(shown: Shown, key: string, problem: Message): Shown {
   problems.set(key, problem);
   return { draft: shown.draft, problems };
 }
+
+/** What is shown when a field refuses what was typed into it, before the core is asked. */
+export function refusedAtField(shown: Shown, key: string, reason: Message): Shown {
+  return withProblem(shown, key, reason);
+}

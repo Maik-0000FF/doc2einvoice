@@ -15,6 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // no term or the term does not stand in those groups, nothing can be typed
   // or taken over; what stands there can only be removed.
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
+  import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -25,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     occurrencesOf,
     originOf,
     pagesOf,
+    refusedAtField,
     schemeOf,
     type Shown,
     shownOf,
@@ -232,7 +234,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // one.
   function placeholderOf(slot: DraftSlot): string | undefined {
     const example = slot.term === null ? undefined : exampleOf(slot.term.identifier);
-    return example === undefined ? undefined : i18n.t('draft.placeholder', { example });
+    return example === undefined
+      ? undefined
+      : i18n.t('draft.placeholder', { example: formOf(slot).show(example) });
+  }
+
+  // How the field of a place shows its value and reads what is typed: days
+  // and numbers in the notation of the user.
+  function formOf(slot: DraftSlot): FieldForm {
+    return fieldForm(slot.term?.dataType, i18n.notation);
+  }
+
+  // Shows at the field why what was typed into it cannot be read.
+  function refuse(slot: DraftSlot, reason: Message): void {
+    if (shown !== undefined) {
+      shown = refusedAtField(shown, keyOf(slot), reason);
+    }
   }
 
   // A problem of a group, named with the occurrence it concerns, or with the
@@ -306,6 +323,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value={fieldText(slot)}
     label={i18n.t('draft.field.label', { term: termOf(slot) })}
     placeholder={placeholderOf(slot)}
+    show={formOf(slot).show}
+    read={formOf(slot).read}
+    onrefuse={(reason: Message) => {
+      refuse(slot, reason);
+    }}
     hint={hintOf(slot)}
     disabled={busy || !slot.settable}
     oncommit={(text: string) =>

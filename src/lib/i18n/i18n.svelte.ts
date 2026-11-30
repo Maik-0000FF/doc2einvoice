@@ -3,6 +3,7 @@
 
 import { formatDate } from './format.ts';
 import { resolveLocale } from './locale.ts';
+import { resolveNotation } from './notation.ts';
 import type { Locale } from './locale.ts';
 import { groupName, termDescription, termName, translate } from './translate.ts';
 import type { MessageKey, MessageValues } from './translate.ts';
@@ -11,6 +12,10 @@ import type { MessageKey, MessageValues } from './translate.ts';
 // languages the operating system reports; whatever reads it is updated when it
 // changes.
 let locale = $state<Locale>(resolveLocale(navigator.languages));
+
+// How numbers and days are written for the user: the full language of the
+// system, with its region, which the language of the interface does not carry.
+const notation = resolveNotation(navigator.languages);
 
 /**
  * The texts and notations of the interface in its current language. Every
@@ -22,6 +27,10 @@ export const i18n = {
   },
   set locale(value: Locale) {
     locale = value;
+  },
+  /** The language whose notation numbers and days are written and read in. */
+  get notation(): string {
+    return notation;
   },
   /** The text of the given name, with its placeholders replaced. */
   t(key: MessageKey, values?: MessageValues): string {
