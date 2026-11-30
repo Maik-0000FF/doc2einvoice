@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -13,12 +14,14 @@ import {
   candidatesOf,
   failed,
   fieldText,
+  keyOf,
   occurrencesOf,
   originOf,
   pagesOf,
   schemeOf,
-  type SlotRow,
-  slotsOf,
+  type Shown,
+  shownOf,
+  WHOLE_DRAFT,
 } from './slots.ts';
 
 const INVOICE_NUMBER = 1;
@@ -43,7 +46,6 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
-    settable: true,
     ...part,
   };
 }
@@ -52,47 +54,45 @@ function onPage(page: number): DraftEntry['location'] {
   return { page, left: 1, top: 2, right: 3, bottom: 4 };
 }
 
-function draft(entries: DraftEntry[]): InvoiceDraft {
-  return { id: DRAFT, revision: 0, fileName: 'invoice.pdf', entries, pages: [] };
+function slot(part: Partial<DraftSlot>): DraftSlot {
+  return {
+    number: INVOICE_NUMBER,
+    term: { identifier: 'BT-1', dataType: 'identifier' },
+    within: [],
+    settable: true,
+    entries: [entry({})],
+    read: null,
+    problems: [],
+    adjustment: null,
+    ...part,
+  };
 }
 
-function row(part: Partial<SlotRow>): SlotRow {
-  const [first] = slotsOf(draft([entry({})]));
-  if (first === undefined) {
-    throw new Error('one entry makes one row');
-  }
-  return { ...first, ...part };
+function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
+  return {
+    id: DRAFT,
+    revision: 1,
+    fileName: 'invoice.pdf',
+    profile: 'en16931',
+    conversion: 'incomplete',
+    slots: [slot({})],
+    groupProblems: [],
+    pages: [],
+    ...part,
+  };
 }
 
-describe('slotsOf', () => {
-  it('makes a row for each place, in the order of the draft', () => {
-    const number = entry({});
-    const candidate = entry({ text: 'RE-7' });
-    const firstItem = entry({ number: ITEM_NAME, within: [line(0)], text: 'A' });
-    const secondItem = entry({ number: ITEM_NAME, within: [line(1)], text: 'B' });
+describe('keyOf and occurrencesOf', () => {
+  it('tell every place apart and name its occurrences as the draft does', () => {
+    const places = [
+      slot({}),
+      slot({ number: ITEM_NAME, within: [line(0)] }),
+      slot({ number: ITEM_NAME, within: [line(1)] }),
+    ];
 
-    const rows = slotsOf(draft([number, firstItem, secondItem, candidate]));
-
-    expect(rows.map((slot) => slot.entries)).toEqual([
-      [number, candidate],
-      [firstItem],
-      [secondItem],
-    ]);
-    expect(new Set(rows.map((slot) => slot.key)).size).toBe(rows.length);
-    expect(rows.every((slot) => slot.read === null && slot.problem === null)).toBe(true);
-    expect(occurrencesOf(rows[1] ?? row({}))).toEqual([{ group: LINE, index: 0 }]);
-  });
-
-  it('takes over from its values whether a value can be set at a place', () => {
-    const rows = slotsOf(
-      draft([entry({}), entry({ number: ITEM_NAME, text: 'misplaced', settable: false })]),
-    );
-
-    expect(rows.map((slot) => slot.settable)).toEqual([true, false]);
-  });
-
-  it('makes no row of an empty draft', () => {
-    expect(slotsOf(draft([]))).toEqual([]);
+    expect(new Set(places.map(keyOf)).size).toBe(places.length);
+    expect(places.map(keyOf)).not.toContain(WHOLE_DRAFT);
+    expect(occurrencesOf(places[1] ?? slot({}))).toEqual([{ group: LINE, index: 0 }]);
   });
 });
 
@@ -102,11 +102,12 @@ describe('what a row shows', () => {
   const typed = entry({ text: 'RE-2', origin: 'user' });
   const emptied = entry({ text: '', origin: 'user' });
 
-  // | Entries                         | Field   | Origin   | Pages | Candidates     |
-  const table: [string, Partial<SlotRow>, string, string | null, string, DraftEntry[]][] = [
+  // | Place                           | Field   | Origin    | Pages  | Candidates     |
+  const table: [string, Partial<DraftSlot>, string, string | null, string, DraftEntry[]][] = [
     ['one read', { entries: [read] }, 'RE-1', 'rule', '1', []],
     ['two read', { entries: [read, derived] }, '', null, '', [read, derived]],
     ['removed', { entries: [], read: [read] }, '', 'removed', '1', [read]],
+    ['missing', { entries: [] }, '', 'missing', '', []],
     ['typed empty', { entries: [emptied], read: [read] }, '', 'user', '1', [read]],
     [
       'typed over two',
@@ -120,11 +121,11 @@ describe('what a row shows', () => {
   ];
 
   it.each(table)('%s', (_, part, field, origin, pages, candidates) => {
-    const slot = row(part);
-    expect(fieldText(slot)).toBe(field);
-    expect(originOf(slot)).toBe(origin);
-    expect(pagesOf(slot)).toBe(pages);
-    expect(candidatesOf(slot)).toEqual(candidates);
+    const place = slot(part);
+    expect(fieldText(place)).toBe(field);
+    expect(originOf(place)).toBe(origin);
+    expect(pagesOf(place)).toBe(pages);
+    expect(candidatesOf(place)).toEqual(candidates);
   });
 });
 
@@ -132,14 +133,9 @@ describe('schemeOf', () => {
   const withScheme = entry({ scheme: ROUTING });
   const otherScheme = entry({ text: 'RE-7', scheme: OTHER_ROUTING });
 
-  const table: [string, Partial<SlotRow>, EntryScheme | null][] = [
+  const table: [string, Partial<DraftSlot>, EntryScheme | null][] = [
     ['one value with a scheme', { entries: [withScheme] }, ROUTING],
     ['one value without a scheme', { entries: [entry({})] }, null],
-    [
-      'typed over a value with a scheme',
-      { entries: [entry({ origin: 'user' })], read: [withScheme] },
-      null,
-    ],
     ['removed, the read share a scheme', { entries: [], read: [withScheme, withScheme] }, ROUTING],
     ['several sharing a scheme', { entries: [withScheme, { ...withScheme, text: 'x' }] }, ROUTING],
     ['several differing in their schemes', { entries: [withScheme, otherScheme] }, null],
@@ -147,75 +143,69 @@ describe('schemeOf', () => {
   ];
 
   it.each(table)('%s', (_, part, scheme) => {
-    expect(schemeOf(row(part))).toEqual(scheme);
+    expect(schemeOf(slot(part))).toEqual(scheme);
   });
 });
 
 describe('answered', () => {
-  const typed = entry({ text: 'RE-2', origin: 'user' });
-  const read = entry({});
+  const place = keyOf(slot({}));
+  const before: Shown = {
+    draft: draft({}),
+    problems: new Map([[place, { name: 'draft.edit.refusal.internal' }]]),
+  };
 
-  it('takes over the place a change answers with', () => {
-    const before = row({ revision: 1, problem: { name: 'draft.edit.refusal.internal' } });
+  it('shows the draft a change answers with and drops the problem of its place', () => {
+    const later = draft({ revision: 2, conversion: 'complete' });
 
-    const after = answered(before, DRAFT, DRAFT, {
-      kind: 'changed',
-      slot: { revision: 2, entries: [typed], read: [read] },
-    });
+    const after = answered(before, place, DRAFT, { kind: 'changed', draft: later });
 
-    expect(after).toEqual({
-      ...before,
-      entries: [typed],
-      read: [read],
-      revision: 2,
-      problem: null,
-    });
+    expect(after.draft).toBe(later);
+    expect(after.problems.has(place)).toBe(false);
   });
 
-  it('drops an answer whose revision is below the one of the row', () => {
-    const before = row({ revision: 3 });
-
-    const after = answered(before, DRAFT, DRAFT, {
+  it('drops an answer whose revision is below the one shown', () => {
+    const after = answered(before, place, DRAFT, {
       kind: 'changed',
-      slot: { revision: 2, entries: [typed], read: [read] },
+      draft: draft({ revision: 0 }),
     });
 
     expect(after).toBe(before);
   });
 
   it('drops an answer for a draft that is no longer shown', () => {
-    const before = row({});
-
-    const after = answered(before, DRAFT, OTHER_DRAFT, {
+    const after = answered(before, place, OTHER_DRAFT, {
       kind: 'changed',
-      slot: { revision: 1, entries: [typed], read: [read] },
+      draft: draft({ id: OTHER_DRAFT, revision: 5 }),
     });
 
     expect(after).toBe(before);
   });
 
-  it('keeps the values and names why a change was refused', () => {
-    const before = row({});
-
-    const after = answered(before, DRAFT, DRAFT, {
+  it('keeps the draft and names why a change was refused', () => {
+    const after = answered(shownOf(draft({})), place, DRAFT, {
       kind: 'refused',
       refusal: { reason: 'tooLong', limit: 10 },
     });
 
-    expect(after.entries).toBe(before.entries);
-    expect(after.problem).toEqual({ name: 'draft.edit.refusal.tooLong', values: { limit: 10 } });
+    expect(after.problems.get(place)).toEqual({
+      name: 'draft.edit.refusal.tooLong',
+      values: { limit: 10 },
+    });
   });
 
   it('passes over a superseded answer', () => {
-    const before = row({});
-
-    expect(answered(before, DRAFT, DRAFT, { kind: 'superseded' })).toBe(before);
+    expect(answered(before, place, DRAFT, { kind: 'superseded' })).toBe(before);
   });
 
-  it('names a change that could not be sent', () => {
-    expect(failed(row({}), new Error('no core')).problem).toEqual({
+  it('names a change that could not be sent, for the draft it was meant for', () => {
+    const shown = shownOf(draft({}));
+
+    expect(
+      failed(shown, WHOLE_DRAFT, DRAFT, new Error('no core')).problems.get(WHOLE_DRAFT),
+    ).toEqual({
       name: 'draft.edit.failed',
       values: { detail: 'Error: no core' },
     });
+    expect(failed(shown, WHOLE_DRAFT, OTHER_DRAFT, new Error('no core'))).toBe(shown);
   });
 });

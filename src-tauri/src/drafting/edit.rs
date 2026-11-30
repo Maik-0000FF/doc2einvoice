@@ -89,23 +89,9 @@ impl From<Misplacement> for EditError {
     }
 }
 
-/// A place after a change, as the core holds it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SlotState {
-    /// The revision of the draft after the change.
-    pub revision: u64,
-    /// What stands at the place now, as it is made into an invoice.
-    pub entries: Vec<Entry>,
-    /// What stood there before the user first changed it, if the user did:
-    /// the values read, or none if the place held nothing. A value of the
-    /// user was found on no page; where its place is marked on a page is
-    /// told by these.
-    pub read: Option<Vec<Entry>>,
-}
-
-/// Makes a change at a place of a draft and answers what stands there then.
+/// Makes a change at a place of a draft.
 ///
-/// | Change                                                    | Answer                                         |
+/// | Change                                                    | Afterwards                                     |
 /// |-----------------------------------------------------------|------------------------------------------------|
 /// | set, the term stands at the place, any text               | the value of the user alone, what was read set aside |
 /// | set where two values were read                            | both set aside, the value of the user alone    |
@@ -136,7 +122,7 @@ pub struct SlotState {
 /// # Errors
 ///
 /// Returns the [`EditError`] that says why the change was not made.
-pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<SlotState, EditError> {
+pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditError> {
     let before = state_at(held, slot);
     match change {
         Change::Set { text, scheme } => {
@@ -168,15 +154,10 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<SlotState, 
             held.draft.entries.extend(read);
         }
     }
-    let (entries, read) = state_at(held, slot);
-    if (&entries, &read) != (&before.0, &before.1) {
-        held.revision = held.revision.saturating_add(1);
+    if state_at(held, slot) != before {
+        held.count_change();
     }
-    Ok(SlotState {
-        revision: held.revision,
-        entries,
-        read,
-    })
+    Ok(())
 }
 
 /// What stands at a place and what is set aside for it.
@@ -224,8 +205,28 @@ mod tests {
         Draft, Entry, Location, Occurrence, Origin, Scheme, UNASSIGNED_TERMS, bg, bt,
     };
 
-    use super::{Change, EditError, Slot, SlotState, VALUE_LIMIT, apply};
+    use super::{Change, EditError, Slot, VALUE_LIMIT, state_at};
     use crate::drafting::session::{FIRST_REVISION, Held};
+
+    /// A place after a change: the revision of the draft, what stands there
+    /// and what is set aside for it.
+    #[derive(Debug, PartialEq)]
+    struct SlotState {
+        revision: u64,
+        entries: Vec<Entry>,
+        read: Option<Vec<Entry>>,
+    }
+
+    /// Makes a change and tells what the place holds afterwards.
+    fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<SlotState, EditError> {
+        super::apply(held, slot, change)?;
+        let (entries, read) = state_at(held, slot);
+        Ok(SlotState {
+            revision: held.revision,
+            entries,
+            read,
+        })
+    }
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }
@@ -256,7 +257,7 @@ mod tests {
     }
 
     fn held(entries: Vec<Entry>) -> Held {
-        Held::read_from("invoice.pdf".to_owned(), Draft { entries })
+        Held::read_from("invoice.pdf".to_owned(), Vec::new(), Draft { entries })
     }
 
     fn set(text: &str) -> Change {

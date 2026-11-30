@@ -38,10 +38,4 @@ origin: OriginKind,
 /**
  * Where it was found on a page, if it was.
  */
-location: PageLocation | null, 
-/**
- * Whether a value can be set at the place of the entry: false for a
- * number that is no business term and for a term at occurrences of
- * groups it does not stand in. Such an entry can only be removed.
- */
-settable: boolean, };
+location: PageLocation | null, };

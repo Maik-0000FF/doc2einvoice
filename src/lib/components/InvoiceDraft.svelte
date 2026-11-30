@@ -9,47 +9,60 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // The values are shown place by place, and the user changes them there:
   // types a value, takes over one that was read, removes one, or brings back
-  // what was read. The core holds the draft; every change goes to it, and a
-  // row shows what the core answers. Where a value cannot stand, because the
-  // number is no term or the term does not stand in those groups, nothing can
-  // be typed or taken over; what stands there can only be removed.
+  // what was read. The core holds the draft; every change goes to it, and it
+  // answers with the whole draft and what keeps it from becoming an invoice
+  // for the profile chosen. Where a value cannot stand, because the number is
+  // no term or the term does not stand in those groups, nothing can be typed
+  // or taken over; what stands there can only be removed.
+  import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
     candidatesOf,
     failed,
     fieldText,
+    keyOf,
     occurrencesOf,
     originOf,
     pagesOf,
     schemeOf,
-    type SlotRow,
-    slotsOf,
+    type Shown,
+    shownOf,
+    WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
   import {
+    adjustmentMessage,
+    conversionMessage,
     draftRefusalMessage,
     ORIGIN_KEYS,
     pageNoteMessages,
     pageOf,
     placeOf,
+    PROBLEM_KEYS,
   } from '#lib/draft/summary.ts';
+  import type { Message } from '#lib/file/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
   import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
+  import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
-  import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+  import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+  import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
   import {
     type DraftPlace,
     removeDraftValue,
     restoreDraftValue,
+    setDraftProfile,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
 
   import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
+  import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
+  import Select from './base/Select.svelte';
   import Table from './base/Table.svelte';
   import type { RowKey, TableColumn } from './base/table.ts';
   import TextField from './base/TextField.svelte';
@@ -59,19 +72,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // itself. The core lets go of the draft shown as soon as a file is chosen,
   // so nothing in the table can be changed meanwhile either.
   let busy = $state(false);
-  let draft = $state<InvoiceDraft>();
-  let rows = $state<SlotRow[]>([]);
+  let shown = $state<Shown>();
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
+  // Identifies the control its label belongs to.
+  const profileId = $props.id();
 
+  const draft = $derived(shown?.draft);
   const refused = $derived(refusal === undefined ? undefined : draftRefusalMessage(refusal));
   const notes = $derived(draft === undefined ? [] : pageNoteMessages(draft.pages));
+  const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
-  const columns: readonly TableColumn<SlotRow>[] = $derived([
+  const profiles = $derived(
+    PROFILES.map((profile) => ({ value: profile, label: i18n.t(PROFILE_KEYS[profile]) })),
+  );
+
+  const facts: readonly Fact[] = $derived(
+    draft === undefined
+      ? []
+      : [
+          { term: i18n.t('file.name'), value: draft.fileName },
+          { term: i18n.t('draft.profile'), value: profileControl, labelFor: profileId },
+          { term: i18n.t('draft.conversion'), value: messageText(conversionMessage(draft)) },
+        ],
+  );
+
+  const columns: readonly TableColumn<DraftSlot>[] = $derived([
     { heading: i18n.t('draft.column.term'), cell: termCell, wrap: 'never' },
     { heading: i18n.t('draft.column.name'), cell: nameCell },
     { heading: i18n.t('draft.column.place'), cell: placeCell },
@@ -92,17 +122,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     } catch (error) {
       // The core may have let go of the draft before the call failed: what
       // was shown before is no longer shown, as after a refusal.
-      showDraft(undefined);
+      shown = undefined;
       refusal = undefined;
       failure = String(error);
     } finally {
       busy = false;
     }
-  }
-
-  function showDraft(shown: InvoiceDraft | undefined): void {
-    draft = shown;
-    rows = shown === undefined ? [] : slotsOf(shown);
   }
 
   // A cancelled dialog changes nothing. A refused file is explained, and the
@@ -119,58 +144,81 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'cancelled':
         return;
       case 'drafted':
-        showDraft(outcome.draft);
+        shown = shownOf(outcome.draft);
         refusal = undefined;
         return;
       case 'refused':
-        showDraft(undefined);
+        shown = undefined;
         refusal = outcome.refusal;
     }
   }
 
-  // Sends a change of the place of a row and shows the answer in that row.
-  // Changes are sent in turn, so their answers arrive in order; the row still
-  // drops an answer older than what it shows, as a second guard.
-  async function change(
-    row: SlotRow,
+  // Sends a change of the draft shown and shows what the core answers.
+  // Changes are sent in turn, so their answers arrive in order; the draft of
+  // a lower revision is still not shown over a higher one, as a second guard.
+  // `key` names the place the change is made at, or the whole draft.
+  async function change(key: string, send: (draft: number) => Promise<EditOutcome>): Promise<void> {
+    if (shown === undefined) {
+      return;
+    }
+    const sentFor = shown.draft.id;
+    let update: (current: Shown) => Shown;
+    try {
+      const outcome = await sendInTurn(() => send(sentFor));
+      update = (current) => answered(current, key, sentFor, outcome);
+    } catch (error) {
+      update = (current) => failed(current, key, sentFor, error);
+    }
+    const current = shownNow();
+    if (current !== undefined) {
+      shown = update(current);
+    }
+  }
+
+  function changeAt(
+    slot: DraftSlot,
     send: (place: DraftPlace) => Promise<EditOutcome>,
   ): Promise<void> {
-    if (draft === undefined) {
-      return;
-    }
-    const sentFor = draft.id;
-    let update: (current: SlotRow, shown: number) => SlotRow;
-    try {
-      const place = { draft: sentFor, term: row.number, within: occurrencesOf(row) };
-      const outcome = await sendInTurn(() => send(place));
-      update = (current, shown) => answered(current, sentFor, shown, outcome);
-    } catch (error) {
-      update = (current) => failed(current, error);
-    }
-    // The draft may have been replaced while the answer was on its way.
-    const shown = shownDraft();
-    if (shown !== sentFor) {
-      return;
-    }
-    rows = rows.map((current) => (current.key === row.key ? update(current, shown) : current));
+    return change(keyOf(slot), (draftId) =>
+      send({ draft: draftId, term: slot.number, within: occurrencesOf(slot) }),
+    );
   }
 
-  // The identifier of the draft shown now, read anew after a wait.
-  function shownDraft(): number | undefined {
-    return draft?.id;
+  function changeProfile(profile: ProfileKind): void {
+    void change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile));
   }
 
-  const rowKey: RowKey<SlotRow> = (row) => row.key;
+  // What is shown now, read anew after a wait.
+  function shownNow(): Shown | undefined {
+    return shown;
+  }
+
+  const slotKey: RowKey<DraftSlot> = (slot) => keyOf(slot);
 
   // The name of a group in the language shown.
   const groupNameOf = (identifier: string): string => i18n.groupName(identifier);
 
+  function messageText(message: Message): string {
+    return i18n.t(message.name, message.values);
+  }
+
   // The term of a row as assistive technology names it: identifier, name and
   // place, so that the many fields and buttons of the table tell apart.
-  function termOf(row: SlotRow): string {
-    const identifier = row.term === null ? String(row.number) : row.term.identifier;
-    const name = row.term === null ? '' : i18n.termName(row.term.identifier);
-    return [identifier, name, placeOf(row, groupNameOf)].filter((part) => part !== '').join(' ');
+  function termOf(slot: DraftSlot): string {
+    const identifier = slot.term === null ? String(slot.number) : slot.term.identifier;
+    const name = slot.term === null ? '' : i18n.termName(slot.term.identifier);
+    return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
+  }
+
+  // A problem of a group, named with the occurrence it concerns, or with the
+  // group alone where it concerns the group as a whole.
+  function groupProblemText(problem: GroupProblem): string {
+    const place = placeOf(problem, groupNameOf);
+    const group =
+      place === ''
+        ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+        : place;
+    return i18n.t('draft.groupProblem', { group, problem: i18n.t(PROBLEM_KEYS[problem.kind]) });
   }
 
   function candidateText(entry: DraftEntry): string {
@@ -181,48 +229,74 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : i18n.t('draft.candidate.onPage', { value: entry.text, origin, page });
   }
 
-  function originText(row: SlotRow): string {
-    const origin = originOf(row);
-    if (origin === null) {
-      return '';
+  function originText(slot: DraftSlot): string {
+    const origin = originOf(slot);
+    switch (origin) {
+      case null:
+        return '';
+      case 'removed':
+        return i18n.t('draft.origin.removed');
+      case 'missing':
+        return i18n.t('draft.origin.missing');
+      default:
+        return i18n.t(ORIGIN_KEYS[origin]);
     }
-    return i18n.t(origin === 'removed' ? 'draft.origin.removed' : ORIGIN_KEYS[origin]);
   }
 </script>
 
-{#snippet termCell(row: SlotRow)}
-  {row.term === null ? String(row.number) : row.term.identifier}
-{/snippet}
-{#snippet nameCell(row: SlotRow)}{row.term === null
-    ? ''
-    : i18n.termName(row.term.identifier)}{/snippet}
-{#snippet placeCell(row: SlotRow)}{placeOf(row, groupNameOf)}{/snippet}
-{#snippet valueCell(row: SlotRow)}
-  <TextField
-    value={fieldText(row)}
-    label={i18n.t('draft.field.label', { term: termOf(row) })}
-    disabled={busy || !row.settable}
-    oncommit={(text: string) => change(row, (place) => setDraftValue(place, text, schemeOf(row)))}
-  />
-  {#if row.problem !== null}
-    <Note tone="danger" role="alert">{i18n.t(row.problem.name, row.problem.values)}</Note>
+{#snippet profileControl()}
+  {#if draft !== undefined}
+    <Select
+      id={profileId}
+      value={draft.profile}
+      options={profiles}
+      disabled={busy}
+      onchange={changeProfile}
+    />
   {/if}
 {/snippet}
-{#snippet originCell(row: SlotRow)}{originText(row)}{/snippet}
-{#snippet pageCell(row: SlotRow)}{pagesOf(row)}{/snippet}
-{#snippet readCell(row: SlotRow)}
+{#snippet termCell(slot: DraftSlot)}
+  {slot.term === null ? String(slot.number) : slot.term.identifier}
+{/snippet}
+{#snippet nameCell(slot: DraftSlot)}{slot.term === null
+    ? ''
+    : i18n.termName(slot.term.identifier)}{/snippet}
+{#snippet placeCell(slot: DraftSlot)}{placeOf(slot, groupNameOf)}{/snippet}
+{#snippet valueCell(slot: DraftSlot)}
+  {@const changeProblem = shown?.problems.get(keyOf(slot))}
+  <TextField
+    value={fieldText(slot)}
+    label={i18n.t('draft.field.label', { term: termOf(slot) })}
+    disabled={busy || !slot.settable}
+    oncommit={(text: string) =>
+      changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
+  />
+  <!-- Each kind of problem stands once at a place. -->
+  {#each slot.problems as problem (problem)}
+    <Note tone="danger">{i18n.t(PROBLEM_KEYS[problem])}</Note>
+  {/each}
+  {#if slot.adjustment !== null}
+    <Note tone="warning">{messageText(adjustmentMessage(slot.adjustment))}</Note>
+  {/if}
+  {#if changeProblem !== undefined}
+    <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
+  {/if}
+{/snippet}
+{#snippet originCell(slot: DraftSlot)}{originText(slot)}{/snippet}
+{#snippet pageCell(slot: DraftSlot)}{pagesOf(slot)}{/snippet}
+{#snippet readCell(slot: DraftSlot)}
   <!-- The values read keep their order; the same value may be read twice. -->
-  {#each candidatesOf(row) as candidate, index (index)}
+  {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
       <span>{candidateText(candidate)}</span>
       <Button
-        disabled={busy || !row.settable}
+        disabled={busy || !slot.settable}
         label={i18n.t('draft.action.takeOver.label', {
           value: candidate.text,
-          term: termOf(row),
+          term: termOf(slot),
         })}
         onclick={() => {
-          void change(row, (place) => setDraftValue(place, candidate.text, candidate.scheme));
+          void changeAt(slot, (place) => setDraftValue(place, candidate.text, candidate.scheme));
         }}
       >
         {i18n.t('draft.action.takeOver')}
@@ -230,25 +304,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </div>
   {/each}
 {/snippet}
-{#snippet actionsCell(row: SlotRow)}
+{#snippet actionsCell(slot: DraftSlot)}
   <div class="draft__actions">
-    {#if row.read !== null}
+    {#if slot.read !== null}
       <Button
         disabled={busy}
-        label={i18n.t('draft.action.restore.label', { term: termOf(row) })}
+        label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
         onclick={() => {
-          void change(row, restoreDraftValue);
+          void changeAt(slot, restoreDraftValue);
         }}
       >
         {i18n.t('draft.action.restore')}
       </Button>
     {/if}
-    {#if row.entries.length > 0}
+    {#if slot.entries.length > 0}
       <Button
         disabled={busy}
-        label={i18n.t('draft.action.remove.label', { term: termOf(row) })}
+        label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
         onclick={() => {
-          void change(row, removeDraftValue);
+          void changeAt(slot, removeDraftValue);
         }}
       >
         {i18n.t('draft.action.remove')}
@@ -276,15 +350,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <FactList facts={[{ term: i18n.t('file.name'), value: draft.fileName }]} />
+    <FactList {facts} />
+    {#if wholeProblem !== undefined}
+      <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
+    {/if}
     <!-- The reader names what it left out; the list keeps its order. -->
     {#each notes as note, index (index)}
       <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
     {/each}
-    {#if rows.length === 0}
+    <!-- The problems of groups keep the order the conversion found them in. -->
+    {#each draft.groupProblems as problem, index (index)}
+      <Note tone="danger">{groupProblemText(problem)}</Note>
+    {/each}
+    {#if draft.slots.length === 0}
       <Note>{i18n.t('draft.nothingFound')}</Note>
     {:else}
-      <Table {columns} {rows} key={rowKey} />
+      <Table {columns} rows={draft.slots} key={slotKey} />
     {/if}
   {/if}
 </section>

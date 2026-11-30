@@ -11,14 +11,19 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
 use doc2einvoice_model::{Draft, Entry};
+use doc2einvoice_validation::Profile;
 
+use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
+use super::view::PageNotes;
 
 /// A draft with the file it was read from, and what the user changed of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
     /// The name of the file, without its directory.
     pub file_name: String,
+    /// What the reader left out of each page of the file.
+    pub pages: Vec<PageNotes>,
     /// The values as they stand now: what was found on the pages, with what
     /// the user changed in its place. Only this is made into an invoice.
     pub draft: Draft,
@@ -27,20 +32,41 @@ pub struct Held {
     /// were. It is shown beside the value of the user and brought back on
     /// request, and never made into an invoice.
     pub read: BTreeMap<Slot, Vec<Entry>>,
-    /// How often the draft was changed since it was read.
+    /// The profile the invoice is written for.
+    pub profile: Profile,
+    /// How often the draft was changed since it was read: its values or its
+    /// profile.
     pub revision: u64,
 }
 
 impl Held {
-    /// A draft just read from the file named, not changed yet.
+    /// A draft just read from the file named, not changed yet, written for
+    /// the profile every draft starts with.
     #[must_use]
-    pub const fn read_from(file_name: String, draft: Draft) -> Self {
+    pub const fn read_from(file_name: String, pages: Vec<PageNotes>, draft: Draft) -> Self {
         Self {
             file_name,
+            pages,
             draft,
             read: BTreeMap::new(),
+            profile: DEFAULT_PROFILE,
             revision: FIRST_REVISION,
         }
+    }
+
+    /// Counts a change of the draft.
+    pub const fn count_change(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    /// Writes the draft for a profile. Returns whether that changed it.
+    pub fn write_for(&mut self, profile: Profile) -> bool {
+        let changed = self.profile != profile;
+        if changed {
+            self.profile = profile;
+            self.count_change();
+        }
+        changed
     }
 }
 
@@ -171,11 +197,15 @@ mod tests {
 
     use doc2einvoice_model::{Draft, Entry, Origin, bt};
 
-    use super::{DraftSession, Held};
+    use doc2einvoice_validation::Profile;
+
+    use super::{DraftSession, FIRST_REVISION, Held};
+    use crate::drafting::conversion::DEFAULT_PROFILE;
 
     fn held(file_name: &str) -> Held {
         Held::read_from(
             file_name.to_owned(),
+            Vec::new(),
             Draft {
                 entries: vec![Entry::new(bt::INVOICE_NUMBER, file_name, Origin::Rule)],
             },
@@ -247,6 +277,17 @@ mod tests {
 
         assert_eq!(changed_name(&session, first), None);
         assert_eq!(changed_name(&session, refused), None);
+    }
+
+    #[test]
+    fn another_profile_counts_as_a_change_and_the_same_one_does_not() {
+        let mut held = held("invoice.pdf");
+        assert_eq!(held.profile, DEFAULT_PROFILE);
+
+        assert!(!held.write_for(DEFAULT_PROFILE));
+        assert_eq!(held.revision, FIRST_REVISION);
+        assert!(held.write_for(Profile::XRechnung));
+        assert_eq!((held.profile, held.revision), (Profile::XRechnung, 1));
     }
 
     #[test]
