@@ -14,10 +14,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // resets the field only while it still holds the text that was reported.
   import { tick } from 'svelte';
 
+  import Tooltip from './Tooltip.svelte';
+
   const {
     value,
     label,
     placeholder,
+    hint,
     disabled = false,
     oncommit,
   }: {
@@ -26,6 +29,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label: string;
     /** What the field shows while it is empty: an example of the form a value takes. */
     placeholder?: string | undefined;
+    /** What belongs into the field, shown as a hint on hover and focus. */
+    hint?: string | undefined;
     disabled?: boolean;
     /** Reports a text; the field waits until the owner has answered. */
     oncommit: (text: string) => Promise<void>;
@@ -75,30 +80,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<input
-  class="text-field"
-  type="text"
-  aria-label={label}
-  {placeholder}
-  value={text}
-  {disabled}
-  oninput={(event) => {
-    text = event.currentTarget.value;
-    typed = true;
-  }}
-  onblur={() => {
-    void commit();
-  }}
-  onkeydown={(event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
+{#snippet control(describedBy: string | undefined)}
+  <input
+    class="text-field"
+    type="text"
+    aria-label={label}
+    aria-describedby={describedBy}
+    {placeholder}
+    value={text}
+    {disabled}
+    oninput={(event) => {
+      text = event.currentTarget.value;
+      typed = true;
+    }}
+    onblur={() => {
       void commit();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      showValue();
-    }
-  }}
-/>
+    }}
+    onkeydown={(event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void commit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        showValue();
+      }
+    }}
+  />
+{/snippet}
+
+{#if hint === undefined}
+  {@render control(undefined)}
+{:else}
+  <Tooltip text={hint} wide>
+    {#snippet children(id: string)}{@render control(id)}{/snippet}
+  </Tooltip>
+{/if}
 
 <style>
   .text-field {

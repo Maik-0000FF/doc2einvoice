@@ -7,6 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // look and its behaviour are set here and nowhere else.
   import type { Snippet } from 'svelte';
 
+  import Tooltip from './Tooltip.svelte';
+
   const {
     children,
     emphasis = 'secondary',
@@ -14,6 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled = false,
     busy = false,
     label,
+    hint,
     onclick,
   }: {
     children: Snippet;
@@ -31,20 +34,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * finds the button (WCAG 2.5.3, label in name).
      */
     label?: string;
+    /** What pressing the button does, shown as a hint where its text does not say it. */
+    hint?: string;
     onclick?: () => void;
   } = $props();
 </script>
 
-<button
-  class="button button--{emphasis}"
-  class:button--busy={busy}
-  {type}
-  disabled={disabled || busy}
-  aria-label={label}
-  {onclick}
->
-  {@render children()}
-</button>
+{#snippet control(describedBy: string | undefined)}
+  <button
+    class="button button--{emphasis}"
+    class:button--busy={busy}
+    {type}
+    disabled={disabled || busy}
+    aria-label={label}
+    aria-describedby={describedBy}
+    {onclick}
+  >
+    {@render children()}
+  </button>
+{/snippet}
+
+{#if hint === undefined}
+  {@render control(undefined)}
+{:else}
+  <Tooltip text={hint}>
+    {#snippet children(id: string)}{@render control(id)}{/snippet}
+  </Tooltip>
+{/if}
 
 <style>
   .button {

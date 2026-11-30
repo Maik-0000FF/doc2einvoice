@@ -46,6 +46,16 @@
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
   --content-width: 60rem;
+
+  /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
+     second, the pause desktop systems commonly wait before a tooltip. The
+     same pause on focus keeps tabbing through a table from flashing a hint
+     at every field. */
+  --tooltip-delay-hover: 500ms;
+  --tooltip-delay-focus: 500ms;
+  --tooltip-width: 22rem;
+  --tooltip-layer: 10;
+  --tooltip-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 }
 
 @media (prefers-color-scheme: dark) {

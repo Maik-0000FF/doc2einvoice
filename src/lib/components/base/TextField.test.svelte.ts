@@ -10,6 +10,8 @@
 // | types, leaves the field, owner takes it over     | the text, once       | the new value             |
 // | types, Enter, leaves the field                   | the text, once       | the new value             |
 // | types, Escape                                    | nothing              | the old value             |
+// | types, Escape while a hint is shown              | nothing              | the typed text; the hint  |
+// |                                                  |                      | closes (Tooltip.test)     |
 // | leaves the field without typing                  | nothing              | the old value             |
 // | types the old value again, Enter                 | nothing              | the old value             |
 // | empties the field, Enter                         | the empty text       | the new value             |
