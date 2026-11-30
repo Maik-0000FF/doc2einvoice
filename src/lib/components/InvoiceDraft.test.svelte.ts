@@ -8,6 +8,8 @@
 // | a second PDF read after a first                   | the pages of the second only |
 // | the focus goes from a row into the view           | the frame of the row stays  |
 // | the focus leaves the view for a control elsewhere | the frame goes              |
+// | a switch to another window from the view and back | the frame stays             |
+// | the view hidden with the focus in it, shown again | no frame                    |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -196,5 +198,56 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     await vi.runAllTimersAsync();
     flushSync();
     expect(frames()).toBe(0);
+  });
+
+  /** Draws a draft with one framed row, the focus from that row into the view. */
+  async function lookIntoView(): Promise<{
+    frames: () => number;
+    pages: HTMLElement;
+    toggle: HTMLElement;
+  }> {
+    answers.push(drafted(1, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const field = target.querySelector<HTMLElement>('.draft__form input');
+    const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
+    const toggle = target.querySelector<HTMLElement>('.draft > button');
+    if (field === null || pages === null || toggle === null) {
+      throw new Error('the draft was not drawn');
+    }
+    field.focus();
+    pages.focus();
+    await settle();
+    return {
+      frames: () => target.querySelectorAll('.pdf-view__mark--focused').length,
+      pages,
+      toggle,
+    };
+  }
+
+  async function settle(): Promise<void> {
+    await vi.runAllTimersAsync();
+    flushSync();
+  }
+
+  it('keeps the frame through a switch to another window from the view and back', async () => {
+    const { frames, pages } = await lookIntoView();
+    const windowFocused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    pages.blur();
+    await settle();
+    windowFocused.mockReturnValue(true);
+    pages.focus();
+    await settle();
+    expect(frames()).toBe(1);
+  });
+
+  it('forgets the frame when the view is hidden with the focus in it', async () => {
+    const { toggle } = await lookIntoView();
+    toggle.click();
+    await settle();
+    toggle.click();
+    await settle();
+    expect(target.querySelectorAll('.pdf-view__mark--focused')).toHaveLength(0);
   });
 });

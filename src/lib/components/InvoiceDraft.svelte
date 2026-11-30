@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
+  import { whenFocusLeft } from './base/focus.ts';
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
@@ -127,11 +128,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     // A row the focus goes to reports itself meanwhile; a switch to another
     // window keeps the frame for the return.
-    setTimeout(() => {
-      if (!rowFocused && document.hasFocus()) {
-        focusedKey = undefined;
-      }
-    });
+    whenFocusLeft(
+      () => pdfPane,
+      () => {
+        if (!rowFocused) {
+          focusedKey = undefined;
+        }
+      },
+    );
   }
   const marksAt = (key: string | undefined): PageLocation[] => {
     const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
@@ -485,6 +489,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Button
       onclick={() => {
         pdfShown = !pdfShown;
+        // A view hidden with the focus in it reports no leaving: its frame
+        // is forgotten, so that showing it again does not scroll to it.
+        if (!pdfShown && !rowFocused) {
+          focusedKey = undefined;
+        }
       }}
     >
       {i18n.t(pdfShown ? 'draft.pdf.hide' : 'draft.pdf.show')}

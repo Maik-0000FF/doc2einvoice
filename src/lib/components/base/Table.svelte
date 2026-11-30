@@ -19,6 +19,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | moves the focus out of the rows            | no row, and where it went      |
   // | clicks where nothing takes the focus       | no row, once the focus settled |
   // | switches to another window and back        | nothing: the row keeps it      |
+  import { whenFocusLeft } from './focus.ts';
+
   import type { RowKey, TableColumn } from './table.ts';
 
   const {
@@ -49,20 +51,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusedKey = undefined;
     onfocusrow?.(undefined, movedTo);
   }
-
-  // The focus went nowhere in the window: a click where nothing takes it, or
-  // a switch to another window. Only the first leaves the rows; after the
-  // second the focus comes back to the field it left. Which it was shows
-  // once the focus has settled.
-  function leaveUnlessAway(): void {
-    setTimeout(() => {
-      const away = !document.hasFocus();
-      const back = body?.contains(document.activeElement) === true;
-      if (!away && !back) {
-        leave(null);
-      }
-    });
-  }
 </script>
 
 <table class="table">
@@ -82,7 +70,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onfocusout={(event) => {
       const next = event.relatedTarget;
       if (next === null) {
-        leaveUnlessAway();
+        whenFocusLeft(
+          () => body,
+          () => {
+            leave(null);
+          },
+        );
       } else if (!(next instanceof Element && body?.contains(next) === true)) {
         leave(next instanceof Element ? next : null);
       }
