@@ -25,6 +25,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the zoom changes by Ctrl and the wheel          | the point under the pointer stays  |
   // | a page scrolls out of reach                     | its image is given back            |
   // | a page cannot be drawn                          | an empty page with a note          |
+  //
+  // Marks show where the values of a row of the draft stand: a highlighter
+  // over those of the row pointed at, a frame around those of the row being
+  // edited. The view scrolls to the first framed place only when another row
+  // takes the focus, not when the same row is answered anew after a change:
+  //
+  // | What happens                                  | The view                       |
+  // | --------------------------------------------- | ------------------------------ |
+  // | a row is pointed at                           | highlights, does not scroll    |
+  // | another row takes the focus                   | frames, scrolls the first place into sight |
+  // | the row with the focus is changed             | frames anew, does not scroll   |
+  // | a row without places takes the focus          | no frame, does not scroll      |
+  // | a row takes the focus before the pages have a size | scrolls once they have one |
   import { onMount, tick, untrack } from 'svelte';
 
   import Button from './Button.svelte';
@@ -35,11 +48,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     drawnWidth,
     FIRST_ZOOM,
     hintOf,
+    markBox,
     nextStep,
     pageAt,
     pageOfTyped,
     scaleOf,
     scrollFor,
+    scrollToShow,
     TOOLBAR,
     VIEW_ACTIONS,
     WHEEL_STEP,
@@ -55,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type {
     Anchor,
     PageBox,
+    PageMark,
     PageSize,
     Say,
     ToolbarItem,
@@ -66,6 +82,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pages,
     source,
     say,
+    pointed = [],
+    focused = [],
+    focusedKey,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -73,7 +92,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     source: (page: number, pixels: number) => string;
     /** The texts of the view, by their names in the messages. */
     say: Say;
+    /** The places to highlight: those of the row pointed at. */
+    pointed?: readonly PageMark[];
+    /** The places to frame: those of the row being edited. */
+    focused?: readonly PageMark[];
+    /** What tells the row being edited apart; the view scrolls when it changes. */
+    focusedKey?: string | undefined;
   } = $props();
+
+  /** The kinds of marks, each drawn with its own look. */
+  const MARK_KINDS = ['pointed', 'focused'] as const;
 
   /** The token of the pause before pages are drawn anew. */
   const REDRAW_PAUSE_TOKEN = '--pdf-redraw-pause';
@@ -246,6 +274,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const target = untrack(() => (held === undefined ? undefined : scrollFor(held, boxes())));
     if (target !== undefined) {
       scroller.scrollTo(target);
+    }
+  });
+
+  // The row the view last scrolled to the places of. Only another row
+  // scrolls: the same row answered anew after a change does not.
+  let shownKey: string | undefined;
+
+  // Scrolls the first framed place into sight when another row takes the
+  // focus, once the pages have a size.
+  $effect(() => {
+    const key = focusedKey;
+    const at = scale;
+    if (key === shownKey || at === 0 || scroller === undefined) {
+      return;
+    }
+    shownKey = key;
+    const first = untrack(() => focused[0]);
+    const page = first === undefined ? undefined : untrack(() => boxes()[first.page]);
+    if (first === undefined || page === undefined) {
+      return;
+    }
+    const target = scrollToShow(markBox(first, at, page), {
+      left: scroller.scrollLeft,
+      top: scroller.scrollTop,
+      width: scroller.clientWidth,
+      height: scroller.clientHeight,
+    });
+    if (target !== undefined) {
+      scroller.scrollTo({ ...target, behavior: 'instant' });
     }
   });
 
@@ -430,6 +487,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
               alt={say('draft.pdf.page', { page: index + 1, count: pages.length })}
             />
           {/if}
+          {#each MARK_KINDS as kind (kind)}
+            <!-- The marks of a row never change order. -->
+            {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
+              {@const box = markBox(mark, scale, { left: 0, top: 0 })}
+              <div
+                class="pdf-view__mark pdf-view__mark--{kind}"
+                style:left="{box.left}px"
+                style:top="{box.top}px"
+                style:width="{box.width}px"
+                style:height="{box.height}px"
+                aria-hidden="true"
+              ></div>
+            {/each}
+          {/each}
         </div>
       {/each}
     </div>
@@ -477,6 +548,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: block;
     width: 100%;
     height: 100%;
+  }
+
+  /* Marks lie over the page and let every pointer through to it. */
+  .pdf-view__mark {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+
+  .pdf-view__mark--pointed {
+    background: var(--color-pdf-mark-fill);
+    mix-blend-mode: multiply;
+  }
+
+  .pdf-view__mark--focused {
+    border: var(--pdf-mark-frame-width) solid var(--color-pdf-mark-frame);
   }
 
   .pdf-view__failed {
