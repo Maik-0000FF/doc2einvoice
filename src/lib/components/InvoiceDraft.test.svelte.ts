@@ -1,14 +1,20 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Reading a second PDF after a first: the view beside the draft shows the
-// pages of the second file only, none of the first.
+// The view of the PDF beside the draft.
+//
+// | Done                                              | The view                    |
+// | ------------------------------------------------- | --------------------------- |
+// | a second PDF read after a first                   | the pages of the second only |
+// | the focus goes from a row into the view           | the frame of the row stays  |
+// | the focus leaves the view for a control elsewhere | the frame goes              |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
@@ -33,14 +39,36 @@ const A4: DraftPage = {
   notes: { unreadable: 0, offAxis: 0, copied: 0 },
 };
 
-function drafted(id: number, pages: number): DraftOutcome {
+/** The invoice number, read where it stands on the first page. */
+const READ_NUMBER: DraftSlot = {
+  number: 1,
+  term: { identifier: 'BT-1', dataType: 'identifier' },
+  within: [],
+  settable: true,
+  entries: [
+    {
+      number: 1,
+      term: { identifier: 'BT-1', dataType: 'identifier' },
+      within: [],
+      text: 'RE-1',
+      scheme: null,
+      origin: 'rule',
+      location: { page: 0, left: 10, top: 20, right: 50, bottom: 30 },
+    },
+  ],
+  read: null,
+  problems: [],
+  adjustment: null,
+};
+
+function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutcome {
   const draft: Draft = {
     id,
     revision: 0,
     fileName: `invoice-${String(id)}.pdf`,
     profile: 'en16931',
     conversion: 'incomplete',
-    slots: [],
+    slots,
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
@@ -90,6 +118,8 @@ beforeEach(() => {
       }
     },
   );
+  // Nor does it scroll; the view scrolls to a framed place.
+  HTMLElement.prototype.scrollTo = (): void => undefined;
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -137,5 +167,34 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     await readNext();
     expect(shownPages()).toHaveLength(2);
     expect(shownPages().some((address) => address.includes('localhost/1/'))).toBe(false);
+  });
+
+  it('keeps the frame of a row while the focus is in the view, and drops it after', async () => {
+    answers.push(drafted(1, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const frames = (): number => target.querySelectorAll('.pdf-view__mark--focused').length;
+    const field = target.querySelector<HTMLElement>('.draft__form input');
+    const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
+    const elsewhere = target.querySelector<HTMLElement>('.draft > button');
+    if (field === null || pages === null || elsewhere === null) {
+      throw new Error('the draft was not drawn');
+    }
+
+    field.focus();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(frames()).toBe(1);
+
+    pages.focus();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(frames()).toBe(1);
+
+    elsewhere.focus();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(frames()).toBe(0);
   });
 });

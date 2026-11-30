@@ -16,7 +16,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | leaves the rows                            | no row                         |
   // | moves the focus into a row                 | that row                       |
   // | moves the focus between fields of one row  | nothing                        |
-  // | moves the focus out of the rows            | no row                         |
+  // | moves the focus out of the rows            | no row, and where it went      |
+  // | clicks where nothing takes the focus       | no row, once the focus settled |
+  // | switches to another window and back        | nothing: the row keeps it      |
   import type { RowKey, TableColumn } from './table.ts';
 
   const {
@@ -31,14 +33,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
     key: RowKey<Row>;
     /** Reports the row pointed at, or none once the pointer left the rows. */
     onpoint?: (row: Row | undefined) => void;
-    /** Reports the row holding the focus, or none once the focus left the rows. */
-    onfocusrow?: (row: Row | undefined) => void;
+    /**
+     * Reports the row holding the focus, or none once the focus left the
+     * rows, with the element it went to, if it went to one (none with a row).
+     */
+    onfocusrow?: (row: Row | undefined, movedTo: Element | null) => void;
   } = $props();
 
   let body = $state<HTMLElement>();
   // The key of the row last reported as holding the focus: moving within it
   // reports nothing.
   let focusedKey: string | number | undefined;
+
+  function leave(movedTo: Element | null): void {
+    focusedKey = undefined;
+    onfocusrow?.(undefined, movedTo);
+  }
+
+  // The focus went nowhere in the window: a click where nothing takes it, or
+  // a switch to another window. Only the first leaves the rows; after the
+  // second the focus comes back to the field it left. Which it was shows
+  // once the focus has settled.
+  function leaveUnlessAway(): void {
+    setTimeout(() => {
+      const away = !document.hasFocus();
+      const back = body?.contains(document.activeElement) === true;
+      if (!away && !back) {
+        leave(null);
+      }
+    });
+  }
 </script>
 
 <table class="table">
@@ -57,9 +81,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
     onfocusout={(event) => {
       const next = event.relatedTarget;
-      if (!(next instanceof Node && body?.contains(next) === true)) {
-        focusedKey = undefined;
-        onfocusrow?.(undefined);
+      if (next === null) {
+        leaveUnlessAway();
+      } else if (!(next instanceof Element && body?.contains(next) === true)) {
+        leave(next instanceof Element ? next : null);
       }
     }}
   >
@@ -72,7 +97,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           const rowKey = key(row, rowIndex);
           if (rowKey !== focusedKey) {
             focusedKey = rowKey;
-            onfocusrow?.(row);
+            onfocusrow?.(row, null);
           }
         }}
       >

@@ -106,6 +106,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // view of the PDF marks where their values stand.
   let pointedKey = $state<string>();
   let focusedKey = $state<string>();
+  // The frame stays while the user looks into the PDF beside the row: the
+  // focus going from a row into the view keeps it, and leaving the view
+  // again takes it away unless a row took the focus.
+  let pdfPane = $state<HTMLElement>();
+  let rowFocused = false;
+
+  function focusRow(slot: DraftSlot | undefined, movedTo: Element | null): void {
+    rowFocused = slot !== undefined;
+    if (slot === undefined && movedTo !== null && pdfPane?.contains(movedTo) === true) {
+      return;
+    }
+    focusedKey = slot === undefined ? undefined : keyOf(slot);
+  }
+
+  function leavePdf(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node && pdfPane?.contains(next) === true) {
+      return;
+    }
+    // A row the focus goes to reports itself meanwhile; a switch to another
+    // window keeps the frame for the return.
+    setTimeout(() => {
+      if (!rowFocused && document.hasFocus()) {
+        focusedKey = undefined;
+      }
+    });
+  }
   const marksAt = (key: string | undefined): PageLocation[] => {
     const row = key === undefined ? undefined : draft?.slots.find((slot) => keyOf(slot) === key);
     return row === undefined ? [] : marksOf(row);
@@ -464,7 +491,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </Button>
     <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
       {#if pdfShown}
-        <div class="draft__pdf">
+        <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
           <!-- A new draft gets a view of its own: nothing of the pages of the
                draft before is kept. -->
           {#if !draft.pagesDrawable}
@@ -506,9 +533,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             onpoint={(slot: DraftSlot | undefined) => {
               pointedKey = slot === undefined ? undefined : keyOf(slot);
             }}
-            onfocusrow={(slot: DraftSlot | undefined) => {
-              focusedKey = slot === undefined ? undefined : keyOf(slot);
-            }}
+            onfocusrow={focusRow}
           />
         {/if}
       </div>

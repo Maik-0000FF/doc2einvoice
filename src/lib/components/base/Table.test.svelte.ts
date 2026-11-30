@@ -10,10 +10,12 @@
 // | moves the focus into a row                 | that row                       |
 // | moves the focus between fields of one row  | nothing                        |
 // | moves the focus into another row           | that row, nothing between      |
-// | moves the focus out of the rows            | no row                         |
+// | moves the focus out of the rows            | no row, and where it went      |
+// | clicks where nothing takes the focus       | no row, once the focus settled |
+// | switches to another window and back        | nothing                        |
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Table from './Table.svelte';
 
@@ -29,6 +31,8 @@ let target: HTMLElement;
 let outside: HTMLButtonElement;
 let component: ReturnType<typeof mount> | undefined;
 let reported: string[];
+// Where the focus went, each time no row was reported.
+let movedTo: (Element | null)[];
 
 function nameOf(row: object | undefined): string {
   return row !== undefined && 'name' in row ? String(row.name) : 'none';
@@ -36,6 +40,7 @@ function nameOf(row: object | undefined): string {
 
 beforeEach(() => {
   reported = [];
+  movedTo = [];
   target = document.createElement('div');
   outside = document.createElement('button');
   document.body.append(target, outside);
@@ -51,8 +56,11 @@ beforeEach(() => {
       onpoint: (row: object | undefined) => {
         reported.push(`point ${nameOf(row)}`);
       },
-      onfocusrow: (row: object | undefined) => {
+      onfocusrow: (row: object | undefined, to: Element | null) => {
         reported.push(`focus ${nameOf(row)}`);
+        if (row === undefined) {
+          movedTo.push(to);
+        }
       },
     },
   });
@@ -66,6 +74,8 @@ afterEach(() => {
   }
   target.remove();
   outside.remove();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function fields(): HTMLInputElement[] {
@@ -98,5 +108,34 @@ describe('Table', () => {
     second?.focus();
     outside.focus();
     expect(reported).toEqual(['focus first', 'focus second', 'focus none']);
+  });
+
+  it('names where the focus went when it leaves the rows', () => {
+    fields()[0]?.focus();
+    outside.focus();
+    expect(movedTo).toEqual([outside]);
+  });
+
+  it('leaves the rows on a click where nothing takes the focus, once it settled', () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    fields()[0]?.focus();
+    fields()[0]?.blur();
+    expect(reported).toEqual(['focus first']);
+    vi.runAllTimers();
+    expect(reported).toEqual(['focus first', 'focus none']);
+    expect(movedTo).toEqual([null]);
+  });
+
+  it('keeps the row through a switch to another window and back', () => {
+    vi.useFakeTimers();
+    const windowFocused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const [first] = fields();
+    first?.focus();
+    first?.blur();
+    vi.runAllTimers();
+    windowFocused.mockReturnValue(true);
+    first?.focus();
+    expect(reported).toEqual(['focus first']);
   });
 });
