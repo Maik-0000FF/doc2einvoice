@@ -35,6 +35,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // areas around the control: no area that scrolls cuts it off, and a hint
   // not shown takes no room there. Its place is measured each time it shows
   // and whenever anything scrolls or the window changes size while it does.
+  // This holds only while no element around a hint sets `transform`,
+  // `filter`, `contain`, `will-change` or `perspective`: such an element
+  // becomes the frame a fixed element is placed in, and would cut the hint
+  // off again.
   //
   // A disabled control takes no focus, so its hint cannot be reached with the
   // keyboard; it is reached with the pointer only. The text of the hint is

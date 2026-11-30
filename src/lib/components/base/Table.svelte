@@ -141,9 +141,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow-x: auto;
   }
 
-  /* The widths of the headings hold for every row. */
+  /* The widths of the headings hold for every row. A word longer than its
+     column is broken where it reaches the edge: nothing reaches into the
+     column beside it. A column that never wraps is given the room it needs. */
   .table--fixed {
     table-layout: fixed;
+  }
+
+  .table--fixed th,
+  .table--fixed td {
+    overflow-wrap: anywhere;
   }
 
   .table th,
