@@ -38,7 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pageNoteMessages,
     pageOf,
     placeOf,
-    placeholderKey,
+    exampleOf,
     PROBLEM_KEYS,
     problemTone,
   } from '#lib/draft/summary.ts';
@@ -212,11 +212,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
-  // An example of the form the value of a place is written in, if its data
-  // type has one.
+  // An example of a value of the place, as the model gives it, if it gives
+  // one.
   function placeholderOf(slot: DraftSlot): string | undefined {
-    const key = slot.term === null ? undefined : placeholderKey(slot.term.dataType);
-    return key === undefined ? undefined : i18n.t(key);
+    const example = slot.term === null ? undefined : exampleOf(slot.term.identifier);
+    return example === undefined ? undefined : i18n.t('draft.placeholder', { example });
   }
 
   // A problem of a group, named with the occurrence it concerns, or with the
@@ -262,6 +262,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       value={draft.profile}
       options={profiles}
       disabled={busy}
+      hint={i18n.t('draft.hint.profile')}
       onchange={changeProfile}
     />
   {/if}
@@ -303,6 +304,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <span>{candidateText(candidate)}</span>
       <Button
         disabled={busy || !slot.settable}
+        hint={i18n.t('draft.hint.takeOver')}
         label={i18n.t('draft.action.takeOver.label', {
           value: candidate.text,
           term: termOf(slot),
@@ -321,6 +323,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#if slot.read !== null}
       <Button
         disabled={busy}
+        hint={i18n.t('draft.hint.restore')}
         label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
         onclick={() => {
           void changeAt(slot, restoreDraftValue);
@@ -332,6 +335,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#if slot.entries.length > 0}
       <Button
         disabled={busy}
+        hint={i18n.t('draft.hint.remove')}
         label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
         onclick={() => {
           void changeAt(slot, removeDraftValue);
@@ -345,6 +349,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <section class="draft" aria-busy={busy}>
   <Button
+    hint={i18n.t('draft.hint.open')}
     {busy}
     onclick={() => {
       void read();

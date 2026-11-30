@@ -23,6 +23,7 @@
 mod conversion;
 mod delivery;
 mod draft;
+mod examples;
 mod invoice;
 mod line;
 mod list;
@@ -40,6 +41,7 @@ pub use conversion::{
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
+pub use examples::{CodeList, code_list, example_of};
 pub use invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,
 };

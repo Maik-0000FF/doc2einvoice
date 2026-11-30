@@ -7,8 +7,8 @@
 // language files.
 
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
+import examples from '#lib/ipc/bindings/examples.json';
 import type { MessageKey } from '#lib/i18n/translate.ts';
-import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
@@ -210,20 +210,20 @@ export function problemTone(kind: ProblemKindView): 'warning' | 'danger' {
   return kind === 'missing' || kind === 'gap' ? 'warning' : 'danger';
 }
 
-/**
- * The example a field shows while it is empty: the form a draft writes the
- * value of its data type in. Values of the other types are written as the
- * page prints them and get none.
- */
-const PLACEHOLDER_KEYS: Readonly<Partial<Record<DataTypeKind, MessageKey>>> = {
-  date: 'draft.placeholder.date',
-  amount: 'draft.placeholder.number',
-  unitPriceAmount: 'draft.placeholder.number',
-  quantity: 'draft.placeholder.number',
-  percentage: 'draft.placeholder.number',
-};
+/** The examples of values, by the identifier of their term, as the model makes them. */
+const EXAMPLES: Readonly<Record<string, string>> = examples;
 
-/** The text an empty field shows of the form its value is written in, if it shows one. */
-export function placeholderKey(dataType: DataTypeKind): MessageKey | undefined {
-  return PLACEHOLDER_KEYS[dataType];
+/**
+ * An example of a value of the business term, in the form a draft writes
+ * it, if the model gives one: a day, a number, or a code of its list. A text,
+ * an identifier or a reference has none.
+ *
+ * | Identifier                         | Example          |
+ * | ---------------------------------- | ---------------- |
+ * | a term with an example (`BT-5`)    | it (`EUR`)       |
+ * | a term without one (`BT-1`)        | none             |
+ * | none the model names, `toString`   | none: only own keys |
+ */
+export function exampleOf(identifier: string): string | undefined {
+  return Object.hasOwn(EXAMPLES, identifier) ? EXAMPLES[identifier] : undefined;
 }

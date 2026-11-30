@@ -833,7 +833,7 @@ mod tests {
 
     use doc2einvoice_model::{
         Adjustment, AdjustmentReason, Draft, Entry, GROUPS, Location, Occurrence, Origin, Problem,
-        ProblemKind, Scheme, Subject, TERMS, bg, bt,
+        ProblemKind, Scheme, Subject, TERMS, bg, bt, example_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::Profile;
@@ -1294,6 +1294,9 @@ mod tests {
     /// model, and the interface reads them from there by the identifier.
     const TERM_NAMES_FILE: &str = "terms.en.json";
     const GROUP_NAMES_FILE: &str = "groups.en.json";
+    /// The file the examples of values are written to, by the identifier of
+    /// their term: made and tested in the model, shown in empty fields.
+    const EXAMPLES_FILE: &str = "examples.json";
 
     /// Writes names by their identifiers like the bindings are written, so
     /// that the check of the bindings reports a file that differs from the
@@ -1330,6 +1333,16 @@ mod tests {
         write_names(
             GROUP_NAMES_FILE,
             GROUPS.iter().map(|group| (group.id(), group.name)),
+        )
+    }
+
+    #[test]
+    fn the_examples_of_values_are_written_for_the_interface() -> io::Result<()> {
+        write_names(
+            EXAMPLES_FILE,
+            TERMS
+                .iter()
+                .filter_map(|term| example_of(term.number).map(|example| (term.id(), example))),
         )
     }
 }
