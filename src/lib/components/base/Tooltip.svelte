@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the keyboard focus enters the control            | shown after the pause for focus        |
   // | a click puts the focus into the control          | not shown for the focus; gone once the pointer leaves |
   // | a click brings no focus, the keyboard focuses later | shown after the pause for focus     |
+  // | pressed inside, let go outside, the keyboard focuses later | shown after the pause for focus |
   // | the focus leaves the control                     | gone, unless the pointer is on it      |
   // | pointer or focus leaves before the pause is over | never shown                            |
   // | Escape while it is shown                         | gone; the key goes no further          |
@@ -118,6 +119,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }}
   onpointerleave={() => {
     hovered = false;
+    // A press whose button is let go outside ends here as well.
+    pressed = false;
     leave();
   }}
   onpointerdown={() => {

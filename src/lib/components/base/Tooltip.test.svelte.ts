@@ -202,6 +202,18 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(true);
   });
 
+  it('is shown for a later keyboard focus after a press let go outside', () => {
+    const drawn = button();
+
+    pointer(drawn.wrapper, 'pointerenter');
+    pointer(drawn.hint, 'pointerdown');
+    pointer(drawn.wrapper, 'pointerleave');
+    focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
+
+    expect(shown(drawn)).toBe(true);
+  });
+
   it('closes on Escape while shown and lets the key go no further', () => {
     const drawn = button();
     focus(drawn.control, 'focusin');
