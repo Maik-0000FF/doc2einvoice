@@ -67,9 +67,10 @@ function wait(milliseconds: number): void {
 
 function pointer(
   element: HTMLElement,
-  type: 'pointerenter' | 'pointerleave' | 'pointerdown',
+  type: 'pointerenter' | 'pointerleave' | 'pointerdown' | 'pointerup',
 ): void {
-  element.dispatchEvent(new PointerEvent(type, { bubbles: type === 'pointerdown' }));
+  const bubbles = type === 'pointerdown' || type === 'pointerup';
+  element.dispatchEvent(new PointerEvent(type, { bubbles }));
   flushSync();
 }
 
@@ -188,6 +189,17 @@ describe('Tooltip', () => {
     pointer(drawn.wrapper, 'pointerleave');
 
     expect(shown(drawn)).toBe(false);
+  });
+
+  it('is shown for a later keyboard focus after a click that brought no focus', () => {
+    const drawn = button();
+
+    pointer(drawn.hint, 'pointerdown');
+    pointer(drawn.hint, 'pointerup');
+    focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
+
+    expect(shown(drawn)).toBe(true);
   });
 
   it('closes on Escape while shown and lets the key go no further', () => {

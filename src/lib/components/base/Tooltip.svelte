@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the pointer leaves control and hint              | gone, unless the keyboard focus is in it |
   // | the keyboard focus enters the control            | shown after the pause for focus        |
   // | a click puts the focus into the control          | not shown for the focus; gone once the pointer leaves |
+  // | a click brings no focus, the keyboard focuses later | shown after the pause for focus     |
   // | the focus leaves the control                     | gone, unless the pointer is on it      |
   // | pointer or focus leaves before the pause is over | never shown                            |
   // | Escape while it is shown                         | gone; the key goes no further          |
@@ -121,6 +122,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }}
   onpointerdown={() => {
     pressed = true;
+  }}
+  onpointerup={() => {
+    // The focus of a click comes when the button is pressed. A press that
+    // brought none (a disabled control, the hint itself, a system that does
+    // not focus buttons on a click) must not keep the next focus from the
+    // keyboard from showing the hint.
+    pressed = false;
   }}
   onfocusin={() => {
     // A click focuses the control as well; only a focus from the keyboard
