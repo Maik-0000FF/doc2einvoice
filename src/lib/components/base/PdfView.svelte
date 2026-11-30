@@ -25,7 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the zoom changes by Ctrl and the wheel          | the point under the pointer stays  |
   // | a page scrolls out of reach                     | its image is given back            |
   // | a page cannot be drawn                          | an empty page with a note          |
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
 
   import Button from './Button.svelte';
   import Note from './Note.svelte';
@@ -94,6 +94,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let current = $state(0);
   // The page field was given a number that names no page.
   let refused = $state(false);
+  // The point at the top of the view, held when the pages change size
+  // because the view did.
+  let held: Anchor | undefined;
   // The move of the wheel gathered toward the next step of the zoom.
   let wheeled = 0;
   // Whether each page is in or next to the view.
@@ -123,10 +126,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }));
   }
 
-  function followScroll(): void {
-    if (scroller !== undefined) {
-      current = pageAt(boxes(), scroller.scrollTop);
+  /**
+   * The page at the top of the view. The top is taken below the padding of the
+   * view, where a page that was gone to starts: so the padding and the gap
+   * between pages may differ.
+   */
+  function pageAtTop(): number {
+    return scroller === undefined ? current : pageAt(boxes(), scroller.scrollTop + inset);
+  }
+
+  /** The point held in place while the pages change size: the middle of the top of the view. */
+  function topAnchor(): Anchor | undefined {
+    if (scroller === undefined) {
+      return undefined;
     }
+    return anchorAt(
+      boxes(),
+      { left: scroller.scrollLeft, top: scroller.scrollTop },
+      { x: scroller.clientWidth / 2, y: inset },
+    );
+  }
+
+  function followScroll(): void {
+    current = pageAtTop();
+    held = topAnchor();
   }
 
   /** Scrolls to the start of a page, its shadow still in sight. */
@@ -142,14 +165,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * the pointer, or else the top of the current page.
    */
   async function zoomTo(next: Zoom, pointer?: { x: number; y: number }): Promise<void> {
-    let anchor: Anchor | undefined;
-    if (scroller !== undefined) {
-      anchor = anchorAt(
-        boxes(),
-        { left: scroller.scrollLeft, top: scroller.scrollTop },
-        pointer ?? { x: scroller.clientWidth / 2, y: 0 },
-      );
-    }
+    const anchor =
+      pointer === undefined || scroller === undefined
+        ? topAnchor()
+        : anchorAt(boxes(), { left: scroller.scrollLeft, top: scroller.scrollTop }, pointer);
     zoom = next;
     await tick();
     const target = anchor === undefined ? undefined : scrollFor(anchor, boxes());
@@ -160,7 +179,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function act(action: ViewAction): void {
-    const here = scroller === undefined ? current : pageAt(boxes(), scroller.scrollTop);
+    const here = pageAtTop();
     const last = pages.length - 1;
     const actions: Record<ViewAction, () => void> = {
       smaller: () => void zoomTo(nextStep(scale, false)),
@@ -216,6 +235,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const page = pageOfTyped(typed, pages.length);
     return page === undefined ? { refused: true } : { value: String(page) };
   }
+
+  // A fitted zoom changes the size of the pages with the size of the view:
+  // the point at the top of the view stays. A zoom chosen holds its own point
+  // afterwards.
+  $effect(() => {
+    if (scale === 0 || scroller === undefined) {
+      return;
+    }
+    const target = untrack(() => (held === undefined ? undefined : scrollFor(held, boxes())));
+    if (target !== undefined) {
+      scroller.scrollTo(target);
+    }
+  });
 
   // Follows a move of the window to a screen of another pixel density.
   $effect(() => {

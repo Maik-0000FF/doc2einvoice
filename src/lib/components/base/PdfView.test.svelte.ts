@@ -12,54 +12,121 @@
 // | 9 and Enter, of 3 pages                | the page field  | the range of pages is named   |
 // | the current page typed again           | the page field  | to its start                  |
 // | the wheel with Ctrl                    | the pages       | one step, nothing scrolls     |
+// | the view half as wide, at page width   | -               | the same page stays at the top |
+// | Page Down twice, padding wider than the gap | the pages  | on to the third page          |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PdfView from './PdfView.svelte';
 
-/** Every page in these tests is this high in CSS pixels, with this gap below it. */
-const PAGE_HEIGHT = 100;
+/** Every page in these tests is a square of this many points, the view this wide at first. */
+const SIDE = 100;
 const GAP = 10;
 const PAGES = 3;
-const A4 = { width: 595, height: 842 };
+const PAGE = { width: SIDE, height: SIDE };
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let scrolledTo: number[];
+// The window of the tests has no layout: the view is as wide as said here,
+// and its pages as large as their style says, one below the other.
+let viewWidth: number;
+const watching: (() => void)[] = [];
 
-/** Where a page of the view lies, counted from 0; the window of the tests has no layout. */
-function placeOf(element: HTMLElement): number {
-  const parent = element.parentElement;
-  return parent === null ? 0 : [...parent.children].indexOf(element);
+const sizeOf = (element: HTMLElement, side: 'width' | 'height'): number =>
+  element.classList.contains('pdf-view__page') ? Number.parseFloat(element.style[side]) || 0 : 0;
+
+function topOf(element: HTMLElement): number {
+  let top = 0;
+  for (
+    let before = element.previousElementSibling;
+    before !== null;
+    before = before.previousElementSibling
+  ) {
+    if (before instanceof HTMLElement) {
+      top += sizeOf(before, 'height') + GAP;
+    }
+  }
+  return element.classList.contains('pdf-view__page') ? top : 0;
 }
 
-beforeEach(() => {
+/** Makes the view as wide as given, as a change of the window or of the panes does. */
+async function resize(width: number): Promise<void> {
+  viewWidth = width;
+  for (const report of watching) {
+    report();
+  }
+  flushSync();
+  await tick();
+}
+
+/** Draws the view of three pages and lets it take its size. */
+async function show(): Promise<void> {
+  target = document.createElement('div');
+  document.body.append(target);
+  component = mount(PdfView, {
+    target,
+    props: {
+      pages: Array.from({ length: PAGES }, () => PAGE),
+      source: (page: number, pixels: number) => `page/${String(page)}/${String(pixels)}`,
+      say: (key: string) => key,
+    },
+  });
+  flushSync();
+  await tick();
+  flushSync();
+}
+
+beforeEach(async () => {
   scrolledTo = [];
+  viewWidth = SIDE;
+  watching.length = 0;
   vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.classList.contains('pdf-view__page') ? placeOf(this) * (PAGE_HEIGHT + GAP) : 0;
+    return topOf(this);
   });
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(PAGE_HEIGHT);
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(PAGE_HEIGHT);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return sizeOf(this, 'height');
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return sizeOf(this, 'width');
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains('pdf-view__scroller') ? viewWidth : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(SIDE);
   HTMLElement.prototype.scrollTo = function (this: HTMLElement, to?: ScrollToOptions | number) {
     if (typeof to === 'object') {
       scrolledTo.push(to.top ?? 0);
       this.scrollTop = to.top ?? 0;
+      // The window reports a scroll; the one of the tests does not by itself.
+      this.dispatchEvent(new Event('scroll'));
     }
   };
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe(): void {
-        // The window of the tests has no layout to watch.
+      constructor(private readonly report: (entries: { target: Element }[]) => void) {}
+      observe(element: Element): void {
+        const report = (): void => {
+          this.report([{ target: element }]);
+        };
+        watching.push(report);
+        queueMicrotask(report);
       }
       unobserve(): void {
-        // Nothing is watched.
+        // Every element stays watched until the view goes.
       }
       disconnect(): void {
-        // Nothing is watched.
+        watching.length = 0;
       }
     },
   );
@@ -67,17 +134,7 @@ beforeEach(() => {
     addEventListener: (): void => undefined,
     removeEventListener: (): void => undefined,
   }));
-  target = document.createElement('div');
-  document.body.append(target);
-  component = mount(PdfView, {
-    target,
-    props: {
-      pages: Array.from({ length: PAGES }, () => A4),
-      source: (page: number, pixels: number) => `page/${String(page)}/${String(pixels)}`,
-      say: (key: string) => key,
-    },
-  });
-  flushSync();
+  await show();
 });
 
 afterEach(() => {
@@ -117,7 +174,7 @@ async function typeAndEnter(text: string): Promise<void> {
   flushSync();
 }
 
-const start = (page: number): number => page * (PAGE_HEIGHT + GAP);
+const start = (page: number, side = SIDE): number => page * (side + GAP);
 
 describe('PdfView', () => {
   it('pages with Page Down, End, Page Up and Home', () => {
@@ -170,5 +227,29 @@ describe('PdfView', () => {
     await tick();
     expect(wheel.defaultPrevented).toBe(true);
     expect(element('select', HTMLSelectElement).value).not.toBe('width');
+  });
+
+  it('keeps the page at the top when the view gets narrower at page width', async () => {
+    press(element('.pdf-view__scroller', HTMLElement), 'PageDown');
+    await resize(SIDE / 2);
+    expect(scrolledTo.at(-1)).toBe(start(1, SIDE / 2));
+  });
+
+  it('pages on when the padding of the view is wider than the gap', async () => {
+    const padding = 2 * GAP;
+    const wide = document.createElement('style');
+    wide.textContent = `.pdf-view__scroller { padding: ${String(padding)}px; }`;
+    document.head.append(wide);
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    target.remove();
+    await show();
+    const side = SIDE - 2 * padding;
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    press(pages, 'PageDown');
+    press(pages, 'PageDown');
+    wide.remove();
+    expect(scrolledTo).toEqual([start(1, side) - padding, start(2, side) - padding]);
   });
 });
