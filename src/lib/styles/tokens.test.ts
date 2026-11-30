@@ -40,17 +40,22 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
 ];
 
-/** The colour tokens of the light appearance, of the dark one, and of the block for both. */
+/**
+ * The colour tokens of the light appearance, of the dark one, and of the
+ * block for both; and those any other block sets, which none may.
+ */
 function colours(): {
   light: Map<string, string>;
   dark: Map<string, string>;
   both: Map<string, string>;
+  elsewhere: string[];
 } {
   const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
   const found = {
     light: new Map<string, string>(),
     dark: new Map<string, string>(),
     both: new Map<string, string>(),
+    elsewhere: [] as string[],
   };
   postcss.parse(css).walkRules((rule) => {
     const selectors = new Set(rule.selectors);
@@ -63,7 +68,11 @@ function colours(): {
             ? found.light
             : undefined;
     rule.walkDecls(/^--color-/u, (declaration) => {
-      set?.set(declaration.prop, declaration.value);
+      if (set === undefined) {
+        found.elsewhere.push(`${rule.selector} ${declaration.prop}`);
+      } else {
+        set.set(declaration.prop, declaration.value);
+      }
     });
   });
   return found;
@@ -100,7 +109,7 @@ function contrast(one: string, other: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const { light, dark, both } = colours();
+const { light, dark, both, elsewhere } = colours();
 
 describe('the contrast formula', () => {
   it.each([
@@ -115,6 +124,10 @@ describe('the contrast formula', () => {
 describe('tokens.css', () => {
   it('sets every colour of the light appearance again for the dark one', () => {
     expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
+  });
+
+  it('sets colours in the blocks of the appearances only', () => {
+    expect(elsewhere).toEqual([]);
   });
 
   it('sets a colour for both appearances only there', () => {
