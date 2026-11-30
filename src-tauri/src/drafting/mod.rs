@@ -9,11 +9,13 @@
 //! - [`session`]: the draft the window is working on.
 //! - [`edit`]: changes the user makes to it, place by place.
 //! - [`conversion`]: what the draft makes as an invoice, after every change.
+//! - [`pages`]: the pages of the file, drawn for the view beside the draft.
 //! - [`view`]: the draft as data for the interface.
 
 pub mod conversion;
 pub mod document;
 pub mod edit;
+pub mod pages;
 pub mod session;
 pub mod view;
 
@@ -23,8 +25,9 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, Slot};
+use self::pages::Original;
 use self::session::{DraftId, DraftSession, Held};
-use self::view::{DraftOutcome, DraftRefusal, EditOutcome, InvoiceDraft, PageNotes};
+use self::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft};
 
 /// Reads the PDF at the given path and makes it the draft that is held.
 /// Without a path, the dialog returned something that is no file in the
@@ -110,13 +113,17 @@ fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusa
     let document = document::load(path)?;
     let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
     let draft = doc2einvoice_extract::extract(&layouts);
-    let notes = document
+    let pages = document
         .pages
         .iter()
         .zip(&layouts)
-        .map(|(page, layout)| PageNotes::of(page, layout))
+        .map(|(page, layout)| DraftPage::of(page, layout))
         .collect();
-    let held = Held::read_from(document.file_name, notes, draft);
+    let read = Held::read_from(document.file_name, pages, draft);
+    let held = match Original::of(path.to_path_buf(), document.bytes) {
+        Some(original) => read.with_original(original),
+        None => read,
+    };
     let view = described(id, &held);
     Ok((held, view))
 }
@@ -131,6 +138,7 @@ mod written_pdfs;
 #[cfg(test)]
 mod test_files {
     pub use super::written_pdfs::pdf_of;
+    pub use super::written_pdfs::text_at as text_line_at;
     use super::written_pdfs::text_at;
 
     /// Drawing instructions of a page that shows nothing.
@@ -170,7 +178,7 @@ mod tests {
     use super::edit::{Change, Slot};
     use super::session::{DraftId, DraftSession};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
-    use super::view::{DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
+    use super::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
     use super::{change_profile, change_value, draft_file};
     use crate::checking::outcome::ProfileKind;
 
@@ -214,13 +222,21 @@ mod tests {
             .flat_map(|slot| slot.entries.iter().map(|entry| entry.text.as_str()))
             .collect();
         assert_eq!(numbers, ["RE-1"]);
-        // A note for every page, also for one that shows nothing.
+        // A note and a size for every page, also for one that shows nothing:
+        // the pages of the tests are A4.
         let nothing_left_out = PageNotes {
             unreadable: 0,
             off_axis: 0,
             copied: 0,
         };
-        assert_eq!(draft.pages, [nothing_left_out, nothing_left_out]);
+        let a4 = DraftPage {
+            width: 595.0,
+            height: 842.0,
+            notes: nothing_left_out,
+        };
+        assert_eq!(draft.pages, [a4, a4]);
+        // The file is kept to draw its pages from.
+        assert!(session.held().is_some_and(|held| held.original.is_some()));
         assert_eq!(
             held_numbers(&session),
             Some(("invoice.pdf".to_owned(), vec!["RE-1".to_owned()]))

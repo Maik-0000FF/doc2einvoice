@@ -31,6 +31,14 @@ doc2einvoice-validation = { path = "crates/doc2einvoice-validation" }
 # character decides what the reader finds on a page. A new version is taken
 # only together with a new run of the reading tests.
 hayro-interpret = "=0.9.0"
+# Draws the pages of a PDF for the view beside the draft, from the same family
+# and version as the interpreter: what it draws lies where the reader places
+# a value.
+hayro = "=0.9.0"
+# Writes the drawn pages as PNG for the window.
+png = "0.18"
+# Decodes the path of a page the window asks for.
+percent-encoding = "2.3"
 # Tells an IBAN from another account identifier, by its form and check digits.
 iban_validate = "5.0"
 # Compares place names without their accents.

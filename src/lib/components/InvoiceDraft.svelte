@@ -56,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
+  import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import {
     type DraftPlace,
     removeDraftValue,
@@ -68,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import FactList from './base/FactList.svelte';
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
+  import PdfView from './base/PdfView.svelte';
   import Select from './base/Select.svelte';
   import Table from './base/Table.svelte';
   import type { RowKey, TableColumn } from './base/table.ts';
@@ -91,7 +93,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const draft = $derived(shown?.draft);
   const refused = $derived(refusal === undefined ? undefined : draftRefusalMessage(refusal));
-  const notes = $derived(draft === undefined ? [] : pageNoteMessages(draft.pages));
+  const notes = $derived(
+    draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
+  );
+  // The pages are shown beside the form until the user hides them.
+  let pdfShown = $state(true);
+  const draftId = $derived(draft?.id ?? 0);
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
   const profiles = $derived(
@@ -437,23 +444,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <FactList {facts} />
-    {#if wholeProblem !== undefined}
-      <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
-    {/if}
-    <!-- The reader names what it left out; the list keeps its order. -->
-    {#each notes as note, index (index)}
-      <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
-    {/each}
-    <!-- The problems of groups keep the order the conversion found them in. -->
-    {#each draft.groupProblems as problem, index (index)}
-      <Note tone={problemTone(problem.kind)}>{groupProblemText(problem)}</Note>
-    {/each}
-    {#if draft.slots.length === 0}
-      <Note>{i18n.t('draft.nothingFound')}</Note>
-    {:else}
-      <Table {columns} rows={draft.slots} key={slotKey} />
-    {/if}
+    <Button
+      onclick={() => {
+        pdfShown = !pdfShown;
+      }}
+    >
+      {i18n.t(pdfShown ? 'draft.pdf.hide' : 'draft.pdf.show')}
+    </Button>
+    <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
+      {#if pdfShown}
+        <div class="draft__pdf">
+          <PdfView
+            pages={draft.pages}
+            source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+            pageLabel={(page: number) =>
+              i18n.t('draft.pdf.page', { page: page + 1, count: draft.pages.length })}
+            failedText={i18n.t('draft.pdf.failed')}
+          />
+        </div>
+      {/if}
+      <div class="draft__form">
+        <FactList {facts} />
+        {#if wholeProblem !== undefined}
+          <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
+        {/if}
+        <!-- The reader names what it left out; the list keeps its order. -->
+        {#each notes as note, index (index)}
+          <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
+        {/each}
+        <!-- The problems of groups keep the order the conversion found them in. -->
+        {#each draft.groupProblems as problem, index (index)}
+          <Note tone={problemTone(problem.kind)}>{groupProblemText(problem)}</Note>
+        {/each}
+        {#if draft.slots.length === 0}
+          <Note>{i18n.t('draft.nothingFound')}</Note>
+        {:else}
+          <Table {columns} rows={draft.slots} key={slotKey} />
+        {/if}
+      </div>
+    </div>
   {/if}
 </section>
 
@@ -463,7 +492,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
-    width: min(var(--content-width), 100%);
+    width: 100%;
+  }
+
+  /* The form alone keeps the width of the content; beside the PDF it takes
+     what the PDF leaves. */
+  .draft__panes {
+    display: grid;
+    grid-template-columns: min(var(--content-width), 100%);
+    justify-content: center;
+    gap: var(--space-md);
+    width: 100%;
+  }
+
+  .draft__panes--pdf {
+    grid-template-columns: var(--pdf-pane-width) minmax(0, 1fr);
+  }
+
+  .draft__pdf {
+    position: sticky;
+    top: 0;
+    height: var(--pdf-pane-height);
+  }
+
+  .draft__form {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-md);
+    min-width: 0;
   }
 
   .draft__candidate,

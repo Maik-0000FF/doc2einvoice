@@ -8,22 +8,26 @@
 //! where a value came from.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use doc2einvoice_model::{Draft, Entry};
 use doc2einvoice_validation::Profile;
 
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
-use super::view::PageNotes;
+use super::pages::Original;
+use super::view::DraftPage;
 
 /// A draft with the file it was read from, and what the user changed of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
     /// The name of the file, without its directory.
     pub file_name: String,
-    /// What the reader left out of each page of the file.
-    pub pages: Vec<PageNotes>,
+    /// The pages of the file: their size, and what the reader left out.
+    pub pages: Vec<DraftPage>,
+    /// The file as it was read, to draw its pages from; none where it was
+    /// not kept, as in tests of the draft alone.
+    pub original: Option<Arc<Original>>,
     /// The values as they stand now: what was found on the pages, with what
     /// the user changed in its place. Only this is made into an invoice.
     pub draft: Draft,
@@ -43,15 +47,23 @@ impl Held {
     /// A draft just read from the file named, not changed yet, written for
     /// the profile every draft starts with.
     #[must_use]
-    pub const fn read_from(file_name: String, pages: Vec<PageNotes>, draft: Draft) -> Self {
+    pub const fn read_from(file_name: String, pages: Vec<DraftPage>, draft: Draft) -> Self {
         Self {
             file_name,
             pages,
+            original: None,
             draft,
             read: BTreeMap::new(),
             profile: DEFAULT_PROFILE,
             revision: FIRST_REVISION,
         }
+    }
+
+    /// The draft with the file it was read from, kept to draw its pages.
+    #[must_use]
+    pub fn with_original(mut self, original: Original) -> Self {
+        self.original = Some(Arc::new(original));
+        self
     }
 
     /// Counts a change of the draft.
@@ -160,6 +172,17 @@ impl DraftSession {
     #[must_use]
     pub fn held(&self) -> Option<Held> {
         self.state().held.clone()
+    }
+
+    /// The file the draft named was read from, if that draft is held and
+    /// kept it. It is shared, so that pages are drawn outside the lock.
+    #[must_use]
+    pub fn original(&self, id: DraftId) -> Option<Arc<Original>> {
+        let state = self.state();
+        if state.latest != id.0 {
+            return None;
+        }
+        state.held.as_ref().and_then(|held| held.original.clone())
     }
 
     /// Changes the draft named, if it is the one held, and answers what

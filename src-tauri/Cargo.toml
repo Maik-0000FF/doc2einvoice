@@ -28,6 +28,9 @@ doc2einvoice-extract.workspace = true
 doc2einvoice-model.workspace = true
 doc2einvoice-pdf.workspace = true
 doc2einvoice-validation.workspace = true
+hayro.workspace = true
+percent-encoding.workspace = true
+png.workspace = true
 serde.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

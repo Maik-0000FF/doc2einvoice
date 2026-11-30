@@ -98,6 +98,11 @@ license = "MIT"
 file = "license-mit"
 
 [[clarify]]
+libraries = ["ab_glyph_rasterizer"]
+license = "Apache-2.0"
+file = "LICENSE"
+
+[[clarify]]
 libraries = ["tauri-plugin-dialog", "tauri-plugin-fs"]
 license = "MIT"
 file = "LICENSE_MIT"

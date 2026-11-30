@@ -159,8 +159,8 @@ pub struct InvoiceDraft {
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
     pub group_problems: Vec<GroupProblem>,
-    /// What the reader left out, page by page.
-    pub pages: Vec<PageNotes>,
+    /// The pages of the file: their size, and what the reader left out.
+    pub pages: Vec<DraftPage>,
 }
 
 impl InvoiceDraft {
@@ -790,6 +790,31 @@ impl From<DataType> for DataTypeKind {
             DataType::Quantity => Self::Quantity,
             DataType::Text => Self::Text,
             DataType::UnitPriceAmount => Self::UnitPriceAmount,
+        }
+    }
+}
+
+/// One page of the file a draft was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftPage {
+    /// The width as the page is shown, in points: turned if the page is.
+    pub width: f64,
+    /// The height as the page is shown, in points.
+    pub height: f64,
+    /// What the reader left out of it.
+    pub notes: PageNotes,
+}
+
+impl DraftPage {
+    /// A page as it was read, with the order its text was put in.
+    #[must_use]
+    pub const fn of(page: &Page, layout: &PageLayout) -> Self {
+        Self {
+            width: page.width,
+            height: page.height,
+            notes: PageNotes::of(page, layout),
         }
     }
 }

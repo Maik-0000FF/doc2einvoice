@@ -4,6 +4,7 @@
 //! Loading the PDF a user chose: its pages with the characters they show.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use doc2einvoice_pdf::{Limits, Page, read_within};
 
@@ -23,6 +24,8 @@ const LIMITS: Limits = Limits::DEFAULT;
 pub struct PdfDocument {
     /// The name of the file, without its directory.
     pub file_name: String,
+    /// The file as it was read, kept to draw its pages from.
+    pub bytes: Arc<Vec<u8>>,
     /// Its pages, in their order.
     pub pages: Vec<Page>,
 }
@@ -54,6 +57,7 @@ pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
     }
     Ok(PdfDocument {
         file_name: read.file_name,
+        bytes: Arc::new(read.bytes),
         pages,
     })
 }
