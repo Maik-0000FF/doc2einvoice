@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // types a value, takes over one that was read, removes one, or brings back
   // what was read. The core holds the draft; every change goes to it, and a
   // row shows what the core answers.
+  import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
     candidatesOf,
@@ -61,6 +62,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
+  // Changes go to the core one after the other, so that the last thing the
+  // user did is what the core holds at the end.
+  const sendInTurn = inTurn();
 
   const refused = $derived(refusal === undefined ? undefined : draftRefusalMessage(refusal));
   const notes = $derived(draft === undefined ? [] : pageNoteMessages(draft.pages));
@@ -123,8 +127,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Sends a change of the place of a row and shows the answer in that row.
-  // Answers may arrive in another order than the changes were sent in; the
-  // row drops one that is older than what it shows.
+  // Changes are sent in turn, so their answers arrive in order; the row still
+  // drops an answer older than what it shows, as a second guard.
   async function change(
     row: SlotRow,
     send: (place: DraftPlace) => Promise<EditOutcome>,
@@ -135,7 +139,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const sentFor = draft.id;
     let update: (current: SlotRow, shown: number) => SlotRow;
     try {
-      const outcome = await send({ draft: sentFor, term: row.number, within: occurrencesOf(row) });
+      const place = { draft: sentFor, term: row.number, within: occurrencesOf(row) };
+      const outcome = await sendInTurn(() => send(place));
       update = (current, shown) => answered(current, sentFor, shown, outcome);
     } catch (error) {
       update = (current) => failed(current, error);
