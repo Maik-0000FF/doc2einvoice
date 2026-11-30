@@ -235,6 +235,7 @@ mod tests {
             notes: nothing_left_out,
         };
         assert_eq!(draft.pages, [a4, a4]);
+        assert!(draft.pages_drawable);
         // The file is kept to draw its pages from.
         assert!(session.held().is_some_and(|held| held.original.is_some()));
         assert_eq!(

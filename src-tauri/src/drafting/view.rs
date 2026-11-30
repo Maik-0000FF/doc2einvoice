@@ -161,6 +161,8 @@ pub struct InvoiceDraft {
     pub group_problems: Vec<GroupProblem>,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
+    /// Whether the pages can be drawn: the file was read for drawing as well.
+    pub pages_drawable: bool,
 }
 
 impl InvoiceDraft {
@@ -225,6 +227,7 @@ impl InvoiceDraft {
             slots: slots.into_iter().map(|(_, slot)| slot).collect(),
             group_problems,
             pages: held.pages.clone(),
+            pages_drawable: held.original.is_some(),
         }
     }
 }

@@ -2,6 +2,11 @@
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
+<script module lang="ts">
+  /** How the user gave up what was typed: Escape, or the shown value typed again. */
+  export type RevertedBy = 'escape' | 'unchanged';
+</script>
+
 <script lang="ts" generics="Reason">
   // The one text field of the interface. It shows the value its owner holds.
   // What is typed is reported when the field is left or Enter is pressed, and
@@ -48,8 +53,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     read?: (typed: string) => { value: string } | { refused: Reason };
     /** Reports why a typed text cannot be read; nothing is reported to `oncommit` then. */
     onrefuse?: (reason: Reason) => void;
-    /** Reports that the user gave up what was typed: Escape, or the shown value typed again. */
-    onrevert?: () => void;
+    /**
+     * Reports that the user gave up what was typed, and how: Escape, or the
+     * shown value typed again and left or confirmed.
+     */
+    onrevert?: (how: RevertedBy) => void;
     /** Reports a value; the field waits until the owner has answered. */
     oncommit: (value: string) => Promise<void>;
   } = $props();
@@ -84,7 +92,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     if (text === shownValue) {
       typed = false;
-      onrevert?.();
+      onrevert?.('unchanged');
       return;
     }
     const result = read(text);
@@ -133,7 +141,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       } else if (event.key === 'Escape') {
         event.preventDefault();
         showValue();
-        onrevert?.();
+        onrevert?.('escape');
       }
     }}
   />
