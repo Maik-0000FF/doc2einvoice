@@ -362,15 +362,15 @@ describe('TextField with a shown form', () => {
 });
 
 describe('TextField when what was typed is given up', () => {
-  it('reports Escape, and the shown value typed again, as given up', async () => {
+  it('reports Escape, and the shown value typed again, as given up, and which of them', async () => {
     const reverted: string[] = [];
     component = mount(TextField, {
       target,
       props: {
         label: 'Amount',
         value: OLD,
-        onrevert: () => {
-          reverted.push('given up');
+        onrevert: (how: string) => {
+          reverted.push(how);
         },
         oncommit: () => Promise.resolve(),
       },
@@ -388,6 +388,6 @@ describe('TextField when what was typed is given up', () => {
     press(field, 'Enter');
     await settle();
 
-    expect(reverted).toEqual(['given up', 'given up']);
+    expect(reverted).toEqual(['escape', 'unchanged']);
   });
 });

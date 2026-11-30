@@ -79,6 +79,7 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     slots: [slot({})],
     groupProblems: [],
     pages: [],
+    pagesDrawable: true,
     ...part,
   };
 }

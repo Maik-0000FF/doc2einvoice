@@ -49,4 +49,8 @@ groupProblems: Array<GroupProblem>,
 /**
  * The pages of the file: their size, and what the reader left out.
  */
-pages: Array<DraftPage>, };
+pages: Array<DraftPage>, 
+/**
+ * Whether the pages can be drawn: the file was read for drawing as well.
+ */
+pagesDrawable: boolean, };

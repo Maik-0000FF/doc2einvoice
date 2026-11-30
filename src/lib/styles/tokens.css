@@ -66,6 +66,7 @@
   --pdf-redraw-pause: 150ms;
   --pdf-pane-width: 40%;
   --pdf-pane-height: 85vh;
+  --pdf-page-field-width: 4em;
 }
 
 @media (prefers-color-scheme: dark) {

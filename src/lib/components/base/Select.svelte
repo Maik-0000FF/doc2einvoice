@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const {
     id,
+    label,
     value,
     options,
     disabled = false,
@@ -21,6 +22,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }: {
     /** Lets a label name the control. */
     id: string;
+    /** The name of the control for assistive technology, where no label names it. */
+    label?: string;
     value: Value;
     options: readonly { value: Value; label: string }[];
     disabled?: boolean;
@@ -52,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <select
     bind:this={control}
     {id}
+    aria-label={label}
     aria-describedby={describedBy}
     {value}
     {disabled}

@@ -43,6 +43,7 @@ function drafted(id: number, pages: number): DraftOutcome {
     slots: [],
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
+    pagesDrawable: true,
   };
   return { kind: 'drafted', draft };
 }

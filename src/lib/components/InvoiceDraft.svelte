@@ -55,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import {
@@ -456,15 +457,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <div class="draft__pdf">
           <!-- A new draft gets a view of its own: nothing of the pages of the
                draft before is kept. -->
-          {#key draftId}
-            <PdfView
-              pages={draft.pages}
-              source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
-              pageLabel={(page: number) =>
-                i18n.t('draft.pdf.page', { page: page + 1, count: draft.pages.length })}
-              failedText={i18n.t('draft.pdf.failed')}
-            />
-          {/key}
+          {#if !draft.pagesDrawable}
+            <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+          {:else}
+            {#key draftId}
+              <PdfView
+                pages={draft.pages}
+                source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+                say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+              />
+            {/key}
+          {/if}
         </div>
       {/if}
       <div class="draft__form">
