@@ -566,6 +566,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {columns}
             rows={draft.slots}
             key={slotKey}
+            minWidth="var(--draft-table-min-width)"
             onpoint={(slot: DraftSlot | undefined) => {
               pointedKey = slot === undefined ? undefined : keyOf(slot);
             }}

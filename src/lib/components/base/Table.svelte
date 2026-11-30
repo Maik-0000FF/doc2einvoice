@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     key,
     onpoint,
     onfocusrow,
+    minWidth,
   }: {
     columns: readonly TableColumn<Row>[];
     rows: readonly Row[];
@@ -40,6 +41,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * rows, with the element it went to, if it went to one (none with a row).
      */
     onfocusrow?: (row: Row | undefined, movedTo: Element | null) => void;
+    /** The least width of the table, as a token; where its room is narrower, it scrolls sideways. */
+    minWidth?: string;
   } = $props();
 
   let body = $state<HTMLElement>();
@@ -53,70 +56,76 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<table class="table" class:table--fixed={columns.some((column) => column.width !== undefined)}>
-  <thead>
-    <tr>
-      <!-- The columns never change order; the key is the one the lint rule requires. -->
-      {#each columns as column, index (index)}
-        <th scope="col" style:width={column.width}>{column.heading}</th>
-      {/each}
-    </tr>
-  </thead>
-  <tbody
-    bind:this={body}
-    onpointerleave={() => {
-      onpoint?.(undefined);
-    }}
-    onfocusout={(event) => {
-      const next = event.relatedTarget;
-      if (next === null) {
-        whenFocusLeft(
-          () => body,
-          () => {
-            leave(null);
-          },
-        );
-      } else if (!(next instanceof Element && body?.contains(next) === true)) {
-        leave(next instanceof Element ? next : null);
-      }
-    }}
+<div class="table__room">
+  <table
+    class="table"
+    class:table--fixed={columns.some((column) => column.width !== undefined)}
+    style:min-width={minWidth}
   >
-    {#each rows as row, rowIndex (key(row, rowIndex))}
-      <tr
-        onpointerenter={() => {
-          onpoint?.(row);
-        }}
-        onfocusin={() => {
-          const rowKey = key(row, rowIndex);
-          if (rowKey !== focusedKey) {
-            focusedKey = rowKey;
-            onfocusrow?.(row, null);
-          }
-        }}
-      >
+    <thead>
+      <tr>
         <!-- The columns never change order; the key is the one the lint rule requires. -->
         {#each columns as column, index (index)}
-          {#if index === 0}
-            <th
-              scope="row"
-              class:long-words={column.wrap === 'anywhere'}
-              class:table__cell--never={column.wrap === 'never'}
-            >
-              {@render column.cell(row)}
-            </th>
-          {:else}
-            <td
-              class:long-words={column.wrap === 'anywhere'}
-              class:table__cell--never={column.wrap === 'never'}
-            >
-              {@render column.cell(row)}
-            </td>
-          {/if}
+          <th scope="col" style:width={column.width}>{column.heading}</th>
         {/each}
       </tr>
-    {/each}
-  </tbody>
-</table>
+    </thead>
+    <tbody
+      bind:this={body}
+      onpointerleave={() => {
+        onpoint?.(undefined);
+      }}
+      onfocusout={(event) => {
+        const next = event.relatedTarget;
+        if (next === null) {
+          whenFocusLeft(
+            () => body,
+            () => {
+              leave(null);
+            },
+          );
+        } else if (!(next instanceof Element && body?.contains(next) === true)) {
+          leave(next instanceof Element ? next : null);
+        }
+      }}
+    >
+      {#each rows as row, rowIndex (key(row, rowIndex))}
+        <tr
+          onpointerenter={() => {
+            onpoint?.(row);
+          }}
+          onfocusin={() => {
+            const rowKey = key(row, rowIndex);
+            if (rowKey !== focusedKey) {
+              focusedKey = rowKey;
+              onfocusrow?.(row, null);
+            }
+          }}
+        >
+          <!-- The columns never change order; the key is the one the lint rule requires. -->
+          {#each columns as column, index (index)}
+            {#if index === 0}
+              <th
+                scope="row"
+                class:long-words={column.wrap === 'anywhere'}
+                class:table__cell--never={column.wrap === 'never'}
+              >
+                {@render column.cell(row)}
+              </th>
+            {:else}
+              <td
+                class:long-words={column.wrap === 'anywhere'}
+                class:table__cell--never={column.wrap === 'never'}
+              >
+                {@render column.cell(row)}
+              </td>
+            {/if}
+          {/each}
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
 
 <style>
   .table {
@@ -124,6 +133,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-collapse: collapse;
     font-size: var(--font-size-sm);
     text-align: left;
+  }
+
+  /* A table wider than its room scrolls within it, not the page. */
+  .table__room {
+    width: 100%;
+    overflow-x: auto;
   }
 
   /* The widths of the headings hold for every row. */
