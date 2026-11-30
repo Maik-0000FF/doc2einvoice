@@ -396,14 +396,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {@const button = VIEW_ACTIONS[entry.action].button}
     {#if button !== undefined}
       <Button
+        icon={button.icon}
         label={say(button.label)}
         hint={hintOf(VIEW_ACTIONS[entry.action], say, MAC_OS)}
         onclick={() => {
           act(entry.action);
         }}
-      >
-        {button.symbol}
-      </Button>
+      />
     {/if}
   {:else if entry.kind === 'zoom'}
     <Select

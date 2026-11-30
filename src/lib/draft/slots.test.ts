@@ -22,6 +22,7 @@ import {
   schemeOf,
   type Shown,
   shownOf,
+  takeOverOf,
   WHOLE_DRAFT,
   withoutProblem,
 } from './slots.ts';
@@ -249,5 +250,29 @@ describe('marksOf', () => {
     ['typed only', slot({ entries: [typed] }), []],
   ])('marks %s on pages %j', (_case, place, pages) => {
     expect(marksOf(place).map((mark) => mark.page)).toEqual(pages);
+  });
+});
+
+describe('takeOverOf', () => {
+  const first = entry({ text: 'RE-1', location: onPage(0) });
+  const second = entry({ text: 'RE-2', location: onPage(1) });
+  const typed = (text: string) => entry({ text, origin: 'user' });
+  it.each([
+    ['changed, one value was read', slot({ entries: [typed('X')], read: [first] }), first, 'none'],
+    [
+      'changed, two were read, the field holds another',
+      slot({ entries: [typed('X')], read: [first, second] }),
+      first,
+      'offered',
+    ],
+    [
+      'changed, two were read, the field holds this one',
+      slot({ entries: [typed('RE-1')], read: [first, second] }),
+      first,
+      'taken',
+    ],
+    ['not changed, two read', slot({ entries: [first, second] }), first, 'offered'],
+  ] as const)('%s: %s', (_case, place, candidate, offered) => {
+    expect(takeOverOf(place, candidate)).toBe(offered);
   });
 });

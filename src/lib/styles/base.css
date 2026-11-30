@@ -37,6 +37,17 @@ textarea {
   color: inherit;
 }
 
+/* No control is wider than the room it stands in: in a table whose columns
+   keep their widths, a wider one would reach over the column beside it. A
+   field shrinks instead, a button wraps its text. */
+button,
+input,
+select,
+textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* The one focus ring: every control the keyboard reaches shows it, in the same
    colour and width. Only keyboard focus is marked, not a click with the mouse. */
 :focus-visible {

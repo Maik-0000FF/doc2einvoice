@@ -25,8 +25,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Escape while it is not shown yet, or not at all  | the key goes on to the control         |
   // | any other key while it is shown or about to be   | gone; the key goes on to the control   |
   // | the control is disabled, the pointer enters      | shown: the pointer is caught around it |
+  // | there is no room for it below the control        | shown above it                         |
   // | it would reach past the right edge of the window | moved left until it fits               |
+  // | the page or an area around the control scrolls   | follows the control                    |
+  // | a scrolled area ends below the control           | not cut off: it stands above every area |
   // | always                                           | the control is described by the hint   |
+  //
+  // The hint stands in the window itself (position: fixed), not in the
+  // areas around the control: no area that scrolls cuts it off, and a hint
+  // not shown takes no room there. Its place is measured each time it shows
+  // and whenever anything scrolls or the window changes size while it does.
+  // This holds only while no element around a hint sets `transform`,
+  // `filter`, `contain`, `will-change` or `perspective`: such an element
+  // becomes the frame a fixed element is placed in, and would cut the hint
+  // off again.
   //
   // A disabled control takes no focus, so its hint cannot be reached with the
   // keyboard; it is reached with the pointer only. The text of the hint is
@@ -34,7 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // description of the control as soon as the control is focused.
   import { type Snippet, untrack } from 'svelte';
 
-  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, millisecondsOf } from './tooltip.ts';
+  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, millisecondsOf, placeHint } from './tooltip.ts';
 
   const {
     text,
@@ -57,8 +69,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let dismissed = $state(false);
   // Shown, once the pause is over.
   let visible = $state(false);
-  // How far the hint is moved to the left, so that it stays inside the window.
-  let shift = $state(0);
+  // Where the hint stands in the window, and whether above its control.
+  let place = $state<{ left: number; top: number; above: boolean }>();
   // A pointer was pressed inside: the focus that follows comes from a click.
   let pressed = false;
   let around = $state<HTMLElement>();
@@ -88,16 +100,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
-  // Moves a shown hint back inside the window where it would reach past its
-  // right edge. Its place is measured from the element around the control and
-  // its own width, which a shift does not change.
+  // Places a shown hint beside its control, and keeps it there while
+  // anything scrolls or the window changes size. The gap to the control is
+  // the margin of the hint, set in the style; the margin is taken off again,
+  // since the place given is that of the hint's own box.
   $effect(() => {
     if (!visible || around === undefined || hint === undefined) {
-      shift = 0;
+      place = undefined;
       return;
     }
-    const right = around.getBoundingClientRect().left + hint.offsetWidth;
-    shift = Math.max(0, right - window.innerWidth);
+    const control = around;
+    const shown = hint;
+    const measure = (): void => {
+      const gap = Number.parseFloat(getComputedStyle(shown).marginTop) || 0;
+      const box = placeHint(
+        control.getBoundingClientRect(),
+        { width: shown.offsetWidth, height: shown.offsetHeight },
+        gap,
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      place = { ...box, top: box.top - gap };
+    };
+    measure();
+    window.addEventListener('scroll', measure, { capture: true, passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('scroll', measure, { capture: true });
+      window.removeEventListener('resize', measure);
+    };
   });
 
   function leave(): void {
@@ -165,8 +195,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {id}
     role="tooltip"
     class="tooltip__hint"
-    class:tooltip__hint--shown={visible}
-    style:translate={shift === 0 ? undefined : `-${String(shift)}px 0`}
+    class:tooltip__hint--shown={visible && place !== undefined}
+    class:tooltip__hint--above={place?.above === true}
+    style:left={place === undefined ? undefined : `${String(place.left)}px`}
+    style:top={place === undefined ? undefined : `${String(place.top)}px`}
   >
     {text}
   </span>
@@ -176,6 +208,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .tooltip {
     position: relative;
     display: inline-block;
+    max-width: 100%;
   }
 
   .tooltip--wide {
@@ -192,9 +225,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     cursor: not-allowed;
   }
 
+  /* Hidden, a hint stands at the top left of the window, out of every
+     area, until it is placed. */
   .tooltip__hint {
-    position: absolute;
-    top: 100%;
+    position: fixed;
+    top: 0;
     left: 0;
     z-index: var(--tooltip-layer);
     box-sizing: border-box;
@@ -223,6 +258,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     left: 0;
     height: var(--space-xs);
     content: '';
+  }
+
+  /* Above its control, the gap that the pointer crosses lies below the hint. */
+  .tooltip__hint--above::before {
+    top: 100%;
+    bottom: auto;
   }
 
   .tooltip__hint--shown {

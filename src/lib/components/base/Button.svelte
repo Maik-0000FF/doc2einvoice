@@ -7,10 +7,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // look and its behaviour are set here and nowhere else.
   import type { Snippet } from 'svelte';
 
+  import Icon from './Icon.svelte';
   import Tooltip from './Tooltip.svelte';
+
+  import type { IconDrawing } from './icon.ts';
 
   const {
     children,
+    icon,
     emphasis = 'secondary',
     type = 'button',
     disabled = false,
@@ -19,7 +23,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint,
     onclick,
   }: {
-    children: Snippet;
+    /** The visible text; a button with only an icon has none and needs a `label`. */
+    children?: Snippet;
+    /** The icon before the text, or the button itself where it has no text. */
+    icon?: IconDrawing;
     /** A primary button is the main action of its view; there is one at most. */
     emphasis?: 'primary' | 'secondary';
     /** A submit button closes the dialog whose form it is in. */
@@ -43,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet control(describedBy: string | undefined)}
   <button
     class="button button--{emphasis}"
+    class:button--icon={children === undefined}
     class:button--busy={busy}
     {type}
     disabled={disabled || busy}
@@ -50,7 +58,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-describedby={describedBy}
     {onclick}
   >
-    {@render children()}
+    {#if icon !== undefined}
+      <Icon drawing={icon} />
+    {/if}
+    {@render children?.()}
   </button>
 {/snippet}
 
@@ -64,6 +75,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
     border: var(--border-width) solid var(--color-control-border);
     border-radius: var(--radius-md);
     background: var(--color-control-fill);
@@ -80,6 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .button--secondary {
     padding: var(--space-xs) var(--space-md);
+  }
+
+  /* A button that is only an icon is as high as one with text, and square. */
+  .button--icon {
+    padding: var(--space-xs);
   }
 
   .button:disabled {

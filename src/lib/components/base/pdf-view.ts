@@ -5,6 +5,12 @@
 // drawn, how large it shows the pages, what its toolbar holds and its keys do,
 // and where it scrolls to.
 
+import ChevronDown from '@lucide/svelte/icons/chevron-down';
+import ChevronUp from '@lucide/svelte/icons/chevron-up';
+import ZoomIn from '@lucide/svelte/icons/zoom-in';
+import ZoomOut from '@lucide/svelte/icons/zoom-out';
+
+import type { IconDrawing } from './icon.ts';
 import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
 
 /** The pixels a drawn width is rounded up to, so that a small change draws nothing anew. */
@@ -164,9 +170,9 @@ export interface KeyBinding {
 
 /** An action of the view: its button, if it has one, and its keys. */
 export interface ActionDefinition {
-  /** The button in the toolbar: what it shows, its name and what it does. */
+  /** The button in the toolbar: its icon, its name and what it does. */
   readonly button?: {
-    readonly symbol: string;
+    readonly icon: IconDrawing;
     readonly label: MessageKey;
     readonly hint: MessageKey;
   };
@@ -181,11 +187,11 @@ export interface ActionDefinition {
  */
 export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
   smaller: {
-    button: { symbol: '−', label: 'draft.pdf.smaller', hint: 'draft.pdf.smallerHint' },
+    button: { icon: ZoomOut, label: 'draft.pdf.smaller', hint: 'draft.pdf.smallerHint' },
     keys: [{ key: '-', command: true }],
   },
   larger: {
-    button: { symbol: '+', label: 'draft.pdf.larger', hint: 'draft.pdf.largerHint' },
+    button: { icon: ZoomIn, label: 'draft.pdf.larger', hint: 'draft.pdf.largerHint' },
     keys: [
       { key: '+', command: true, shift: true },
       { key: '=', command: true, shift: true },
@@ -193,11 +199,11 @@ export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
   },
   width: { keys: [{ key: '0', command: true }] },
   previous: {
-    button: { symbol: '↑', label: 'draft.pdf.previous', hint: 'draft.pdf.previousHint' },
+    button: { icon: ChevronUp, label: 'draft.pdf.previous', hint: 'draft.pdf.previousHint' },
     keys: [{ key: 'PageUp' }],
   },
   next: {
-    button: { symbol: '↓', label: 'draft.pdf.next', hint: 'draft.pdf.nextHint' },
+    button: { icon: ChevronDown, label: 'draft.pdf.next', hint: 'draft.pdf.nextHint' },
     keys: [{ key: 'PageDown' }],
   },
   first: { keys: [{ key: 'Home' }] },
