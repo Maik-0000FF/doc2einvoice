@@ -45,6 +45,7 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
+    settable: true,
     ...part,
   };
 }

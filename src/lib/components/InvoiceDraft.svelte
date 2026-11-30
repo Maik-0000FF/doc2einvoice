@@ -10,7 +10,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The values are shown place by place, and the user changes them there:
   // types a value, takes over one that was read, removes one, or brings back
   // what was read. The core holds the draft; every change goes to it, and a
-  // row shows what the core answers.
+  // row shows what the core answers. Where a value cannot stand, because the
+  // number is no term or the term does not stand in those groups, nothing can
+  // be typed or taken over; what stands there can only be removed.
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -196,7 +198,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <TextField
     value={fieldText(row)}
     label={i18n.t('draft.field.label', { term: termOf(row) })}
-    disabled={busy}
+    disabled={busy || !row.settable}
     oncommit={(text: string) => change(row, (place) => setDraftValue(place, text, schemeOf(row)))}
   />
   {#if row.problem !== null}
@@ -211,7 +213,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <div class="draft__candidate">
       <span>{candidateText(candidate)}</span>
       <Button
-        disabled={busy}
+        disabled={busy || !row.settable}
         label={i18n.t('draft.action.takeOver.label', {
           value: candidate.text,
           term: termOf(row),

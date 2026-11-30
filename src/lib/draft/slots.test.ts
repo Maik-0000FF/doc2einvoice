@@ -43,6 +43,7 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
+    settable: true,
     ...part,
   };
 }
@@ -80,6 +81,14 @@ describe('slotsOf', () => {
     expect(new Set(rows.map((slot) => slot.key)).size).toBe(rows.length);
     expect(rows.every((slot) => slot.read === null && slot.problem === null)).toBe(true);
     expect(occurrencesOf(rows[1] ?? row({}))).toEqual([{ group: LINE, index: 0 }]);
+  });
+
+  it('takes over from its values whether a value can be set at a place', () => {
+    const rows = slotsOf(
+      draft([entry({}), entry({ number: ITEM_NAME, text: 'misplaced', settable: false })]),
+    );
+
+    expect(rows.map((slot) => slot.settable)).toEqual([true, false]);
   });
 
   it('makes no row of an empty draft', () => {

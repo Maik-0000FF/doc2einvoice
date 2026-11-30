@@ -29,6 +29,12 @@ export interface SlotRow {
   readonly number: number;
   /** What the standard says about the term; none for a number that is no term. */
   readonly term: KnownTerm | null;
+  /**
+   * Whether a value can be set at the place: not for a number that is no
+   * term, nor for a term at occurrences of groups it does not stand in. What
+   * stands at such a place can only be removed.
+   */
+  readonly settable: boolean;
   /** The occurrences of the groups the place lies in, outermost first. */
   readonly within: readonly EntryPlace[];
   /** What stands at the place now. */
@@ -89,6 +95,7 @@ export function slotsOf(draft: InvoiceDraft): SlotRow[] {
     number: first.number,
     term: first.term,
     within: first.within,
+    settable: first.settable,
     entries,
     read: null,
     revision: draft.revision,
