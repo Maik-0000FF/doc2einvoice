@@ -32,6 +32,8 @@ let scrolledTo: number[];
 // The window of the tests has no layout: the view is as wide as said here,
 // and its pages as large as their style says, one below the other.
 let viewWidth: number;
+// A style a test adds to the page, taken away after it whatever its outcome.
+let added: HTMLStyleElement | undefined;
 const watching: (() => void)[] = [];
 
 const sizeOf = (element: HTMLElement, side: 'width' | 'height'): number =>
@@ -138,6 +140,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  added?.remove();
+  added = undefined;
   if (component !== undefined) {
     void unmount(component);
     component = undefined;
@@ -237,9 +241,9 @@ describe('PdfView', () => {
 
   it('pages on when the padding of the view is wider than the gap', async () => {
     const padding = 2 * GAP;
-    const wide = document.createElement('style');
-    wide.textContent = `.pdf-view__scroller { padding: ${String(padding)}px; }`;
-    document.head.append(wide);
+    added = document.createElement('style');
+    added.textContent = `.pdf-view__scroller { padding: ${String(padding)}px; }`;
+    document.head.append(added);
     if (component !== undefined) {
       void unmount(component);
     }
@@ -249,7 +253,6 @@ describe('PdfView', () => {
     const pages = element('.pdf-view__scroller', HTMLElement);
     press(pages, 'PageDown');
     press(pages, 'PageDown');
-    wide.remove();
     expect(scrolledTo).toEqual([start(1, side) - padding, start(2, side) - padding]);
   });
 });
