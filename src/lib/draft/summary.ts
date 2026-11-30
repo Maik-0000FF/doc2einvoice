@@ -7,6 +7,7 @@
 // language files.
 
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
+import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
@@ -226,4 +227,33 @@ const EXAMPLES: Readonly<Record<string, string>> = examples;
  */
 export function exampleOf(identifier: string): string | undefined {
   return Object.hasOwn(EXAMPLES, identifier) ? EXAMPLES[identifier] : undefined;
+}
+
+/** The code list of each coded term, by its identifier, as the model names it. */
+const CODE_LISTS: Readonly<Record<string, string>> = codeLists;
+
+/** The text that says which codes a list holds, by the name of the list. */
+const CODE_LIST_KEYS: Readonly<Record<string, MessageKey>> = {
+  invoiceType: 'draft.codeList.invoiceType',
+  currency: 'draft.codeList.currency',
+  country: 'draft.codeList.country',
+  vatCategory: 'draft.codeList.vatCategory',
+  unit: 'draft.codeList.unit',
+};
+
+/**
+ * The text that says which codes the business term takes, if its values are
+ * codes of a list the model knows.
+ *
+ * | Identifier                        | Text                       |
+ * | --------------------------------- | -------------------------- |
+ * | a coded term (`BT-5`)             | that of its list           |
+ * | any other term (`BT-1`)           | none                       |
+ * | none the model names, `toString`  | none: only own keys        |
+ */
+export function codeListKey(identifier: string): MessageKey | undefined {
+  const list = Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+  return list !== undefined && Object.hasOwn(CODE_LIST_KEYS, list)
+    ? CODE_LIST_KEYS[list]
+    : undefined;
 }

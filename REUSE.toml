@@ -19,6 +19,7 @@ path = [
   "src-tauri/tauri.conf.json",
   "src-tauri/capabilities/**",
   "src/lib/i18n/messages/**",
+  "src/lib/i18n/descriptions/**",
   "src/lib/ipc/bindings/**",
   "tests/conformance/expected/**",
   "vendor/patches/**",

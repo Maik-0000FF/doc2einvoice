@@ -1,0 +1,15 @@
+{
+  "BT-3": "invoiceType",
+  "BT-5": "currency",
+  "BT-6": "currency",
+  "BT-40": "country",
+  "BT-55": "country",
+  "BT-69": "country",
+  "BT-80": "country",
+  "BT-95": "vatCategory",
+  "BT-102": "vatCategory",
+  "BT-118": "vatCategory",
+  "BT-130": "unit",
+  "BT-150": "unit",
+  "BT-151": "vatCategory"
+}

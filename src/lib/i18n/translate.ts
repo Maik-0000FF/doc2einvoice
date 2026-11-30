@@ -4,6 +4,8 @@
 import groupNamesEn from '#lib/ipc/bindings/groups.en.json';
 import termNamesEn from '#lib/ipc/bindings/terms.en.json';
 
+import descriptionsDe from './descriptions/de.json';
+import descriptionsEn from './descriptions/en.json';
 import type { Locale } from './locale.ts';
 import de from './messages/de.json';
 import en from './messages/en.json';
@@ -61,6 +63,24 @@ export const GROUP_NAMES: Readonly<Record<Locale, Readonly<Record<GroupIdentifie
  */
 function nameOf(names: Readonly<Record<string, string>>, identifier: string): string {
   return Object.hasOwn(names, identifier) ? (names[identifier] ?? identifier) : identifier;
+}
+
+/**
+ * What a business term means and what belongs into it, in every language,
+ * in the words of this program. They come step by step: a term without one
+ * has none yet, and every language describes the same terms.
+ */
+export const DESCRIPTIONS: Readonly<
+  Record<Locale, Readonly<Partial<Record<TermIdentifier, string>>>>
+> = {
+  en: descriptionsEn,
+  de: descriptionsDe,
+};
+
+/** What a business term means in the given language, if it is described yet. */
+export function termDescription(locale: Locale, identifier: string): string | undefined {
+  const descriptions: Readonly<Record<string, string>> = DESCRIPTIONS[locale];
+  return Object.hasOwn(descriptions, identifier) ? descriptions[identifier] : undefined;
 }
 
 /** The name of a business term in the given language; its identifier if it has none. */
