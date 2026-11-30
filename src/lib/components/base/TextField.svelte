@@ -17,12 +17,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     value,
     label,
+    placeholder,
     disabled = false,
     oncommit,
   }: {
     value: string;
     /** The name of the field for assistive technology; it has no visible label. */
     label: string;
+    /** What the field shows while it is empty: an example of the form a value takes. */
+    placeholder?: string | undefined;
     disabled?: boolean;
     /** Reports a text; the field waits until the owner has answered. */
     oncommit: (text: string) => Promise<void>;
@@ -76,6 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   class="text-field"
   type="text"
   aria-label={label}
+  {placeholder}
   value={text}
   {disabled}
   oninput={(event) => {
@@ -106,6 +110,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     background: var(--color-surface);
     color: inherit;
     font: inherit;
+  }
+
+  .text-field::placeholder {
+    color: var(--color-text-muted);
   }
 
   .text-field:disabled {

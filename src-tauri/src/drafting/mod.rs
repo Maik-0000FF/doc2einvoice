@@ -8,8 +8,10 @@
 //! - [`document`]: reads the chosen PDF into memory, within limits.
 //! - [`session`]: the draft the window is working on.
 //! - [`edit`]: changes the user makes to it, place by place.
+//! - [`conversion`]: what the draft makes as an invoice, after every change.
 //! - [`view`]: the draft as data for the interface.
 
+pub mod conversion;
 pub mod document;
 pub mod edit;
 pub mod session;
@@ -18,6 +20,7 @@ pub mod view;
 use std::path::Path;
 
 use doc2einvoice_pdf::PageLayout;
+use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, Slot};
 use self::session::{DraftId, DraftSession, Held};
@@ -53,7 +56,8 @@ pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
     outcome.unwrap_or(DraftOutcome::Superseded)
 }
 
-/// Makes a change at a place of the draft named, if that draft is held.
+/// Makes a change at a place of the draft named, if that draft is held, and
+/// describes the whole draft afterwards.
 ///
 /// A draft that is not held any more is answered as superseded. That is also
 /// the answer when the latest file was refused and no draft is held at all,
@@ -66,9 +70,39 @@ pub fn change_value(
     slot: &Slot,
     change: Change,
 ) -> EditOutcome {
-    session
-        .change(id, |held| EditOutcome::of(edit::apply(held, slot, change)))
-        .unwrap_or(EditOutcome::Superseded)
+    let changed = session.change(id, |held| {
+        edit::apply(held, slot, change).map(|()| held.clone())
+    });
+    match changed {
+        Some(Ok(held)) => EditOutcome::Changed {
+            draft: described(id, &held),
+        },
+        Some(Err(error)) => EditOutcome::Refused {
+            refusal: error.into(),
+        },
+        None => EditOutcome::Superseded,
+    }
+}
+
+/// Writes the draft named for a profile, if that draft is held, and
+/// describes the whole draft afterwards. The same profile again changes
+/// nothing and is not counted.
+#[must_use]
+pub fn change_profile(session: &DraftSession, id: DraftId, profile: Profile) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        held.write_for(profile);
+        held.clone()
+    });
+    changed.map_or(EditOutcome::Superseded, |held| EditOutcome::Changed {
+        draft: described(id, &held),
+    })
+}
+
+/// The whole draft as the interface shows it, with what the conversion makes
+/// of it. It is given a copy of the draft held: the conversion runs outside
+/// the lock of the session.
+fn described(id: DraftId, held: &Held) -> InvoiceDraft {
+    InvoiceDraft::of(id, held, &conversion::convert(&held.draft, held.profile))
 }
 
 /// What is held and what is shown of the PDF at the given path.
@@ -82,8 +116,9 @@ fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusa
         .zip(&layouts)
         .map(|(page, layout)| PageNotes::of(page, layout))
         .collect();
-    let view = InvoiceDraft::of(id, &document.file_name, &draft, notes);
-    Ok((Held::read_from(document.file_name, draft), view))
+    let held = Held::read_from(document.file_name, notes, draft);
+    let view = described(id, &held);
+    Ok((held, view))
 }
 
 // The files of the tests are written by the module that writes those the
@@ -129,13 +164,15 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use doc2einvoice_model::bt;
+    use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
     use super::edit::{Change, Slot};
     use super::session::{DraftId, DraftSession};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
-    use super::{change_value, draft_file};
+    use super::{change_profile, change_value, draft_file};
+    use crate::checking::outcome::ProfileKind;
 
     fn written(directory: &TempDir, name: &str, content: &[u8]) -> io::Result<PathBuf> {
         let path = directory.path().join(name);
@@ -171,10 +208,10 @@ mod tests {
 
         assert_eq!(draft.file_name, "invoice.pdf");
         let numbers: Vec<&str> = draft
-            .entries
+            .slots
             .iter()
-            .filter(|entry| entry.number == bt::INVOICE_NUMBER)
-            .map(|entry| entry.text.as_str())
+            .filter(|slot| slot.number == bt::INVOICE_NUMBER)
+            .flat_map(|slot| slot.entries.iter().map(|entry| entry.text.as_str()))
             .collect();
         assert_eq!(numbers, ["RE-1"]);
         // A note for every page, also for one that shows nothing.
@@ -254,7 +291,7 @@ mod tests {
     /// The revision a change answers with, if it was made.
     fn revision_of(outcome: &EditOutcome) -> Option<u64> {
         match outcome {
-            EditOutcome::Changed { slot } => Some(slot.revision),
+            EditOutcome::Changed { draft } => Some(draft.revision),
             EditOutcome::Refused { .. } | EditOutcome::Superseded => None,
         }
     }
@@ -302,6 +339,30 @@ mod tests {
         assert_eq!(
             held_numbers(&session),
             Some(("invoice.pdf".to_owned(), vec!["RE-1".to_owned()]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn another_profile_is_a_change_of_the_draft() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &path);
+        let profile_of = |outcome: &EditOutcome| match outcome {
+            EditOutcome::Changed { draft } => Some((draft.revision, draft.profile)),
+            EditOutcome::Refused { .. } | EditOutcome::Superseded => None,
+        };
+
+        let other = change_profile(&session, id, Profile::XRechnung);
+        let same = change_profile(&session, id, Profile::XRechnung);
+
+        assert_eq!(profile_of(&other), Some((1, ProfileKind::XRechnung)));
+        assert_eq!(profile_of(&same), Some((1, ProfileKind::XRechnung)));
+        let _later = drafted_id(&session, &path);
+        assert_eq!(
+            change_profile(&session, id, Profile::En16931),
+            EditOutcome::Superseded
         );
         Ok(())
     }

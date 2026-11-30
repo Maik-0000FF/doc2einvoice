@@ -197,6 +197,22 @@ pub async fn restore_draft_value(
     change_draft(app, draft, term, within, Change::Restore).await
 }
 
+/// Writes the draft named for another profile.
+#[tauri::command]
+pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::change_profile(
+                &app.state::<DraftSession>(),
+                DraftId::from_number(draft),
+                profile.into(),
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Makes a change at a place of a draft. It runs off the event loop like
 /// the other work on a draft: answers can then arrive in another order than
 /// the changes were made in, and the revision they carry tells which is the

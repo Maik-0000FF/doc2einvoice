@@ -8,15 +8,21 @@ import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
+import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 
 import {
   draftRefusalMessage,
+  adjustmentMessage,
+  conversionMessage,
   editRefusalMessage,
   ORIGIN_KEYS,
   pageNoteMessages,
   pageOf,
   placeOf,
+  placeholderKey,
+  PROBLEM_KEYS,
+  problemTone,
 } from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
@@ -45,7 +51,6 @@ function entry(part: Partial<DraftEntry>): DraftEntry {
     scheme: null,
     origin: 'rule',
     location: null,
-    settable: true,
     ...part,
   };
 }
@@ -160,5 +165,91 @@ describe('editRefusalMessage', () => {
     const keys = EDIT_REFUSALS.map((refusal) => editRefusalMessage(refusal).name);
 
     expect(new Set(keys).size).toBe(EDIT_REFUSALS.length);
+  });
+});
+
+describe('the texts of the conversion', () => {
+  it('give every kind of problem a text of its own', () => {
+    const keys = Object.values(PROBLEM_KEYS);
+
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const locale of LOCALES) {
+      for (const key of keys) {
+        expect(placeholdersOf(MESSAGES[locale][key]), `${locale} ${key}`).toEqual(new Set());
+      }
+    }
+  });
+
+  it.each(['creditNoteSign', 'signByTotals'] as const)(
+    'give the adjustment %s every value its text asks for',
+    (reason) => {
+      const message = adjustmentMessage({ reason, written: '-10.00' });
+
+      for (const locale of LOCALES) {
+        expect(placeholdersOf(MESSAGES[locale][message.name]), locale).toEqual(
+          new Set(['written']),
+        );
+      }
+    },
+  );
+
+  // | Conversion | Problems of places and groups | Text               |
+  it('say whether a draft becomes an invoice, counting what stands in the way', () => {
+    const base: InvoiceDraft = {
+      id: 1,
+      revision: 0,
+      fileName: 'invoice.pdf',
+      profile: 'en16931',
+      conversion: 'complete',
+      slots: [],
+      groupProblems: [],
+      pages: [],
+    };
+    const slot = {
+      number: 1,
+      term: null,
+      within: [],
+      settable: true,
+      entries: [],
+      read: null,
+      problems: ['missing', 'blank'] as const,
+      adjustment: null,
+    };
+
+    expect(conversionMessage(base)).toEqual({ name: 'draft.conversion.complete' });
+    expect(conversionMessage({ ...base, conversion: 'failed' })).toEqual({
+      name: 'draft.conversion.failed',
+    });
+    expect(
+      conversionMessage({
+        ...base,
+        conversion: 'incomplete',
+        slots: [{ ...slot, problems: [...slot.problems] }],
+        groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
+      }),
+    ).toEqual({ name: 'draft.conversion.incomplete', values: { count: 3 } });
+  });
+});
+
+describe('problemTone and placeholderKey', () => {
+  it('show a value still to be filled in as a task and every other problem as an error', () => {
+    const tones = Object.keys(PROBLEM_KEYS).map((kind) => [kind, problemTone(kind as never)]);
+    const warnings = tones.filter(([, tone]) => tone === 'warning').map(([kind]) => kind);
+
+    expect(warnings).toEqual(['missing', 'gap']);
+  });
+
+  // | Data type                                 | Example shown  |
+  it.each([
+    ['date', 'draft.placeholder.date'],
+    ['amount', 'draft.placeholder.number'],
+    ['unitPriceAmount', 'draft.placeholder.number'],
+    ['quantity', 'draft.placeholder.number'],
+    ['percentage', 'draft.placeholder.number'],
+    ['text', undefined],
+    ['identifier', undefined],
+    ['code', undefined],
+  ] as const)('gives a field of type %s the example %s', (dataType, key) => {
+    expect(placeholderKey(dataType)).toBe(key);
   });
 });

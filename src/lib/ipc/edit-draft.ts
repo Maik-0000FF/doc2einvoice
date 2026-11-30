@@ -6,11 +6,13 @@ import { invoke } from '@tauri-apps/api/core';
 import type { EditOutcome } from './bindings/EditOutcome.ts';
 import type { EntryScheme } from './bindings/EntryScheme.ts';
 import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
+import type { ProfileKind } from './bindings/ProfileKind.ts';
 
 // Names of the commands as registered by the application core.
 const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
 const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
+const SET_DRAFT_PROFILE_COMMAND = 'set_draft_profile';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -39,4 +41,9 @@ export function removeDraftValue(place: DraftPlace): Promise<EditOutcome> {
 /** Brings back what was read at a place. */
 export function restoreDraftValue(place: DraftPlace): Promise<EditOutcome> {
   return invoke<EditOutcome>(RESTORE_DRAFT_VALUE_COMMAND, { ...place });
+}
+
+/** Writes the draft for another profile. */
+export function setDraftProfile(draft: number, profile: ProfileKind): Promise<EditOutcome> {
+  return invoke<EditOutcome>(SET_DRAFT_PROFILE_COMMAND, { draft, profile });
 }

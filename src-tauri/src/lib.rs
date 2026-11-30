@@ -72,6 +72,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::library_notices,
             commands::remove_draft_value,
             commands::restore_draft_value,
+            commands::set_draft_profile,
             commands::set_draft_value,
         ])
         .setup(move |app| Ok(watch_at_setup.start(app.handle())?))
