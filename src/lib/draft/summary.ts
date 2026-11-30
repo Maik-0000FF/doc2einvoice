@@ -10,6 +10,8 @@ import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summa
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
+import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
+import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 
@@ -62,9 +64,10 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
 
 /**
  * Where a value stands, as the groups of the standard name it: `BG-25 2` for
- * the second invoice line, nothing for a value of the invoice itself.
+ * the second invoice line, nothing for a value of the invoice itself. It
+ * names the place of an entry or of a row of the table alike.
  */
-export function placeOf(entry: DraftEntry): string {
+export function placeOf(entry: { readonly within: readonly EntryPlace[] }): string {
   return entry.within
     .map((place) => `${place.groupIdentifier} ${String(place.occurrence.index + FIRST_SHOWN)}`)
     .join(PLACE_SEPARATOR);
@@ -96,4 +99,22 @@ export function pageNoteMessages(pages: readonly PageNotes[]): Message[] {
         values: { page: index + FIRST_SHOWN, count: notes[kind] },
       })),
   );
+}
+
+/** The text that tells the user why a change of a draft was not made. */
+export function editRefusalMessage(refusal: EditRefusal): Message {
+  switch (refusal.reason) {
+    case 'unknownTerm':
+      return { name: 'draft.edit.refusal.unknownTerm' };
+    case 'misplaced':
+      return { name: 'draft.edit.refusal.misplaced' };
+    case 'tooLong':
+      return { name: 'draft.edit.refusal.tooLong', values: { limit: refusal.limit } };
+    case 'nothingThere':
+      return { name: 'draft.edit.refusal.nothingThere' };
+    case 'nothingToRestore':
+      return { name: 'draft.edit.refusal.nothingToRestore' };
+    case 'internal':
+      return { name: 'draft.edit.refusal.internal' };
+  }
 }

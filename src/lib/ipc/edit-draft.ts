@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { invoke } from '@tauri-apps/api/core';
+
+import type { EditOutcome } from './bindings/EditOutcome.ts';
+import type { EntryScheme } from './bindings/EntryScheme.ts';
+import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
+
+// Names of the commands as registered by the application core.
+const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
+const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
+const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
+
+/**
+ * A place of a draft: the draft, the number of the business term and the
+ * occurrences of the groups it stands in, exactly as the draft named them.
+ */
+export interface DraftPlace {
+  readonly draft: number;
+  readonly term: number;
+  readonly within: readonly GroupOccurrence[];
+}
+
+/** Sets the value of the user at a place: it takes the place of what stood there. */
+export function setDraftValue(
+  place: DraftPlace,
+  text: string,
+  scheme: EntryScheme | null,
+): Promise<EditOutcome> {
+  return invoke<EditOutcome>(SET_DRAFT_VALUE_COMMAND, { ...place, text, scheme });
+}
+
+/** Removes what stands at a place: the value does not belong into the invoice. */
+export function removeDraftValue(place: DraftPlace): Promise<EditOutcome> {
+  return invoke<EditOutcome>(REMOVE_DRAFT_VALUE_COMMAND, { ...place });
+}
+
+/** Brings back what was read at a place. */
+export function restoreDraftValue(place: DraftPlace): Promise<EditOutcome> {
+  return invoke<EditOutcome>(RESTORE_DRAFT_VALUE_COMMAND, { ...place });
+}

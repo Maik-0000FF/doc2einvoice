@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type = 'button',
     disabled = false,
     busy = false,
+    label,
     onclick,
   }: {
     children: Snippet;
@@ -23,6 +24,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled?: boolean;
     /** The action of the button is running; it cannot be pressed meanwhile. */
     busy?: boolean;
+    /**
+     * The name of the button for assistive technology, where its visible
+     * text is the same on many buttons ("Restore" in every row). It has to
+     * contain the visible text, so that a user who speaks that text still
+     * finds the button (WCAG 2.5.3, label in name).
+     */
+    label?: string;
     onclick?: () => void;
   } = $props();
 </script>
@@ -32,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   class:button--busy={busy}
   {type}
   disabled={disabled || busy}
+  aria-label={label}
   {onclick}
 >
   {@render children()}

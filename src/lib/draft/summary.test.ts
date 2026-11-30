@@ -7,9 +7,17 @@ import { LOCALES } from '#lib/i18n/locale.ts';
 import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
+import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 
-import { draftRefusalMessage, ORIGIN_KEYS, pageNoteMessages, pageOf, placeOf } from './summary.ts';
+import {
+  draftRefusalMessage,
+  editRefusalMessage,
+  ORIGIN_KEYS,
+  pageNoteMessages,
+  pageOf,
+  placeOf,
+} from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
 // does not compile in `draftRefusalMessage` before it is added there.
@@ -116,5 +124,33 @@ describe('the names of the origins', () => {
     const texts = Object.values(ORIGIN_KEYS);
 
     expect(new Set(texts).size).toBe(texts.length);
+  });
+});
+
+// One of every reason a change of a draft is refused. A reason the core gains
+// does not compile in `editRefusalMessage` before it is added there.
+const EDIT_REFUSALS: readonly EditRefusal[] = [
+  { reason: 'unknownTerm' },
+  { reason: 'misplaced' },
+  { reason: 'tooLong', limit: 10_000 },
+  { reason: 'nothingThere' },
+  { reason: 'nothingToRestore' },
+  { reason: 'internal' },
+];
+
+describe('editRefusalMessage', () => {
+  it.each(EDIT_REFUSALS)('gives $reason every value its text asks for', (refusal) => {
+    const message = editRefusalMessage(refusal);
+    const given = new Set(Object.keys(message.values ?? {}));
+
+    for (const locale of LOCALES) {
+      expect(placeholdersOf(MESSAGES[locale][message.name]), locale).toEqual(given);
+    }
+  });
+
+  it('gives every refusal a text of its own', () => {
+    const keys = EDIT_REFUSALS.map((refusal) => editRefusalMessage(refusal).name);
+
+    expect(new Set(keys).size).toBe(EDIT_REFUSALS.length);
   });
 });
