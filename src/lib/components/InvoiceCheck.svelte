@@ -20,6 +20,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     busy = $bindable(false),
+    showing = $bindable(false),
+    starting = $bindable(true),
   }: {
     /**
      * A check runs, and nothing starts another one meanwhile. The file dialog
@@ -27,11 +29,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * itself.
      */
     busy?: boolean;
+    /**
+     * A result of a check is shown. A refusal or a failure alone is no
+     * result: its note stands, and nothing else.
+     */
+    showing?: boolean;
+    /**
+     * The file the program was started with is still being asked for or
+     * checked, so that nothing else is shown before its result.
+     */
+    starting?: boolean;
   } = $props();
   let check = $state<InvoiceCheck>();
   let refusal = $state<Refusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
+
+  $effect.pre(() => {
+    showing = check !== undefined;
+  });
 
   const refused = $derived(refusal === undefined ? undefined : refusalMessage(refusal));
 
@@ -80,7 +96,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Asked once, when the window comes up.
-  void run(checkStartFile);
+  void run(checkStartFile).finally(() => {
+    starting = false;
+  });
 </script>
 
 <section class="check" aria-busy={busy}>

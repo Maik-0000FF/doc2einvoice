@@ -89,6 +89,10 @@
      A button of the ribbon is at least this wide, so that short names do not
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
+
+  /* A tile of the start screen (Tile.svelte): wide enough for a line of text
+     below its title. */
+  --tile-width: 16rem;
   --menu-min-width: 14rem;
   --menu-shadow: var(--shadow-raised);
   /* How much of a folded text is shown at once; the rest scrolls. */

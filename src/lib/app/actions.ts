@@ -3,7 +3,7 @@
 
 // What the window can do, once: the file menu, the ribbon, the keys and the
 // hints are all taken from here. A new action is one entry in `APP_ACTIONS`
-// and one place in `RIBBON` or `FILE_MENU`, or both.
+// and one place in `RIBBON`, `FILE_MENU` or `START_TILES`, or several.
 
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
@@ -107,6 +107,9 @@ export const FILE_MENU: readonly (AppAction | 'separator')[] = [
   'separator',
   'quit',
 ];
+
+/** The tiles of the start screen, from left to right. */
+export const START_TILES: readonly AppAction[] = ['open', 'check'];
 
 /** Whether an action can be started now. */
 export function canStart(state: AppActionState): boolean {
