@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::file;
@@ -77,16 +77,20 @@ pub enum Appearance {
     Dark,
 }
 
-/// The settings of the user.
+/// The settings of the user. Each is read on its own (`lenient`): one that
+/// is missing or not readable takes its default, and the others stay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct Settings {
     /// The language of the interface.
+    #[serde(deserialize_with = "lenient")]
     pub language: Language,
     /// How numbers and dates are shown and read.
+    #[serde(deserialize_with = "lenient")]
     pub notation: Notation,
     /// Light, dark or as the system is.
+    #[serde(deserialize_with = "lenient")]
     pub appearance: Appearance,
 }
 
@@ -102,25 +106,20 @@ impl Settings {
     /// | no object (a list, a number, broken JSON)     | all by default               |
     #[must_use]
     pub fn from_json(bytes: &[u8]) -> Self {
-        if let Ok(settings) = serde_json::from_slice::<Self>(bytes) {
-            return settings;
-        }
-        let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(bytes) else {
-            return Self::default();
-        };
-        Self {
-            language: setting(&map, "language"),
-            notation: setting(&map, "notation"),
-            appearance: setting(&map, "appearance"),
-        }
+        serde_json::from_slice(bytes).unwrap_or_default()
     }
 }
 
-/// One setting of a file, or its default where it is missing or not readable.
-fn setting<T: DeserializeOwned + Default>(map: &Map<String, Value>, key: &str) -> T {
-    map.get(key)
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .unwrap_or_default()
+/// One setting as the file holds it, or its default where it is not readable:
+/// any JSON value is taken, so a setting of an unknown value never spoils the
+/// others.
+fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// The settings kept, held while the program runs.
@@ -153,19 +152,20 @@ impl SettingsStore {
         self.kept.lock().map(|kept| *kept).unwrap_or_default()
     }
 
-    /// Keeps the settings: held at once, and written whole.
+    /// Keeps the settings: written whole, and held once they are written, so
+    /// that the core never holds what the disk does not.
     ///
     /// # Errors
     ///
-    /// The error of writing them. They are held all the same.
+    /// The error of writing them; the settings kept before stay then.
     pub fn keep(&self, settings: Settings) -> io::Result<()> {
+        if let Some(path) = &self.file {
+            write(path, settings)?;
+        }
         if let Ok(mut kept) = self.kept.lock() {
             *kept = settings;
         }
-        match &self.file {
-            Some(path) => write(path, settings),
-            None => Ok(()),
-        }
+        Ok(())
     }
 }
 
@@ -189,6 +189,20 @@ mod tests {
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
+    }
+
+    /// The file the defaults are written to, next to the bindings: the
+    /// interface takes them from there, so that a default is set once.
+    const DEFAULTS_FILE: &str = "settings-defaults.json";
+
+    #[test]
+    fn the_defaults_are_written_for_the_interface() -> io::Result<()> {
+        let defaults =
+            serde_json::to_string_pretty(&Settings::default()).map_err(io::Error::other)?;
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(DEFAULTS_FILE),
+            format!("{defaults}\n"),
+        )
     }
 
     #[test]
@@ -217,7 +231,14 @@ mod tests {
                 ..Settings::default()
             }
         );
-        for broken in ["", "not json", "[1]", "7", r#"{"language":5}"#] {
+        assert_eq!(
+            read(r#"{"language":"german","appearance":[1]}"#),
+            Settings {
+                language: Language::German,
+                ..Settings::default()
+            }
+        );
+        for broken in ["", "not json", "[1]", "7", "null", r#"{"language":5}"#] {
             assert_eq!(read(broken), Settings::default(), "{broken}");
         }
     }
@@ -236,6 +257,13 @@ mod tests {
         store.keep(settings)?;
         assert_eq!(SettingsStore::load(Some(path.clone())).settings(), settings);
         assert!(!path.with_extension(file::PENDING_EXTENSION).exists());
+        // A setting not written is not held either.
+        let blocked = folder.path().join("blocked");
+        fs::write(&blocked, b"a file, no folder")?;
+        let store = SettingsStore::load(Some(blocked.join(SETTINGS_FILE)));
+        assert!(store.keep(settings).is_err());
+        assert_eq!(store.settings(), Settings::default());
+
         fs::write(&path, b"broken")?;
         assert_eq!(
             SettingsStore::load(Some(path)).settings(),

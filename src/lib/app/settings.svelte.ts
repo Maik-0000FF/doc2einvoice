@@ -6,15 +6,16 @@
 // sees them. Only Apply and OK keep what is shown; Cancel shows the kept
 // again. So a setting only tried out never reaches the disk.
 
+import defaults from '#lib/ipc/bindings/settings-defaults.json';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 import { keepSettings } from '#lib/ipc/settings.ts';
 
-/** The settings before the user chose any; the core's defaults are the same. */
-export const DEFAULT_SETTINGS: Settings = {
-  language: 'system',
-  notation: 'automatic',
-  appearance: 'system',
-};
+/**
+ * The settings before the user chose any: those of the core, written next to
+ * the bindings by its tests, so that each default is set once. JSON knows no
+ * names of a union, only strings; the core wrote them from the same type.
+ */
+export const DEFAULT_SETTINGS = defaults as Settings;
 
 let kept = $state<Settings>(DEFAULT_SETTINGS);
 let shown = $state<Settings>(DEFAULT_SETTINGS);

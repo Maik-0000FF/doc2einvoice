@@ -4,7 +4,8 @@ import type { Language } from "./Language";
 import type { Notation } from "./Notation";
 
 /**
- * The settings of the user.
+ * The settings of the user. Each is read on its own (`lenient`): one that
+ * is missing or not readable takes its default, and the others stay.
  */
 export type Settings = { 
 /**
