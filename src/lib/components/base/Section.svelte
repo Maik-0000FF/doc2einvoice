@@ -20,8 +20,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // as the model draws it: a heading that opens and closes it, after the ARIA
   // pattern "disclosure": an arrow, the title in small capitals, a line to
   // the edge, and what it holds on the right; its content below, drawn only
-  // while it is open. It starts open; what the user chose is kept by its key. The heading is a row of a list (states.css, kind
-  // `item`); its level says how deep the section stands.
+  // while it is open. It starts open; what the user chose is kept by its
+  // key. The heading is a row of a list (states.css, kind `item`); its level
+  // says how deep the section stands.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { Snippet } from 'svelte';
