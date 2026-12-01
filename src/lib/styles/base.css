@@ -55,8 +55,6 @@ textarea {
   outline-offset: var(--focus-ring-offset);
 }
 
-/* A path, an address or an identifier is one word that may be longer than the
-   space it is shown in. The building blocks take this rule from here. */
 /* Every area that scrolls is one (scroll-area.ts): it scrolls along the axes
    it names, and the bar of the system is hidden; its own bar is drawn there
    and here, the same in every area. */
@@ -114,6 +112,18 @@ textarea {
   left: 0;
 }
 
+/* In the high contrast of the system, the colours of the page give way to
+   those of the system: the thumb takes the colour of its text, so that it
+   stands out from any ground. */
+@media (forced-colors: active) {
+  .scroll-bar__thumb {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+/* A path, an address or an identifier is one word that may be longer than the
+   space it is shown in. The building blocks take this rule from here. */
 .long-words {
   overflow-wrap: anywhere;
 }
