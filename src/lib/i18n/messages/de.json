@@ -146,6 +146,7 @@
   "draft.pdf.undrawable": "Die Seiten dieser PDF können nicht angezeigt werden.",
   "draft.pdf.view": "Seiten der PDF",
   "draft.pdf.tools": "Werkzeuge der PDF-Ansicht",
+  "draft.pdf.split": "Breite der PDF neben dem Formular",
   "draft.pdf.zoom": "Zoom",
   "draft.pdf.zoomHint": "Wie groß die Seiten gezeigt werden.",
   "draft.pdf.zoomWidth": "Seitenbreite",

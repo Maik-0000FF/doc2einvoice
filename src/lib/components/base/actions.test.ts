@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { readdirSync, readFileSync } from 'node:fs';
+
 import ChevronDown from '@lucide/svelte/icons/chevron-down';
 import { describe, expect, it } from 'vitest';
 
@@ -57,5 +59,17 @@ describe('hintOf', () => {
 
   it('gives the hint alone to an action without keys', () => {
     expect(hintOf(ACTIONS.silent, say, false)).toBe('draft.pdf.nextHint');
+  });
+});
+
+describe('the key a part of the interface is pressed with', () => {
+  // Three times a block wrote its own copy of the fields of a key pressed;
+  // they are one shape, declared once, here.
+  it('is declared once, in actions.ts', () => {
+    const folder = new URL('./', import.meta.url);
+    const copies = readdirSync(folder)
+      .filter((name) => name.endsWith('.ts') && name !== 'actions.ts')
+      .filter((name) => /\bctrlKey: boolean;/u.test(readFileSync(new URL(name, folder), 'utf8')));
+    expect(copies).toEqual([]);
   });
 });

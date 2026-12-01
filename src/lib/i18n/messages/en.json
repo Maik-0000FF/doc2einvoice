@@ -146,6 +146,7 @@
   "draft.pdf.undrawable": "The pages of this PDF cannot be shown.",
   "draft.pdf.view": "Pages of the PDF",
   "draft.pdf.tools": "Tools of the PDF view",
+  "draft.pdf.split": "Width of the PDF beside the form",
   "draft.pdf.zoom": "Zoom",
   "draft.pdf.zoomHint": "How large the pages are shown.",
   "draft.pdf.zoomWidth": "Page width",

@@ -84,6 +84,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
+  import { SPLIT_DEFAULT } from './base/split.ts';
+  import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Table from './base/Table.svelte';
   import type { RowKey, TableColumn } from './base/table.ts';
@@ -125,6 +127,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let failure = $state<string>();
   // Set if a file of the list was asked for that is no longer there.
   let gone = $state(false);
+  // The share of the PDF in the width beside the form; kept while the PDF is
+  // hidden, for when it is shown again.
+  let pdfShare = $state(SPLIT_DEFAULT);
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -572,7 +577,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
+    <div class="draft__panes" class:draft__panes--pdf={pdfShown} style:--pdf-share={pdfShare}>
       {#if pdfShown}
         <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
           <!-- A new draft gets a view of its own: nothing of the pages of the
@@ -592,6 +597,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {/key}
           {/if}
         </div>
+        <Splitter bind:share={pdfShare} label={i18n.t('draft.pdf.split')} />
       {/if}
       <div class="draft__form">
         <FactList {facts} />
@@ -656,8 +662,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* Beside the PDF: the PDF, the gutter and the form; the PDF takes its
+     share of the width both leave the gutter, the form the rest, and neither
+     goes below its least width, also when the window is made narrower after
+     the line was moved. */
   .draft__panes--pdf {
-    grid-template-columns: var(--pdf-pane-width) minmax(0, 1fr);
+    grid-template-columns:
+      minmax(
+        0,
+        clamp(
+          var(--split-min-first),
+          (100% - var(--split-gutter)) * var(--pdf-share),
+          100% - var(--split-gutter) - var(--split-min-second)
+        )
+      )
+      var(--split-gutter)
+      minmax(0, 1fr);
+    column-gap: 0;
   }
 
   .draft__pdf {

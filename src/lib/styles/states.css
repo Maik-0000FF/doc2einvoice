@@ -21,6 +21,8 @@
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
+ * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
+ * |           |                  |                           | soft accent                 |                  |
  *
  * Running (`aria-busy="true"`) goes before disabled: fully opaque, the
  * pointer shows it is busy. Hover, focus and on never look the same, so a
@@ -128,6 +130,18 @@
 
 [data-control] :disabled {
   cursor: not-allowed;
+}
+
+/* A gutter between two sides: the pointer says it moves the line; under the
+   pointer, with the focus and while dragged it takes the soft accent, as the
+   model draws it. Dragged is set by the block (`data-dragging`), since a
+   pressed button is not reliably `:active` while the pointer is captured. */
+[data-control='gutter'] {
+  cursor: col-resize;
+}
+
+[data-control='gutter']:is(:hover, :focus-visible, [data-dragging]) {
+  background: var(--color-accent-soft);
 }
 
 /* Disabled: half opaque, as the model draws it; the pointer says why. */
