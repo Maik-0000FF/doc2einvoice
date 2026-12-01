@@ -91,6 +91,11 @@
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
   --menu-shadow: var(--shadow-raised);
+
+  /* A tile of the start screen (Tile.svelte): wide enough for a line of text
+     below its title. */
+  --tile-width: 16rem;
+
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
   --content-width: 60rem;

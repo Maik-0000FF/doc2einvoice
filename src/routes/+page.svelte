@@ -9,6 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Note from '#lib/components/base/Note.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
+  import StartScreen from '#lib/components/StartScreen.svelte';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -28,13 +29,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let draft = $state<{ open: () => void; togglePdf: () => void }>();
   let checking = $state(false);
   let reading = $state(false);
-  let pdfAvailable = $state(false);
   let pdfShown = $state(true);
+  let checkShowing = $state(false);
+  let draftShowing = $state(false);
+  let starting = $state(true);
 
   const states: AppActionStates = $derived({
     open: { available: true, running: reading },
     check: { available: true, running: checking },
-    togglePdf: { available: pdfAvailable, running: false, pressed: pdfAvailable && pdfShown },
+    togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
     about: { available: true, running: false },
     quit: { available: true, running: false },
   });
@@ -81,8 +84,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {i18n.t('app.quitFailed', { detail: closeFailure })}
         </Note>
       {/if}
-      <InvoiceCheck bind:this={check} bind:busy={checking} />
-      <InvoiceDraft bind:this={draft} bind:busy={reading} bind:pdfAvailable bind:pdfShown />
+      <!-- The start screen stands while nothing is open:
+
+           | State                                              | Start screen  |
+           | -------------------------------------------------- | ------------- |
+           | nothing read, nothing checked                      | yes           |
+           | started with a file, its check still runs          | no, no flash  |
+           | started without one, the core not answered yet     | no (one call) |
+           | a file is read or checked                          | yes, busy     |
+           | reading or checking refused or failed, nothing     | yes, the note |
+           | else open                                          | below it      |
+           | the file dialog cancelled                          | unchanged     |
+           | a draft is shown                                   | no            |
+           | a result of a check is shown                       | no            | -->
+      {#if !starting && !checkShowing && !draftShowing}
+        <StartScreen {states} onaction={act} />
+      {/if}
+      <InvoiceCheck
+        bind:this={check}
+        bind:busy={checking}
+        bind:showing={checkShowing}
+        bind:starting
+      />
+      <InvoiceDraft
+        bind:this={draft}
+        bind:busy={reading}
+        bind:pdfShown
+        bind:showing={draftShowing}
+      />
     </main>
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />

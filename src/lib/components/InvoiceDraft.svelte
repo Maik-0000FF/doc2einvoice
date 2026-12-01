@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // or taken over; what stands there can only be removed.
   //
   // The window starts a reading with `open` and shows or hides the PDF with
-  // `togglePdf`; it reads `busy`, `pdfAvailable` and `pdfShown` to show
+  // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
   // where these stand.
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
@@ -91,8 +91,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     busy = $bindable(false),
-    pdfAvailable = $bindable(false),
     pdfShown = $bindable(true),
+    showing = $bindable(false),
   }: {
     /**
      * A file is read, and nothing starts another reading meanwhile. The file
@@ -101,10 +101,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * is chosen, so nothing in the table can be changed meanwhile either.
      */
     busy?: boolean;
-    /** A draft is shown, so there is a PDF to show beside it. */
-    pdfAvailable?: boolean;
     /** The pages are shown beside the form until the user hides them. */
     pdfShown?: boolean;
+    /**
+     * A draft is shown, so there is a PDF to show beside it. A refusal or a
+     * failure alone is no draft: its note stands, and nothing else.
+     */
+    showing?: boolean;
   } = $props();
   let shown = $state<Shown>();
   let refusal = $state<DraftRefusal>();
@@ -213,7 +216,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   ]);
 
   $effect.pre(() => {
-    pdfAvailable = draft !== undefined;
+    showing = draft !== undefined;
   });
 
   /** Lets the user choose a PDF and reads the invoice on it. */
