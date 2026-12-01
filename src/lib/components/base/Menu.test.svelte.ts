@@ -63,8 +63,8 @@ beforeEach(() => {
     props: {
       label: 'File',
       entries: ENTRIES,
-      onchoose: (id: string) => {
-        chosen.push(id);
+      onchoose: (id: unknown) => {
+        chosen.push(String(id));
       },
     },
   });

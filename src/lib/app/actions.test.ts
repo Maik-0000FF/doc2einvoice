@@ -55,7 +55,7 @@ describe('appActionOfKey', () => {
 describe('the tables of the window', () => {
   const placed = [
     ...RIBBON.flatMap((tab) => tab.groups.flatMap((group) => group.actions)),
-    ...FILE_MENU.filter((entry) => entry !== 'separator'),
+    ...FILE_MENU.filter((entry) => entry !== 'separator' && entry !== 'recent'),
   ];
 
   it('give every action placed a button', () => {

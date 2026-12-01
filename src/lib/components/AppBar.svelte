@@ -14,12 +14,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     appActionOfKey,
     canStart,
     FILE_MENU,
+    RECENT_ACTION,
+    RECENT_MENU_COUNT,
     RIBBON,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+  import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
   import Button from './base/Button.svelte';
   import Menu from './base/Menu.svelte';
@@ -28,10 +31,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     states,
     onaction,
+    recent,
+    onrecent,
   }: {
     states: AppActionStates;
     onaction: (action: AppAction) => void;
+    /** The files opened last; the menu names the first few. */
+    recent: readonly RecentEntry[];
+    onrecent: (entry: RecentEntry) => void;
   } = $props();
+
+  /** What an entry of the menu does: an action, or opening a file again. */
+  type Choice = AppAction | RecentEntry;
 
   const say = (key: MessageKey, values?: MessageValues): string => i18n.t(key, values);
 
@@ -40,20 +51,54 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return button === undefined ? action : say(button.label);
   }
 
+  function recentEntries(): MenuEntry<Choice>[] {
+    const shown = recent.slice(0, RECENT_MENU_COUNT);
+    if (shown.length === 0) {
+      return [];
+    }
+    return [
+      ...shown.map((entry): MenuEntry<Choice> => {
+        const action = RECENT_ACTION[entry.kind];
+        return {
+          kind: 'item',
+          id: entry,
+          label: entry.fileName,
+          icon: APP_ACTIONS[action].button?.icon,
+          disabled: entry.missing || !canStart(states[action]),
+        };
+      }),
+      { kind: 'separator' },
+    ];
+  }
+
   const menuEntries = $derived(
-    FILE_MENU.map((entry): MenuEntry<AppAction> =>
-      entry === 'separator'
-        ? { kind: 'separator' }
-        : {
-            kind: 'item',
-            id: entry,
-            label: labelOf(entry),
-            icon: APP_ACTIONS[entry].button?.icon,
-            keys: keysOf(APP_ACTIONS[entry], say, MAC_OS),
-            disabled: !canStart(states[entry]),
-          },
-    ),
+    FILE_MENU.flatMap((entry): MenuEntry<Choice>[] => {
+      if (entry === 'separator') {
+        return [{ kind: 'separator' }];
+      }
+      if (entry === 'recent') {
+        return recentEntries();
+      }
+      return [
+        {
+          kind: 'item',
+          id: entry,
+          label: labelOf(entry),
+          icon: APP_ACTIONS[entry].button?.icon,
+          keys: keysOf(APP_ACTIONS[entry], say, MAC_OS),
+          disabled: !canStart(states[entry]),
+        },
+      ];
+    }),
   );
+
+  function choose(choice: Choice): void {
+    if (typeof choice === 'string') {
+      onaction(choice);
+    } else {
+      onrecent(choice);
+    }
+  }
 
   const tabs = $derived(
     RIBBON.map((tab) => ({
@@ -94,7 +139,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <header class="app-bar">
   <div class="app-bar__menu">
-    <Menu label={say('app.menu')} entries={menuEntries} onchoose={onaction} />
+    <Menu label={say('app.menu')} entries={menuEntries} onchoose={choose} />
   </div>
   <div class="app-bar__ribbon">
     <Ribbon label={say('app.ribbon')} {tabs} item={control} />

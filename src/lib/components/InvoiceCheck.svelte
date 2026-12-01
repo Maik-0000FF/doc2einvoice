@@ -14,6 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
   import { checkInvoice, checkInvoiceAgain, checkStartFile } from '#lib/ipc/check-invoice.ts';
+  import { checkRecent } from '#lib/ipc/recent-files.ts';
 
   import Note from './base/Note.svelte';
   import CheckResult from './CheckResult.svelte';
@@ -89,6 +90,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** Lets the user choose an invoice and checks it. */
   export function open(): void {
     void run(checkInvoice);
+  }
+
+  /** Checks the invoice of an entry of the files opened last. */
+  export function openRecent(id: number): void {
+    void run(() => checkRecent(id));
   }
 
   function again(profile: ProfileKind): void {

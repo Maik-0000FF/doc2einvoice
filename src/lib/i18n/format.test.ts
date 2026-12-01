@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatDate } from './format.ts';
+import { formatDate, formatMoment } from './format.ts';
 
 describe('formatDate', () => {
   it('writes a date the way the language does', () => {
@@ -27,5 +27,23 @@ describe('formatDate', () => {
     ' 2026-10-12',
   ])('leaves %j unchanged', (text) => {
     expect(formatDate(text, 'en')).toBe(text);
+  });
+});
+
+describe('formatMoment', () => {
+  // The time zone of the computer decides the hour, so the day is asked of
+  // a moment in the middle of one.
+  const NOON = 1796126400;
+
+  it('writes the day and the time the way the language does', () => {
+    const written = formatMoment(NOON, 'en');
+    expect(written).toContain('2026');
+    expect(written).toContain('Dec');
+    expect(formatMoment(NOON, 'de')).toContain('12.2026');
+  });
+
+  it('writes nothing for what is no moment', () => {
+    expect(formatMoment(Number.NaN, 'en')).toBe('');
+    expect(formatMoment(Number.POSITIVE_INFINITY, 'en')).toBe('');
   });
 });

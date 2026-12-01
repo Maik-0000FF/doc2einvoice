@@ -19,6 +19,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
+import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
 import AppBar from './AppBar.svelte';
 
@@ -31,17 +32,40 @@ const STATES: AppActionStates = {
   quit: READY,
 };
 
+const ENTRIES: readonly RecentEntry[] = [
+  {
+    id: 4,
+    kind: 'pdf',
+    fileName: 'march.pdf',
+    folderName: 'invoices',
+    openedAt: 1796126400,
+    missing: false,
+  },
+  {
+    id: 2,
+    kind: 'xml',
+    fileName: 'gone.xml',
+    folderName: 'old',
+    openedAt: 1796040000,
+    missing: true,
+  },
+];
+
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
-let reported: AppAction[];
+let reported: (AppAction | number)[];
 
-function draw(states: AppActionStates): void {
+function draw(states: AppActionStates, recent: readonly RecentEntry[] = []): void {
   component = mount(AppBar, {
     target,
     props: {
       states,
       onaction: (action: AppAction) => {
         reported.push(action);
+      },
+      recent,
+      onrecent: (entry: RecentEntry) => {
+        reported.push(entry.id);
       },
     },
   });
@@ -118,6 +142,19 @@ describe('AppBar', () => {
     dialog.setAttribute('open', '');
     pressCtrl('o');
     expect(reported).toEqual(['open']);
+  });
+
+  it('names the files opened last in the file menu, and opens one chosen', () => {
+    draw(STATES, ENTRIES);
+    target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click();
+    flushSync();
+    const entries = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const names = entries.map((entry) => entry.textContent.trim());
+    expect(names.slice(2, 4)).toEqual(['march.pdf', 'gone.xml']);
+    expect(entries[3]?.getAttribute('aria-disabled')).toBe('true');
+    entries[2]?.click();
+    flushSync();
+    expect(reported).toEqual([4]);
   });
 
   it('reports an entry chosen in the file menu', () => {

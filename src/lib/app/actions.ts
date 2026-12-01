@@ -19,6 +19,7 @@ import {
   MAC_OS,
 } from '#lib/components/base/actions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
+import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 
 /** What the window can do. */
 export type AppAction = 'open' | 'check' | 'togglePdf' | 'about' | 'quit';
@@ -98,11 +99,16 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   },
 ];
 
-/** The file menu, from top to bottom; a line parts groups of entries. */
-export const FILE_MENU: readonly (AppAction | 'separator')[] = [
+/**
+ * The file menu, from top to bottom; a line parts groups of entries. `recent`
+ * stands for the files opened last, as a group of its own with a line after
+ * it, and for nothing while there are none.
+ */
+export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'open',
   'check',
   'separator',
+  'recent',
   'about',
   'separator',
   'quit',
@@ -110,6 +116,18 @@ export const FILE_MENU: readonly (AppAction | 'separator')[] = [
 
 /** The tiles of the start screen, from left to right. */
 export const START_TILES: readonly AppAction[] = ['open', 'check'];
+
+/** How many of the files opened last the file menu names; the start screen names all. */
+export const RECENT_MENU_COUNT = 5;
+
+/**
+ * The action a file opened last is opened again with: its icon and its state
+ * are those of the action.
+ */
+export const RECENT_ACTION: Readonly<Record<RecentKind, AppAction>> = {
+  pdf: 'open',
+  xml: 'check',
+};
 
 /** Whether an action can be started now. */
 export function canStart(state: AppActionState): boolean {

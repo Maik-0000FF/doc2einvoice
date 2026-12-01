@@ -11,6 +11,8 @@ const START_OF_DAY_UTC = 'T00:00:00Z';
 
 const UTC = 'UTC';
 
+const MILLISECONDS_PER_SECOND = 1000;
+
 /**
  * Writes a date of the form `YYYY-MM-DD` the way the language writes dates,
  * with the month spelled out.
@@ -40,4 +42,24 @@ export function formatDate(isoDate: string, locale: Locale): string {
 /** The day of a point in time, in universal time, as `YYYY-MM-DD`. */
 function isoDateOf(date: Date): string {
   return date.toISOString().slice(0, ISO_DATE_LENGTH);
+}
+
+/**
+ * Writes a moment, given in seconds since 1970, as a date and a time of day
+ * in the way the language writes them, in the time zone of this computer.
+ *
+ * | Seconds         | Result (English, in UTC)                 |
+ * | --------------- | ---------------------------------------- |
+ * | `1796114400`    | `Dec 1, 2026, 8:40 AM`                   |
+ * | `0`             | `Jan 1, 1970, 12:00 AM`                  |
+ * | negative        | the moment before 1970, as written       |
+ * | not finite      | empty: no moment                         |
+ */
+export function formatMoment(seconds: number, locale: Locale): string {
+  if (!Number.isFinite(seconds)) {
+    return '';
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(seconds * MILLISECONDS_PER_SECOND),
+  );
 }
