@@ -10,7 +10,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <details class="folded">
-  <summary class="folded__summary">{summary}</summary>
+  <summary class="control-folded-summary" data-control="item">{summary}</summary>
   <!-- Reachable with the keyboard, so that it can be scrolled without a mouse. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <pre class="folded__text long-words" tabindex="0">{text}</pre>
@@ -20,10 +20,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .folded {
     margin-bottom: var(--space-md);
     font-size: var(--font-size-sm);
-  }
-
-  .folded__summary {
-    cursor: pointer;
   }
 
   .folded__text {

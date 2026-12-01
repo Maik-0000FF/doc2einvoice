@@ -109,7 +109,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   class="control-file-row"
   data-control="item"
-  class:file-row--missing={missing !== undefined}
+  class:control-file-row--missing={missing !== undefined}
   {onkeydown}
   {oncontextmenu}
 >
@@ -239,7 +239,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-weight: var(--font-weight-bold);
   }
 
-  .file-row--missing .file-row__name {
+  .control-file-row--missing .file-row__name {
     color: var(--color-text-muted);
   }
 

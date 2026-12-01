@@ -72,11 +72,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(describedBy: string | undefined)}
   <button
-    class="control-button button--{emphasis}"
+    class="control-button control-button--{emphasis}"
     data-control="surface"
-    class:button--icon={children === undefined}
-    class:button--busy={busy}
-    class:button--stacked={layout === 'stacked'}
+    class:control-button--icon={children === undefined}
+    class:control-button--busy={busy}
+    class:control-button--stacked={layout === 'stacked'}
     {type}
     disabled={disabled || busy}
     aria-busy={busy}
@@ -121,28 +121,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The main action keeps its accent under the pointer. */
-  .button--primary {
+  .control-button--primary {
     --control-ground: var(--color-accent);
     --control-border: var(--color-accent);
     --control-hover-ground: var(--color-accent);
 
+    --control-ink: var(--color-on-accent);
+
     padding: var(--space-sm) var(--space-lg);
     font-weight: var(--font-weight-bold);
-    color: var(--color-on-accent);
   }
 
-  .button--secondary {
+  .control-button--secondary {
     padding: var(--space-xs) var(--space-md);
   }
 
   /* A button that is only an icon is as high as one with text, and square. */
-  .button--icon {
+  .control-button--icon {
     padding: var(--space-xs);
   }
 
   /* On a ribbon: the icon large above the text, the text small below, no
      ground and no frame at rest, as the model draws it. */
-  .button--stacked {
+  .control-button--stacked {
     --control-ground: transparent;
     --control-border: transparent;
 

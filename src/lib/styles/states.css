@@ -7,8 +7,9 @@
  * the place shown), while it cannot be used, and while its action runs. The
  * building blocks mark their controls with `data-control="<kind>"` and the
  * class prefix `control-`, and set nothing of this themselves
- * (stylelint.config.mjs); a block gives the ground and the frame of a control
- * at rest as `--control-ground` and `--control-border` (and, for a ground
+ * (stylelint.config.mjs); a block gives the ground, the frame and the ink of a
+ * control at rest as `--control-ground`, `--control-border` and
+ * `--control-ink` (and, for a ground
  * that stays under the pointer, `--control-hover-ground`), and reads `--control-lit` (0 or 1) where a part of it
  * answers the pointer, such as a picture that rises.
  *
@@ -31,6 +32,7 @@
   --control-lit: 0;
   border-color: var(--control-border, transparent);
   background: var(--control-ground, transparent);
+  color: var(--control-ink, inherit);
   cursor: pointer;
 }
 
@@ -99,6 +101,7 @@
 ) {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
+  color: var(--color-text);
 }
 
 /* A row chosen takes the soft accent; on the rail, the place shown takes
@@ -108,6 +111,7 @@
    round inside, so the three are told apart. */
 [data-control='item']:is([aria-selected='true'], [aria-current='page']) {
   background: var(--color-accent-soft);
+  color: var(--color-text);
 }
 
 [data-control='on-rail'][aria-current='page'] {

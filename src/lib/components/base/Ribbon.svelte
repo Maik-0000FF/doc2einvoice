@@ -141,7 +141,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-xs) var(--space-md);
     border-style: none none solid;
     border-width: 0 0 var(--focus-ring-width);
-    color: var(--color-text);
+    --control-ink: var(--color-text);
   }
 
   .ribbon__panel {

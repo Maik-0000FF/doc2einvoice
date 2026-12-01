@@ -115,7 +115,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: 0 var(--rail-row-padding);
     border-style: none;
     border-radius: var(--rail-row-radius);
-    color: inherit;
     font-size: var(--font-size-sm);
     text-align: start;
   }

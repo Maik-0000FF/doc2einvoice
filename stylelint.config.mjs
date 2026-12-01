@@ -66,11 +66,19 @@ const STATE_PROPERTIES = [
   'background-color',
   'border',
   'border-color',
+  'color',
   'opacity',
   'cursor',
   'outline',
   'box-shadow',
 ];
+
+/**
+ * A rule for a control itself: its selector ends in a class of a control, a
+ * variant of it as well (`control-button--primary`). A rule for a part
+ * inside a control (`.control-file-row .file-row__name`) is none.
+ */
+const CONTROL_RULE = '/\\.control-[a-z0-9-]*(?:\\[[^\\]]*\\]|:[a-z-]+(?:\\([^)]*\\))?)*$/';
 
 /** The look of things, which only building blocks and global styles set. */
 const LOOK_PROPERTIES = [
@@ -101,7 +109,7 @@ export default {
       rules: {
         'selector-pseudo-class-disallowed-list': STATE_PSEUDO_CLASSES,
         'selector-attribute-name-disallowed-list': STATE_ATTRIBUTES,
-        'rule-selector-property-disallowed-list': { '/\\.control-/': STATE_PROPERTIES },
+        'rule-selector-property-disallowed-list': { [CONTROL_RULE]: STATE_PROPERTIES },
       },
     },
     {
