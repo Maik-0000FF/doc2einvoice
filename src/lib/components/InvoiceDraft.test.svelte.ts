@@ -179,7 +179,19 @@ describe('InvoiceDraft and a file of the list that is gone', () => {
     await vi.runAllTimersAsync();
     flushSync();
     expect(shownPages()).toHaveLength(1);
-    expect(target.querySelector('[role="status"]')?.textContent).toContain('no longer there');
+    expect(target.querySelector('[role="status"]')?.textContent).toContain('draft stays');
+  });
+
+  it('names no draft where there is none', async () => {
+    answers.push({ kind: 'gone' });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    component.openRecent(7);
+    await vi.runAllTimersAsync();
+    flushSync();
+    const note = target.querySelector('[role="status"]')?.textContent ?? '';
+    expect(note).toContain('no longer there');
+    expect(note).not.toContain('draft');
   });
 });
 

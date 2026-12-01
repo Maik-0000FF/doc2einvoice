@@ -547,7 +547,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
   {#if gone}
-    <Note tone="warning" size="body" role="status">{i18n.t('draft.gone')}</Note>
+    <!-- The draft is named only where there is one to keep. -->
+    <Note tone="warning" size="body" role="status">
+      {i18n.t(draft === undefined ? 'draft.gone' : 'draft.goneKept')}
+    </Note>
   {/if}
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
