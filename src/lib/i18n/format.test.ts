@@ -44,9 +44,21 @@ describe('formatAgo', () => {
     ['ahead of now', NOW + HOUR, 'now'],
     ['minutes', NOW - 5 * MINUTE, '5 min. ago'],
     ['hours', NOW - 3 * HOUR, '3 hr. ago'],
-    ['a day and a half', NOW - DAY - 12 * HOUR, 'yesterday'],
+    ['a day ago', NOW - DAY, 'yesterday'],
   ])('writes %s as the language does', (_name, then, written) => {
     expect(formatAgo(then, NOW, 'en')).toBe(written);
+  });
+
+  it('counts yesterday by the calendar, not by the hours', () => {
+    // Monday at 23:00, seen on Wednesday at 00:30: 25 and a half hours, but
+    // two days back.
+    const wednesday = new Date(2026, 5, 10, 0, 30).getTime() / 1000;
+    const monday = new Date(2026, 5, 8, 23, 0).getTime() / 1000;
+    expect(formatAgo(monday, wednesday, 'en')).not.toBe('yesterday');
+    const tuesday = new Date(2026, 5, 9, 1, 0).getTime() / 1000;
+    expect(formatAgo(tuesday, wednesday, 'en')).toBe('23 hr. ago');
+    const tuesdayEarly = new Date(2026, 5, 9, 0, 10).getTime() / 1000;
+    expect(formatAgo(tuesdayEarly, wednesday, 'en')).toBe('yesterday');
   });
 
   it('names an older moment by its day, with the year only if another', () => {

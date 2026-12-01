@@ -113,7 +113,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing?: boolean;
     /** The name of the PDF whose draft is shown. */
     openName?: string | undefined;
-    /** A reading ended with a draft or a refusal, not cancelled or gone. */
+    /**
+     * A reading ended with an answer to show: a draft, a refusal, or a file
+     * of the list that is gone. A cancelled dialog is none.
+     */
     onanswered?: () => void;
   } = $props();
   let shown = $state<Shown>();
@@ -287,7 +290,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'gone':
         // Nothing was read: the draft shown stays, with a note why.
         gone = true;
-        return;
+        break;
       case 'drafted':
         shown = shownOf(outcome.draft);
         refusal = undefined;

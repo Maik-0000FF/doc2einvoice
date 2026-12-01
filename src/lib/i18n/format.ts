@@ -47,22 +47,21 @@ function isoDateOf(date: Date): string {
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_DAY = 86_400;
-/** Up to two days back a moment is "yesterday"; older ones are named by their date. */
-const YESTERDAY_LIMIT = 2 * SECONDS_PER_DAY;
 
 /**
  * Writes how long ago a moment was, short, the way the language does: as a
  * list of files opened shows it. Both moments are seconds since 1970.
  *
- * | Ago                       | Result (English)              |
- * | ------------------------- | ----------------------------- |
- * | under a minute, or ahead  | `now`                         |
- * | 5 minutes                 | `5 min. ago`                  |
- * | 3 hours                   | `3 hr. ago`                   |
- * | 1 to 2 days               | `yesterday`                   |
- * | older, this year          | `Nov 12`                      |
- * | older, another year       | `Nov 12, 2025`                |
- * | not finite                | empty: no moment              |
+ * | Ago                                        | Result (English) |
+ * | ------------------------------------------ | ---------------- |
+ * | under a minute, or ahead                   | `now`            |
+ * | 5 minutes                                  | `5 min. ago`     |
+ * | 3 hours                                    | `3 hr. ago`      |
+ * | a day or more, on the day before today     | `yesterday`      |
+ * | older, this year (also 25 hours, two days  | `Nov 12`         |
+ * | back by the calendar)                      |                  |
+ * | older, another year                        | `Nov 12, 2025`   |
+ * | not finite                                 | empty            |
  */
 export function formatAgo(seconds: number, now: number, locale: Locale): string {
   if (!Number.isFinite(seconds) || !Number.isFinite(now)) {
@@ -79,11 +78,16 @@ export function formatAgo(seconds: number, now: number, locale: Locale): string 
   if (ago < SECONDS_PER_DAY) {
     return relative.format(-Math.floor(ago / SECONDS_PER_HOUR), 'hour');
   }
-  if (ago < YESTERDAY_LIMIT) {
+  const date = new Date(seconds * MILLISECONDS_PER_SECOND);
+  const today = new Date(now * MILLISECONDS_PER_SECOND);
+  // The day before today in the time zone of this computer, counted by the
+  // calendar: a clock change does not move it.
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
     return relative.format(-1, 'day');
   }
-  const date = new Date(seconds * MILLISECONDS_PER_SECOND);
-  const sameYear = date.getFullYear() === new Date(now * MILLISECONDS_PER_SECOND).getFullYear();
+  const sameYear = date.getFullYear() === today.getFullYear();
   return new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',

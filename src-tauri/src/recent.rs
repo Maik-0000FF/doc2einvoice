@@ -170,8 +170,14 @@ impl RecentFiles {
     /// The list kept in `file`, or an empty one if there is none, or none
     /// that can be read: a broken list is no reason to fail.
     #[must_use]
+    ///
+    /// The folder of the user is made canonical as the paths of the list
+    /// are, so that it is found in them also where it is reached through a
+    /// link (`/home` leading to `/var/home`) or written in other letter
+    /// case; one that cannot be made canonical is taken as it is.
     pub fn load(file: Option<PathBuf>, home: Option<PathBuf>) -> Self {
         let list = file.as_deref().map(read_list).unwrap_or_default();
+        let home = home.map(|home| fs::canonicalize(&home).unwrap_or(home));
         Self {
             file,
             home,
@@ -287,9 +293,31 @@ fn write_list(path: &Path, list: &List) -> io::Result<()> {
     fs::rename(&pending, path)
 }
 
-/// The prefix Windows writes before a canonical path (`\\?\C:\...`); it
-/// says nothing to the user.
+/// The prefixes Windows writes before a canonical path: `\\?\C:\...` for
+/// a drive, `\\?\UNC\server\share` for a share of the network. They say
+/// nothing to the user.
 const VERBATIM_PREFIX: &str = r"\\?\";
+const VERBATIM_UNC_PREFIX: &str = r"\\?\UNC\";
+/// How a share of the network is written without the prefix.
+const UNC_PREFIX: &str = r"\\";
+
+/// A path as the user writes it: without the prefix of a canonical path.
+///
+/// | Path                          | Written                 |
+/// |-------------------------------|-------------------------|
+/// | `\\?\C:\Users\a`             | `C:\Users\a`            |
+/// | `\\?\UNC\server\share\x`       | `\\server\share\x`        |
+/// | `/home/a`                     | `/home/a` (unchanged)   |
+fn plain(path: &Path) -> String {
+    let whole = path.to_string_lossy();
+    if let Some(rest) = whole.strip_prefix(VERBATIM_UNC_PREFIX) {
+        return format!("{UNC_PREFIX}{rest}");
+    }
+    whole
+        .strip_prefix(VERBATIM_PREFIX)
+        .unwrap_or(&whole)
+        .to_owned()
+}
 
 /// The name of the last part of a path: of a file, or of a folder.
 ///
@@ -303,16 +331,8 @@ fn name_of(path: Option<&Path>) -> String {
     let Some(path) = path else {
         return String::new();
     };
-    path.file_name().map_or_else(
-        || {
-            let whole = path.to_string_lossy();
-            whole
-                .strip_prefix(VERBATIM_PREFIX)
-                .unwrap_or(&whole)
-                .to_owned()
-        },
-        |name| name.to_string_lossy().into_owned(),
-    )
+    path.file_name()
+        .map_or_else(|| plain(path), |name| name.to_string_lossy().into_owned())
 }
 
 /// The folder a file is in, as the user knows it.
@@ -330,10 +350,12 @@ fn shown_folder(file: &Path, home: Option<&Path>) -> String {
     let Some(folder) = file.parent() else {
         return String::new();
     };
-    let whole = folder.to_string_lossy();
-    let folder = Path::new(whole.strip_prefix(VERBATIM_PREFIX).unwrap_or(&whole));
+    let written = plain(folder);
+    let folder = Path::new(&written);
+    let home = home.map(plain);
     let inside = home
-        .filter(|home| !home.as_os_str().is_empty())
+        .as_deref()
+        .filter(|home| !home.is_empty())
         .and_then(|home| folder.strip_prefix(home).ok());
     match inside {
         Some(rest) if rest.as_os_str().is_empty() => HOME_SIGN.to_owned(),
@@ -370,6 +392,14 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder inside the home, written with the separator of the system.
+    fn short(rest: &str) -> String {
+        Path::new(HOME_SIGN)
+            .join(rest)
+            .to_string_lossy()
+            .into_owned()
+    }
 
     fn kept(id: u64, kind: RecentKind, path: &str) -> Kept {
         Kept {
@@ -522,12 +552,37 @@ mod tests {
     fn a_folder_inside_the_home_is_written_short() {
         let home = Some(Path::new("/home/a"));
         let shown = |file: &str| shown_folder(Path::new(file), home);
-        assert_eq!(shown("/home/a/invoices/x.pdf"), "~/invoices");
+        assert_eq!(shown("/home/a/invoices/x.pdf"), short("invoices"));
         assert_eq!(shown("/home/a/x.pdf"), "~");
         assert_eq!(shown("/srv/share/x.pdf"), "/srv/share");
         assert_eq!(shown("/home/ab/x.pdf"), "/home/ab");
         assert_eq!(shown("/x.pdf"), "/");
         assert_eq!(shown_folder(Path::new("/srv/x.pdf"), None), "/srv");
+    }
+
+    #[test]
+    fn a_canonical_path_is_written_without_its_prefix() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Users\a")), r"C:\Users\a");
+        assert_eq!(
+            plain(Path::new(r"\\?\UNC\server\share\x")),
+            r"\\server\share\x"
+        );
+        assert_eq!(plain(Path::new("/home/a")), "/home/a");
+    }
+
+    #[test]
+    fn a_home_reached_through_a_link_is_written_short() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let real = folder.path().join("real");
+        fs::create_dir_all(real.join("invoices"))?;
+        let opened = real.join("invoices").join("x.pdf");
+        fs::write(&opened, b"%PDF")?;
+        // The home named by another way than its canonical one.
+        let home = real.join("invoices").join("..");
+        let recent = RecentFiles::load(None, Some(home));
+        recent.note(RecentKind::Pdf, &opened)?;
+        assert_eq!(recent.entries()[0].folder, short("invoices"));
+        Ok(())
     }
 
     // Only Windows reads a drive as the root of a path.

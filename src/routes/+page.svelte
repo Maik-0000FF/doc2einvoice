@@ -3,6 +3,8 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+
   import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
@@ -41,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let starting = $state(true);
   let checkName = $state<string>();
   let draftName = $state<string>();
+  let workspace = $state<HTMLElement>();
   // The start page was asked for while something is open.
   let startAsked = $state(false);
   const workspaceOpen = $derived(checkShowing || draftShowing);
@@ -170,12 +173,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         back={workspaceOpen ? openName : undefined}
         onback={() => {
           startAsked = false;
+          // The page going away would leave the focus nowhere: it goes to
+          // the work it led back to.
+          void tick().then(() => {
+            workspace?.focus();
+          });
         }}
       />
     {/if}
     <!-- The work stays loaded under the start page, so that its actions
          answer; while nothing is open, only its notes stand below. -->
-    <main class="shell" class:shell--notes={startShown} hidden={startShown && workspaceOpen}>
+    <main
+      class="shell"
+      class:shell--notes={startShown}
+      class:shell--hidden={startShown && workspaceOpen}
+      tabindex="-1"
+      bind:this={workspace}
+    >
       {#if closeFailure !== undefined}
         <Note tone="danger" size="body" role="alert">
           {i18n.t('app.quitFailed', { detail: closeFailure })}
@@ -220,6 +234,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* Below the start page the work holds only its notes, if any. */
+  /* Under the start page, the work that is open is kept, but not shown. */
+  .shell--hidden {
+    display: none;
+  }
+
   .window > .shell--notes {
     flex: none;
     padding-block: 0;
