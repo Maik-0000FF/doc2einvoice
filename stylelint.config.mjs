@@ -80,6 +80,13 @@ const STATE_PROPERTIES = [
  */
 const CONTROL_RULE = '/\\.control-[a-z0-9-]*(?:\\[[^\\]]*\\]|:[a-z-]+(?:\\([^)]*\\))?)*$/';
 
+/**
+ * A list of selectors in which a control stands before another selector
+ * (`.control-x, .other`): `CONTROL_RULE` looks at the end of the whole list
+ * only, so this one finds the control before a comma.
+ */
+const CONTROL_IN_LIST = '/\\.control-[a-z0-9-]*(?:\\[[^\\]]*\\]|:[a-z-]+(?:\\([^)]*\\))?)*\\s*,/';
+
 /** The look of things, which only building blocks and global styles set. */
 const LOOK_PROPERTIES = [
   /^color$/u,
@@ -109,7 +116,10 @@ export default {
       rules: {
         'selector-pseudo-class-disallowed-list': STATE_PSEUDO_CLASSES,
         'selector-attribute-name-disallowed-list': STATE_ATTRIBUTES,
-        'rule-selector-property-disallowed-list': { [CONTROL_RULE]: STATE_PROPERTIES },
+        'rule-selector-property-disallowed-list': {
+          [CONTROL_RULE]: STATE_PROPERTIES,
+          [CONTROL_IN_LIST]: STATE_PROPERTIES,
+        },
       },
     },
     {
