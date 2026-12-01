@@ -180,6 +180,9 @@
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
   --content-width: 60rem;
+  /* The form of a draft is kept 24 px off the edges of its column, so that
+     its fields do not run into the gutter or the edge of the window. */
+  --form-inset: 1.5rem;
 
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
      second, the pause desktop systems commonly wait before a tooltip. The

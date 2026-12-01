@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hiddenProblems,
     keeps,
     NO_FILTER,
+    type PageChoice,
   } from '#lib/draft/filters.ts';
   import { type FormSection, formSections } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
@@ -285,12 +286,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ),
   );
   const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
+  // The filters as they act: the page shown in the PDF counts for nothing
+  // while the PDF is hidden, so it neither shows as ticked nor counts.
+  const acting: FormFilter = $derived(
+    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: { kind: 'all' } } : filter,
+  );
+  // The field being edited is shown whatever the filters say: it is not
+  // hidden, so its problem is not counted as hidden either.
   const problemsHidden = $derived(
-    draft === undefined ? 0 : hiddenProblems(draft.slots, filter, filterContext),
+    draft === undefined
+      ? 0
+      : hiddenProblems(
+          draft.slots.filter((slot) => keyOf(slot) !== fieldFocused),
+          acting,
+          filterContext,
+        ),
   );
 
   /** What a choice of the filter list is: a page, a filter to switch, or all off. */
-  type FilterChoice = 'all' | 'visible' | `page ${string}` | 'problems' | 'changed' | 'reset';
+  type FilterChoice = PageChoice | 'problems' | 'changed' | 'reset';
+  const ALL_PAGES: PageChoice = { kind: 'all' };
+  const VISIBLE_PAGE: PageChoice = { kind: 'visible' };
 
   function countOf(choice: Partial<FormFilter>): string {
     return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
@@ -305,29 +321,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       items: [
         {
           kind: 'item',
-          id: 'all',
+          id: ALL_PAGES,
           label: i18n.t('draft.filter.allPages'),
           disabled: false,
           check: 'radio',
-          checked: filter.page.kind === 'all',
+          checked: acting.page.kind === 'all',
           count: countOf({ page: { kind: 'all' } }),
         },
         {
           kind: 'item',
-          id: 'visible',
+          id: VISIBLE_PAGE,
           label: i18n.t('draft.filter.visiblePage'),
           disabled: !pdfShown,
           check: 'radio',
-          checked: filter.page.kind === 'visible',
+          checked: acting.page.kind === 'visible',
           count: pdfShown ? countOf({ page: { kind: 'visible' } }) : undefined,
         },
         ...(draft?.pages ?? []).map((_page, index) => ({
           kind: 'item' as const,
-          id: `page ${String(index)}` as const,
+          id: { kind: 'page' as const, page: index },
           label: i18n.t('draft.filter.onePage', { page: occurrenceNumber(index) }),
           disabled: false,
           check: 'radio' as const,
-          checked: filter.page.kind === 'page' && filter.page.page === index,
+          checked: acting.page.kind === 'page' && acting.page.page === index,
           count: countOf({ page: { kind: 'page', page: index } }),
         })),
       ],
@@ -357,16 +373,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       id: 'reset',
       label: i18n.t('draft.filter.reset'),
       icon: FunnelX,
-      disabled: filtersInForce(filter) === 0,
+      disabled: filtersInForce(acting) === 0,
     },
   ]);
 
   function chooseFilter(choice: FilterChoice): void {
+    if (typeof choice !== 'string') {
+      filter = { ...filter, page: choice };
+      return;
+    }
     switch (choice) {
-      case 'all':
-      case 'visible':
-        filter = { ...filter, page: { kind: choice } };
-        return;
       case 'problems':
         filter = { ...filter, problems: !filter.problems };
         return;
@@ -375,15 +391,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'reset':
         filter = NO_FILTER;
-        return;
-      default:
-        filter = {
-          ...filter,
-          page: { kind: 'page', page: Number(choice.slice(PAGE_PREFIX.length)) },
-        };
     }
   }
-  const PAGE_PREFIX = 'page ';
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
 
@@ -852,13 +861,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
               icon={Funnel}
               compact
               opens="start"
-              badge={filtersInForce(filter)}
+              badge={filtersInForce(acting)}
               entries={filterEntries}
               onchoose={chooseFilter}
             />
             <!-- Says how many fields the filters leave, once they change. -->
             <Note role="status">
-              {filtersInForce(filter) === 0
+              {filtersInForce(acting) === 0
                 ? ''
                 : i18n.t('draft.filter.shown', {
                     shown: shownSlots.length,
@@ -1014,6 +1023,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
+    padding-inline: var(--form-inset);
     min-width: 0;
     min-height: 0;
     overflow: auto;
