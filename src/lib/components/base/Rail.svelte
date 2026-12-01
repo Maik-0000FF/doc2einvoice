@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 
   import Icon from './Icon.svelte';
+  import Tooltip from './Tooltip.svelte';
   import type { RailEntry } from './rail.ts';
 
   const {
@@ -32,10 +33,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <nav class="rail" aria-label={label}>
   {#if back !== undefined}
-    <button class="rail__row rail__row--back" type="button" onclick={() => onback?.()}>
-      <Icon drawing={ArrowLeft} size="sm" />
-      <span class="rail__label">{back}</span>
-    </button>
+    <!-- A long name is cut at the edge of the rail; the hint shows it whole. -->
+    <Tooltip text={back} wide>
+      {#snippet children(describedBy: string)}
+        <button
+          class="rail__row rail__row--back"
+          type="button"
+          aria-describedby={describedBy}
+          onclick={() => onback?.()}
+        >
+          <Icon drawing={ArrowLeft} size="sm" />
+          <span class="rail__label">{back}</span>
+        </button>
+      {/snippet}
+    </Tooltip>
   {/if}
   {#each entries as entry, index (index)}
     {#if entry.kind === 'separator'}
@@ -62,6 +73,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <style>
   .rail {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: var(--space-xxs);
     box-sizing: border-box;
@@ -73,6 +85,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .rail__row {
     display: flex;
+    box-sizing: border-box;
+    width: 100%;
     align-items: center;
     gap: var(--space-sm);
     padding: var(--space-sm) var(--space-md);
@@ -103,8 +117,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-weight: var(--font-weight-bold);
   }
 
+  /* A label longer than the rail is cut, never drawn past its edge. */
   .rail__label {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .rail__keys {

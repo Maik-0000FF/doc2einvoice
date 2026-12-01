@@ -227,6 +227,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: 100vh;
   }
 
+  .shell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-lg);
+  }
+
   .window > .shell {
     flex: 1;
     min-height: 0;
@@ -234,21 +242,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* Below the start page the work holds only its notes, if any. */
-  /* Under the start page, the work that is open is kept, but not shown. */
-  .shell--hidden {
-    display: none;
-  }
-
   .window > .shell--notes {
     flex: none;
     padding-block: 0;
   }
 
-  .shell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-sm);
-    padding: var(--space-lg);
+  /* The work takes the focus when the start page goes back to it, to keep
+     the place of the keyboard; it is no control, so it shows no ring. */
+  .shell:focus-visible {
+    outline: none;
+  }
+
+  /* Under the start page, the work that is open is kept, but not shown. It
+     stands after the rules above, and is as specific, so that it wins. */
+  .window > .shell--hidden {
+    display: none;
   }
 </style>

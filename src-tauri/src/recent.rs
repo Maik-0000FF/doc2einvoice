@@ -169,12 +169,12 @@ pub struct RecentFiles {
 impl RecentFiles {
     /// The list kept in `file`, or an empty one if there is none, or none
     /// that can be read: a broken list is no reason to fail.
-    #[must_use]
     ///
     /// The folder of the user is made canonical as the paths of the list
     /// are, so that it is found in them also where it is reached through a
     /// link (`/home` leading to `/var/home`) or written in other letter
     /// case; one that cannot be made canonical is taken as it is.
+    #[must_use]
     pub fn load(file: Option<PathBuf>, home: Option<PathBuf>) -> Self {
         let list = file.as_deref().map(read_list).unwrap_or_default();
         let home = home.map(|home| fs::canonicalize(&home).unwrap_or(home));

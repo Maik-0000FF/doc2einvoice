@@ -108,6 +108,7 @@ describe('AppBar', () => {
     draw(STATES);
     expect(target.querySelector('button[aria-haspopup="menu"]')?.textContent.trim()).toBe('File');
     expect(ribbonButtons().map((button) => button.textContent.trim())).toEqual([
+      'Start page',
       'Open PDF',
       'Check XML',
     ]);
@@ -115,7 +116,7 @@ describe('AppBar', () => {
 
   it('reports the action of a button of the ribbon', () => {
     draw(STATES);
-    ribbonButtons()[1]?.click();
+    ribbonButtons()[2]?.click();
     expect(reported).toEqual(['check']);
   });
 

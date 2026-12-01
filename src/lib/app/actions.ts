@@ -96,7 +96,7 @@ export interface RibbonTabDefinition {
 export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
-    groups: [{ label: 'app.groupFile', actions: ['open', 'check'] }],
+    groups: [{ label: 'app.groupFile', actions: ['start', 'open', 'check'] }],
   },
   {
     label: 'app.tabView',
