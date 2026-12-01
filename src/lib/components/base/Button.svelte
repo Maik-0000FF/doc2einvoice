@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout = 'row',
     pressed,
     menu,
+    badge,
     onclick,
   }: {
     /** The visible text; a button with only an icon has none and needs a `label`. */
@@ -59,6 +60,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * is it there.
      */
     menu?: { readonly id: string; readonly open: boolean } | undefined;
+    /**
+     * A count at the corner, as the model counts the filters set on their
+     * button; none while it is zero. Its meaning belongs into the name.
+     */
+    badge?: number | undefined;
     onclick?: () => void;
   } = $props();
 
@@ -93,6 +99,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Icon drawing={icon} />
     {/if}
     {@render children?.()}
+    {#if badge !== undefined && badge > 0}
+      <span class="button__badge" aria-hidden="true">{badge}</span>
+    {/if}
   </button>
 {/snippet}
 
@@ -112,12 +121,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --control-ground: var(--color-control-fill);
     --control-border: var(--color-control-border);
 
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
     border-width: var(--border-width);
     border-style: solid;
     border-radius: var(--radius-md);
+  }
+
+  /* The count at the corner: the accent, small letters, round. */
+  .button__badge {
+    position: absolute;
+    top: calc(-1 * var(--space-xs));
+    right: calc(-1 * var(--space-xs));
+    min-width: var(--badge-size);
+    height: var(--badge-size);
+    padding: 0 var(--space-xxs);
+    box-sizing: border-box;
+    border-radius: calc(var(--badge-size) / 2);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: var(--font-size-xxs);
+    line-height: var(--badge-size);
+    text-align: center;
   }
 
   /* The main action keeps its accent under the pointer. */

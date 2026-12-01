@@ -12,6 +12,7 @@
 // | clicks a disabled entry               | nothing chosen, stays open             |
 // | clicks beside the menu                | closed                                 |
 // | moves the focus out of the menu       | closed                                 |
+// | ticks an entry to tick                | chosen, stays open                     |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -140,5 +141,90 @@ describe('Menu', () => {
     trigger().click();
     flushSync();
     expect(entries()[0]?.textContent).toContain('Ctrl+O');
+  });
+});
+
+describe('Menu with entries to tick', () => {
+  const TICKED: readonly MenuEntry<string>[] = [
+    {
+      kind: 'group',
+      label: 'Page',
+      items: [
+        {
+          kind: 'item',
+          id: 'all',
+          label: 'All pages',
+          disabled: false,
+          check: 'radio',
+          checked: true,
+        },
+        {
+          kind: 'item',
+          id: 'one',
+          label: 'Page 1',
+          disabled: false,
+          check: 'radio',
+          checked: false,
+        },
+      ],
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      id: 'problems',
+      label: 'Only problems',
+      disabled: false,
+      check: 'box',
+      checked: false,
+      count: '3',
+    },
+  ];
+  let ticked: ReturnType<typeof mount> | undefined;
+  let host: HTMLElement;
+  let picked: string[];
+
+  beforeEach(() => {
+    picked = [];
+    host = document.createElement('div');
+    document.body.append(host);
+    ticked = mount(Menu<string>, {
+      target: host,
+      props: {
+        label: 'Filter',
+        entries: TICKED,
+        onchoose: (id: string) => {
+          picked.push(id);
+        },
+      },
+    });
+    flushSync();
+    host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click();
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (ticked !== undefined) {
+      void unmount(ticked);
+    }
+    host.remove();
+  });
+
+  it('names the choices of a group as a group, and says which are ticked', () => {
+    const group = host.querySelector('[role="group"]');
+    expect(document.getElementById(group?.getAttribute('aria-labelledby') ?? '')?.textContent).toBe(
+      'Page',
+    );
+    const radios = [...host.querySelectorAll('[role="menuitemradio"]')];
+    expect(radios.map((each) => each.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    const box = host.querySelector('[role="menuitemcheckbox"]');
+    expect(box?.getAttribute('aria-checked')).toBe('false');
+    expect(box?.textContent).toContain('3');
+  });
+
+  it('stays open when an entry is ticked', () => {
+    host.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.click();
+    flushSync();
+    expect(picked).toEqual(['problems']);
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
   });
 });

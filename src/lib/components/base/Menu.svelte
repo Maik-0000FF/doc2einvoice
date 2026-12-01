@@ -12,19 +12,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ------------------------------------ | --------------------------------- |
   // | click on the button                  | opens, or closes if open          |
   // | click on an entry                    | does it and closes, focus back    |
+  // | click on an entry to tick            | ticks it, stays open, focus stays |
   // | click on a disabled entry            | stays open                        |
   // | click beside the menu                | closes, focus stays where it went |
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
+  import Check from '@lucide/svelte/icons/check';
+
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
-  import { type MenuEntry, menuKey } from './menu.ts';
+  import { itemsOf, type MenuEntry, type MenuItem, menuKey } from './menu.ts';
 
   const {
     label,
     icon,
     compact = false,
+    badge,
     entries,
     onchoose,
   }: {
@@ -33,6 +37,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     icon?: IconDrawing | undefined;
     /** The button shows only its icon, as at the end of a row. */
     compact?: boolean;
+    /** A count at the corner of the button, such as the filters set. */
+    badge?: number | undefined;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
   } = $props();
@@ -46,7 +52,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The button, to give the focus back to.
   let button = $state<{ focus: () => void }>();
 
-  const items = $derived(entries.filter((entry) => entry.kind === 'item'));
+  const items = $derived(itemsOf(entries));
+  /** The roles of the entries that are ticked: a box of their own, or a choice of a group. */
+  const CHECK_ROLES = { box: 'menuitemcheckbox', radio: 'menuitemradio' } as const;
 
   function show(position: number): void {
     open = true;
@@ -79,14 +87,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (item === undefined || item.disabled) {
       return;
     }
-    close(true);
+    if (item.check === undefined) {
+      close(true);
+    }
     onchoose(item.id);
   }
 
   // The entry the keys are on takes the focus, once it is drawn.
   $effect(() => {
     if (open && at >= 0) {
-      list?.querySelectorAll<HTMLElement>('[role="menuitem"]')[at]?.focus();
+      list?.querySelectorAll<HTMLElement>('[data-menu-item]')[at]?.focus();
     }
   });
 
@@ -137,6 +147,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <svelte:window {onpointerdown} {onblur} />
 
+{#snippet itemOf(entry: MenuItem<Id>)}
+  {@const position = items.indexOf(entry)}
+  <!-- The keys of an entry reach the menu around it. -->
+  <li
+    class="control-menu-item"
+    data-control="item"
+    data-menu-item
+    role={entry.check === undefined ? 'menuitem' : CHECK_ROLES[entry.check]}
+    tabindex="-1"
+    aria-disabled={entry.disabled}
+    aria-checked={entry.check === undefined ? undefined : entry.checked === true}
+    onclick={() => {
+      choose(position);
+    }}
+    onpointermove={() => {
+      if (!entry.disabled) {
+        at = position;
+      }
+    }}
+  >
+    <span class="menu__icon">
+      {#if entry.icon !== undefined}
+        <Icon drawing={entry.icon} size="sm" />
+      {:else if entry.check !== undefined && entry.checked === true}
+        <Icon drawing={Check} size="sm" />
+      {/if}
+    </span>
+    <span class="menu__label">{entry.label}</span>
+    {#if entry.count !== undefined}
+      <span class="menu__keys">{entry.count}</span>
+    {/if}
+    {#if entry.keys !== undefined}
+      <span class="menu__keys">{entry.keys}</span>
+    {/if}
+  </li>
+{/snippet}
+
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="menu" bind:this={root} {onkeydown} {onfocusout}>
@@ -146,11 +193,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {icon}
       {label}
       hint={label}
+      {badge}
       menu={{ id: menuId, open }}
       onclick={toggle}
     />
   {:else}
-    <Button bind:this={button} {icon} menu={{ id: menuId, open }} onclick={toggle}>
+    <Button bind:this={button} {icon} {badge} menu={{ id: menuId, open }} onclick={toggle}>
       {label}
     </Button>
   {/if}
@@ -168,35 +216,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <li class="menu__separator" role="separator"></li>
         {:else if entry.kind === 'heading'}
           <li class="menu__heading" role="presentation">{entry.label}</li>
-        {:else}
-          {@const position = items.indexOf(entry)}
-          <!-- The keys of an entry reach the menu around it. -->
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <li
-            class="control-menu-item"
-            data-control="item"
-            role="menuitem"
-            tabindex="-1"
-            aria-disabled={entry.disabled}
-            onclick={() => {
-              choose(position);
-            }}
-            onpointermove={() => {
-              if (!entry.disabled) {
-                at = position;
-              }
-            }}
-          >
-            <span class="menu__icon">
-              {#if entry.icon !== undefined}
-                <Icon drawing={entry.icon} size="sm" />
-              {/if}
-            </span>
-            <span class="menu__label">{entry.label}</span>
-            {#if entry.keys !== undefined}
-              <span class="menu__keys">{entry.keys}</span>
-            {/if}
+        {:else if entry.kind === 'group'}
+          <li role="none">
+            <span class="menu__heading" id="{menuId}-group-{String(index)}">{entry.label}</span>
+            <ul class="menu__group" role="group" aria-labelledby="{menuId}-group-{String(index)}">
+              {#each entry.items as item, inner (inner)}
+                {@render itemOf(item)}
+              {/each}
+            </ul>
           </li>
+        {:else}
+          {@render itemOf(entry)}
         {/if}
       {/each}
     </ul>
@@ -215,6 +245,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     left: 0;
     z-index: var(--layer-menu);
     min-width: var(--menu-min-width);
+    max-height: var(--menu-max-height);
+    overflow-y: auto;
     margin: var(--space-xxs) 0 0;
     padding: var(--space-xs) 0;
     list-style: none;
@@ -258,6 +290,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-bold);
+  }
+
+  .menu__group {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .menu__heading {
+    display: block;
   }
 
   .menu__separator {

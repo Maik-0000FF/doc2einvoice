@@ -225,10 +225,65 @@ describe('InvoiceDraft and where the PDF stands', () => {
   );
 });
 
+describe('InvoiceDraft and its filters', () => {
+  /** The total, missing: a problem on no page. */
+  const MISSING_TOTAL: DraftSlot = { ...TOTAL, problems: ['missing'] };
+
+  function chooseInFilters(name: string): void {
+    const button = target.querySelector<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.filter.button')}"]`,
+    );
+    if (button?.getAttribute('aria-expanded') !== 'true') {
+      button?.click();
+      flushSync();
+    }
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(name))
+      ?.click();
+    flushSync();
+  }
+
+  function labels(): string[] {
+    return [...target.querySelectorAll('[role="group"] label')].map((label) => label.textContent);
+  }
+
+  it('shows only the fields with a problem, and says how many of all', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(labels()).toHaveLength(2);
+
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+    expect(target.querySelector('[role="status"]')?.textContent).toContain(
+      i18n.t('draft.filter.shown', { shown: 1, all: 2 }),
+    );
+  });
+
+  it('says what problems a page hides, and shows all pages again on a click', async () => {
+    answers.push(drafted(62, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    chooseInFilters(i18n.t('draft.filter.onePage', { page: '1' }));
+    expect(labels()).toEqual([i18n.termName('BT-1')]);
+    const hidden = i18n.t('draft.filter.hiddenProblems', { count: 1 });
+    expect(target.textContent).toContain(hidden);
+
+    [...target.querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === i18n.t('draft.filter.showAllPages'))
+      ?.click();
+    flushSync();
+    expect(labels()).toHaveLength(2);
+    expect(target.textContent).not.toContain(hidden);
+  });
+});
+
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {
-    return target.querySelector<HTMLButtonElement>('[aria-expanded]');
+    return target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
   }
 
   it('opens a section closed in one draft again in the next', async () => {
