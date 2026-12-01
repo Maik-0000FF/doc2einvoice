@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The window starts a reading with `open` and shows or hides the PDF with
   // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
   // where these stand.
+  import { scrollArea } from './base/scroll-area.ts';
   import { untrack } from 'svelte';
 
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
@@ -839,7 +840,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet formColumn()}
-      <div class="draft__form">
+      <div class="draft__form" {@attach scrollArea('y')}>
         <FactList {facts} />
         {#if wholeProblem !== undefined}
           <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
@@ -1026,7 +1027,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding-inline: var(--form-inset);
     min-width: 0;
     min-height: 0;
-    overflow: auto;
   }
 
   /* The rows above the fields take the whole width of the form, so that a

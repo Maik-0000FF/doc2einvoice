@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | `panes` | its own panes, flush to the edge | the owner's `actions` | `oncancel`, closes  |
   //
   // In both, a title and an optional line below it head the dialog.
+  import { scrollArea } from './scroll-area.ts';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
 
@@ -50,6 +51,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const titleId = $props.id();
 
   let dialog = $state<HTMLDialogElement>();
+  // What scrolls in a dialog of text: everything in it, below its frame.
+  let body = $state<HTMLElement>();
 
   // The dialog element is opened and closed by its own methods: only they make
   // it modal, keep the focus inside and close it on Escape. Opening would put
@@ -61,7 +64,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     if (open) {
       dialog.showModal();
-      dialog.scrollTop = 0;
+      if (body !== undefined) {
+        body.scrollTop = 0;
+      }
       dialog.focus();
     } else {
       dialog.close();
@@ -69,19 +74,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="dialog"
-  tabindex={NOT_IN_TAB_ORDER}
-  aria-labelledby={titleId}
-  class:dialog--panes={form === 'panes'}
-  oncancel={() => {
-    oncancel?.();
-  }}
-  onclose={() => {
-    open = false;
-  }}
->
+{#snippet content()}
   <header class="dialog__header">
     <div class="dialog__heading">
       <h2 id={titleId} class="dialog__title">{title}</h2>
@@ -119,18 +112,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Button type="submit">{closeLabel}</Button>
     </form>
   {/if}
+{/snippet}
+
+<dialog
+  bind:this={dialog}
+  class="dialog"
+  tabindex={NOT_IN_TAB_ORDER}
+  aria-labelledby={titleId}
+  class:dialog--panes={form === 'panes'}
+  oncancel={() => {
+    oncancel?.();
+  }}
+  onclose={() => {
+    open = false;
+  }}
+>
+  {#if form === 'panes'}
+    {@render content()}
+  {:else}
+    <!-- The dialog lies in the top layer of the browser; what scrolls is inside
+         it, so that its bar stands in that layer as well. -->
+    <div class="dialog__body" bind:this={body} {@attach scrollArea('y')}>{@render content()}</div>
+  {/if}
 </dialog>
 
 <style>
   .dialog {
     width: min(var(--dialog-width), calc(100vw - 2 * var(--space-lg)));
     max-height: calc(100vh - 2 * var(--space-lg));
-    padding: var(--space-lg);
-    overflow-y: auto;
+    padding: 0;
+    overflow: hidden;
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-lg);
     background: var(--color-surface);
     color: var(--color-text);
+  }
+
+  /* An open dialog of text is a column: its body takes the height the frame
+     leaves and scrolls within it. */
+  .dialog:not(.dialog--panes)[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog__body {
+    min-height: 0;
+    padding: var(--space-lg);
   }
 
   /* The dialog takes the focus only so that reading starts at its top; it is

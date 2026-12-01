@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click beside the menu                | closes, focus stays where it went |
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
+  import { scrollArea } from './scroll-area.ts';
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -212,6 +213,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if open}
     <ul
       class="menu__list"
+      {@attach scrollArea('y')}
       class:menu__list--end={opens === 'end'}
       id={menuId}
       role="menu"
@@ -253,7 +255,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     z-index: var(--layer-menu);
     min-width: var(--menu-min-width);
     max-height: var(--menu-max-height);
-    overflow-y: auto;
     margin: var(--space-xxs) 0 0;
     padding: var(--space-xs) 0;
     list-style: none;

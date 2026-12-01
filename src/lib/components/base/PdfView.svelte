@@ -38,7 +38,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the row with the focus is changed             | frames anew, does not scroll   |
   // | a row without places takes the focus          | no frame, does not scroll      |
   // | a row takes the focus before the pages have a size | scrolls once they have one |
+  import { scrollArea } from './scroll-area.ts';
   import { onMount, tick, untrack } from 'svelte';
+
+  import { millisecondsOf } from '#lib/styles/time.ts';
 
   import { hintOf, MAC_OS, type Say } from './actions.ts';
   import Button from './Button.svelte';
@@ -65,7 +68,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
   import Toolbar from './Toolbar.svelte';
-  import { millisecondsOf } from './tooltip.ts';
 
   import type { RevertedBy } from './TextField.svelte';
   import type {
@@ -121,6 +123,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let innerWidth = $state(0);
   let innerHeight = $state(0);
   let inset = $state(0);
+  // The padding across and down, both sides together: the scroll area adds
+  // room for its bars on the right and at the bottom, so the sides differ.
+  let padding = $state({ across: 0, down: 0 });
   let density = $state(window.devicePixelRatio);
   let zoom = $state<Zoom>(FIRST_ZOOM);
   let current = $state(0);
@@ -142,7 +147,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const pageElements: HTMLElement[] = [];
 
   const scale = $derived(
-    scaleOf(zoom, pages, { width: innerWidth - 2 * inset, height: innerHeight - 2 * inset }),
+    scaleOf(zoom, pages, {
+      width: innerWidth - padding.across,
+      height: innerHeight - padding.down,
+    }),
   );
   const zoomOptions = $derived(
     ZOOM_CHOICES.map((choice) => ({ value: String(choice), label: zoomText(choice, say) })),
@@ -378,7 +386,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   onMount(() => {
     if (scroller !== undefined) {
-      inset = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+      const style = getComputedStyle(scroller);
+      const side = (value: string): number => Number.parseFloat(value) || 0;
+      inset = side(style.paddingTop);
+      padding = {
+        across: side(style.paddingLeft) + side(style.paddingRight),
+        down: side(style.paddingTop) + side(style.paddingBottom),
+      };
     }
     if (typeof IntersectionObserver === 'undefined') {
       pages.forEach((_, index) => {
@@ -473,6 +487,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="pdf-view__scroller"
+    {@attach scrollArea('both')}
     role="region"
     aria-label={say('draft.pdf.view')}
     tabindex="0"
@@ -534,10 +549,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: 1;
     box-sizing: border-box;
     min-height: 0;
-    overflow: auto;
     padding: var(--space-sm);
     background: var(--color-pdf-ground);
-    scrollbar-gutter: stable;
   }
 
   /* At least as wide as the view, and as wide as the widest page beyond it:

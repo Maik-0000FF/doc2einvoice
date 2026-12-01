@@ -3,6 +3,7 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
+  import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { tick } from 'svelte';
 
   import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
@@ -214,6 +215,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
          answer; while nothing is open, only its notes stand below. -->
     <main
       class="shell"
+      {@attach scrollArea('y')}
       class:shell--notes={startShown}
       class:shell--hidden={startShown && workspaceOpen}
       tabindex="-1"
@@ -269,7 +271,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .window > .shell {
     flex: 1;
     min-height: 0;
-    overflow: auto;
   }
 
   /* Below the start page the work holds only its notes, if any. */

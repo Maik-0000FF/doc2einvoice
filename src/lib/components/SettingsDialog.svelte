@@ -8,6 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // that sets the page shown back to its defaults. A change shows at once
   // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
   // settings again (settings.svelte.ts).
+  import { scrollArea } from './base/scroll-area.ts';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
@@ -182,7 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     bind:chosen={page}
     panel={PANEL_ID}
   />
-  <div class="settings__page" id={PANEL_ID} role="tabpanel">
+  <div class="settings__page" id={PANEL_ID} role="tabpanel" {@attach scrollArea('y')}>
     {#if shownPage !== undefined}
       <PageTitle text={i18n.t(shownPage.label)} hint={i18n.t(shownPage.hint)} />
     {/if}
@@ -348,6 +349,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: 1;
     min-width: 0;
     padding: var(--space-md) var(--space-lg);
-    overflow-y: auto;
   }
 </style>
