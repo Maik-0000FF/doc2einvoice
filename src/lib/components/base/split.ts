@@ -4,6 +4,8 @@
 // Where the line between two sides stands (Splitter.svelte): the share of the
 // first side in the width both sides take, without the gutter between them.
 
+import type { KeyPress } from './actions.ts';
+
 /** The share the first side starts with, and goes back to on a double click. */
 export const SPLIT_DEFAULT = 0.4;
 
@@ -84,15 +86,6 @@ export function shareAt(pointerX: number, span: SplitSpan): number {
   return heldShare(share, span);
 }
 
-/** A key as it was pressed on the gutter. */
-export interface SplitKeyPress {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly altKey: boolean;
-  readonly shiftKey: boolean;
-}
-
 /**
  * The share a key moves the line to, or none: the key is left alone.
  *
@@ -106,11 +99,7 @@ export interface SplitKeyPress {
  * | ArrowUp, a letter     | none              |
  * | with Ctrl/Alt/Shift/Meta | none           |
  */
-export function shareOfKey(
-  pressed: SplitKeyPress,
-  share: number,
-  span: SplitSpan,
-): number | undefined {
+export function shareOfKey(pressed: KeyPress, share: number, span: SplitSpan): number | undefined {
   if (pressed.ctrlKey || pressed.metaKey || pressed.altKey || pressed.shiftKey) {
     return undefined;
   }

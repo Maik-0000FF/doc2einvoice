@@ -663,10 +663,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* Beside the PDF: the PDF, the gutter and the form; the PDF takes its
-     share of the width both leave the gutter, the form the rest. */
+     share of the width both leave the gutter, the form the rest, and neither
+     goes below its least width, also when the window is made narrower after
+     the line was moved. */
   .draft__panes--pdf {
     grid-template-columns:
-      minmax(0, calc((100% - var(--split-gutter)) * var(--pdf-share)))
+      minmax(
+        0,
+        clamp(
+          var(--split-min-first),
+          (100% - var(--split-gutter)) * var(--pdf-share),
+          100% - var(--split-gutter) - var(--split-min-second)
+        )
+      )
       var(--split-gutter)
       minmax(0, 1fr);
     column-gap: 0;

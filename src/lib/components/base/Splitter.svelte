@@ -15,13 +15,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | pressed and dragged                           | follows the pointer, once a  |
   // |                                               | frame at most                |
   // | let go                                        | stays                        |
-  // | Escape while dragged                          | back to where the drag began |
+  // | Escape while dragged, the focus anywhere      | back to where the drag began |
   // | the pointer lost, the window loses the focus  | stays where it was, the drag |
   // |                                               | ends                         |
   // | an arrow key, Home or End with the focus      | moves (split.ts)             |
   // | a double click                                | back to where it started     |
   // | the grid narrower than the least widths allow | held to the middle           |
-  import { shareAt, shareOfKey, SPLIT_DEFAULT, type SplitSpan } from './split.ts';
+  import { shareAt, shareBounds, shareOfKey, SPLIT_DEFAULT, type SplitSpan } from './split.ts';
 
   let {
     share = $bindable(SPLIT_DEFAULT),
@@ -33,7 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label: string;
   } = $props();
 
-  /** The tokens that give the least widths of the sides, in pixels. */
+  /** The tokens that give the least widths of the sides; they stand in px. */
   const LEAST_FIRST = '--split-min-first';
   const LEAST_SECOND = '--split-min-second';
   const PERCENT = 100;
@@ -45,6 +45,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The share asked for by the latest move, set once a frame.
   let pending: number | undefined;
   let frame: number | undefined;
+  // The share the line can take at the width the grid has now, named to
+  // assistive technology; measured anew whenever the grid changes size.
+  let least = $state(0);
+  let most = $state(PERCENT);
+
+  function measureBounds(): void {
+    const sides = span();
+    if (sides !== undefined) {
+      const bounds = shareBounds(sides);
+      least = Math.round(bounds.least * PERCENT);
+      most = Math.round(bounds.most * PERCENT);
+    }
+  }
+
+  $effect(() => {
+    const grid = gutter?.parentElement;
+    if (grid === null || grid === undefined) {
+      return undefined;
+    }
+    const watch = new ResizeObserver(measureBounds);
+    watch.observe(grid);
+    return () => {
+      watch.disconnect();
+    };
+  });
 
   /** Where the sides stand now: measured on the grid the gutter stands in. */
   function span(): SplitSpan | undefined {
@@ -92,31 +117,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     pending = shareAt(event.clientX, sides);
-    if (frame !== undefined) {
-      return;
-    }
-    const run = { passed: false };
-    const scheduled = requestAnimationFrame(() => {
-      run.passed = true;
+    frame ??= requestAnimationFrame(() => {
       frame = undefined;
       if (pending !== undefined) {
         share = pending;
         pending = undefined;
       }
     });
-    // A frame that already passed has set the share; only one still to come
-    // is waited for.
-    if (!run.passed) {
-      frame = scheduled;
+  }
+
+  // Escape ends a drag wherever the focus is: a drag with the mouse gives the
+  // gutter none.
+  function onwindowkeydown(event: KeyboardEvent): void {
+    if (dragging && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      pending = undefined;
+      stop();
+      share = before;
     }
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    if (dragging && event.key === 'Escape') {
-      event.preventDefault();
-      pending = undefined;
-      stop();
-      share = before;
+    if (dragging) {
       return;
     }
     const sides = span();
@@ -128,7 +151,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<svelte:window onblur={stop} />
+<svelte:window onblur={stop} onkeydowncapture={onwindowkeydown} />
 
 <!-- The gutter is a control the keyboard reaches, as the pattern asks. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -142,8 +165,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   aria-label={label}
   aria-orientation="vertical"
   aria-valuenow={Math.round(share * PERCENT)}
-  aria-valuemin={0}
-  aria-valuemax={PERCENT}
+  aria-valuemin={least}
+  aria-valuemax={most}
   {onpointerdown}
   {onpointermove}
   onpointerup={stop}

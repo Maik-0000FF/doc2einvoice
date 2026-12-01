@@ -3,20 +3,21 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { KeyPress } from './actions.ts';
+
 import {
   heldShare,
   shareAt,
   shareBounds,
   shareOfKey,
   SPLIT_DEFAULT,
-  type SplitKeyPress,
   type SplitSpan,
 } from './split.ts';
 
 const SPAN: SplitSpan = { left: 100, width: 1000, gutter: 12, minFirst: 0, minSecond: 0 };
 
-const press = (key: string, modifier?: keyof Omit<SplitKeyPress, 'key'>): SplitKeyPress => {
-  const pressed: SplitKeyPress = {
+const press = (key: string, modifier?: keyof Omit<KeyPress, 'key'>): KeyPress => {
+  const pressed: KeyPress = {
     key,
     ctrlKey: false,
     metaKey: false,
@@ -64,7 +65,7 @@ describe('shareAt', () => {
 });
 
 describe('shareOfKey', () => {
-  it.each<[string, SplitKeyPress, number, number | undefined]>([
+  it.each<[string, KeyPress, number, number | undefined]>([
     ['left', press('ArrowLeft'), 0.4, 0.35],
     ['right', press('ArrowRight'), 0.4, 0.45],
     ['Home', press('Home'), 0.4, 0.15],

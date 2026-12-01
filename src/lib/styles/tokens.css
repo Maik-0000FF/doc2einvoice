@@ -187,8 +187,9 @@
   --pdf-redraw-pause: 150ms;
   /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
      gutter of the model, taking the pointer a little beyond its edges, and
-     the least widths of the PDF and of the form, in pixels, which the share
-     of the gutter never goes below. */
+     the least widths of the PDF and of the form, which the share of the
+     gutter never goes below. They must stand in px: the gutter reads them as
+     pixels. */
   --split-gutter: 0.75rem;
   --split-reach: 2px;
   --split-min-first: 240px;

@@ -23,6 +23,15 @@ const GUTTER = 12;
 let grid: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let shares: number[];
+let frames: FrameRequestCallback[];
+
+/** Lets the frames asked for pass. */
+function nextFrame(): void {
+  for (const call of frames.splice(0)) {
+    call(0);
+  }
+  flushSync();
+}
 
 function box(width: number): DOMRect {
   return {
@@ -60,6 +69,7 @@ function pointer(type: string, clientX: number): void {
 
 beforeEach(() => {
   shares = [];
+  frames = [];
   grid = document.createElement('div');
   document.body.append(grid);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
@@ -68,11 +78,24 @@ beforeEach(() => {
     return box(this === grid ? GRID : GUTTER);
   });
   HTMLElement.prototype.setPointerCapture = (): void => undefined;
-  // One frame passes at once.
+  // A frame passes when the test says so, as in a window it passes later.
   vi.stubGlobal('requestAnimationFrame', (call: FrameRequestCallback) => {
-    call(0);
-    return 1;
+    frames.push(call);
+    return frames.length;
   });
+  vi.stubGlobal('cancelAnimationFrame', (): void => undefined);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly report: () => void) {}
+      observe(): void {
+        this.report();
+      }
+      disconnect(): void {
+        // Nothing to let go of.
+      }
+    },
+  );
   component = mount(Splitter, {
     target: grid,
     props: {
@@ -117,12 +140,24 @@ describe('Splitter', () => {
     expect(shares.at(-1)).toBeCloseTo(0.85);
   });
 
-  it('follows the pointer, and goes back on Escape', () => {
+  it('names the share it can take as its bounds', () => {
+    expect(separator().getAttribute('aria-valuemin')).toBe('15');
+    expect(separator().getAttribute('aria-valuemax')).toBe('85');
+  });
+
+  it('follows the pointer once a frame, and goes back on Escape pressed anywhere', () => {
     pointer('pointerdown', 406);
     expect(separator().hasAttribute('data-dragging')).toBe(true);
+    pointer('pointermove', 456);
     pointer('pointermove', 506);
+    expect(shares).toEqual([]);
+    nextFrame();
+    expect(shares).toHaveLength(1);
     expect(shares.at(-1)).toBeCloseTo(0.5);
-    press('Escape');
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    flushSync();
     expect(shares.at(-1)).toBeCloseTo(0.4);
     expect(separator().hasAttribute('data-dragging')).toBe(false);
   });
