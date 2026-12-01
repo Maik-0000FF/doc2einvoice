@@ -19,7 +19,9 @@ export type MenuEntry<Id> =
       readonly keys?: string | undefined;
       readonly disabled: boolean;
     }
-  | { readonly kind: 'separator' };
+  | { readonly kind: 'separator' }
+  /** The name of the group of entries that follows; not an entry itself. */
+  | { readonly kind: 'heading'; readonly label: string };
 
 /** What the menu shows: closed, or open with the focus on an entry. */
 export interface MenuState {

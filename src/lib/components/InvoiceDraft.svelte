@@ -94,6 +94,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     busy = $bindable(false),
     pdfShown = $bindable(true),
     showing = $bindable(false),
+    openName = $bindable(),
+    onanswered,
   }: {
     /**
      * A file is read, and nothing starts another reading meanwhile. The file
@@ -109,6 +111,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * failure alone is no draft: its note stands, and nothing else.
      */
     showing?: boolean;
+    /** The name of the PDF whose draft is shown. */
+    openName?: string | undefined;
+    /** A reading ended with a draft or a refusal, not cancelled or gone. */
+    onanswered?: () => void;
   } = $props();
   let shown = $state<Shown>();
   let refusal = $state<DraftRefusal>();
@@ -220,6 +226,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   $effect.pre(() => {
     showing = draft !== undefined;
+    openName = draft?.fileName;
   });
 
   /** Lets the user choose a PDF and reads the invoice on it. */
@@ -284,11 +291,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'drafted':
         shown = shownOf(outcome.draft);
         refusal = undefined;
-        return;
+        break;
       case 'refused':
         shown = undefined;
         refusal = outcome.refusal;
     }
+    onanswered?.();
   }
 
   // Sends a change of the draft shown and shows what the core answers.

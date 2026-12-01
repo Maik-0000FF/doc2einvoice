@@ -39,6 +39,11 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
   ['--color-text', '--color-accent-soft', TEXT],
+  ['--color-text', '--color-hover', TEXT],
+  ['--color-text-muted', '--color-hover', TEXT],
+  ['--color-focus', '--color-hover', NON_TEXT],
+  ['--color-on-rail', '--color-rail', TEXT],
+  ['--color-on-rail', '--color-rail-hover', TEXT],
   ['--color-focus', '--color-accent-soft', NON_TEXT],
 ];
 

@@ -57,6 +57,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return [];
     }
     return [
+      { kind: 'heading', label: say('app.recent') },
       ...shown.map((entry): MenuEntry<Choice> => {
         const action = RECENT_ACTION[entry.kind];
         return {

@@ -245,7 +245,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-regular);
     text-align: left;
-    white-space: normal;
+    /* A line break in the text starts a new line: a title above its text. */
+    white-space: pre-line;
     visibility: hidden;
   }
 

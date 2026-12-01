@@ -25,6 +25,7 @@ import AppBar from './AppBar.svelte';
 
 const READY = { available: true, running: false };
 const STATES: AppActionStates = {
+  start: READY,
   open: READY,
   check: READY,
   togglePdf: { available: false, running: false, pressed: false },
@@ -37,7 +38,7 @@ const ENTRIES: readonly RecentEntry[] = [
     id: 4,
     kind: 'pdf',
     fileName: 'march.pdf',
-    folderName: 'invoices',
+    folder: '~/invoices',
     openedAt: 1796126400,
     missing: false,
   },
@@ -45,7 +46,7 @@ const ENTRIES: readonly RecentEntry[] = [
     id: 2,
     kind: 'xml',
     fileName: 'gone.xml',
-    folderName: 'old',
+    folder: '~/old',
     openedAt: 1796040000,
     missing: true,
   },
@@ -150,9 +151,11 @@ describe('AppBar', () => {
     flushSync();
     const entries = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const names = entries.map((entry) => entry.textContent.trim());
-    expect(names.slice(2, 4)).toEqual(['march.pdf', 'gone.xml']);
-    expect(entries[3]?.getAttribute('aria-disabled')).toBe('true');
-    entries[2]?.click();
+    expect(names.slice(3, 5)).toEqual(['march.pdf', 'gone.xml']);
+    expect(entries[4]?.getAttribute('aria-disabled')).toBe('true');
+    const heading = target.querySelector('.menu__heading');
+    expect(heading?.textContent.trim()).toBe('Opened recently');
+    entries[3]?.click();
     flushSync();
     expect(reported).toEqual([4]);
   });

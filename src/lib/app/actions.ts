@@ -7,6 +7,7 @@
 
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
+import House from '@lucide/svelte/icons/house';
 import Info from '@lucide/svelte/icons/info';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
@@ -22,7 +23,7 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 
 /** What the window can do. */
-export type AppAction = 'open' | 'check' | 'togglePdf' | 'about' | 'quit';
+export type AppAction = 'start' | 'open' | 'check' | 'togglePdf' | 'about' | 'quit';
 
 /** Where an action stands right now; the window sets it from its parts. */
 export interface AppActionState {
@@ -56,6 +57,10 @@ function commandLetter(letter: string): readonly KeyBinding[] {
 const QUIT_KEYS: readonly KeyBinding[] = MAC_OS ? [] : commandLetter('q');
 
 export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
+  start: {
+    button: { icon: House, label: 'app.startPage', hint: 'app.startPageHint' },
+    keys: [],
+  },
   open: {
     button: { icon: FileText, label: 'app.open', hint: 'app.openHint' },
     keys: commandLetter('o'),
@@ -105,6 +110,8 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
  * it, and for nothing while there are none.
  */
 export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
+  'start',
+  'separator',
   'open',
   'check',
   'separator',
@@ -116,6 +123,21 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
 
 /** The tiles of the start screen, from left to right. */
 export const START_TILES: readonly AppAction[] = ['open', 'check'];
+
+/** The rail of the start page, from top to bottom; a line parts groups of rows. */
+export const START_RAIL: readonly (AppAction | 'separator')[] = [
+  'start',
+  'open',
+  'check',
+  'separator',
+  'about',
+];
+
+/** How each kind of file opened last is named, in a word. */
+export const RECENT_KIND_LABEL: Readonly<Record<RecentKind, MessageKey>> = {
+  pdf: 'app.kindPdf',
+  xml: 'app.kindXml',
+};
 
 /** How many of the files opened last the file menu names; the start screen names all. */
 export const RECENT_MENU_COUNT = 5;

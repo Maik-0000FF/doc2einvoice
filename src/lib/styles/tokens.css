@@ -32,6 +32,13 @@
   /* A soft ground of the accent: the tab chosen, a switch that is on, the
      entry of a menu the keyboard is on. Text on it at least 4.5:1. */
   --color-accent-soft: #d6e6f5;
+  /* The ground of a row or a tile the pointer or the keyboard is on. */
+  --color-hover: #e2eaf6;
+  /* The rail of the start page, the row of it the pointer is on, and the text
+     on both: at least 4.5:1. */
+  --color-rail: #236ead;
+  --color-rail-hover: #2b76b4;
+  --color-on-rail: #ffffff;
   --color-text: #1f2733;
   --color-text-muted: #556070;
   --color-danger: #b3261e;
@@ -46,9 +53,14 @@
   /* The bundled typeface (fonts.css) first; the rest only if it fails to load. */
   --font-family-base:
     'InterVariable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  /* Paths of folders, whose characters line up; the fixed-width face of the
+     system, none is bundled. */
+  --font-family-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
+  /* The heading of a page (PageTitle.svelte). */
+  --font-size-title: 1.75rem;
   --font-weight-regular: 400;
   --font-weight-bold: 650;
   --line-height-base: 1.5;
@@ -70,6 +82,7 @@
      beside text. The stroke keeps one width at every size. */
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
+  --icon-size-lg: 48px;
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above
@@ -92,9 +105,23 @@
   --menu-min-width: 14rem;
   --menu-shadow: var(--shadow-raised);
 
-  /* A tile of the start screen (Tile.svelte): wide enough for a line of text
-     below its title. */
-  --tile-width: 16rem;
+  /* The start page (StartPage.svelte): a rail on the left, a title, and
+     sections below it. Tiles stand in a grid from the left, as many to a row
+     as fit at their least width; each is as high as an icon, a title and two
+     lines of text need. The files opened last stand in rows of one height in
+     a framed list. */
+  --start-rail-width: 15.5rem;
+  /* A row of the rail that cannot be chosen, and the lines between groups,
+     drawn faint in the colour of its text. */
+  --rail-disabled-opacity: 0.45;
+  --rail-separator-opacity: 0.25;
+  --start-section-gap: 1.75rem;
+  --start-grid-gap: 0.875rem;
+  --tile-min-width: 15rem;
+  --tile-height: 5.25rem;
+  --file-row-height: 3.25rem;
+  --file-row-preview-width: 3rem;
+  --font-size-xs: 0.78125rem;
 
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
@@ -172,6 +199,10 @@
   --color-accent: #2369a8;
   --color-on-accent: #ffffff;
   --color-accent-soft: #2a466e;
+  --color-hover: #363d4a;
+  --color-rail: #1e5080;
+  --color-rail-hover: #2e6395;
+  --color-on-rail: #ffffff;
   --color-text: #e6eaf0;
   --color-text-muted: #aab1bd;
   --color-danger: #f2b8b5;

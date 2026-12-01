@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatDate, formatMoment } from './format.ts';
+import { formatAgo, formatDate } from './format.ts';
 
 describe('formatDate', () => {
   it('writes a date the way the language does', () => {
@@ -30,20 +30,32 @@ describe('formatDate', () => {
   });
 });
 
-describe('formatMoment', () => {
-  // The time zone of the computer decides the hour, so the day is asked of
-  // a moment in the middle of one.
-  const NOON = 1796126400;
+describe('formatAgo', () => {
+  // A moment in the middle of a day and of a year, so that no time zone moves
+  // it to another day or year.
+  const NOW = 1781179200;
+  const MINUTE = 60;
+  const HOUR = 3600;
+  const DAY = 86_400;
+  const YEAR = 365 * DAY;
 
-  it('writes the day and the time the way the language does', () => {
-    const written = formatMoment(NOON, 'en');
-    expect(written).toContain('2026');
-    expect(written).toContain('Dec');
-    expect(formatMoment(NOON, 'de')).toContain('12.2026');
+  it.each([
+    ['under a minute', NOW - 30, 'now'],
+    ['ahead of now', NOW + HOUR, 'now'],
+    ['minutes', NOW - 5 * MINUTE, '5 min. ago'],
+    ['hours', NOW - 3 * HOUR, '3 hr. ago'],
+    ['a day and a half', NOW - DAY - 12 * HOUR, 'yesterday'],
+  ])('writes %s as the language does', (_name, then, written) => {
+    expect(formatAgo(then, NOW, 'en')).toBe(written);
+  });
+
+  it('names an older moment by its day, with the year only if another', () => {
+    expect(formatAgo(NOW - 10 * DAY, NOW, 'en')).not.toMatch(/\d{4}/u);
+    expect(formatAgo(NOW - YEAR, NOW, 'en')).toMatch(/\d{4}/u);
+    expect(formatAgo(NOW - 5 * MINUTE, NOW, 'de')).toBe('vor 5 Min.');
   });
 
   it('writes nothing for what is no moment', () => {
-    expect(formatMoment(Number.NaN, 'en')).toBe('');
-    expect(formatMoment(Number.POSITIVE_INFINITY, 'en')).toBe('');
+    expect(formatAgo(Number.NaN, NOW, 'en')).toBe('');
   });
 });
