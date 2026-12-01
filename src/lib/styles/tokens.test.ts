@@ -38,6 +38,8 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
 /** Pairs that stand out from each other on their own. */
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
+  ['--color-text', '--color-accent-soft', TEXT],
+  ['--color-focus', '--color-accent-soft', NON_TEXT],
 ];
 
 /**

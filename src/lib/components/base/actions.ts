@@ -58,31 +58,36 @@ const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
 };
 
 /**
- * The hint of a button: what it does, and the key that does it as well.
+ * The keys that do an action, as a menu and a hint name them: its first
+ * binding, or nothing if it has none.
  *
- * | First key              | Keys named (English) |
- * | ---------------------- | -------------------- |
- * | Ctrl and -             | Ctrl+-               |
- * | PageDown               | Page Down            |
- * | Command and + (macOS)  | ⌘+                   |
- * | none                   | the hint alone       |
+ * | First key              | Named (English) |
+ * | ---------------------- | --------------- |
+ * | Ctrl and -             | Ctrl+-          |
+ * | PageDown               | Page Down       |
+ * | Command and + (macOS)  | ⌘+              |
+ * | none                   | nothing         |
  */
-export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
-  const hint = definition.button === undefined ? '' : say(definition.button.hint);
+export function keysOf(definition: ActionDefinition, say: Say, macOS: boolean): string | undefined {
   const binding = definition.keys[0];
   if (binding === undefined) {
-    return hint;
+    return undefined;
   }
   const name = KEY_NAMES[binding.key];
   const key = name === undefined ? binding.key : say(name);
-  const keys =
-    binding.command === true
-      ? say('action.keyWith', {
-          modifier: say(macOS ? 'action.keyCommand' : 'action.keyCtrl'),
-          key,
-        })
-      : key;
-  return say('action.hintWithKeys', { hint, keys });
+  return binding.command === true
+    ? say('action.keyWith', {
+        modifier: say(macOS ? 'action.keyCommand' : 'action.keyCtrl'),
+        key,
+      })
+    : key;
+}
+
+/** The hint of a button: what it does, and the keys that do it as well (`keysOf`). */
+export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
+  const hint = definition.button === undefined ? '' : say(definition.button.hint);
+  const keys = keysOf(definition, say, macOS);
+  return keys === undefined ? hint : say('action.hintWithKeys', { hint, keys });
 }
 
 /**

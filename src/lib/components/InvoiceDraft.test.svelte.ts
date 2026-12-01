@@ -82,7 +82,10 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
 const VIEW_WIDTH = 600;
 
 let target: HTMLElement;
-let component: ReturnType<typeof mount> | undefined;
+// What the window does with the draft: read a file, show or hide the PDF.
+let component: { open: () => void; togglePdf: () => void } | undefined;
+// A control outside the draft, to move the focus to.
+let outside: HTMLButtonElement;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -123,7 +126,8 @@ beforeEach(() => {
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
   target = document.createElement('div');
-  document.body.append(target);
+  outside = document.createElement('button');
+  document.body.append(target, outside);
 });
 
 afterEach(() => {
@@ -132,16 +136,16 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
+  outside.remove();
   answers.length = 0;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-/** Reads the next file, as a click on the button does, and lets the pages arrive. */
+/** Reads the next file, as the action of the window does, and lets the pages arrive. */
 async function readNext(): Promise<void> {
-  const open = target.querySelector('button');
-  open?.click();
+  component?.open();
   await vi.runAllTimersAsync();
   flushSync();
   await tick();
@@ -179,8 +183,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     const frames = (): number => target.querySelectorAll('.pdf-view__mark--focused').length;
     const field = target.querySelector<HTMLElement>('.draft__form input');
     const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
-    const elsewhere = target.querySelector<HTMLElement>('.draft > button');
-    if (field === null || pages === null || elsewhere === null) {
+    if (field === null || pages === null) {
       throw new Error('the draft was not drawn');
     }
 
@@ -194,7 +197,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     flushSync();
     expect(frames()).toBe(1);
 
-    elsewhere.focus();
+    outside.focus();
     await vi.runAllTimersAsync();
     flushSync();
     expect(frames()).toBe(0);
@@ -204,7 +207,6 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
   async function lookIntoView(): Promise<{
     frames: () => number;
     pages: HTMLElement;
-    toggle: HTMLElement;
   }> {
     answers.push(drafted(1, 1, [READ_NUMBER]));
     component = mount(InvoiceDraft, { target });
@@ -212,8 +214,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     await readNext();
     const field = target.querySelector<HTMLElement>('.draft__form input');
     const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
-    const toggle = target.querySelector<HTMLElement>('.draft > button');
-    if (field === null || pages === null || toggle === null) {
+    if (field === null || pages === null) {
       throw new Error('the draft was not drawn');
     }
     field.focus();
@@ -222,7 +223,6 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     return {
       frames: () => target.querySelectorAll('.pdf-view__mark--focused').length,
       pages,
-      toggle,
     };
   }
 
@@ -243,10 +243,10 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
   });
 
   it('forgets the frame when the view is hidden with the focus in it', async () => {
-    const { toggle } = await lookIntoView();
-    toggle.click();
+    await lookIntoView();
+    component?.togglePdf();
     await settle();
-    toggle.click();
+    component?.togglePdf();
     await settle();
     expect(target.querySelectorAll('.pdf-view__mark--focused')).toHaveLength(0);
   });

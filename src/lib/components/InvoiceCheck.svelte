@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // Checking an e-invoice: the user chooses a file, the application core
   // validates it, and the result or the reason for a refusal is shown. A file
-  // the program was started with is checked without being chosen.
+  // the program was started with is checked without being chosen. The window
+  // starts a check with `open` and reads `busy` to show that one runs.
   import { refusalMessage } from '#lib/check/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
@@ -14,13 +15,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
   import { checkInvoice, checkInvoiceAgain, checkStartFile } from '#lib/ipc/check-invoice.ts';
 
-  import Button from './base/Button.svelte';
   import Note from './base/Note.svelte';
   import CheckResult from './CheckResult.svelte';
 
-  // While a check runs, nothing starts another one. The file dialog does not
-  // block the window on every system, so the interface does it itself.
-  let busy = $state(false);
+  let {
+    busy = $bindable(false),
+  }: {
+    /**
+     * A check runs, and nothing starts another one meanwhile. The file dialog
+     * does not block the window on every system, so the interface does it
+     * itself.
+     */
+    busy?: boolean;
+  } = $props();
   let check = $state<InvoiceCheck>();
   let refusal = $state<Refusal>();
   // Set if the core could not be asked at all; the text is its own.
@@ -63,6 +70,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** Lets the user choose an invoice and checks it. */
+  export function open(): void {
+    void run(checkInvoice);
+  }
+
   function again(profile: ProfileKind): void {
     void run(() => checkInvoiceAgain(profile));
   }
@@ -72,16 +84,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <section class="check" aria-busy={busy}>
-  <Button
-    emphasis="primary"
-    {busy}
-    onclick={() => {
-      void run(checkInvoice);
-    }}
-  >
-    {i18n.t(busy ? 'check.running' : 'check.open')}
-  </Button>
-
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t('check.failed', { detail: failure })}
