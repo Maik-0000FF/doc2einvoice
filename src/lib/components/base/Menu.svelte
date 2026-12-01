@@ -24,12 +24,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     label,
     icon,
+    compact = false,
     entries,
     onchoose,
   }: {
-    /** The text of the button. */
+    /** The text of the button, or its name and hint where it shows the icon only. */
     label: string;
     icon?: IconDrawing | undefined;
+    /** The button shows only its icon, as at the end of a row. */
+    compact?: boolean;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
   } = $props();
@@ -56,6 +59,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (back) {
       button?.focus();
     }
+  }
+
+  function toggle(): void {
+    if (open) {
+      close(true);
+    } else {
+      show(0);
+    }
+  }
+
+  /** Opens the menu with the focus on its first entry, as a context menu does. */
+  export function openMenu(): void {
+    show(0);
   }
 
   function choose(position: number): void {
@@ -124,22 +140,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="menu" bind:this={root} {onkeydown} {onfocusout}>
-  <Button
-    bind:this={button}
-    {icon}
-    menu={{ id: menuId, open }}
-    onclick={() => {
-      if (open) {
-        close(true);
-      } else {
-        show(0);
-      }
-    }}
-  >
-    {label}
-  </Button>
+  {#if compact}
+    <Button
+      bind:this={button}
+      {icon}
+      {label}
+      hint={label}
+      menu={{ id: menuId, open }}
+      onclick={toggle}
+    />
+  {:else}
+    <Button bind:this={button} {icon} menu={{ id: menuId, open }} onclick={toggle}>
+      {label}
+    </Button>
+  {/if}
   {#if open}
-    <ul class="menu__list" id={menuId} role="menu" aria-label={label} bind:this={list}>
+    <ul
+      class="menu__list"
+      class:menu__list--end={compact}
+      id={menuId}
+      role="menu"
+      aria-label={label}
+      bind:this={list}
+    >
       {#each entries as entry, index (index)}
         {#if entry.kind === 'separator'}
           <li class="menu__separator" role="separator"></li>
@@ -198,6 +221,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-radius: var(--radius-md);
     background: var(--color-surface);
     box-shadow: var(--menu-shadow);
+  }
+
+  /* A menu at the end of a row opens towards the row, not past the window. */
+  .menu__list--end {
+    right: 0;
+    left: auto;
   }
 
   .menu__item {

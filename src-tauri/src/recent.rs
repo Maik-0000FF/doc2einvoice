@@ -308,7 +308,7 @@ const UNC_PREFIX: &str = r"\\";
 /// | `\\?\C:\Users\a`             | `C:\Users\a`            |
 /// | `\\?\UNC\server\share\x`       | `\\server\share\x`        |
 /// | `/home/a`                     | `/home/a` (unchanged)   |
-fn plain(path: &Path) -> String {
+pub(crate) fn plain(path: &Path) -> String {
     let whole = path.to_string_lossy();
     if let Some(rest) = whole.strip_prefix(VERBATIM_UNC_PREFIX) {
         return format!("{UNC_PREFIX}{rest}");

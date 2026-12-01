@@ -26,6 +26,7 @@ pub mod drafting;
 pub mod file;
 pub mod notices;
 pub mod recent;
+pub mod reveal;
 // Only the watch over the web view shows a text, and only Linux has one.
 #[cfg(target_os = "linux")]
 mod texts;
@@ -81,6 +82,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::forget_recent,
             commands::library_notices,
             commands::recent_files,
+            commands::reveal_recent,
             commands::remove_draft_value,
             commands::restore_draft_value,
             commands::set_draft_profile,

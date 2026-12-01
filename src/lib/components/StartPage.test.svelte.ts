@@ -15,7 +15,10 @@
 // |                                       | place shown and reports nothing          |
 // | files opened last                     | a row each: name, folder, time ago, kind;|
 // |                                       | a file gone marked and not openable      |
-// | open, remove, clear                   | reported                                 |
+// | open, clear                           | reported                                 |
+// | the menu of a row, by its button or   | "show in folder" (not for a file gone)   |
+// | a right click                         | and "remove", each reported              |
+// | an error given                        | shown under the title                    |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -59,7 +62,7 @@ let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let reported: string[];
 
-function draw(entries: readonly RecentEntry[] = [], back?: string): void {
+function draw(entries: readonly RecentEntry[] = [], back?: string, error?: string): void {
   component = mount(StartPage, {
     target,
     props: {
@@ -75,11 +78,15 @@ function draw(entries: readonly RecentEntry[] = [], back?: string): void {
         onforget: (entry: RecentEntry) => {
           reported.push(`forget ${String(entry.id)}`);
         },
+        onreveal: (entry: RecentEntry) => {
+          reported.push(`reveal ${String(entry.id)}`);
+        },
         onforgetall: () => {
           reported.push('forget all');
         },
       },
       back,
+      error,
       onback: () => {
         reported.push('back');
       },
@@ -154,8 +161,38 @@ describe('StartPage', () => {
     const open = rows.map((row) => row.querySelector<HTMLButtonElement>('.file-row__open'));
     expect(open[1]?.disabled).toBe(true);
     open[0]?.click();
-    rows[1]?.querySelector<HTMLButtonElement>('button[aria-label^="Remove"]')?.click();
     button('Clear the list')?.click();
-    expect(reported).toEqual(['open 4', 'forget 2', 'forget all']);
+    expect(reported).toEqual(['open 4', 'forget all']);
+  });
+
+  it('offers the actions of a row in its menu, also on a right click', () => {
+    draw(ENTRIES);
+    const rows = [...target.querySelectorAll('.file-row')];
+    const items = (): HTMLElement[] => [
+      ...target.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    rows[0]
+      ?.querySelector<HTMLButtonElement>('button[aria-label^="Actions for march.pdf"]')
+      ?.click();
+    flushSync();
+    expect(items().map((item) => item.textContent.trim())).toEqual([
+      'Show in folder',
+      'Remove from the list',
+    ]);
+    items()[0]?.click();
+    flushSync();
+    rows[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    expect(items()[0]?.getAttribute('aria-disabled')).toBe('true');
+    items()[1]?.click();
+    flushSync();
+    expect(reported).toEqual(['reveal 4', 'forget 2']);
+  });
+
+  it('shows what went wrong under the title', () => {
+    draw([], undefined, 'The folder could not be opened.');
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe(
+      'The folder could not be opened.',
+    );
   });
 });

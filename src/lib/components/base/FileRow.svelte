@@ -7,8 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // icon until there is a preview), its name, the folder it is in, when it
   // was opened and what kind it is. The whole row opens the file; the pointer
   // or the keyboard on it lights its ground, and a hint names the folder in
-  // full. A file that is gone is marked and cannot be opened. One action of
-  // the owner may stand at its end (`end`).
+  // full. A file that is gone is marked and cannot be opened. One control of
+  // the owner may stand at its end (`end`), such as a menu of the row; a
+  // right click on the row, the context menu key or Shift and F10 ask the
+  // owner for it (`oncontext`).
   import type { Snippet } from 'svelte';
 
   import Icon from './Icon.svelte';
@@ -26,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled = false,
     onopen,
     end,
+    oncontext,
   }: {
     /** What stands for the file until there is a preview of it. */
     icon: IconDrawing;
@@ -40,12 +43,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled?: boolean;
     onopen: () => void;
     end?: Snippet;
+    oncontext?: () => void;
   } = $props();
+
+  // The keys that ask for the menu of a row, as on every desktop.
+  function onkeydown(event: KeyboardEvent): void {
+    const asked = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+    if (asked && oncontext !== undefined) {
+      event.preventDefault();
+      oncontext();
+    }
+  }
+
+  function oncontextmenu(event: MouseEvent): void {
+    if (oncontext !== undefined) {
+      event.preventDefault();
+      oncontext();
+    }
+  }
 
   const place = $derived(missing === undefined ? folder : `${missing} · ${folder}`);
 </script>
 
-<div class="file-row" class:file-row--missing={missing !== undefined}>
+<!-- The keys and the right click reach the row from its controls. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="file-row" class:file-row--missing={missing !== undefined} {onkeydown} {oncontextmenu}>
   <Tooltip text={place} wide>
     {#snippet children(describedBy: string)}
       <button

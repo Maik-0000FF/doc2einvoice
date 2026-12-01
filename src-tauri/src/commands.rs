@@ -34,6 +34,7 @@ use crate::drafting::view::{
 };
 use crate::notices;
 use crate::recent::{RecentEntry, RecentFiles, RecentKind};
+use crate::reveal;
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
@@ -315,6 +316,31 @@ pub async fn check_recent(app: AppHandle, id: u64) -> CheckOutcome {
     )
     .await
 }
+
+/// Shows the file of the entry named in the file manager of the system. The
+/// path stays in the core; the interface names the entry only.
+///
+/// # Errors
+///
+/// Why it could not be shown: the entry is not in the list, its file is
+/// gone, or the file manager could not be started (its own text).
+#[tauri::command]
+pub async fn reveal_recent(app: AppHandle, id: u64) -> Result<(), String> {
+    off_the_event_loop(
+        move || match app.state::<RecentFiles>().path_of(id) {
+            Some((_, path)) if path.is_file() => {
+                reveal::reveal(&path).map_err(|error| error.to_string())
+            }
+            _ => Err(GONE.to_owned()),
+        },
+        Err(GONE.to_owned()),
+    )
+    .await
+}
+
+/// The text of an entry whose file is gone; the interface says it in its
+/// own words, this is for the record only.
+const GONE: &str = "the file is no longer there";
 
 /// Takes the entry named out of the list, and answers with the list.
 #[tauri::command]
