@@ -117,7 +117,17 @@ const LOOK_PROPERTIES = [
 export default {
   ignoreFiles: ['src/lib/styles/tokens.css'],
   overrides: [
-    { files: ['**/*.svelte'], customSyntax: 'postcss-html' },
+    {
+      // Every area that scrolls is one (scroll-area.ts): nothing scrolls by a
+      // rule of its own, with the bar of the system.
+      files: ['**/*.svelte'],
+      customSyntax: 'postcss-html',
+      rules: {
+        'declaration-property-value-disallowed-list': {
+          '/^overflow(-x|-y|-block|-inline)?$/': ['/auto/', '/scroll/'],
+        },
+      },
+    },
     {
       // The building blocks: no state of their own.
       files: ['src/lib/components/base/*.svelte'],

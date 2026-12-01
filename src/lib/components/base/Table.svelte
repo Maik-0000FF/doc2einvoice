@@ -19,6 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | moves the focus out of the rows            | no row, and where it went      |
   // | clicks where nothing takes the focus       | no row, once the focus settled |
   // | switches to another window and back        | nothing: the row keeps it      |
+  import { scrollArea } from './scroll-area.ts';
   import { whenFocusLeaves } from './focus.ts';
 
   import type { RowKey, TableColumn } from './table.ts';
@@ -56,7 +57,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-<div class="table__room">
+<div class="table__room" {@attach scrollArea('x')}>
   <table
     class="table"
     class:table--fixed={columns.some((column) => column.width !== undefined)}
@@ -128,7 +129,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* A table wider than its room scrolls within it, not the page. */
   .table__room {
     width: 100%;
-    overflow-x: auto;
   }
 
   /* The widths of the headings hold for every row. A word longer than its

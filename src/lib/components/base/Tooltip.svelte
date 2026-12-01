@@ -46,7 +46,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // description of the control as soon as the control is focused.
   import { type Snippet, untrack } from 'svelte';
 
-  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, millisecondsOf, placeHint } from './tooltip.ts';
+  import { millisecondsOf } from '#lib/styles/time.ts';
+
+  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, placeHint } from './tooltip.ts';
 
   const {
     text,

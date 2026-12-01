@@ -209,13 +209,16 @@ describe('InvoiceDraft and where the PDF stands', () => {
   /** The columns of the panes, from left to right, by what they hold. */
   function columns(): string[] {
     const panes = target.querySelector('.draft__panes');
-    return [...(panes?.children ?? [])].map((child) =>
-      child.classList.contains('draft__pdf')
-        ? 'pdf'
-        : child.getAttribute('role') === 'separator'
-          ? 'line'
-          : 'form',
-    );
+    // The bar of a column that scrolls stands beside it, out of the grid.
+    return [...(panes?.children ?? [])]
+      .filter((child) => !child.classList.contains('scroll-bar'))
+      .map((child) =>
+        child.classList.contains('draft__pdf')
+          ? 'pdf'
+          : child.getAttribute('role') === 'separator'
+            ? 'line'
+            : 'form',
+      );
   }
 
   it.each([

@@ -57,32 +57,61 @@ textarea {
 
 /* A path, an address or an identifier is one word that may be longer than the
    space it is shown in. The building blocks take this rule from here. */
-/* The scroll bars of every area that scrolls, drawn here once. They take
-   room of their own beside what scrolls, as the model keeps a gutter for its
-   bar, and never lie over it, as the bars some systems draw over the content
-   would: no control at the end of a line is ever covered. */
-::-webkit-scrollbar {
-  width: var(--scrollbar-size);
-  height: var(--scrollbar-size);
+/* Every area that scrolls is one (scroll-area.ts): it scrolls along the axes
+   it names, and the bar of the system is hidden; its own bar is drawn there
+   and here, the same in every area. */
+[data-scroll-area='y'] {
+  overflow-y: auto;
 }
 
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
+[data-scroll-area='x'] {
+  overflow-x: auto;
 }
 
-/* The thumb shows while its area scrolls and a moment after (scrolling.ts),
-   and while the pointer is on it, as the floating bars of the model do; its
-   room stays, so nothing moves when it appears. */
-::-webkit-scrollbar-thumb {
-  border: var(--scrollbar-inset) solid transparent;
+[data-scroll-area='both'] {
+  overflow: auto;
+}
+
+[data-scroll-area] {
+  scrollbar-width: none;
+}
+
+[data-scroll-area]::-webkit-scrollbar {
+  display: none;
+}
+
+/* A bar stands over the room its area keeps beside the content, hidden at
+   rest; it shows while its area scrolls and a moment after, while the pointer
+   is on it, and while its thumb is dragged. */
+.scroll-bar {
+  position: absolute;
+  z-index: var(--layer-scroll-bar);
+  opacity: 0;
+  transition: opacity var(--scrollbar-fade);
+}
+
+.scroll-bar:hover,
+.scroll-bar[data-scrolling],
+.scroll-bar[data-dragging] {
+  opacity: 1;
+}
+
+/* The thumb moves by its transform alone, so that it follows the content
+   without laying out anything anew. */
+.scroll-bar__thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  inset-inline: var(--scrollbar-inset);
   border-radius: calc(var(--scrollbar-size) / 2);
-  background: transparent padding-box;
+  background: var(--color-scrollbar);
 }
 
-[data-scrolling]::-webkit-scrollbar-thumb,
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--color-scrollbar);
+/* Across, the thumb moves along its left edge; its inset is in its move. */
+.scroll-bar--x > .scroll-bar__thumb {
+  inset-block: var(--scrollbar-inset);
+  right: auto;
+  left: 0;
 }
 
 .long-words {

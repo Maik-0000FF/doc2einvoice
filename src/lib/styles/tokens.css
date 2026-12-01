@@ -102,7 +102,9 @@
      these tokens give a z-index (stylelint.config.mjs), and tokens.test.ts
      checks that each is the one before plus one. A dialog needs none: it
      opens in the top layer of the browser (showModal), above all of these. */
-  --layer-menu: 1;
+  /* The bar of an area that scrolls lies over its content, below all else. */
+  --layer-scroll-bar: 1;
+  --layer-menu: calc(var(--layer-scroll-bar) + 1);
   --layer-tooltip: calc(var(--layer-menu) + 1);
 
   /* The shadow of what lies over the content: hints and menus. */
@@ -139,8 +141,11 @@
      wide, its thumb inset from the edges. */
   --scrollbar-size: 10px;
   --scrollbar-inset: 2px;
-  /* How long a scroll bar stays after its area stopped scrolling. */
+  /* How long a scroll bar stays after its area stopped scrolling, how it
+     fades, and the least length of its thumb. */
   --scrollbar-linger: 800ms;
+  --scrollbar-fade: 150ms;
+  --scrollbar-thumb-least: 24px;
   /* The count at the corner of a button (the filters set). */
   --badge-size: 1rem;
   /* A long menu, such as the pages of a long PDF, scrolls within this height. */

@@ -12,7 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Button from './Button.svelte';
 import TextField from './TextField.svelte';
-import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, millisecondsOf } from './tooltip.ts';
+import { millisecondsOf } from '#lib/styles/time.ts';
+
+import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
 
 const HINT = 'Sets exactly this value.';
 const SHOWN = 'tooltip__hint--shown';

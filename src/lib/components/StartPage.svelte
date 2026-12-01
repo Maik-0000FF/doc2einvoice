@@ -10,6 +10,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // window says with `onaction`, and where it stands, with `states`; what is
   // done with the list, it says with `recent`. Escape goes back, as the row
   // back does, while no dialog or menu takes it.
+  import { scrollArea } from './base/scroll-area.ts';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
 
   import {
@@ -195,7 +196,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
     {onback}
   />
-  <div class="start__content">
+  <div class="start__content" {@attach scrollArea('y')}>
     <PageTitle text={i18n.t('app.start')} hint={i18n.t('app.startHint')} />
     {#if error !== undefined}
       <Note tone="danger" size="body" role="alert">{error}</Note>
@@ -255,7 +256,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--start-section-gap);
     min-width: 0;
     padding: var(--space-lg);
-    overflow: auto;
   }
 
   .start__section-head {
