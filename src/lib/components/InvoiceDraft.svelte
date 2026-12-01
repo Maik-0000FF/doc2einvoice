@@ -529,7 +529,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-<section class="draft" aria-busy={busy}>
+<section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t('draft.failed', { detail: failure })}
@@ -601,14 +601,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
   }
 
+  /* A draft fills the height the window leaves it: the PDF stands still in
+     its column, and only the form scrolls in its own. Where something stands
+     above it, the draft keeps a least height, and the content around scrolls
+     as a whole. */
+  .draft--open {
+    flex: 1 1 auto;
+    min-height: var(--draft-min-height);
+  }
+
   /* The form alone keeps the width of the content; beside the PDF it takes
      what the PDF leaves. */
   .draft__panes {
     display: grid;
     grid-template-columns: min(var(--content-width), 100%);
     justify-content: center;
+    grid-template-rows: minmax(0, 1fr);
     gap: var(--space-md);
+    flex: 1;
     width: 100%;
+    min-height: 0;
   }
 
   .draft__panes--pdf {
@@ -616,9 +628,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .draft__pdf {
-    position: sticky;
-    top: 0;
-    height: var(--pdf-pane-height);
+    min-height: 0;
   }
 
   .draft__form {
@@ -627,6 +637,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--space-md);
     min-width: 0;
+    min-height: 0;
+    overflow: auto;
   }
 
   .draft__candidate,
