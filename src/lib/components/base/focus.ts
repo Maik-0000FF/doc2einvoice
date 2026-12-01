@@ -26,3 +26,29 @@ export function whenFocusLeft(region: () => Element | undefined, left: () => voi
     }
   });
 }
+
+/**
+ * Calls `left` with the element the focus went to, if it went out of
+ * `region`, the moment a `focusout` in it says so; where it went to no
+ * element, once it has settled (`whenFocusLeft`).
+ *
+ * | The focus went to ...                | `left`                         |
+ * | ------------------------------------ | ------------------------------ |
+ * | an element in the region             | not called                     |
+ * | an element outside the region        | called with it, at once        |
+ * | no element                           | as `whenFocusLeft`, with none  |
+ */
+export function whenFocusLeaves(
+  event: FocusEvent,
+  region: () => Element | undefined,
+  left: (movedTo: Element | null) => void,
+): void {
+  const next = event.relatedTarget;
+  if (next === null) {
+    whenFocusLeft(region, () => {
+      left(null);
+    });
+  } else if (!(next instanceof Element && region()?.contains(next) === true)) {
+    left(next instanceof Element ? next : null);
+  }
+}

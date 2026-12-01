@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
   import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
   import type { MessageKey } from '#lib/i18n/translate.ts';
@@ -33,7 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Segments from './base/Segments.svelte';
   import Select from './base/Select.svelte';
   import SettingsRow from './base/SettingsRow.svelte';
-  import SettingsSection from './base/SettingsSection.svelte';
+  import Section from './base/Section.svelte';
   import Swatches from './base/Swatches.svelte';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -113,7 +114,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** How a notation writes the examples: `1.234,50 · 31.12.2026`. */
   function example(notation: string): string {
-    return `${showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES)} · ${showDay(EXAMPLE_DAY, notation)}`;
+    return joinParts([
+      showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES),
+      showDay(EXAMPLE_DAY, notation),
+    ]);
   }
 
   const notationOptions = $derived.by(() => {
@@ -182,7 +186,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <PageTitle text={i18n.t(shownPage.label)} hint={i18n.t(shownPage.hint)} />
     {/if}
     {#if page === 'general'}
-      <SettingsSection key="language" title={i18n.t('settings.languageSection')}>
+      <Section key="language" title={i18n.t('settings.languageSection')}>
         <SettingsRow label={i18n.t('settings.language')}>
           {#snippet control(id)}
             <Select
@@ -207,9 +211,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
+      </Section>
     {:else if page === 'appearance'}
-      <SettingsSection key="theme" title={i18n.t('settings.themeSection')}>
+      <Section key="theme" title={i18n.t('settings.themeSection')}>
         <SettingsRow label={i18n.t('settings.theme')}>
           {#snippet control(id)}
             <Segments
@@ -228,8 +232,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
-      <SettingsSection key="marks" title={i18n.t('settings.marksSection')}>
+      </Section>
+      <Section key="marks" title={i18n.t('settings.marksSection')}>
         <SettingsRow label={i18n.t('settings.markFill')} hint={i18n.t('settings.markFillHint')}>
           {#snippet control(id)}
             <Swatches
@@ -260,9 +264,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
+      </Section>
     {:else}
-      <SettingsSection key="pdf" title={i18n.t('settings.pdfSection')}>
+      <Section key="pdf" title={i18n.t('settings.pdfSection')}>
         <SettingsRow label={i18n.t('settings.pdfSide')} hint={i18n.t('settings.pdfSideHint')}>
           {#snippet control(id)}
             <Segments
@@ -278,7 +282,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
+      </Section>
     {/if}
   </div>
 

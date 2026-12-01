@@ -13,7 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // owner for it (`oncontext`).
   import type { Snippet } from 'svelte';
 
-  import { breakablePath } from '#lib/i18n/format.ts';
+  import { breakablePath, joinParts } from '#lib/i18n/format.ts';
 
   import Icon from './Icon.svelte';
   import { whenDensityChanges } from './screen.ts';
@@ -95,12 +95,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  const place = $derived(missing === undefined ? folder : `${missing} · ${folder}`);
+  const place = $derived(missing === undefined ? folder : joinParts([missing, folder]));
 
   // The hint names the whole path of the file, as the model does, and breaks
   // its lines after a separator of folders, not inside a name.
   const hint = $derived(
-    missing === undefined ? breakablePath(path) : `${missing} · ${breakablePath(path)}`,
+    missing === undefined ? breakablePath(path) : joinParts([missing, breakablePath(path)]),
   );
 </script>
 

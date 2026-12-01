@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
+  import { type FormSection, formSections } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -49,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     draftRefusalMessage,
     ORIGIN_KEYS,
     pageNoteMessages,
+    occurrenceNumber,
     pageOf,
     placeOf,
     codeListKey,
@@ -57,6 +59,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     problemTone,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
@@ -90,10 +93,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import PdfView from './base/PdfView.svelte';
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
-  import Table from './base/Table.svelte';
-  import type { RowKey, TableColumn } from './base/table.ts';
+  import Field from './base/Field.svelte';
+  import FieldArea from './base/FieldArea.svelte';
+  import Section from './base/Section.svelte';
   import TextField from './base/TextField.svelte';
-  import Tooltip from './base/Tooltip.svelte';
 
   let {
     busy = $bindable(false),
@@ -167,18 +170,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
   );
   const draftId = $derived(draft?.id ?? 0);
-  // The rows of the draft the user points at and edits, by their keys: the
+  // The places of the draft the user points at and edits, by their keys: the
   // view of the PDF marks where their values stand.
   let pointedKey = $state<string>();
   let focusedKey = $state<string>();
-  // The frame stays while the user looks into the PDF beside the row: the
-  // focus going from a row into the view keeps it, and leaving the view
-  // again takes it away unless a row took the focus.
+  // The frame stays while the user looks into the PDF beside the field: the
+  // focus going from a field into the view keeps it, and leaving the view
+  // again takes it away unless a field took the focus.
   let pdfPane = $state<HTMLElement>();
-  let rowFocused = false;
+  let placeFocused = false;
 
-  function focusRow(slot: DraftSlot | undefined, movedTo: Element | null): void {
-    rowFocused = slot !== undefined;
+  // The key of the field last reported as holding the focus: moving within
+  // it reports nothing.
+  let fieldFocused: string | undefined;
+
+  function focusField(slot: DraftSlot): void {
+    const key = keyOf(slot);
+    if (key !== fieldFocused) {
+      fieldFocused = key;
+      focusPlace(slot, null);
+    }
+  }
+
+  function leaveFields(movedTo: Element | null): void {
+    fieldFocused = undefined;
+    focusPlace(undefined, movedTo);
+  }
+
+  function focusPlace(slot: DraftSlot | undefined, movedTo: Element | null): void {
+    placeFocused = slot !== undefined;
     if (slot === undefined && movedTo !== null && pdfPane?.contains(movedTo) === true) {
       return;
     }
@@ -190,12 +210,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (next instanceof Node && pdfPane?.contains(next) === true) {
       return;
     }
-    // A row the focus goes to reports itself meanwhile; a switch to another
+    // A field the focus goes to reports itself meanwhile; a switch to another
     // window keeps the frame for the return.
     whenFocusLeft(
       () => pdfPane,
       () => {
-        if (!rowFocused) {
+        if (!placeFocused) {
           focusedKey = undefined;
         }
       },
@@ -221,41 +241,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ],
   );
 
-  const columns: readonly TableColumn<DraftSlot>[] = $derived([
-    {
-      heading: i18n.t('draft.column.term'),
-      cell: termCell,
-      wrap: 'never',
-      width: 'var(--draft-column-term)',
-    },
-    { heading: i18n.t('draft.column.name'), cell: nameCell, width: 'var(--draft-column-name)' },
-    { heading: i18n.t('draft.column.place'), cell: placeCell, width: 'var(--draft-column-place)' },
-    // The value takes what the other columns leave.
-    { heading: i18n.t('draft.column.value'), cell: valueCell, wrap: 'anywhere' },
-    {
-      heading: i18n.t('draft.column.origin'),
-      cell: originCell,
-      width: 'var(--draft-column-origin)',
-    },
-    {
-      heading: i18n.t('draft.column.page'),
-      cell: pageCell,
-      wrap: 'never',
-      width: 'var(--draft-column-page)',
-    },
-    {
-      heading: i18n.t('draft.column.read'),
-      cell: readCell,
-      wrap: 'anywhere',
-      width: 'var(--draft-column-read)',
-    },
-    {
-      heading: i18n.t('draft.column.actions'),
-      cell: actionsCell,
-      wrap: 'never',
-      width: 'var(--draft-column-actions)',
-    },
-  ]);
+  // The form by the groups of the standard, built from the paths of the
+  // places; the sections of groups follow those of the invoice itself.
+  const sections = $derived(draft === undefined ? undefined : formSections(draft.slots));
+  /** The level of the headings of the sections of the invoice: below the title of the page. */
+  const SECTION_LEVEL = 3;
+
+  // Where the value of a place came from, and on which pages it stands,
+  // said small beside its name.
+  function metaOf(slot: DraftSlot): string | undefined {
+    const origin = originText(slot);
+    const pages = pagesOf(slot);
+    if (pages === '') {
+      return origin === '' ? undefined : origin;
+    }
+    return i18n.t('draft.field.meta', { origin, pages });
+  }
+
+  // What a section is remembered by, opened or closed: its path within this
+  // draft, so that a section closed in one draft opens again in the next.
+  function sectionKey(section: FormSection): string {
+    return `${String(draftId)}/${section.key}`;
+  }
+
+  // The heading of a section: the name of its group, with the number of its
+  // occurrence where it repeats, counted as everywhere else.
+  function sectionTitle(section: FormSection): string {
+    if (section.step === undefined) {
+      return i18n.t('draft.section.invoice');
+    }
+    const name = i18n.groupName(section.step.groupIdentifier);
+    return section.step.index === null ? name : `${name} ${occurrenceNumber(section.step.index)}`;
+  }
+
+  // What a section holds, said beside its heading: its values and problems.
+  function sectionAside(section: FormSection): string {
+    const parts = [i18n.t('draft.section.values', { count: section.values })];
+    if (section.problems > 0) {
+      parts.push(i18n.t('draft.section.problems', { count: section.problems }));
+    }
+    return joinParts(parts);
+  }
 
   $effect.pre(() => {
     showing = draft !== undefined;
@@ -280,7 +306,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pdfShown = !pdfShown;
     // A view hidden with the focus in it reports no leaving: its frame is
     // forgotten, so that showing it again does not scroll to it.
-    if (!pdfShown && !rowFocused) {
+    if (!pdfShown && !placeFocused) {
       focusedKey = undefined;
     }
   }
@@ -371,8 +397,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function shownNow(): Shown | undefined {
     return shown;
   }
-
-  const slotKey: RowKey<DraftSlot> = (slot) => keyOf(slot);
 
   // The name of a group in the language shown.
   const groupNameOf = (identifier: string): string => i18n.groupName(identifier);
@@ -501,29 +525,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
   {/if}
 {/snippet}
-{#snippet termCell(slot: DraftSlot)}
-  {slot.term === null ? String(slot.number) : slot.term.identifier}
-{/snippet}
-{#snippet nameCell(slot: DraftSlot)}
-  {@const hint = hintOf(slot)}
-  {#if slot.term !== null}
-    {@const name = i18n.termName(slot.term.identifier)}
-    {#if hint === undefined}
-      {name}
-    {:else}
-      <!-- The same hint as at the field, on hover only: the field is where the
-         keyboard reaches it, so the name adds no stop to the way through. -->
-      <Tooltip text={hint}><span>{name}</span></Tooltip>
-    {/if}
-  {/if}
-{/snippet}
-{#snippet placeCell(slot: DraftSlot)}{placeOf(slot, groupNameOf)}{/snippet}
-{#snippet valueCell(slot: DraftSlot)}
-  {@const changeProblem = shown?.problems.get(keyOf(slot))}
+{#snippet valueControl(slot: DraftSlot, id: string)}
   {#key notationKey}
     <TextField
+      {id}
       value={fieldText(slot)}
-      label={i18n.t('draft.field.label', { term: termOf(slot) })}
       placeholder={placeholderOf(slot)}
       show={formOf(slot).show}
       read={formOf(slot).read}
@@ -539,6 +545,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
         changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
     />
   {/key}
+{/snippet}
+{#snippet valueNotes(slot: DraftSlot)}
+  {@const changeProblem = shown?.problems.get(keyOf(slot))}
+  {#if !slot.settable}
+    <Note>{i18n.t('draft.field.notSettable')}</Note>
+  {/if}
   <!-- Each kind of problem stands once at a place. -->
   {#each slot.problems as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
@@ -557,9 +569,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
   {/if}
 {/snippet}
-{#snippet originCell(slot: DraftSlot)}{originText(slot)}{/snippet}
-{#snippet pageCell(slot: DraftSlot)}{pagesOf(slot)}{/snippet}
-{#snippet readCell(slot: DraftSlot)}
+{#snippet readValues(slot: DraftSlot)}
   <!-- The values read keep their order; the same value may be read twice. -->
   {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
@@ -581,9 +591,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </div>
   {/each}
 {/snippet}
-{#snippet actionsCell(slot: DraftSlot)}
-  <!-- Both stand in every row, so that a row does not change its width when
-       one of them has something to do; the other waits, disabled. -->
+{#snippet fieldOf(slot: DraftSlot)}
+  <Field
+    name={slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier)}
+    identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
+    meta={metaOf(slot)}
+    onpoint={() => {
+      pointedKey = keyOf(slot);
+    }}
+    onfocus={() => {
+      focusField(slot);
+    }}
+  >
+    {#snippet control(id: string)}{@render valueControl(slot, id)}{/snippet}
+    {#snippet actions()}{@render placeActions(slot)}{/snippet}
+    {@render valueNotes(slot)}
+    {@render readValues(slot)}
+  </Field>
+{/snippet}
+{#snippet sectionOf(section: FormSection)}
+  <!-- The places keep the order the core gave them. -->
+  {#each section.slots as slot (keyOf(slot))}
+    {@render fieldOf(slot)}
+  {/each}
+  {#each section.sections as inner (sectionKey(inner))}
+    <Section
+      key={sectionKey(inner)}
+      level={SECTION_LEVEL + inner.depth - 1}
+      title={sectionTitle(inner)}
+      aside={sectionAside(inner)}
+    >
+      {@render sectionOf(inner)}
+    </Section>
+  {/each}
+{/snippet}
+{#snippet placeActions(slot: DraftSlot)}
+  <!-- Both stand at every field, so that a field does not change its width
+       when one of them has something to do; the other waits, disabled. -->
   <div class="draft__actions">
     <Button
       icon={RotateCcw}
@@ -659,16 +703,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {#if draft.slots.length === 0}
           <Note>{i18n.t('draft.nothingFound')}</Note>
         {:else}
-          <Table
-            {columns}
-            rows={draft.slots}
-            key={slotKey}
-            minWidth="var(--draft-table-min-width)"
-            onpoint={(slot: DraftSlot | undefined) => {
-              pointedKey = slot === undefined ? undefined : keyOf(slot);
+          <FieldArea
+            onpointleft={() => {
+              pointedKey = undefined;
             }}
-            onfocusrow={focusRow}
-          />
+            onfocusleft={leaveFields}
+          >
+            {#each sections ?? [] as section (sectionKey(section))}
+              <Section
+                key={sectionKey(section)}
+                level={SECTION_LEVEL}
+                title={sectionTitle(section)}
+                aside={sectionAside(section)}
+              >
+                {@render sectionOf(section)}
+              </Section>
+            {/each}
+          </FieldArea>
         {/if}
       </div>
     {/snippet}

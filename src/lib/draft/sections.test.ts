@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { describe, expect, it } from 'vitest';
+
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+
+import { type FormSection, formSections } from './sections.ts';
+
+function step(group: number, index: number | null = null): GroupStep {
+  return { group, groupIdentifier: `BG-${String(group)}`, index };
+}
+
+function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}): DraftSlot {
+  return {
+    number,
+    term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+    within: [],
+    path,
+    settable: true,
+    entries: [],
+    read: null,
+    problems: [],
+    adjustment: null,
+    ...part,
+  };
+}
+
+/** The sections written out: each by its key, with the numbers of its places. */
+function shape(section: FormSection): unknown {
+  return {
+    key: section.key,
+    slots: section.slots.map((each) => each.number),
+    ...(section.sections.length > 0 ? { sections: section.sections.map(shape) } : {}),
+  };
+}
+
+const shapes = (slots: DraftSlot[]): unknown => formSections(slots).map(shape);
+
+const SELLER = step(4);
+const ITEM = step(31);
+const VALUE: DraftEntry = {
+  number: 1,
+  term: null,
+  within: [],
+  text: 'x',
+  scheme: null,
+  origin: 'rule',
+  location: null,
+};
+
+describe('formSections', () => {
+  it('is the invoice alone, empty, without places', () => {
+    expect(shapes([])).toEqual([{ key: 'invoice', slots: [] }]);
+  });
+
+  it('keeps a place without groups in the invoice', () => {
+    expect(shapes([slot(1, [])])).toEqual([{ key: 'invoice', slots: [1] }]);
+  });
+
+  it('makes one section of a group interrupted, beside the invoice', () => {
+    expect(shapes([slot(27, [SELLER]), slot(1, []), slot(28, [SELLER])])).toEqual([
+      { key: 'invoice', slots: [1] },
+      { key: 'invoice/BG-4', slots: [27, 28] },
+    ]);
+  });
+
+  it('makes a section of each occurrence, with the groups inside it', () => {
+    const sections = formSections([
+      slot(131, [step(25, 0)]),
+      slot(153, [step(25, 0), ITEM]),
+      slot(153, [step(25, 1), ITEM]),
+    ]);
+    expect(sections.map(shape)).toEqual([
+      { key: 'invoice', slots: [] },
+      {
+        key: 'invoice/BG-25#0',
+        slots: [131],
+        sections: [{ key: 'invoice/BG-25#0/BG-31', slots: [153] }],
+      },
+      {
+        key: 'invoice/BG-25#1',
+        slots: [],
+        sections: [{ key: 'invoice/BG-25#1/BG-31', slots: [153] }],
+      },
+    ]);
+    expect(sections.map((section) => section.depth)).toEqual([1, 1, 1]);
+    expect(sections[1]?.sections[0]?.depth).toBe(2);
+  });
+
+  it('counts the values and problems of a section and of its sections', () => {
+    const [invoice, seller] = formSections([
+      slot(1, [], { entries: [VALUE], problems: ['missing'] }),
+      slot(27, [SELLER], { entries: [{ ...VALUE, number: 27 }] }),
+      slot(28, [SELLER], { problems: ['missing'] }),
+      slot(29, [SELLER, step(5)]),
+    ]);
+    expect([invoice?.values, invoice?.problems]).toEqual([1, 1]);
+    expect([seller?.values, seller?.problems]).toEqual([1, 1]);
+    expect([seller?.sections[0]?.values, seller?.sections[0]?.problems]).toEqual([0, 0]);
+  });
+});

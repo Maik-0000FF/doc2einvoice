@@ -113,3 +113,11 @@ export function formatAgo(seconds: number, now: number, locale: Locale): string 
     ...(sameYear ? {} : { year: 'numeric' }),
   }).format(date);
 }
+
+/** What parts a short line of facts apart, such as "missing · ~/Invoices". */
+const PART_SEPARATOR = ' · ';
+
+/** Parts of a short line of facts, one after the other: `missing · ~/Invoices`. */
+export function joinParts(parts: readonly string[]): string {
+  return parts.join(PART_SEPARATOR);
+}

@@ -171,6 +171,17 @@ function shownPages(): string[] {
   );
 }
 
+/** The control of the field of a term, found by its visible label, as a user finds it. */
+function fieldOf(identifier: string): HTMLInputElement | null {
+  const group = [...target.querySelectorAll('[role="group"]')].find((each) =>
+    each.textContent.includes(identifier),
+  );
+  const label = group?.querySelector('label');
+  const control =
+    label === null || label === undefined ? null : document.getElementById(label.htmlFor);
+  return control instanceof HTMLInputElement ? control : null;
+}
+
 /** The total of the invoice, an amount a user can type. */
 const TOTAL: DraftSlot = {
   ...READ_NUMBER,
@@ -214,6 +225,28 @@ describe('InvoiceDraft and where the PDF stands', () => {
   );
 });
 
+describe('InvoiceDraft and its sections', () => {
+  /** The heading of the section of the invoice itself. */
+  function invoiceHeading(): HTMLButtonElement | null {
+    return target.querySelector<HTMLButtonElement>('[aria-expanded]');
+  }
+
+  it('opens a section closed in one draft again in the next', async () => {
+    // Drafts of their own: a section closed stays closed for its draft.
+    answers.push(drafted(51, 1, [READ_NUMBER]), drafted(52, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+    invoiceHeading()?.click();
+    flushSync();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+
+    await readNext();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
 describe('InvoiceDraft when the notation changes', () => {
   afterEach(() => {
     i18n.chooseNotation('automatic');
@@ -225,8 +258,7 @@ describe('InvoiceDraft when the notation changes', () => {
     component = mount(InvoiceDraft, { target });
     flushSync();
     await readNext();
-    const field = (): HTMLInputElement | null =>
-      target.querySelector<HTMLInputElement>(`input[aria-label*='BT-112']`);
+    const field = (): HTMLInputElement | null => fieldOf('BT-112');
     const input = field();
     if (input === null) {
       throw new Error('no field');

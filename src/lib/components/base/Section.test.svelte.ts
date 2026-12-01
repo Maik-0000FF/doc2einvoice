@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The section of a page of settings, after the ARIA pattern "disclosure".
+// The section of the settings and of the form, after the ARIA pattern "disclosure".
 //
 // | What happens                       | Expected                            |
 // | ---------------------------------- | ----------------------------------- |
@@ -13,7 +13,7 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import SettingsSection from './SettingsSection.svelte';
+import Section from './Section.svelte';
 
 const ROWS = createRawSnippet(() => ({ render: () => '<p>rows</p>' }));
 
@@ -23,7 +23,7 @@ let component: ReturnType<typeof mount> | undefined;
 function draw(key: string): void {
   target = document.createElement('div');
   document.body.append(target);
-  component = mount(SettingsSection, { target, props: { key, title: 'Theme', children: ROWS } });
+  component = mount(Section, { target, props: { key, title: 'Theme', children: ROWS } });
   flushSync();
 }
 
@@ -41,7 +41,7 @@ const rows = (): HTMLElement | null =>
 
 afterEach(remove);
 
-describe('SettingsSection', () => {
+describe('Section', () => {
   it('is open at first, and closes and opens by its heading', () => {
     draw('first');
     expect(heading()?.getAttribute('aria-expanded')).toBe('true');
