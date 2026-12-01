@@ -33,7 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Segments from './base/Segments.svelte';
   import Select from './base/Select.svelte';
   import SettingsRow from './base/SettingsRow.svelte';
-  import SettingsSection from './base/SettingsSection.svelte';
+  import Section from './base/Section.svelte';
   import Swatches from './base/Swatches.svelte';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -182,7 +182,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <PageTitle text={i18n.t(shownPage.label)} hint={i18n.t(shownPage.hint)} />
     {/if}
     {#if page === 'general'}
-      <SettingsSection key="language" title={i18n.t('settings.languageSection')}>
+      <Section key="language" title={i18n.t('settings.languageSection')}>
         <SettingsRow label={i18n.t('settings.language')}>
           {#snippet control(id)}
             <Select
@@ -207,9 +207,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
+      </Section>
     {:else if page === 'appearance'}
-      <SettingsSection key="theme" title={i18n.t('settings.themeSection')}>
+      <Section key="theme" title={i18n.t('settings.themeSection')}>
         <SettingsRow label={i18n.t('settings.theme')}>
           {#snippet control(id)}
             <Segments
@@ -228,8 +228,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
-      <SettingsSection key="marks" title={i18n.t('settings.marksSection')}>
+      </Section>
+      <Section key="marks" title={i18n.t('settings.marksSection')}>
         <SettingsRow label={i18n.t('settings.markFill')} hint={i18n.t('settings.markFillHint')}>
           {#snippet control(id)}
             <Swatches
@@ -260,9 +260,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
+      </Section>
     {:else}
-      <SettingsSection key="pdf" title={i18n.t('settings.pdfSection')}>
+      <Section key="pdf" title={i18n.t('settings.pdfSection')}>
         <SettingsRow label={i18n.t('settings.pdfSide')} hint={i18n.t('settings.pdfSideHint')}>
           {#snippet control(id)}
             <Segments
@@ -278,7 +278,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-      </SettingsSection>
+      </Section>
     {/if}
   </div>
 

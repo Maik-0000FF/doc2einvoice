@@ -171,6 +171,25 @@ function shownPages(): string[] {
   );
 }
 
+/** Opens every section that is closed, as a user would to reach its fields. */
+function openSections(): void {
+  for (const heading of target.querySelectorAll<HTMLButtonElement>('[aria-expanded="false"]')) {
+    heading.click();
+  }
+  flushSync();
+}
+
+/** The control of the field of a term, found by its visible label, as a user finds it. */
+function fieldOf(identifier: string): HTMLInputElement | null {
+  const group = [...target.querySelectorAll('[role="group"]')].find((each) =>
+    each.textContent.includes(identifier),
+  );
+  const label = group?.querySelector('label');
+  const control =
+    label === null || label === undefined ? null : document.getElementById(label.htmlFor);
+  return control instanceof HTMLInputElement ? control : null;
+}
+
 /** The total of the invoice, an amount a user can type. */
 const TOTAL: DraftSlot = {
   ...READ_NUMBER,
@@ -225,8 +244,8 @@ describe('InvoiceDraft when the notation changes', () => {
     component = mount(InvoiceDraft, { target });
     flushSync();
     await readNext();
-    const field = (): HTMLInputElement | null =>
-      target.querySelector<HTMLInputElement>(`input[aria-label*='BT-112']`);
+    openSections();
+    const field = (): HTMLInputElement | null => fieldOf('BT-112');
     const input = field();
     if (input === null) {
       throw new Error('no field');

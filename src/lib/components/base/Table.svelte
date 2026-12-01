@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | moves the focus out of the rows            | no row, and where it went      |
   // | clicks where nothing takes the focus       | no row, once the focus settled |
   // | switches to another window and back        | nothing: the row keeps it      |
-  import { whenFocusLeft } from './focus.ts';
+  import { whenFocusLeaves } from './focus.ts';
 
   import type { RowKey, TableColumn } from './table.ts';
 
@@ -76,17 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onpoint?.(undefined);
       }}
       onfocusout={(event) => {
-        const next = event.relatedTarget;
-        if (next === null) {
-          whenFocusLeft(
-            () => body,
-            () => {
-              leave(null);
-            },
-          );
-        } else if (!(next instanceof Element && body?.contains(next) === true)) {
-          leave(next instanceof Element ? next : null);
-        }
+        whenFocusLeaves(event, () => body, leave);
       }}
     >
       {#each rows as row, rowIndex (key(row, rowIndex))}

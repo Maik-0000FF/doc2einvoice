@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const {
     value,
+    id,
     label,
     placeholder,
     hint,
@@ -34,8 +35,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oncommit,
   }: {
     value: string;
-    /** The name of the field for assistive technology; it has no visible label. */
-    label: string;
+    /** Lets a visible label name the field (`<label for>`). */
+    id?: string | undefined;
+    /** The name of the field for assistive technology, where no label names it. */
+    label?: string | undefined;
     /** What the field shows while it is empty: an example of the form a value takes. */
     placeholder?: string | undefined;
     /** What belongs into the field, shown as a hint on hover and focus. */
@@ -123,7 +126,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class="control-text-field"
     data-control="field"
     type="text"
-    aria-label={label}
+    {id}
+    aria-label={id === undefined ? label : undefined}
     aria-describedby={describedBy}
     {placeholder}
     value={text}
