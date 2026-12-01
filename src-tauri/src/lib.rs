@@ -25,10 +25,13 @@ pub mod commands;
 pub mod drafting;
 pub mod file;
 pub mod notices;
+pub mod recent;
 // Only the watch over the web view shows a text, and only Linux has one.
 #[cfg(target_os = "linux")]
 mod texts;
 mod web_view;
+
+use tauri::Manager;
 
 /// How a run of the application ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,16 +72,31 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::app_info,
             commands::check_invoice,
             commands::check_invoice_again,
+            commands::check_recent,
             commands::check_start_file,
             commands::close_window,
             commands::draft_invoice,
+            commands::draft_recent,
+            commands::forget_all_recent,
+            commands::forget_recent,
             commands::library_notices,
+            commands::recent_files,
             commands::remove_draft_value,
             commands::restore_draft_value,
             commands::set_draft_profile,
             commands::set_draft_value,
         ])
-        .setup(move |app| Ok(watch_at_setup.start(app.handle())?))
+        .setup(move |app| {
+            // The list of the files opened last is kept in the data folder of
+            // the application; without one, it is held for this run only.
+            let kept = app
+                .path()
+                .app_data_dir()
+                .ok()
+                .map(|folder| folder.join(recent::RECENT_FILE));
+            app.manage(recent::RecentFiles::load(kept));
+            Ok(watch_at_setup.start(app.handle())?)
+        })
         .build(tauri::generate_context!())?;
 
     // The status the event loop names is not looked at: how the run ended is

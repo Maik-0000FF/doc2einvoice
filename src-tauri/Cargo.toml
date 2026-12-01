@@ -32,6 +32,7 @@ hayro.workspace = true
 percent-encoding.workspace = true
 png.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 ts-rs.workspace = true
@@ -41,13 +42,11 @@ ts-rs.workspace = true
 # about that loss takes: the languages the system prefers and a reader for the
 # language files.
 [target.'cfg(target_os = "linux")'.dependencies]
-serde_json.workspace = true
 sys-locale.workspace = true
 webkit2gtk = { version = "2", features = ["v2_20"] }
 
 [dev-dependencies]
 tempfile = "3"
-serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -13,4 +13,4 @@ draft: InvoiceDraft, } | { "kind": "refused",
 /**
  * Why not.
  */
-refusal: DraftRefusal, } | { "kind": "superseded" };
+refusal: DraftRefusal, } | { "kind": "superseded" } | { "kind": "gone" };

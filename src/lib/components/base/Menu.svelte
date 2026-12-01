@@ -2,7 +2,7 @@
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
-<script lang="ts" generics="Id extends string">
+<script lang="ts" generics="Id">
   // The one menu of the interface: a button that opens a list of entries
   // over the content, after the ARIA pattern "menu button". What the keys do
   // is in menu.ts; here the menu follows it, and closes as well when a click

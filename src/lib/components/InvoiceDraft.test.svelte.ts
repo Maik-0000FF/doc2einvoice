@@ -29,6 +29,12 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
+// A file of the list is read from the same answers.
+vi.mock('#lib/ipc/recent-files.ts', () => ({
+  draftRecent: (): Promise<DraftOutcome> =>
+    Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
+}));
+
 // The address of a page names the draft and the page, as the core's does.
 vi.mock('#lib/ipc/page-image.ts', () => ({
   pageImageUrl: (draft: number, page: number, width: number): string =>
@@ -83,7 +89,8 @@ const VIEW_WIDTH = 600;
 
 let target: HTMLElement;
 // What the window does with the draft: read a file, show or hide the PDF.
-let component: { open: () => void; togglePdf: () => void } | undefined;
+let component:
+  { open: () => void; openRecent: (id: number) => void; togglePdf: () => void } | undefined;
 // A control outside the draft, to move the focus to.
 let outside: HTMLButtonElement;
 
@@ -159,6 +166,34 @@ function shownPages(): string[] {
     (image) => image.getAttribute('src') ?? '',
   );
 }
+
+describe('InvoiceDraft and a file of the list that is gone', () => {
+  it('keeps the draft shown, and says why nothing was read', async () => {
+    answers.push(drafted(1, 1), { kind: 'gone' });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(shownPages()).toHaveLength(1);
+
+    component.openRecent(7);
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(shownPages()).toHaveLength(1);
+    expect(target.querySelector('[role="status"]')?.textContent).toContain('draft stays');
+  });
+
+  it('names no draft where there is none', async () => {
+    answers.push({ kind: 'gone' });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    component.openRecent(7);
+    await vi.runAllTimersAsync();
+    flushSync();
+    const note = target.querySelector('[role="status"]')?.textContent ?? '';
+    expect(note).toContain('no longer there');
+    expect(note).not.toContain('draft');
+  });
+});
 
 describe('InvoiceDraft beside the pages of its PDF', () => {
   it('shows the pages of the file read last, and none of the one before', async () => {

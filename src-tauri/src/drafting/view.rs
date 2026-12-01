@@ -46,6 +46,10 @@ pub enum DraftOutcome {
     /// A file was chosen for a later request before this one ended. The
     /// later one decides the draft, and this answer is not shown.
     Superseded,
+    /// The file of an entry of the files opened last is no longer there, or
+    /// the entry is not in the list. Nothing was read, and the draft held
+    /// stays as it was.
+    Gone,
 }
 
 /// Why no draft was made from a file.

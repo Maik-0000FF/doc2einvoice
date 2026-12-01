@@ -11,7 +11,7 @@
 //! holds for a file the program was started with: the interface asks for its
 //! check, not for its name.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::http::header::CONTENT_TYPE;
@@ -33,6 +33,7 @@ use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
 };
 use crate::notices;
+use crate::recent::{RecentEntry, RecentFiles, RecentKind};
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
@@ -149,7 +150,7 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
             Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
             },
-            Chosen::File(path) => checking::check_file(&app.state::<ValidationService>(), &path),
+            Chosen::File(path) => open_check(&app, &path),
         },
         CHECK_LOST,
     )
@@ -170,7 +171,7 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
                 Chosen::NoPath => None,
                 Chosen::File(path) => Some(path),
             };
-            drafting::draft_file(&app.state::<DraftSession>(), path.as_deref())
+            open_draft(&app, path.as_deref())
         },
         DRAFT_LOST,
     )
@@ -270,13 +271,107 @@ async fn change_draft(
 #[tauri::command]
 pub async fn check_start_file(app: AppHandle) -> Option<CheckOutcome> {
     let file = app.state::<StartFile>().take()?;
-    Some(
-        off_the_event_loop(
-            move || checking::check_file(&app.state::<ValidationService>(), &file),
-            CHECK_LOST,
-        )
-        .await,
+    Some(off_the_event_loop(move || open_check(&app, &file), CHECK_LOST).await)
+}
+
+/// The files opened last, newest first.
+#[tauri::command]
+pub async fn recent_files(app: AppHandle) -> Vec<RecentEntry> {
+    off_the_event_loop(move || app.state::<RecentFiles>().entries(), Vec::new()).await
+}
+
+/// Reads the PDF of the entry named into a draft, as if it had been chosen.
+///
+/// Whether the file is there is asked before anything else: reading lets go
+/// of the draft held, with all the user typed into it, and a click on an
+/// entry whose file is gone must not cost that. Such an entry, one that names
+/// no PDF and one not in the list are answered as gone, the draft untouched.
+/// A file that vanishes between this look and the reading is refused like
+/// any file that cannot be read.
+#[tauri::command]
+pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
+    off_the_event_loop(
+        move || match app.state::<RecentFiles>().path_of(id) {
+            Some((RecentKind::Pdf, path)) if path.is_file() => open_draft(&app, Some(&path)),
+            _ => DraftOutcome::Gone,
+        },
+        DRAFT_LOST,
     )
+    .await
+}
+
+/// Checks the invoice of the entry named, as if it had been chosen. An entry
+/// that is gone, or names no invoice, is refused as unreadable.
+#[tauri::command]
+pub async fn check_recent(app: AppHandle, id: u64) -> CheckOutcome {
+    off_the_event_loop(
+        move || match app.state::<RecentFiles>().path_of(id) {
+            Some((RecentKind::Xml, path)) => open_check(&app, &path),
+            _ => CheckOutcome::Refused {
+                refusal: Refusal::Unreadable,
+            },
+        },
+        CHECK_LOST,
+    )
+    .await
+}
+
+/// Takes the entry named out of the list, and answers with the list.
+#[tauri::command]
+pub async fn forget_recent(app: AppHandle, id: u64) -> Vec<RecentEntry> {
+    off_the_event_loop(
+        move || {
+            let recent = app.state::<RecentFiles>();
+            // The list held is changed even if it could not be written.
+            let _written = recent.forget(id);
+            recent.entries()
+        },
+        Vec::new(),
+    )
+    .await
+}
+
+/// Empties the list, and answers with it.
+#[tauri::command]
+pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
+    off_the_event_loop(
+        move || {
+            let recent = app.state::<RecentFiles>();
+            // The list held is emptied even if it could not be written.
+            let _written = recent.forget_all();
+            recent.entries()
+        },
+        Vec::new(),
+    )
+    .await
+}
+
+/// Reads the invoice on a PDF into the draft the window works on. A file a
+/// draft came of, even one without any value found, is noted as opened;
+/// one that was refused is not. Every way to read a PDF goes through here.
+fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
+    let outcome = drafting::draft_file(&app.state::<DraftSession>(), path);
+    if let (DraftOutcome::Drafted { .. }, Some(path)) = (&outcome, path) {
+        note_opened(app, RecentKind::Pdf, path);
+    }
+    outcome
+}
+
+/// Checks an invoice. A file that was checked, whatever the result, is noted
+/// as opened; one that was refused is not. Every way to check a file goes
+/// through here.
+fn open_check(app: &AppHandle, path: &Path) -> CheckOutcome {
+    let outcome = checking::check_file(&app.state::<ValidationService>(), path);
+    if matches!(outcome, CheckOutcome::Checked { .. }) {
+        note_opened(app, RecentKind::Xml, path);
+    }
+    outcome
+}
+
+/// Puts a file opened on top of the list. A list that cannot be written is
+/// held all the same: it only misses the next start.
+fn note_opened(app: &AppHandle, kind: RecentKind, path: &Path) {
+    let _written = app.state::<RecentFiles>().note(kind, path);
 }
 
 /// Checks the invoice of the last check again, as the given profile.

@@ -65,6 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
+  import { draftRecent } from '#lib/ipc/recent-files.ts';
   import {
     type DraftPlace,
     removeDraftValue,
@@ -113,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
+  // Set if a file of the list was asked for that is no longer there.
+  let gone = $state(false);
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -221,7 +224,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** Lets the user choose a PDF and reads the invoice on it. */
   export function open(): void {
-    void read();
+    void read(draftInvoice);
+  }
+
+  /** Reads the invoice on the PDF of an entry of the files opened last. */
+  export function openRecent(id: number): void {
+    void read(() => draftRecent(id));
   }
 
   /** Shows the PDF beside the form, or hides it. */
@@ -237,13 +245,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  async function read(): Promise<void> {
+  async function read(request: () => Promise<DraftOutcome>): Promise<void> {
     if (busy) {
       return;
     }
     busy = true;
     try {
-      show(await draftInvoice());
+      show(await request());
     } catch (error) {
       // The core may have let go of the draft before the call failed: what
       // was shown before is no longer shown, as after a refusal.
@@ -265,8 +273,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     failure = undefined;
+    gone = false;
     switch (outcome.kind) {
       case 'cancelled':
+        return;
+      case 'gone':
+        // Nothing was read: the draft shown stays, with a note why.
+        gone = true;
         return;
       case 'drafted':
         shown = shownOf(outcome.draft);
@@ -533,6 +546,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
+  {#if gone}
+    <!-- The draft is named only where there is one to keep. -->
+    <Note tone="warning" size="body" role="status">
+      {i18n.t(draft === undefined ? 'draft.gone' : 'draft.goneKept')}
+    </Note>
+  {/if}
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t('draft.failed', { detail: failure })}

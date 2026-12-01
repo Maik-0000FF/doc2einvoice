@@ -9,7 +9,7 @@ import type { KeyPress } from './actions.ts';
 import type { IconDrawing } from './icon.ts';
 
 /** An entry of a menu, or a line between groups of entries. */
-export type MenuEntry<Id extends string> =
+export type MenuEntry<Id> =
   | {
       readonly kind: 'item';
       readonly id: Id;
