@@ -139,6 +139,8 @@
      wide, its thumb inset from the edges. */
   --scrollbar-size: 10px;
   --scrollbar-inset: 2px;
+  /* How long a scroll bar stays after its area stopped scrolling. */
+  --scrollbar-linger: 800ms;
   /* The count at the corner of a button (the filters set). */
   --badge-size: 1rem;
   /* A long menu, such as the pages of a long PDF, scrolls within this height. */

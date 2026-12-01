@@ -71,10 +71,18 @@ textarea {
   background: transparent;
 }
 
+/* The thumb shows while its area scrolls and a moment after (scrolling.ts),
+   and while the pointer is on it, as the floating bars of the model do; its
+   room stays, so nothing moves when it appears. */
 ::-webkit-scrollbar-thumb {
   border: var(--scrollbar-inset) solid transparent;
   border-radius: calc(var(--scrollbar-size) / 2);
-  background: var(--color-scrollbar) padding-box;
+  background: transparent padding-box;
+}
+
+[data-scrolling]::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar);
 }
 
 .long-words {

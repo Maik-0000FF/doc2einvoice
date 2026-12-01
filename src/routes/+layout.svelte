@@ -14,6 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { showMarks } from '#lib/styles/marks.ts';
+  import { followScrolling } from '#lib/styles/scrolling.ts';
   import { followTheme } from '#lib/styles/theme.ts';
 
   const { data, children }: { data: { settings: Settings }; children: Snippet } = $props();
@@ -33,6 +34,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     i18n.chooseNotation(settings.shown.notation);
   });
   $effect.pre(() => followTheme(settings.shown.appearance));
+  // Scroll bars show while their area scrolls (base.css).
+  $effect(() => followScrolling());
   $effect.pre(() => {
     showMarks(settings.shown.markFill, settings.shown.markFrame);
   });
