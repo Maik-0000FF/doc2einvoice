@@ -76,6 +76,7 @@
   --disabled-opacity: 0.5;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  --radius-xs: 2px;
   --radius-sm: 0.25rem;
   --radius-md: 0.375rem;
   --radius-lg: 0.75rem;
@@ -184,7 +185,14 @@
   --color-pdf-ground: #e4e7ec;
   --pdf-page-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
   --pdf-redraw-pause: 150ms;
-  --pdf-pane-width: 40%;
+  /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
+     gutter of the model, taking the pointer a little beyond its edges, and
+     the least widths of the PDF and of the form, in pixels, which the share
+     of the gutter never goes below. */
+  --split-gutter: 0.75rem;
+  --split-reach: 2px;
+  --split-min-first: 240px;
+  --split-min-second: 360px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 30rem;
