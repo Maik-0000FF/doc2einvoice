@@ -53,8 +53,8 @@ pub use numbers::{LAST_GROUP, LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
-    DataType, GROUPS, Group, Misplacement, TERMS, Term, group_by_number, group_id, group_number,
-    repeatable_groups, stands_at, term_by_id, term_by_number,
+    DataType, GROUPS, Group, Misplacement, TERMS, Term, group_by_number, group_chain, group_id,
+    group_number, repeatable_groups, stands_at, term_by_id, term_by_number,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::UNIT_CODES;

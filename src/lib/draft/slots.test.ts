@@ -64,6 +64,7 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     number: INVOICE_NUMBER,
     term: { identifier: 'BT-1', dataType: 'identifier' },
     within: [],
+    path: [],
     settable: true,
     entries: [entry({})],
     read: null,

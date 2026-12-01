@@ -55,6 +55,7 @@ const READ_NUMBER: DraftSlot = {
   number: 1,
   term: { identifier: 'BT-1', dataType: 'identifier' },
   within: [],
+  path: [],
   settable: true,
   entries: [
     {
