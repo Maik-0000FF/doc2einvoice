@@ -1,0 +1,63 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The settings as the window holds them.
+//
+// | What happens                    | Shown        | Kept (core)       |
+// | ------------------------------- | ------------ | ----------------- |
+// | started                         | as kept      | as given          |
+// | a change shown                  | the change   | unchanged, unsent |
+// | Cancel                          | as kept      | unchanged         |
+// | Apply                           | as applied   | sent once         |
+// | Apply, the core cannot keep it  | the change   | unchanged; throws |
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import { keepSettings } from '#lib/ipc/settings.ts';
+
+import { DEFAULT_SETTINGS, settings } from './settings.svelte.ts';
+
+vi.mock('#lib/ipc/settings.ts', () => ({
+  keepSettings: vi.fn((kept: Settings) => Promise.resolve(kept)),
+}));
+
+const DARK: Settings = { ...DEFAULT_SETTINGS, appearance: 'dark' };
+
+beforeEach(() => {
+  vi.mocked(keepSettings).mockClear();
+  settings.start(DEFAULT_SETTINGS);
+});
+
+describe('settings', () => {
+  it('shows a change at once, without keeping it', () => {
+    settings.show({ appearance: 'dark' });
+    expect(settings.shown).toEqual(DARK);
+    expect(settings.kept).toEqual(DEFAULT_SETTINGS);
+    expect(settings.changed).toBe(true);
+    expect(keepSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the kept settings again on Cancel', () => {
+    settings.show({ appearance: 'dark' });
+    settings.cancel();
+    expect(settings.shown).toEqual(DEFAULT_SETTINGS);
+    expect(settings.changed).toBe(false);
+  });
+
+  it('keeps what is shown on Apply', async () => {
+    settings.show({ appearance: 'dark' });
+    await settings.apply();
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith(DARK);
+    expect(settings.kept).toEqual(DARK);
+    expect(settings.changed).toBe(false);
+  });
+
+  it('keeps the change shown where the core cannot keep it', async () => {
+    vi.mocked(keepSettings).mockRejectedValueOnce(new Error('disk full'));
+    settings.show({ appearance: 'dark' });
+    await expect(settings.apply()).rejects.toThrow('disk full');
+    expect(settings.shown).toEqual(DARK);
+    expect(settings.kept).toEqual(DEFAULT_SETTINGS);
+  });
+});

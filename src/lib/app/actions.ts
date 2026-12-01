@@ -11,6 +11,7 @@ import House from '@lucide/svelte/icons/house';
 import Info from '@lucide/svelte/icons/info';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
+import SettingsIcon from '@lucide/svelte/icons/settings';
 
 import {
   type ActionDefinition,
@@ -23,7 +24,7 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 
 /** What the window can do. */
-export type AppAction = 'start' | 'open' | 'check' | 'togglePdf' | 'about' | 'quit';
+export type AppAction = 'start' | 'open' | 'check' | 'togglePdf' | 'settings' | 'about' | 'quit';
 
 /** Where an action stands right now; the window sets it from its parts. */
 export interface AppActionState {
@@ -73,6 +74,12 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
     keys: [],
   },
+  settings: {
+    button: { icon: SettingsIcon, label: 'app.settings', hint: 'app.settingsHint' },
+    // Ctrl and the comma, Command and the comma on macOS: the key of the
+    // settings in most programs. The comma has no capital to bind as well.
+    keys: [{ key: ',', command: true }],
+  },
   about: {
     button: { icon: Info, label: 'about.open', hint: 'app.aboutHint' },
     keys: [],
@@ -116,6 +123,7 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'check',
   'separator',
   'recent',
+  'settings',
   'about',
   'separator',
   'quit',
@@ -130,6 +138,7 @@ export const START_RAIL: readonly (AppAction | 'separator')[] = [
   'open',
   'check',
   'separator',
+  'settings',
   'about',
 ];
 

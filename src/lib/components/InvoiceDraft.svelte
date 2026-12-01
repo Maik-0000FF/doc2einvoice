@@ -18,8 +18,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The window starts a reading with `open` and shows or hides the PDF with
   // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
   // where these stand.
+  import { untrack } from 'svelte';
+
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
-  import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
+  import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -34,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pagesOf,
     refusedAtField,
     withoutProblem,
+    withoutRefusals,
     schemeOf,
     type Shown,
     shownOf,
@@ -390,8 +393,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // How the field of a place shows its value and reads what is typed: days
   // and numbers in the notation of the user.
   function formOf(slot: DraftSlot): FieldForm {
-    return fieldForm(slot.term?.dataType, i18n.notation);
+    return fieldForm(slot.term?.dataType, i18n.notation, i18n.notationChosen);
   }
+
+  // The notation numbers and days are shown and read in. Once it changes,
+  // the fields are drawn anew from the values of the core: a text typed but
+  // refused is dropped with its refusal, never read again in the other
+  // notation, where it could mean another value.
+  const notationKey = $derived(`${i18n.notation} ${String(i18n.notationChosen)}`);
+  let notationBefore = untrack(() => notationKey);
+  $effect.pre(() => {
+    if (notationKey === notationBefore) {
+      return;
+    }
+    notationBefore = notationKey;
+    untrack(() => {
+      if (shown !== undefined) {
+        shown = withoutRefusals(shown, isFieldRefusal);
+      }
+    });
+  });
 
   // Takes back what the field said of a text the user gave up: Escape, or
   // the old value typed again.
@@ -477,23 +498,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet placeCell(slot: DraftSlot)}{placeOf(slot, groupNameOf)}{/snippet}
 {#snippet valueCell(slot: DraftSlot)}
   {@const changeProblem = shown?.problems.get(keyOf(slot))}
-  <TextField
-    value={fieldText(slot)}
-    label={i18n.t('draft.field.label', { term: termOf(slot) })}
-    placeholder={placeholderOf(slot)}
-    show={formOf(slot).show}
-    read={formOf(slot).read}
-    onrefuse={(reason: Message) => {
-      refuse(slot, reason);
-    }}
-    onrevert={() => {
-      forgetRefusal(slot);
-    }}
-    hint={hintOf(slot)}
-    disabled={busy || !slot.settable}
-    oncommit={(text: string) =>
-      changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
-  />
+  {#key notationKey}
+    <TextField
+      value={fieldText(slot)}
+      label={i18n.t('draft.field.label', { term: termOf(slot) })}
+      placeholder={placeholderOf(slot)}
+      show={formOf(slot).show}
+      read={formOf(slot).read}
+      onrefuse={(reason: Message) => {
+        refuse(slot, reason);
+      }}
+      onrevert={() => {
+        forgetRefusal(slot);
+      }}
+      hint={hintOf(slot)}
+      disabled={busy || !slot.settable}
+      oncommit={(text: string) =>
+        changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
+    />
+  {/key}
   <!-- Each kind of problem stands once at a place. -->
   {#each slot.problems as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>

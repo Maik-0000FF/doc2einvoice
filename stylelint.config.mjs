@@ -56,6 +56,7 @@ const STATE_ATTRIBUTES = [
   'aria-pressed',
   'aria-current',
   'aria-selected',
+  'aria-checked',
   'aria-disabled',
   'aria-busy',
 ];

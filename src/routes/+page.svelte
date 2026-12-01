@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import StartPage from '#lib/components/StartPage.svelte';
+  import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -27,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let documentTitle = $state('');
   let aboutOpen = $state(false);
+  let settingsOpen = $state(false);
   // The list of the contained libraries is long and is asked for once, when
   // the dialog that shows it is opened for the first time.
   let libraries = $state<Promise<LibraryNotices | null>>();
@@ -144,6 +146,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open: { available: true, running: reading },
     check: { available: true, running: checking },
     togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
+    settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
   });
@@ -166,6 +169,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'togglePdf':
         draft?.togglePdf();
+        return;
+      case 'settings':
+        settingsOpen = true;
         return;
       case 'about':
         aboutOpen = true;
@@ -238,6 +244,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </main>
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
+  <SettingsDialog bind:open={settingsOpen} />
 {:catch error}
   <main class="shell">
     <Note tone="danger" size="body" role="alert">{String(error)}</Note>

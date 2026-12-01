@@ -18,6 +18,8 @@
  * | `surface` | ground `hover`   | the ring of base.css      | soft accent, accent border  | half opaque      |
  * | `item`    | ground `hover`   | ground `hover`, a line    | soft accent                 | half opaque      |
  * |           |                  | inside in the accent      |                             |                  |
+ * | `page`    | ground `hover`   | ground `hover`, a line    | ground `selected`, letters  | half opaque      |
+ * |           |                  | inside in the accent      | in its ink, bold            |                  |
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
@@ -58,6 +60,7 @@
     [aria-disabled='true'],
     [aria-pressed='true'],
     [aria-selected='true'],
+    [aria-checked='true'],
     [aria-current='page']
   ),
 [data-control='item']:hover:not(
@@ -65,7 +68,8 @@
     [aria-disabled='true'],
     [aria-selected='true'],
     [aria-current='page']
-  ) {
+  ),
+[data-control='page']:hover:not(:disabled, [aria-disabled='true'], [aria-selected='true']) {
   background: var(--control-hover-ground, var(--color-hover));
 }
 
@@ -76,7 +80,8 @@
 /* Focus of the keyboard: a ring on a surface (base.css); on a row of a list
    or of the rail, the ground of hover and a line inside, so that it is told
    apart from the row under the pointer and from the row chosen. */
-[data-control='item']:is(:focus-visible, :has(:focus-visible)) {
+[data-control='item']:is(:focus-visible, :has(:focus-visible)),
+[data-control='page']:focus-visible {
   outline: none;
   background: var(--color-hover);
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
@@ -98,6 +103,7 @@
 [data-control='surface']:is(
   [aria-pressed='true'],
   [aria-selected='true'],
+  [aria-checked='true'],
   [aria-current='page'],
   :active:not(:disabled)
 ) {
@@ -114,6 +120,19 @@
 [data-control='item']:is([aria-selected='true'], [aria-current='page']) {
   background: var(--color-accent-soft);
   color: var(--color-text);
+}
+
+/* A page chosen in a list of pages: the quiet ground of the model, its
+   letters in the ink of the choice and bold. */
+[data-control='page'][aria-selected='true'] {
+  font-weight: var(--font-weight-bold);
+  background: var(--color-selected);
+  color: var(--color-selected-ink);
+}
+
+/* The icon of a page not chosen stays quiet; the one chosen takes its ink. */
+[data-control='page']:not([aria-selected='true']) .app-icon {
+  color: var(--color-text-muted);
 }
 
 [data-control='on-rail'][aria-current='page'] {

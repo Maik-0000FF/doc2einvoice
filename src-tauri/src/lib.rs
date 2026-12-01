@@ -28,6 +28,7 @@ pub mod notices;
 pub mod preview;
 pub mod recent;
 pub mod reveal;
+pub mod settings;
 // Only the watch over the web view shows a text, and only Linux has one.
 #[cfg(target_os = "linux")]
 mod texts;
@@ -88,6 +89,8 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::library_notices,
             commands::recent_files,
             commands::reveal_recent,
+            commands::settings,
+            commands::keep_settings,
             commands::remove_draft_value,
             commands::restore_draft_value,
             commands::set_draft_profile,
@@ -111,6 +114,14 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
                 .ok()
                 .map(|folder| folder.join(preview::PREVIEW_FOLDER));
             app.manage(preview::Previews::new(pictures));
+            // The settings are kept in the configuration folder, apart from
+            // the list of files opened last in the data folder.
+            let settings = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|folder| folder.join(settings::SETTINGS_FILE));
+            app.manage(settings::SettingsStore::load(settings));
             Ok(watch_at_setup.start(app.handle())?)
         })
         .build(tauri::generate_context!())?;

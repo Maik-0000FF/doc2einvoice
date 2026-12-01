@@ -8,5 +8,5 @@ import type { Component } from 'svelte';
 /** A drawing of the free icon set, imported one by one from `@lucide/svelte/icons/…`. */
 export type IconDrawing = Component<{ class?: string; 'aria-hidden'?: 'true' }>;
 
-/** How large an icon is: beside text, on a control of a toolbar, or on a tile. */
-export type IconSize = 'sm' | 'md' | 'lg';
+/** How large an icon is: an arrow of a section, beside text, on a control of a toolbar, or on a tile. */
+export type IconSize = 'xs' | 'sm' | 'md' | 'lg';

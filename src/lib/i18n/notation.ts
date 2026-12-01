@@ -189,10 +189,11 @@ function escaped(text: string): string {
  * | ---------------------- | ----------------------------------------------- |
  * | `1,234.50` (`en-US`)   | `1234.50`                                       |
  * | `1,234` (`en-US`)      | ambiguous                                       |
+ * | `1.234`, read strictly | `1234`: the notation was chosen by the user     |
  * | `1'234.50` (`de-CH`)   | `1234.50`: the straight apostrophe for the typographic one |
  * | `1 234,50` (`fr-FR`)   | `1234.50`: the plain space for the narrow one   |
  */
-export function readNumber(typed: string, notation: string): ReadNumber {
+export function readNumber(typed: string, notation: string, strict = false): ReadNumber {
   const text = typed.trim();
   const { group, decimal } = separatorsOf(notation);
   const groups = [group, ...(TYPED_FOR[group] ?? [])].map(escaped).join('|');
@@ -210,7 +211,8 @@ export function readNumber(typed: string, notation: string): ReadNumber {
   const runs = whole.split(/\D+/);
   // One group mark and no decimals: thousands in the notation, but a decimal
   // mark to someone used to the other one.
-  if (decimals === undefined && runs.length === 2) {
+  // A notation the user chose is read strictly: there, it is thousands.
+  if (decimals === undefined && runs.length === 2 && !strict) {
     return { kind: 'ambiguous' };
   }
   const digits = runs.join('');

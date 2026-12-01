@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The settings of the user as the window holds them: those kept by the core,
+// and those shown, which the settings dialog changes at once so that the user
+// sees them. Only Apply and OK keep what is shown; Cancel shows the kept
+// again. So a setting only tried out never reaches the disk.
+
+import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import { keepSettings } from '#lib/ipc/settings.ts';
+
+/** The settings before the user chose any; the core's defaults are the same. */
+export const DEFAULT_SETTINGS: Settings = {
+  language: 'system',
+  notation: 'automatic',
+  appearance: 'system',
+};
+
+let kept = $state<Settings>(DEFAULT_SETTINGS);
+let shown = $state<Settings>(DEFAULT_SETTINGS);
+
+export const settings = {
+  /** The settings in effect: the kept ones, or the ones being tried out. */
+  get shown(): Settings {
+    return shown;
+  },
+  /** The settings kept, which Cancel goes back to. */
+  get kept(): Settings {
+    return kept;
+  },
+  /** Whether what is shown differs from what is kept. */
+  get changed(): boolean {
+    return (Object.keys(shown) as (keyof Settings)[]).some((key) => shown[key] !== kept[key]);
+  },
+  /** Takes the settings the core kept, as the window starts. */
+  start(initial: Settings): void {
+    kept = initial;
+    shown = initial;
+  },
+  /** Shows a change at once, without keeping it. */
+  show(change: Partial<Settings>): void {
+    shown = { ...shown, ...change };
+  },
+  /** Keeps what is shown. Rejects if the core could not keep it. */
+  async apply(): Promise<void> {
+    const keptNow = await keepSettings(shown);
+    kept = keptNow;
+    shown = keptNow;
+  },
+  /** Shows the kept settings again. */
+  cancel(): void {
+    shown = kept;
+  },
+};
