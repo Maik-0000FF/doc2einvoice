@@ -10,6 +10,8 @@
 // | Cancel                          | as kept      | unchanged         |
 // | Apply                           | as applied   | sent once         |
 // | Apply, the core cannot keep it  | the change   | unchanged; throws |
+// | kept at once (outside the       | the change   | sent at once      |
+// | dialog: the line moved)         |              |                   |
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -59,5 +61,12 @@ describe('settings', () => {
     await expect(settings.apply()).rejects.toThrow('disk full');
     expect(settings.shown).toEqual(DARK);
     expect(settings.kept).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('keeps a change made outside the dialog at once', async () => {
+    await settings.keepNow({ pdfShare: 550 });
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, pdfShare: 550 });
+    expect(settings.kept.pdfShare).toBe(550);
+    expect(settings.changed).toBe(false);
   });
 });

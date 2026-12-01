@@ -48,6 +48,16 @@ export const settings = {
     kept = keptNow;
     shown = keptNow;
   },
+  /**
+   * Keeps a change made outside the dialog, such as the line between the PDF
+   * and the form moved: shown and kept at once. Outside the dialog nothing
+   * is being tried out, so what is shown is kept whole. Rejects if the core
+   * could not keep it; it stays shown then, and is kept with the next change.
+   */
+  async keepNow(change: Partial<Settings>): Promise<void> {
+    shown = { ...shown, ...change };
+    kept = await keepSettings(shown);
+  },
   /** Shows the kept settings again. */
   cancel(): void {
     shown = kept;

@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
+import { MARK_COLORS, markToken } from './marks.ts';
 import { THEME_ATTRIBUTE } from './theme.ts';
 
 /** The selectors the two appearances hang on. */
@@ -47,6 +48,8 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-focus', '--color-accent-soft', NON_TEXT],
   ['--color-selected-ink', '--color-selected', TEXT],
   ['--color-focus', '--color-selected', NON_TEXT],
+  // A frame on a page of the PDF stands out from the paper, in every colour.
+  ...MARK_COLORS.map((color) => [markToken(color, 'frame'), '--color-paper', NON_TEXT] as const),
 ];
 
 /**
@@ -167,6 +170,11 @@ describe('tokens.css', () => {
 
     it.each(PAIRS)('%s stands out from %s by at least %d:1', (token, ground, least) => {
       expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(least);
+    });
+
+    it.each(MARK_COLORS)('has %s as a highlighter and as a frame', (color) => {
+      expect(value(markToken(color, 'fill'))).not.toBe('');
+      expect(value(markToken(color, 'frame'))).not.toBe('');
     });
   });
 });

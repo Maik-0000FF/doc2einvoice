@@ -2,18 +2,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Where the line between two sides stands (Splitter.svelte): the share of the
-// first side in the width both sides take, without the gutter between them.
+// first side, the one on the left, in the width both sides take, without the
+// gutter between them. Everything here counts from the left as the screen
+// shows it, so ← and → move the line the way their arrows point. An owner
+// whose side stands on the right turns its share into this one:
+//
+// | The side of the owner | Share here     | Least widths (first, second) |
+// | --------------------- | -------------- | ---------------------------- |
+// | left                  | its share      | its own, the other           |
+// | right                 | 1 − its share  | the other, its own           |
 
 import type { KeyPress } from './actions.ts';
-
-/** The share the first side starts with, and goes back to on a double click. */
-export const SPLIT_DEFAULT = 0.4;
 
 /** The least share of either side, as the model holds it: 15 %. */
 export const SPLIT_MIN_SHARE = 0.15;
 
 /** How far a key moves the line: 5 %, so that 40 % is five steps from 15 %. */
 export const SPLIT_STEP = 0.05;
+
+/**
+ * How long after the last key the line counts as set, in milliseconds: long
+ * enough that holding a key down reports once, not at every step.
+ */
+export const SPLIT_SETTLE_MS = 500;
 
 /** Where the sides stand, in pixels of the window. */
 export interface SplitSpan {
@@ -55,19 +66,19 @@ export function shareBounds(span: SplitSpan): { least: number; most: number } {
 }
 
 /**
- * A share held within its bounds; one that is no number goes back to the
- * share the sides start with.
+ * A share held within its bounds; one that is no number stands in the middle
+ * of them.
  *
  * | Share       | Bounds     | Held  |
  * | ----------- | ---------- | ----- |
  * | 0.4         | 15 – 85 %  | 0.4   |
  * | 0.05        | 15 – 85 %  | 0.15  |
  * | 0.95        | 15 – 85 %  | 0.85  |
- * | NaN, ±∞     | 15 – 85 %  | 0.4   |
+ * | NaN, ±∞     | 15 – 85 %  | 0.5   |
  */
 export function heldShare(share: number, span: SplitSpan): number {
   const { least, most } = shareBounds(span);
-  const wanted = Number.isFinite(share) ? share : SPLIT_DEFAULT;
+  const wanted = Number.isFinite(share) ? share : (least + most) / 2;
   return Math.min(most, Math.max(least, wanted));
 }
 

@@ -6,7 +6,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The one splitter of the interface: the gutter between two sides, after the
   // ARIA pattern "window splitter". Dragged, it moves the line between them;
   // the keys move it in steps (split.ts); a double click puts it back where
-  // it started. It stands in the middle column of a grid of three, the sides
+  // it starts (`home`). Once the line is set, it reports so (`onsettle`):
+  // when a drag ends, on a double click, and a moment after the last key. It stands in the middle column of a grid of three, the sides
   // left and right of it, and measures that grid. Its look in every state
   // comes from states.css (kind `gutter`).
   //
@@ -19,19 +20,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the pointer lost, the window loses the focus  | stays where it was, the drag |
   // |                                               | ends                         |
   // | an arrow key, Home or End with the focus      | moves (split.ts)             |
-  // | a double click                                | back to where it started     |
+  // | a double click                                | back to `home`               |
   // | the grid narrower than the least widths allow | the PDF keeps its least      |
   // |                                               | width, as `clamp` in CSS     |
-  import { shareAt, shareBounds, shareOfKey, SPLIT_DEFAULT, type SplitSpan } from './split.ts';
+  import { onDestroy } from 'svelte';
+
+  import { shareAt, shareBounds, shareOfKey, SPLIT_SETTLE_MS, type SplitSpan } from './split.ts';
 
   let {
-    share = $bindable(SPLIT_DEFAULT),
+    share = $bindable(),
+    home,
     label,
+    onsettle,
   }: {
     /** The share of the first side in the width both sides take. */
-    share?: number;
+    share: number;
+    /** The share a double click puts the line back to. */
+    home: number;
     /** The name of the splitter for assistive technology. */
     label: string;
+    /** Reports the share once the line is set. */
+    onsettle?: (share: number) => void;
   } = $props();
 
   /** The tokens that give the least widths of the sides; they stand in px. */
@@ -42,7 +51,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let gutter = $state<HTMLElement>();
   let dragging = $state(false);
   // Where the drag began, to go back to on Escape.
-  let before = SPLIT_DEFAULT;
+  let before = share;
+  // The wait after a key before the line counts as set.
+  let settling: ReturnType<typeof setTimeout> | undefined;
+
+  function settle(): void {
+    clearTimeout(settling);
+    settling = undefined;
+    onsettle?.(share);
+  }
+
+  onDestroy(() => {
+    if (settling !== undefined) {
+      settle();
+    }
+  });
   // The share asked for by the latest move, set once a frame.
   let pending: number | undefined;
   let frame: number | undefined;
@@ -93,6 +116,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function stop(): void {
+    const wasDragging = dragging;
     dragging = false;
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
@@ -101,6 +125,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (pending !== undefined) {
       share = pending;
       pending = undefined;
+    }
+    if (wasDragging && share !== before) {
+      settle();
     }
   }
 
@@ -136,8 +163,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       event.preventDefault();
       event.stopPropagation();
       pending = undefined;
-      stop();
       share = before;
+      stop();
     }
   }
 
@@ -150,6 +177,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (moved !== undefined) {
       event.preventDefault();
       share = moved;
+      clearTimeout(settling);
+      settling = setTimeout(settle, SPLIT_SETTLE_MS);
     }
   }
 </script>
@@ -176,7 +205,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   onlostpointercapture={stop}
   {onkeydown}
   ondblclick={() => {
-    share = SPLIT_DEFAULT;
+    share = home;
+    settle();
   }}
 ></div>
 

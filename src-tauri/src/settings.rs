@@ -13,8 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
@@ -77,21 +76,73 @@ pub enum Appearance {
     Dark,
 }
 
-/// The settings of the user. Each is read on its own (`lenient`): one that
-/// is missing or not readable takes its default, and the others stay.
+/// A colour of the marks on the pages of a PDF: of the highlighter over the
+/// values pointed at, or of the frame around those being edited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MarkColor {
+    /// Yellow.
+    Yellow,
+    /// Green.
+    Green,
+    /// Blue.
+    Blue,
+    /// Pink.
+    Pink,
+    /// Orange.
+    Orange,
+}
+
+/// Where the PDF stands beside the form.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PdfSide {
+    /// Left of the form: the page is read first, then written out.
+    #[default]
+    Left,
+    /// Right of the form.
+    Right,
+}
+
+/// The settings of the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Settings {
     /// The language of the interface.
-    #[serde(deserialize_with = "lenient")]
     pub language: Language,
     /// How numbers and dates are shown and read.
-    #[serde(deserialize_with = "lenient")]
     pub notation: Notation,
     /// Light, dark or as the system is.
-    #[serde(deserialize_with = "lenient")]
     pub appearance: Appearance,
+    /// The colour of the highlighter over the values pointed at.
+    pub mark_fill: MarkColor,
+    /// The colour of the frame around the values being edited.
+    pub mark_frame: MarkColor,
+    /// Where the PDF stands beside the form.
+    pub pdf_side: PdfSide,
+    /// The share of the PDF in the width beside the form, in thousandths:
+    /// fine enough that the line does not move when it is kept. The
+    /// interface holds it within the bounds the window allows.
+    pub pdf_share: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: Language::default(),
+            notation: Notation::default(),
+            appearance: Appearance::default(),
+            // Yellow, as a highlighter is; the frame orange, to stand apart.
+            mark_fill: MarkColor::Yellow,
+            mark_frame: MarkColor::Orange,
+            pdf_side: PdfSide::default(),
+            // 40 %, so that the form keeps the larger part.
+            pdf_share: 400,
+        }
+    }
 }
 
 impl Settings {
@@ -106,20 +157,28 @@ impl Settings {
     /// | no object (a list, a number, broken JSON)     | all by default               |
     #[must_use]
     pub fn from_json(bytes: &[u8]) -> Self {
-        serde_json::from_slice(bytes).unwrap_or_default()
+        let defaults = Self::default();
+        let (Ok(Value::Object(file)), Ok(Value::Object(mut read))) = (
+            serde_json::from_slice::<Value>(bytes),
+            serde_json::to_value(defaults),
+        ) else {
+            return defaults;
+        };
+        // The file is laid over the defaults setting by setting; a setting is
+        // taken only if the settings can still be read with it. So no setting
+        // is named here, and each one added is read the same way.
+        for (key, value) in file {
+            if !read.contains_key(&key) {
+                continue;
+            }
+            let mut tried = read.clone();
+            tried.insert(key, value);
+            if serde_json::from_value::<Self>(Value::Object(tried.clone())).is_ok() {
+                read = tried;
+            }
+        }
+        serde_json::from_value(Value::Object(read)).unwrap_or(defaults)
     }
-}
-
-/// One setting as the file holds it, or its default where it is not readable:
-/// any JSON value is taken, so a setting of an unknown value never spoils the
-/// others.
-fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: DeserializeOwned + Default,
-{
-    let value = Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// The settings kept, held while the program runs.
@@ -188,6 +247,10 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            mark_fill: MarkColor::Pink,
+            mark_frame: MarkColor::Green,
+            pdf_side: PdfSide::Right,
+            pdf_share: 550,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
@@ -212,7 +275,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system"}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFill":"yellow","markFrame":"orange","pdfSide":"left","pdfShare":400}"#
         );
     }
 
@@ -240,6 +303,13 @@ mod tests {
                 ..Settings::default()
             }
         );
+        assert_eq!(
+            read(r#"{"pdfShare":-3,"markFill":"blue"}"#),
+            Settings {
+                mark_fill: MarkColor::Blue,
+                ..Settings::default()
+            }
+        );
         for broken in ["", "not json", "[1]", "7", "null", r#"{"language":5}"#] {
             assert_eq!(read(broken), Settings::default(), "{broken}");
         }
@@ -247,20 +317,24 @@ mod tests {
 
     /// Every setting is read on its own: one not readable takes its default,
     /// all others stay. Walks the keys the type itself writes, so a setting
-    /// added without `lenient` is found without a list of keys to keep.
+    /// added later is covered without a list of keys to keep.
     #[test]
     fn each_setting_not_readable_spoils_no_other() -> serde_json::Result<()> {
         let chosen = Settings {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            mark_fill: MarkColor::Green,
+            mark_frame: MarkColor::Blue,
+            pdf_side: PdfSide::Right,
+            pdf_share: 600,
         };
         let written: Map<String, Value> = serde_json::from_value(serde_json::to_value(chosen)?)?;
         let defaults: Map<String, Value> =
             serde_json::from_value(serde_json::to_value(Settings::default())?)?;
         for key in defaults.keys() {
             let mut broken = written.clone();
-            broken.insert(key.clone(), Value::from(5));
+            broken.insert(key.clone(), Value::from("no such value"));
             let mut expected = written.clone();
             expected.insert(key.clone(), defaults[key].clone());
             let read = Settings::from_json(&serde_json::to_vec(&broken)?);

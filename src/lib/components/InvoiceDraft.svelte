@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // where these stand.
   import { untrack } from 'svelte';
 
+  import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
@@ -87,7 +88,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
-  import { SPLIT_DEFAULT } from './base/split.ts';
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Table from './base/Table.svelte';
@@ -130,9 +130,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let failure = $state<string>();
   // Set if a file of the list was asked for that is no longer there.
   let gone = $state(false);
-  // The share of the PDF in the width beside the form; kept while the PDF is
-  // hidden, for when it is shown again.
-  let pdfShare = $state(SPLIT_DEFAULT);
+  // Where the PDF stands beside the form, and its share of the width, as the
+  // settings hold them; the share in thousandths there. While the line is
+  // moved, the share follows it here, and is kept once the line is set. It
+  // stays while the PDF is hidden, for when it is shown again.
+  const PERMILLE = 1000;
+  const pdfRight = $derived(settings.shown.pdfSide === 'right');
+  let pdfShare = $derived(settings.shown.pdfShare / PERMILLE);
+  // The splitter measures the share of the side on its left: the PDF, or,
+  // where the PDF stands right, the form.
+  const firstShare = $derived(pdfRight ? 1 - pdfShare : pdfShare);
+  const firstHome = $derived(
+    pdfRight ? 1 - DEFAULT_SETTINGS.pdfShare / PERMILLE : DEFAULT_SETTINGS.pdfShare / PERMILLE,
+  );
+
+  function pdfShareOf(first: number): number {
+    return pdfRight ? 1 - first : first;
+  }
+
+  function keepPdfShare(first: number): void {
+    // A width that cannot be kept stays shown, and is kept with the next change.
+    settings.keepNow({ pdfShare: Math.round(pdfShareOf(first) * PERMILLE) }).catch(() => undefined);
+  }
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -600,28 +619,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <div class="draft__panes" class:draft__panes--pdf={pdfShown} style:--pdf-share={pdfShare}>
-      {#if pdfShown}
-        <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
-          <!-- A new draft gets a view of its own: nothing of the pages of the
-               draft before is kept. -->
-          {#if !draft.pagesDrawable}
-            <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
-          {:else}
-            {#key draftId}
-              <PdfView
-                pages={draft.pages}
-                source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
-                say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
-                pointed={marksAt(pointedKey)}
-                focused={marksAt(focusedKey)}
-                {focusedKey}
-              />
-            {/key}
-          {/if}
-        </div>
-        <Splitter bind:share={pdfShare} label={i18n.t('draft.pdf.split')} />
-      {/if}
+    {#snippet pdfColumn()}
+      <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
+        <!-- A new draft gets a view of its own: nothing of the pages of the
+             draft before is kept. -->
+        {#if !draft.pagesDrawable}
+          <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+        {:else}
+          {#key draftId}
+            <PdfView
+              pages={draft.pages}
+              source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+              say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+              pointed={marksAt(pointedKey)}
+              focused={marksAt(focusedKey)}
+              {focusedKey}
+            />
+          {/key}
+        {/if}
+      </div>
+    {/snippet}
+    {#snippet formColumn()}
       <div class="draft__form">
         <FactList {facts} />
         {#if wholeProblem !== undefined}
@@ -650,6 +668,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
           />
         {/if}
       </div>
+    {/snippet}
+    <!-- The panes stand in the order they are seen, so that the keyboard
+         goes through them from left to right. -->
+    <div
+      class="draft__panes"
+      class:draft__panes--pdf={pdfShown}
+      class:draft__panes--pdf-right={pdfShown && pdfRight}
+      style:--first-share={firstShare}
+    >
+      {#if pdfShown && !pdfRight}
+        {@render pdfColumn()}
+        <Splitter
+          bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
+          home={firstHome}
+          label={i18n.t('draft.pdf.split')}
+          onsettle={keepPdfShare}
+        />
+      {/if}
+      {@render formColumn()}
+      {#if pdfShown && pdfRight}
+        <Splitter
+          bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
+          home={firstHome}
+          label={i18n.t('draft.pdf.split')}
+          onsettle={keepPdfShare}
+        />
+        {@render pdfColumn()}
+      {/if}
     </div>
   {/if}
 </section>
@@ -685,23 +731,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* Beside the PDF: the PDF, the gutter and the form; the PDF takes its
-     share of the width both leave the gutter, the form the rest, and neither
-     goes below its least width, also when the window is made narrower after
-     the line was moved. */
+  /* Beside the PDF: the side on the left, the gutter and the side on the
+     right; the left one takes its share of the width both leave the gutter,
+     the right one the rest, and neither goes below its least width, also
+     when the window is made narrower after the line was moved. The splitter
+     reads the least widths of the sides as they stand. */
   .draft__panes--pdf {
+    --split-min-first: var(--pdf-pane-min-width);
+    --split-min-second: var(--form-pane-min-width);
+
     grid-template-columns:
       minmax(
         0,
         clamp(
           var(--split-min-first),
-          (100% - var(--split-gutter)) * var(--pdf-share),
+          (100% - var(--split-gutter)) * var(--first-share),
           100% - var(--split-gutter) - var(--split-min-second)
         )
       )
       var(--split-gutter)
       minmax(0, 1fr);
     column-gap: 0;
+  }
+
+  .draft__panes--pdf-right {
+    --split-min-first: var(--form-pane-min-width);
+    --split-min-second: var(--pdf-pane-min-width);
   }
 
   .draft__pdf {

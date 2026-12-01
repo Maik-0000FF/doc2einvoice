@@ -19,6 +19,7 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
+import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
@@ -176,6 +177,41 @@ const TOTAL: DraftSlot = {
   term: { identifier: 'BT-112', dataType: 'amount' },
   entries: [],
 };
+
+describe('InvoiceDraft and where the PDF stands', () => {
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  /** The columns of the panes, from left to right, by what they hold. */
+  function columns(): string[] {
+    const panes = target.querySelector('.draft__panes');
+    return [...(panes?.children ?? [])].map((child) =>
+      child.classList.contains('draft__pdf')
+        ? 'pdf'
+        : child.getAttribute('role') === 'separator'
+          ? 'line'
+          : 'form',
+    );
+  }
+
+  it.each([
+    ['left', ['pdf', 'line', 'form'], 0.4],
+    ['right', ['form', 'line', 'pdf'], 0.6],
+  ] as const)(
+    'stands the PDF %s of the form, the grid giving the left side its share',
+    async (side, order, share) => {
+      settings.start({ ...DEFAULT_SETTINGS, pdfSide: side });
+      answers.push(drafted(1, 1));
+      component = mount(InvoiceDraft, { target });
+      flushSync();
+      await readNext();
+      expect(columns()).toEqual(order);
+      const panes = target.querySelector<HTMLElement>('.draft__panes');
+      expect(Number(panes?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
+    },
+  );
+});
 
 describe('InvoiceDraft when the notation changes', () => {
   afterEach(() => {

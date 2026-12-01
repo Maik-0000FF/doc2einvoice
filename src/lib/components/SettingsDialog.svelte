@@ -8,6 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // that sets the page shown back to its defaults. A change shows at once
   // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
   // settings again (settings.svelte.ts).
+  import Columns2 from '@lucide/svelte/icons/columns-2';
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
@@ -17,8 +18,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MessageKey } from '#lib/i18n/translate.ts';
   import type { Appearance } from '#lib/ipc/bindings/Appearance.ts';
   import type { Language } from '#lib/ipc/bindings/Language.ts';
+  import type { MarkColor } from '#lib/ipc/bindings/MarkColor.ts';
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
+  import type { PdfSide } from '#lib/ipc/bindings/PdfSide.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
   import Button from './base/Button.svelte';
   import Dialog from './base/Dialog.svelte';
@@ -30,10 +34,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Select from './base/Select.svelte';
   import SettingsRow from './base/SettingsRow.svelte';
   import SettingsSection from './base/SettingsSection.svelte';
+  import Swatches from './base/Swatches.svelte';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
-  type PageId = 'general' | 'appearance';
+  type PageId = 'general' | 'appearance' | 'workspace';
 
   /** The pages, from top to bottom, and the settings each one holds. */
   const PAGES: readonly {
@@ -55,7 +60,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.appearance',
       hint: 'settings.appearanceHint',
       icon: Palette,
-      settings: ['appearance'],
+      settings: ['appearance', 'markFill', 'markFrame'],
+    },
+    {
+      id: 'workspace',
+      label: 'settings.workspace',
+      hint: 'settings.workspaceHint',
+      icon: Columns2,
+      settings: ['pdfSide', 'pdfShare'],
     },
   ];
 
@@ -72,6 +84,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'light', label: 'settings.appearanceLight' },
     { value: 'dark', label: 'settings.appearanceDark' },
   ];
+
+  const PDF_SIDES: readonly { value: PdfSide; label: MessageKey }[] = [
+    { value: 'left', label: 'settings.pdfLeft' },
+    { value: 'right', label: 'settings.pdfRight' },
+  ];
+
+  /** The colours of the marks as fields, as a highlighter or as a frame. */
+  function markOptions(part: MarkPart): { value: MarkColor; label: string; color: string }[] {
+    return MARK_COLORS.map((color) => ({
+      value: color,
+      label: i18n.t(MARK_COLOR_LABELS[color]),
+      color: `var(${markToken(color, part)})`,
+    }));
+  }
 
   /** The number and the day each notation shows as its example. */
   const EXAMPLE_NUMBER = '1234.5';
@@ -182,7 +208,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {/snippet}
         </SettingsRow>
       </SettingsSection>
-    {:else}
+    {:else if page === 'appearance'}
       <SettingsSection key="theme" title={i18n.t('settings.themeSection')}>
         <SettingsRow label={i18n.t('settings.theme')}>
           {#snippet control(id)}
@@ -197,6 +223,56 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 () => settings.shown.appearance,
                 (appearance: Appearance) => {
                   settings.show({ appearance });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection key="marks" title={i18n.t('settings.marksSection')}>
+        <SettingsRow label={i18n.t('settings.markFill')} hint={i18n.t('settings.markFillHint')}>
+          {#snippet control(id)}
+            <Swatches
+              {id}
+              labelledBy="{id}-label"
+              options={markOptions('fill')}
+              bind:value={
+                () => settings.shown.markFill,
+                (markFill: MarkColor) => {
+                  settings.show({ markFill });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow label={i18n.t('settings.markFrame')} hint={i18n.t('settings.markFrameHint')}>
+          {#snippet control(id)}
+            <Swatches
+              {id}
+              labelledBy="{id}-label"
+              options={markOptions('frame')}
+              bind:value={
+                () => settings.shown.markFrame,
+                (markFrame: MarkColor) => {
+                  settings.show({ markFrame });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </SettingsSection>
+    {:else}
+      <SettingsSection key="pdf" title={i18n.t('settings.pdfSection')}>
+        <SettingsRow label={i18n.t('settings.pdfSide')} hint={i18n.t('settings.pdfSideHint')}>
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={PDF_SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              bind:value={
+                () => settings.shown.pdfSide,
+                (pdfSide: PdfSide) => {
+                  settings.show({ pdfSide });
                 }
               }
             />

@@ -247,5 +247,22 @@
   "settings.pages": "Seiten der Einstellungen",
   "settings.theme": "Erscheinungsbild",
   "settings.themeSection": "Farbschema",
-  "settings.title": "Einstellungen"
+  "settings.title": "Einstellungen",
+  "settings.workspace": "Arbeitsbereich",
+  "settings.workspaceHint": "Wie PDF und Formular nebeneinander stehen.",
+  "settings.marksSection": "Markierungen in der PDF",
+  "settings.markFill": "Unter dem Zeiger",
+  "settings.markFillHint": "Der Textmarker über den Werten der Zeile unter dem Mauszeiger.",
+  "settings.markFrame": "In Bearbeitung",
+  "settings.markFrameHint": "Der Rahmen um die Werte der Zeile, die bearbeitet wird.",
+  "settings.markYellow": "Gelb",
+  "settings.markGreen": "Grün",
+  "settings.markBlue": "Blau",
+  "settings.markPink": "Pink",
+  "settings.markOrange": "Orange",
+  "settings.pdfSection": "PDF",
+  "settings.pdfSide": "Lage",
+  "settings.pdfSideHint": "Wo die PDF neben dem Formular steht. Ihre Breite wird gemerkt, wenn die Linie dazwischen verschoben wird.",
+  "settings.pdfLeft": "Links",
+  "settings.pdfRight": "Rechts"
 }
