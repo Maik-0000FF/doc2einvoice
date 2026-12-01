@@ -33,6 +33,7 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
   ['--color-warning', TEXT],
   ['--color-success', TEXT],
   ['--color-control-border', NON_TEXT],
+  ['--color-scrollbar', NON_TEXT],
   ['--color-focus', NON_TEXT],
 ];
 

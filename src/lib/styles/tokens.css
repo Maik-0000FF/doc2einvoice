@@ -22,6 +22,8 @@
      hints. */
   --color-ground: #eef1f5;
   --color-surface: #ffffff;
+  /* The thumb of a scroll bar (base.css), standing out from every ground. */
+  --color-scrollbar: #7d8797;
   /* Fields and buttons, with a border of at least 3:1 against them and the
      grounds around them (WCAG 1.4.11). */
   --color-control-fill: #ffffff;
@@ -133,6 +135,14 @@
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
+  /* A scroll bar takes its own room beside what scrolls (base.css): this
+     wide, its thumb inset from the edges. */
+  --scrollbar-size: 10px;
+  --scrollbar-inset: 2px;
+  /* The count at the corner of a button (the filters set). */
+  --badge-size: 1rem;
+  /* A long menu, such as the pages of a long PDF, scrolls within this height. */
+  --menu-max-height: 24rem;
   --menu-shadow: var(--shadow-raised);
 
   /* The start page (StartPage.svelte): a rail on the left, a title, and
@@ -170,6 +180,9 @@
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
   --content-width: 60rem;
+  /* The form of a draft is kept 24 px off the edges of its column, so that
+     its fields do not run into the gutter or the edge of the window. */
+  --form-inset: 1.5rem;
 
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
      second, the pause desktop systems commonly wait before a tooltip. The
@@ -237,6 +250,7 @@
 
   --color-ground: #2e3440;
   --color-surface: #272b34;
+  --color-scrollbar: #8a93a3;
   --color-control-fill: #21252c;
   --color-control-border: #788396;
   --color-accent: #2369a8;

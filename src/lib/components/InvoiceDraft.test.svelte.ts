@@ -14,7 +14,9 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -30,6 +32,15 @@ const answers: DraftOutcome[] = [];
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
+}));
+
+// What the core answers to a change, once a test sets it.
+let changed: EditOutcome = { kind: 'superseded' };
+
+vi.mock('#lib/ipc/edit-draft.ts', () => ({
+  setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
 }));
 
 // A file of the list is read from the same answers.
@@ -225,10 +236,109 @@ describe('InvoiceDraft and where the PDF stands', () => {
   );
 });
 
+describe('InvoiceDraft and its filters', () => {
+  /** The total, missing: a problem on no page. */
+  const MISSING_TOTAL: DraftSlot = { ...TOTAL, problems: ['missing'] };
+
+  function chooseInFilters(name: string): void {
+    const button = target.querySelector<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.filter.button')}"]`,
+    );
+    if (button?.getAttribute('aria-expanded') !== 'true') {
+      button?.click();
+      flushSync();
+    }
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(name))
+      ?.click();
+    flushSync();
+  }
+
+  function labels(): string[] {
+    return [...target.querySelectorAll('[role="group"] label')].map((label) => label.textContent);
+  }
+
+  it('shows only the fields with a problem, and says how many of all', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(labels()).toHaveLength(2);
+
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+    expect(target.querySelector('[role="status"]')?.textContent).toContain(
+      i18n.t('draft.filter.shown', { shown: 1, all: 2 }),
+    );
+  });
+
+  it('keeps the field being edited while it leaves the filter, until the focus goes', async () => {
+    answers.push(drafted(63, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+
+    // The core takes the total typed: its problem is gone, and the filter
+    // would hide it, but the field still has the focus.
+    const typed: DraftEntry = {
+      number: 112,
+      term: null,
+      within: [],
+      text: '5',
+      scheme: null,
+      origin: 'user',
+      location: null,
+    };
+    const fixed = drafted(63, 1, [READ_NUMBER, { ...TOTAL, entries: [typed], read: [] }]);
+    if (fixed.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    changed = { kind: 'changed', draft: { ...fixed.draft, revision: 1 } };
+    const total = fieldOf('BT-112');
+    total?.focus();
+    flushSync();
+    if (total !== null) {
+      total.value = '5';
+      total.dispatchEvent(new Event('input', { bubbles: true }));
+      total.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+    expect(target.textContent).not.toContain(i18n.t('draft.filter.hiddenProblems', { count: 1 }));
+
+    outside.focus();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(labels()).toEqual([]);
+    changed = { kind: 'superseded' };
+  });
+
+  it('says what problems a page hides, and shows all pages again on a click', async () => {
+    answers.push(drafted(62, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    chooseInFilters(i18n.t('draft.filter.onePage', { page: '1' }));
+    expect(labels()).toEqual([i18n.termName('BT-1')]);
+    const hidden = i18n.t('draft.filter.hiddenProblems', { count: 1 });
+    expect(target.textContent).toContain(hidden);
+
+    [...target.querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === i18n.t('draft.filter.showAllPages'))
+      ?.click();
+    flushSync();
+    expect(labels()).toHaveLength(2);
+    expect(target.textContent).not.toContain(hidden);
+  });
+});
+
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {
-    return target.querySelector<HTMLButtonElement>('[aria-expanded]');
+    return target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
   }
 
   it('opens a section closed in one draft again in the next', async () => {

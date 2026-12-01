@@ -8,20 +8,48 @@
 import type { KeyPress } from './actions.ts';
 import type { IconDrawing } from './icon.ts';
 
-/** An entry of a menu, or a line between groups of entries. */
+/** An entry of a menu that can be chosen. */
+export interface MenuItem<Id> {
+  readonly kind: 'item';
+  readonly id: Id;
+  readonly label: string;
+  readonly icon?: IconDrawing | undefined;
+  /** The keys that do the same, as the hint names them. */
+  readonly keys?: string | undefined;
+  readonly disabled: boolean;
+  /**
+   * An entry that is ticked or not: a box of its own, or one choice of a
+   * group. Choosing it changes it and leaves the menu open, so that several
+   * can be set in one go.
+   */
+  readonly check?: 'box' | 'radio' | undefined;
+  readonly checked?: boolean | undefined;
+  /** What it would give, said on the right, such as a number of hits. */
+  readonly count?: string | undefined;
+}
+
+/** An entry of a menu, a line between groups of entries, or a named group. */
 export type MenuEntry<Id> =
-  | {
-      readonly kind: 'item';
-      readonly id: Id;
-      readonly label: string;
-      readonly icon?: IconDrawing | undefined;
-      /** The keys that do the same, as the hint names them. */
-      readonly keys?: string | undefined;
-      readonly disabled: boolean;
-    }
+  | MenuItem<Id>
   | { readonly kind: 'separator' }
   /** The name of the group of entries that follows; not an entry itself. */
-  | { readonly kind: 'heading'; readonly label: string };
+  | { readonly kind: 'heading'; readonly label: string }
+  /** Entries that belong together under a name, such as the choices of one setting. */
+  | { readonly kind: 'group'; readonly label: string; readonly items: readonly MenuItem<Id>[] };
+
+/** The entries that can be chosen, in their order, those of groups included. */
+export function itemsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuItem<Id>[] {
+  return entries.flatMap((entry) => {
+    switch (entry.kind) {
+      case 'item':
+        return [entry];
+      case 'group':
+        return [...entry.items];
+      default:
+        return [];
+    }
+  });
+}
 
 /** What the menu shows: closed, or open with the focus on an entry. */
 export interface MenuState {

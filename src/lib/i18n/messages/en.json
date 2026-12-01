@@ -260,5 +260,17 @@
   "draft.section.values": "{count} with a value",
   "draft.section.problems": "{count} with a problem",
   "draft.field.meta": "{origin} · page {pages}",
-  "draft.field.notSettable": "This value stands outside the groups its term belongs to. It can only be removed."
+  "draft.field.notSettable": "This value stands outside the groups its term belongs to. It can only be removed.",
+  "draft.filter.button": "Filter the fields",
+  "draft.filter.page": "Page",
+  "draft.filter.allPages": "All pages",
+  "draft.filter.visiblePage": "Page shown in the PDF",
+  "draft.filter.onePage": "Page {page}",
+  "draft.filter.problems": "Only with a problem",
+  "draft.filter.changed": "Only changed",
+  "draft.filter.reset": "Show all fields",
+  "draft.filter.shown": "{shown} of {all} fields shown",
+  "draft.filter.hiddenProblems": "Fields with a problem hidden by the filters: {count}",
+  "draft.filter.showAllPages": "Show all pages",
+  "draft.filter.none": "No field matches the filters."
 }

@@ -42,8 +42,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </div>
 
 <style>
+  /* As wide as the form, whatever fields the filters leave: the fields keep
+     their width as others come and go. */
   .field-area {
     display: flex;
+    align-self: stretch;
     flex-direction: column;
     gap: var(--space-md);
   }

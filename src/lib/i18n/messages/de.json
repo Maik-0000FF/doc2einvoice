@@ -260,5 +260,17 @@
   "draft.section.values": "{count} mit Wert",
   "draft.section.problems": "{count} mit Problem",
   "draft.field.meta": "{origin} · Seite {pages}",
-  "draft.field.notSettable": "Dieser Wert steht außerhalb der Gruppen, zu denen sein Begriff gehört. Er kann nur entfernt werden."
+  "draft.field.notSettable": "Dieser Wert steht außerhalb der Gruppen, zu denen sein Begriff gehört. Er kann nur entfernt werden.",
+  "draft.filter.button": "Felder filtern",
+  "draft.filter.page": "Seite",
+  "draft.filter.allPages": "Alle Seiten",
+  "draft.filter.visiblePage": "In der PDF gezeigte Seite",
+  "draft.filter.onePage": "Seite {page}",
+  "draft.filter.problems": "Nur mit Problem",
+  "draft.filter.changed": "Nur geänderte",
+  "draft.filter.reset": "Alle Felder zeigen",
+  "draft.filter.shown": "{shown} von {all} Feldern gezeigt",
+  "draft.filter.hiddenProblems": "Von den Filtern ausgeblendete Felder mit Problem: {count}",
+  "draft.filter.showAllPages": "Alle Seiten zeigen",
+  "draft.filter.none": "Kein Feld passt zu den Filtern."
 }

@@ -85,6 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pointed = [],
     focused = [],
     focusedKey,
+    onpage,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -98,6 +99,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focused?: readonly PageMark[];
     /** What tells the row being edited apart; the view scrolls when it changes. */
     focusedKey?: string | undefined;
+    /**
+     * Reports the page at the top of the view, counted from zero, once the
+     * view has come to rest on it: not at every page scrolled past.
+     */
+    onpage?: (page: number) => void;
   } = $props();
 
   /** The kinds of marks, each drawn with its own look. */
@@ -302,6 +308,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (target !== undefined) {
       scroller.scrollTo({ ...target, behavior: 'instant' });
     }
+  });
+
+  // Reports the page shown once the view has rested on it for the pause it
+  // waits before drawing anew.
+  $effect(() => {
+    const page = current;
+    if (scroller === undefined || onpage === undefined) {
+      return undefined;
+    }
+    const pause = millisecondsOf(getComputedStyle(scroller).getPropertyValue(REDRAW_PAUSE_TOKEN));
+    const timer = setTimeout(() => {
+      onpage(page);
+    }, pause);
+    return () => {
+      clearTimeout(timer);
+    };
   });
 
   // Follows a move of the window to a screen of another pixel density.

@@ -23,6 +23,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
+  import {
+    ALL_PAGES,
+    countWith,
+    type FilterContext,
+    type FormFilter,
+    filtersInForce,
+    hiddenProblems,
+    keeps,
+    NO_FILTER,
+    type PageChoice,
+    VISIBLE_PAGE,
+  } from '#lib/draft/filters.ts';
   import { type FormSection, formSections } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
@@ -82,6 +94,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
+  import Funnel from '@lucide/svelte/icons/funnel';
+  import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash from '@lucide/svelte/icons/trash';
 
@@ -94,6 +108,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
+  import Menu from './base/Menu.svelte';
+  import type { MenuEntry } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import Section from './base/Section.svelte';
   import TextField from './base/TextField.svelte';
@@ -182,7 +198,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The key of the field last reported as holding the focus: moving within
   // it reports nothing.
-  let fieldFocused: string | undefined;
+  let fieldFocused = $state<string>();
 
   function focusField(slot: DraftSlot): void {
     const key = keyOf(slot);
@@ -243,7 +259,140 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The form by the groups of the standard, built from the paths of the
   // places; the sections of groups follow those of the invoice itself.
-  const sections = $derived(draft === undefined ? undefined : formSections(draft.slots));
+  // The filters of the form, for this draft only: a new draft starts
+  // without. The page the view of the PDF rests on, for the filter that
+  // follows it.
+  let filter = $state<FormFilter>(NO_FILTER);
+  let visiblePage = $state<number>();
+  let filtersOf = untrack(() => draftId);
+  $effect.pre(() => {
+    if (draftId === filtersOf) {
+      return;
+    }
+    filtersOf = draftId;
+    filter = NO_FILTER;
+    visiblePage = undefined;
+  });
+  const filterContext: FilterContext = $derived({
+    visiblePage: pdfShown ? visiblePage : undefined,
+    hasProblem: (slot: DraftSlot) =>
+      slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
+  });
+  // The places shown: those the filters keep, and the one being edited,
+  // which stays until the focus leaves it, so that typing never loses it.
+  const shownSlots = $derived(
+    draft === undefined
+      ? []
+      : draft.slots.filter(
+          (slot) => keyOf(slot) === fieldFocused || keeps(slot, filter, filterContext),
+        ),
+  );
+  const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
+  // The filters as they act: the page shown in the PDF counts for nothing
+  // while the PDF is hidden, so it neither shows as ticked nor counts.
+  const acting: FormFilter = $derived(
+    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
+  );
+  // The field being edited is shown whatever the filters say: it is not
+  // hidden, so its problem is not counted as hidden either.
+  const problemsHidden = $derived(
+    draft === undefined
+      ? 0
+      : hiddenProblems(
+          draft.slots.filter((slot) => keyOf(slot) !== fieldFocused),
+          acting,
+          filterContext,
+        ),
+  );
+
+  /** What a choice of the filter list is: a page, a filter to switch, or all off. */
+  type FilterChoice = PageChoice | 'problems' | 'changed' | 'reset';
+
+  function countOf(choice: Partial<FormFilter>): string {
+    return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
+  }
+
+  // The list of the filter button: the pages as one choice, the filters to
+  // tick, and one entry that sets them all off.
+  const filterEntries: readonly MenuEntry<FilterChoice>[] = $derived([
+    {
+      kind: 'group',
+      label: i18n.t('draft.filter.page'),
+      items: [
+        {
+          kind: 'item',
+          id: ALL_PAGES,
+          label: i18n.t('draft.filter.allPages'),
+          disabled: false,
+          check: 'radio',
+          checked: acting.page.kind === 'all',
+          count: countOf({ page: ALL_PAGES }),
+        },
+        {
+          kind: 'item',
+          id: VISIBLE_PAGE,
+          label: i18n.t('draft.filter.visiblePage'),
+          disabled: !pdfShown,
+          check: 'radio',
+          checked: acting.page.kind === 'visible',
+          count: pdfShown ? countOf({ page: VISIBLE_PAGE }) : undefined,
+        },
+        ...(draft?.pages ?? []).map((_page, index) => ({
+          kind: 'item' as const,
+          id: { kind: 'page' as const, page: index },
+          label: i18n.t('draft.filter.onePage', { page: occurrenceNumber(index) }),
+          disabled: false,
+          check: 'radio' as const,
+          checked: acting.page.kind === 'page' && acting.page.page === index,
+          count: countOf({ page: { kind: 'page', page: index } }),
+        })),
+      ],
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      id: 'problems',
+      label: i18n.t('draft.filter.problems'),
+      disabled: false,
+      check: 'box',
+      checked: filter.problems,
+      count: countOf({ problems: !filter.problems }),
+    },
+    {
+      kind: 'item',
+      id: 'changed',
+      label: i18n.t('draft.filter.changed'),
+      disabled: false,
+      check: 'box',
+      checked: filter.changed,
+      count: countOf({ changed: !filter.changed }),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      id: 'reset',
+      label: i18n.t('draft.filter.reset'),
+      icon: FunnelX,
+      disabled: filtersInForce(acting) === 0,
+    },
+  ]);
+
+  function chooseFilter(choice: FilterChoice): void {
+    if (typeof choice !== 'string') {
+      filter = { ...filter, page: choice };
+      return;
+    }
+    switch (choice) {
+      case 'problems':
+        filter = { ...filter, problems: !filter.problems };
+        return;
+      case 'changed':
+        filter = { ...filter, changed: !filter.changed };
+        return;
+      case 'reset':
+        filter = NO_FILTER;
+    }
+  }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
 
@@ -681,6 +830,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
               pointed={marksAt(pointedKey)}
               focused={marksAt(focusedKey)}
               {focusedKey}
+              onpage={(page: number) => {
+                visiblePage = page;
+              }}
             />
           {/key}
         {/if}
@@ -703,6 +855,55 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {#if draft.slots.length === 0}
           <Note>{i18n.t('draft.nothingFound')}</Note>
         {:else}
+          <div class="draft__filters">
+            <Menu
+              label={i18n.t('draft.filter.button')}
+              icon={Funnel}
+              compact
+              opens="start"
+              badge={filtersInForce(acting)}
+              entries={filterEntries}
+              onchoose={chooseFilter}
+            />
+            <!-- Says how many fields the filters leave, once they change. -->
+            <Note role="status">
+              {filtersInForce(acting) === 0
+                ? ''
+                : i18n.t('draft.filter.shown', {
+                    shown: shownSlots.length,
+                    all: draft.slots.length,
+                  })}
+            </Note>
+          </div>
+          {#if problemsHidden > 0}
+            <div class="draft__hidden">
+              <Note tone="warning">
+                {i18n.t('draft.filter.hiddenProblems', { count: problemsHidden })}
+              </Note>
+              {#if filter.page.kind !== 'all'}
+                <Button
+                  onclick={() => {
+                    filter = { ...filter, page: ALL_PAGES };
+                  }}
+                >
+                  {i18n.t('draft.filter.showAllPages')}
+                </Button>
+              {/if}
+            </div>
+          {/if}
+          {#if shownSlots.length === 0}
+            <div class="draft__hidden">
+              <Note>{i18n.t('draft.filter.none')}</Note>
+              <Button
+                icon={FunnelX}
+                onclick={() => {
+                  filter = NO_FILTER;
+                }}
+              >
+                {i18n.t('draft.filter.reset')}
+              </Button>
+            </div>
+          {/if}
           <FieldArea
             onpointleft={() => {
               pointedKey = undefined;
@@ -822,9 +1023,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
+    padding-inline: var(--form-inset);
     min-width: 0;
     min-height: 0;
     overflow: auto;
+  }
+
+  /* The rows above the fields take the whole width of the form, so that a
+     text appearing beside the filter button does not move it. */
+  .draft__filters,
+  .draft__hidden {
+    display: flex;
+    align-self: stretch;
+    align-items: center;
+    gap: var(--space-sm);
   }
 
   .draft__candidate,
