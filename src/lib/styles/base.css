@@ -57,6 +57,26 @@ textarea {
 
 /* A path, an address or an identifier is one word that may be longer than the
    space it is shown in. The building blocks take this rule from here. */
+/* The scroll bars of every area that scrolls, drawn here once. They take
+   room of their own beside what scrolls, as the model keeps a gutter for its
+   bar, and never lie over it, as the bars some systems draw over the content
+   would: no control at the end of a line is ever covered. */
+::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: var(--scrollbar-inset) solid transparent;
+  border-radius: calc(var(--scrollbar-size) / 2);
+  background: var(--color-scrollbar) padding-box;
+}
+
 .long-words {
   overflow-wrap: anywhere;
 }

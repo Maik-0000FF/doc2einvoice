@@ -851,6 +851,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               label={i18n.t('draft.filter.button')}
               icon={Funnel}
               compact
+              opens="start"
               badge={filtersInForce(filter)}
               entries={filterEntries}
               onchoose={chooseFilter}

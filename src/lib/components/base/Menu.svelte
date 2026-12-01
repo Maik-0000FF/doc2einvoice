@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     icon,
     compact = false,
+    opens = compact ? 'end' : 'start',
     badge,
     entries,
     onchoose,
@@ -37,6 +38,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     icon?: IconDrawing | undefined;
     /** The button shows only its icon, as at the end of a row. */
     compact?: boolean;
+    /**
+     * Which edge of the button the list keeps to: its start, opening towards
+     * the end, or its end, opening back towards the row, as a button at the
+     * end of a row needs. A compact button keeps to its end unless told.
+     */
+    opens?: 'start' | 'end';
     /** A count at the corner of the button, such as the filters set. */
     badge?: number | undefined;
     entries: readonly MenuEntry<Id>[];
@@ -205,7 +212,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if open}
     <ul
       class="menu__list"
-      class:menu__list--end={compact}
+      class:menu__list--end={opens === 'end'}
       id={menuId}
       role="menu"
       aria-label={label}
