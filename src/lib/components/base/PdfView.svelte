@@ -40,14 +40,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a row takes the focus before the pages have a size | scrolls once they have one |
   import { onMount, tick, untrack } from 'svelte';
 
+  import { hintOf, MAC_OS, type Say } from './actions.ts';
   import Button from './Button.svelte';
   import Note from './Note.svelte';
   import {
-    actionOfKey,
     anchorAt,
     drawnWidth,
     FIRST_ZOOM,
-    hintOf,
     markBox,
     nextStep,
     pageAt,
@@ -56,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     scrollFor,
     scrollToShow,
     TOOLBAR,
+    viewActionOfKey,
     VIEW_ACTIONS,
     WHEEL_STEP,
     ZOOM_CHOICES,
@@ -72,7 +72,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PageBox,
     PageMark,
     PageSize,
-    Say,
     ToolbarItem,
     ViewAction,
     Zoom,
@@ -107,8 +106,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const REDRAW_PAUSE_TOKEN = '--pdf-redraw-pause';
   /** How far beyond the view a page is still drawn: one view above and below. */
   const REACH = '100% 0px';
-  /** Whether the keys are named as on macOS, with Command for Ctrl. */
-  const MAC_OS = navigator.userAgent.includes('Mac');
   /** Lets the name of the zoom name its choice list. */
   const zoomId = $props.id();
 
@@ -230,7 +227,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    const action = actionOfKey(event);
+    const action = viewActionOfKey(event);
     if (action !== undefined) {
       event.preventDefault();
       act(action);

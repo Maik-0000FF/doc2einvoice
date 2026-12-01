@@ -4,10 +4,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  actionOfKey,
   anchorAt,
   drawnWidth,
-  hintOf,
   markBox,
   nextStep,
   pageAt,
@@ -17,6 +15,7 @@ import {
   scrollFor,
   scrollToShow,
   TOOLBAR,
+  viewActionOfKey,
   VIEW_ACTIONS,
   ZOOM_CHOICES,
   zoomText,
@@ -84,7 +83,7 @@ describe('pageOfTyped', () => {
   });
 });
 
-describe('actionOfKey', () => {
+describe('viewActionOfKey', () => {
   const press = (key: string, ctrl = false, shift = false, alt = false) => ({
     key,
     ctrlKey: ctrl,
@@ -108,11 +107,11 @@ describe('actionOfKey', () => {
     [press('+'), undefined],
     [press('ArrowDown'), undefined],
   ])('%j does %s', (key, action) => {
-    expect(actionOfKey(key)).toBe(action);
+    expect(viewActionOfKey(key)).toBe(action);
   });
 
   it('takes Command for Ctrl', () => {
-    expect(actionOfKey({ ...press('-'), metaKey: true })).toBe('smaller');
+    expect(viewActionOfKey({ ...press('-'), metaKey: true })).toBe('smaller');
   });
 
   it('gives every key to one action only', () => {
@@ -126,15 +125,6 @@ describe('the toolbar', () => {
   it('holds only actions that have a button', () => {
     const actions = TOOLBAR.flat().flatMap((item) => (item.kind === 'action' ? [item.action] : []));
     expect(actions.every((action) => VIEW_ACTIONS[action].button !== undefined)).toBe(true);
-  });
-
-  it('names the first key of an action in its hint', () => {
-    const say = (key: string, values?: Readonly<Record<string, string | number>>): string =>
-      `${key}${values === undefined ? '' : JSON.stringify(values)}`;
-    expect(hintOf(VIEW_ACTIONS.next, say, false)).toBe(
-      'draft.pdf.hintWithKeys{"hint":"draft.pdf.nextHint","keys":"draft.pdf.keyPageDown"}',
-    );
-    expect(hintOf(VIEW_ACTIONS.smaller, say, true)).toContain('draft.pdf.keyCommand');
   });
 
   it('lists every step of the zoom once', () => {
