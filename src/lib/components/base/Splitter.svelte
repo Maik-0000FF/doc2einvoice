@@ -20,7 +20,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                               | ends                         |
   // | an arrow key, Home or End with the focus      | moves (split.ts)             |
   // | a double click                                | back to where it started     |
-  // | the grid narrower than the least widths allow | held to the middle           |
+  // | the grid narrower than the least widths allow | the PDF keeps its least      |
+  // |                                               | width, as `clamp` in CSS     |
   import { shareAt, shareBounds, shareOfKey, SPLIT_DEFAULT, type SplitSpan } from './split.ts';
 
   let {
