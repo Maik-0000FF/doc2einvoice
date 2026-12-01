@@ -144,10 +144,11 @@ impl Default for Settings {
             language: Language::default(),
             notation: Notation::default(),
             appearance: Appearance::default(),
-            // Yellow, as a highlighter is; the frame orange, to stand apart.
+            // Both marks shown; the highlighter yellow, as a highlighter is,
+            // the frame orange, to stand apart.
             mark_fill_shown: true,
-            mark_fill: MarkColor::Yellow,
             mark_frame_shown: true,
+            mark_fill: MarkColor::Yellow,
             mark_frame: MarkColor::Orange,
             pdf_side: PdfSide::default(),
             // 40 %, so that the form keeps the larger part.

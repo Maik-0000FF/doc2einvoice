@@ -13,10 +13,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     label,
+    labelledBy,
     checked = $bindable(),
     disabled = false,
   }: {
     label: string;
+    /**
+     * What names the checkbox before its own label, where that alone says too
+     * little, such as the name of the row it stands in ("Pointed at, Show").
+     */
+    labelledBy?: string | undefined;
     checked: boolean;
     disabled?: boolean;
   } = $props();
@@ -32,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type="button"
     role="checkbox"
     aria-checked={checked}
+    aria-labelledby={labelledBy === undefined ? undefined : `${labelledBy} ${id}-label`}
     {disabled}
     onclick={() => {
       checked = !checked;
@@ -39,7 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   >
     <Icon drawing={Check} size="xs" />
   </button>
-  <label class="checkbox__label" for={id}>{label}</label>
+  <label class="checkbox__label" id="{id}-label" for={id}>{label}</label>
 </span>
 
 <style>

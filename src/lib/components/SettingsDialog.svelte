@@ -239,6 +239,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {#snippet control(id)}
             <Checkbox
               label={i18n.t('settings.markShown')}
+              labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFillShown,
                 (markFillShown: boolean) => {
@@ -264,6 +265,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {#snippet control(id)}
             <Checkbox
               label={i18n.t('settings.markShown')}
+              labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFrameShown,
                 (markFrameShown: boolean) => {

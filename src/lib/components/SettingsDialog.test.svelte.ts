@@ -181,4 +181,19 @@ describe('SettingsDialog', () => {
     expect(fills).not.toBeNull();
     expect(firstFill?.disabled).toBe(true);
   });
+
+  it('names each checkbox of a mark by its row as well', () => {
+    tab(i18n.t('settings.appearance'))?.click();
+    flushSync();
+    const names = [...target.querySelectorAll('[role="checkbox"]')].map((box) =>
+      (box.getAttribute('aria-labelledby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent.trim())
+        .join(' '),
+    );
+    expect(names).toEqual([
+      `${i18n.t('settings.markFill')} ${i18n.t('settings.markShown')}`,
+      `${i18n.t('settings.markFrame')} ${i18n.t('settings.markShown')}`,
+    ]);
+  });
 });
