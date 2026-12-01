@@ -22,9 +22,17 @@ notation: Notation,
  */
 appearance: Appearance, 
 /**
+ * Whether the values of the row pointed at are highlighted.
+ */
+markFillShown: boolean, 
+/**
  * The colour of the highlighter over the values pointed at.
  */
 markFill: MarkColor, 
+/**
+ * Whether the values being edited are framed.
+ */
+markFrameShown: boolean, 
 /**
  * The colour of the frame around the values being edited.
  */

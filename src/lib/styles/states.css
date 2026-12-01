@@ -23,6 +23,8 @@
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
+ * | `check`   | ground `hover`,  | the ring of base.css      | the accent, a white tick    | half opaque      |
+ * |           | accent border    |                           |                             |                  |
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
@@ -134,6 +136,23 @@
 /* The icon of a page not chosen stays quiet; the one chosen takes its ink. */
 [data-control='page']:not([aria-selected='true']) .app-icon {
   color: var(--color-text-muted);
+}
+
+/* A checkbox under the pointer is lit and framed in the accent; ticked, it
+   takes the accent and shows its tick, as the model draws it. */
+[data-control='check']:hover:not(:disabled, [aria-checked='true']) {
+  border-color: var(--color-accent);
+  background: var(--color-hover);
+}
+
+[data-control='check'][aria-checked='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+[data-control='check']:not([aria-checked='true']) .app-icon {
+  visibility: hidden;
 }
 
 /* A colour chosen: a ring inside the field, around the colour, as the model

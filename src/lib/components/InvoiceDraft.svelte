@@ -827,8 +827,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
               say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
-              pointed={marksAt(pointedKey)}
-              focused={marksAt(focusedKey)}
+              pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
+              focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
               {focusedKey}
               onpage={(page: number) => {
                 visiblePage = page;

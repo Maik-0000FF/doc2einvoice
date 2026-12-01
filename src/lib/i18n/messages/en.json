@@ -272,5 +272,6 @@
   "draft.filter.shown": "{shown} of {all} fields shown",
   "draft.filter.hiddenProblems": "Fields with a problem hidden by the filters: {count}",
   "draft.filter.showAllPages": "Show all pages",
-  "draft.filter.none": "No field matches the filters."
+  "draft.filter.none": "No field matches the filters.",
+  "settings.markShown": "Show"
 }

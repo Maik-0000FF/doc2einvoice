@@ -164,4 +164,36 @@ describe('SettingsDialog', () => {
       markFill: DEFAULT_SETTINGS.markFill,
     });
   });
+
+  it('locks the colours of a mark while it is not shown, and keeps it only on Apply', () => {
+    tab(i18n.t('settings.appearance'))?.click();
+    flushSync();
+    const [fillShown] = [...target.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+    expect(fillShown?.getAttribute('aria-checked')).toBe('true');
+    fillShown?.click();
+    flushSync();
+    expect(settings.shown.markFillShown).toBe(false);
+    expect(keepSettings).not.toHaveBeenCalled();
+    const fills = target.querySelector<HTMLElement>('[role="radiogroup"][id]');
+    const firstFill = [
+      ...target.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]'),
+    ].find((radio) => radio.getAttribute('aria-label') === i18n.t('settings.markYellow'));
+    expect(fills).not.toBeNull();
+    expect(firstFill?.disabled).toBe(true);
+  });
+
+  it('names each checkbox of a mark by its row as well', () => {
+    tab(i18n.t('settings.appearance'))?.click();
+    flushSync();
+    const names = [...target.querySelectorAll('[role="checkbox"]')].map((box) =>
+      (box.getAttribute('aria-labelledby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent.trim())
+        .join(' '),
+    );
+    expect(names).toEqual([
+      `${i18n.t('settings.markFill')} ${i18n.t('settings.markShown')}`,
+      `${i18n.t('settings.markFrame')} ${i18n.t('settings.markShown')}`,
+    ]);
+  });
 });

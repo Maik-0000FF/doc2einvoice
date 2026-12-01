@@ -121,8 +121,12 @@ pub struct Settings {
     pub notation: Notation,
     /// Light, dark or as the system is.
     pub appearance: Appearance,
+    /// Whether the values of the row pointed at are highlighted.
+    pub mark_fill_shown: bool,
     /// The colour of the highlighter over the values pointed at.
     pub mark_fill: MarkColor,
+    /// Whether the values being edited are framed.
+    pub mark_frame_shown: bool,
     /// The colour of the frame around the values being edited.
     pub mark_frame: MarkColor,
     /// Where the PDF stands beside the form.
@@ -140,7 +144,10 @@ impl Default for Settings {
             language: Language::default(),
             notation: Notation::default(),
             appearance: Appearance::default(),
-            // Yellow, as a highlighter is; the frame orange, to stand apart.
+            // Both marks shown; the highlighter yellow, as a highlighter is,
+            // the frame orange, to stand apart.
+            mark_fill_shown: true,
+            mark_frame_shown: true,
             mark_fill: MarkColor::Yellow,
             mark_frame: MarkColor::Orange,
             pdf_side: PdfSide::default(),
@@ -269,7 +276,9 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            mark_fill_shown: false,
             mark_fill: MarkColor::Pink,
+            mark_frame_shown: true,
             mark_frame: MarkColor::Green,
             pdf_side: PdfSide::Right,
             pdf_share: 550,
@@ -311,7 +320,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFill":"yellow","markFrame":"orange","pdfSide":"left","pdfShare":400}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400}"#
         );
     }
 
@@ -367,7 +376,9 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            mark_fill_shown: false,
             mark_fill: MarkColor::Green,
+            mark_frame_shown: false,
             mark_frame: MarkColor::Blue,
             pdf_side: PdfSide::Right,
             pdf_share: 600,
