@@ -35,6 +35,13 @@ export const SEVERITY_KEYS: Readonly<Record<SeverityKind, MessageKey>> = {
   information: 'severity.information',
 };
 
+/** The tone a severity is named in: a fatal finding as a failure, a warning as one. */
+export const SEVERITY_TONES: Readonly<Record<SeverityKind, 'danger' | 'warning' | 'text'>> = {
+  fatal: 'danger',
+  warning: 'warning',
+  information: 'text',
+};
+
 /** How many rules of each severity the invoice does not satisfy. */
 export function countBySeverity(check: InvoiceCheck): Record<SeverityKind, number> {
   const counts: Record<SeverityKind, number> = { fatal: 0, warning: 0, information: 0 };

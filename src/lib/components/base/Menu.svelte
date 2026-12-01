@@ -173,7 +173,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <!-- The keys of an entry reach the menu around it. -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
-            class="menu__item"
+            class="control-menu-item"
+            data-control="item"
             role="menuitem"
             tabindex="-1"
             aria-disabled={entry.disabled}
@@ -229,27 +230,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     left: auto;
   }
 
-  .menu__item {
+  /* An entry at rest; under the pointer, with the focus of the keyboard and
+     disabled as every row (states.css, kind `item`). */
+  .control-menu-item {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
     padding: var(--space-xs) var(--space-md);
-    cursor: pointer;
-  }
-
-  .menu__item:focus {
-    outline: none;
-    background: var(--color-accent-soft);
-  }
-
-  .menu__item:focus-visible {
-    outline: var(--focus-ring-width) solid var(--color-focus);
-    outline-offset: calc(-1 * var(--focus-ring-width));
-  }
-
-  .menu__item[aria-disabled='true'] {
-    color: var(--color-text-muted);
-    cursor: not-allowed;
   }
 
   .menu__icon {

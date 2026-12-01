@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import '#lib/styles/fonts.css';
   import '#lib/styles/tokens.css';
   import '#lib/styles/base.css';
+  import '#lib/styles/states.css';
 
   import { onDestroy } from 'svelte';
 

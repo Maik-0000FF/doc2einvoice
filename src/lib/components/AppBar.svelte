@@ -144,13 +144,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The file menu leads the row of the tabs, so that the toolbar below
      reaches from the left edge of the window. -->
-<header class="app-bar">
+<header>
   <Ribbon label={say('app.ribbon')} {tabs} item={control} lead={fileMenu} />
 </header>
-
-<style>
-  .app-bar {
-    padding-top: var(--space-xs);
-    background: var(--color-surface);
-  }
-</style>

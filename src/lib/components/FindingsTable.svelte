@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The rules an invoice does not satisfy: the identifier of each rule, how
   // serious it is, where in the document it was checked, and the wording of
   // the rule as its publisher wrote it.
-  import { SEVERITY_KEYS } from '#lib/check/summary.ts';
+  import { SEVERITY_KEYS, SEVERITY_TONES } from '#lib/check/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { RuleNote } from '#lib/ipc/bindings/RuleNote.ts';
 
@@ -26,17 +26,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet ruleCell(finding: RuleNote)}{finding.ruleId}{/snippet}
 {#snippet severityCell(finding: RuleNote)}
-  <span class="findings__severity--{finding.severity}">
+  <Note tone={SEVERITY_TONES[finding.severity]} size="body" inline>
     {i18n.t(SEVERITY_KEYS[finding.severity])}
-  </span>
+  </Note>
 {/snippet}
 {#snippet locationCell(finding: RuleNote)}{finding.location}{/snippet}
 {#snippet textCell(finding: RuleNote)}
   {finding.message}
   {#if finding.evaluationError !== null}
-    <span class="findings__error">
+    <Note tone="danger" size="body">
       {i18n.t('check.findings.notEvaluated', { code: finding.evaluationError })}
-    </span>
+    </Note>
   {/if}
 {/snippet}
 
@@ -46,18 +46,3 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- A rule can be broken on several nodes, and on one node several times. -->
   <Table {columns} rows={findings} key={byPosition} />
 {/if}
-
-<style>
-  .findings__severity--fatal {
-    color: var(--color-danger);
-  }
-
-  .findings__severity--warning {
-    color: var(--color-warning);
-  }
-
-  .findings__error {
-    display: block;
-    color: var(--color-danger);
-  }
-</style>

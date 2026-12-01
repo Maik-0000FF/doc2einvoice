@@ -49,13 +49,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Tooltip text={`${back.before}${back.name}${back.after}`} wide>
       {#snippet children(describedBy: string)}
         <button
-          class="rail__row rail__row--back"
+          class="control-rail-row rail__back"
+          data-control="on-rail"
           type="button"
           aria-describedby={describedBy}
           onclick={() => onback?.()}
         >
           <Icon drawing={ChevronLeft} size="sm" />
-          <span class="rail__label">
+          <span class="rail__label one-line">
             {back.before}<strong class="rail__name">{back.name}</strong>{back.after}
           </span>
           <kbd class="rail__key">{back.keys}</kbd>
@@ -68,7 +69,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <hr class="rail__separator" />
     {:else}
       <button
-        class="rail__row"
+        class="control-rail-row"
+        data-control="on-rail"
         type="button"
         disabled={entry.disabled}
         aria-current={entry.current === true ? 'page' : undefined}
@@ -76,7 +78,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           onchoose(entry.id);
         }}
       >
-        <span class="rail__label">{entry.label}</span>
+        <span class="rail__label one-line">{entry.label}</span>
         {#if entry.keys !== undefined}
           <kbd class="rail__keys">{entry.keys}</kbd>
         {/if}
@@ -101,7 +103,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-on-rail);
   }
 
-  .rail__row {
+  /* A row at rest; hover, focus, the place shown and disabled come from
+     states.css (kind `on-rail`). */
+  .control-rail-row {
     display: flex;
     box-sizing: border-box;
     width: 100%;
@@ -109,52 +113,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--space-sm);
     padding: 0 var(--rail-row-padding);
-    border: none;
+    border-style: none;
     border-radius: var(--rail-row-radius);
-    background: transparent;
     color: inherit;
     font-size: var(--font-size-sm);
     text-align: start;
-    cursor: pointer;
   }
 
-  .rail__row:hover:not(:disabled),
-  .rail__row:focus-visible,
-  .rail__row[aria-current='page'] {
-    background: var(--color-rail-hover);
-  }
-
-  .rail__row[aria-current='page'] {
-    font-weight: var(--font-weight-bold);
-  }
-
-  .rail__row:focus-visible {
-    outline: none;
-  }
-
-  /* A row already lit as the place shown takes a line inside as well, so
-     that the focus of the keyboard on it can be seen (WCAG 2.4.7). */
-  .rail__row[aria-current='page']:focus-visible {
-    box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
-  }
-
-  .rail__row:disabled {
-    cursor: not-allowed;
-    opacity: var(--rail-disabled-opacity);
-  }
-
-  .rail__row--back {
+  .rail__back {
     height: var(--rail-back-height);
     margin-bottom: var(--space-sm);
   }
 
-  /* A label longer than the rail is cut, never drawn past its edge. */
+  /* A label longer than the rail is cut (one-line), never drawn past its
+     edge. */
   .rail__label {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .rail__name {

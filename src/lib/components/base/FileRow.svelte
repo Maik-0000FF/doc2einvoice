@@ -106,7 +106,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The keys and the right click reach the row from its controls. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="file-row" class:file-row--missing={missing !== undefined} {onkeydown} {oncontextmenu}>
+<div
+  class="control-file-row"
+  data-control="item"
+  class:file-row--missing={missing !== undefined}
+  {onkeydown}
+  {oncontextmenu}
+>
   <Tooltip text={hint} wide atPointer>
     {#snippet children(describedBy: string)}
       <button
@@ -150,7 +156,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </div>
 
 <style>
-  .file-row {
+  /* The row at rest; it lights under the pointer and with the focus of the
+     keyboard in it (states.css, kind `item`). */
+  .control-file-row {
     display: flex;
     align-items: center;
     gap: var(--space-xs);
@@ -158,14 +166,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The hint around the button takes what the action at the end leaves. */
-  .file-row > :global(:first-child) {
+  .control-file-row > :global(:first-child) {
     flex: 1;
     min-width: 0;
-  }
-
-  .file-row:hover,
-  .file-row:focus-within {
-    background: var(--color-hover);
   }
 
   .file-row__open {
@@ -183,11 +186,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     background: transparent;
     color: var(--color-text);
     text-align: start;
-    cursor: pointer;
-  }
-
-  .file-row__open:disabled {
-    cursor: not-allowed;
   }
 
   /* The slot of the picture: a muted ground, the page standing on it as
@@ -210,19 +208,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     background: var(--color-paper);
     box-shadow: var(--pdf-page-shadow);
     opacity: 0;
-    transition:
-      transform var(--file-row-lift-time),
-      box-shadow var(--file-row-lift-time);
+    /* Rises a little while the row is lit (`--control-lit` is 0 or 1). */
+    transform: translateY(calc(var(--control-lit) * var(--file-row-lift)))
+      scale(calc(1 + var(--control-lit) * var(--file-row-lift-growth)));
+    transition: transform var(--file-row-lift-time);
   }
 
   .file-row__page--shown {
     opacity: 1;
-  }
-
-  .file-row:hover .file-row__page,
-  .file-row:focus-within .file-row__page {
-    box-shadow: var(--shadow-raised);
-    transform: translateY(var(--file-row-lift)) scale(var(--file-row-lift-scale));
   }
 
   .file-row__icon {

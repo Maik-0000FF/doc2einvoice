@@ -32,15 +32,93 @@ const COLOUR_FUNCTIONS = [
   'light-dark',
 ];
 
+// States stand in one place too (src/lib/styles/states.css): how a control
+// looks under the pointer, with the focus of the keyboard, while on, while
+// disabled and while running. A building block marks its control and sets
+// none of this itself; a view only arranges building blocks and sets no look
+// at all. So what a control looks like cannot drift apart between blocks.
+
+/** Tokens no style but the tokens may set. */
+const TOKENS_SET_ELSEWHERE = [/^--color-/u, /^--layer-/u];
+
+/** The states states.css alone draws. */
+const STATE_PSEUDO_CLASSES = [
+  'hover',
+  'focus',
+  'focus-visible',
+  'focus-within',
+  'active',
+  'disabled',
+];
+
+/** The attributes of states that states.css alone reads. */
+const STATE_ATTRIBUTES = [
+  'aria-pressed',
+  'aria-current',
+  'aria-selected',
+  'aria-disabled',
+  'aria-busy',
+];
+
+/** What states.css sets on a control; a block gives its ground and frame as variables. */
+const STATE_PROPERTIES = [
+  'background',
+  'background-color',
+  'border',
+  'border-color',
+  'opacity',
+  'cursor',
+  'outline',
+  'box-shadow',
+];
+
+/** The look of things, which only building blocks and global styles set. */
+const LOOK_PROPERTIES = [
+  /^color$/u,
+  /^background/u,
+  /^border(?!-radius)/u,
+  /^font/u,
+  /^box-shadow$/u,
+  /^opacity$/u,
+  /^outline/u,
+  /^cursor$/u,
+  /^text-decoration/u,
+  /^text-overflow$/u,
+  /^transform/u,
+  /^transition/u,
+  /^filter$/u,
+  /^visibility$/u,
+];
+
 /** @type {import('stylelint').Config} */
 export default {
   ignoreFiles: ['src/lib/styles/tokens.css'],
-  overrides: [{ files: ['**/*.svelte'], customSyntax: 'postcss-html' }],
+  overrides: [
+    { files: ['**/*.svelte'], customSyntax: 'postcss-html' },
+    {
+      // The building blocks: no state of their own.
+      files: ['src/lib/components/base/*.svelte'],
+      rules: {
+        'selector-pseudo-class-disallowed-list': STATE_PSEUDO_CLASSES,
+        'selector-attribute-name-disallowed-list': STATE_ATTRIBUTES,
+        'rule-selector-property-disallowed-list': { '/\\.control-/': STATE_PROPERTIES },
+      },
+    },
+    {
+      // The views: arrangement only.
+      files: ['src/lib/components/*.svelte', 'src/routes/**/*.svelte'],
+      rules: {
+        'property-disallowed-list': [...TOKENS_SET_ELSEWHERE, ...LOOK_PROPERTIES],
+        'selector-pseudo-class-disallowed-list': STATE_PSEUDO_CLASSES,
+        'selector-attribute-name-disallowed-list': STATE_ATTRIBUTES,
+      },
+    },
+  ],
   rules: {
     'color-no-hex': true,
     'color-named': 'never',
     'function-disallowed-list': COLOUR_FUNCTIONS,
-    'property-disallowed-list': [/^--color-/u, /^--layer-/u],
+    'property-disallowed-list': TOKENS_SET_ELSEWHERE,
     'declaration-property-value-allowed-list': { 'z-index': [/^var\(--layer-[a-z-]+\)$/u] },
   },
 };

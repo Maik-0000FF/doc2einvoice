@@ -72,12 +72,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(describedBy: string | undefined)}
   <button
-    class="button button--{emphasis}"
+    class="control-button button--{emphasis}"
+    data-control="surface"
     class:button--icon={children === undefined}
     class:button--busy={busy}
     class:button--stacked={layout === 'stacked'}
     {type}
     disabled={disabled || busy}
+    aria-busy={busy}
     aria-label={label}
     aria-describedby={describedBy}
     aria-pressed={pressed}
@@ -103,21 +105,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/if}
 
 <style>
-  .button {
+  /* How it looks at rest; hover, focus, on, disabled and running come from
+     states.css, the ground and the frame through `--control-ground` and
+     `--control-border`. */
+  .control-button {
+    --control-ground: var(--color-control-fill);
+    --control-border: var(--color-control-border);
+
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
-    border: var(--border-width) solid var(--color-control-border);
+    border-width: var(--border-width);
+    border-style: solid;
     border-radius: var(--radius-md);
-    background: var(--color-control-fill);
-    cursor: pointer;
   }
 
+  /* The main action keeps its accent under the pointer. */
   .button--primary {
+    --control-ground: var(--color-accent);
+    --control-border: var(--color-accent);
+    --control-hover-ground: var(--color-accent);
+
     padding: var(--space-sm) var(--space-lg);
     font-weight: var(--font-weight-bold);
-    border-color: var(--color-accent);
-    background: var(--color-accent);
     color: var(--color-on-accent);
   }
 
@@ -130,46 +140,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-xs);
   }
 
-  /* On a ribbon: the icon large above the text, the text small below. */
+  /* On a ribbon: the icon large above the text, the text small below, no
+     ground and no frame at rest, as the model draws it. */
   .button--stacked {
+    --control-ground: transparent;
+    --control-border: transparent;
+
     flex-direction: column;
     gap: var(--space-xxs);
     min-width: var(--ribbon-button-min-width);
     padding: var(--space-xs) var(--space-sm);
-    border-color: transparent;
-    background: transparent;
     font-size: var(--font-size-sm);
-  }
-
-  /* The pointer on it lights its ground, without a frame; pressed down, it
-     takes the soft accent with a line in the accent, as a switch that is on. */
-  .button--stacked:hover:not(:disabled) {
-    background: var(--color-hover);
-  }
-
-  .button--stacked:active:not(:disabled) {
-    border-color: var(--color-accent);
-    background: var(--color-accent-soft);
-  }
-
-  /* A switch that is on. */
-  .button[aria-pressed='true'] {
-    border-color: var(--color-accent);
-    background: var(--color-accent-soft);
-  }
-
-  .button:disabled {
-    color: var(--color-text-muted);
-    cursor: not-allowed;
-  }
-
-  /* A main action that cannot be pressed looks like any other that cannot. */
-  .button--primary:disabled {
-    border-color: var(--color-control-border);
-    background: var(--color-control-fill);
-  }
-
-  .button--busy:disabled {
-    cursor: progress;
   }
 </style>
