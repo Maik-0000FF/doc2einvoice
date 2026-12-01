@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/app/actions.ts';
   import { formatAgo } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { previewImageUrl } from '#lib/ipc/page-image.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
   import Button from './base/Button.svelte';
@@ -134,6 +135,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {icon}
       name={entry.fileName}
       folder={entry.folder}
+      path={entry.path}
       when={formatAgo(entry.openedAt, now, i18n.locale)}
       kind={i18n.t(RECENT_KIND_LABEL[entry.kind])}
       missing={entry.missing ? i18n.t('app.recentMissing') : undefined}
@@ -144,6 +146,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       oncontext={() => {
         rowMenus[entry.id]?.openMenu();
       }}
+      preview={entry.kind === 'pdf' && !entry.missing
+        ? (width: number) => previewImageUrl(entry.id, width)
+        : undefined}
     >
       {#snippet end()}
         <Menu
@@ -168,7 +173,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div class="start">
   <Rail
     label={i18n.t('app.startPage')}
-    back={back === undefined ? undefined : i18n.t('app.back', { name: back })}
+    back={back === undefined
+      ? undefined
+      : { text: i18n.t('app.back', { name: back }), name: back, keys: i18n.t('action.keyEscape') }}
     entries={rail}
     onchoose={(action: AppAction) => {
       if (action !== 'start') {

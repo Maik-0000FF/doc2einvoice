@@ -44,6 +44,25 @@ function isoDateOf(date: Date): string {
   return date.toISOString().slice(0, ISO_DATE_LENGTH);
 }
 
+/** The separators of folders in a path, on every system. */
+const PATH_SEPARATOR = /([/\\])/gu;
+/** An invisible space: a line may break where it stands. */
+const LINE_BREAK_CHANCE = '\u200B';
+
+/**
+ * A path that may break its lines after each separator of folders, never
+ * inside the name of a folder or a file; it reads the same.
+ *
+ * | Path                   | Lines may break after |
+ * | ---------------------- | --------------------- |
+ * | `~/invoices/x.pdf`     | `~/`, `invoices/`     |
+ * | `C:\\Invoices\\x.pdf`  | `C:\\`, `Invoices\\`    |
+ * | `x.pdf`                | nowhere               |
+ */
+export function breakablePath(path: string): string {
+  return path.replace(PATH_SEPARATOR, `$1${LINE_BREAK_CHANCE}`);
+}
+
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_DAY = 86_400;

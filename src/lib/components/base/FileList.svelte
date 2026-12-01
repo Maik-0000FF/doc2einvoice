@@ -33,9 +33,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/if}
 
 <style>
+  /* The rows reach the frame on every side, as their lit ground does; the
+     frame clips that ground at its round corners, so no gap of the ground
+     around shows as a second frame. */
   .file-list {
     margin: 0;
-    padding: var(--space-xxs);
+    padding: 0;
+    overflow: hidden;
     list-style: none;
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-lg);

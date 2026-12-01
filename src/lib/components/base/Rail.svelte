@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // keys that do it at the end of the row, and lines between groups. A row
   // "back" may lead it, back to what is open. What the rows do, the owner
   // says with `onchoose`.
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
   import Icon from './Icon.svelte';
   import Tooltip from './Tooltip.svelte';
@@ -23,8 +23,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }: {
     /** The name of the rail for assistive technology. */
     label: string;
-    /** The text of the row back to what is open; no such row without it. */
-    back?: string | undefined;
+    /**
+     * The row back to what is open: its text, the name of what is open
+     * within it (drawn bolder), and the key that does the same. No such row
+     * without it.
+     */
+    back?: { readonly text: string; readonly name: string; readonly keys: string } | undefined;
     entries: readonly RailEntry<Id>[];
     onchoose: (id: Id) => void;
     onback?: () => void;
@@ -34,7 +38,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <nav class="rail" aria-label={label}>
   {#if back !== undefined}
     <!-- A long name is cut at the edge of the rail; the hint shows it whole. -->
-    <Tooltip text={back} wide>
+    {@const at = back.text.indexOf(back.name)}
+    <Tooltip text={back.text} wide>
       {#snippet children(describedBy: string)}
         <button
           class="rail__row rail__row--back"
@@ -42,8 +47,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
           aria-describedby={describedBy}
           onclick={() => onback?.()}
         >
-          <Icon drawing={ArrowLeft} size="sm" />
-          <span class="rail__label">{back}</span>
+          <Icon drawing={ChevronLeft} size="sm" />
+          <span class="rail__label">
+            {#if at < 0}
+              {back.text}
+            {:else}
+              {back.text.slice(0, at)}<strong class="rail__name">
+                {back.name}
+              </strong>{back.text.slice(at + back.name.length)}
+            {/if}
+          </span>
+          <kbd class="rail__key">{back.keys}</kbd>
         </button>
       {/snippet}
     </Tooltip>
@@ -63,7 +77,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       >
         <span class="rail__label">{entry.label}</span>
         {#if entry.keys !== undefined}
-          <span class="rail__keys">{entry.keys}</span>
+          <kbd class="rail__keys">{entry.keys}</kbd>
         {/if}
       </button>
     {/if}
@@ -71,6 +85,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </nav>
 
 <style>
+  /* Measures as the start page of the model draws its rail: rows of one
+     height with a small gap, a lit ground on the row pointed at, the row
+     chosen and the row with the focus; the row back a little higher. */
   .rail {
     display: flex;
     flex: none;
@@ -78,7 +95,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-xxs);
     box-sizing: border-box;
     width: var(--start-rail-width);
-    padding: var(--space-md) var(--space-sm);
+    padding: var(--rail-padding-block) var(--rail-padding-inline);
     background: var(--color-rail);
     color: var(--color-on-rail);
   }
@@ -87,24 +104,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     box-sizing: border-box;
     width: 100%;
+    height: var(--rail-row-height);
     align-items: center;
     gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-md);
+    padding: 0 var(--rail-row-padding);
     border: none;
-    border-radius: var(--radius-md);
+    border-radius: var(--rail-row-radius);
     background: transparent;
     color: inherit;
+    font-size: var(--font-size-sm);
     text-align: start;
     cursor: pointer;
   }
 
   .rail__row:hover:not(:disabled),
+  .rail__row:focus-visible,
   .rail__row[aria-current='page'] {
     background: var(--color-rail-hover);
   }
 
+  .rail__row[aria-current='page'] {
+    font-weight: var(--font-weight-bold);
+  }
+
   .rail__row:focus-visible {
-    outline-color: var(--color-on-rail);
+    outline: none;
   }
 
   .rail__row:disabled {
@@ -113,8 +137,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .rail__row--back {
+    height: var(--rail-back-height);
     margin-bottom: var(--space-sm);
-    font-weight: var(--font-weight-bold);
   }
 
   /* A label longer than the rail is cut, never drawn past its edge. */
@@ -126,8 +150,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     white-space: nowrap;
   }
 
-  .rail__keys {
-    font-size: var(--font-size-xs);
+  .rail__name {
+    font-weight: var(--font-weight-bold);
+  }
+
+  .rail__keys,
+  .rail__key {
+    flex: none;
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xxs);
+  }
+
+  /* The key of the row back stands in a small frame, as a key does. */
+  .rail__key {
+    padding: 0 var(--space-xs);
+    border: var(--border-width) solid currentcolor;
+    border-radius: var(--radius-sm);
+    opacity: var(--rail-key-opacity);
   }
 
   .rail__separator {

@@ -2,7 +2,7 @@
 import type { RecentKind } from "./RecentKind";
 
 /**
- * An entry as the interface sees it: no path, only names.
+ * An entry as the interface sees it: names, and the path written short.
  */
 export type RecentEntry = { 
 /**
@@ -22,6 +22,10 @@ fileName: string,
  * folder of the user as `~/...`, elsewhere in full.
  */
 folder: string, 
+/**
+ * The whole path of the file, written as the folder is.
+ */
+path: string, 
 /**
  * When the file was opened last, in seconds since 1970 (UTC).
  */

@@ -142,6 +142,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     cursor: pointer;
   }
 
+  .ribbon__tab:hover:not([aria-selected='true']) {
+    background: var(--color-hover);
+  }
+
   /* The tab chosen: a soft ground and a line in the accent below. */
   .ribbon__tab[aria-selected='true'] {
     border-bottom-color: var(--color-accent);

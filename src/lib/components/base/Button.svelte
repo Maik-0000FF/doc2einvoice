@@ -141,8 +141,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-size: var(--font-size-sm);
   }
 
+  /* The pointer on it lights its ground, without a frame; pressed down, it
+     takes the soft accent with a line in the accent, as a switch that is on. */
   .button--stacked:hover:not(:disabled) {
-    border-color: var(--color-control-border);
+    background: var(--color-hover);
+  }
+
+  .button--stacked:active:not(:disabled) {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
   }
 
   /* A switch that is on. */

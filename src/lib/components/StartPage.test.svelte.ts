@@ -19,14 +19,23 @@
 // | the menu of a row, by its button or   | "show in folder" (not for a file gone)   |
 // | a right click                         | and "remove", each reported              |
 // | an error given                        | shown under the title                    |
+// | a PDF of the list, its slot measured  | its picture asked for that wide; none    |
+// |                                       | for a file gone or an XML file; a picture|
+// |                                       | that fails leaves the icon, faint        |
 
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
 import StartPage from './StartPage.svelte';
+
+// The address of a picture names the entry and the width, as the core's does.
+vi.mock('#lib/ipc/page-image.ts', () => ({
+  previewImageUrl: (entry: number, width: number): string =>
+    `preview://localhost/${String(entry)}/${String(width)}`,
+}));
 
 const READY = { available: true, running: false };
 const STATES: AppActionStates = {
@@ -45,6 +54,7 @@ const ENTRIES: readonly RecentEntry[] = [
     kind: 'pdf',
     fileName: 'march.pdf',
     folder: '~/invoices',
+    path: '~/invoices/march.pdf',
     openedAt: NOW,
     missing: false,
   },
@@ -53,6 +63,7 @@ const ENTRIES: readonly RecentEntry[] = [
     kind: 'xml',
     fileName: 'gone.xml',
     folder: '/srv/old',
+    path: '/srv/old/gone.xml',
     openedAt: NOW - 600,
     missing: true,
   },
@@ -106,7 +117,33 @@ function escape(): void {
   flushSync();
 }
 
+/** How wide the slot of a picture is, in pixels of the screen. */
+const SLOT_WIDTH = 48;
+
 beforeEach(() => {
+  // The window measures the slot of a picture; the one of the tests does not.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains('file-row__preview') ? SLOT_WIDTH : 0;
+  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly report: (entries: { target: Element }[]) => void) {}
+      observe(element: Element): void {
+        queueMicrotask(() => {
+          this.report([{ target: element }]);
+        });
+      }
+      unobserve(): void {
+        // Nothing is watched beyond the first report.
+      }
+      disconnect(): void {
+        // As above.
+      }
+    },
+  );
   reported = [];
   target = document.createElement('div');
   document.body.append(target);
@@ -118,6 +155,8 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('StartPage', () => {
@@ -128,14 +167,14 @@ describe('StartPage', () => {
     expect(target.querySelector('h1')?.textContent).toBe('Start');
     expect(target.querySelectorAll('button.tile')).toHaveLength(2);
     expect(target.textContent).toContain('Files you open appear here.');
-    expect(button('Back to x.pdf')).toBeUndefined();
+    expect(target.querySelector('.rail__row--back')).toBeNull();
     escape();
     expect(reported).toEqual([]);
   });
 
   it('leads back to what is open, by its row and by Escape', () => {
     draw([], 'x.pdf');
-    button('Back to x.pdf')?.click();
+    target.querySelector<HTMLButtonElement>('.rail__row--back')?.click();
     escape();
     expect(reported).toEqual(['back', 'back']);
   });
@@ -187,6 +226,20 @@ describe('StartPage', () => {
     items()[1]?.click();
     flushSync();
     expect(reported).toEqual(['reveal 4', 'forget 2']);
+  });
+
+  it('asks for a picture of a PDF, and leaves the icon where none comes', async () => {
+    draw(ENTRIES);
+    await Promise.resolve();
+    flushSync();
+    const rows = [...target.querySelectorAll('.file-row')];
+    const picture = rows[0]?.querySelector('img');
+    expect(picture?.getAttribute('src')).toContain('4/48');
+    expect(rows[1]?.querySelector('img')).toBeNull();
+    picture?.dispatchEvent(new Event('error'));
+    flushSync();
+    expect(rows[0]?.querySelector('img')).toBeNull();
+    expect(rows[0]?.querySelector('.file-row__icon--faint')).not.toBeNull();
   });
 
   it('shows what went wrong under the title', () => {

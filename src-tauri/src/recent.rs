@@ -46,7 +46,7 @@ pub enum RecentKind {
     Xml,
 }
 
-/// An entry as the interface sees it: no path, only names.
+/// An entry as the interface sees it: names, and the path written short.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -61,6 +61,8 @@ pub struct RecentEntry {
     /// The folder the file is in, written as the user knows it: inside the
     /// folder of the user as `~/...`, elsewhere in full.
     pub folder: String,
+    /// The whole path of the file, written as the folder is.
+    pub path: String,
     /// When the file was opened last, in seconds since 1970 (UTC).
     #[ts(type = "number")]
     pub opened_at: u64,
@@ -206,6 +208,18 @@ impl RecentFiles {
             list.entries
                 .iter()
                 .map(|kept| entry_of(kept, self.home.as_deref()))
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// The paths of the files in the list.
+    #[must_use]
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.with_list(|list| {
+            list.entries
+                .iter()
+                .map(|entry| entry.path.clone())
                 .collect()
         })
         .unwrap_or_default()
@@ -368,6 +382,17 @@ fn shown_folder(file: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// The whole path of a file as the user knows it: its folder written as
+/// [`shown_folder`] writes it, with the name of the file after it, joined
+/// by the separator of the system.
+fn shown_path(file: &Path, home: Option<&Path>) -> String {
+    let folder = shown_folder(file, home);
+    match file.file_name() {
+        Some(name) => Path::new(&folder).join(name).to_string_lossy().into_owned(),
+        None => folder,
+    }
+}
+
 /// How the folder of the user is written.
 const HOME_SIGN: &str = "~";
 
@@ -377,6 +402,7 @@ fn entry_of(kept: &Kept, home: Option<&Path>) -> RecentEntry {
         kind: kept.kind,
         file_name: name_of(Some(&kept.path)),
         folder: shown_folder(&kept.path, home),
+        path: shown_path(&kept.path, home),
         opened_at: kept.opened_at,
         missing: !kept.path.is_file(),
     }
@@ -546,6 +572,21 @@ mod tests {
         assert_eq!(name_of(Some(Path::new("/"))), "/");
         assert_eq!(name_of(Some(Path::new("/home/invoices"))), "invoices");
         assert_eq!(name_of(None), "");
+    }
+
+    #[test]
+    fn a_path_is_written_as_its_folder_with_the_name_after_it() {
+        let home = Some(Path::new("/home/a"));
+        assert_eq!(
+            shown_path(Path::new("/home/a/invoices/x.pdf"), home),
+            Path::new(&short("invoices"))
+                .join("x.pdf")
+                .to_string_lossy()
+        );
+        assert_eq!(
+            shown_path(Path::new("/x.pdf"), home),
+            Path::new("/").join("x.pdf").to_string_lossy()
+        );
     }
 
     #[test]
