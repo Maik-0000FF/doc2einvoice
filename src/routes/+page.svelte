@@ -51,7 +51,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let workspace = $state<HTMLElement>();
   // The start page was asked for while something is open.
   let startAsked = $state(false);
-  // What went wrong with the last thing asked of the start page.
+  // What went wrong with the last thing asked of the start page; it goes
+  // when the page closes, so that it does not stand there the next time.
   let startError = $state<string>();
   const workspaceOpen = $derived(checkShowing || draftShowing);
   // The start page stands while nothing is open, or while it was asked for:
@@ -72,6 +73,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const startShown = $derived(!starting && (!workspaceOpen || startAsked));
   // What the row back names: the draft if there is one, else the result.
   const openName = $derived(draftShowing ? draftName : checkShowing ? checkName : undefined);
+
+  $effect(() => {
+    if (!startShown) {
+      startError = undefined;
+    }
+  });
 
   function answered(): void {
     startAsked = false;

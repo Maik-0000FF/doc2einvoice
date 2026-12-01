@@ -36,10 +36,26 @@ fn command_for(file: &Path) -> io::Result<Command> {
     use std::os::windows::process::CommandExt;
 
     // The explorer reads `/select,` and the quoted path as one word of its
-    // own making; a path on Windows holds no quotation mark.
+    // own making; a path on Windows holds no quotation mark. It does not
+    // understand the prefix of a canonical path (`\\?\`), which the paths
+    // of the list carry, so the path is written without it.
     let mut command = Command::new("explorer");
-    command.raw_arg(format!("/select,\"{}\"", file.display()));
+    command.raw_arg(select_argument(file));
     Ok(command)
+}
+
+/// The one argument the explorer selects a file with.
+///
+/// | File                            | Argument                       |
+/// |---------------------------------|--------------------------------|
+/// | `\\?\C:\Invoices 2026\x.pdf`     | `/select,"C:\Invoices 2026\x.pdf"` |
+/// | `\\?\UNC\server\share\x.pdf`     | `/select,"\\server\share\x.pdf"` |
+#[cfg_attr(
+    not(target_os = "windows"),
+    allow(dead_code, reason = "tested on every system")
+)]
+fn select_argument(file: &Path) -> String {
+    format!("/select,\"{}\"", crate::recent::plain(file))
 }
 
 #[cfg(target_os = "macos")]
@@ -79,10 +95,22 @@ mod tests {
         assert!(command_for(Path::new("x.pdf")).is_err());
     }
 
+    #[test]
+    fn the_explorer_is_given_the_file_without_the_prefix() {
+        assert_eq!(
+            select_argument(Path::new(r"\\?\C:\Invoices 2026\x.pdf")),
+            r#"/select,"C:\Invoices 2026\x.pdf""#
+        );
+        assert_eq!(
+            select_argument(Path::new(r"\\?\UNC\server\share\x.pdf")),
+            r#"/select,"\\server\share\x.pdf""#
+        );
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
     fn the_explorer_selects_the_file() -> io::Result<()> {
-        let command = command_for(Path::new(r"C:\Invoices 2026\x.pdf"))?;
+        let command = command_for(Path::new(r"\\?\C:\Invoices 2026\x.pdf"))?;
         assert_eq!(command.get_program(), "explorer");
         Ok(())
     }
