@@ -22,6 +22,10 @@ use crate::file;
 /// The name of the file the settings are kept in, in the configuration folder.
 pub const SETTINGS_FILE: &str = "settings.json";
 
+/// The whole width beside the form, in the thousandths the share of the PDF
+/// is kept in: a share is at most this.
+pub const PDF_SHARE_WHOLE: u16 = 1000;
+
 /// The largest file of settings that is read; a few hundred bytes are written.
 const SETTINGS_FILE_LIMIT_BYTES: u64 = 64 * 1024;
 
@@ -124,8 +128,9 @@ pub struct Settings {
     /// Where the PDF stands beside the form.
     pub pdf_side: PdfSide,
     /// The share of the PDF in the width beside the form, in thousandths:
-    /// fine enough that the line does not move when it is kept. The
-    /// interface holds it within the bounds the window allows.
+    /// fine enough that the line does not move when it is kept; at most
+    /// [`PDF_SHARE_WHOLE`]. The interface holds it within the bounds the
+    /// window allows.
     pub pdf_share: u16,
 }
 
@@ -146,6 +151,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether every setting stands within its range: the types hold the
+    /// others, only the share can be larger than the whole.
+    #[must_use]
+    pub const fn in_range(&self) -> bool {
+        self.pdf_share <= PDF_SHARE_WHOLE
+    }
+
     /// The settings a file holds, read leniently.
     ///
     /// | The file holds                                | Settings                     |
@@ -153,6 +165,7 @@ impl Settings {
     /// | every setting, each readable                  | as written                   |
     /// | some settings                                 | those, the others by default |
     /// | a setting of an unknown value                 | that one by default          |
+    /// | a setting outside its range (a share > 1000)  | that one by default          |
     /// | a key this program does not know              | passed over                  |
     /// | no object (a list, a number, broken JSON)     | all by default               |
     #[must_use]
@@ -173,7 +186,9 @@ impl Settings {
             }
             let mut tried = read.clone();
             tried.insert(key, value);
-            if serde_json::from_value::<Self>(Value::Object(tried.clone())).is_ok() {
+            if serde_json::from_value::<Self>(Value::Object(tried.clone()))
+                .is_ok_and(|settings| settings.in_range())
+            {
                 read = tried;
             }
         }
@@ -216,8 +231,15 @@ impl SettingsStore {
     ///
     /// # Errors
     ///
-    /// The error of writing them; the settings kept before stay then.
+    /// Settings outside their range are refused; the error of writing them.
+    /// The settings kept before stay then.
     pub fn keep(&self, settings: Settings) -> io::Result<()> {
+        if !settings.in_range() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a setting stands outside its range",
+            ));
+        }
         if let Some(path) = &self.file {
             write(path, settings)?;
         }
@@ -259,6 +281,20 @@ mod tests {
     /// The file the defaults are written to, next to the bindings: the
     /// interface takes them from there, so that a default is set once.
     const DEFAULTS_FILE: &str = "settings-defaults.json";
+
+    /// The file the ranges of the settings are written to, next to the
+    /// bindings, so that the interface counts in the same whole.
+    const RANGES_FILE: &str = "settings-ranges.json";
+
+    #[test]
+    fn the_ranges_are_written_for_the_interface() -> io::Result<()> {
+        let ranges = serde_json::json!({ "pdfShareWhole": PDF_SHARE_WHOLE });
+        let text = serde_json::to_string_pretty(&ranges).map_err(io::Error::other)?;
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(RANGES_FILE),
+            format!("{text}\n"),
+        )
+    }
 
     #[test]
     fn the_defaults_are_written_for_the_interface() -> io::Result<()> {
@@ -305,6 +341,13 @@ mod tests {
         );
         assert_eq!(
             read(r#"{"pdfShare":-3,"markFill":"blue"}"#),
+            Settings {
+                mark_fill: MarkColor::Blue,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(
+            read(r#"{"pdfShare":5000,"markFill":"blue"}"#),
             Settings {
                 mark_fill: MarkColor::Blue,
                 ..Settings::default()
@@ -359,6 +402,17 @@ mod tests {
         store.keep(settings)?;
         assert_eq!(SettingsStore::load(Some(path.clone())).settings(), settings);
         assert!(!path.with_extension(file::PENDING_EXTENSION).exists());
+        // A setting outside its range is refused, and not held.
+        let wide = Settings {
+            pdf_share: PDF_SHARE_WHOLE + 1,
+            ..Settings::default()
+        };
+        assert_eq!(
+            store.keep(wide).map_err(|error| error.kind()),
+            Err(io::ErrorKind::InvalidInput)
+        );
+        assert_eq!(store.settings(), settings);
+
         // A setting not written is not held either.
         let blocked = folder.path().join("blocked");
         fs::write(&blocked, b"a file, no folder")?;

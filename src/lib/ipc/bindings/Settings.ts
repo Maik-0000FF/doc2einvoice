@@ -35,7 +35,8 @@ markFrame: MarkColor,
 pdfSide: PdfSide, 
 /**
  * The share of the PDF in the width beside the form, in thousandths:
- * fine enough that the line does not move when it is kept. The
- * interface holds it within the bounds the window allows.
+ * fine enough that the line does not move when it is kept; at most
+ * [`PDF_SHARE_WHOLE`]. The interface holds it within the bounds the
+ * window allows.
  */
 pdfShare: number, };

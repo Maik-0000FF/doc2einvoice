@@ -20,7 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // where these stand.
   import { untrack } from 'svelte';
 
-  import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
@@ -134,14 +134,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // settings hold them; the share in thousandths there. While the line is
   // moved, the share follows it here, and is kept once the line is set. It
   // stays while the PDF is hidden, for when it is shown again.
-  const PERMILLE = 1000;
   const pdfRight = $derived(settings.shown.pdfSide === 'right');
-  let pdfShare = $derived(settings.shown.pdfShare / PERMILLE);
+  let pdfShare = $derived(settings.shown.pdfShare / PDF_SHARE_WHOLE);
   // The splitter measures the share of the side on its left: the PDF, or,
   // where the PDF stands right, the form.
   const firstShare = $derived(pdfRight ? 1 - pdfShare : pdfShare);
   const firstHome = $derived(
-    pdfRight ? 1 - DEFAULT_SETTINGS.pdfShare / PERMILLE : DEFAULT_SETTINGS.pdfShare / PERMILLE,
+    pdfRight
+      ? 1 - DEFAULT_SETTINGS.pdfShare / PDF_SHARE_WHOLE
+      : DEFAULT_SETTINGS.pdfShare / PDF_SHARE_WHOLE,
   );
 
   function pdfShareOf(first: number): number {
@@ -150,7 +151,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function keepPdfShare(first: number): void {
     // A width that cannot be kept stays shown, and is kept with the next change.
-    settings.keepNow({ pdfShare: Math.round(pdfShareOf(first) * PERMILLE) }).catch(() => undefined);
+    settings
+      .keepNow({ pdfShare: Math.round(pdfShareOf(first) * PDF_SHARE_WHOLE) })
+      .catch(() => undefined);
   }
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.

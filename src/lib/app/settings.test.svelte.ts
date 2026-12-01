@@ -12,6 +12,8 @@
 // | Apply, the core cannot keep it  | the change   | unchanged; throws |
 // | kept at once (outside the       | the change   | sent at once      |
 // | dialog: the line moved)         |              |                   |
+// | two kept at once, the earlier   | the later    | the later stays   |
+// | answered last                   |              |                   |
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,5 +70,24 @@ describe('settings', () => {
     expect(keepSettings).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, pdfShare: 550 });
     expect(settings.kept.pdfShare).toBe(550);
     expect(settings.changed).toBe(false);
+  });
+
+  it('takes only the answer to the latest, when an earlier one arrives last', async () => {
+    const answers: ((kept: Settings) => void)[] = [];
+    vi.mocked(keepSettings).mockImplementation(
+      () =>
+        new Promise<Settings>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    const first = settings.keepNow({ pdfShare: 300 });
+    const second = settings.keepNow({ pdfShare: 500 });
+    answers[1]?.({ ...DEFAULT_SETTINGS, pdfShare: 500 });
+    await second;
+    answers[0]?.({ ...DEFAULT_SETTINGS, pdfShare: 300 });
+    await first;
+    expect(settings.kept.pdfShare).toBe(500);
+    expect(settings.shown.pdfShare).toBe(500);
+    vi.mocked(keepSettings).mockImplementation((kept: Settings) => Promise.resolve(kept));
   });
 });
