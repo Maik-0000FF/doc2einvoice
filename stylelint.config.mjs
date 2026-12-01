@@ -74,18 +74,25 @@ const STATE_PROPERTIES = [
 ];
 
 /**
- * A rule for a control itself: its selector ends in a class of a control, a
- * variant of it as well (`control-button--primary`). A rule for a part
- * inside a control (`.control-file-row .file-row__name`) is none.
+ * A class of a control, a variant of it as well (`control-button--primary`),
+ * with what may follow it within the same compound: attributes and pseudo-
+ * classes. Written once; the two patterns below are built from it.
  */
-const CONTROL_RULE = '/\\.control-[a-z0-9-]*(?:\\[[^\\]]*\\]|:[a-z-]+(?:\\([^)]*\\))?)*$/';
+const CONTROL_SELECTOR = String.raw`\.control-[a-z0-9-]*(?:\[[^\]]*\]|:[a-z-]+(?:\([^)]*\))?)*`;
+
+/**
+ * A rule for a control itself: its selector ends in a class of a control. A
+ * rule for a part inside a control (`.control-file-row .file-row__name`) is
+ * none.
+ */
+const CONTROL_RULE = `/${CONTROL_SELECTOR}$/`;
 
 /**
  * A list of selectors in which a control stands before another selector
  * (`.control-x, .other`): `CONTROL_RULE` looks at the end of the whole list
  * only, so this one finds the control before a comma.
  */
-const CONTROL_IN_LIST = '/\\.control-[a-z0-9-]*(?:\\[[^\\]]*\\]|:[a-z-]+(?:\\([^)]*\\))?)*\\s*,/';
+const CONTROL_IN_LIST = `/${CONTROL_SELECTOR}\\s*,/`;
 
 /** The look of things, which only building blocks and global styles set. */
 const LOOK_PROPERTIES = [
