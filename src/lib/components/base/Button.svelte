@@ -21,12 +21,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     busy = false,
     label,
     hint,
+    layout = 'row',
+    pressed,
+    menu,
     onclick,
   }: {
     /** The visible text; a button with only an icon has none and needs a `label`. */
     children?: Snippet;
     /** The icon before the text, or the button itself where it has no text. */
-    icon?: IconDrawing;
+    icon?: IconDrawing | undefined;
     /** A primary button is the main action of its view; there is one at most. */
     emphasis?: 'primary' | 'secondary';
     /** A submit button closes the dialog whose form it is in. */
@@ -43,8 +46,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label?: string;
     /** What pressing the button does, shown as a hint where its text does not say it. */
     hint?: string;
+    /**
+     * How icon and text stand: side by side, or the icon large above the
+     * text, as on a ribbon.
+     */
+    layout?: 'row' | 'stacked';
+    /** A button that switches something on and off: whether it is on. */
+    pressed?: boolean | undefined;
+    /**
+     * A button that opens a menu: the id of the menu, and whether it is open.
+     * The menu is named as controlled only while it is open, since only then
+     * is it there.
+     */
+    menu?: { readonly id: string; readonly open: boolean } | undefined;
     onclick?: () => void;
   } = $props();
+
+  let element = $state<HTMLButtonElement>();
+
+  /** Puts the focus on the button, as a menu does when it closes. */
+  export function focus(): void {
+    element?.focus();
+  }
 </script>
 
 {#snippet control(describedBy: string | undefined)}
@@ -52,10 +75,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class="button button--{emphasis}"
     class:button--icon={children === undefined}
     class:button--busy={busy}
+    class:button--stacked={layout === 'stacked'}
     {type}
     disabled={disabled || busy}
     aria-label={label}
     aria-describedby={describedBy}
+    aria-pressed={pressed}
+    aria-haspopup={menu === undefined ? undefined : 'menu'}
+    aria-expanded={menu?.open}
+    aria-controls={menu?.open === true ? menu.id : undefined}
+    bind:this={element}
     {onclick}
   >
     {#if icon !== undefined}
@@ -99,6 +128,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* A button that is only an icon is as high as one with text, and square. */
   .button--icon {
     padding: var(--space-xs);
+  }
+
+  /* On a ribbon: the icon large above the text, the text small below. */
+  .button--stacked {
+    flex-direction: column;
+    gap: var(--space-xxs);
+    min-width: var(--ribbon-button-min-width);
+    padding: var(--space-xs) var(--space-sm);
+    border-color: transparent;
+    background: transparent;
+    font-size: var(--font-size-sm);
+  }
+
+  .button--stacked:hover:not(:disabled) {
+    border-color: var(--color-control-border);
+  }
+
+  /* A switch that is on. */
+  .button[aria-pressed='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
   }
 
   .button:disabled {

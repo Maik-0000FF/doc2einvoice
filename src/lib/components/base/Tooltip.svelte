@@ -231,7 +231,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: fixed;
     top: 0;
     left: 0;
-    z-index: var(--tooltip-layer);
+    z-index: var(--layer-tooltip);
     box-sizing: border-box;
     width: max-content;
     max-width: var(--tooltip-width);

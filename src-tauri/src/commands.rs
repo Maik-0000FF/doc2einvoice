@@ -121,6 +121,25 @@ pub fn library_notices() -> Option<&'static str> {
     notices::embedded()
 }
 
+/// Closes the window that asks, the same way the close button of its frame
+/// does: a question before closing, once there is one, is asked on that one
+/// way (`WindowEvent::CloseRequested`) for both. Not for Command and Q on
+/// macOS: the menu of the application the framework puts there ends the
+/// program (`RunEvent::ExitRequested`) without closing the window first, so
+/// such a question has to be asked there as well.
+///
+/// # Errors
+///
+/// The text of the framework, if the window cannot be closed.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window only by value"
+)]
+pub fn close_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
+}
+
 /// Lets the user choose an invoice and checks it as the profile it suggests.
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {

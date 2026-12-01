@@ -14,6 +14,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // for the profile chosen. Where a value cannot stand, because the number is
   // no term or the term does not stand in those groups, nothing can be typed
   // or taken over; what stands there can only be removed.
+  //
+  // The window starts a reading with `open` and shows or hides the PDF with
+  // `togglePdf`; it reads `busy`, `pdfAvailable` and `pdfShown` to show
+  // where these stand.
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
@@ -85,11 +89,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import TextField from './base/TextField.svelte';
   import Tooltip from './base/Tooltip.svelte';
 
-  // While a file is read, nothing starts another reading. The file dialog
-  // does not block the window on every system, so the interface does it
-  // itself. The core lets go of the draft shown as soon as a file is chosen,
-  // so nothing in the table can be changed meanwhile either.
-  let busy = $state(false);
+  let {
+    busy = $bindable(false),
+    pdfAvailable = $bindable(false),
+    pdfShown = $bindable(true),
+  }: {
+    /**
+     * A file is read, and nothing starts another reading meanwhile. The file
+     * dialog does not block the window on every system, so the interface
+     * does it itself. The core lets go of the draft shown as soon as a file
+     * is chosen, so nothing in the table can be changed meanwhile either.
+     */
+    busy?: boolean;
+    /** A draft is shown, so there is a PDF to show beside it. */
+    pdfAvailable?: boolean;
+    /** The pages are shown beside the form until the user hides them. */
+    pdfShown?: boolean;
+  } = $props();
   let shown = $state<Shown>();
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
@@ -105,8 +121,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const notes = $derived(
     draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
   );
-  // The pages are shown beside the form until the user hides them.
-  let pdfShown = $state(true);
   const draftId = $derived(draft?.id ?? 0);
   // The rows of the draft the user points at and edits, by their keys: the
   // view of the PDF marks where their values stand.
@@ -197,6 +211,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
       width: 'var(--draft-column-actions)',
     },
   ]);
+
+  $effect.pre(() => {
+    pdfAvailable = draft !== undefined;
+  });
+
+  /** Lets the user choose a PDF and reads the invoice on it. */
+  export function open(): void {
+    void read();
+  }
+
+  /** Shows the PDF beside the form, or hides it. */
+  export function togglePdf(): void {
+    if (draft === undefined) {
+      return;
+    }
+    pdfShown = !pdfShown;
+    // A view hidden with the focus in it reports no leaving: its frame is
+    // forgotten, so that showing it again does not scroll to it.
+    if (!pdfShown && !rowFocused) {
+      focusedKey = undefined;
+    }
+  }
 
   async function read(): Promise<void> {
     if (busy) {
@@ -493,17 +529,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-<section class="draft" aria-busy={busy}>
-  <Button
-    hint={i18n.t('draft.hint.open')}
-    {busy}
-    onclick={() => {
-      void read();
-    }}
-  >
-    {i18n.t(busy ? 'draft.running' : 'draft.open')}
-  </Button>
-
+<section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t('draft.failed', { detail: failure })}
@@ -513,18 +539,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <Button
-      onclick={() => {
-        pdfShown = !pdfShown;
-        // A view hidden with the focus in it reports no leaving: its frame
-        // is forgotten, so that showing it again does not scroll to it.
-        if (!pdfShown && !rowFocused) {
-          focusedKey = undefined;
-        }
-      }}
-    >
-      {i18n.t(pdfShown ? 'draft.pdf.hide' : 'draft.pdf.show')}
-    </Button>
     <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
       {#if pdfShown}
         <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
@@ -587,14 +601,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
   }
 
+  /* A draft fills the height the window leaves it: the PDF stands still in
+     its column, and only the form scrolls in its own. Where something stands
+     above it, the draft keeps a least height, and the content around scrolls
+     as a whole. */
+  .draft--open {
+    flex: 1 1 auto;
+    min-height: var(--draft-min-height);
+  }
+
   /* The form alone keeps the width of the content; beside the PDF it takes
      what the PDF leaves. */
   .draft__panes {
     display: grid;
     grid-template-columns: min(var(--content-width), 100%);
     justify-content: center;
+    grid-template-rows: minmax(0, 1fr);
     gap: var(--space-md);
+    flex: 1;
     width: 100%;
+    min-height: 0;
   }
 
   .draft__panes--pdf {
@@ -602,9 +628,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .draft__pdf {
-    position: sticky;
-    top: 0;
-    height: var(--pdf-pane-height);
+    min-height: 0;
   }
 
   .draft__form {
@@ -613,6 +637,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--space-md);
     min-width: 0;
+    min-height: 0;
+    overflow: auto;
   }
 
   .draft__candidate,

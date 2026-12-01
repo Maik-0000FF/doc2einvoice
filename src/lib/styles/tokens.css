@@ -29,6 +29,9 @@
   /* The main action: text on it at least 4.5:1. */
   --color-accent: #236ead;
   --color-on-accent: #ffffff;
+  /* A soft ground of the accent: the tab chosen, a switch that is on, the
+     entry of a menu the keyboard is on. Text on it at least 4.5:1. */
+  --color-accent-soft: #d6e6f5;
   --color-text: #1f2733;
   --color-text-muted: #556070;
   --color-danger: #b3261e;
@@ -46,11 +49,11 @@
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
-  --font-size-xl: 2rem;
   --font-weight-regular: 400;
   --font-weight-bold: 650;
   --line-height-base: 1.5;
 
+  --space-xxs: 0.125rem;
   --space-xs: 0.25rem;
   --space-sm: 0.5rem;
   --space-md: 1rem;
@@ -69,7 +72,25 @@
   --icon-size-md: 24px;
   --icon-stroke-width: 2px;
 
+  /* What lies over the content, from bottom to top: each layer lies above
+     the one before, so the order stands here once and nowhere else. Only
+     these tokens give a z-index (stylelint.config.mjs), and tokens.test.ts
+     checks that each is the one before plus one. A dialog needs none: it
+     opens in the top layer of the browser (showModal), above all of these. */
+  --layer-menu: 1;
+  --layer-tooltip: calc(var(--layer-menu) + 1);
+
+  /* The shadow of what lies over the content: hints and menus. */
+  --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
+
   --dialog-width: 40rem;
+
+  /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
+     A button of the ribbon is at least this wide, so that short names do not
+     make narrow targets. */
+  --ribbon-button-min-width: 4.5rem;
+  --menu-min-width: 14rem;
+  --menu-shadow: var(--shadow-raised);
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
   --content-width: 60rem;
@@ -105,8 +126,7 @@
   --tooltip-delay-hover: 500ms;
   --tooltip-delay-focus: 500ms;
   --tooltip-width: 22rem;
-  --tooltip-layer: 10;
-  --tooltip-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
+  --tooltip-shadow: var(--shadow-raised);
 
   /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
      in both appearances) on a muted ground, and the pause after a change of
@@ -116,7 +136,9 @@
   --pdf-page-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
   --pdf-redraw-pause: 150ms;
   --pdf-pane-width: 40%;
-  --pdf-pane-height: 85vh;
+  /* The least height of a draft, so that its PDF and form stay usable where
+     something stands above it; below that, the content scrolls as a whole. */
+  --draft-min-height: 30rem;
   --pdf-page-field-width: 4em;
 
   /* The width of the frame around the values of the row being edited. */
@@ -144,6 +166,7 @@
   --color-control-border: #788396;
   --color-accent: #2369a8;
   --color-on-accent: #ffffff;
+  --color-accent-soft: #2a466e;
   --color-text: #e6eaf0;
   --color-text-muted: #aab1bd;
   --color-danger: #f2b8b5;

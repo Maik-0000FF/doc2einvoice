@@ -70,6 +70,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::check_invoice,
             commands::check_invoice_again,
             commands::check_start_file,
+            commands::close_window,
             commands::draft_invoice,
             commands::library_notices,
             commands::remove_draft_value,

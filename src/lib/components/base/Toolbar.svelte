@@ -29,11 +29,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     groups,
     item,
+    names,
   }: {
     /** The name of the toolbar for assistive technology. */
     label: string;
     groups: readonly (readonly Item[])[];
     item: Snippet<[Item]>;
+    /** The names of the groups, in their order, shown below each, as on a ribbon. */
+    names?: readonly string[] | undefined;
   } = $props();
 
   /** The tab order of a control out of the tab order, and of the one in it. */
@@ -110,6 +113,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
+{#snippet itemsOf(group: readonly Item[])}
+  {#each group as entry, position (position)}
+    {@render item(entry)}
+  {/each}
+{/snippet}
+
 <div
   class="toolbar"
   role="toolbar"
@@ -121,11 +130,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 >
   <!-- The groups and their items never change order. -->
   {#each groups as group, index (index)}
-    <div class="toolbar__group" role="group">
-      {#each group as entry, position (position)}
-        {@render item(entry)}
-      {/each}
-    </div>
+    {@const name = names?.[index]}
+    {#if name === undefined}
+      <div class="toolbar__group" role="group">{@render itemsOf(group)}</div>
+    {:else}
+      <div class="toolbar__named" role="group" aria-label={name}>
+        <div class="toolbar__group">{@render itemsOf(group)}</div>
+        <span class="toolbar__name" aria-hidden="true">{name}</span>
+      </div>
+    {/if}
   {/each}
 </div>
 
@@ -141,5 +154,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: center;
     gap: var(--space-xs);
+  }
+
+  /* A named group: its name small below it, a line between it and the next. */
+  .toolbar__named {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-xxs);
+    padding-right: var(--space-lg);
+    border-right: var(--border-width) solid var(--color-border);
+  }
+
+  .toolbar__named:last-child {
+    padding-right: 0;
+    border-right: none;
+  }
+
+  .toolbar__name {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
   }
 </style>
