@@ -7,7 +7,7 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 
-import { type FormSection, formSections, startsClosed } from './sections.ts';
+import { type FormSection, formSections } from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
   return { group, groupIdentifier: `BG-${String(group)}`, index };
@@ -99,8 +99,6 @@ describe('formSections', () => {
     ]);
     expect([invoice?.values, invoice?.problems]).toEqual([1, 1]);
     expect([seller?.values, seller?.problems]).toEqual([1, 1]);
-    expect(seller === undefined ? undefined : startsClosed(seller)).toBe(false);
-    const address = seller?.sections[0];
-    expect(address === undefined ? undefined : startsClosed(address)).toBe(true);
+    expect([seller?.sections[0]?.values, seller?.sections[0]?.problems]).toEqual([0, 0]);
   });
 });

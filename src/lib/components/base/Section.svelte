@@ -20,7 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // as the model draws it: a heading that opens and closes it, after the ARIA
   // pattern "disclosure": an arrow, the title in small capitals, a line to
   // the edge, and what it holds on the right; its content below, drawn only
-  // while it is open. The heading is a row of a list (states.css, kind
+  // while it is open. It starts open; what the user chose is kept by its key. The heading is a row of a list (states.css, kind
   // `item`); its level says how deep the section stands.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -33,7 +33,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     title,
     level = 3,
     aside,
-    startOpen = true,
     children,
   }: {
     /** What the section is remembered by; the title changes with the language. */
@@ -43,15 +42,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     level?: number;
     /** What it holds, said on the right of its heading, such as "3 values". */
     aside?: string | undefined;
-    /** Whether it is open until the user opens or closes it. */
-    startOpen?: boolean;
     children: Snippet;
   } = $props();
 
   const id = $props.id();
-  // Read once: what the user chose wins over how the section starts.
+  // Open until the user closes it. Read once: a section is drawn anew where
+  // its key changes.
   // svelte-ignore state_referenced_locally
-  let open = $state(opened.get(key) ?? startOpen);
+  let open = $state(opened.get(key) ?? true);
   const heading = $derived(`h${String(Math.min(LEVEL_DEEPEST, Math.max(LEVEL_TOP, level)))}`);
 </script>
 

@@ -23,7 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
-  import { type FormSection, formSections, startsClosed } from '#lib/draft/sections.ts';
+  import { type FormSection, formSections } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -59,6 +59,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     problemTone,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
@@ -257,6 +258,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return i18n.t('draft.field.meta', { origin, pages });
   }
 
+  // What a section is remembered by, opened or closed: its path within this
+  // draft, so that a section closed in one draft opens again in the next.
+  function sectionKey(section: FormSection): string {
+    return `${String(draftId)}/${section.key}`;
+  }
+
   // The heading of a section: the name of its group, with the number of its
   // occurrence where it repeats, counted as everywhere else.
   function sectionTitle(section: FormSection): string {
@@ -273,9 +280,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (section.problems > 0) {
       parts.push(i18n.t('draft.section.problems', { count: section.problems }));
     }
-    return parts.join(SECTION_ASIDE_SEPARATOR);
+    return joinParts(parts);
   }
-  const SECTION_ASIDE_SEPARATOR = ' · ';
 
   $effect.pre(() => {
     showing = draft !== undefined;
@@ -608,13 +614,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#each section.slots as slot (keyOf(slot))}
     {@render fieldOf(slot)}
   {/each}
-  {#each section.sections as inner (inner.key)}
+  {#each section.sections as inner (sectionKey(inner))}
     <Section
-      key={inner.key}
+      key={sectionKey(inner)}
       level={SECTION_LEVEL + inner.depth - 1}
       title={sectionTitle(inner)}
       aside={sectionAside(inner)}
-      startOpen={!startsClosed(inner)}
     >
       {@render sectionOf(inner)}
     </Section>
@@ -704,13 +709,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
             }}
             onfocusleft={leaveFields}
           >
-            {#each sections ?? [] as section (section.key)}
+            {#each sections ?? [] as section (sectionKey(section))}
               <Section
-                key={section.key}
+                key={sectionKey(section)}
                 level={SECTION_LEVEL}
                 title={sectionTitle(section)}
                 aside={sectionAside(section)}
-                startOpen={!startsClosed(section)}
               >
                 {@render sectionOf(section)}
               </Section>

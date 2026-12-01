@@ -171,14 +171,6 @@ function shownPages(): string[] {
   );
 }
 
-/** Opens every section that is closed, as a user would to reach its fields. */
-function openSections(): void {
-  for (const heading of target.querySelectorAll<HTMLButtonElement>('[aria-expanded="false"]')) {
-    heading.click();
-  }
-  flushSync();
-}
-
 /** The control of the field of a term, found by its visible label, as a user finds it. */
 function fieldOf(identifier: string): HTMLInputElement | null {
   const group = [...target.querySelectorAll('[role="group"]')].find((each) =>
@@ -233,6 +225,28 @@ describe('InvoiceDraft and where the PDF stands', () => {
   );
 });
 
+describe('InvoiceDraft and its sections', () => {
+  /** The heading of the section of the invoice itself. */
+  function invoiceHeading(): HTMLButtonElement | null {
+    return target.querySelector<HTMLButtonElement>('[aria-expanded]');
+  }
+
+  it('opens a section closed in one draft again in the next', async () => {
+    // Drafts of their own: a section closed stays closed for its draft.
+    answers.push(drafted(51, 1, [READ_NUMBER]), drafted(52, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+    invoiceHeading()?.click();
+    flushSync();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+
+    await readNext();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
 describe('InvoiceDraft when the notation changes', () => {
   afterEach(() => {
     i18n.chooseNotation('automatic');
@@ -244,7 +258,6 @@ describe('InvoiceDraft when the notation changes', () => {
     component = mount(InvoiceDraft, { target });
     flushSync();
     await readNext();
-    openSections();
     const field = (): HTMLInputElement | null => fieldOf('BT-112');
     const input = field();
     if (input === null) {

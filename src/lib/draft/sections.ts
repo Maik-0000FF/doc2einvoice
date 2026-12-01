@@ -108,8 +108,3 @@ export function formSections(slots: readonly DraftSlot[]): FormSection[] {
   const own = finish({ ...root, sections: new Map() });
   return [{ ...invoice, ...own, depth: 1 }, ...sections];
 }
-
-/** Whether a section starts closed: only one with neither a value nor a problem. */
-export function startsClosed(section: FormSection): boolean {
-  return section.values === 0 && section.problems === 0;
-}

@@ -35,10 +35,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oncommit,
   }: {
     value: string;
-    /** Lets a visible label name the field (`<label for>`). */
-    id?: string | undefined;
-    /** The name of the field for assistive technology, where no label names it. */
-    label?: string | undefined;
     /** What the field shows while it is empty: an example of the form a value takes. */
     placeholder?: string | undefined;
     /** What belongs into the field, shown as a hint on hover and focus. */
@@ -63,7 +59,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrevert?: (how: RevertedBy) => void;
     /** Reports a value; the field waits until the owner has answered. */
     oncommit: (value: string) => Promise<void>;
-  } = $props();
+  } & (
+    | {
+        /** Lets a visible label name the field (`<label for>`). */
+        id: string;
+        label?: never;
+      }
+    | {
+        id?: never;
+        /** The name of the field for assistive technology, where no label names it. */
+        label: string;
+      }
+  ) = $props();
 
   // What the field shows of the value of the owner. Every comparison with
   // what is typed is made with this, never with the value itself: a value

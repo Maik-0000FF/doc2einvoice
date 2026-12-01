@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
   import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
   import type { MessageKey } from '#lib/i18n/translate.ts';
@@ -113,7 +114,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** How a notation writes the examples: `1.234,50 · 31.12.2026`. */
   function example(notation: string): string {
-    return `${showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES)} · ${showDay(EXAMPLE_DAY, notation)}`;
+    return joinParts([
+      showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES),
+      showDay(EXAMPLE_DAY, notation),
+    ]);
   }
 
   const notationOptions = $derived.by(() => {
