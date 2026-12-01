@@ -12,7 +12,7 @@
 // | a double click                     | back to where it started               |
 
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import Splitter from './Splitter.svelte';
 
@@ -22,8 +22,13 @@ const GUTTER = 12;
 
 let grid: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
-let shares: number[];
+// The shares the splitter set, followed as the page follows them.
+let shares = $state<number[]>([]);
 let frames: FrameRequestCallback[];
+// How the elements are measured, to make the grid narrower.
+let measure: MockInstance<() => DOMRect> | undefined;
+// What the grid reports when its size changes.
+let watched: (() => void) | undefined;
 
 /** Lets the frames asked for pass. */
 function nextFrame(): void {
@@ -72,7 +77,7 @@ beforeEach(() => {
   frames = [];
   grid = document.createElement('div');
   document.body.append(grid);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+  measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
     return box(this === grid ? GRID : GUTTER);
@@ -87,7 +92,9 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(private readonly report: () => void) {}
+      constructor(private readonly report: () => void) {
+        watched = report;
+      }
       observe(): void {
         this.report();
       }
@@ -143,6 +150,21 @@ describe('Splitter', () => {
   it('names the share it can take as its bounds', () => {
     expect(separator().getAttribute('aria-valuemin')).toBe('15');
     expect(separator().getAttribute('aria-valuemax')).toBe('85');
+  });
+
+  it('names where the line stands as seen once the grid narrows, and keeps the share', () => {
+    press('End');
+    expect(separator().getAttribute('aria-valuenow')).toBe('85');
+    // The grid narrows to 612 pixels: the form keeps its least width.
+    measure?.mockImplementation(function (this: HTMLElement) {
+      return box(this === grid ? 612 : GUTTER);
+    });
+    grid.style.setProperty('--split-min-second', '300px');
+    watched?.();
+    flushSync();
+    expect(separator().getAttribute('aria-valuemax')).toBe('50');
+    expect(separator().getAttribute('aria-valuenow')).toBe('50');
+    expect(shares.at(-1)).toBeCloseTo(0.85);
   });
 
   it('follows the pointer once a frame, and goes back on Escape pressed anywhere', () => {

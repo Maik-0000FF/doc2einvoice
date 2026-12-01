@@ -48,14 +48,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The share the line can take at the width the grid has now, named to
   // assistive technology; measured anew whenever the grid changes size.
   let least = $state(0);
-  let most = $state(PERCENT);
+  let most = $state(1);
+  // Where the line stands as seen: the share held within the bounds the
+  // grid has now. The share asked for stays, so that the line comes back
+  // when the window is made wider again.
+  const shown = $derived(Math.min(most, Math.max(least, share)));
 
   function measureBounds(): void {
     const sides = span();
     if (sides !== undefined) {
-      const bounds = shareBounds(sides);
-      least = Math.round(bounds.least * PERCENT);
-      most = Math.round(bounds.most * PERCENT);
+      ({ least, most } = shareBounds(sides));
     }
   }
 
@@ -164,9 +166,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   tabindex="0"
   aria-label={label}
   aria-orientation="vertical"
-  aria-valuenow={Math.round(share * PERCENT)}
-  aria-valuemin={least}
-  aria-valuemax={most}
+  aria-valuenow={Math.round(shown * PERCENT)}
+  aria-valuemin={Math.round(least * PERCENT)}
+  aria-valuemax={Math.round(most * PERCENT)}
   {onpointerdown}
   {onpointermove}
   onpointerup={stop}

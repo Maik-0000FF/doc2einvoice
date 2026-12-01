@@ -37,7 +37,9 @@ export interface SplitSpan {
  * | 1000  | 0, 0              | 15 %   | 85 %   |
  * | 1000  | 300, 400          | 30 %   | 60 %   |
  * | 1000  | 100, 100          | 15 %   | 85 %   |
- * | 600   | 400, 400          | 50 %   | 50 %: too narrow for both, the middle |
+ * | 600   | 400, 400          | 67 %   | 67 %: too narrow for both; the first |
+ * |       |                   |        | keeps its least width, as the grid   |
+ * |       |                   |        | of the page does (`clamp` in CSS)    |
  * | 0     | any               | 50 %   | 50 %   |
  */
 export function shareBounds(span: SplitSpan): { least: number; most: number } {
@@ -47,8 +49,7 @@ export function shareBounds(span: SplitSpan): { least: number; most: number } {
   const least = Math.max(SPLIT_MIN_SHARE, span.minFirst / span.width);
   const most = Math.min(1 - SPLIT_MIN_SHARE, 1 - span.minSecond / span.width);
   if (least > most) {
-    const middle = (least + most) / 2;
-    return { least: middle, most: middle };
+    return { least, most: least };
   }
   return { least, most };
 }

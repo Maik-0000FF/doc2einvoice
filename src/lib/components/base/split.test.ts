@@ -32,7 +32,7 @@ describe('shareBounds', () => {
     ['the shares alone', SPAN, 0.15, 0.85],
     ['least widths narrower', { ...SPAN, minFirst: 300, minSecond: 400 }, 0.3, 0.6],
     ['least widths below the shares', { ...SPAN, minFirst: 100, minSecond: 100 }, 0.15, 0.85],
-    ['too narrow for both', { ...SPAN, width: 600, minFirst: 400, minSecond: 400 }, 0.5, 0.5],
+    ['too narrow for both', { ...SPAN, width: 600, minFirst: 400, minSecond: 400 }, 0.667, 0.667],
     ['no width', { ...SPAN, width: 0 }, 0.5, 0.5],
   ])('%s', (_name, span, least, most) => {
     const bounds = shareBounds(span);
