@@ -25,6 +25,7 @@ pub mod commands;
 pub mod drafting;
 pub mod file;
 pub mod notices;
+pub mod preview;
 pub mod recent;
 pub mod reveal;
 // Only the watch over the web view shows a text, and only Linux has one.
@@ -69,6 +70,10 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(drafting::session::DraftSession::default())
         .manage(drafting::pages::DrawingTurns::default())
         .register_asynchronous_uri_scheme_protocol(commands::PAGE_SCHEME, commands::answer_page)
+        .register_asynchronous_uri_scheme_protocol(
+            preview::PREVIEW_SCHEME,
+            commands::answer_preview,
+        )
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::check_invoice,
@@ -98,6 +103,14 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
                 .map(|folder| folder.join(recent::RECENT_FILE));
             let home = app.path().home_dir().ok();
             app.manage(recent::RecentFiles::load(kept, home));
+            // The pictures of the list are kept in the cache folder; without
+            // one, they are drawn each time.
+            let pictures = app
+                .path()
+                .app_cache_dir()
+                .ok()
+                .map(|folder| folder.join(preview::PREVIEW_FOLDER));
+            app.manage(preview::Previews::new(pictures));
             Ok(watch_at_setup.start(app.handle())?)
         })
         .build(tauri::generate_context!())?;

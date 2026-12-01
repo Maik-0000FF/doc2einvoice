@@ -15,3 +15,12 @@ import schemes from './bindings/schemes.json';
 export function pageImageUrl(draft: number, page: number, width: number): string {
   return convertFileSrc(`${String(draft)}/${String(page)}/${String(width)}`, schemes.page);
 }
+
+/**
+ * The address the window loads a picture of the first page of a PDF opened
+ * last from, by the number of its entry, drawn `width` pixels wide. The
+ * path of the file stays in the core.
+ */
+export function previewImageUrl(entry: number, width: number): string {
+  return convertFileSrc(`${String(entry)}/${String(width)}`, schemes.preview);
+}

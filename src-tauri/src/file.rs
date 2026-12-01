@@ -7,7 +7,7 @@
 //! size that is read, which differs from one kind of file to the other.
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 
 /// A file read into memory.
@@ -31,6 +31,26 @@ pub enum FileRefusal {
         /// The largest size that is read, in bytes.
         limit_bytes: u64,
     },
+}
+
+/// The ending of a file written beside its place before it takes that
+/// place (`write_whole`).
+pub const PENDING_EXTENSION: &str = "pending";
+
+/// Writes a file whole or not at all: beside its place first, then renamed
+/// into it, which replaces an old file on every system. The folder is made
+/// if missing.
+///
+/// # Errors
+///
+/// The error of making the folder, writing or renaming.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let pending = path.with_extension(PENDING_EXTENSION);
+    fs::write(&pending, bytes)?;
+    fs::rename(&pending, path)
 }
 
 /// Reads the file at the given path, up to `limit_bytes` bytes.

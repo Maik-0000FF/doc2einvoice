@@ -31,10 +31,6 @@ pub const RECENT_FILE: &str = "recent.json";
 /// kilobytes; anything much larger was not written by this program.
 const RECENT_FILE_LIMIT_BYTES: u64 = 64 * 1024;
 
-/// The ending of the file the list is written to before it takes the place
-/// of the list, so that a list is never half written.
-const PENDING_EXTENSION: &str = "pending";
-
 /// What was done with a file: read as a PDF into a draft, or checked as XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -46,7 +42,7 @@ pub enum RecentKind {
     Xml,
 }
 
-/// An entry as the interface sees it: no path, only names.
+/// An entry as the interface sees it: names, and the path written short.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -61,6 +57,8 @@ pub struct RecentEntry {
     /// The folder the file is in, written as the user knows it: inside the
     /// folder of the user as `~/...`, elsewhere in full.
     pub folder: String,
+    /// The whole path of the file, written as the folder is.
+    pub path: String,
     /// When the file was opened last, in seconds since 1970 (UTC).
     #[ts(type = "number")]
     pub opened_at: u64,
@@ -211,6 +209,18 @@ impl RecentFiles {
         .unwrap_or_default()
     }
 
+    /// The paths of the files in the list.
+    #[must_use]
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.with_list(|list| {
+            list.entries
+                .iter()
+                .map(|entry| entry.path.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
     /// The kind and path of the entry with this number, if it is in the list.
     #[must_use]
     pub fn path_of(&self, id: u64) -> Option<(RecentKind, PathBuf)> {
@@ -281,16 +291,10 @@ fn read_list(path: &Path) -> List {
         .unwrap_or_default()
 }
 
-/// Writes the list: to a file beside it first, which then takes its place,
-/// replacing the old one on every system. The folder is made if missing.
+/// Writes the list whole or not at all ([`file::write_whole`]).
 fn write_list(path: &Path, list: &List) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let pending = path.with_extension(PENDING_EXTENSION);
     let json = serde_json::to_vec_pretty(list).map_err(io::Error::other)?;
-    fs::write(&pending, json)?;
-    fs::rename(&pending, path)
+    file::write_whole(path, &json)
 }
 
 /// The prefixes Windows writes before a canonical path: `\\?\C:\...` for
@@ -368,6 +372,17 @@ fn shown_folder(file: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// The whole path of a file as the user knows it: its folder written as
+/// [`shown_folder`] writes it, with the name of the file after it, joined
+/// by the separator of the system.
+fn shown_path(file: &Path, home: Option<&Path>) -> String {
+    let folder = shown_folder(file, home);
+    match file.file_name() {
+        Some(name) => Path::new(&folder).join(name).to_string_lossy().into_owned(),
+        None => folder,
+    }
+}
+
 /// How the folder of the user is written.
 const HOME_SIGN: &str = "~";
 
@@ -377,6 +392,7 @@ fn entry_of(kept: &Kept, home: Option<&Path>) -> RecentEntry {
         kind: kept.kind,
         file_name: name_of(Some(&kept.path)),
         folder: shown_folder(&kept.path, home),
+        path: shown_path(&kept.path, home),
         opened_at: kept.opened_at,
         missing: !kept.path.is_file(),
     }
@@ -515,7 +531,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].file_name, "invoice.pdf");
         assert!(!entries[0].missing);
-        assert!(!file.with_extension(PENDING_EXTENSION).exists());
+        assert!(!file.with_extension(file::PENDING_EXTENSION).exists());
 
         fs::remove_file(&opened)?;
         assert!(again.entries()[0].missing);
@@ -546,6 +562,21 @@ mod tests {
         assert_eq!(name_of(Some(Path::new("/"))), "/");
         assert_eq!(name_of(Some(Path::new("/home/invoices"))), "invoices");
         assert_eq!(name_of(None), "");
+    }
+
+    #[test]
+    fn a_path_is_written_as_its_folder_with_the_name_after_it() {
+        let home = Some(Path::new("/home/a"));
+        assert_eq!(
+            shown_path(Path::new("/home/a/invoices/x.pdf"), home),
+            Path::new(&short("invoices"))
+                .join("x.pdf")
+                .to_string_lossy()
+        );
+        assert_eq!(
+            shown_path(Path::new("/x.pdf"), home),
+            Path::new("/").join("x.pdf").to_string_lossy()
+        );
     }
 
     #[test]

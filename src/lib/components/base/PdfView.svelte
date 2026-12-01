@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { hintOf, MAC_OS, type Say } from './actions.ts';
   import Button from './Button.svelte';
   import Note from './Note.svelte';
+  import { whenDensityChanges } from './screen.ts';
   import {
     anchorAt,
     drawnWidth,
@@ -304,16 +305,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   // Follows a move of the window to a screen of another pixel density.
-  $effect(() => {
-    const query = window.matchMedia(`(resolution: ${String(density)}dppx)`);
-    const moved = (): void => {
-      density = window.devicePixelRatio;
-    };
-    query.addEventListener('change', moved);
-    return () => {
-      query.removeEventListener('change', moved);
-    };
-  });
+  $effect(() =>
+    whenDensityChanges(density, (now: number) => {
+      density = now;
+    }),
+  );
 
   // Draws the pages near the view at their current width, after the pause.
   $effect(() => {

@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use tauri::http::header::CONTENT_TYPE;
+use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -33,6 +33,7 @@ use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
 };
 use crate::notices;
+use crate::preview::{self, Previews};
 use crate::recent::{RecentEntry, RecentFiles, RecentKind};
 use crate::reveal;
 
@@ -278,7 +279,15 @@ pub async fn check_start_file(app: AppHandle) -> Option<CheckOutcome> {
 /// The files opened last, newest first.
 #[tauri::command]
 pub async fn recent_files(app: AppHandle) -> Vec<RecentEntry> {
-    off_the_event_loop(move || app.state::<RecentFiles>().entries(), Vec::new()).await
+    off_the_event_loop(move || listed(&app), Vec::new()).await
+}
+
+/// The list as the interface sees it. The pictures of files no longer in it
+/// are taken away on the way.
+fn listed(app: &AppHandle) -> Vec<RecentEntry> {
+    let recent = app.state::<RecentFiles>();
+    app.state::<Previews>().keep_only(&recent.paths());
+    recent.entries()
 }
 
 /// Reads the PDF of the entry named into a draft, as if it had been chosen.
@@ -350,7 +359,7 @@ pub async fn forget_recent(app: AppHandle, id: u64) -> Vec<RecentEntry> {
             let recent = app.state::<RecentFiles>();
             // The list held is changed even if it could not be written.
             let _written = recent.forget(id);
-            recent.entries()
+            listed(&app)
         },
         Vec::new(),
     )
@@ -365,7 +374,7 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
             let recent = app.state::<RecentFiles>();
             // The list held is emptied even if it could not be written.
             let _written = recent.forget_all();
-            recent.entries()
+            listed(&app)
         },
         Vec::new(),
     )
@@ -448,11 +457,7 @@ pub fn answer_page<R: Runtime>(
                 let turns = app.state::<DrawingTurns>();
                 let _turn = turns.wait();
                 match pages::draw(&original, asked.page, asked.width) {
-                    Ok(png) => Response::builder()
-                        .status(StatusCode::OK)
-                        .header(CONTENT_TYPE, PNG_TYPE)
-                        .body(png)
-                        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR)),
+                    Ok(png) => png_answer(png),
                     Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
                     Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
                 }
@@ -466,6 +471,67 @@ pub fn answer_page<R: Runtime>(
 const PNG_TYPE: &str = "image/png";
 
 /// An answer that carries only its status.
+/// Answers the window's request for a picture of the first page of a PDF
+/// opened last, by the number of its entry.
+///
+/// | Request                                    | Answer                   |
+/// |--------------------------------------------|--------------------------|
+/// | an entry of a PDF in the list, a width     | 200, the picture as PNG  |
+/// | a path that names no entry and width       | 400                      |
+/// | an entry not in the list, or of an XML file | 404                     |
+/// | a PDF gone, or none that can be drawn      | 404: the row shows its   |
+/// |                                            | icon dimmed              |
+///
+/// Drawn on a thread of its own, in turn with the pages of a draft.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the signature Tauri asks of the handler of a scheme"
+)]
+pub fn answer_preview<R: Runtime>(
+    context: UriSchemeContext<'_, R>,
+    request: tauri::http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = context.app_handle().clone();
+    let asked = preview::request_of(request.uri().path());
+    tauri::async_runtime::spawn_blocking(move || {
+        let answer = asked.map_or_else(
+            || status(StatusCode::BAD_REQUEST),
+            |(entry, width)| match app.state::<RecentFiles>().path_of(entry) {
+                Some((RecentKind::Pdf, path)) => {
+                    let turns = app.state::<DrawingTurns>();
+                    let _turn = turns.wait();
+                    app.state::<Previews>().picture(&path, width).map_or_else(
+                        || status(StatusCode::NOT_FOUND),
+                        |png| {
+                            // The same address shows a new picture once the
+                            // file changed: the window must not keep the old.
+                            let mut answer = png_answer(png);
+                            answer
+                                .headers_mut()
+                                .insert(CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
+                            answer
+                        },
+                    )
+                }
+                _ => status(StatusCode::NOT_FOUND),
+            },
+        );
+        responder.respond(answer);
+    });
+}
+
+/// What tells the window not to keep a picture.
+const NO_STORE: &str = "no-store";
+
+fn png_answer(png: Vec<u8>) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, PNG_TYPE)
+        .body(png)
+        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
 fn status(code: StatusCode) -> Response<Vec<u8>> {
     let mut answer = Response::new(Vec::new());
     *answer.status_mut() = code;
@@ -505,7 +571,7 @@ mod tests {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use super::{PAGE_SCHEME, StartFile};
+    use super::{PAGE_SCHEME, StartFile, preview};
 
     /// The file the address schemes of the core are written to, next to the
     /// bindings: the interface builds its addresses from them, so that a
@@ -514,7 +580,7 @@ mod tests {
 
     #[test]
     fn the_schemes_are_written_for_the_interface() -> io::Result<()> {
-        let names = serde_json::json!({ "page": PAGE_SCHEME });
+        let names = serde_json::json!({ "page": PAGE_SCHEME, "preview": preview::PREVIEW_SCHEME });
         fs::write(
             Path::new(env!("TS_RS_EXPORT_DIR")).join(SCHEMES_FILE),
             format!("{}\n", serde_json::to_string_pretty(&names)?),
