@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
+import { MARK_COLORS, markToken } from './marks.ts';
 import { THEME_ATTRIBUTE } from './theme.ts';
 
 /** The selectors the two appearances hang on. */
@@ -32,12 +33,24 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
   ['--color-warning', TEXT],
   ['--color-success', TEXT],
   ['--color-control-border', NON_TEXT],
+  ['--color-scrollbar', NON_TEXT],
   ['--color-focus', NON_TEXT],
 ];
 
 /** Pairs that stand out from each other on their own. */
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
+  ['--color-text', '--color-accent-soft', TEXT],
+  ['--color-text', '--color-hover', TEXT],
+  ['--color-text-muted', '--color-hover', TEXT],
+  ['--color-focus', '--color-hover', NON_TEXT],
+  ['--color-on-rail', '--color-rail', TEXT],
+  ['--color-on-rail', '--color-rail-hover', TEXT],
+  ['--color-focus', '--color-accent-soft', NON_TEXT],
+  ['--color-selected-ink', '--color-selected', TEXT],
+  ['--color-focus', '--color-selected', NON_TEXT],
+  // A frame on a page of the PDF stands out from the paper, in every colour.
+  ...MARK_COLORS.map((color) => [markToken(color, 'frame'), '--color-paper', NON_TEXT] as const),
 ];
 
 /**
@@ -159,5 +172,41 @@ describe('tokens.css', () => {
     it.each(PAIRS)('%s stands out from %s by at least %d:1', (token, ground, least) => {
       expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(least);
     });
+
+    it.each(MARK_COLORS)('has %s as a highlighter and as a frame', (color) => {
+      expect(value(markToken(color, 'fill'))).not.toBe('');
+      expect(value(markToken(color, 'frame'))).not.toBe('');
+    });
+  });
+});
+
+/** The layer tokens, in the order they are set, with their values. */
+function layers(): [string, string][] {
+  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const found: [string, string][] = [];
+  postcss.parse(css).walkDecls(/^--layer-/u, (declaration) => {
+    found.push([declaration.prop, declaration.value]);
+  });
+  return found;
+}
+
+describe('the layers', () => {
+  const found = layers();
+
+  it('start with the lowest at 1', () => {
+    expect(found[0]?.[1]).toBe('1');
+  });
+
+  it('lay each one above the one before', () => {
+    const rest = found.slice(1);
+    expect(rest.length).toBeGreaterThan(0);
+    rest.forEach(([, value], index) => {
+      expect(value).toBe(`calc(var(${found[index]?.[0] ?? ''}) + 1)`);
+    });
+  });
+
+  it('are set once', () => {
+    const names = found.map(([name]) => name);
+    expect(new Set(names).size).toBe(names.length);
   });
 });

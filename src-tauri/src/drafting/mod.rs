@@ -136,7 +136,7 @@ mod written_pdfs;
 
 /// The PDF files the tests of this module read.
 #[cfg(test)]
-mod test_files {
+pub(crate) mod test_files {
     pub use super::written_pdfs::pdf_of;
     pub use super::written_pdfs::text_at as text_line_at;
     use super::written_pdfs::text_at;

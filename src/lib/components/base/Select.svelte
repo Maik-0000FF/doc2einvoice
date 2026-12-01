@@ -53,7 +53,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet list(describedBy: string | undefined)}
   <select
-    class="select"
+    class="control-select"
+    data-control="field"
     bind:this={control}
     {id}
     aria-label={label}
@@ -85,10 +86,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/if}
 
 <style>
-  .select {
+  /* A choice at rest; focus and disabled come from states.css (kind
+     `field`). */
+  .control-select {
+    --control-ground: var(--color-control-fill);
+    --control-border: var(--color-control-border);
+
     padding: var(--space-xs) var(--space-sm);
-    border: var(--border-width) solid var(--color-control-border);
+    border-width: var(--border-width);
+    border-style: solid;
     border-radius: var(--radius-md);
-    background: var(--color-control-fill);
   }
 </style>

@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const {
     value,
+    id,
     label,
     placeholder,
     hint,
@@ -34,8 +35,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oncommit,
   }: {
     value: string;
-    /** The name of the field for assistive technology; it has no visible label. */
-    label: string;
     /** What the field shows while it is empty: an example of the form a value takes. */
     placeholder?: string | undefined;
     /** What belongs into the field, shown as a hint on hover and focus. */
@@ -60,7 +59,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrevert?: (how: RevertedBy) => void;
     /** Reports a value; the field waits until the owner has answered. */
     oncommit: (value: string) => Promise<void>;
-  } = $props();
+  } & (
+    | {
+        /** Lets a visible label name the field (`<label for>`). */
+        id: string;
+        label?: never;
+      }
+    | {
+        id?: never;
+        /** The name of the field for assistive technology, where no label names it. */
+        label: string;
+      }
+  ) = $props();
 
   // What the field shows of the value of the owner. Every comparison with
   // what is typed is made with this, never with the value itself: a value
@@ -120,9 +130,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(describedBy: string | undefined)}
   <input
-    class="text-field"
+    class="control-text-field"
+    data-control="field"
     type="text"
-    aria-label={label}
+    {id}
+    aria-label={id === undefined ? label : undefined}
     aria-describedby={describedBy}
     {placeholder}
     value={text}
@@ -156,23 +168,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/if}
 
 <style>
-  .text-field {
+  /* A field at rest; focus and disabled come from states.css (kind
+     `field`). */
+  .control-text-field {
+    --control-ground: var(--color-control-fill);
+    --control-border: var(--color-control-border);
+
     box-sizing: border-box;
     width: 100%;
     padding: var(--space-xs) var(--space-sm);
-    border: var(--border-width) solid var(--color-control-border);
+    border-width: var(--border-width);
+    border-style: solid;
     border-radius: var(--radius-md);
-    background: var(--color-control-fill);
-    color: inherit;
     font: inherit;
   }
 
-  .text-field::placeholder {
+  .control-text-field::placeholder {
     color: var(--color-text-muted);
-  }
-
-  .text-field:disabled {
-    color: var(--color-text-muted);
-    cursor: not-allowed;
   }
 </style>

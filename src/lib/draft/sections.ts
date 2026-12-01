@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The form of a draft by the groups of the standard: each place goes into the
+// section of the groups it stands in (`DraftSlot.path`), nested as they are.
+// The sections are built as a tree from the paths, not from the order of the
+// places: a group whose places come in two runs is still one section. Each
+// section stands where its first place came. The places of the invoice
+// itself, in no group, make the first section.
+
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+
+/** A section of the form: the group it is for, its places and its sections. */
+export interface FormSection {
+  /** What tells the section from every other: its path, written out. */
+  readonly key: string;
+  /** The group of the section; none for the invoice itself. */
+  readonly step: GroupStep | undefined;
+  /** How deep it stands: 1 for the invoice and its groups, 2 for a group in one. */
+  readonly depth: number;
+  readonly slots: readonly DraftSlot[];
+  readonly sections: readonly FormSection[];
+  /** The places within it, its sections included, that hold a value. */
+  readonly values: number;
+  /** The places within it, its sections included, that have a problem. */
+  readonly problems: number;
+}
+
+/** The key of the root, the invoice itself. */
+const ROOT_KEY = 'invoice';
+
+/** The part of a key one step adds: the group, and its occurrence if it repeats. */
+function stepKey(step: GroupStep): string {
+  return step.index === null
+    ? step.groupIdentifier
+    : `${step.groupIdentifier}#${String(step.index)}`;
+}
+
+interface Building {
+  readonly key: string;
+  readonly step: GroupStep | undefined;
+  readonly depth: number;
+  readonly slots: DraftSlot[];
+  readonly sections: Map<string, Building>;
+}
+
+function finish(building: Building): FormSection {
+  const sections = [...building.sections.values()].map(finish);
+  const own = (count: (slot: DraftSlot) => boolean): number => building.slots.filter(count).length;
+  return {
+    key: building.key,
+    step: building.step,
+    depth: building.depth,
+    slots: building.slots,
+    sections,
+    values:
+      own((slot) => slot.entries.length > 0) +
+      sections.reduce((sum, section) => sum + section.values, 0),
+    problems:
+      own((slot) => slot.problems.length > 0) +
+      sections.reduce((sum, section) => sum + section.problems, 0),
+  };
+}
+
+/**
+ * The sections of the places of a draft, the first that of the invoice
+ * itself, then those of its groups, each with its own.
+ *
+ * | Places (path)                                  | Sections                        |
+ * | ---------------------------------------------- | ------------------------------- |
+ * | none                                           | the invoice, empty              |
+ * | BT-1 (none)                                    | the invoice: BT-1               |
+ * | BT-27 (BG-4), BT-28 (BG-4)                     | invoice; BG-4: BT-27, BT-28     |
+ * | BT-27 (BG-4), BT-1 (none), BT-28 (BG-4)        | invoice: BT-1; BG-4: BT-27,     |
+ * |                                                | BT-28: the group interrupted is |
+ * |                                                | one section                     |
+ * | BT-153 (BG-25 #0, BG-31), BT-153 (BG-25 #1,    | invoice; BG-25 #0 > BG-31;      |
+ * | BG-31)                                         | BG-25 #1 > BG-31                |
+ * | BT-131 (BG-25 #0), BT-153 (BG-25 #0, BG-31)    | BG-25 #0: BT-131 > BG-31: BT-153 |
+ * | BT-1 with a value and a problem                | the invoice counts 1 value,     |
+ * |                                                | 1 problem; a group its own and  |
+ * |                                                | those of its sections           |
+ */
+export function formSections(slots: readonly DraftSlot[]): FormSection[] {
+  const root: Building = {
+    key: ROOT_KEY,
+    step: undefined,
+    depth: 0,
+    slots: [],
+    sections: new Map(),
+  };
+  for (const slot of slots) {
+    let at = root;
+    for (const step of slot.path) {
+      const key = `${at.key}/${stepKey(step)}`;
+      let next = at.sections.get(key);
+      if (next === undefined) {
+        next = { key, step, depth: at.depth + 1, slots: [], sections: new Map() };
+        at.sections.set(key, next);
+      }
+      at = next;
+    }
+    at.slots.push(slot);
+  }
+  const { sections, ...invoice } = finish(root);
+  // The invoice counts only its own places: its groups are sections beside it.
+  const own = finish({ ...root, sections: new Map() });
+  return [{ ...invoice, ...own, depth: 1 }, ...sections];
+}

@@ -14,10 +14,15 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+
+import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
 
@@ -26,6 +31,21 @@ const answers: DraftOutcome[] = [];
 
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
+    Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
+}));
+
+// What the core answers to a change, once a test sets it.
+let changed: EditOutcome = { kind: 'superseded' };
+
+vi.mock('#lib/ipc/edit-draft.ts', () => ({
+  setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+}));
+
+// A file of the list is read from the same answers.
+vi.mock('#lib/ipc/recent-files.ts', () => ({
+  draftRecent: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
@@ -46,6 +66,7 @@ const READ_NUMBER: DraftSlot = {
   number: 1,
   term: { identifier: 'BT-1', dataType: 'identifier' },
   within: [],
+  path: [],
   settable: true,
   entries: [
     {
@@ -82,7 +103,11 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
 const VIEW_WIDTH = 600;
 
 let target: HTMLElement;
-let component: ReturnType<typeof mount> | undefined;
+// What the window does with the draft: read a file, show or hide the PDF.
+let component:
+  { open: () => void; openRecent: (id: number) => void; togglePdf: () => void } | undefined;
+// A control outside the draft, to move the focus to.
+let outside: HTMLButtonElement;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -123,7 +148,8 @@ beforeEach(() => {
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
   target = document.createElement('div');
-  document.body.append(target);
+  outside = document.createElement('button');
+  document.body.append(target, outside);
 });
 
 afterEach(() => {
@@ -132,16 +158,16 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
+  outside.remove();
   answers.length = 0;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-/** Reads the next file, as a click on the button does, and lets the pages arrive. */
+/** Reads the next file, as the action of the window does, and lets the pages arrive. */
 async function readNext(): Promise<void> {
-  const open = target.querySelector('button');
-  open?.click();
+  component?.open();
   await vi.runAllTimersAsync();
   flushSync();
   await tick();
@@ -155,6 +181,274 @@ function shownPages(): string[] {
     (image) => image.getAttribute('src') ?? '',
   );
 }
+
+/** The control of the field of a term, found by its visible label, as a user finds it. */
+function fieldOf(identifier: string): HTMLInputElement | null {
+  const group = [...target.querySelectorAll('[role="group"]')].find((each) =>
+    each.textContent.includes(identifier),
+  );
+  const label = group?.querySelector('label');
+  const control =
+    label === null || label === undefined ? null : document.getElementById(label.htmlFor);
+  return control instanceof HTMLInputElement ? control : null;
+}
+
+/** The total of the invoice, an amount a user can type. */
+const TOTAL: DraftSlot = {
+  ...READ_NUMBER,
+  number: 2,
+  term: { identifier: 'BT-112', dataType: 'amount' },
+  entries: [],
+};
+
+describe('InvoiceDraft and where the PDF stands', () => {
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  /** The columns of the panes, from left to right, by what they hold. */
+  function columns(): string[] {
+    const panes = target.querySelector('.draft__panes');
+    // The bar of a column that scrolls stands beside it, out of the grid.
+    return [...(panes?.children ?? [])]
+      .filter((child) => !child.classList.contains('scroll-bar'))
+      .map((child) =>
+        child.classList.contains('draft__pdf')
+          ? 'pdf'
+          : child.getAttribute('role') === 'separator'
+            ? 'line'
+            : 'form',
+      );
+  }
+
+  it.each([
+    ['left', ['pdf', 'line', 'form'], 0.4],
+    ['right', ['form', 'line', 'pdf'], 0.6],
+  ] as const)(
+    'stands the PDF %s of the form, the grid giving the left side its share',
+    async (side, order, share) => {
+      settings.start({ ...DEFAULT_SETTINGS, pdfSide: side });
+      answers.push(drafted(1, 1));
+      component = mount(InvoiceDraft, { target });
+      flushSync();
+      await readNext();
+      expect(columns()).toEqual(order);
+      const panes = target.querySelector<HTMLElement>('.draft__panes');
+      expect(Number(panes?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
+    },
+  );
+});
+
+describe('InvoiceDraft and its filters', () => {
+  /** The total, missing: a problem on no page. */
+  const MISSING_TOTAL: DraftSlot = { ...TOTAL, problems: ['missing'] };
+
+  function chooseInFilters(name: string): void {
+    const button = target.querySelector<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.filter.button')}"]`,
+    );
+    if (button?.getAttribute('aria-expanded') !== 'true') {
+      button?.click();
+      flushSync();
+    }
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(name))
+      ?.click();
+    flushSync();
+  }
+
+  function labels(): string[] {
+    return [...target.querySelectorAll('[role="group"] label')].map((label) => label.textContent);
+  }
+
+  it('shows only the fields with a problem, and says how many of all', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(labels()).toHaveLength(2);
+
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+    expect(target.querySelector('[role="status"]')?.textContent).toContain(
+      i18n.t('draft.filter.shown', { shown: 1, all: 2 }),
+    );
+  });
+
+  it('keeps the field being edited while it leaves the filter, until the focus goes', async () => {
+    answers.push(drafted(63, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+
+    // The core takes the total typed: its problem is gone, and the filter
+    // would hide it, but the field still has the focus.
+    const typed: DraftEntry = {
+      number: 112,
+      term: null,
+      within: [],
+      text: '5',
+      scheme: null,
+      origin: 'user',
+      location: null,
+    };
+    const fixed = drafted(63, 1, [READ_NUMBER, { ...TOTAL, entries: [typed], read: [] }]);
+    if (fixed.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    changed = { kind: 'changed', draft: { ...fixed.draft, revision: 1 } };
+    const total = fieldOf('BT-112');
+    total?.focus();
+    flushSync();
+    if (total !== null) {
+      total.value = '5';
+      total.dispatchEvent(new Event('input', { bubbles: true }));
+      total.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(labels()).toEqual([i18n.termName('BT-112')]);
+    expect(target.textContent).not.toContain(i18n.t('draft.filter.hiddenProblems', { count: 1 }));
+
+    outside.focus();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(labels()).toEqual([]);
+    changed = { kind: 'superseded' };
+  });
+
+  it('says what problems a page hides, and shows all pages again on a click', async () => {
+    answers.push(drafted(62, 1, [READ_NUMBER, MISSING_TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    chooseInFilters(i18n.t('draft.filter.onePage', { page: '1' }));
+    expect(labels()).toEqual([i18n.termName('BT-1')]);
+    const hidden = i18n.t('draft.filter.hiddenProblems', { count: 1 });
+    expect(target.textContent).toContain(hidden);
+
+    [...target.querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === i18n.t('draft.filter.showAllPages'))
+      ?.click();
+    flushSync();
+    expect(labels()).toHaveLength(2);
+    expect(target.textContent).not.toContain(hidden);
+  });
+});
+
+describe('InvoiceDraft and the marks on the PDF', () => {
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  /** Points at the field of the invoice number, and counts the highlights on the pages. */
+  function pointedMarks(): number {
+    const group = [...target.querySelectorAll('[role="group"]')].find((each) =>
+      each.textContent.includes('BT-1'),
+    );
+    group?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    return target.querySelectorAll('.pdf-view__mark--pointed').length;
+  }
+
+  it.each([
+    ['shown', true, 1],
+    ['switched off', false, 0],
+  ])(
+    'highlights the values pointed at where the highlighter is %s',
+    async (_name, shown, marks) => {
+      settings.start({ ...DEFAULT_SETTINGS, markFillShown: shown });
+      answers.push(drafted(81, 1, [READ_NUMBER]));
+      component = mount(InvoiceDraft, { target });
+      flushSync();
+      await readNext();
+      expect(pointedMarks()).toBe(marks);
+    },
+  );
+});
+
+describe('InvoiceDraft and its sections', () => {
+  /** The heading of the section of the invoice itself. */
+  function invoiceHeading(): HTMLButtonElement | null {
+    return target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+  }
+
+  it('opens a section closed in one draft again in the next', async () => {
+    // Drafts of their own: a section closed stays closed for its draft.
+    answers.push(drafted(51, 1, [READ_NUMBER]), drafted(52, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+    invoiceHeading()?.click();
+    flushSync();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+
+    await readNext();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('InvoiceDraft when the notation changes', () => {
+  afterEach(() => {
+    i18n.chooseNotation('automatic');
+  });
+
+  it('drops a text typed and refused, and its refusal, never reading it in the other', async () => {
+    i18n.chooseNotation('automatic');
+    answers.push(drafted(1, 1, [TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const field = (): HTMLInputElement | null => fieldOf('BT-112');
+    const input = field();
+    if (input === null) {
+      throw new Error('no field');
+    }
+    // Doubtful in the notation of the tests (en-US): thousands, or decimals?
+    input.value = '1,234';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    const refusal = i18n.t('draft.read.ambiguousNumber', { example: '', whole: '' }).slice(0, 12);
+    expect(target.textContent).toContain(refusal);
+
+    i18n.chooseNotation('de-DE');
+    flushSync();
+    expect(field()?.value).toBe('');
+    expect(target.textContent).not.toContain(refusal);
+  });
+});
+
+describe('InvoiceDraft and a file of the list that is gone', () => {
+  it('keeps the draft shown, and says why nothing was read', async () => {
+    answers.push(drafted(1, 1), { kind: 'gone' });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(shownPages()).toHaveLength(1);
+
+    component.openRecent(7);
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(shownPages()).toHaveLength(1);
+    expect(target.querySelector('[role="status"]')?.textContent).toContain('draft stays');
+  });
+
+  it('names no draft where there is none', async () => {
+    answers.push({ kind: 'gone' });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    component.openRecent(7);
+    await vi.runAllTimersAsync();
+    flushSync();
+    const note = target.querySelector('[role="status"]')?.textContent ?? '';
+    expect(note).toContain('no longer there');
+    expect(note).not.toContain('draft');
+  });
+});
 
 describe('InvoiceDraft beside the pages of its PDF', () => {
   it('shows the pages of the file read last, and none of the one before', async () => {
@@ -179,8 +473,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     const frames = (): number => target.querySelectorAll('.pdf-view__mark--focused').length;
     const field = target.querySelector<HTMLElement>('.draft__form input');
     const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
-    const elsewhere = target.querySelector<HTMLElement>('.draft > button');
-    if (field === null || pages === null || elsewhere === null) {
+    if (field === null || pages === null) {
       throw new Error('the draft was not drawn');
     }
 
@@ -194,7 +487,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     flushSync();
     expect(frames()).toBe(1);
 
-    elsewhere.focus();
+    outside.focus();
     await vi.runAllTimersAsync();
     flushSync();
     expect(frames()).toBe(0);
@@ -204,7 +497,6 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
   async function lookIntoView(): Promise<{
     frames: () => number;
     pages: HTMLElement;
-    toggle: HTMLElement;
   }> {
     answers.push(drafted(1, 1, [READ_NUMBER]));
     component = mount(InvoiceDraft, { target });
@@ -212,8 +504,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     await readNext();
     const field = target.querySelector<HTMLElement>('.draft__form input');
     const pages = target.querySelector<HTMLElement>('.pdf-view__scroller');
-    const toggle = target.querySelector<HTMLElement>('.draft > button');
-    if (field === null || pages === null || toggle === null) {
+    if (field === null || pages === null) {
       throw new Error('the draft was not drawn');
     }
     field.focus();
@@ -222,7 +513,6 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     return {
       frames: () => target.querySelectorAll('.pdf-view__mark--focused').length,
       pages,
-      toggle,
     };
   }
 
@@ -243,10 +533,10 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
   });
 
   it('forgets the frame when the view is hidden with the focus in it', async () => {
-    const { toggle } = await lookIntoView();
-    toggle.click();
+    await lookIntoView();
+    component?.togglePdf();
     await settle();
-    toggle.click();
+    component?.togglePdf();
     await settle();
     expect(target.querySelectorAll('.pdf-view__mark--focused')).toHaveLength(0);
   });

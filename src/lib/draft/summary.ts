@@ -68,6 +68,11 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
   }
 }
 
+/** The number of an occurrence of a group as it is shown: counted from one. */
+export function occurrenceNumber(index: number): string {
+  return String(index + FIRST_SHOWN);
+}
+
 /**
  * Where a value stands, as the groups of the standard name it:
  * `BG-25 Invoice line 2` for the second invoice line, nothing for a value of
@@ -81,7 +86,7 @@ export function placeOf(
   return entry.within
     .map(
       (place) =>
-        `${place.groupIdentifier} ${groupName(place.groupIdentifier)} ${String(place.occurrence.index + FIRST_SHOWN)}`,
+        `${place.groupIdentifier} ${groupName(place.groupIdentifier)} ${occurrenceNumber(place.occurrence.index)}`,
     )
     .join(PLACE_SEPARATOR);
 }

@@ -79,7 +79,11 @@ class Marks {
 }
 let marks: Marks;
 
+// The pages the view reported as shown.
+let reported: number[] = [];
+
 async function show(): Promise<void> {
+  reported = [];
   target = document.createElement('div');
   document.body.append(target);
   marks = new Marks();
@@ -97,6 +101,9 @@ async function show(): Promise<void> {
       },
       get focusedKey() {
         return marks.focusedKey;
+      },
+      onpage: (page: number) => {
+        reported.push(page);
       },
     },
   });
@@ -195,7 +202,7 @@ function press(on: Element, key: string, ctrl = false): void {
 }
 
 async function typeAndEnter(text: string): Promise<void> {
-  const field = element('.text-field', HTMLInputElement);
+  const field = element('.control-text-field', HTMLInputElement);
   field.value = text;
   field.dispatchEvent(new Event('input', { bubbles: true }));
   press(field, 'Enter');
@@ -206,6 +213,21 @@ async function typeAndEnter(text: string): Promise<void> {
 const start = (page: number, side = SIDE): number => page * (side + GAP);
 
 describe('PdfView', () => {
+  it('reports the page shown once the view rests, not each page scrolled past', () => {
+    vi.useFakeTimers();
+    const pages = element('.pdf-view__scroller', HTMLElement);
+    reported = [];
+    for (const page of [1, 2]) {
+      pages.scrollTop = start(page);
+      pages.dispatchEvent(new Event('scroll'));
+      flushSync();
+    }
+    expect(reported).toEqual([]);
+    vi.runAllTimers();
+    expect(reported).toEqual([2]);
+    vi.useRealTimers();
+  });
+
   it('pages with Page Down, End, Page Up and Home', () => {
     const pages = element('.pdf-view__scroller', HTMLElement);
     press(pages, 'PageDown');
@@ -228,7 +250,7 @@ describe('PdfView', () => {
   });
 
   it('leaves the keys of the page field to the field', () => {
-    press(element('.text-field', HTMLInputElement), 'End');
+    press(element('.control-text-field', HTMLInputElement), 'End');
     expect(scrolledTo).toEqual([]);
   });
 

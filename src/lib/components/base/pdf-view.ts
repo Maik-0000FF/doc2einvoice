@@ -10,8 +10,7 @@ import ChevronUp from '@lucide/svelte/icons/chevron-up';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
 
-import type { IconDrawing } from './icon.ts';
-import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+import { type ActionDefinition, actionOfKey, type KeyPress, type Say } from './actions.ts';
 
 /** The pixels a drawn width is rounded up to, so that a small change draws nothing anew. */
 export const WIDTH_STEP = 64;
@@ -150,35 +149,8 @@ export function pageOfTyped(typed: string, count: number): number | undefined {
   return page >= 1 && page <= count ? page - 1 : undefined;
 }
 
-/** How the view gets its texts: by their names in the messages. */
-export type Say = (key: MessageKey, values?: MessageValues) => string;
-
 /** What the view can do: from its toolbar, from a key, or both. */
 export type ViewAction = 'smaller' | 'larger' | 'width' | 'previous' | 'next' | 'first' | 'last';
-
-/**
- * A key that does an action. `command` is Ctrl, or Command on macOS; `shift`
- * lets Shift be held as well, where a layout needs it to reach the key (`+`
- * on a US layout is Shift and `=`). Alt never: Ctrl and Alt is AltGr on some
- * layouts, which writes other characters.
- */
-export interface KeyBinding {
-  readonly key: string;
-  readonly command?: boolean;
-  readonly shift?: boolean;
-}
-
-/** An action of the view: its button, if it has one, and its keys. */
-export interface ActionDefinition {
-  /** The button in the toolbar: its icon, its name and what it does. */
-  readonly button?: {
-    readonly icon: IconDrawing;
-    readonly label: MessageKey;
-    readonly hint: MessageKey;
-  };
-  /** The keys that do it, in the view; the first is named in the hint. */
-  readonly keys: readonly KeyBinding[];
-}
 
 /**
  * Every action of the view, once: the toolbar, the keys and the hints are all
@@ -235,45 +207,9 @@ export function zoomText(zoom: Zoom, say: Say): string {
   return say('draft.pdf.zoomPercent', { percent: Math.round(zoom * PERCENT) });
 }
 
-/** The names of keys that are not written as they are. */
-const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
-  PageUp: 'draft.pdf.keyPageUp',
-  PageDown: 'draft.pdf.keyPageDown',
-  Home: 'draft.pdf.keyHome',
-  End: 'draft.pdf.keyEnd',
-};
-
-/**
- * The hint of a button: what it does, and the key that does it as well.
- *
- * | First key              | Keys named (English) |
- * | ---------------------- | -------------------- |
- * | Ctrl and -             | Ctrl+-               |
- * | PageDown               | Page Down            |
- * | Command and + (macOS)  | ⌘+                   |
- */
-export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
-  const hint = definition.button === undefined ? '' : say(definition.button.hint);
-  const binding = definition.keys[0];
-  if (binding === undefined) {
-    return hint;
-  }
-  const name = KEY_NAMES[binding.key];
-  const key = name === undefined ? binding.key : say(name);
-  const keys =
-    binding.command === true
-      ? say('draft.pdf.keyWith', {
-          modifier: say(macOS ? 'draft.pdf.keyCommand' : 'draft.pdf.keyCtrl'),
-          key,
-        })
-      : key;
-  return say('draft.pdf.hintWithKeys', { hint, keys });
-}
-
 /**
  * What a key pressed in the view does, or nothing: the view leaves it to the
- * window then (arrow keys scroll). The key of the number pad gives the same
- * `key` as the one of the main field.
+ * window then (arrow keys scroll).
  *
  * | Key           | Ctrl | Shift | Alt | Action                 |
  * | ------------- | ---- | ----- | --- | ---------------------- |
@@ -291,24 +227,8 @@ export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): 
  * | +             | no   | no    | no  | none                   |
  * | ArrowDown     | no   | no    | no  | none: scrolls          |
  */
-export function actionOfKey(pressed: {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly shiftKey: boolean;
-  readonly altKey: boolean;
-}): ViewAction | undefined {
-  if (pressed.altKey) {
-    return undefined;
-  }
-  const command = pressed.ctrlKey || pressed.metaKey;
-  const matches = (binding: KeyBinding): boolean =>
-    binding.key === pressed.key &&
-    (binding.command ?? false) === command &&
-    (!pressed.shiftKey || binding.shift === true);
-  return (Object.keys(VIEW_ACTIONS) as ViewAction[]).find((action) =>
-    VIEW_ACTIONS[action].keys.some(matches),
-  );
+export function viewActionOfKey(pressed: KeyPress): ViewAction | undefined {
+  return actionOfKey(VIEW_ACTIONS, pressed);
 }
 
 /**

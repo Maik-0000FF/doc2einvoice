@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, DataType, Entry, Location, Occurrence, Origin, ProblemKind,
-    Scheme, Subject, group_by_number, group_id, stands_at, term_by_number,
+    Scheme, Subject, group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,10 @@ pub enum DraftOutcome {
     /// A file was chosen for a later request before this one ended. The
     /// later one decides the draft, and this answer is not shown.
     Superseded,
+    /// The file of an entry of the files opened last is no longer there, or
+    /// the entry is not in the list. Nothing was read, and the draft held
+    /// stays as it was.
+    Gone,
 }
 
 /// Why no draft was made from a file.
@@ -275,6 +279,9 @@ pub struct DraftSlot {
     /// The occurrences of repeated groups the place lies in, outermost first,
     /// exactly as the draft names them. A change names the place by these.
     pub within: Vec<EntryPlace>,
+    /// The groups the place stands in, outermost first, each with its
+    /// occurrence where it repeats: where the form shows the place.
+    pub path: Vec<GroupStep>,
     /// Whether a value can be set at the place: false for a number that is
     /// no business term and for a term at occurrences of groups it does not
     /// stand in. What stands at such a place can only be removed.
@@ -300,6 +307,7 @@ impl DraftSlot {
             number: term,
             term: KnownTerm::of(term),
             within: within.iter().map(EntryPlace::of).collect(),
+            path: path_of(term, within),
             settable: stands_at(term, within).is_ok(),
             entries: Vec::new(),
             read: None,
@@ -307,6 +315,59 @@ impl DraftSlot {
             adjustment: None,
         }
     }
+}
+
+/// One group a place stands in, as the form shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GroupStep {
+    /// The number of the business group, 25 for BG-25, as an occurrence
+    /// names it.
+    pub group: u16,
+    /// The identifier as the standard writes it, such as `BG-25`, by which
+    /// the interface names the group.
+    pub group_identifier: String,
+    /// The place of its occurrence, counted from zero, where the group
+    /// repeats; none where it stands once.
+    #[ts(type = "number | null")]
+    pub index: Option<usize>,
+}
+
+/// Where the form shows a place: the groups its term stands in, after the
+/// model, with the occurrences the place names. A place whose term cannot
+/// stand where it is named shows where it is named.
+///
+/// | Place                                         | Path                  |
+/// |-----------------------------------------------|-----------------------|
+/// | BT-1, the invoice number                      | none                  |
+/// | BT-27, the name of the seller (BG-4)          | BG-4                  |
+/// | BT-153, the item name, in BG-25 #2            | BG-25 #2, BG-31       |
+/// | BT-153 named in no invoice line               | the occurrences named |
+/// | a number that is no business term, in BG-25 #0 | BG-25 #0             |
+fn path_of(term: u16, within: &[Occurrence]) -> Vec<GroupStep> {
+    let known = term_by_number(term).filter(|_| stands_at(term, within).is_ok());
+    let Some(known) = known else {
+        return within
+            .iter()
+            .map(|occurrence| GroupStep {
+                group: occurrence.group,
+                group_identifier: group_id(occurrence.group),
+                index: Some(occurrence.index),
+            })
+            .collect();
+    };
+    group_chain(known.group)
+        .into_iter()
+        .map(|group| GroupStep {
+            group: group.number,
+            group_identifier: group.id(),
+            index: within
+                .iter()
+                .find(|occurrence| group.repeatable && occurrence.group == group.number)
+                .map(|occurrence| occurrence.index),
+        })
+        .collect()
 }
 
 /// What stands in the way of an invoice and concerns a group.
@@ -868,8 +929,8 @@ mod tests {
 
     use super::{
         AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
-        DraftSlot, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
-        InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes,
+        DraftSlot, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem, GroupStep,
+        InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::drafting::conversion::Converted;
@@ -886,6 +947,32 @@ mod tests {
 
     fn entry(term: u16, within: &[Occurrence], text: &str) -> Entry {
         Entry::new(term, text, Origin::Rule).in_occurrences(within.to_vec())
+    }
+
+    fn step(group: u16, index: Option<usize>) -> GroupStep {
+        GroupStep {
+            group,
+            group_identifier: format!("BG-{group}"),
+            index,
+        }
+    }
+
+    #[test]
+    fn a_place_shows_in_the_groups_of_its_term() {
+        let table: [(u16, Vec<Occurrence>, Vec<GroupStep>); 5] = [
+            (bt::INVOICE_NUMBER, vec![], vec![]),
+            (bt::SELLER_NAME, vec![], vec![step(bg::SELLER, None)]),
+            (
+                bt::ITEM_NAME,
+                vec![at(bg::LINE, 2)],
+                vec![step(bg::LINE, Some(2)), step(bg::ITEM, None)],
+            ),
+            (bt::ITEM_NAME, vec![], vec![]),
+            (999, vec![at(bg::LINE, 0)], vec![step(bg::LINE, Some(0))]),
+        ];
+        for (term, within, expected) in table {
+            assert_eq!(path_of(term, &within), expected, "BT-{term} in {within:?}");
+        }
     }
 
     fn held(entries: Vec<Entry>) -> Held {

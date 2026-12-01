@@ -21,12 +21,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     busy = false,
     label,
     hint,
+    layout = 'row',
+    pressed,
+    menu,
+    badge,
     onclick,
   }: {
     /** The visible text; a button with only an icon has none and needs a `label`. */
     children?: Snippet;
     /** The icon before the text, or the button itself where it has no text. */
-    icon?: IconDrawing;
+    icon?: IconDrawing | undefined;
     /** A primary button is the main action of its view; there is one at most. */
     emphasis?: 'primary' | 'secondary';
     /** A submit button closes the dialog whose form it is in. */
@@ -43,25 +47,61 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label?: string;
     /** What pressing the button does, shown as a hint where its text does not say it. */
     hint?: string;
+    /**
+     * How icon and text stand: side by side, or the icon large above the
+     * text, as on a ribbon.
+     */
+    layout?: 'row' | 'stacked';
+    /** A button that switches something on and off: whether it is on. */
+    pressed?: boolean | undefined;
+    /**
+     * A button that opens a menu: the id of the menu, and whether it is open.
+     * The menu is named as controlled only while it is open, since only then
+     * is it there.
+     */
+    menu?: { readonly id: string; readonly open: boolean } | undefined;
+    /**
+     * A count at the corner, as the model counts the filters set on their
+     * button; none while it is zero. Its meaning belongs into the name.
+     */
+    badge?: number | undefined;
     onclick?: () => void;
   } = $props();
+
+  let element = $state<HTMLButtonElement>();
+
+  /** Puts the focus on the button, as a menu does when it closes. */
+  export function focus(): void {
+    element?.focus();
+  }
 </script>
 
 {#snippet control(describedBy: string | undefined)}
   <button
-    class="button button--{emphasis}"
-    class:button--icon={children === undefined}
-    class:button--busy={busy}
+    class="control-button control-button--{emphasis}"
+    data-control="surface"
+    class:control-button--icon={children === undefined}
+    class:control-button--busy={busy}
+    class:control-button--stacked={layout === 'stacked'}
     {type}
     disabled={disabled || busy}
+    aria-busy={busy}
     aria-label={label}
     aria-describedby={describedBy}
+    aria-pressed={pressed}
+    aria-haspopup={menu === undefined ? undefined : 'menu'}
+    aria-expanded={menu?.open}
+    aria-controls={menu?.open === true ? menu.id : undefined}
+    bind:this={element}
     {onclick}
   >
     {#if icon !== undefined}
       <Icon drawing={icon} />
     {/if}
     {@render children?.()}
+    {#if badge !== undefined && badge > 0}
+      <span class="button__badge" aria-hidden="true">{badge}</span>
+    {/if}
   </button>
 {/snippet}
 
@@ -74,45 +114,70 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/if}
 
 <style>
-  .button {
+  /* How it looks at rest; hover, focus, on, disabled and running come from
+     states.css, the ground and the frame through `--control-ground` and
+     `--control-border`. */
+  .control-button {
+    --control-ground: var(--color-control-fill);
+    --control-border: var(--color-control-border);
+
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
-    border: var(--border-width) solid var(--color-control-border);
+    border-width: var(--border-width);
+    border-style: solid;
     border-radius: var(--radius-md);
-    background: var(--color-control-fill);
-    cursor: pointer;
   }
 
-  .button--primary {
-    padding: var(--space-sm) var(--space-lg);
-    font-weight: var(--font-weight-bold);
-    border-color: var(--color-accent);
+  /* The count at the corner: the accent, small letters, round. */
+  .button__badge {
+    position: absolute;
+    top: calc(-1 * var(--space-xs));
+    right: calc(-1 * var(--space-xs));
+    min-width: var(--badge-size);
+    height: var(--badge-size);
+    padding: 0 var(--space-xxs);
+    box-sizing: border-box;
+    border-radius: calc(var(--badge-size) / 2);
     background: var(--color-accent);
     color: var(--color-on-accent);
+    font-size: var(--font-size-xxs);
+    line-height: var(--badge-size);
+    text-align: center;
   }
 
-  .button--secondary {
+  /* The main action keeps its accent under the pointer. */
+  .control-button--primary {
+    --control-ground: var(--color-accent);
+    --control-border: var(--color-accent);
+    --control-hover-ground: var(--color-accent);
+
+    --control-ink: var(--color-on-accent);
+
+    padding: var(--space-sm) var(--space-lg);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .control-button--secondary {
     padding: var(--space-xs) var(--space-md);
   }
 
   /* A button that is only an icon is as high as one with text, and square. */
-  .button--icon {
+  .control-button--icon {
     padding: var(--space-xs);
   }
 
-  .button:disabled {
-    color: var(--color-text-muted);
-    cursor: not-allowed;
-  }
+  /* On a ribbon: the icon large above the text, the text small below, no
+     ground and no frame at rest, as the model draws it. */
+  .control-button--stacked {
+    --control-ground: transparent;
+    --control-border: transparent;
 
-  /* A main action that cannot be pressed looks like any other that cannot. */
-  .button--primary:disabled {
-    border-color: var(--color-control-border);
-    background: var(--color-control-fill);
-  }
-
-  .button--busy:disabled {
-    cursor: progress;
+    flex-direction: column;
+    gap: var(--space-xxs);
+    min-width: var(--ribbon-button-min-width);
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--font-size-sm);
   }
 </style>

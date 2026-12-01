@@ -221,6 +221,16 @@ export function withoutProblem(shown: Shown, key: string): Shown {
 }
 
 /**
+ * What is shown once the notation changes: the refusals of fields are
+ * dropped, as the fields drop the texts they concern; what the core said
+ * stays.
+ */
+export function withoutRefusals(shown: Shown, isRefusal: (problem: Message) => boolean): Shown {
+  const problems = new Map([...shown.problems].filter(([, problem]) => !isRefusal(problem)));
+  return problems.size === shown.problems.size ? shown : { draft: shown.draft, problems };
+}
+
+/**
  * Where the values of a place were found on the pages: the values it holds
  * and, once changed, the ones read, each place once. A value typed or worked
  * out has no place.

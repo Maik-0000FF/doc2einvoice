@@ -3,15 +3,34 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one heading of the window, above every other.
-  const { text }: { text: string } = $props();
+  // The one heading of a page, above every other, with an optional line of
+  // hint below it that says what can be done there.
+  const { text, hint }: { text: string; hint?: string | undefined } = $props();
 </script>
 
-<h1 class="title">{text}</h1>
+<hgroup class="page-title">
+  <h1 class="page-title__text">{text}</h1>
+  {#if hint !== undefined}
+    <p class="page-title__hint">{hint}</p>
+  {/if}
+</hgroup>
 
 <style>
-  .title {
-    font-size: var(--font-size-xl);
+  .page-title {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    margin: 0;
+  }
+
+  .page-title__text {
+    margin: 0;
+    font-size: var(--font-size-title);
     font-weight: var(--font-weight-bold);
+  }
+
+  .page-title__hint {
+    margin: 0;
+    color: var(--color-text-muted);
   }
 </style>

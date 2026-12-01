@@ -1,0 +1,230 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The menu with real elements: what opens it, where the focus goes, and what
+// closes it.
+//
+// | What the user does                    | Expected                               |
+// | ------------------------------------- | -------------------------------------- |
+// | clicks the button                     | open, focus on the first entry         |
+// | presses down twice, then Enter        | the third entry chosen, focus back     |
+// | presses Escape                        | closed, focus back on the button       |
+// | clicks a disabled entry               | nothing chosen, stays open             |
+// | clicks beside the menu                | closed                                 |
+// | moves the focus out of the menu       | closed                                 |
+// | ticks an entry to tick                | chosen, stays open                     |
+
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import Menu from './Menu.svelte';
+import type { MenuEntry } from './menu.ts';
+
+type Id = 'open' | 'check' | 'about' | 'quit';
+
+const ENTRIES: readonly MenuEntry<Id>[] = [
+  { kind: 'item', id: 'open', label: 'Open', disabled: false, keys: 'Ctrl+O' },
+  { kind: 'item', id: 'check', label: 'Check', disabled: false },
+  { kind: 'separator' },
+  { kind: 'item', id: 'about', label: 'About', disabled: true },
+  { kind: 'item', id: 'quit', label: 'Quit', disabled: false },
+];
+
+let target: HTMLElement;
+let outside: HTMLButtonElement;
+let component: ReturnType<typeof mount> | undefined;
+let chosen: string[];
+
+function trigger(): HTMLButtonElement {
+  const found = target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  if (found === null) {
+    throw new Error('no menu button');
+  }
+  return found;
+}
+
+function entries(): HTMLElement[] {
+  return [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+}
+
+function press(key: string): void {
+  document.activeElement?.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  );
+  flushSync();
+}
+
+beforeEach(() => {
+  chosen = [];
+  target = document.createElement('div');
+  outside = document.createElement('button');
+  document.body.append(target, outside);
+  component = mount(Menu, {
+    target,
+    props: {
+      label: 'File',
+      entries: ENTRIES,
+      onchoose: (id: unknown) => {
+        chosen.push(String(id));
+      },
+    },
+  });
+  flushSync();
+});
+
+afterEach(() => {
+  if (component !== undefined) {
+    void unmount(component);
+  }
+  target.remove();
+  outside.remove();
+});
+
+describe('Menu', () => {
+  it('opens on a click with the focus on the first entry', () => {
+    trigger().click();
+    flushSync();
+    expect(trigger().getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelector('[role="menu"]')?.id).toBe(trigger().getAttribute('aria-controls'));
+    expect(document.activeElement).toBe(entries()[0]);
+    expect(target.querySelectorAll('[role="separator"]')).toHaveLength(1);
+  });
+
+  it('chooses the entry the keys are on, and gives the focus back', () => {
+    trigger().focus();
+    press('ArrowDown');
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(document.activeElement).toBe(entries()[2]);
+    press('ArrowDown');
+    press('Enter');
+    expect(chosen).toEqual(['quit']);
+    expect(entries()).toHaveLength(0);
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('closes on Escape, with the focus back on the button', () => {
+    trigger().click();
+    flushSync();
+    press('Escape');
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('does not choose a disabled entry', () => {
+    trigger().click();
+    flushSync();
+    entries()[2]?.click();
+    flushSync();
+    expect(chosen).toEqual([]);
+    expect(entries()).toHaveLength(4);
+    expect(entries()[2]?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('closes on a click beside it', () => {
+    trigger().click();
+    flushSync();
+    outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    flushSync();
+    expect(entries()).toHaveLength(0);
+  });
+
+  it('closes when the focus leaves it', () => {
+    trigger().click();
+    flushSync();
+    outside.focus();
+    flushSync();
+    expect(entries()).toHaveLength(0);
+  });
+
+  it('shows the keys of an entry', () => {
+    trigger().click();
+    flushSync();
+    expect(entries()[0]?.textContent).toContain('Ctrl+O');
+  });
+});
+
+describe('Menu with entries to tick', () => {
+  const TICKED: readonly MenuEntry<string>[] = [
+    {
+      kind: 'group',
+      label: 'Page',
+      items: [
+        {
+          kind: 'item',
+          id: 'all',
+          label: 'All pages',
+          disabled: false,
+          check: 'radio',
+          checked: true,
+        },
+        {
+          kind: 'item',
+          id: 'one',
+          label: 'Page 1',
+          disabled: false,
+          check: 'radio',
+          checked: false,
+        },
+      ],
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      id: 'problems',
+      label: 'Only problems',
+      disabled: false,
+      check: 'box',
+      checked: false,
+      count: '3',
+    },
+  ];
+  let ticked: ReturnType<typeof mount> | undefined;
+  let host: HTMLElement;
+  let picked: string[];
+
+  beforeEach(() => {
+    picked = [];
+    host = document.createElement('div');
+    document.body.append(host);
+    ticked = mount(Menu<string>, {
+      target: host,
+      props: {
+        label: 'Filter',
+        entries: TICKED,
+        onchoose: (id: string) => {
+          picked.push(id);
+        },
+      },
+    });
+    flushSync();
+    host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click();
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (ticked !== undefined) {
+      void unmount(ticked);
+    }
+    host.remove();
+  });
+
+  it('names the choices of a group as a group, and says which are ticked', () => {
+    const group = host.querySelector('[role="group"]');
+    expect(document.getElementById(group?.getAttribute('aria-labelledby') ?? '')?.textContent).toBe(
+      'Page',
+    );
+    const radios = [...host.querySelectorAll('[role="menuitemradio"]')];
+    expect(radios.map((each) => each.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    const box = host.querySelector('[role="menuitemcheckbox"]');
+    expect(box?.getAttribute('aria-checked')).toBe('false');
+    expect(box?.textContent).toContain('3');
+  });
+
+  it('stays open when an entry is ticked', () => {
+    host.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.click();
+    flushSync();
+    expect(picked).toEqual(['problems']);
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+  });
+});

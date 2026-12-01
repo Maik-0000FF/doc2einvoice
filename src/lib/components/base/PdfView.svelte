@@ -38,16 +38,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the row with the focus is changed             | frames anew, does not scroll   |
   // | a row without places takes the focus          | no frame, does not scroll      |
   // | a row takes the focus before the pages have a size | scrolls once they have one |
+  import { scrollArea } from './scroll-area.ts';
   import { onMount, tick, untrack } from 'svelte';
 
+  import { millisecondsOf } from '#lib/styles/time.ts';
+
+  import { hintOf, MAC_OS, type Say } from './actions.ts';
   import Button from './Button.svelte';
   import Note from './Note.svelte';
+  import { whenDensityChanges } from './screen.ts';
   import {
-    actionOfKey,
     anchorAt,
     drawnWidth,
     FIRST_ZOOM,
-    hintOf,
     markBox,
     nextStep,
     pageAt,
@@ -56,6 +59,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     scrollFor,
     scrollToShow,
     TOOLBAR,
+    viewActionOfKey,
     VIEW_ACTIONS,
     WHEEL_STEP,
     ZOOM_CHOICES,
@@ -64,7 +68,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
   import Toolbar from './Toolbar.svelte';
-  import { millisecondsOf } from './tooltip.ts';
 
   import type { RevertedBy } from './TextField.svelte';
   import type {
@@ -72,7 +75,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PageBox,
     PageMark,
     PageSize,
-    Say,
     ToolbarItem,
     ViewAction,
     Zoom,
@@ -85,6 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pointed = [],
     focused = [],
     focusedKey,
+    onpage,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -98,6 +101,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focused?: readonly PageMark[];
     /** What tells the row being edited apart; the view scrolls when it changes. */
     focusedKey?: string | undefined;
+    /**
+     * Reports the page at the top of the view, counted from zero, once the
+     * view has come to rest on it: not at every page scrolled past.
+     */
+    onpage?: (page: number) => void;
   } = $props();
 
   /** The kinds of marks, each drawn with its own look. */
@@ -107,8 +115,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const REDRAW_PAUSE_TOKEN = '--pdf-redraw-pause';
   /** How far beyond the view a page is still drawn: one view above and below. */
   const REACH = '100% 0px';
-  /** Whether the keys are named as on macOS, with Command for Ctrl. */
-  const MAC_OS = navigator.userAgent.includes('Mac');
   /** Lets the name of the zoom name its choice list. */
   const zoomId = $props.id();
 
@@ -117,6 +123,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let innerWidth = $state(0);
   let innerHeight = $state(0);
   let inset = $state(0);
+  // The padding across and down, both sides together: the scroll area adds
+  // room for its bars on the right and at the bottom, so the sides differ.
+  let padding = $state({ across: 0, down: 0 });
   let density = $state(window.devicePixelRatio);
   let zoom = $state<Zoom>(FIRST_ZOOM);
   let current = $state(0);
@@ -138,7 +147,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const pageElements: HTMLElement[] = [];
 
   const scale = $derived(
-    scaleOf(zoom, pages, { width: innerWidth - 2 * inset, height: innerHeight - 2 * inset }),
+    scaleOf(zoom, pages, {
+      width: innerWidth - padding.across,
+      height: innerHeight - padding.down,
+    }),
   );
   const zoomOptions = $derived(
     ZOOM_CHOICES.map((choice) => ({ value: String(choice), label: zoomText(choice, say) })),
@@ -230,7 +242,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onkeydown(event: KeyboardEvent): void {
-    const action = actionOfKey(event);
+    const action = viewActionOfKey(event);
     if (action !== undefined) {
       event.preventDefault();
       act(action);
@@ -306,17 +318,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
-  // Follows a move of the window to a screen of another pixel density.
+  // Reports the page shown once the view has rested on it for the pause it
+  // waits before drawing anew.
   $effect(() => {
-    const query = window.matchMedia(`(resolution: ${String(density)}dppx)`);
-    const moved = (): void => {
-      density = window.devicePixelRatio;
-    };
-    query.addEventListener('change', moved);
+    const page = current;
+    if (scroller === undefined || onpage === undefined) {
+      return undefined;
+    }
+    const pause = millisecondsOf(getComputedStyle(scroller).getPropertyValue(REDRAW_PAUSE_TOKEN));
+    const timer = setTimeout(() => {
+      onpage(page);
+    }, pause);
     return () => {
-      query.removeEventListener('change', moved);
+      clearTimeout(timer);
     };
   });
+
+  // Follows a move of the window to a screen of another pixel density.
+  $effect(() =>
+    whenDensityChanges(density, (now: number) => {
+      density = now;
+    }),
+  );
 
   // Draws the pages near the view at their current width, after the pause.
   $effect(() => {
@@ -363,7 +386,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   onMount(() => {
     if (scroller !== undefined) {
-      inset = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+      const style = getComputedStyle(scroller);
+      const side = (value: string): number => Number.parseFloat(value) || 0;
+      inset = side(style.paddingTop);
+      padding = {
+        across: side(style.paddingLeft) + side(style.paddingRight),
+        down: side(style.paddingTop) + side(style.paddingBottom),
+      };
     }
     if (typeof IntersectionObserver === 'undefined') {
       pages.forEach((_, index) => {
@@ -458,6 +487,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="pdf-view__scroller"
+    {@attach scrollArea('both')}
     role="region"
     aria-label={say('draft.pdf.view')}
     tabindex="0"
@@ -519,10 +549,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: 1;
     box-sizing: border-box;
     min-height: 0;
-    overflow: auto;
     padding: var(--space-sm);
     background: var(--color-pdf-ground);
-    scrollbar-gutter: stable;
   }
 
   /* At least as wide as the view, and as wide as the widest page beyond it:

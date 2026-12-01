@@ -46,16 +46,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // description of the control as soon as the control is focused.
   import { type Snippet, untrack } from 'svelte';
 
-  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, millisecondsOf, placeHint } from './tooltip.ts';
+  import { millisecondsOf } from '#lib/styles/time.ts';
+
+  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN, placeHint } from './tooltip.ts';
 
   const {
     text,
     wide = false,
+    atPointer = false,
     children,
   }: {
     text: string;
     /** The control fills the width it is given, as a text field does. */
     wide?: boolean;
+    /**
+     * The hint stands where the pointer is on the control, not at its left
+     * edge: for a wide control such as a row, as hover texts of desktop
+     * programs do. Shown by the keyboard, it stands at the left edge.
+     */
+    atPointer?: boolean;
     /** Draws the control; it is given the identifier of the hint to name in `aria-describedby`. */
     children: Snippet<[string]>;
   } = $props();
@@ -118,6 +127,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         { width: shown.offsetWidth, height: shown.offsetHeight },
         gap,
         { width: window.innerWidth, height: window.innerHeight },
+        atPointer && hovered ? pointerLeft : undefined,
       );
       place = { ...box, top: box.top - gap };
     };
@@ -129,6 +139,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       window.removeEventListener('resize', measure);
     };
   });
+
+  // Where the pointer is on the control, for a hint placed there.
+  let pointerLeft = $state<number>();
 
   function leave(): void {
     if (!hovered && !focused) {
@@ -144,8 +157,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   bind:this={around}
   class="tooltip"
   class:tooltip--wide={wide}
-  onpointerenter={() => {
+  onpointerenter={(event) => {
     hovered = true;
+    pointerLeft = event.clientX;
+  }}
+  onpointermove={(event) => {
+    // Followed only until the hint shows; then it stays where it stands.
+    if (!visible) {
+      pointerLeft = event.clientX;
+    }
   }}
   onpointerleave={() => {
     hovered = false;
@@ -215,15 +235,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: block;
   }
 
-  /* A disabled control lets the pointer through to the element around it,
-     which shows the hint. */
-  .tooltip :global(:disabled) {
-    pointer-events: none;
-  }
-
-  .tooltip:has(:global(:disabled)) {
-    cursor: not-allowed;
-  }
+  /* A disabled control lets the pointer through to this element, which
+     shows the hint: set in states.css with the other states. */
 
   /* Hidden, a hint stands at the top left of the window, out of every
      area, until it is placed. */
@@ -231,7 +244,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: fixed;
     top: 0;
     left: 0;
-    z-index: var(--tooltip-layer);
+    z-index: var(--layer-tooltip);
     box-sizing: border-box;
     width: max-content;
     max-width: var(--tooltip-width);
@@ -245,7 +258,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-regular);
     text-align: left;
-    white-space: normal;
+    /* A line break in the text starts a new line: a title above its text. */
+    white-space: pre-line;
     visibility: hidden;
   }
 

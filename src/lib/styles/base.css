@@ -55,6 +55,73 @@ textarea {
   outline-offset: var(--focus-ring-offset);
 }
 
+/* Every area that scrolls is one (scroll-area.ts): it scrolls along the axes
+   it names, and the bar of the system is hidden; its own bar is drawn there
+   and here, the same in every area. */
+[data-scroll-area='y'] {
+  overflow-y: auto;
+}
+
+[data-scroll-area='x'] {
+  overflow-x: auto;
+}
+
+[data-scroll-area='both'] {
+  overflow: auto;
+}
+
+[data-scroll-area] {
+  scrollbar-width: none;
+}
+
+[data-scroll-area]::-webkit-scrollbar {
+  display: none;
+}
+
+/* A bar stands over the room its area keeps beside the content, hidden at
+   rest; it shows while its area scrolls and a moment after, while the pointer
+   is on it, and while its thumb is dragged. */
+.scroll-bar {
+  position: absolute;
+  z-index: var(--layer-scroll-bar);
+  opacity: 0;
+  transition: opacity var(--scrollbar-fade);
+}
+
+.scroll-bar:hover,
+.scroll-bar[data-scrolling],
+.scroll-bar[data-dragging] {
+  opacity: 1;
+}
+
+/* The thumb moves by its transform alone, so that it follows the content
+   without laying out anything anew. */
+.scroll-bar__thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  inset-inline: var(--scrollbar-inset);
+  border-radius: calc(var(--scrollbar-size) / 2);
+  background: var(--color-scrollbar);
+}
+
+/* Across, the thumb moves along its left edge; its inset is in its move. */
+.scroll-bar--x > .scroll-bar__thumb {
+  inset-block: var(--scrollbar-inset);
+  right: auto;
+  left: 0;
+}
+
+/* In the high contrast of the system, the colours of the page give way to
+   those of the system: the thumb takes the colour of its text, so that it
+   stands out from any ground. */
+@media (forced-colors: active) {
+  .scroll-bar__thumb {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 /* A path, an address or an identifier is one word that may be longer than the
    space it is shown in. The building blocks take this rule from here. */
 .long-words {

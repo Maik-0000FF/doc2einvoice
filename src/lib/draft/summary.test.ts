@@ -212,6 +212,7 @@ describe('the texts of the conversion', () => {
       number: 1,
       term: null,
       within: [],
+      path: [],
       settable: true,
       entries: [],
       read: null,

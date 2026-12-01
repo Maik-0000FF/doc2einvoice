@@ -25,10 +25,16 @@ pub mod commands;
 pub mod drafting;
 pub mod file;
 pub mod notices;
+pub mod preview;
+pub mod recent;
+pub mod reveal;
+pub mod settings;
 // Only the watch over the web view shows a text, and only Linux has one.
 #[cfg(target_os = "linux")]
 mod texts;
 mod web_view;
+
+use tauri::Manager;
 
 /// How a run of the application ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,19 +71,59 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(drafting::session::DraftSession::default())
         .manage(drafting::pages::DrawingTurns::default())
         .register_asynchronous_uri_scheme_protocol(commands::PAGE_SCHEME, commands::answer_page)
+        .register_asynchronous_uri_scheme_protocol(
+            preview::PREVIEW_SCHEME,
+            commands::answer_preview,
+        )
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::check_invoice,
             commands::check_invoice_again,
+            commands::check_recent,
             commands::check_start_file,
+            commands::close_window,
             commands::draft_invoice,
+            commands::draft_recent,
+            commands::forget_all_recent,
+            commands::forget_recent,
             commands::library_notices,
+            commands::recent_files,
+            commands::reveal_recent,
+            commands::settings,
+            commands::keep_settings,
             commands::remove_draft_value,
             commands::restore_draft_value,
             commands::set_draft_profile,
             commands::set_draft_value,
         ])
-        .setup(move |app| Ok(watch_at_setup.start(app.handle())?))
+        .setup(move |app| {
+            // The list of the files opened last is kept in the data folder of
+            // the application; without one, it is held for this run only.
+            let kept = app
+                .path()
+                .app_data_dir()
+                .ok()
+                .map(|folder| folder.join(recent::RECENT_FILE));
+            let home = app.path().home_dir().ok();
+            app.manage(recent::RecentFiles::load(kept, home));
+            // The pictures of the list are kept in the cache folder; without
+            // one, they are drawn each time.
+            let pictures = app
+                .path()
+                .app_cache_dir()
+                .ok()
+                .map(|folder| folder.join(preview::PREVIEW_FOLDER));
+            app.manage(preview::Previews::new(pictures));
+            // The settings are kept in the configuration folder, apart from
+            // the list of files opened last in the data folder.
+            let settings = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|folder| folder.join(settings::SETTINGS_FILE));
+            app.manage(settings::SettingsStore::load(settings));
+            Ok(watch_at_setup.start(app.handle())?)
+        })
         .build(tauri::generate_context!())?;
 
     // The status the event loop names is not looked at: how the run ended is

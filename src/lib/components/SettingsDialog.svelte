@@ -1,0 +1,353 @@
+<!--
+SPDX-FileCopyrightText: Maik-0000FF
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script lang="ts">
+  // The settings, as the model lays them out: pages chosen on the left, the
+  // page on the right, and below them Cancel, Apply and OK, with a button
+  // that sets the page shown back to its defaults. A change shows at once
+  // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
+  // settings again (settings.svelte.ts).
+  import { scrollArea } from './base/scroll-area.ts';
+  import Columns2 from '@lucide/svelte/icons/columns-2';
+  import Palette from '@lucide/svelte/icons/palette';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+
+  import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
+  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
+  import type { MessageKey } from '#lib/i18n/translate.ts';
+  import type { Appearance } from '#lib/ipc/bindings/Appearance.ts';
+  import type { Language } from '#lib/ipc/bindings/Language.ts';
+  import type { MarkColor } from '#lib/ipc/bindings/MarkColor.ts';
+  import type { Notation } from '#lib/ipc/bindings/Notation.ts';
+  import type { PdfSide } from '#lib/ipc/bindings/PdfSide.ts';
+  import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
+
+  import Button from './base/Button.svelte';
+  import Dialog from './base/Dialog.svelte';
+  import type { IconDrawing } from './base/icon.ts';
+  import Note from './base/Note.svelte';
+  import PageList from './base/PageList.svelte';
+  import PageTitle from './base/PageTitle.svelte';
+  import Segments from './base/Segments.svelte';
+  import Select from './base/Select.svelte';
+  import SettingsRow from './base/SettingsRow.svelte';
+  import Checkbox from './base/Checkbox.svelte';
+  import Section from './base/Section.svelte';
+  import Swatches from './base/Swatches.svelte';
+
+  let { open = $bindable(false) }: { open?: boolean } = $props();
+
+  type PageId = 'general' | 'appearance' | 'workspace';
+
+  /** The pages, from top to bottom, and the settings each one holds. */
+  const PAGES: readonly {
+    readonly id: PageId;
+    readonly label: MessageKey;
+    readonly hint: MessageKey;
+    readonly icon: IconDrawing;
+    readonly settings: readonly (keyof Settings)[];
+  }[] = [
+    {
+      id: 'general',
+      label: 'settings.general',
+      hint: 'settings.generalHint',
+      icon: SlidersHorizontal,
+      settings: ['language', 'notation'],
+    },
+    {
+      id: 'appearance',
+      label: 'settings.appearance',
+      hint: 'settings.appearanceHint',
+      icon: Palette,
+      settings: ['appearance', 'markFillShown', 'markFill', 'markFrameShown', 'markFrame'],
+    },
+    {
+      id: 'workspace',
+      label: 'settings.workspace',
+      hint: 'settings.workspaceHint',
+      icon: Columns2,
+      settings: ['pdfSide', 'pdfShare'],
+    },
+  ];
+
+  const LANGUAGES: readonly { value: Language; label: MessageKey }[] = [
+    { value: 'system', label: 'settings.languageSystem' },
+    { value: 'german', label: 'settings.languageGerman' },
+    { value: 'english', label: 'settings.languageEnglish' },
+  ];
+
+  const NOTATIONS: readonly Exclude<Notation, 'automatic'>[] = ['de-DE', 'de-CH', 'en-GB', 'en-US'];
+
+  const APPEARANCES: readonly { value: Appearance; label: MessageKey }[] = [
+    { value: 'system', label: 'settings.appearanceSystem' },
+    { value: 'light', label: 'settings.appearanceLight' },
+    { value: 'dark', label: 'settings.appearanceDark' },
+  ];
+
+  const PDF_SIDES: readonly { value: PdfSide; label: MessageKey }[] = [
+    { value: 'left', label: 'settings.pdfLeft' },
+    { value: 'right', label: 'settings.pdfRight' },
+  ];
+
+  /** The colours of the marks as fields, as a highlighter or as a frame. */
+  function markOptions(part: MarkPart): { value: MarkColor; label: string; color: string }[] {
+    return MARK_COLORS.map((color) => ({
+      value: color,
+      label: i18n.t(MARK_COLOR_LABELS[color]),
+      color: `var(${markToken(color, part)})`,
+    }));
+  }
+
+  /** The number and the day each notation shows as its example. */
+  const EXAMPLE_NUMBER = '1234.5';
+  const EXAMPLE_DAY = '2026-12-31';
+
+  const PANEL_ID = $props.id();
+
+  let page = $state<PageId>('general');
+  let keeping = $state(false);
+  let failure = $state<string>();
+
+  const shownPage = $derived(PAGES.find((each) => each.id === page) ?? PAGES[0]);
+
+  /** How a notation writes the examples: `1.234,50 · 31.12.2026`. */
+  function example(notation: string): string {
+    return joinParts([
+      showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES),
+      showDay(EXAMPLE_DAY, notation),
+    ]);
+  }
+
+  const notationOptions = $derived.by(() => {
+    const regions = new Intl.DisplayNames([i18n.locale], { type: 'region' });
+    const options: { value: Notation; label: string }[] = [
+      {
+        value: 'automatic' satisfies Notation,
+        label: i18n.t('settings.notationSystem', {
+          example: example(resolveNotation(navigator.languages)),
+        }),
+      },
+      ...NOTATIONS.map((notation) => ({
+        value: notation,
+        label: i18n.t('settings.notationRegion', {
+          region: regions.of(notation.slice(notation.indexOf('-') + 1)) ?? notation,
+          example: example(notation),
+        }),
+      })),
+    ];
+    return options;
+  });
+
+  function cancel(): void {
+    failure = undefined;
+    settings.cancel();
+  }
+
+  async function apply(): Promise<boolean> {
+    keeping = true;
+    failure = undefined;
+    try {
+      await settings.apply();
+      return true;
+    } catch (error: unknown) {
+      failure = i18n.t('settings.keepFailed', { error: String(error) });
+      return false;
+    } finally {
+      keeping = false;
+    }
+  }
+
+  function pageDefaults(): void {
+    const defaults: Partial<Settings> = {};
+    for (const key of shownPage?.settings ?? []) {
+      Object.assign(defaults, { [key]: DEFAULT_SETTINGS[key] });
+    }
+    settings.show(defaults);
+  }
+</script>
+
+<Dialog
+  bind:open
+  form="panes"
+  title={i18n.t('settings.title')}
+  closeLabel={i18n.t('settings.close')}
+  oncancel={cancel}
+>
+  <PageList
+    label={i18n.t('settings.pages')}
+    pages={PAGES.map((each) => ({ id: each.id, label: i18n.t(each.label), icon: each.icon }))}
+    bind:chosen={page}
+    panel={PANEL_ID}
+  />
+  <div class="settings__page" id={PANEL_ID} role="tabpanel" {@attach scrollArea('y')}>
+    {#if shownPage !== undefined}
+      <PageTitle text={i18n.t(shownPage.label)} hint={i18n.t(shownPage.hint)} />
+    {/if}
+    {#if page === 'general'}
+      <Section key="language" title={i18n.t('settings.languageSection')}>
+        <SettingsRow label={i18n.t('settings.language')}>
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.language}
+              options={LANGUAGES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              onchange={(language: Language) => {
+                settings.show({ language });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow label={i18n.t('settings.notation')} hint={i18n.t('settings.notationHint')}>
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.notation}
+              options={notationOptions}
+              onchange={(notation: Notation) => {
+                settings.show({ notation });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+    {:else if page === 'appearance'}
+      <Section key="theme" title={i18n.t('settings.themeSection')}>
+        <SettingsRow label={i18n.t('settings.theme')}>
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={APPEARANCES.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              bind:value={
+                () => settings.shown.appearance,
+                (appearance: Appearance) => {
+                  settings.show({ appearance });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="marks" title={i18n.t('settings.marksSection')}>
+        <SettingsRow label={i18n.t('settings.markFill')} hint={i18n.t('settings.markFillHint')}>
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.markShown')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.markFillShown,
+                (markFillShown: boolean) => {
+                  settings.show({ markFillShown });
+                }
+              }
+            />
+            <Swatches
+              {id}
+              labelledBy="{id}-label"
+              disabled={!settings.shown.markFillShown}
+              options={markOptions('fill')}
+              bind:value={
+                () => settings.shown.markFill,
+                (markFill: MarkColor) => {
+                  settings.show({ markFill });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow label={i18n.t('settings.markFrame')} hint={i18n.t('settings.markFrameHint')}>
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.markShown')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.markFrameShown,
+                (markFrameShown: boolean) => {
+                  settings.show({ markFrameShown });
+                }
+              }
+            />
+            <Swatches
+              {id}
+              labelledBy="{id}-label"
+              disabled={!settings.shown.markFrameShown}
+              options={markOptions('frame')}
+              bind:value={
+                () => settings.shown.markFrame,
+                (markFrame: MarkColor) => {
+                  settings.show({ markFrame });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+    {:else}
+      <Section key="pdf" title={i18n.t('settings.pdfSection')}>
+        <SettingsRow label={i18n.t('settings.pdfSide')} hint={i18n.t('settings.pdfSideHint')}>
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={PDF_SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              bind:value={
+                () => settings.shown.pdfSide,
+                (pdfSide: PdfSide) => {
+                  settings.show({ pdfSide });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+    {/if}
+  </div>
+
+  {#snippet actionsStart()}
+    <Button onclick={pageDefaults}>{i18n.t('settings.pageDefaults')}</Button>
+  {/snippet}
+  {#snippet actions()}
+    {#if failure !== undefined}
+      <Note tone="danger">{failure}</Note>
+    {/if}
+    <Button
+      onclick={() => {
+        cancel();
+        open = false;
+      }}
+    >
+      {i18n.t('settings.cancel')}
+    </Button>
+    <Button busy={keeping} disabled={!settings.changed} onclick={() => void apply()}>
+      {i18n.t('settings.apply')}
+    </Button>
+    <Button
+      emphasis="primary"
+      busy={keeping}
+      onclick={() => {
+        void apply().then((kept) => {
+          if (kept) {
+            open = false;
+          }
+        });
+      }}
+    >
+      {i18n.t('settings.ok')}
+    </Button>
+  {/snippet}
+</Dialog>
+
+<style>
+  .settings__page {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-md) var(--space-lg);
+  }
+</style>

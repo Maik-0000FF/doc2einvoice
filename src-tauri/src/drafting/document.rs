@@ -19,6 +19,13 @@ pub const PDF_EXTENSION: &str = "pdf";
 /// for an invoice.
 const LIMITS: Limits = Limits::DEFAULT;
 
+/// The largest PDF that is read, in bytes: also for a picture of its first
+/// page, which reads the same file.
+#[must_use]
+pub fn largest_bytes() -> u64 {
+    bytes(LIMITS.bytes)
+}
+
 /// A PDF read into memory.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfDocument {
@@ -50,7 +57,7 @@ pub struct PdfDocument {
 ///
 /// Returns the [`DraftRefusal`] that says why the file was not read.
 pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
-    let read = file::read(path, bytes(LIMITS.bytes))?;
+    let read = file::read(path, largest_bytes())?;
     let pages = read_within(&read.bytes, LIMITS)?;
     if pages.iter().all(|page| page.glyphs.is_empty()) {
         return Err(DraftRefusal::NoText);

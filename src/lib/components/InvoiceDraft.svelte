@@ -14,8 +14,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // for the profile chosen. Where a value cannot stand, because the number is
   // no term or the term does not stand in those groups, nothing can be typed
   // or taken over; what stands there can only be removed.
+  //
+  // The window starts a reading with `open` and shows or hides the PDF with
+  // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
+  // where these stand.
+  import { scrollArea } from './base/scroll-area.ts';
+  import { untrack } from 'svelte';
+
+  import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
-  import { type FieldForm, fieldForm } from '#lib/draft/fields.ts';
+  import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
+  import {
+    ALL_PAGES,
+    countWith,
+    type FilterContext,
+    type FormFilter,
+    filtersInForce,
+    hiddenProblems,
+    keeps,
+    NO_FILTER,
+    type PageChoice,
+    VISIBLE_PAGE,
+  } from '#lib/draft/filters.ts';
+  import { type FormSection, formSections } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
   import {
     answered,
@@ -30,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pagesOf,
     refusedAtField,
     withoutProblem,
+    withoutRefusals,
     schemeOf,
     type Shown,
     shownOf,
@@ -41,6 +63,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     draftRefusalMessage,
     ORIGIN_KEYS,
     pageNoteMessages,
+    occurrenceNumber,
     pageOf,
     placeOf,
     codeListKey,
@@ -49,6 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     problemTone,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
@@ -61,6 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
+  import { draftRecent } from '#lib/ipc/recent-files.ts';
   import {
     type DraftPlace,
     removeDraftValue,
@@ -70,6 +95,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
+  import Funnel from '@lucide/svelte/icons/funnel';
+  import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash from '@lucide/svelte/icons/trash';
 
@@ -79,21 +106,75 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
+  import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
-  import Table from './base/Table.svelte';
-  import type { RowKey, TableColumn } from './base/table.ts';
+  import Field from './base/Field.svelte';
+  import Menu from './base/Menu.svelte';
+  import type { MenuEntry } from './base/menu.ts';
+  import FieldArea from './base/FieldArea.svelte';
+  import Section from './base/Section.svelte';
   import TextField from './base/TextField.svelte';
-  import Tooltip from './base/Tooltip.svelte';
 
-  // While a file is read, nothing starts another reading. The file dialog
-  // does not block the window on every system, so the interface does it
-  // itself. The core lets go of the draft shown as soon as a file is chosen,
-  // so nothing in the table can be changed meanwhile either.
-  let busy = $state(false);
+  let {
+    busy = $bindable(false),
+    pdfShown = $bindable(true),
+    showing = $bindable(false),
+    openName = $bindable(),
+    onanswered,
+  }: {
+    /**
+     * A file is read, and nothing starts another reading meanwhile. The file
+     * dialog does not block the window on every system, so the interface
+     * does it itself. The core lets go of the draft shown as soon as a file
+     * is chosen, so nothing in the table can be changed meanwhile either.
+     */
+    busy?: boolean;
+    /** The pages are shown beside the form until the user hides them. */
+    pdfShown?: boolean;
+    /**
+     * A draft is shown, so there is a PDF to show beside it. A refusal or a
+     * failure alone is no draft: its note stands, and nothing else.
+     */
+    showing?: boolean;
+    /** The name of the PDF whose draft is shown. */
+    openName?: string | undefined;
+    /**
+     * A reading ended with an answer to show: a draft, a refusal, or a file
+     * of the list that is gone. A cancelled dialog is none.
+     */
+    onanswered?: () => void;
+  } = $props();
   let shown = $state<Shown>();
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
+  // Set if a file of the list was asked for that is no longer there.
+  let gone = $state(false);
+  // Where the PDF stands beside the form, and its share of the width, as the
+  // settings hold them; the share in thousandths there. While the line is
+  // moved, the share follows it here, and is kept once the line is set. It
+  // stays while the PDF is hidden, for when it is shown again.
+  const pdfRight = $derived(settings.shown.pdfSide === 'right');
+  let pdfShare = $derived(settings.shown.pdfShare / PDF_SHARE_WHOLE);
+  // The splitter measures the share of the side on its left: the PDF, or,
+  // where the PDF stands right, the form.
+  const firstShare = $derived(pdfRight ? 1 - pdfShare : pdfShare);
+  const firstHome = $derived(
+    pdfRight
+      ? 1 - DEFAULT_SETTINGS.pdfShare / PDF_SHARE_WHOLE
+      : DEFAULT_SETTINGS.pdfShare / PDF_SHARE_WHOLE,
+  );
+
+  function pdfShareOf(first: number): number {
+    return pdfRight ? 1 - first : first;
+  }
+
+  function keepPdfShare(first: number): void {
+    // A width that cannot be kept stays shown, and is kept with the next change.
+    settings
+      .keepNow({ pdfShare: Math.round(pdfShareOf(first) * PDF_SHARE_WHOLE) })
+      .catch(() => undefined);
+  }
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -105,21 +186,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const notes = $derived(
     draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
   );
-  // The pages are shown beside the form until the user hides them.
-  let pdfShown = $state(true);
   const draftId = $derived(draft?.id ?? 0);
-  // The rows of the draft the user points at and edits, by their keys: the
+  // The places of the draft the user points at and edits, by their keys: the
   // view of the PDF marks where their values stand.
   let pointedKey = $state<string>();
   let focusedKey = $state<string>();
-  // The frame stays while the user looks into the PDF beside the row: the
-  // focus going from a row into the view keeps it, and leaving the view
-  // again takes it away unless a row took the focus.
+  // The frame stays while the user looks into the PDF beside the field: the
+  // focus going from a field into the view keeps it, and leaving the view
+  // again takes it away unless a field took the focus.
   let pdfPane = $state<HTMLElement>();
-  let rowFocused = false;
+  let placeFocused = false;
 
-  function focusRow(slot: DraftSlot | undefined, movedTo: Element | null): void {
-    rowFocused = slot !== undefined;
+  // The key of the field last reported as holding the focus: moving within
+  // it reports nothing.
+  let fieldFocused = $state<string>();
+
+  function focusField(slot: DraftSlot): void {
+    const key = keyOf(slot);
+    if (key !== fieldFocused) {
+      fieldFocused = key;
+      focusPlace(slot, null);
+    }
+  }
+
+  function leaveFields(movedTo: Element | null): void {
+    fieldFocused = undefined;
+    focusPlace(undefined, movedTo);
+  }
+
+  function focusPlace(slot: DraftSlot | undefined, movedTo: Element | null): void {
+    placeFocused = slot !== undefined;
     if (slot === undefined && movedTo !== null && pdfPane?.contains(movedTo) === true) {
       return;
     }
@@ -131,12 +227,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (next instanceof Node && pdfPane?.contains(next) === true) {
       return;
     }
-    // A row the focus goes to reports itself meanwhile; a switch to another
+    // A field the focus goes to reports itself meanwhile; a switch to another
     // window keeps the frame for the return.
     whenFocusLeft(
       () => pdfPane,
       () => {
-        if (!rowFocused) {
+        if (!placeFocused) {
           focusedKey = undefined;
         }
       },
@@ -162,49 +258,216 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ],
   );
 
-  const columns: readonly TableColumn<DraftSlot>[] = $derived([
+  // The form by the groups of the standard, built from the paths of the
+  // places; the sections of groups follow those of the invoice itself.
+  // The filters of the form, for this draft only: a new draft starts
+  // without. The page the view of the PDF rests on, for the filter that
+  // follows it.
+  let filter = $state<FormFilter>(NO_FILTER);
+  let visiblePage = $state<number>();
+  let filtersOf = untrack(() => draftId);
+  $effect.pre(() => {
+    if (draftId === filtersOf) {
+      return;
+    }
+    filtersOf = draftId;
+    filter = NO_FILTER;
+    visiblePage = undefined;
+  });
+  const filterContext: FilterContext = $derived({
+    visiblePage: pdfShown ? visiblePage : undefined,
+    hasProblem: (slot: DraftSlot) =>
+      slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
+  });
+  // The places shown: those the filters keep, and the one being edited,
+  // which stays until the focus leaves it, so that typing never loses it.
+  const shownSlots = $derived(
+    draft === undefined
+      ? []
+      : draft.slots.filter(
+          (slot) => keyOf(slot) === fieldFocused || keeps(slot, filter, filterContext),
+        ),
+  );
+  const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
+  // The filters as they act: the page shown in the PDF counts for nothing
+  // while the PDF is hidden, so it neither shows as ticked nor counts.
+  const acting: FormFilter = $derived(
+    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
+  );
+  // The field being edited is shown whatever the filters say: it is not
+  // hidden, so its problem is not counted as hidden either.
+  const problemsHidden = $derived(
+    draft === undefined
+      ? 0
+      : hiddenProblems(
+          draft.slots.filter((slot) => keyOf(slot) !== fieldFocused),
+          acting,
+          filterContext,
+        ),
+  );
+
+  /** What a choice of the filter list is: a page, a filter to switch, or all off. */
+  type FilterChoice = PageChoice | 'problems' | 'changed' | 'reset';
+
+  function countOf(choice: Partial<FormFilter>): string {
+    return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
+  }
+
+  // The list of the filter button: the pages as one choice, the filters to
+  // tick, and one entry that sets them all off.
+  const filterEntries: readonly MenuEntry<FilterChoice>[] = $derived([
     {
-      heading: i18n.t('draft.column.term'),
-      cell: termCell,
-      wrap: 'never',
-      width: 'var(--draft-column-term)',
+      kind: 'group',
+      label: i18n.t('draft.filter.page'),
+      items: [
+        {
+          kind: 'item',
+          id: ALL_PAGES,
+          label: i18n.t('draft.filter.allPages'),
+          disabled: false,
+          check: 'radio',
+          checked: acting.page.kind === 'all',
+          count: countOf({ page: ALL_PAGES }),
+        },
+        {
+          kind: 'item',
+          id: VISIBLE_PAGE,
+          label: i18n.t('draft.filter.visiblePage'),
+          disabled: !pdfShown,
+          check: 'radio',
+          checked: acting.page.kind === 'visible',
+          count: pdfShown ? countOf({ page: VISIBLE_PAGE }) : undefined,
+        },
+        ...(draft?.pages ?? []).map((_page, index) => ({
+          kind: 'item' as const,
+          id: { kind: 'page' as const, page: index },
+          label: i18n.t('draft.filter.onePage', { page: occurrenceNumber(index) }),
+          disabled: false,
+          check: 'radio' as const,
+          checked: acting.page.kind === 'page' && acting.page.page === index,
+          count: countOf({ page: { kind: 'page', page: index } }),
+        })),
+      ],
     },
-    { heading: i18n.t('draft.column.name'), cell: nameCell, width: 'var(--draft-column-name)' },
-    { heading: i18n.t('draft.column.place'), cell: placeCell, width: 'var(--draft-column-place)' },
-    // The value takes what the other columns leave.
-    { heading: i18n.t('draft.column.value'), cell: valueCell, wrap: 'anywhere' },
+    { kind: 'separator' },
     {
-      heading: i18n.t('draft.column.origin'),
-      cell: originCell,
-      width: 'var(--draft-column-origin)',
+      kind: 'item',
+      id: 'problems',
+      label: i18n.t('draft.filter.problems'),
+      disabled: false,
+      check: 'box',
+      checked: filter.problems,
+      count: countOf({ problems: !filter.problems }),
     },
     {
-      heading: i18n.t('draft.column.page'),
-      cell: pageCell,
-      wrap: 'never',
-      width: 'var(--draft-column-page)',
+      kind: 'item',
+      id: 'changed',
+      label: i18n.t('draft.filter.changed'),
+      disabled: false,
+      check: 'box',
+      checked: filter.changed,
+      count: countOf({ changed: !filter.changed }),
     },
+    { kind: 'separator' },
     {
-      heading: i18n.t('draft.column.read'),
-      cell: readCell,
-      wrap: 'anywhere',
-      width: 'var(--draft-column-read)',
-    },
-    {
-      heading: i18n.t('draft.column.actions'),
-      cell: actionsCell,
-      wrap: 'never',
-      width: 'var(--draft-column-actions)',
+      kind: 'item',
+      id: 'reset',
+      label: i18n.t('draft.filter.reset'),
+      icon: FunnelX,
+      disabled: filtersInForce(acting) === 0,
     },
   ]);
 
-  async function read(): Promise<void> {
+  function chooseFilter(choice: FilterChoice): void {
+    if (typeof choice !== 'string') {
+      filter = { ...filter, page: choice };
+      return;
+    }
+    switch (choice) {
+      case 'problems':
+        filter = { ...filter, problems: !filter.problems };
+        return;
+      case 'changed':
+        filter = { ...filter, changed: !filter.changed };
+        return;
+      case 'reset':
+        filter = NO_FILTER;
+    }
+  }
+  /** The level of the headings of the sections of the invoice: below the title of the page. */
+  const SECTION_LEVEL = 3;
+
+  // Where the value of a place came from, and on which pages it stands,
+  // said small beside its name.
+  function metaOf(slot: DraftSlot): string | undefined {
+    const origin = originText(slot);
+    const pages = pagesOf(slot);
+    if (pages === '') {
+      return origin === '' ? undefined : origin;
+    }
+    return i18n.t('draft.field.meta', { origin, pages });
+  }
+
+  // What a section is remembered by, opened or closed: its path within this
+  // draft, so that a section closed in one draft opens again in the next.
+  function sectionKey(section: FormSection): string {
+    return `${String(draftId)}/${section.key}`;
+  }
+
+  // The heading of a section: the name of its group, with the number of its
+  // occurrence where it repeats, counted as everywhere else.
+  function sectionTitle(section: FormSection): string {
+    if (section.step === undefined) {
+      return i18n.t('draft.section.invoice');
+    }
+    const name = i18n.groupName(section.step.groupIdentifier);
+    return section.step.index === null ? name : `${name} ${occurrenceNumber(section.step.index)}`;
+  }
+
+  // What a section holds, said beside its heading: its values and problems.
+  function sectionAside(section: FormSection): string {
+    const parts = [i18n.t('draft.section.values', { count: section.values })];
+    if (section.problems > 0) {
+      parts.push(i18n.t('draft.section.problems', { count: section.problems }));
+    }
+    return joinParts(parts);
+  }
+
+  $effect.pre(() => {
+    showing = draft !== undefined;
+    openName = draft?.fileName;
+  });
+
+  /** Lets the user choose a PDF and reads the invoice on it. */
+  export function open(): void {
+    void read(draftInvoice);
+  }
+
+  /** Reads the invoice on the PDF of an entry of the files opened last. */
+  export function openRecent(id: number): void {
+    void read(() => draftRecent(id));
+  }
+
+  /** Shows the PDF beside the form, or hides it. */
+  export function togglePdf(): void {
+    if (draft === undefined) {
+      return;
+    }
+    pdfShown = !pdfShown;
+    // A view hidden with the focus in it reports no leaving: its frame is
+    // forgotten, so that showing it again does not scroll to it.
+    if (!pdfShown && !placeFocused) {
+      focusedKey = undefined;
+    }
+  }
+
+  async function read(request: () => Promise<DraftOutcome>): Promise<void> {
     if (busy) {
       return;
     }
     busy = true;
     try {
-      show(await draftInvoice());
+      show(await request());
     } catch (error) {
       // The core may have let go of the draft before the call failed: what
       // was shown before is no longer shown, as after a refusal.
@@ -226,17 +489,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     failure = undefined;
+    gone = false;
     switch (outcome.kind) {
       case 'cancelled':
         return;
+      case 'gone':
+        // Nothing was read: the draft shown stays, with a note why.
+        gone = true;
+        break;
       case 'drafted':
         shown = shownOf(outcome.draft);
         refusal = undefined;
-        return;
+        break;
       case 'refused':
         shown = undefined;
         refusal = outcome.refusal;
     }
+    onanswered?.();
   }
 
   // Sends a change of the draft shown and shows what the core answers.
@@ -279,8 +548,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return shown;
   }
 
-  const slotKey: RowKey<DraftSlot> = (slot) => keyOf(slot);
-
   // The name of a group in the language shown.
   const groupNameOf = (identifier: string): string => i18n.groupName(identifier);
 
@@ -322,8 +589,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // How the field of a place shows its value and reads what is typed: days
   // and numbers in the notation of the user.
   function formOf(slot: DraftSlot): FieldForm {
-    return fieldForm(slot.term?.dataType, i18n.notation);
+    return fieldForm(slot.term?.dataType, i18n.notation, i18n.notationChosen);
   }
+
+  // The notation numbers and days are shown and read in. Once it changes,
+  // the fields are drawn anew from the values of the core: a text typed but
+  // refused is dropped with its refusal, never read again in the other
+  // notation, where it could mean another value.
+  const notationKey = $derived(`${i18n.notation} ${String(i18n.notationChosen)}`);
+  let notationBefore = untrack(() => notationKey);
+  $effect.pre(() => {
+    if (notationKey === notationBefore) {
+      return;
+    }
+    notationBefore = notationKey;
+    untrack(() => {
+      if (shown !== undefined) {
+        shown = withoutRefusals(shown, isFieldRefusal);
+      }
+    });
+  });
 
   // Takes back what the field said of a text the user gave up: Escape, or
   // the old value typed again.
@@ -390,42 +675,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
   {/if}
 {/snippet}
-{#snippet termCell(slot: DraftSlot)}
-  {slot.term === null ? String(slot.number) : slot.term.identifier}
+{#snippet valueControl(slot: DraftSlot, id: string)}
+  {#key notationKey}
+    <TextField
+      {id}
+      value={fieldText(slot)}
+      placeholder={placeholderOf(slot)}
+      show={formOf(slot).show}
+      read={formOf(slot).read}
+      onrefuse={(reason: Message) => {
+        refuse(slot, reason);
+      }}
+      onrevert={() => {
+        forgetRefusal(slot);
+      }}
+      hint={hintOf(slot)}
+      disabled={busy || !slot.settable}
+      oncommit={(text: string) =>
+        changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
+    />
+  {/key}
 {/snippet}
-{#snippet nameCell(slot: DraftSlot)}
-  {@const hint = hintOf(slot)}
-  {#if slot.term !== null}
-    {@const name = i18n.termName(slot.term.identifier)}
-    {#if hint === undefined}
-      {name}
-    {:else}
-      <!-- The same hint as at the field, on hover only: the field is where the
-         keyboard reaches it, so the name adds no stop to the way through. -->
-      <Tooltip text={hint}><span>{name}</span></Tooltip>
-    {/if}
-  {/if}
-{/snippet}
-{#snippet placeCell(slot: DraftSlot)}{placeOf(slot, groupNameOf)}{/snippet}
-{#snippet valueCell(slot: DraftSlot)}
+{#snippet valueNotes(slot: DraftSlot)}
   {@const changeProblem = shown?.problems.get(keyOf(slot))}
-  <TextField
-    value={fieldText(slot)}
-    label={i18n.t('draft.field.label', { term: termOf(slot) })}
-    placeholder={placeholderOf(slot)}
-    show={formOf(slot).show}
-    read={formOf(slot).read}
-    onrefuse={(reason: Message) => {
-      refuse(slot, reason);
-    }}
-    onrevert={() => {
-      forgetRefusal(slot);
-    }}
-    hint={hintOf(slot)}
-    disabled={busy || !slot.settable}
-    oncommit={(text: string) =>
-      changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
-  />
+  {#if !slot.settable}
+    <Note>{i18n.t('draft.field.notSettable')}</Note>
+  {/if}
   <!-- Each kind of problem stands once at a place. -->
   {#each slot.problems as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
@@ -444,9 +719,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
   {/if}
 {/snippet}
-{#snippet originCell(slot: DraftSlot)}{originText(slot)}{/snippet}
-{#snippet pageCell(slot: DraftSlot)}{pagesOf(slot)}{/snippet}
-{#snippet readCell(slot: DraftSlot)}
+{#snippet readValues(slot: DraftSlot)}
   <!-- The values read keep their order; the same value may be read twice. -->
   {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
@@ -468,9 +741,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </div>
   {/each}
 {/snippet}
-{#snippet actionsCell(slot: DraftSlot)}
-  <!-- Both stand in every row, so that a row does not change its width when
-       one of them has something to do; the other waits, disabled. -->
+{#snippet fieldOf(slot: DraftSlot)}
+  <Field
+    name={slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier)}
+    identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
+    meta={metaOf(slot)}
+    onpoint={() => {
+      pointedKey = keyOf(slot);
+    }}
+    onfocus={() => {
+      focusField(slot);
+    }}
+  >
+    {#snippet control(id: string)}{@render valueControl(slot, id)}{/snippet}
+    {#snippet actions()}{@render placeActions(slot)}{/snippet}
+    {@render valueNotes(slot)}
+    {@render readValues(slot)}
+  </Field>
+{/snippet}
+{#snippet sectionOf(section: FormSection)}
+  <!-- The places keep the order the core gave them. -->
+  {#each section.slots as slot (keyOf(slot))}
+    {@render fieldOf(slot)}
+  {/each}
+  {#each section.sections as inner (sectionKey(inner))}
+    <Section
+      key={sectionKey(inner)}
+      level={SECTION_LEVEL + inner.depth - 1}
+      title={sectionTitle(inner)}
+      aside={sectionAside(inner)}
+    >
+      {@render sectionOf(inner)}
+    </Section>
+  {/each}
+{/snippet}
+{#snippet placeActions(slot: DraftSlot)}
+  <!-- Both stand at every field, so that a field does not change its width
+       when one of them has something to do; the other waits, disabled. -->
   <div class="draft__actions">
     <Button
       icon={RotateCcw}
@@ -493,17 +800,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-<section class="draft" aria-busy={busy}>
-  <Button
-    hint={i18n.t('draft.hint.open')}
-    {busy}
-    onclick={() => {
-      void read();
-    }}
-  >
-    {i18n.t(busy ? 'draft.running' : 'draft.open')}
-  </Button>
-
+<section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
+  {#if gone}
+    <!-- The draft is named only where there is one to keep. -->
+    <Note tone="warning" size="body" role="status">
+      {i18n.t(draft === undefined ? 'draft.gone' : 'draft.goneKept')}
+    </Note>
+  {/if}
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t('draft.failed', { detail: failure })}
@@ -513,40 +816,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    <Button
-      onclick={() => {
-        pdfShown = !pdfShown;
-        // A view hidden with the focus in it reports no leaving: its frame
-        // is forgotten, so that showing it again does not scroll to it.
-        if (!pdfShown && !rowFocused) {
-          focusedKey = undefined;
-        }
-      }}
-    >
-      {i18n.t(pdfShown ? 'draft.pdf.hide' : 'draft.pdf.show')}
-    </Button>
-    <div class="draft__panes" class:draft__panes--pdf={pdfShown}>
-      {#if pdfShown}
-        <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
-          <!-- A new draft gets a view of its own: nothing of the pages of the
-               draft before is kept. -->
-          {#if !draft.pagesDrawable}
-            <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
-          {:else}
-            {#key draftId}
-              <PdfView
-                pages={draft.pages}
-                source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
-                say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
-                pointed={marksAt(pointedKey)}
-                focused={marksAt(focusedKey)}
-                {focusedKey}
-              />
-            {/key}
-          {/if}
-        </div>
-      {/if}
-      <div class="draft__form">
+    {#snippet pdfColumn()}
+      <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
+        <!-- A new draft gets a view of its own: nothing of the pages of the
+             draft before is kept. -->
+        {#if !draft.pagesDrawable}
+          <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+        {:else}
+          {#key draftId}
+            <PdfView
+              pages={draft.pages}
+              source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+              say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+              pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
+              focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
+              {focusedKey}
+              onpage={(page: number) => {
+                visiblePage = page;
+              }}
+            />
+          {/key}
+        {/if}
+      </div>
+    {/snippet}
+    {#snippet formColumn()}
+      <div class="draft__form" {@attach scrollArea('y')}>
         <FactList {facts} />
         {#if wholeProblem !== undefined}
           <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
@@ -562,18 +856,102 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {#if draft.slots.length === 0}
           <Note>{i18n.t('draft.nothingFound')}</Note>
         {:else}
-          <Table
-            {columns}
-            rows={draft.slots}
-            key={slotKey}
-            minWidth="var(--draft-table-min-width)"
-            onpoint={(slot: DraftSlot | undefined) => {
-              pointedKey = slot === undefined ? undefined : keyOf(slot);
+          <div class="draft__filters">
+            <Menu
+              label={i18n.t('draft.filter.button')}
+              icon={Funnel}
+              compact
+              opens="start"
+              badge={filtersInForce(acting)}
+              entries={filterEntries}
+              onchoose={chooseFilter}
+            />
+            <!-- Says how many fields the filters leave, once they change. -->
+            <Note role="status">
+              {filtersInForce(acting) === 0
+                ? ''
+                : i18n.t('draft.filter.shown', {
+                    shown: shownSlots.length,
+                    all: draft.slots.length,
+                  })}
+            </Note>
+          </div>
+          {#if problemsHidden > 0}
+            <div class="draft__hidden">
+              <Note tone="warning">
+                {i18n.t('draft.filter.hiddenProblems', { count: problemsHidden })}
+              </Note>
+              {#if filter.page.kind !== 'all'}
+                <Button
+                  onclick={() => {
+                    filter = { ...filter, page: ALL_PAGES };
+                  }}
+                >
+                  {i18n.t('draft.filter.showAllPages')}
+                </Button>
+              {/if}
+            </div>
+          {/if}
+          {#if shownSlots.length === 0}
+            <div class="draft__hidden">
+              <Note>{i18n.t('draft.filter.none')}</Note>
+              <Button
+                icon={FunnelX}
+                onclick={() => {
+                  filter = NO_FILTER;
+                }}
+              >
+                {i18n.t('draft.filter.reset')}
+              </Button>
+            </div>
+          {/if}
+          <FieldArea
+            onpointleft={() => {
+              pointedKey = undefined;
             }}
-            onfocusrow={focusRow}
-          />
+            onfocusleft={leaveFields}
+          >
+            {#each sections ?? [] as section (sectionKey(section))}
+              <Section
+                key={sectionKey(section)}
+                level={SECTION_LEVEL}
+                title={sectionTitle(section)}
+                aside={sectionAside(section)}
+              >
+                {@render sectionOf(section)}
+              </Section>
+            {/each}
+          </FieldArea>
         {/if}
       </div>
+    {/snippet}
+    <!-- The panes stand in the order they are seen, so that the keyboard
+         goes through them from left to right. -->
+    <div
+      class="draft__panes"
+      class:draft__panes--pdf={pdfShown}
+      class:draft__panes--pdf-right={pdfShown && pdfRight}
+      style:--first-share={firstShare}
+    >
+      {#if pdfShown && !pdfRight}
+        {@render pdfColumn()}
+        <Splitter
+          bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
+          home={firstHome}
+          label={i18n.t('draft.pdf.split')}
+          onsettle={keepPdfShare}
+        />
+      {/if}
+      {@render formColumn()}
+      {#if pdfShown && pdfRight}
+        <Splitter
+          bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
+          home={firstHome}
+          label={i18n.t('draft.pdf.split')}
+          onsettle={keepPdfShare}
+        />
+        {@render pdfColumn()}
+      {/if}
     </div>
   {/if}
 </section>
@@ -587,24 +965,58 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
   }
 
+  /* A draft fills the height the window leaves it: the PDF stands still in
+     its column, and only the form scrolls in its own. Where something stands
+     above it, the draft keeps a least height, and the content around scrolls
+     as a whole. */
+  .draft--open {
+    flex: 1 1 auto;
+    min-height: var(--draft-min-height);
+  }
+
   /* The form alone keeps the width of the content; beside the PDF it takes
      what the PDF leaves. */
   .draft__panes {
     display: grid;
     grid-template-columns: min(var(--content-width), 100%);
     justify-content: center;
+    grid-template-rows: minmax(0, 1fr);
     gap: var(--space-md);
+    flex: 1;
     width: 100%;
+    min-height: 0;
   }
 
+  /* Beside the PDF: the side on the left, the gutter and the side on the
+     right; the left one takes its share of the width both leave the gutter,
+     the right one the rest, and neither goes below its least width, also
+     when the window is made narrower after the line was moved. The splitter
+     reads the least widths of the sides as they stand. */
   .draft__panes--pdf {
-    grid-template-columns: var(--pdf-pane-width) minmax(0, 1fr);
+    --split-min-first: var(--pdf-pane-min-width);
+    --split-min-second: var(--form-pane-min-width);
+
+    grid-template-columns:
+      minmax(
+        0,
+        clamp(
+          var(--split-min-first),
+          (100% - var(--split-gutter)) * var(--first-share),
+          100% - var(--split-gutter) - var(--split-min-second)
+        )
+      )
+      var(--split-gutter)
+      minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .draft__panes--pdf-right {
+    --split-min-first: var(--form-pane-min-width);
+    --split-min-second: var(--pdf-pane-min-width);
   }
 
   .draft__pdf {
-    position: sticky;
-    top: 0;
-    height: var(--pdf-pane-height);
+    min-height: 0;
   }
 
   .draft__form {
@@ -612,7 +1024,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
+    padding-inline: var(--form-inset);
     min-width: 0;
+    min-height: 0;
+  }
+
+  /* The rows above the fields take the whole width of the form, so that a
+     text appearing beside the filter button does not move it. */
+  .draft__filters,
+  .draft__hidden {
+    display: flex;
+    align-self: stretch;
+    align-items: center;
+    gap: var(--space-sm);
   }
 
   .draft__candidate,

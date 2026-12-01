@@ -22,6 +22,8 @@
      hints. */
   --color-ground: #eef1f5;
   --color-surface: #ffffff;
+  /* The thumb of a scroll bar (base.css), standing out from every ground. */
+  --color-scrollbar: #7d8797;
   /* Fields and buttons, with a border of at least 3:1 against them and the
      grounds around them (WCAG 1.4.11). */
   --color-control-fill: #ffffff;
@@ -29,6 +31,20 @@
   /* The main action: text on it at least 4.5:1. */
   --color-accent: #236ead;
   --color-on-accent: #ffffff;
+  /* A soft ground of the accent: the tab chosen, a switch that is on, the
+     entry of a menu the keyboard is on. Text on it at least 4.5:1. */
+  --color-accent-soft: #d6e6f5;
+  /* The page chosen in a list of pages, as the model marks it: a quiet
+     ground and letters in the accent. */
+  --color-selected: #e8f1fa;
+  --color-selected-ink: #236ead;
+  /* The ground of a row or a tile the pointer or the keyboard is on. */
+  --color-hover: #e2eaf6;
+  /* The rail of the start page, the row of it the pointer is on, and the text
+     on both: at least 4.5:1. */
+  --color-rail: #236ead;
+  --color-rail-hover: #2b76b4;
+  --color-on-rail: #ffffff;
   --color-text: #1f2733;
   --color-text-muted: #556070;
   --color-danger: #b3261e;
@@ -43,60 +59,137 @@
   /* The bundled typeface (fonts.css) first; the rest only if it fails to load. */
   --font-family-base:
     'InterVariable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  /* Paths of folders, whose characters line up; the fixed-width face of the
+     system, none is bundled. */
+  --font-family-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
-  --font-size-xl: 2rem;
+  /* The heading of a page (PageTitle.svelte). */
+  --font-size-title: 1.75rem;
   --font-weight-regular: 400;
   --font-weight-bold: 650;
   --line-height-base: 1.5;
 
+  --space-xxs: 0.125rem;
   --space-xs: 0.25rem;
   --space-sm: 0.5rem;
   --space-md: 1rem;
   --space-lg: 2rem;
 
   --border-width: 1px;
+  /* How faint a disabled control is (states.css), as the model draws it. */
+  --disabled-opacity: 0.5;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  --radius-xs: 2px;
+  --radius-sm: 0.25rem;
   --radius-md: 0.375rem;
   --radius-lg: 0.75rem;
 
   /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
      whole multiples their lines lie on whole pixels; smaller sizes are for
      beside text. The stroke keeps one width at every size. */
+  /* The arrow that opens and closes a section, as small as the model draws it. */
+  --icon-size-xs: 11px;
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
+  --icon-size-lg: 48px;
   --icon-stroke-width: 2px;
 
+  /* What lies over the content, from bottom to top: each layer lies above
+     the one before, so the order stands here once and nowhere else. Only
+     these tokens give a z-index (stylelint.config.mjs), and tokens.test.ts
+     checks that each is the one before plus one. A dialog needs none: it
+     opens in the top layer of the browser (showModal), above all of these. */
+  /* The bar of an area that scrolls lies over its content, below all else. */
+  --layer-scroll-bar: 1;
+  --layer-menu: calc(var(--layer-scroll-bar) + 1);
+  --layer-tooltip: calc(var(--layer-menu) + 1);
+
+  /* The shadow of what lies over the content: hints and menus. */
+  --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
+
   --dialog-width: 40rem;
+
+  /* The settings (SettingsDialog.svelte), at the measures of the model: a
+     window of 880 px, a column of pages of 188 px with rows of 32 px, rows
+     of a setting of 28 px, 14 px apart, their names in a column of 150 px;
+     titles of sections in small capitals, spaced a little. */
+  --settings-width: 55rem;
+  --settings-height: 36rem;
+  --settings-nav-width: 11.75rem;
+  --settings-nav-row-height: 2rem;
+  --settings-row-height: 1.75rem;
+  --settings-row-gap: 0.875rem;
+  --settings-label-width: 9.375rem;
+  --section-gap: 1.5rem;
+  --section-tracking: 0.04em;
+  /* A colour field (Swatches.svelte): 34 px, the colour inset by 2, the one
+     chosen ringed by 2 in the accent, as the model draws it. */
+  --swatch-size: 2.125rem;
+  --swatch-inset: 2px;
+  --swatch-ring-width: 2px;
+  --section-height: calc(var(--settings-row-height) + var(--space-xxs));
+
+  /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
+     A button of the ribbon is at least this wide, so that short names do not
+     make narrow targets. */
+  --ribbon-button-min-width: 4.5rem;
+  --menu-min-width: 14rem;
+  /* A scroll bar takes its own room beside what scrolls (base.css): this
+     wide, its thumb inset from the edges. */
+  --scrollbar-size: 10px;
+  --scrollbar-inset: 2px;
+  /* How long a scroll bar stays after its area stopped scrolling, how it
+     fades, and the least length of its thumb. */
+  --scrollbar-linger: 800ms;
+  --scrollbar-fade: 150ms;
+  --scrollbar-thumb-least: 24px;
+  /* The count at the corner of a button (the filters set). */
+  --badge-size: 1rem;
+  /* A long menu, such as the pages of a long PDF, scrolls within this height. */
+  --menu-max-height: 24rem;
+  --menu-shadow: var(--shadow-raised);
+
+  /* The start page (StartPage.svelte): a rail on the left, a title, and
+     sections below it. Tiles stand in a grid from the left, as many to a row
+     as fit at their least width; each is as high as an icon, a title and two
+     lines of text need. The files opened last stand in rows of one height in
+     a framed list. */
+  --start-rail-width: 15.5rem;
+  /* The lines between groups of the rail, drawn faint in its ink. */
+  --rail-key-opacity: 0.8;
+  --rail-padding-block: 0.875rem;
+  --rail-padding-inline: 0.625rem;
+  --rail-row-height: 2.375rem;
+  --rail-back-height: 2.5rem;
+  --rail-row-padding: 0.75rem;
+  --rail-row-radius: 0.5rem;
+  --rail-separator-opacity: 0.25;
+  --start-section-gap: 1.75rem;
+  --start-grid-gap: 0.875rem;
+  --tile-min-width: 15rem;
+  --tile-height: 5.25rem;
+  --file-row-height: 3.25rem;
+  --file-row-preview-width: 3rem;
+  /* The page in the slot of a row, the share of the slot it fills at most,
+     and how it rises while the pointer is on the row. */
+  --file-row-page-share: 80%;
+  --file-row-lift: -0.125rem;
+  --file-row-lift-growth: 0.06;
+  --file-row-lift-time: 120ms;
+  /* The icon of a file no picture could be made of. */
+  --file-row-faint-opacity: 0.4;
+  --font-size-xs: 0.78125rem;
+  --font-size-xxs: 0.6875rem;
+
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
   --content-width: 60rem;
-
-  /* The columns of the table of a draft keep their widths whatever a row
-     holds, so that a change in one row does not shift the others. Columns
-     that never wrap (the term, the page) and the actions get a width of their
-     own; the text columns share half the table; the value takes what is left
-     and keeps at least its least width. The table is never narrower than
-     that allows: the fixed widths and the value fill the half the shares
-     leave, so twice their sum. Where the room is narrower, the table scrolls
-     sideways. A share changed here changes the factor 2 as well. */
-  --draft-column-term: 5.5rem;
-  --draft-column-name: 16%;
-  --draft-column-place: 9%;
-  --draft-column-origin: 9%;
-  --draft-column-page: 3.5rem;
-  --draft-column-read: 16%;
-  --draft-column-actions: 5.5rem;
-  --draft-value-min-width: 12rem;
-  --draft-table-min-width: calc(
-    2 *
-      (
-        var(--draft-column-term) + var(--draft-column-page) + var(--draft-column-actions) +
-          var(--draft-value-min-width)
-      )
-  );
+  /* The form of a draft is kept 24 px off the edges of its column, so that
+     its fields do not run into the gutter or the edge of the window. */
+  --form-inset: 1.5rem;
 
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
      second, the pause desktop systems commonly wait before a tooltip. The
@@ -105,8 +198,7 @@
   --tooltip-delay-hover: 500ms;
   --tooltip-delay-focus: 500ms;
   --tooltip-width: 22rem;
-  --tooltip-layer: 10;
-  --tooltip-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
+  --tooltip-shadow: var(--shadow-raised);
 
   /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
      in both appearances) on a muted ground, and the pause after a change of
@@ -115,8 +207,18 @@
   --color-pdf-ground: #e4e7ec;
   --pdf-page-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
   --pdf-redraw-pause: 150ms;
-  --pdf-pane-width: 40%;
-  --pdf-pane-height: 85vh;
+  /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
+     gutter of the model, taking the pointer a little beyond its edges, and
+     the least widths of the PDF and of the form, which the share of the
+     gutter never goes below. They must stand in px: the gutter reads them as
+     pixels. */
+  --split-gutter: 0.75rem;
+  --split-reach: 2px;
+  --pdf-pane-min-width: 240px;
+  --form-pane-min-width: 360px;
+  /* The least height of a draft, so that its PDF and form stay usable where
+     something stands above it; below that, the content scrolls as a whole. */
+  --draft-min-height: 30rem;
   --pdf-page-field-width: 4em;
 
   /* The width of the frame around the values of the row being edited. */
@@ -128,11 +230,26 @@
 :root[data-theme='dark'] {
   /* A page of a PDF is paper, white in the dark appearance as well. */
   --color-paper: #ffffff;
-  /* The marks on a page of the PDF: a highlighter over the values of the row
-     pointed at, a frame around those of the row being edited. They lie on
-     the paper, so they do not change with the appearance either. */
-  --color-pdf-mark-fill: rgb(255 212 0 / 45%);
-  --color-pdf-mark-frame: #e8590c;
+  /* The colours a mark on a page of the PDF can take (settings): each as a
+     highlighter, seen through, and as a frame, strong enough to stand out
+     from the paper. They lie on the paper, so they do not change with the
+     appearance either. */
+  --color-mark-yellow-fill: rgb(255 212 0 / 45%);
+  --color-mark-yellow-frame: #a07800;
+  --color-mark-green-fill: rgb(64 192 87 / 40%);
+  --color-mark-green-frame: #2b8a3e;
+  --color-mark-blue-fill: rgb(77 171 247 / 40%);
+  --color-mark-blue-frame: #1971c2;
+  --color-mark-pink-fill: rgb(240 101 149 / 35%);
+  --color-mark-pink-frame: #c2255c;
+  --color-mark-orange-fill: rgb(255 146 43 / 40%);
+  --color-mark-orange-frame: #e8590c;
+
+  /* The marks themselves: a highlighter over the values of the row pointed
+     at, a frame around those of the row being edited, in the colours the
+     settings chose (marks.ts sets them on the root). */
+  --color-pdf-mark-fill: var(--color-mark-yellow-fill);
+  --color-pdf-mark-frame: var(--color-mark-orange-frame);
 }
 
 :root[data-theme='dark'] {
@@ -140,10 +257,20 @@
 
   --color-ground: #2e3440;
   --color-surface: #272b34;
+  --color-scrollbar: #8a93a3;
   --color-control-fill: #21252c;
   --color-control-border: #788396;
   --color-accent: #2369a8;
   --color-on-accent: #ffffff;
+  --color-accent-soft: #2a466e;
+  /* The accent itself would stand too faint on this ground; the model has a
+     lighter ink for what is chosen. */
+  --color-selected: #2a466e;
+  --color-selected-ink: #9cc7f5;
+  --color-hover: #363d4a;
+  --color-rail: #1e5080;
+  --color-rail-hover: #2e6395;
+  --color-on-rail: #ffffff;
   --color-text: #e6eaf0;
   --color-text-muted: #aab1bd;
   --color-danger: #f2b8b5;

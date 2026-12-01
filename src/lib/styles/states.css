@@ -1,0 +1,227 @@
+/*
+ * SPDX-FileCopyrightText: Maik-0000FF
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The states of every control, in one place: how it looks at rest, under the
+ * pointer, with the focus of the keyboard, while it is on (chosen, pressed,
+ * the place shown), while it cannot be used, and while its action runs. The
+ * building blocks mark their controls with `data-control="<kind>"` and the
+ * class prefix `control-`, and set nothing of this themselves
+ * (stylelint.config.mjs); a block gives the ground, the frame and the ink of a
+ * control at rest as `--control-ground`, `--control-border` and
+ * `--control-ink` (and, for a ground
+ * that stays under the pointer, `--control-hover-ground`), and reads `--control-lit` (0 or 1) where a part of it
+ * answers the pointer, such as a picture that rises.
+ *
+ * | Kind      | Hover            | Focus (keyboard)          | On                          | Disabled         |
+ * | --------- | ---------------- | ------------------------- | --------------------------- | ---------------- |
+ * | `surface` | ground `hover`   | the ring of base.css      | soft accent, accent border  | half opaque      |
+ * | `item`    | ground `hover`   | ground `hover`, a line    | soft accent                 | half opaque      |
+ * |           |                  | inside in the accent      |                             |                  |
+ * | `page`    | ground `hover`   | ground `hover`, a line    | ground `selected`, letters  | half opaque      |
+ * |           |                  | inside in the accent      | in its ink, bold            |                  |
+ * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
+ * |           | rail lit         | in the ink of the rail    |                             |                  |
+ * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
+ * | `check`   | ground `hover`,  | the ring of base.css      | the accent, a white tick    | half opaque      |
+ * |           | accent border    |                           |                             |                  |
+ * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
+ * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
+ * |           |                  |                           | soft accent                 |                  |
+ *
+ * Running (`aria-busy="true"`) goes before disabled: fully opaque, the
+ * pointer shows it is busy. Hover, focus and on never look the same, so a
+ * row under the pointer, the row of the keyboard and the row chosen are told
+ * apart, as the model does.
+ */
+
+[data-control] {
+  --control-lit: 0;
+  border-color: var(--control-border, transparent);
+  background: var(--control-ground, transparent);
+  color: var(--control-ink, inherit);
+  cursor: pointer;
+}
+
+/* Text is typed into a field: the pointer says so. */
+[data-control='field']:is(input, textarea) {
+  cursor: text;
+}
+
+/* The pointer or the keyboard on a control: its parts may answer. */
+[data-control]:is(:hover, :focus-visible, :has(:focus-visible)):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
+  --control-lit: 1;
+}
+
+/* Hover. */
+/* A control that is on keeps its look under the pointer. */
+[data-control='surface']:hover:not(
+    :disabled,
+    [aria-disabled='true'],
+    [aria-pressed='true'],
+    [aria-selected='true'],
+    [aria-checked='true'],
+    [aria-current='page']
+  ),
+[data-control='item']:hover:not(
+    :disabled,
+    [aria-disabled='true'],
+    [aria-selected='true'],
+    [aria-current='page']
+  ),
+[data-control='page']:hover:not(:disabled, [aria-disabled='true'], [aria-selected='true']) {
+  background: var(--control-hover-ground, var(--color-hover));
+}
+
+[data-control='on-rail']:hover:not(:disabled, [aria-disabled='true'], [aria-current='page']) {
+  background: var(--color-rail-hover);
+}
+
+/* Focus of the keyboard: a ring on a surface (base.css); on a row of a list
+   or of the rail, the ground of hover and a line inside, so that it is told
+   apart from the row under the pointer and from the row chosen. */
+[data-control='item']:is(:focus-visible, :has(:focus-visible)),
+[data-control='page']:focus-visible {
+  outline: none;
+  background: var(--color-hover);
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+/* Inside a row, the element that opens it shows the focus through the row;
+   another control in it, such as its menu, keeps its own ring. */
+[data-control='item'] :focus-visible:not([data-control]),
+[data-control='on-rail']:focus-visible {
+  outline: none;
+}
+
+[data-control='on-rail']:focus-visible {
+  background: var(--color-rail-hover);
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
+}
+
+/* On: chosen, pressed down, the place shown. */
+[data-control='surface']:is(
+  [aria-pressed='true'],
+  [aria-selected='true'],
+  [aria-checked='true'],
+  [aria-current='page'],
+  :active:not(:disabled)
+) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+/* A row chosen takes the soft accent; on the rail, the place shown takes
+   the lit ground and bold letters, as the model draws it. Neither draws a
+   bar: on a round row a bar bends into a bracket. A row under the pointer
+   is lit without the bold letters, a row with the focus shows a line all
+   round inside, so the three are told apart. */
+[data-control='item']:is([aria-selected='true'], [aria-current='page']) {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+/* A page chosen in a list of pages: the quiet ground of the model, its
+   letters in the ink of the choice and bold. */
+[data-control='page'][aria-selected='true'] {
+  font-weight: var(--font-weight-bold);
+  background: var(--color-selected);
+  color: var(--color-selected-ink);
+}
+
+/* The icon of a page not chosen stays quiet; the one chosen takes its ink. */
+[data-control='page']:not([aria-selected='true']) .app-icon {
+  color: var(--color-text-muted);
+}
+
+/* A checkbox under the pointer is lit and framed in the accent; ticked, it
+   takes the accent and shows its tick, as the model draws it. */
+[data-control='check']:hover:not(:disabled, [aria-checked='true']) {
+  border-color: var(--color-accent);
+  background: var(--color-hover);
+}
+
+[data-control='check'][aria-checked='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+[data-control='check']:not([aria-checked='true']) .app-icon {
+  visibility: hidden;
+}
+
+/* A colour chosen: a ring inside the field, around the colour, as the model
+   draws it; the colour itself stays as it is. */
+[data-control='swatch'][aria-checked='true'] {
+  box-shadow: inset 0 0 0 var(--swatch-ring-width) var(--color-accent);
+}
+
+[data-control='on-rail'][aria-current='page'] {
+  font-weight: var(--font-weight-bold);
+  background: var(--color-rail-hover);
+}
+
+/* A button inside a control, such as the one that opens a row, points as
+   the control does; one that cannot be used, such as the row of a file that
+   is gone, says so. */
+[data-control] button {
+  cursor: inherit;
+}
+
+[data-control] :disabled {
+  cursor: not-allowed;
+}
+
+/* A gutter between two sides: the pointer says it moves the line; under the
+   pointer, with the focus and while dragged it takes the soft accent, as the
+   model draws it. Dragged is set by the block (`data-dragging`), since a
+   pressed button is not reliably `:active` while the pointer is captured. */
+[data-control='gutter'] {
+  cursor: col-resize;
+}
+
+[data-control='gutter']:is(:hover, :focus-visible, [data-dragging]) {
+  background: var(--color-accent-soft);
+}
+
+/* Disabled: half opaque, as the model draws it; the pointer says why. */
+[data-control]:is(:disabled, [aria-disabled='true']) {
+  cursor: not-allowed;
+  opacity: var(--disabled-opacity);
+}
+
+/* Running goes before disabled: the control stays as it is, busy. */
+[data-control][aria-busy='true'] {
+  cursor: progress;
+  opacity: 1;
+}
+
+/* A disabled control lets the pointer through to the element around it,
+   which shows its hint (Tooltip.svelte). */
+.tooltip :disabled {
+  pointer-events: none;
+}
+
+.tooltip:has(:disabled) {
+  cursor: not-allowed;
+}
+
+/* A dialog takes the focus when it opens so that the keys reach it, and the
+   work takes it when the start page goes back to it, to keep the place of
+   the keyboard; neither is a control, so neither shows a ring. */
+dialog:focus-visible,
+[data-focus-target]:focus-visible {
+  outline: none;
+}
+
+/* A text of one line, cut with "…" where it is longer than its room. */
+.one-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

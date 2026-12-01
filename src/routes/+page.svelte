@@ -3,28 +3,187 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  import { formatLegalNotice } from '#lib/app-info/legal-notice.ts';
+  import { scrollArea } from '#lib/components/base/scroll-area.ts';
+  import { tick } from 'svelte';
+
+  import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
-  import Button from '#lib/components/base/Button.svelte';
+  import AppBar from '#lib/components/AppBar.svelte';
   import Note from '#lib/components/base/Note.svelte';
-  import PageTitle from '#lib/components/base/PageTitle.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
+  import StartPage from '#lib/components/StartPage.svelte';
+  import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
+  import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+  import { closeWindow } from '#lib/ipc/close-window.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
+  import {
+    fetchRecentFiles,
+    forgetAllRecent,
+    forgetRecent,
+    revealRecent,
+  } from '#lib/ipc/recent-files.ts';
 
   let documentTitle = $state('');
   let aboutOpen = $state(false);
+  let settingsOpen = $state(false);
   // The list of the contained libraries is long and is asked for once, when
   // the dialog that shows it is opened for the first time.
   let libraries = $state<Promise<LibraryNotices | null>>();
+  // Set if the window could not be closed; the detail is the core's own text.
+  let closeFailure = $state<string>();
+
+  // The parts that do the actions, and where they stand.
+  let check = $state<{ open: () => void; openRecent: (id: number) => void }>();
+  let draft = $state<{
+    open: () => void;
+    openRecent: (id: number) => void;
+    togglePdf: () => void;
+  }>();
+  let checking = $state<boolean>(false);
+  let reading = $state<boolean>(false);
+  let pdfShown = $state(true);
+  let checkShowing = $state(false);
+  let draftShowing = $state(false);
+  let starting = $state(true);
+  let checkName = $state<string>();
+  let draftName = $state<string>();
+  let workspace = $state<HTMLElement>();
+  // The start page was asked for while something is open.
+  let startAsked = $state(false);
+  // What went wrong with the last thing asked of the start page; it goes
+  // when the page closes, so that it does not stand there the next time.
+  let startError = $state<string>();
+  const workspaceOpen = $derived(checkShowing || draftShowing);
+  // The start page stands while nothing is open, or while it was asked for:
+  //
+  // | State                                              | Start page    |
+  // | -------------------------------------------------- | ------------- |
+  // | nothing read, nothing checked                      | yes           |
+  // | started with a file, its check still runs          | no, no flash  |
+  // | started without one, the core not answered yet     | no (one call) |
+  // | a file is read or checked                          | yes, busy     |
+  // | reading or checking refused or failed, nothing     | yes, the note |
+  // | else open                                          | below it      |
+  // | the file dialog cancelled                          | unchanged     |
+  // | a draft or a result shown                          | no            |
+  // | asked for from the menu, something open            | yes, with a   |
+  // |                                                    | row back      |
+  // | back, or Escape, or a file read or checked         | no            |
+  const startShown = $derived(!starting && (!workspaceOpen || startAsked));
+  // What the row back names: the draft if there is one, else the result.
+  const openName = $derived(draftShowing ? draftName : checkShowing ? checkName : undefined);
+
+  $effect(() => {
+    if (!startShown) {
+      startError = undefined;
+    }
+  });
+
+  function answered(): void {
+    startAsked = false;
+  }
+  // The files opened last, as the core keeps them.
+  let recent = $state<readonly RecentEntry[]>([]);
+
+  // Every request for the list is numbered, and only the answer of the
+  // latest is shown: an older one that arrives later would bring back an
+  // entry just forgotten. A request that fails leaves the list as it is.
+  let recentAsked = 0;
+  function askRecent(request: () => Promise<RecentEntry[]>): void {
+    recentAsked += 1;
+    const asked = recentAsked;
+    request()
+      .then((entries) => {
+        if (asked === recentAsked) {
+          recent = entries;
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  // Asked when the window comes up, and again whenever a reading or a check
+  // has ended: a file opened then stands on top, one gone is marked.
+  $effect(() => {
+    if (!reading && !checking) {
+      askRecent(fetchRecentFiles);
+    }
+  });
+
+  function openRecent(entry: RecentEntry): void {
+    if (entry.kind === 'pdf') {
+      draft?.openRecent(entry.id);
+    } else {
+      check?.openRecent(entry.id);
+    }
+  }
+
+  const recentList = {
+    get entries(): readonly RecentEntry[] {
+      return recent;
+    },
+    onopen: openRecent,
+    onforget: (entry: RecentEntry) => {
+      askRecent(() => forgetRecent(entry.id));
+    },
+    onreveal: (entry: RecentEntry) => {
+      startError = undefined;
+      revealRecent(entry.id).catch(() => {
+        startError = i18n.t('app.revealFailed');
+        // The file may be gone since the list was asked for.
+        askRecent(fetchRecentFiles);
+      });
+    },
+    onforgetall: () => {
+      askRecent(forgetAllRecent);
+    },
+  };
+
+  const states: AppActionStates = $derived({
+    start: { available: true, running: false },
+    open: { available: true, running: reading },
+    check: { available: true, running: checking },
+    togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
+    settings: { available: true, running: false },
+    about: { available: true, running: false },
+    quit: { available: true, running: false },
+  });
 
   const appInfo = fetchAppInfo().then((info) => {
     documentTitle = info.name;
     return info;
   });
+
+  function act(action: AppAction): void {
+    switch (action) {
+      case 'start':
+        startAsked = true;
+        return;
+      case 'open':
+        draft?.open();
+        return;
+      case 'check':
+        check?.open();
+        return;
+      case 'togglePdf':
+        draft?.togglePdf();
+        return;
+      case 'settings':
+        settingsOpen = true;
+        return;
+      case 'about':
+        aboutOpen = true;
+        libraries ??= fetchLibraryNotices();
+        return;
+      case 'quit':
+        closeWindow().catch((error: unknown) => {
+          closeFailure = String(error);
+        });
+    }
+  }
 </script>
 
 <svelte:head>
@@ -32,24 +191,62 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </svelte:head>
 
 {#await appInfo then info}
-  <main class="shell">
-    <PageTitle text={info.name} />
-    <Note>{info.version}</Note>
-    <InvoiceCheck />
-    <InvoiceDraft />
-    <Button
-      onclick={() => {
-        aboutOpen = true;
-        libraries ??= fetchLibraryNotices();
-      }}
+  <!-- The bar stands at the top; only the content below it scrolls. -->
+  <div class="window">
+    <AppBar {states} onaction={act} {recent} onrecent={openRecent} />
+    {#if startShown}
+      <StartPage
+        {states}
+        onaction={act}
+        recent={recentList}
+        error={startError}
+        back={workspaceOpen ? openName : undefined}
+        onback={() => {
+          startAsked = false;
+          // The page going away would leave the focus nowhere: it goes to
+          // the work it led back to.
+          void tick().then(() => {
+            workspace?.focus();
+          });
+        }}
+      />
+    {/if}
+    <!-- The work stays loaded under the start page, so that its actions
+         answer; while nothing is open, only its notes stand below. -->
+    <main
+      class="shell"
+      {@attach scrollArea('y')}
+      class:shell--notes={startShown}
+      class:shell--hidden={startShown && workspaceOpen}
+      tabindex="-1"
+      data-focus-target
+      bind:this={workspace}
     >
-      {i18n.t('about.open')}
-    </Button>
-    <footer class="shell__legal">
-      <Note>{formatLegalNotice(info)}</Note>
-    </footer>
-  </main>
+      {#if closeFailure !== undefined}
+        <Note tone="danger" size="body" role="alert">
+          {i18n.t('app.quitFailed', { detail: closeFailure })}
+        </Note>
+      {/if}
+      <InvoiceCheck
+        bind:this={check}
+        bind:busy={checking}
+        bind:showing={checkShowing}
+        bind:starting
+        bind:openName={checkName}
+        onanswered={answered}
+      />
+      <InvoiceDraft
+        bind:this={draft}
+        bind:busy={reading}
+        bind:pdfShown
+        bind:showing={draftShowing}
+        bind:openName={draftName}
+        onanswered={answered}
+      />
+    </main>
+  </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
+  <SettingsDialog bind:open={settingsOpen} />
 {:catch error}
   <main class="shell">
     <Note tone="danger" size="body" role="alert">{String(error)}</Note>
@@ -57,17 +254,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/await}
 
 <style>
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
   .shell {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-sm);
-    min-height: 100vh;
     padding: var(--space-lg);
   }
 
-  .shell__legal {
-    margin-top: var(--space-lg);
-    text-align: center;
+  .window > .shell {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* Below the start page the work holds only its notes, if any. */
+  .window > .shell--notes {
+    flex: none;
+    padding-block: 0;
+  }
+
+  /* Under the start page, the work that is open is kept, but not shown. It
+     stands after the rules above, and is as specific, so that it wins. */
+  .window > .shell--hidden {
+    display: none;
   }
 </style>

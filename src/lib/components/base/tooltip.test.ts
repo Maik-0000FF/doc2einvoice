@@ -50,3 +50,17 @@ describe('placeHint', () => {
     expect(placeHint(control, { width, height }, gap, window)).toEqual(placed);
   });
 });
+
+describe('placeHint at the pointer', () => {
+  const WINDOW = { width: 800, height: 600 };
+  const ROW = { left: 10, top: 100, width: 600, height: 20 };
+  const HINT = { width: 100, height: 40 };
+
+  it('stands where the pointer is on a wide control', () => {
+    expect(placeHint(ROW, HINT, 4, WINDOW, 300)).toEqual({ left: 300, top: 124, above: false });
+  });
+
+  it('moves left where it would reach past the window', () => {
+    expect(placeHint(ROW, HINT, 4, WINDOW, 750).left).toBe(700);
+  });
+});

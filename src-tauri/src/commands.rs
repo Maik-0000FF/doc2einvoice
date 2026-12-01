@@ -11,10 +11,10 @@
 //! holds for a file the program was started with: the interface asks for its
 //! check, not for its name.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use tauri::http::header::CONTENT_TYPE;
+use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -33,6 +33,10 @@ use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
 };
 use crate::notices;
+use crate::preview::{self, Previews};
+use crate::recent::{RecentEntry, RecentFiles, RecentKind};
+use crate::reveal;
+use crate::settings::{Settings, SettingsStore};
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
@@ -121,6 +125,25 @@ pub fn library_notices() -> Option<&'static str> {
     notices::embedded()
 }
 
+/// Closes the window that asks, the same way the close button of its frame
+/// does: a question before closing, once there is one, is asked on that one
+/// way (`WindowEvent::CloseRequested`) for both. Not for Command and Q on
+/// macOS: the menu of the application the framework puts there ends the
+/// program (`RunEvent::ExitRequested`) without closing the window first, so
+/// such a question has to be asked there as well.
+///
+/// # Errors
+///
+/// The text of the framework, if the window cannot be closed.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window only by value"
+)]
+pub fn close_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
+}
+
 /// Lets the user choose an invoice and checks it as the profile it suggests.
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {
@@ -130,7 +153,7 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
             Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
             },
-            Chosen::File(path) => checking::check_file(&app.state::<ValidationService>(), &path),
+            Chosen::File(path) => open_check(&app, &path),
         },
         CHECK_LOST,
     )
@@ -151,7 +174,7 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
                 Chosen::NoPath => None,
                 Chosen::File(path) => Some(path),
             };
-            drafting::draft_file(&app.state::<DraftSession>(), path.as_deref())
+            open_draft(&app, path.as_deref())
         },
         DRAFT_LOST,
     )
@@ -251,13 +274,171 @@ async fn change_draft(
 #[tauri::command]
 pub async fn check_start_file(app: AppHandle) -> Option<CheckOutcome> {
     let file = app.state::<StartFile>().take()?;
-    Some(
-        off_the_event_loop(
-            move || checking::check_file(&app.state::<ValidationService>(), &file),
-            CHECK_LOST,
-        )
-        .await,
+    Some(off_the_event_loop(move || open_check(&app, &file), CHECK_LOST).await)
+}
+
+/// The files opened last, newest first.
+#[tauri::command]
+pub async fn recent_files(app: AppHandle) -> Vec<RecentEntry> {
+    off_the_event_loop(move || listed(&app), Vec::new()).await
+}
+
+/// The list as the interface sees it. The pictures of files no longer in it
+/// are taken away on the way.
+fn listed(app: &AppHandle) -> Vec<RecentEntry> {
+    let recent = app.state::<RecentFiles>();
+    app.state::<Previews>().keep_only(&recent.paths());
+    recent.entries()
+}
+
+/// Reads the PDF of the entry named into a draft, as if it had been chosen.
+///
+/// Whether the file is there is asked before anything else: reading lets go
+/// of the draft held, with all the user typed into it, and a click on an
+/// entry whose file is gone must not cost that. Such an entry, one that names
+/// no PDF and one not in the list are answered as gone, the draft untouched.
+/// A file that vanishes between this look and the reading is refused like
+/// any file that cannot be read.
+#[tauri::command]
+pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
+    off_the_event_loop(
+        move || match app.state::<RecentFiles>().path_of(id) {
+            Some((RecentKind::Pdf, path)) if path.is_file() => open_draft(&app, Some(&path)),
+            _ => DraftOutcome::Gone,
+        },
+        DRAFT_LOST,
     )
+    .await
+}
+
+/// Checks the invoice of the entry named, as if it had been chosen. An entry
+/// that is gone, or names no invoice, is refused as unreadable.
+#[tauri::command]
+pub async fn check_recent(app: AppHandle, id: u64) -> CheckOutcome {
+    off_the_event_loop(
+        move || match app.state::<RecentFiles>().path_of(id) {
+            Some((RecentKind::Xml, path)) => open_check(&app, &path),
+            _ => CheckOutcome::Refused {
+                refusal: Refusal::Unreadable,
+            },
+        },
+        CHECK_LOST,
+    )
+    .await
+}
+
+/// Shows the file of the entry named in the file manager of the system. The
+/// path stays in the core; the interface names the entry only.
+///
+/// # Errors
+///
+/// Why it could not be shown: the entry is not in the list, its file is
+/// gone, or the file manager could not be started (its own text).
+#[tauri::command]
+pub async fn reveal_recent(app: AppHandle, id: u64) -> Result<(), String> {
+    off_the_event_loop(
+        move || match app.state::<RecentFiles>().path_of(id) {
+            Some((_, path)) if path.is_file() => {
+                reveal::reveal(&path).map_err(|error| error.to_string())
+            }
+            _ => Err(GONE.to_owned()),
+        },
+        Err(GONE.to_owned()),
+    )
+    .await
+}
+
+/// The text of an entry whose file is gone; the interface says it in its
+/// own words, this is for the record only.
+const GONE: &str = "the file is no longer there";
+
+/// The settings kept.
+#[tauri::command]
+pub async fn settings(app: AppHandle) -> Settings {
+    off_the_event_loop(
+        move || app.state::<SettingsStore>().settings(),
+        Settings::default(),
+    )
+    .await
+}
+
+/// Keeps the settings the user applied, and answers with them.
+///
+/// # Errors
+///
+/// The text of the error of writing them; they are held all the same.
+#[tauri::command]
+pub async fn keep_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    off_the_event_loop(
+        move || {
+            let store = app.state::<SettingsStore>();
+            store.keep(settings).map_err(|error| error.to_string())?;
+            Ok(store.settings())
+        },
+        Err(LOST.to_owned()),
+    )
+    .await
+}
+
+/// What a command answers whose work ended without an answer.
+const LOST: &str = "the work ended without an answer";
+
+/// Takes the entry named out of the list, and answers with the list.
+#[tauri::command]
+pub async fn forget_recent(app: AppHandle, id: u64) -> Vec<RecentEntry> {
+    off_the_event_loop(
+        move || {
+            let recent = app.state::<RecentFiles>();
+            // The list held is changed even if it could not be written.
+            let _written = recent.forget(id);
+            listed(&app)
+        },
+        Vec::new(),
+    )
+    .await
+}
+
+/// Empties the list, and answers with it.
+#[tauri::command]
+pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
+    off_the_event_loop(
+        move || {
+            let recent = app.state::<RecentFiles>();
+            // The list held is emptied even if it could not be written.
+            let _written = recent.forget_all();
+            listed(&app)
+        },
+        Vec::new(),
+    )
+    .await
+}
+
+/// Reads the invoice on a PDF into the draft the window works on. A file a
+/// draft came of, even one without any value found, is noted as opened;
+/// one that was refused is not. Every way to read a PDF goes through here.
+fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
+    let outcome = drafting::draft_file(&app.state::<DraftSession>(), path);
+    if let (DraftOutcome::Drafted { .. }, Some(path)) = (&outcome, path) {
+        note_opened(app, RecentKind::Pdf, path);
+    }
+    outcome
+}
+
+/// Checks an invoice. A file that was checked, whatever the result, is noted
+/// as opened; one that was refused is not. Every way to check a file goes
+/// through here.
+fn open_check(app: &AppHandle, path: &Path) -> CheckOutcome {
+    let outcome = checking::check_file(&app.state::<ValidationService>(), path);
+    if matches!(outcome, CheckOutcome::Checked { .. }) {
+        note_opened(app, RecentKind::Xml, path);
+    }
+    outcome
+}
+
+/// Puts a file opened on top of the list. A list that cannot be written is
+/// held all the same: it only misses the next start.
+fn note_opened(app: &AppHandle, kind: RecentKind, path: &Path) {
+    let _written = app.state::<RecentFiles>().note(kind, path);
 }
 
 /// Checks the invoice of the last check again, as the given profile.
@@ -308,11 +489,7 @@ pub fn answer_page<R: Runtime>(
                 let turns = app.state::<DrawingTurns>();
                 let _turn = turns.wait();
                 match pages::draw(&original, asked.page, asked.width) {
-                    Ok(png) => Response::builder()
-                        .status(StatusCode::OK)
-                        .header(CONTENT_TYPE, PNG_TYPE)
-                        .body(png)
-                        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR)),
+                    Ok(png) => png_answer(png),
                     Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
                     Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
                 }
@@ -326,6 +503,67 @@ pub fn answer_page<R: Runtime>(
 const PNG_TYPE: &str = "image/png";
 
 /// An answer that carries only its status.
+/// Answers the window's request for a picture of the first page of a PDF
+/// opened last, by the number of its entry.
+///
+/// | Request                                    | Answer                   |
+/// |--------------------------------------------|--------------------------|
+/// | an entry of a PDF in the list, a width     | 200, the picture as PNG  |
+/// | a path that names no entry and width       | 400                      |
+/// | an entry not in the list, or of an XML file | 404                     |
+/// | a PDF gone, or none that can be drawn      | 404: the row shows its   |
+/// |                                            | icon dimmed              |
+///
+/// Drawn on a thread of its own, in turn with the pages of a draft.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the signature Tauri asks of the handler of a scheme"
+)]
+pub fn answer_preview<R: Runtime>(
+    context: UriSchemeContext<'_, R>,
+    request: tauri::http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = context.app_handle().clone();
+    let asked = preview::request_of(request.uri().path());
+    tauri::async_runtime::spawn_blocking(move || {
+        let answer = asked.map_or_else(
+            || status(StatusCode::BAD_REQUEST),
+            |(entry, width)| match app.state::<RecentFiles>().path_of(entry) {
+                Some((RecentKind::Pdf, path)) => {
+                    let turns = app.state::<DrawingTurns>();
+                    let _turn = turns.wait();
+                    app.state::<Previews>().picture(&path, width).map_or_else(
+                        || status(StatusCode::NOT_FOUND),
+                        |png| {
+                            // The same address shows a new picture once the
+                            // file changed: the window must not keep the old.
+                            let mut answer = png_answer(png);
+                            answer
+                                .headers_mut()
+                                .insert(CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
+                            answer
+                        },
+                    )
+                }
+                _ => status(StatusCode::NOT_FOUND),
+            },
+        );
+        responder.respond(answer);
+    });
+}
+
+/// What tells the window not to keep a picture.
+const NO_STORE: &str = "no-store";
+
+fn png_answer(png: Vec<u8>) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, PNG_TYPE)
+        .body(png)
+        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
 fn status(code: StatusCode) -> Response<Vec<u8>> {
     let mut answer = Response::new(Vec::new());
     *answer.status_mut() = code;
@@ -365,7 +603,7 @@ mod tests {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use super::{PAGE_SCHEME, StartFile};
+    use super::{PAGE_SCHEME, StartFile, preview};
 
     /// The file the address schemes of the core are written to, next to the
     /// bindings: the interface builds its addresses from them, so that a
@@ -374,7 +612,7 @@ mod tests {
 
     #[test]
     fn the_schemes_are_written_for_the_interface() -> io::Result<()> {
-        let names = serde_json::json!({ "page": PAGE_SCHEME });
+        let names = serde_json::json!({ "page": PAGE_SCHEME, "preview": preview::PREVIEW_SCHEME });
         fs::write(
             Path::new(env!("TS_RS_EXPORT_DIR")).join(SCHEMES_FILE),
             format!("{}\n", serde_json::to_string_pretty(&names)?),
