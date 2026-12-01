@@ -278,12 +278,35 @@ fn write_list(path: &Path, list: &List) -> io::Result<()> {
     fs::rename(&pending, path)
 }
 
-fn entry_of(kept: &Kept) -> RecentEntry {
-    let name_of = |path: Option<&Path>| {
-        path.and_then(Path::file_name)
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default()
+/// The prefix Windows writes before a canonical path (`\\?\C:\...`); it
+/// says nothing to the user.
+const VERBATIM_PREFIX: &str = r"\\?\";
+
+/// The name of the last part of a path: of a file, or of a folder.
+///
+/// | Path                         | Name             |
+/// |------------------------------|------------------|
+/// | `/home/a/invoices`           | `invoices`       |
+/// | `/` (the root)               | `/`              |
+/// | `\\?\C:\` (a drive, Windows) | `C:\`            |
+/// | none                         | empty            |
+fn name_of(path: Option<&Path>) -> String {
+    let Some(path) = path else {
+        return String::new();
     };
+    path.file_name().map_or_else(
+        || {
+            let whole = path.to_string_lossy();
+            whole
+                .strip_prefix(VERBATIM_PREFIX)
+                .unwrap_or(&whole)
+                .to_owned()
+        },
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+fn entry_of(kept: &Kept) -> RecentEntry {
     RecentEntry {
         id: kept.id,
         kind: kept.kind,
@@ -443,6 +466,20 @@ mod tests {
         recent.note(RecentKind::Pdf, &other)?;
         assert_eq!(recent.entries().len(), 1);
         Ok(())
+    }
+
+    #[test]
+    fn a_file_at_the_root_names_the_root_as_its_folder() {
+        assert_eq!(name_of(Some(Path::new("/"))), "/");
+        assert_eq!(name_of(Some(Path::new("/home/invoices"))), "invoices");
+        assert_eq!(name_of(None), "");
+    }
+
+    // Only Windows reads a drive as the root of a path.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_on_a_drive_names_the_drive_as_its_folder() {
+        assert_eq!(name_of(Some(Path::new(r"\\?\C:\"))), r"C:\");
     }
 
     #[test]

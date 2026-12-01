@@ -281,13 +281,19 @@ pub async fn recent_files(app: AppHandle) -> Vec<RecentEntry> {
 }
 
 /// Reads the PDF of the entry named into a draft, as if it had been chosen.
-/// An entry that is gone, or names no PDF, is refused as unreadable.
+///
+/// Whether the file is there is asked before anything else: reading lets go
+/// of the draft held, with all the user typed into it, and a click on an
+/// entry whose file is gone must not cost that. Such an entry, one that names
+/// no PDF and one not in the list are answered as gone, the draft untouched.
+/// A file that vanishes between this look and the reading is refused like
+/// any file that cannot be read.
 #[tauri::command]
 pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
     off_the_event_loop(
         move || match app.state::<RecentFiles>().path_of(id) {
-            Some((RecentKind::Pdf, path)) => open_draft(&app, Some(&path)),
-            _ => open_draft(&app, None),
+            Some((RecentKind::Pdf, path)) if path.is_file() => open_draft(&app, Some(&path)),
+            _ => DraftOutcome::Gone,
         },
         DRAFT_LOST,
     )

@@ -114,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let refusal = $state<DraftRefusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
+  // Set if a file of the list was asked for that is no longer there.
+  let gone = $state(false);
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -271,8 +273,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     failure = undefined;
+    gone = false;
     switch (outcome.kind) {
       case 'cancelled':
+        return;
+      case 'gone':
+        // Nothing was read: the draft shown stays, with a note why.
+        gone = true;
         return;
       case 'drafted':
         shown = shownOf(outcome.draft);
@@ -539,6 +546,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
+  {#if gone}
+    <Note tone="warning" size="body" role="status">{i18n.t('draft.gone')}</Note>
+  {/if}
   {#if failure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t('draft.failed', { detail: failure })}

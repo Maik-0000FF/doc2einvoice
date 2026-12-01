@@ -42,13 +42,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The files opened last, as the core keeps them.
   let recent = $state<readonly RecentEntry[]>([]);
 
+  // Every request for the list is numbered, and only the answer of the
+  // latest is shown: an older one that arrives later would bring back an
+  // entry just forgotten. A request that fails leaves the list as it is.
+  let recentAsked = 0;
+  function askRecent(request: () => Promise<RecentEntry[]>): void {
+    recentAsked += 1;
+    const asked = recentAsked;
+    request()
+      .then((entries) => {
+        if (asked === recentAsked) {
+          recent = entries;
+        }
+      })
+      .catch(() => undefined);
+  }
+
   // Asked when the window comes up, and again whenever a reading or a check
-  // has ended: a file opened then stands on top.
+  // has ended: a file opened then stands on top, one gone is marked.
   $effect(() => {
     if (!reading && !checking) {
-      void fetchRecentFiles().then((entries) => {
-        recent = entries;
-      });
+      askRecent(fetchRecentFiles);
     }
   });
 
@@ -66,14 +80,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
     onopen: openRecent,
     onforget: (entry: RecentEntry) => {
-      void forgetRecent(entry.id).then((entries) => {
-        recent = entries;
-      });
+      askRecent(() => forgetRecent(entry.id));
     },
     onforgetall: () => {
-      void forgetAllRecent().then((entries) => {
-        recent = entries;
-      });
+      askRecent(forgetAllRecent);
     },
   };
 
