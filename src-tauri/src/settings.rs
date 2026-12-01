@@ -178,6 +178,8 @@ fn write(path: &Path, settings: Settings) -> io::Result<()> {
 mod tests {
     use std::fs;
 
+    use serde_json::Map;
+
     use super::*;
 
     #[test]
@@ -241,6 +243,32 @@ mod tests {
         for broken in ["", "not json", "[1]", "7", "null", r#"{"language":5}"#] {
             assert_eq!(read(broken), Settings::default(), "{broken}");
         }
+    }
+
+    /// Every setting is read on its own: one not readable takes its default,
+    /// all others stay. Walks the keys the type itself writes, so a setting
+    /// added without `lenient` is found without a list of keys to keep.
+    #[test]
+    fn each_setting_not_readable_spoils_no_other() -> serde_json::Result<()> {
+        let chosen = Settings {
+            language: Language::German,
+            notation: Notation::GermanSwitzerland,
+            appearance: Appearance::Dark,
+        };
+        let written: Map<String, Value> = serde_json::from_value(serde_json::to_value(chosen)?)?;
+        let defaults: Map<String, Value> =
+            serde_json::from_value(serde_json::to_value(Settings::default())?)?;
+        for key in defaults.keys() {
+            let mut broken = written.clone();
+            broken.insert(key.clone(), Value::from(5));
+            let mut expected = written.clone();
+            expected.insert(key.clone(), defaults[key].clone());
+            let read = Settings::from_json(&serde_json::to_vec(&broken)?);
+            let expected: Settings = serde_json::from_value(Value::Object(expected))?;
+            assert_eq!(read, expected, "{key}");
+            assert_ne!(read, Settings::default(), "{key}");
+        }
+        Ok(())
     }
 
     #[test]
