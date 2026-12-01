@@ -35,8 +35,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <Tooltip text={`${title}\n${text}`} wide>
   {#snippet children(describedBy: string)}
     <button
-      class="tile"
-      class:tile--busy={busy}
+      class="control-tile"
+      data-control="surface"
       type="button"
       disabled={disabled || busy}
       aria-busy={busy}
@@ -45,7 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     >
       <Icon drawing={icon} size="lg" />
       <span class="tile__words">
-        <span class="tile__title">{title}</span>
+        <span class="tile__title one-line">{title}</span>
         <span class="tile__text">{text}</span>
       </span>
     </button>
@@ -53,7 +53,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </Tooltip>
 
 <style>
-  .tile {
+  /* How it looks at rest; its states come from states.css. */
+  .control-tile {
+    --control-ground: var(--color-surface);
+    --control-border: var(--color-border);
+
     display: flex;
     align-items: center;
     gap: var(--space-md);
@@ -61,21 +65,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
     height: var(--tile-height);
     padding: var(--space-md);
-    border: var(--border-width) solid var(--color-border);
+    border-width: var(--border-width);
+    border-style: solid;
     border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    color: var(--color-text);
+    --control-ink: var(--color-text);
     text-align: start;
-    cursor: pointer;
-  }
-
-  .tile:hover:not(:disabled),
-  .tile:focus-visible {
-    background: var(--color-hover);
-  }
-
-  .tile:focus-visible {
-    border-color: var(--color-accent);
   }
 
   .tile__words {
@@ -86,11 +80,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .tile__title {
-    overflow: hidden;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-bold);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* Two lines at most; what is cut stands in the hint. */
@@ -102,14 +93,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-  }
-
-  .tile:disabled {
-    color: var(--color-text-muted);
-    cursor: not-allowed;
-  }
-
-  .tile--busy:disabled {
-    cursor: progress;
   }
 </style>

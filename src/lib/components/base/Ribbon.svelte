@@ -81,7 +81,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     >
       {#each tabs as entry, position (position)}
         <button
-          class="ribbon__tab"
+          class="control-tab"
+          data-control="surface"
           type="button"
           role="tab"
           id="{id}-tab-{position}"
@@ -115,6 +116,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .ribbon {
     display: flex;
     flex-direction: column;
+    padding-top: var(--space-xs);
     background: var(--color-surface);
     border-bottom: var(--border-width) solid var(--color-border);
   }
@@ -133,23 +135,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-xs);
   }
 
-  .ribbon__tab {
+  /* A tab at rest: a line below that the tab chosen colours in the accent
+     (states.css, kind `surface`). */
+  .control-tab {
     padding: var(--space-xs) var(--space-md);
-    border: none;
-    border-bottom: var(--focus-ring-width) solid transparent;
-    background: transparent;
-    color: var(--color-text);
-    cursor: pointer;
-  }
-
-  .ribbon__tab:hover:not([aria-selected='true']) {
-    background: var(--color-hover);
-  }
-
-  /* The tab chosen: a soft ground and a line in the accent below. */
-  .ribbon__tab[aria-selected='true'] {
-    border-bottom-color: var(--color-accent);
-    background: var(--color-accent-soft);
+    border-style: none none solid;
+    border-width: 0 0 var(--focus-ring-width);
+    --control-ink: var(--color-text);
   }
 
   .ribbon__panel {

@@ -211,6 +211,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class:shell--notes={startShown}
       class:shell--hidden={startShown && workspaceOpen}
       tabindex="-1"
+      data-focus-target
       bind:this={workspace}
     >
       {#if closeFailure !== undefined}
@@ -268,12 +269,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .window > .shell--notes {
     flex: none;
     padding-block: 0;
-  }
-
-  /* The work takes the focus when the start page goes back to it, to keep
-     the place of the keyboard; it is no control, so it shows no ring. */
-  .shell:focus-visible {
-    outline: none;
   }
 
   /* Under the start page, the work that is open is kept, but not shown. It

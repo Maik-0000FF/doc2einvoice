@@ -233,15 +233,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: block;
   }
 
-  /* A disabled control lets the pointer through to the element around it,
-     which shows the hint. */
-  .tooltip :global(:disabled) {
-    pointer-events: none;
-  }
-
-  .tooltip:has(:global(:disabled)) {
-    cursor: not-allowed;
-  }
+  /* A disabled control lets the pointer through to this element, which
+     shows the hint: set in states.css with the other states. */
 
   /* Hidden, a hint stands at the top left of the window, out of every
      area, until it is placed. */

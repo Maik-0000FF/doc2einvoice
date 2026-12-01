@@ -28,7 +28,7 @@ describe('Button with an icon only', () => {
     component = mount(Button, { target, props: { icon: ZoomIn, label: 'Larger' } });
     flushSync();
     const button = target.querySelector('button');
-    expect(button?.classList.contains('button--icon')).toBe(true);
+    expect(button?.classList.contains('control-button--icon')).toBe(true);
     expect(button?.querySelector('svg.app-icon')).not.toBeNull();
     expect(button?.getAttribute('aria-label')).toBe('Larger');
     expect(button?.textContent.trim()).toBe('');

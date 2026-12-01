@@ -73,9 +73,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <section class="result">
-  <p class="result__verdict" class:result__verdict--fails={!check.conforms} role="status">
+  <Note tone={check.conforms ? 'success' : 'danger'} size="large" strong role="status">
     {i18n.t(check.conforms ? 'check.verdict.conforms' : 'check.verdict.fails')}
-  </p>
+  </Note>
   <Note spaced>{i18n.t('check.verdict.scope')}</Note>
 
   <FactList {facts} />
@@ -121,16 +121,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .result {
     width: 100%;
     text-align: left;
-  }
-
-  .result__verdict {
-    color: var(--color-success);
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-bold);
-  }
-
-  .result__verdict--fails {
-    color: var(--color-danger);
   }
 
   .result__rule-set {

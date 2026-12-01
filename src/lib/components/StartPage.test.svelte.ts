@@ -170,30 +170,30 @@ describe('StartPage', () => {
     expect(target.querySelector('nav')?.getAttribute('aria-label')).toBe('Start page');
     expect(target.querySelector('[aria-current="page"]')?.textContent.trim()).toBe('Start page');
     expect(target.querySelector('h1')?.textContent).toBe('Start');
-    expect(target.querySelectorAll('button.tile')).toHaveLength(2);
+    expect(target.querySelectorAll('button.control-tile')).toHaveLength(2);
     expect(target.textContent).toContain('Files you open appear here.');
-    expect(target.querySelector('.rail__row--back')).toBeNull();
+    expect(target.querySelector('.rail__back')).toBeNull();
     escape();
     expect(reported).toEqual([]);
   });
 
   it('draws the name bolder where the text puts it, even a name the text holds', () => {
     draw([], 'Back');
-    const row = target.querySelector('.rail__row--back');
+    const row = target.querySelector('.rail__back');
     expect(row?.querySelector('strong')?.textContent).toBe('Back');
     expect(row?.querySelector('.rail__label')?.textContent).toBe('Back to Back');
   });
 
   it('leads back to what is open, by its row and by Escape', () => {
     draw([], 'x.pdf');
-    target.querySelector<HTMLButtonElement>('.rail__row--back')?.click();
+    target.querySelector<HTMLButtonElement>('.rail__back')?.click();
     escape();
     expect(reported).toEqual(['back', 'back']);
   });
 
   it('reports the actions of tiles and rail, but not the place shown', () => {
     draw();
-    target.querySelectorAll<HTMLButtonElement>('button.tile')[1]?.click();
+    target.querySelectorAll<HTMLButtonElement>('button.control-tile')[1]?.click();
     button('About')?.click();
     button('Start page')?.click();
     expect(reported).toEqual(['check', 'about']);
@@ -201,7 +201,7 @@ describe('StartPage', () => {
 
   it('lists the files opened last, and reports what is done with them', () => {
     draw(ENTRIES);
-    const rows = [...target.querySelectorAll('.file-row')];
+    const rows = [...target.querySelectorAll('.control-file-row')];
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain('march.pdf');
     expect(rows[0]?.textContent).toContain('~/invoices');
@@ -218,7 +218,7 @@ describe('StartPage', () => {
 
   it('offers the actions of a row in its menu, also on a right click', () => {
     draw(ENTRIES);
-    const rows = [...target.querySelectorAll('.file-row')];
+    const rows = [...target.querySelectorAll('.control-file-row')];
     const items = (): HTMLElement[] => [
       ...target.querySelectorAll<HTMLElement>('[role="menuitem"]'),
     ];
@@ -244,7 +244,7 @@ describe('StartPage', () => {
     draw(ENTRIES);
     await Promise.resolve();
     flushSync();
-    const rows = [...target.querySelectorAll('.file-row')];
+    const rows = [...target.querySelectorAll('.control-file-row')];
     const picture = rows[0]?.querySelector('img');
     expect(picture?.getAttribute('src')).toContain('4/48');
     expect(rows[1]?.querySelector('img')).toBeNull();

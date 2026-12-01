@@ -115,14 +115,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   <section>
     <SectionHeading text={i18n.t('about.publications.heading')} />
-    <p class="about__text">{i18n.t('about.publications.text')}</p>
+    <Note tone="text" spaced>{i18n.t('about.publications.text')}</Note>
     <!-- A rule set and a schema may share a title. -->
     <Table {columns} rows={publications} key={byPosition} />
   </section>
 
   <section>
     <SectionHeading text={i18n.t('about.materials.heading')} />
-    <p class="about__text">{i18n.t('about.materials.text')}</p>
+    <Note tone="text" spaced>{i18n.t('about.materials.text')}</Note>
     {#each info.materials as material (material.title)}
       <SubHeading text={material.title} />
       <FactList facts={materialFacts(material)} />
@@ -132,7 +132,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   <section>
     <SectionHeading text={i18n.t('about.libraries.heading')} />
-    <p class="about__text">{i18n.t('about.libraries.text')}</p>
+    <Note tone="text" spaced>{i18n.t('about.libraries.text')}</Note>
     {#if libraries !== undefined}
       {#await libraries then notices}
         {#if notices === null}
@@ -158,20 +158,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   <section>
     <SectionHeading text={i18n.t('about.disclaimer.heading')} />
-    <p class="about__text about__text--strong">{i18n.t('about.disclaimer.risk')}</p>
+    <Note tone="text" spaced strong>{i18n.t('about.disclaimer.risk')}</Note>
     {#each DISCLAIMER as sentence (sentence)}
-      <p class="about__text">{i18n.t(sentence)}</p>
+      <Note tone="text" spaced>{i18n.t(sentence)}</Note>
     {/each}
   </section>
 </Dialog>
-
-<style>
-  .about__text {
-    margin-bottom: var(--space-sm);
-    font-size: var(--font-size-sm);
-  }
-
-  .about__text--strong {
-    font-weight: var(--font-weight-bold);
-  }
-</style>

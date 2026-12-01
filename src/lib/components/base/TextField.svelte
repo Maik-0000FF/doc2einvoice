@@ -120,7 +120,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(describedBy: string | undefined)}
   <input
-    class="text-field"
+    class="control-text-field"
+    data-control="field"
     type="text"
     aria-label={label}
     aria-describedby={describedBy}
@@ -156,23 +157,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/if}
 
 <style>
-  .text-field {
+  /* A field at rest; focus and disabled come from states.css (kind
+     `field`). */
+  .control-text-field {
+    --control-ground: var(--color-control-fill);
+    --control-border: var(--color-control-border);
+
     box-sizing: border-box;
     width: 100%;
     padding: var(--space-xs) var(--space-sm);
-    border: var(--border-width) solid var(--color-control-border);
+    border-width: var(--border-width);
+    border-style: solid;
     border-radius: var(--radius-md);
-    background: var(--color-control-fill);
-    color: inherit;
     font: inherit;
   }
 
-  .text-field::placeholder {
+  .control-text-field::placeholder {
     color: var(--color-text-muted);
-  }
-
-  .text-field:disabled {
-    color: var(--color-text-muted);
-    cursor: not-allowed;
   }
 </style>

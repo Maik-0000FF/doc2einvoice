@@ -4,7 +4,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   // The one note of the interface: a line beside the content that explains,
-  // warns or reports a failure. Its tone says which.
+  // warns, reports a failure or a success, or a plain line of text of a
+  // dialog. Its tone says which; how large and how strong it is, and whether
+  // it stands in a line of other text, its owner says. Views take every
+  // coloured or sized text from here.
   import type { Snippet } from 'svelte';
 
   const {
@@ -13,12 +16,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     size = 'small',
     spaced = false,
     long = false,
+    strong = false,
+    inline = false,
     role,
   }: {
     children: Snippet;
-    tone?: 'muted' | 'warning' | 'danger';
-    /** A small note accompanies the content; a body-sized one stands for it. */
-    size?: 'small' | 'body';
+    tone?: 'muted' | 'text' | 'success' | 'warning' | 'danger';
+    /**
+     * A small note accompanies the content; a body-sized one stands for it;
+     * a large one is the result of the view, as a verdict.
+     */
+    size?: 'small' | 'body' | 'large';
+    /** Drawn bold, as a line that weighs more than the ones around it. */
+    strong?: boolean;
+    /** Stands within a line of other text, as a word of a cell does. */
+    inline?: boolean;
     /** Keeps a gap to what follows. */
     spaced?: boolean;
     /** The note holds a word that may be longer than the space it is shown in. */
@@ -28,19 +40,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 </script>
 
-<p
+<svelte:element
+  this={inline ? 'span' : 'p'}
   class="note--{tone}"
   class:note--small={size === 'small'}
+  class:note--large={size === 'large'}
+  class:note--strong={strong}
   class:note--spaced={spaced}
   class:long-words={long}
   {role}
 >
   {@render children()}
-</p>
+</svelte:element>
 
 <style>
   .note--muted {
     color: var(--color-text-muted);
+  }
+
+  .note--text {
+    color: var(--color-text);
+  }
+
+  .note--success {
+    color: var(--color-success);
   }
 
   .note--warning {
@@ -53,6 +76,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .note--small {
     font-size: var(--font-size-sm);
+  }
+
+  .note--large {
+    font-size: var(--font-size-lg);
+  }
+
+  .note--strong {
+    font-weight: var(--font-weight-bold);
   }
 
   .note--spaced {

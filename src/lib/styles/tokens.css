@@ -72,6 +72,8 @@
   --space-lg: 2rem;
 
   --border-width: 1px;
+  /* How faint a disabled control is (states.css), as the model draws it. */
+  --disabled-opacity: 0.5;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --radius-sm: 0.25rem;
@@ -112,9 +114,7 @@
      lines of text need. The files opened last stand in rows of one height in
      a framed list. */
   --start-rail-width: 15.5rem;
-  /* A row of the rail that cannot be chosen, and the lines between groups,
-     drawn faint in the colour of its text. */
-  --rail-disabled-opacity: 0.5;
+  /* The lines between groups of the rail, drawn faint in its ink. */
   --rail-key-opacity: 0.8;
   --rail-padding-block: 0.875rem;
   --rail-padding-inline: 0.625rem;
@@ -133,7 +133,7 @@
      and how it rises while the pointer is on the row. */
   --file-row-page-share: 80%;
   --file-row-lift: -0.125rem;
-  --file-row-lift-scale: 1.06;
+  --file-row-lift-growth: 0.06;
   --file-row-lift-time: 120ms;
   /* The icon of a file no picture could be made of. */
   --file-row-faint-opacity: 0.4;

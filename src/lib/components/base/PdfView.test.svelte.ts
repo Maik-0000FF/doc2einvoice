@@ -195,7 +195,7 @@ function press(on: Element, key: string, ctrl = false): void {
 }
 
 async function typeAndEnter(text: string): Promise<void> {
-  const field = element('.text-field', HTMLInputElement);
+  const field = element('.control-text-field', HTMLInputElement);
   field.value = text;
   field.dispatchEvent(new Event('input', { bubbles: true }));
   press(field, 'Enter');
@@ -228,7 +228,7 @@ describe('PdfView', () => {
   });
 
   it('leaves the keys of the page field to the field', () => {
-    press(element('.text-field', HTMLInputElement), 'End');
+    press(element('.control-text-field', HTMLInputElement), 'End');
     expect(scrolledTo).toEqual([]);
   });
 
