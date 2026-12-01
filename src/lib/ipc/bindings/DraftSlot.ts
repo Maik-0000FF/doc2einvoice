@@ -2,6 +2,7 @@
 import type { AdjustmentView } from "./AdjustmentView";
 import type { DraftEntry } from "./DraftEntry";
 import type { EntryPlace } from "./EntryPlace";
+import type { GroupStep } from "./GroupStep";
 import type { KnownTerm } from "./KnownTerm";
 import type { ProblemKindView } from "./ProblemKindView";
 
@@ -24,6 +25,11 @@ term: KnownTerm | null,
  * exactly as the draft names them. A change names the place by these.
  */
 within: Array<EntryPlace>, 
+/**
+ * The groups the place stands in, outermost first, each with its
+ * occurrence where it repeats: where the form shows the place.
+ */
+path: Array<GroupStep>, 
 /**
  * Whether a value can be set at the place: false for a number that is
  * no business term and for a term at occurrences of groups it does not

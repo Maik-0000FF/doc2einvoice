@@ -1205,12 +1205,30 @@ pub fn group_by_number(number: u16) -> Option<&'static Group> {
 /// | a number that is no group      | none              |
 #[must_use]
 pub fn repeatable_groups(group: Option<u16>) -> Vec<u16> {
+    group_chain(group)
+        .into_iter()
+        .filter(|group| group.repeatable)
+        .map(|group| group.number)
+        .collect()
+}
+
+/// The groups a group stands in, itself included, outermost first: where the
+/// form shows its terms.
+///
+/// | Group                          | Chain               |
+/// |--------------------------------|---------------------|
+/// | none: the invoice itself       | none                |
+/// | BG-4, the seller               | BG-4                |
+/// | BG-5, in BG-4                  | BG-4, BG-5          |
+/// | BG-25, an invoice line         | BG-25               |
+/// | BG-32, in BG-31, in BG-25      | BG-25, BG-31, BG-32 |
+/// | a number that is no group      | none                |
+#[must_use]
+pub fn group_chain(group: Option<u16>) -> Vec<&'static Group> {
     let mut chain = Vec::new();
     let mut current = group.and_then(group_by_number);
     while let Some(group) = current {
-        if group.repeatable {
-            chain.push(group.number);
-        }
+        chain.push(group);
         current = group.parent.and_then(group_by_number);
     }
     chain.reverse();
@@ -1320,8 +1338,8 @@ mod tests {
     use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 
     use super::{
-        GROUPS, LAST_GROUP, Misplacement, TERMS, group_by_number, group_id, group_number,
-        repeatable_groups, stands_at, term_by_id, term_by_number,
+        GROUPS, LAST_GROUP, Misplacement, TERMS, group_by_number, group_chain, group_id,
+        group_number, repeatable_groups, stands_at, term_by_id, term_by_number,
     };
 
     #[test]
@@ -1384,6 +1402,25 @@ mod tests {
         ];
         for (group, expected) in table {
             assert_eq!(repeatable_groups(group), expected, "{group:?}");
+        }
+    }
+
+    #[test]
+    fn the_chain_of_groups_follows_its_table() {
+        let table: [(Option<u16>, &[u16]); 6] = [
+            (None, &[]),
+            (Some(4), &[4]),
+            (Some(5), &[4, 5]),
+            (Some(25), &[25]),
+            (Some(32), &[25, 31, 32]),
+            (Some(99), &[]),
+        ];
+        for (group, expected) in table {
+            let chain: Vec<u16> = group_chain(group)
+                .iter()
+                .map(|group| group.number)
+                .collect();
+            assert_eq!(chain, expected, "{group:?}");
         }
     }
 
