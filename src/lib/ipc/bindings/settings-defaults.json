@@ -2,7 +2,9 @@
   "language": "system",
   "notation": "automatic",
   "appearance": "system",
+  "markFillShown": true,
   "markFill": "yellow",
+  "markFrameShown": true,
   "markFrame": "orange",
   "pdfSide": "left",
   "pdfShare": 400

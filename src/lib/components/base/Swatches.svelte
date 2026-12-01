@@ -16,6 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     labelledBy,
     options,
     value = $bindable(),
+    disabled = false,
   }: {
     id?: string | undefined;
     /** The element that names the group. */
@@ -23,6 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** Each colour: its value, its name, and the colour itself (a CSS colour). */
     options: readonly { readonly value: Value; readonly label: string; readonly color: string }[];
     value: Value;
+    /** The choice is kept, but cannot be changed, as while what it colours is off. */
+    disabled?: boolean;
   } = $props();
 
   let group = $state<HTMLElement>();
@@ -58,6 +61,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         aria-checked={option.value === value}
         aria-label={option.label}
         tabindex={option.value === value ? 0 : -1}
+        {disabled}
         onclick={() => {
           value = option.value;
         }}

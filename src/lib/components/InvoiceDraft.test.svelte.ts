@@ -335,6 +335,37 @@ describe('InvoiceDraft and its filters', () => {
   });
 });
 
+describe('InvoiceDraft and the marks on the PDF', () => {
+  afterEach(() => {
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  /** Points at the field of the invoice number, and counts the highlights on the pages. */
+  function pointedMarks(): number {
+    const group = [...target.querySelectorAll('[role="group"]')].find((each) =>
+      each.textContent.includes('BT-1'),
+    );
+    group?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    return target.querySelectorAll('.pdf-view__mark--pointed').length;
+  }
+
+  it.each([
+    ['shown', true, 1],
+    ['switched off', false, 0],
+  ])(
+    'highlights the values pointed at where the highlighter is %s',
+    async (_name, shown, marks) => {
+      settings.start({ ...DEFAULT_SETTINGS, markFillShown: shown });
+      answers.push(drafted(81, 1, [READ_NUMBER]));
+      component = mount(InvoiceDraft, { target });
+      flushSync();
+      await readNext();
+      expect(pointedMarks()).toBe(marks);
+    },
+  );
+});
+
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {

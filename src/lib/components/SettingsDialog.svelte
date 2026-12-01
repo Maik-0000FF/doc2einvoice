@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Segments from './base/Segments.svelte';
   import Select from './base/Select.svelte';
   import SettingsRow from './base/SettingsRow.svelte';
+  import Checkbox from './base/Checkbox.svelte';
   import Section from './base/Section.svelte';
   import Swatches from './base/Swatches.svelte';
 
@@ -61,7 +62,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.appearance',
       hint: 'settings.appearanceHint',
       icon: Palette,
-      settings: ['appearance', 'markFill', 'markFrame'],
+      settings: ['appearance', 'markFillShown', 'markFill', 'markFrameShown', 'markFrame'],
     },
     {
       id: 'workspace',
@@ -236,9 +237,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Section key="marks" title={i18n.t('settings.marksSection')}>
         <SettingsRow label={i18n.t('settings.markFill')} hint={i18n.t('settings.markFillHint')}>
           {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.markShown')}
+              bind:checked={
+                () => settings.shown.markFillShown,
+                (markFillShown: boolean) => {
+                  settings.show({ markFillShown });
+                }
+              }
+            />
             <Swatches
               {id}
               labelledBy="{id}-label"
+              disabled={!settings.shown.markFillShown}
               options={markOptions('fill')}
               bind:value={
                 () => settings.shown.markFill,
@@ -251,9 +262,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </SettingsRow>
         <SettingsRow label={i18n.t('settings.markFrame')} hint={i18n.t('settings.markFrameHint')}>
           {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.markShown')}
+              bind:checked={
+                () => settings.shown.markFrameShown,
+                (markFrameShown: boolean) => {
+                  settings.show({ markFrameShown });
+                }
+              }
+            />
             <Swatches
               {id}
               labelledBy="{id}-label"
+              disabled={!settings.shown.markFrameShown}
               options={markOptions('frame')}
               bind:value={
                 () => settings.shown.markFrame,

@@ -272,5 +272,6 @@
   "draft.filter.shown": "{shown} von {all} Feldern gezeigt",
   "draft.filter.hiddenProblems": "Von den Filtern ausgeblendete Felder mit Problem: {count}",
   "draft.filter.showAllPages": "Alle Seiten zeigen",
-  "draft.filter.none": "Kein Feld passt zu den Filtern."
+  "draft.filter.none": "Kein Feld passt zu den Filtern.",
+  "settings.markShown": "Anzeigen"
 }
