@@ -28,7 +28,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * within it (drawn bolder), and the key that does the same. No such row
      * without it.
      */
-    back?: { readonly text: string; readonly name: string; readonly keys: string } | undefined;
+    back?:
+      | {
+          /** The text before the name, the name and the text after it. */
+          readonly before: string;
+          readonly name: string;
+          readonly after: string;
+          readonly keys: string;
+        }
+      | undefined;
     entries: readonly RailEntry<Id>[];
     onchoose: (id: Id) => void;
     onback?: () => void;
@@ -38,8 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <nav class="rail" aria-label={label}>
   {#if back !== undefined}
     <!-- A long name is cut at the edge of the rail; the hint shows it whole. -->
-    {@const at = back.text.indexOf(back.name)}
-    <Tooltip text={back.text} wide>
+    <Tooltip text={`${back.before}${back.name}${back.after}`} wide>
       {#snippet children(describedBy: string)}
         <button
           class="rail__row rail__row--back"
@@ -49,13 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           <Icon drawing={ChevronLeft} size="sm" />
           <span class="rail__label">
-            {#if at < 0}
-              {back.text}
-            {:else}
-              {back.text.slice(0, at)}<strong class="rail__name">
-                {back.name}
-              </strong>{back.text.slice(at + back.name.length)}
-            {/if}
+            {back.before}<strong class="rail__name">{back.name}</strong>{back.after}
           </span>
           <kbd class="rail__key">{back.keys}</kbd>
         </button>
@@ -129,6 +130,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .rail__row:focus-visible {
     outline: none;
+  }
+
+  /* A row already lit as the place shown takes a line inside as well, so
+     that the focus of the keyboard on it can be seen (WCAG 2.4.7). */
+  .rail__row[aria-current='page']:focus-visible {
+    box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
   }
 
   .rail__row:disabled {

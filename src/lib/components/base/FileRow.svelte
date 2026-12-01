@@ -16,6 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { breakablePath } from '#lib/i18n/format.ts';
 
   import Icon from './Icon.svelte';
+  import { whenDensityChanges } from './screen.ts';
   import Tooltip from './Tooltip.svelte';
 
   import type { IconDrawing } from './icon.ts';
@@ -61,10 +62,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the icon dimmed if none could be made, as for a file without one.
   let slotWidth = $state(0);
   let picture = $state<'loading' | 'shown' | 'failed'>('loading');
+  // The picture is asked for as sharp as the screen the window is on.
+  let density = $state(window.devicePixelRatio);
+  $effect(() =>
+    whenDensityChanges(density, (now: number) => {
+      density = now;
+    }),
+  );
   const source = $derived(
-    preview === undefined || slotWidth === 0
-      ? undefined
-      : preview(Math.ceil(slotWidth * window.devicePixelRatio)),
+    preview === undefined || slotWidth === 0 ? undefined : preview(Math.ceil(slotWidth * density)),
   );
   // Another address, another picture: it is waited for anew.
   $effect.pre(() => {

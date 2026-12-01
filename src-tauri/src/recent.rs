@@ -31,10 +31,6 @@ pub const RECENT_FILE: &str = "recent.json";
 /// kilobytes; anything much larger was not written by this program.
 const RECENT_FILE_LIMIT_BYTES: u64 = 64 * 1024;
 
-/// The ending of the file the list is written to before it takes the place
-/// of the list, so that a list is never half written.
-const PENDING_EXTENSION: &str = "pending";
-
 /// What was done with a file: read as a PDF into a draft, or checked as XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -295,16 +291,10 @@ fn read_list(path: &Path) -> List {
         .unwrap_or_default()
 }
 
-/// Writes the list: to a file beside it first, which then takes its place,
-/// replacing the old one on every system. The folder is made if missing.
+/// Writes the list whole or not at all ([`file::write_whole`]).
 fn write_list(path: &Path, list: &List) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let pending = path.with_extension(PENDING_EXTENSION);
     let json = serde_json::to_vec_pretty(list).map_err(io::Error::other)?;
-    fs::write(&pending, json)?;
-    fs::rename(&pending, path)
+    file::write_whole(path, &json)
 }
 
 /// The prefixes Windows writes before a canonical path: `\\?\C:\...` for
@@ -541,7 +531,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].file_name, "invoice.pdf");
         assert!(!entries[0].missing);
-        assert!(!file.with_extension(PENDING_EXTENSION).exists());
+        assert!(!file.with_extension(file::PENDING_EXTENSION).exists());
 
         fs::remove_file(&opened)?;
         assert!(again.entries()[0].missing);

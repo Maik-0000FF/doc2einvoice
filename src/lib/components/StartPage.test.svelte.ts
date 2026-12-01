@@ -121,6 +121,11 @@ function escape(): void {
 const SLOT_WIDTH = 48;
 
 beforeEach(() => {
+  // The screen does not change in the tests.
+  vi.stubGlobal('matchMedia', () => ({
+    addEventListener: (): void => undefined,
+    removeEventListener: (): void => undefined,
+  }));
   // The window measures the slot of a picture; the one of the tests does not.
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
     this: HTMLElement,
@@ -170,6 +175,13 @@ describe('StartPage', () => {
     expect(target.querySelector('.rail__row--back')).toBeNull();
     escape();
     expect(reported).toEqual([]);
+  });
+
+  it('draws the name bolder where the text puts it, even a name the text holds', () => {
+    draw([], 'Back');
+    const row = target.querySelector('.rail__row--back');
+    expect(row?.querySelector('strong')?.textContent).toBe('Back');
+    expect(row?.querySelector('.rail__label')?.textContent).toBe('Back to Back');
   });
 
   it('leads back to what is open, by its row and by Escape', () => {

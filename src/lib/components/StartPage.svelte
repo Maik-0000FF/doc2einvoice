@@ -92,6 +92,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ];
   }
 
+  /**
+   * A mark that stands for the name in the text of the row back, to part the
+   * text there: a character of private use, which no translation contains.
+   */
+  const NAME_MARK = '\uE000';
+
+  // The row back in its parts, the name drawn bolder: parted where the
+  // translation puts the name, never where the name happens to stand.
+  function backParts(name: string): { before: string; name: string; after: string; keys: string } {
+    const [before = '', after = ''] = i18n.t('app.back', { name: NAME_MARK }).split(NAME_MARK);
+    return { before, name, after, keys: i18n.t('action.keyEscape') };
+  }
+
   function labelOf(action: AppAction): string {
     const button = APP_ACTIONS[action].button;
     return button === undefined ? action : i18n.t(button.label);
@@ -173,9 +186,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div class="start">
   <Rail
     label={i18n.t('app.startPage')}
-    back={back === undefined
-      ? undefined
-      : { text: i18n.t('app.back', { name: back }), name: back, keys: i18n.t('action.keyEscape') }}
+    back={back === undefined ? undefined : backParts(back)}
     entries={rail}
     onchoose={(action: AppAction) => {
       if (action !== 'start') {

@@ -79,7 +79,7 @@ impl Previews {
         let picture = pages::draw(&original, 0, width).ok()?;
         if let Some(kept) = kept {
             // A picture that cannot be kept is drawn again next time.
-            let _kept = keep(&kept, &picture);
+            let _kept = file::write_whole(&kept, &picture);
         }
         Some(picture)
     }
@@ -108,6 +108,11 @@ impl Previews {
 
 /// What names a file as it is now: its path, size and time of change. A file
 /// that changed gets another key, so its old picture is not shown.
+///
+/// The hasher of the standard library is used on purpose although its way of
+/// hashing may change with a new version of Rust: the keys then change too,
+/// every picture is drawn once more, and `keep_only` takes the old ones away.
+/// A cache heals itself so; no library is needed for a stable hash.
 fn key_of(file: &Path) -> Option<String> {
     let metadata = fs::metadata(file).ok()?;
     let changed = metadata
@@ -123,17 +128,6 @@ fn key_of(file: &Path) -> Option<String> {
 
 fn name_of(key: &str, width: u32) -> String {
     format!("{key}{NAME_SEPARATOR}{width}.{PREVIEW_EXTENSION}")
-}
-
-/// Writes a picture beside its place first, then puts it there, so that a
-/// picture is never half written. The folder is made if missing.
-fn keep(path: &Path, picture: &[u8]) -> std::io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let pending = path.with_extension("pending");
-    fs::write(&pending, picture)?;
-    fs::rename(&pending, path)
 }
 
 /// The entry and width a picture is asked for with, from the path of its
