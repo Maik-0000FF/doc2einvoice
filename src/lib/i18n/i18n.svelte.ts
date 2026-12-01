@@ -7,6 +7,14 @@ import { resolveNotation } from './notation.ts';
 import type { Locale } from './locale.ts';
 import { groupName, termDescription, termName, translate } from './translate.ts';
 import type { MessageKey, MessageValues } from './translate.ts';
+import type { Language } from '#lib/ipc/bindings/Language.ts';
+import type { Notation } from '#lib/ipc/bindings/Notation.ts';
+
+/** The language of the interface a setting names; `system` has none of its own. */
+const LANGUAGE_LOCALES: Readonly<Record<Exclude<Language, 'system'>, Locale>> = {
+  german: 'de',
+  english: 'en',
+};
 
 // The language of the interface. It starts as the first available one of the
 // languages the operating system reports; whatever reads it is updated when it
@@ -14,8 +22,11 @@ import type { MessageKey, MessageValues } from './translate.ts';
 let locale = $state<Locale>(resolveLocale(navigator.languages));
 
 // How numbers and days are written for the user: the full language of the
-// system, with its region, which the language of the interface does not carry.
-const notation = resolveNotation(navigator.languages);
+// system, with its region, which the language of the interface does not carry,
+// unless the settings name one. A notation named is read strictly: `1.234`
+// is then a number of its own notation, not a case of doubt.
+let notation = $state(resolveNotation(navigator.languages));
+let notationChosen = $state(false);
 
 /**
  * The texts and notations of the interface in its current language. Every
@@ -31,6 +42,23 @@ export const i18n = {
   /** The language whose notation numbers and days are written and read in. */
   get notation(): string {
     return notation;
+  },
+  /** Whether the notation was chosen in the settings, and is read strictly. */
+  get notationChosen(): boolean {
+    return notationChosen;
+  },
+  /** Takes the language a setting names: that of the system, or one of its own. */
+  chooseLanguage(language: Language): void {
+    locale =
+      language === 'system' ? resolveLocale(navigator.languages) : LANGUAGE_LOCALES[language];
+  },
+  /**
+   * Takes the notation a setting names. It changes how the interface shows
+   * and reads numbers and days, never how the core reads them from a PDF.
+   */
+  chooseNotation(chosen: Notation): void {
+    notationChosen = chosen !== 'automatic';
+    notation = notationChosen ? chosen : resolveNotation(navigator.languages);
   },
   /** The text of the given name, with its placeholders replaced. */
   t(key: MessageKey, values?: MessageValues): string {

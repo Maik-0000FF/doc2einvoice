@@ -1,0 +1,157 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The settings dialog over the settings the window holds.
+//
+// | What happens                       | Shown           | Kept       | Dialog |
+// | ---------------------------------- | --------------- | ---------- | ------ |
+// | opened                             | as kept         | –          | open   |
+// | a segment chosen                   | the change      | unsent     | open   |
+// | Cancel                             | as kept         | unsent     | closed |
+// | Escape (the dialog's cancel)       | as kept         | unsent     | closed |
+// | Apply                              | the change      | sent       | open   |
+// | OK                                 | the change      | sent       | closed |
+// | OK, the core cannot keep it        | the change      | unchanged  | open,  |
+// |                                    |                 |            | says so|
+// | Defaults of this page              | that page's     | unsent     | open   |
+// |                                    | settings reset  |            |        |
+
+import { flushSync, mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import { keepSettings } from '#lib/ipc/settings.ts';
+
+import SettingsDialog from './SettingsDialog.svelte';
+
+vi.mock('#lib/ipc/settings.ts', () => ({
+  keepSettings: vi.fn((kept: Settings) => Promise.resolve(kept)),
+}));
+
+const KEPT: Settings = { language: 'english', notation: 'de-CH', appearance: 'light' };
+
+let target: HTMLElement;
+let component: ReturnType<typeof mount> | undefined;
+let open = $state(true);
+
+const button = (name: string): HTMLButtonElement | undefined =>
+  [...target.querySelectorAll('button')].find(
+    (each) => each.textContent.trim() === name || each.getAttribute('aria-label') === name,
+  );
+const radio = (name: string): HTMLElement | undefined =>
+  [...target.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+    (each) => each.textContent.trim() === name,
+  );
+const tab = (name: string): HTMLElement | undefined =>
+  [...target.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (each) => each.textContent.trim() === name,
+  );
+
+async function settle(): Promise<void> {
+  await tick();
+  await Promise.resolve();
+  flushSync();
+}
+
+function chooseDark(): void {
+  tab(i18n.t('settings.appearance'))?.click();
+  flushSync();
+  radio(i18n.t('settings.appearanceDark'))?.click();
+  flushSync();
+}
+
+beforeEach(() => {
+  vi.mocked(keepSettings).mockClear();
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
+  settings.start(KEPT);
+  open = true;
+  target = document.createElement('div');
+  document.body.append(target);
+  component = mount(SettingsDialog, {
+    target,
+    props: {
+      get open() {
+        return open;
+      },
+      set open(next: boolean) {
+        open = next;
+      },
+    },
+  });
+  flushSync();
+});
+
+afterEach(() => {
+  if (component !== undefined) {
+    void unmount(component);
+    component = undefined;
+  }
+  target.remove();
+});
+
+describe('SettingsDialog', () => {
+  it('shows a change at once, and Apply only once there is one', () => {
+    expect(button(i18n.t('settings.apply'))?.disabled).toBe(true);
+    chooseDark();
+    expect(settings.shown.appearance).toBe('dark');
+    expect(keepSettings).not.toHaveBeenCalled();
+    expect(button(i18n.t('settings.apply'))?.disabled).toBe(false);
+  });
+
+  it('shows the kept settings again on Cancel, and closes', () => {
+    chooseDark();
+    button(i18n.t('settings.cancel'))?.click();
+    flushSync();
+    expect(settings.shown).toEqual(KEPT);
+    expect(open).toBe(false);
+    expect(keepSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the kept settings again on Escape', () => {
+    chooseDark();
+    target.querySelector('dialog')?.dispatchEvent(new Event('cancel'));
+    flushSync();
+    expect(settings.shown).toEqual(KEPT);
+  });
+
+  it('keeps the change on Apply and stays open', async () => {
+    chooseDark();
+    button(i18n.t('settings.apply'))?.click();
+    await settle();
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({ ...KEPT, appearance: 'dark' });
+    expect(open).toBe(true);
+  });
+
+  it('keeps the change on OK and closes', async () => {
+    chooseDark();
+    button(i18n.t('settings.ok'))?.click();
+    await settle();
+    expect(keepSettings).toHaveBeenCalledOnce();
+    expect(open).toBe(false);
+  });
+
+  it('stays open and says so where the change cannot be kept', async () => {
+    vi.mocked(keepSettings).mockRejectedValueOnce(new Error('disk full'));
+    chooseDark();
+    button(i18n.t('settings.ok'))?.click();
+    await settle();
+    expect(open).toBe(true);
+    expect(target.textContent).toContain('disk full');
+    expect(settings.kept).toEqual(KEPT);
+  });
+
+  it('sets only the page shown back to its defaults', () => {
+    chooseDark();
+    button(i18n.t('settings.pageDefaults'))?.click();
+    flushSync();
+    expect(settings.shown).toEqual({ ...KEPT, appearance: DEFAULT_SETTINGS.appearance });
+  });
+});

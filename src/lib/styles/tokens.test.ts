@@ -45,6 +45,8 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-rail', '--color-rail', TEXT],
   ['--color-on-rail', '--color-rail-hover', TEXT],
   ['--color-focus', '--color-accent-soft', NON_TEXT],
+  ['--color-selected-ink', '--color-selected', TEXT],
+  ['--color-focus', '--color-selected', NON_TEXT],
 ];
 
 /**

@@ -9,6 +9,7 @@ import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
+import { isFieldRefusal } from './fields.ts';
 import {
   answered,
   candidatesOf,
@@ -25,6 +26,7 @@ import {
   takeOverOf,
   WHOLE_DRAFT,
   withoutProblem,
+  withoutRefusals,
 } from './slots.ts';
 
 const INVOICE_NUMBER = 1;
@@ -225,6 +227,22 @@ describe('withoutProblem', () => {
     expect(withoutProblem(said, place).problems.has(place)).toBe(false);
     const quiet = shownOf(draft({}));
     expect(withoutProblem(quiet, place)).toBe(quiet);
+  });
+});
+
+describe('withoutRefusals', () => {
+  it('drops the refusals of fields, keeps what the core said, and leaves a quiet view alone', () => {
+    const said: Shown = {
+      draft: draft({}),
+      problems: new Map([
+        ['typed', { name: 'draft.read.ambiguousNumber', values: {} }],
+        ['answered', { name: 'draft.edit.failed', values: { detail: 'x' } }],
+      ]),
+    };
+
+    expect([...withoutRefusals(said, isFieldRefusal).problems.keys()]).toEqual(['answered']);
+    const quiet = shownOf(draft({}));
+    expect(withoutRefusals(quiet, isFieldRefusal)).toBe(quiet);
   });
 });
 

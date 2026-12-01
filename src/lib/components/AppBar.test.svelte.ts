@@ -29,6 +29,7 @@ const STATES: AppActionStates = {
   open: READY,
   check: READY,
   togglePdf: { available: false, running: false, pressed: false },
+  settings: READY,
   about: READY,
   quit: READY,
 };

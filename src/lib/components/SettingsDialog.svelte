@@ -1,0 +1,250 @@
+<!--
+SPDX-FileCopyrightText: Maik-0000FF
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script lang="ts">
+  // The settings, as the model lays them out: pages chosen on the left, the
+  // page on the right, and below them Cancel, Apply and OK, with a button
+  // that sets the page shown back to its defaults. A change shows at once
+  // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
+  // settings again (settings.svelte.ts).
+  import Palette from '@lucide/svelte/icons/palette';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+
+  import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
+  import type { MessageKey } from '#lib/i18n/translate.ts';
+  import type { Appearance } from '#lib/ipc/bindings/Appearance.ts';
+  import type { Language } from '#lib/ipc/bindings/Language.ts';
+  import type { Notation } from '#lib/ipc/bindings/Notation.ts';
+  import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+
+  import Button from './base/Button.svelte';
+  import Dialog from './base/Dialog.svelte';
+  import type { IconDrawing } from './base/icon.ts';
+  import Note from './base/Note.svelte';
+  import PageList from './base/PageList.svelte';
+  import PageTitle from './base/PageTitle.svelte';
+  import Segments from './base/Segments.svelte';
+  import Select from './base/Select.svelte';
+  import SettingsRow from './base/SettingsRow.svelte';
+  import SettingsSection from './base/SettingsSection.svelte';
+
+  let { open = $bindable(false) }: { open?: boolean } = $props();
+
+  type PageId = 'general' | 'appearance';
+
+  /** The pages, from top to bottom, and the settings each one holds. */
+  const PAGES: readonly {
+    readonly id: PageId;
+    readonly label: MessageKey;
+    readonly hint: MessageKey;
+    readonly icon: IconDrawing;
+    readonly settings: readonly (keyof Settings)[];
+  }[] = [
+    {
+      id: 'general',
+      label: 'settings.general',
+      hint: 'settings.generalHint',
+      icon: SlidersHorizontal,
+      settings: ['language', 'notation'],
+    },
+    {
+      id: 'appearance',
+      label: 'settings.appearance',
+      hint: 'settings.appearanceHint',
+      icon: Palette,
+      settings: ['appearance'],
+    },
+  ];
+
+  const LANGUAGES: readonly { value: Language; label: MessageKey }[] = [
+    { value: 'system', label: 'settings.languageSystem' },
+    { value: 'german', label: 'settings.languageGerman' },
+    { value: 'english', label: 'settings.languageEnglish' },
+  ];
+
+  const NOTATIONS: readonly Exclude<Notation, 'automatic'>[] = ['de-DE', 'de-CH', 'en-GB', 'en-US'];
+
+  const APPEARANCES: readonly { value: Appearance; label: MessageKey }[] = [
+    { value: 'system', label: 'settings.appearanceSystem' },
+    { value: 'light', label: 'settings.appearanceLight' },
+    { value: 'dark', label: 'settings.appearanceDark' },
+  ];
+
+  /** The number and the day each notation shows as its example. */
+  const EXAMPLE_NUMBER = '1234.5';
+  const EXAMPLE_DAY = '2026-12-31';
+
+  const PANEL_ID = $props.id();
+
+  let page = $state<PageId>('general');
+  let keeping = $state(false);
+  let failure = $state<string>();
+
+  const shownPage = $derived(PAGES.find((each) => each.id === page) ?? PAGES[0]);
+
+  /** How a notation writes the examples: `1.234,50 · 31.12.2026`. */
+  function example(notation: string): string {
+    return `${showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES)} · ${showDay(EXAMPLE_DAY, notation)}`;
+  }
+
+  const notationOptions = $derived.by(() => {
+    const regions = new Intl.DisplayNames([i18n.locale], { type: 'region' });
+    const options: { value: Notation; label: string }[] = [
+      {
+        value: 'automatic' satisfies Notation,
+        label: i18n.t('settings.notationSystem', {
+          example: example(resolveNotation(navigator.languages)),
+        }),
+      },
+      ...NOTATIONS.map((notation) => ({
+        value: notation,
+        label: i18n.t('settings.notationRegion', {
+          region: regions.of(notation.slice(notation.indexOf('-') + 1)) ?? notation,
+          example: example(notation),
+        }),
+      })),
+    ];
+    return options;
+  });
+
+  function cancel(): void {
+    failure = undefined;
+    settings.cancel();
+  }
+
+  async function apply(): Promise<boolean> {
+    keeping = true;
+    failure = undefined;
+    try {
+      await settings.apply();
+      return true;
+    } catch (error: unknown) {
+      failure = i18n.t('settings.keepFailed', { error: String(error) });
+      return false;
+    } finally {
+      keeping = false;
+    }
+  }
+
+  function pageDefaults(): void {
+    const defaults: Partial<Settings> = {};
+    for (const key of shownPage?.settings ?? []) {
+      Object.assign(defaults, { [key]: DEFAULT_SETTINGS[key] });
+    }
+    settings.show(defaults);
+  }
+</script>
+
+<Dialog
+  bind:open
+  form="panes"
+  title={i18n.t('settings.title')}
+  closeLabel={i18n.t('settings.close')}
+  oncancel={cancel}
+>
+  <PageList
+    label={i18n.t('settings.pages')}
+    pages={PAGES.map((each) => ({ id: each.id, label: i18n.t(each.label), icon: each.icon }))}
+    bind:chosen={page}
+    panel={PANEL_ID}
+  />
+  <div class="settings__page" id={PANEL_ID} role="tabpanel">
+    {#if shownPage !== undefined}
+      <PageTitle text={i18n.t(shownPage.label)} hint={i18n.t(shownPage.hint)} />
+    {/if}
+    {#if page === 'general'}
+      <SettingsSection key="language" title={i18n.t('settings.languageSection')}>
+        <SettingsRow label={i18n.t('settings.language')}>
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.language}
+              options={LANGUAGES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              onchange={(language: Language) => {
+                settings.show({ language });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow label={i18n.t('settings.notation')} hint={i18n.t('settings.notationHint')}>
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.notation}
+              options={notationOptions}
+              onchange={(notation: Notation) => {
+                settings.show({ notation });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+      </SettingsSection>
+    {:else}
+      <SettingsSection key="theme" title={i18n.t('settings.themeSection')}>
+        <SettingsRow label={i18n.t('settings.theme')}>
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={APPEARANCES.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              bind:value={
+                () => settings.shown.appearance,
+                (appearance: Appearance) => {
+                  settings.show({ appearance });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </SettingsSection>
+    {/if}
+  </div>
+
+  {#snippet actionsStart()}
+    <Button onclick={pageDefaults}>{i18n.t('settings.pageDefaults')}</Button>
+  {/snippet}
+  {#snippet actions()}
+    {#if failure !== undefined}
+      <Note tone="danger">{failure}</Note>
+    {/if}
+    <Button
+      onclick={() => {
+        cancel();
+        open = false;
+      }}
+    >
+      {i18n.t('settings.cancel')}
+    </Button>
+    <Button busy={keeping} disabled={!settings.changed} onclick={() => void apply()}>
+      {i18n.t('settings.apply')}
+    </Button>
+    <Button
+      emphasis="primary"
+      busy={keeping}
+      onclick={() => {
+        void apply().then((kept) => {
+          if (kept) {
+            open = false;
+          }
+        });
+      }}
+    >
+      {i18n.t('settings.ok')}
+    </Button>
+  {/snippet}
+</Dialog>
+
+<style>
+  .settings__page {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-md) var(--space-lg);
+    overflow-y: auto;
+  }
+</style>

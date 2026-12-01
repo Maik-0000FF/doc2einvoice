@@ -129,3 +129,12 @@ describe('readDay', () => {
     },
   );
 });
+
+describe('readNumber, read strictly', () => {
+  it.each([
+    ['1.234', 'de-DE', '1234'],
+    ['1,234', 'en-US', '1234'],
+  ])('reads %s in %s as %s once the notation is chosen', (typed, notation, value) => {
+    expect(readNumber(typed, notation, true)).toEqual({ kind: 'number', value });
+  });
+});

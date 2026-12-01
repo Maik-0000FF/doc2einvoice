@@ -3,8 +3,15 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one modal dialog of the interface: a title, an optional line below it,
-  // the content, and a button that closes it. Escape closes it as well.
+  // The one modal dialog of the interface, in two forms:
+  //
+  // | Form    | Content                          | Below it              | Escape, ×           |
+  // | ------- | -------------------------------- | --------------------- | ------------------- |
+  // | `text`  | one column, the dialog scrolls   | a button that closes  | closes (no ×)       |
+  // | `panes` | its own panes, flush to the edge | the owner's `actions` | `oncancel`, closes  |
+  //
+  // In both, a title and an optional line below it head the dialog.
+  import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
 
   import Button from './Button.svelte';
@@ -15,12 +22,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     title,
     subtitle,
     closeLabel,
+    form = 'text',
+    actions,
+    actionsStart,
+    oncancel,
     children,
   }: {
     open?: boolean;
     title: string;
     subtitle?: string;
+    /** The name of the button that closes the dialog, or of its ×. */
     closeLabel: string;
+    form?: 'text' | 'panes';
+    /** The buttons below the content, on the right, in place of the one that closes it. */
+    actions?: Snippet;
+    /** A button below the content on the left, such as one that resets a page. */
+    actionsStart?: Snippet;
+    /** What closing by Escape or by the × undoes; called before it closes. */
+    oncancel?: () => void;
     children: Snippet;
   } = $props();
 
@@ -55,22 +74,51 @@ SPDX-License-Identifier: GPL-3.0-or-later
   class="dialog"
   tabindex={NOT_IN_TAB_ORDER}
   aria-labelledby={titleId}
+  class:dialog--panes={form === 'panes'}
+  oncancel={() => {
+    oncancel?.();
+  }}
   onclose={() => {
     open = false;
   }}
 >
   <header class="dialog__header">
-    <h2 id={titleId} class="dialog__title">{title}</h2>
-    {#if subtitle !== undefined}
-      <Note>{subtitle}</Note>
+    <div class="dialog__heading">
+      <h2 id={titleId} class="dialog__title">{title}</h2>
+      {#if subtitle !== undefined}
+        <Note>{subtitle}</Note>
+      {/if}
+    </div>
+    {#if form === 'panes'}
+      <Button
+        icon={X}
+        label={closeLabel}
+        onclick={() => {
+          oncancel?.();
+          open = false;
+        }}
+      />
     {/if}
   </header>
 
-  {@render children()}
+  {#if form === 'panes'}
+    <div class="dialog__panes">{@render children()}</div>
+  {:else}
+    {@render children()}
+  {/if}
 
-  <form method="dialog" class="dialog__actions">
-    <Button type="submit">{closeLabel}</Button>
-  </form>
+  {#if actions !== undefined}
+    <div class="dialog__actions">
+      {#if actionsStart !== undefined}
+        <div class="dialog__actions-start">{@render actionsStart()}</div>
+      {/if}
+      {@render actions()}
+    </div>
+  {:else}
+    <form method="dialog" class="dialog__actions">
+      <Button type="submit">{closeLabel}</Button>
+    </form>
+  {/if}
 </dialog>
 
 <style>
@@ -93,7 +141,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .dialog__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-md);
     margin-bottom: var(--space-md);
+  }
+
+  /* The panes stand between a header and a row of buttons that stay; each
+     pane scrolls on its own, as in the window of settings of the model. */
+  /* Only an open dialog is laid out: a closed one stays hidden. */
+  .dialog--panes {
+    flex-direction: column;
+    width: min(var(--settings-width), calc(100vw - 2 * var(--space-lg)));
+    height: min(var(--settings-height), calc(100vh - 2 * var(--space-lg)));
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .dialog--panes[open] {
+    display: flex;
+  }
+
+  .dialog--panes .dialog__header {
+    margin: 0;
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .dialog__panes {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .dialog__actions-start {
+    margin-right: auto;
+  }
+
+  .dialog--panes .dialog__actions {
+    margin: 0;
+    padding: var(--space-sm) var(--space-md);
+    border-top: var(--border-width) solid var(--color-border);
+    background: var(--color-ground);
   }
 
   .dialog__title {
@@ -103,7 +193,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .dialog__actions {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
+    gap: var(--space-sm);
     margin-top: var(--space-lg);
   }
 </style>

@@ -43,3 +43,13 @@ describe('tabKey', () => {
     expect(tabKey(press('Home'), 0, 0)).toBeUndefined();
   });
 });
+
+describe('tabKey in a column', () => {
+  it.each<[string, KeyPress, number | undefined]>([
+    ['down', press('ArrowDown'), 2],
+    ['up', press('ArrowUp'), 0],
+    ['right', press('ArrowRight'), undefined],
+  ])('%s', (_name, pressed, to) => {
+    expect(tabKey(pressed, 1, COUNT, true)).toBe(to);
+  });
+});

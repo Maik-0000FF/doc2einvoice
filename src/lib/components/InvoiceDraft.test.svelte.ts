@@ -19,6 +19,8 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
+
 import InvoiceDraft from './InvoiceDraft.svelte';
 
 /** The drafts the core answers with, one for each file read, in order. */
@@ -166,6 +168,46 @@ function shownPages(): string[] {
     (image) => image.getAttribute('src') ?? '',
   );
 }
+
+/** The total of the invoice, an amount a user can type. */
+const TOTAL: DraftSlot = {
+  ...READ_NUMBER,
+  number: 2,
+  term: { identifier: 'BT-112', dataType: 'amount' },
+  entries: [],
+};
+
+describe('InvoiceDraft when the notation changes', () => {
+  afterEach(() => {
+    i18n.chooseNotation('automatic');
+  });
+
+  it('drops a text typed and refused, and its refusal, never reading it in the other', async () => {
+    i18n.chooseNotation('automatic');
+    answers.push(drafted(1, 1, [TOTAL]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const field = (): HTMLInputElement | null =>
+      target.querySelector<HTMLInputElement>(`input[aria-label*='BT-112']`);
+    const input = field();
+    if (input === null) {
+      throw new Error('no field');
+    }
+    // Doubtful in the notation of the tests (en-US): thousands, or decimals?
+    input.value = '1,234';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    const refusal = i18n.t('draft.read.ambiguousNumber', { example: '', whole: '' }).slice(0, 12);
+    expect(target.textContent).toContain(refusal);
+
+    i18n.chooseNotation('de-DE');
+    flushSync();
+    expect(field()?.value).toBe('');
+    expect(target.textContent).not.toContain(refusal);
+  });
+});
 
 describe('InvoiceDraft and a file of the list that is gone', () => {
   it('keeps the draft shown, and says why nothing was read', async () => {

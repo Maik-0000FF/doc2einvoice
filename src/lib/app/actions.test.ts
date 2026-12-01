@@ -31,6 +31,7 @@ const ALL_READY: AppActionStates = {
   open: READY,
   check: READY,
   togglePdf: READY,
+  settings: READY,
   about: READY,
   quit: READY,
 };
@@ -41,6 +42,9 @@ describe('appActionOfKey', () => {
     ['Ctrl+O opens', press('O', CTRL), ALL_READY, false, 'open'],
     ['Ctrl+o with Caps Lock off opens', press('o', CTRL), ALL_READY, false, 'open'],
     ['Command+O opens', press('o', { metaKey: true }), ALL_READY, false, 'open'],
+    ['Ctrl+, opens the settings', press(',', CTRL), ALL_READY, false, 'settings'],
+    ['Command+, opens the settings', press(',', { metaKey: true }), ALL_READY, false, 'settings'],
+    ['Ctrl+, with a dialog open', press(',', CTRL), ALL_READY, true, undefined],
     ['Ctrl+O with a dialog open', press('o', CTRL), ALL_READY, true, undefined],
     ['Ctrl+O while reading', press('o', CTRL), READING, false, undefined],
     ['Ctrl+Shift+O', press('O', { ctrlKey: true, shiftKey: true }), ALL_READY, false, undefined],

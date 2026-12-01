@@ -36,6 +36,7 @@ use crate::notices;
 use crate::preview::{self, Previews};
 use crate::recent::{RecentEntry, RecentFiles, RecentKind};
 use crate::reveal;
+use crate::settings::{Settings, SettingsStore};
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
@@ -350,6 +351,37 @@ pub async fn reveal_recent(app: AppHandle, id: u64) -> Result<(), String> {
 /// The text of an entry whose file is gone; the interface says it in its
 /// own words, this is for the record only.
 const GONE: &str = "the file is no longer there";
+
+/// The settings kept.
+#[tauri::command]
+pub async fn settings(app: AppHandle) -> Settings {
+    off_the_event_loop(
+        move || app.state::<SettingsStore>().settings(),
+        Settings::default(),
+    )
+    .await
+}
+
+/// Keeps the settings the user applied, and answers with them.
+///
+/// # Errors
+///
+/// The text of the error of writing them; they are held all the same.
+#[tauri::command]
+pub async fn keep_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    off_the_event_loop(
+        move || {
+            let store = app.state::<SettingsStore>();
+            store.keep(settings).map_err(|error| error.to_string())?;
+            Ok(store.settings())
+        },
+        Err(LOST.to_owned()),
+    )
+    .await
+}
+
+/// What a command answers whose work ended without an answer.
+const LOST: &str = "the work ended without an answer";
 
 /// Takes the entry named out of the list, and answers with the list.
 #[tauri::command]

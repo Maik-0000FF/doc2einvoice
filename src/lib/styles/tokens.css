@@ -32,6 +32,10 @@
   /* A soft ground of the accent: the tab chosen, a switch that is on, the
      entry of a menu the keyboard is on. Text on it at least 4.5:1. */
   --color-accent-soft: #d6e6f5;
+  /* The page chosen in a list of pages, as the model marks it: a quiet
+     ground and letters in the accent. */
+  --color-selected: #e8f1fa;
+  --color-selected-ink: #236ead;
   /* The ground of a row or a tile the pointer or the keyboard is on. */
   --color-hover: #e2eaf6;
   /* The rail of the start page, the row of it the pointer is on, and the text
@@ -84,6 +88,8 @@
   /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
      whole multiples their lines lie on whole pixels; smaller sizes are for
      beside text. The stroke keeps one width at every size. */
+  /* The arrow that opens and closes a section, as small as the model draws it. */
+  --icon-size-xs: 11px;
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
   --icon-size-lg: 48px;
@@ -101,6 +107,21 @@
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 
   --dialog-width: 40rem;
+
+  /* The settings (SettingsDialog.svelte), at the measures of the model: a
+     window of 880 px, a column of pages of 188 px with rows of 32 px, rows
+     of a setting of 28 px, 14 px apart, their names in a column of 150 px;
+     titles of sections in small capitals, spaced a little. */
+  --settings-width: 55rem;
+  --settings-height: 36rem;
+  --settings-nav-width: 11.75rem;
+  --settings-nav-row-height: 2rem;
+  --settings-row-height: 1.75rem;
+  --settings-row-gap: 0.875rem;
+  --settings-label-width: 9.375rem;
+  --settings-section-gap: 1.5rem;
+  --settings-section-tracking: 0.04em;
+  --settings-section-height: calc(var(--settings-row-height) + var(--space-xxs));
 
   /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
      A button of the ribbon is at least this wide, so that short names do not
@@ -225,6 +246,10 @@
   --color-accent: #2369a8;
   --color-on-accent: #ffffff;
   --color-accent-soft: #2a466e;
+  /* The accent itself would stand too faint on this ground; the model has a
+     lighter ink for what is chosen. */
+  --color-selected: #2a466e;
+  --color-selected-ink: #9cc7f5;
   --color-hover: #363d4a;
   --color-rail: #1e5080;
   --color-rail-hover: #2e6395;
