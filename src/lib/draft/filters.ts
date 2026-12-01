@@ -24,8 +24,14 @@ export interface FormFilter {
   readonly changed: boolean;
 }
 
+/** Every page: no page filter. */
+export const ALL_PAGES: PageChoice = { kind: 'all' };
+
+/** The page the view of the PDF shows. */
+export const VISIBLE_PAGE: PageChoice = { kind: 'visible' };
+
 /** No filter: every field is shown. */
-export const NO_FILTER: FormFilter = { page: { kind: 'all' }, problems: false, changed: false };
+export const NO_FILTER: FormFilter = { page: ALL_PAGES, problems: false, changed: false };
 
 /** What a filter needs to know beyond a place itself. */
 export interface FilterContext {

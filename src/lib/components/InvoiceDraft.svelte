@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import {
+    ALL_PAGES,
     countWith,
     type FilterContext,
     type FormFilter,
@@ -32,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     keeps,
     NO_FILTER,
     type PageChoice,
+    VISIBLE_PAGE,
   } from '#lib/draft/filters.ts';
   import { type FormSection, formSections } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/draft/in-turn.ts';
@@ -289,7 +291,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The filters as they act: the page shown in the PDF counts for nothing
   // while the PDF is hidden, so it neither shows as ticked nor counts.
   const acting: FormFilter = $derived(
-    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: { kind: 'all' } } : filter,
+    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
   );
   // The field being edited is shown whatever the filters say: it is not
   // hidden, so its problem is not counted as hidden either.
@@ -305,8 +307,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** What a choice of the filter list is: a page, a filter to switch, or all off. */
   type FilterChoice = PageChoice | 'problems' | 'changed' | 'reset';
-  const ALL_PAGES: PageChoice = { kind: 'all' };
-  const VISIBLE_PAGE: PageChoice = { kind: 'visible' };
 
   function countOf(choice: Partial<FormFilter>): string {
     return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
@@ -326,7 +326,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           disabled: false,
           check: 'radio',
           checked: acting.page.kind === 'all',
-          count: countOf({ page: { kind: 'all' } }),
+          count: countOf({ page: ALL_PAGES }),
         },
         {
           kind: 'item',
@@ -335,7 +335,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           disabled: !pdfShown,
           check: 'radio',
           checked: acting.page.kind === 'visible',
-          count: pdfShown ? countOf({ page: { kind: 'visible' } }) : undefined,
+          count: pdfShown ? countOf({ page: VISIBLE_PAGE }) : undefined,
         },
         ...(draft?.pages ?? []).map((_page, index) => ({
           kind: 'item' as const,
@@ -883,7 +883,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               {#if filter.page.kind !== 'all'}
                 <Button
                   onclick={() => {
-                    filter = { ...filter, page: { kind: 'all' } };
+                    filter = { ...filter, page: ALL_PAGES };
                   }}
                 >
                   {i18n.t('draft.filter.showAllPages')}
