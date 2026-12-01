@@ -18,7 +18,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import { closeWindow } from '#lib/ipc/close-window.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
-  import { fetchRecentFiles, forgetAllRecent, forgetRecent } from '#lib/ipc/recent-files.ts';
+  import {
+    fetchRecentFiles,
+    forgetAllRecent,
+    forgetRecent,
+    revealRecent,
+  } from '#lib/ipc/recent-files.ts';
 
   let documentTitle = $state('');
   let aboutOpen = $state(false);
@@ -46,6 +51,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let workspace = $state<HTMLElement>();
   // The start page was asked for while something is open.
   let startAsked = $state(false);
+  // What went wrong with the last thing asked of the start page.
+  let startError = $state<string>();
   const workspaceOpen = $derived(checkShowing || draftShowing);
   // The start page stands while nothing is open, or while it was asked for:
   //
@@ -112,6 +119,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onforget: (entry: RecentEntry) => {
       askRecent(() => forgetRecent(entry.id));
     },
+    onreveal: (entry: RecentEntry) => {
+      startError = undefined;
+      revealRecent(entry.id).catch(() => {
+        startError = i18n.t('app.revealFailed');
+        // The file may be gone since the list was asked for.
+        askRecent(fetchRecentFiles);
+      });
+    },
     onforgetall: () => {
       askRecent(forgetAllRecent);
     },
@@ -170,6 +185,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {states}
         onaction={act}
         recent={recentList}
+        error={startError}
         back={workspaceOpen ? openName : undefined}
         onback={() => {
           startAsked = false;

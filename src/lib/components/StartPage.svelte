@@ -10,7 +10,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // window says with `onaction`, and where it stands, with `states`; what is
   // done with the list, it says with `recent`. Escape goes back, as the row
   // back does, while no dialog or menu takes it.
-  import X from '@lucide/svelte/icons/x';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
 
   import {
     APP_ACTIONS,
@@ -29,6 +29,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './base/Button.svelte';
   import FileList from './base/FileList.svelte';
   import FileRow from './base/FileRow.svelte';
+  import Menu from './base/Menu.svelte';
+  import type { MenuEntry } from './base/menu.ts';
+  import Note from './base/Note.svelte';
   import PageTitle from './base/PageTitle.svelte';
   import Rail from './base/Rail.svelte';
   import type { RailEntry } from './base/rail.ts';
@@ -39,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     states,
     onaction,
     recent,
+    error,
     back,
     onback,
   }: {
@@ -48,8 +52,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       readonly entries: readonly RecentEntry[];
       readonly onopen: (entry: RecentEntry) => void;
       readonly onforget: (entry: RecentEntry) => void;
+      readonly onreveal: (entry: RecentEntry) => void;
       readonly onforgetall: () => void;
     };
+    /** What went wrong with the last thing asked of the page, shown under its title. */
+    error?: string | undefined;
     /** The name of what is open, to go back to; nothing to go back to without it. */
     back?: string | undefined;
     onback: () => void;
@@ -69,6 +76,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       clearInterval(clock);
     };
   });
+
+  /** What can be done with a file of the list, from the menu of its row. */
+  type RowChoice = 'reveal' | 'remove';
+
+  // The menus of the rows, by the number of their entry, to open them from a
+  // right click on the row.
+  const rowMenus: Record<number, { openMenu: () => void } | undefined> = $state({});
+
+  function rowEntries(entry: RecentEntry): readonly MenuEntry<RowChoice>[] {
+    return [
+      { kind: 'item', id: 'reveal', label: i18n.t('app.reveal'), disabled: entry.missing },
+      { kind: 'item', id: 'remove', label: i18n.t('app.recentRemove'), disabled: false },
+    ];
+  }
 
   function labelOf(action: AppAction): string {
     const button = APP_ACTIONS[action].button;
@@ -120,14 +141,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onopen={() => {
         recent.onopen(entry);
       }}
+      oncontext={() => {
+        rowMenus[entry.id]?.openMenu();
+      }}
     >
       {#snippet end()}
-        <Button
-          icon={X}
-          label={i18n.t('app.recentForget', { name: entry.fileName })}
-          hint={i18n.t('app.recentForget', { name: entry.fileName })}
-          onclick={() => {
-            recent.onforget(entry);
+        <Menu
+          bind:this={rowMenus[entry.id]}
+          label={i18n.t('app.recentActions', { name: entry.fileName })}
+          icon={Ellipsis}
+          compact
+          entries={rowEntries(entry)}
+          onchoose={(choice: RowChoice) => {
+            if (choice === 'reveal') {
+              recent.onreveal(entry);
+            } else {
+              recent.onforget(entry);
+            }
           }}
         />
       {/snippet}
@@ -149,6 +179,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
   <div class="start__content">
     <PageTitle text={i18n.t('app.start')} hint={i18n.t('app.startHint')} />
+    {#if error !== undefined}
+      <Note tone="danger" size="body" role="alert">{error}</Note>
+    {/if}
 
     <section class="start__section" aria-label={i18n.t('app.startActions')}>
       <SectionHeading text={i18n.t('app.startActions')} />

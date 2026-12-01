@@ -13,10 +13,11 @@ const DRAFT_RECENT_COMMAND = 'draft_recent';
 const CHECK_RECENT_COMMAND = 'check_recent';
 const FORGET_RECENT_COMMAND = 'forget_recent';
 const FORGET_ALL_RECENT_COMMAND = 'forget_all_recent';
+const REVEAL_RECENT_COMMAND = 'reveal_recent';
 
 /**
  * The files opened last, newest first. The application core keeps their
- * paths; the interface sees only the names of a file and of its folder.
+ * paths; the interface sees the name of a file and its folder, written short.
  */
 export function fetchRecentFiles(): Promise<RecentEntry[]> {
   return invoke<RecentEntry[]>(RECENT_FILES_COMMAND);
@@ -35,6 +36,14 @@ export function checkRecent(id: number): Promise<CheckOutcome> {
 /** Takes an entry out of the list; resolves to the list after. */
 export function forgetRecent(id: number): Promise<RecentEntry[]> {
   return invoke<RecentEntry[]>(FORGET_RECENT_COMMAND, { id });
+}
+
+/**
+ * Shows the file of an entry in the file manager of the system; rejects if
+ * that could not be done.
+ */
+export function revealRecent(id: number): Promise<void> {
+  return invoke<undefined>(REVEAL_RECENT_COMMAND, { id });
 }
 
 /** Empties the list; resolves to the list after. */
