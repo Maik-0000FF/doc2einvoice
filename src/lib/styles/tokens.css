@@ -121,6 +121,11 @@
   --settings-label-width: 9.375rem;
   --settings-section-gap: 1.5rem;
   --settings-section-tracking: 0.04em;
+  /* A colour field (Swatches.svelte): 34 px, the colour inset by 2, the one
+     chosen ringed by 2 in the accent, as the model draws it. */
+  --swatch-size: 2.125rem;
+  --swatch-inset: 2px;
+  --swatch-ring-width: 2px;
   --settings-section-height: calc(var(--settings-row-height) + var(--space-xxs));
 
   /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
@@ -213,8 +218,8 @@
      pixels. */
   --split-gutter: 0.75rem;
   --split-reach: 2px;
-  --split-min-first: 240px;
-  --split-min-second: 360px;
+  --pdf-pane-min-width: 240px;
+  --form-pane-min-width: 360px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 30rem;
@@ -229,11 +234,26 @@
 :root[data-theme='dark'] {
   /* A page of a PDF is paper, white in the dark appearance as well. */
   --color-paper: #ffffff;
-  /* The marks on a page of the PDF: a highlighter over the values of the row
-     pointed at, a frame around those of the row being edited. They lie on
-     the paper, so they do not change with the appearance either. */
-  --color-pdf-mark-fill: rgb(255 212 0 / 45%);
-  --color-pdf-mark-frame: #e8590c;
+  /* The colours a mark on a page of the PDF can take (settings): each as a
+     highlighter, seen through, and as a frame, strong enough to stand out
+     from the paper. They lie on the paper, so they do not change with the
+     appearance either. */
+  --color-mark-yellow-fill: rgb(255 212 0 / 45%);
+  --color-mark-yellow-frame: #a07800;
+  --color-mark-green-fill: rgb(64 192 87 / 40%);
+  --color-mark-green-frame: #2b8a3e;
+  --color-mark-blue-fill: rgb(77 171 247 / 40%);
+  --color-mark-blue-frame: #1971c2;
+  --color-mark-pink-fill: rgb(240 101 149 / 35%);
+  --color-mark-pink-frame: #c2255c;
+  --color-mark-orange-fill: rgb(255 146 43 / 40%);
+  --color-mark-orange-frame: #e8590c;
+
+  /* The marks themselves: a highlighter over the values of the row pointed
+     at, a frame around those of the row being edited, in the colours the
+     settings chose (marks.ts sets them on the root). */
+  --color-pdf-mark-fill: var(--color-mark-yellow-fill);
+  --color-pdf-mark-frame: var(--color-mark-orange-frame);
 }
 
 :root[data-theme='dark'] {

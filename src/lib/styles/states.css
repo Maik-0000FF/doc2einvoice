@@ -23,6 +23,7 @@
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
+ * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
  *
@@ -133,6 +134,12 @@
 /* The icon of a page not chosen stays quiet; the one chosen takes its ink. */
 [data-control='page']:not([aria-selected='true']) .app-icon {
   color: var(--color-text-muted);
+}
+
+/* A colour chosen: a ring inside the field, around the colour, as the model
+   draws it; the colour itself stays as it is. */
+[data-control='swatch'][aria-checked='true'] {
+  box-shadow: inset 0 0 0 var(--swatch-ring-width) var(--color-accent);
 }
 
 [data-control='on-rail'][aria-current='page'] {

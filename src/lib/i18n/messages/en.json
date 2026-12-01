@@ -247,5 +247,22 @@
   "settings.pages": "Pages of the settings",
   "settings.theme": "Appearance",
   "settings.themeSection": "Theme",
-  "settings.title": "Settings"
+  "settings.title": "Settings",
+  "settings.workspace": "Workspace",
+  "settings.workspaceHint": "How the PDF and the form stand beside each other.",
+  "settings.marksSection": "Marks on the PDF",
+  "settings.markFill": "Pointed at",
+  "settings.markFillHint": "The highlighter over the values of the row under the pointer.",
+  "settings.markFrame": "Being edited",
+  "settings.markFrameHint": "The frame around the values of the row being edited.",
+  "settings.markYellow": "Yellow",
+  "settings.markGreen": "Green",
+  "settings.markBlue": "Blue",
+  "settings.markPink": "Pink",
+  "settings.markOrange": "Orange",
+  "settings.pdfSection": "PDF",
+  "settings.pdfSide": "Position",
+  "settings.pdfSideHint": "Where the PDF stands beside the form. Its width is kept as the line between them is moved.",
+  "settings.pdfLeft": "Left",
+  "settings.pdfRight": "Right"
 }

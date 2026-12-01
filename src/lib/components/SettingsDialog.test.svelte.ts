@@ -30,7 +30,13 @@ vi.mock('#lib/ipc/settings.ts', () => ({
   keepSettings: vi.fn((kept: Settings) => Promise.resolve(kept)),
 }));
 
-const KEPT: Settings = { language: 'english', notation: 'de-CH', appearance: 'light' };
+const KEPT: Settings = {
+  ...DEFAULT_SETTINGS,
+  language: 'english',
+  notation: 'de-CH',
+  appearance: 'light',
+  markFill: 'blue',
+};
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -152,6 +158,10 @@ describe('SettingsDialog', () => {
     chooseDark();
     button(i18n.t('settings.pageDefaults'))?.click();
     flushSync();
-    expect(settings.shown).toEqual({ ...KEPT, appearance: DEFAULT_SETTINGS.appearance });
+    expect(settings.shown).toEqual({
+      ...KEPT,
+      appearance: DEFAULT_SETTINGS.appearance,
+      markFill: DEFAULT_SETTINGS.markFill,
+    });
   });
 });

@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { settings } from '#lib/app/settings.svelte.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import { showMarks } from '#lib/styles/marks.ts';
   import { followTheme } from '#lib/styles/theme.ts';
 
   const { data, children }: { data: { settings: Settings }; children: Snippet } = $props();
@@ -32,6 +33,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     i18n.chooseNotation(settings.shown.notation);
   });
   $effect.pre(() => followTheme(settings.shown.appearance));
+  $effect.pre(() => {
+    showMarks(settings.shown.markFill, settings.shown.markFrame);
+  });
 
   // Tells assistive technology and hyphenation which language the page is in.
   $effect(() => {

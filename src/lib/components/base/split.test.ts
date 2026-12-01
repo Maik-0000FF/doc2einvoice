@@ -5,14 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
 
-import {
-  heldShare,
-  shareAt,
-  shareBounds,
-  shareOfKey,
-  SPLIT_DEFAULT,
-  type SplitSpan,
-} from './split.ts';
+import { heldShare, shareAt, shareBounds, shareOfKey, type SplitSpan } from './split.ts';
 
 const SPAN: SplitSpan = { left: 100, width: 1000, gutter: 12, minFirst: 0, minSecond: 0 };
 
@@ -46,8 +39,8 @@ describe('heldShare', () => {
     [0.4, 0.4],
     [0.05, 0.15],
     [0.95, 0.85],
-    [Number.NaN, SPLIT_DEFAULT],
-    [Number.POSITIVE_INFINITY, SPLIT_DEFAULT],
+    [Number.NaN, 0.5],
+    [Number.POSITIVE_INFINITY, 0.5],
   ])('holds %f as %f', (share, held) => {
     expect(heldShare(share, SPAN)).toBeCloseTo(held);
   });

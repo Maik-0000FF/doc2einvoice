@@ -14,6 +14,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
+import { SPLIT_SETTLE_MS } from './split.ts';
 import Splitter from './Splitter.svelte';
 
 /** The grid: 1012 pixels from 0, of which the gutter takes 12. */
@@ -25,6 +26,10 @@ let component: ReturnType<typeof mount> | undefined;
 // The shares the splitter set, followed as the page follows them.
 let shares = $state<number[]>([]);
 let frames: FrameRequestCallback[];
+// The shares the splitter reported as set.
+let settled: number[] = [];
+/** Where a double click puts the line. */
+const HOME = 0.4;
 // How the elements are measured, to make the grid narrower.
 let measure: MockInstance<() => DOMRect> | undefined;
 // What the grid reports when its size changes.
@@ -74,6 +79,7 @@ function pointer(type: string, clientX: number): void {
 
 beforeEach(() => {
   shares = [];
+  settled = [];
   frames = [];
   grid = document.createElement('div');
   document.body.append(grid);
@@ -107,6 +113,10 @@ beforeEach(() => {
     target: grid,
     props: {
       label: 'Width',
+      home: HOME,
+      onsettle: (share: number) => {
+        settled.push(share);
+      },
       get share() {
         return shares.at(-1) ?? 0.4;
       },
@@ -182,6 +192,7 @@ describe('Splitter', () => {
     flushSync();
     expect(shares.at(-1)).toBeCloseTo(0.4);
     expect(separator().hasAttribute('data-dragging')).toBe(false);
+    expect(settled).toEqual([]);
   });
 
   it('stays where it was let go', () => {
@@ -190,12 +201,26 @@ describe('Splitter', () => {
     pointer('pointerup', 306);
     expect(shares.at(-1)).toBeCloseTo(0.3);
     expect(separator().hasAttribute('data-dragging')).toBe(false);
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).toBeCloseTo(0.3);
+  });
+
+  it('reports a share set by keys once, a moment after the last key', () => {
+    vi.useFakeTimers();
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(settled).toEqual([]);
+    vi.advanceTimersByTime(SPLIT_SETTLE_MS);
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).toBeCloseTo(0.5);
+    vi.useRealTimers();
   });
 
   it('goes back to where it started on a double click', () => {
     press('End');
     separator().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     flushSync();
-    expect(shares.at(-1)).toBeCloseTo(0.4);
+    expect(shares.at(-1)).toBeCloseTo(HOME);
+    expect(settled.at(-1)).toBeCloseTo(HOME);
   });
 });

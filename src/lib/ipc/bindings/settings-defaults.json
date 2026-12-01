@@ -1,5 +1,9 @@
 {
   "language": "system",
   "notation": "automatic",
-  "appearance": "system"
+  "appearance": "system",
+  "markFill": "yellow",
+  "markFrame": "orange",
+  "pdfSide": "left",
+  "pdfShare": 400
 }
