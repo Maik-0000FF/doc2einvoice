@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { type MenuItemInfo, type MenuKeyPress, type MenuOutcome, menuKey } from './menu.ts';
+import type { KeyPress } from './actions.ts';
+import { type MenuItemInfo, type MenuOutcome, menuKey } from './menu.ts';
 
 const ITEMS: readonly MenuItemInfo[] = [
   { label: 'Open', disabled: false },
@@ -12,8 +13,14 @@ const ITEMS: readonly MenuItemInfo[] = [
   { label: 'Other', disabled: false },
 ];
 
-const press = (key: string, modifier?: 'ctrlKey' | 'metaKey' | 'altKey'): MenuKeyPress => {
-  const pressed: MenuKeyPress = { key, ctrlKey: false, metaKey: false, altKey: false };
+const press = (key: string, modifier?: 'ctrlKey' | 'metaKey' | 'altKey'): KeyPress => {
+  const pressed: KeyPress = {
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+  };
   return modifier === undefined ? pressed : { ...pressed, [modifier]: true };
 };
 
@@ -21,7 +28,7 @@ const CLOSED = { open: false, at: -1 };
 const open = (at: number) => ({ open: true, at });
 
 describe('menuKey', () => {
-  it.each<[string, MenuKeyPress, { open: boolean; at: number }, MenuOutcome]>([
+  it.each<[string, KeyPress, { open: boolean; at: number }, MenuOutcome]>([
     ['Enter opens on the first', press('Enter'), CLOSED, { kind: 'focus', at: 0 }],
     ['Space opens on the first', press(' '), CLOSED, { kind: 'focus', at: 0 }],
     ['down opens on the first', press('ArrowDown'), CLOSED, { kind: 'focus', at: 0 }],

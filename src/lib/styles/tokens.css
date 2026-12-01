@@ -49,7 +49,6 @@
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
-  --font-size-xl: 2rem;
   --font-weight-regular: 400;
   --font-weight-bold: 650;
   --line-height-base: 1.5;
@@ -73,6 +72,14 @@
   --icon-size-md: 24px;
   --icon-stroke-width: 2px;
 
+  /* What lies over the content, from bottom to top: each layer lies above
+     the one before, so the order stands here once and nowhere else. Only
+     these tokens give a z-index (stylelint.config.mjs), and tokens.test.ts
+     checks that each is the one before plus one. A dialog needs none: it
+     opens in the top layer of the browser (showModal), above all of these. */
+  --layer-menu: 1;
+  --layer-tooltip: calc(var(--layer-menu) + 1);
+
   /* The shadow of what lies over the content: hints and menus. */
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 
@@ -80,10 +87,9 @@
 
   /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
      A button of the ribbon is at least this wide, so that short names do not
-     make narrow targets; the menu lies over the content, below hints. */
+     make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
-  --menu-layer: 5;
   --menu-shadow: var(--shadow-raised);
   /* How much of a folded text is shown at once; the rest scrolls. */
   --folded-text-height: 16rem;
@@ -120,7 +126,6 @@
   --tooltip-delay-hover: 500ms;
   --tooltip-delay-focus: 500ms;
   --tooltip-width: 22rem;
-  --tooltip-layer: 10;
   --tooltip-shadow: var(--shadow-raised);
 
   /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same

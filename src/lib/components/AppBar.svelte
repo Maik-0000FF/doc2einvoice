@@ -106,7 +106,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: flex-start;
     gap: var(--space-sm);
-    width: 100%;
     padding: var(--space-xs) var(--space-sm) 0;
     background: var(--color-surface);
     border-bottom: var(--border-width) solid var(--color-border);

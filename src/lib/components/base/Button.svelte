@@ -53,7 +53,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout?: 'row' | 'stacked';
     /** A button that switches something on and off: whether it is on. */
     pressed?: boolean | undefined;
-    /** A button that opens a menu: the id of the menu, and whether it is open. */
+    /**
+     * A button that opens a menu: the id of the menu, and whether it is open.
+     * The menu is named as controlled only while it is open, since only then
+     * is it there.
+     */
     menu?: { readonly id: string; readonly open: boolean } | undefined;
     onclick?: () => void;
   } = $props();
@@ -79,7 +83,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-pressed={pressed}
     aria-haspopup={menu === undefined ? undefined : 'menu'}
     aria-expanded={menu?.open}
-    aria-controls={menu?.id}
+    aria-controls={menu?.open === true ? menu.id : undefined}
     bind:this={element}
     {onclick}
   >

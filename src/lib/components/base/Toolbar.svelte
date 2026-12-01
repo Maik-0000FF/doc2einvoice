@@ -166,6 +166,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-right: var(--border-width) solid var(--color-border);
   }
 
+  .toolbar__named:last-child {
+    padding-right: 0;
+    border-right: none;
+  }
+
   .toolbar__name {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);

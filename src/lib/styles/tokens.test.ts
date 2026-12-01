@@ -163,3 +163,34 @@ describe('tokens.css', () => {
     });
   });
 });
+
+/** The layer tokens, in the order they are set, with their values. */
+function layers(): [string, string][] {
+  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const found: [string, string][] = [];
+  postcss.parse(css).walkDecls(/^--layer-/u, (declaration) => {
+    found.push([declaration.prop, declaration.value]);
+  });
+  return found;
+}
+
+describe('the layers', () => {
+  const found = layers();
+
+  it('start with the lowest at 1', () => {
+    expect(found[0]?.[1]).toBe('1');
+  });
+
+  it('lay each one above the one before', () => {
+    const rest = found.slice(1);
+    expect(rest.length).toBeGreaterThan(0);
+    rest.forEach(([, value], index) => {
+      expect(value).toBe(`calc(var(${found[index]?.[0] ?? ''}) + 1)`);
+    });
+  });
+
+  it('are set once', () => {
+    const names = found.map(([name]) => name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+});

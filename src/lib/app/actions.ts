@@ -56,7 +56,7 @@ const QUIT_KEYS: readonly KeyBinding[] = MAC_OS ? [] : commandLetter('q');
 
 export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   open: {
-    button: { icon: FileText, label: 'app.open', hint: 'draft.hint.open' },
+    button: { icon: FileText, label: 'app.open', hint: 'app.openHint' },
     keys: commandLetter('o'),
   },
   check: {

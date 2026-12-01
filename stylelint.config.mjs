@@ -8,6 +8,10 @@
 // A colour token (`--color-…`) is likewise set in the tokens only: a
 // component that set its own would be a second source.
 //
+// Layers too: a z-index is only ever a layer token (`--layer-…`), whose
+// order stands in the tokens once, so that what lies above what is decided
+// there and nowhere else.
+//
 // What this does not see: a colour written in the markup (a `style:`
 // directive of a component) or in TypeScript (drawn on a canvas, say). Neither
 // occurs; a colour there would come from a token as well.
@@ -36,6 +40,7 @@ export default {
     'color-no-hex': true,
     'color-named': 'never',
     'function-disallowed-list': COLOUR_FUNCTIONS,
-    'property-disallowed-list': [/^--color-/u],
+    'property-disallowed-list': [/^--color-/u, /^--layer-/u],
+    'declaration-property-value-allowed-list': { 'z-index': [/^var\(--layer-[a-z-]+\)$/u] },
   },
 };

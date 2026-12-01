@@ -5,6 +5,7 @@
 // the ARIA pattern "menu button": the keys open it, go through its entries,
 // choose one or close it, and the focus goes back to the button.
 
+import type { KeyPress } from './actions.ts';
 import type { IconDrawing } from './icon.ts';
 
 /** An entry of a menu, or a line between groups of entries. */
@@ -31,14 +32,6 @@ export interface MenuState {
 export interface MenuItemInfo {
   readonly label: string;
   readonly disabled: boolean;
-}
-
-/** A key as it was pressed at the menu or its button. */
-export interface MenuKeyPress {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly altKey: boolean;
 }
 
 /** What the menu does about a key. */
@@ -75,7 +68,7 @@ export type MenuOutcome =
  * | any    | with Ctrl, Command, Alt  | none: the keys of the window               |
  */
 export function menuKey(
-  pressed: MenuKeyPress,
+  pressed: KeyPress,
   state: MenuState,
   items: readonly MenuItemInfo[],
 ): MenuOutcome {

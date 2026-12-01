@@ -123,7 +123,10 @@ pub fn library_notices() -> Option<&'static str> {
 
 /// Closes the window that asks, the same way the close button of its frame
 /// does: a question before closing, once there is one, is asked on that one
-/// way (`WindowEvent::CloseRequested`) for both.
+/// way (`WindowEvent::CloseRequested`) for both. Not for Command and Q on
+/// macOS: the menu of the application the framework puts there ends the
+/// program (`RunEvent::ExitRequested`) without closing the window first, so
+/// such a question has to be asked there as well.
 ///
 /// # Errors
 ///
