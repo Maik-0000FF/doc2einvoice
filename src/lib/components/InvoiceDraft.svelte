@@ -91,7 +91,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
-  import ListFilter from '@lucide/svelte/icons/list-filter';
+  import Funnel from '@lucide/svelte/icons/funnel';
+  import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash from '@lucide/svelte/icons/trash';
 
@@ -355,6 +356,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kind: 'item',
       id: 'reset',
       label: i18n.t('draft.filter.reset'),
+      icon: FunnelX,
       disabled: filtersInForce(filter) === 0,
     },
   ]);
@@ -847,7 +849,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <div class="draft__filters">
             <Menu
               label={i18n.t('draft.filter.button')}
-              icon={ListFilter}
+              icon={Funnel}
               compact
               badge={filtersInForce(filter)}
               entries={filterEntries}
@@ -883,6 +885,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <div class="draft__hidden">
               <Note>{i18n.t('draft.filter.none')}</Note>
               <Button
+                icon={FunnelX}
                 onclick={() => {
                   filter = NO_FILTER;
                 }}
@@ -1015,9 +1018,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: auto;
   }
 
+  /* The rows above the fields take the whole width of the form, so that a
+     text appearing beside the filter button does not move it. */
   .draft__filters,
   .draft__hidden {
     display: flex;
+    align-self: stretch;
     align-items: center;
     gap: var(--space-sm);
   }
