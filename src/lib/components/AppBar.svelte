@@ -57,6 +57,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return [];
     }
     return [
+      { kind: 'heading', label: say('app.recent') },
       ...shown.map((entry): MenuEntry<Choice> => {
         const action = RECENT_ACTION[entry.kind];
         return {
@@ -137,26 +138,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </Button>
 {/snippet}
 
+{#snippet fileMenu()}
+  <Menu label={say('app.menu')} entries={menuEntries} onchoose={choose} />
+{/snippet}
+
+<!-- The file menu leads the row of the tabs, so that the toolbar below
+     reaches from the left edge of the window. -->
 <header class="app-bar">
-  <div class="app-bar__menu">
-    <Menu label={say('app.menu')} entries={menuEntries} onchoose={choose} />
-  </div>
-  <div class="app-bar__ribbon">
-    <Ribbon label={say('app.ribbon')} {tabs} item={control} />
-  </div>
+  <Ribbon label={say('app.ribbon')} {tabs} item={control} lead={fileMenu} />
 </header>
 
 <style>
   .app-bar {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-sm);
-    padding: var(--space-xs) var(--space-sm) 0;
+    padding-top: var(--space-xs);
     background: var(--color-surface);
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-
-  .app-bar__ribbon {
-    flex: 1;
   }
 </style>

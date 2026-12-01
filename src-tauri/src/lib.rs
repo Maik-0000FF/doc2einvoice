@@ -94,7 +94,8 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
                 .app_data_dir()
                 .ok()
                 .map(|folder| folder.join(recent::RECENT_FILE));
-            app.manage(recent::RecentFiles::load(kept));
+            let home = app.path().home_dir().ok();
+            app.manage(recent::RecentFiles::load(kept, home));
             Ok(watch_at_setup.start(app.handle())?)
         })
         .build(tauri::generate_context!())?;

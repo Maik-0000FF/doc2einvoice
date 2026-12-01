@@ -27,6 +27,7 @@ const press = (key: string, modifiers: Partial<KeyPress> = {}): KeyPress => ({
 const CTRL = { ctrlKey: true };
 const READY = { available: true, running: false };
 const ALL_READY: AppActionStates = {
+  start: READY,
   open: READY,
   check: READY,
   togglePdf: READY,

@@ -30,11 +30,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     tabs,
     item,
+    lead,
   }: {
     /** The name of the ribbon for assistive technology. */
     label: string;
     tabs: readonly RibbonTab[];
     item: Snippet<[Item]>;
+    /**
+     * What stands before the tabs, in their row, such as the file menu; the
+     * toolbar below then reaches from the left edge as the tabs' row does.
+     */
+    lead?: Snippet;
   } = $props();
 
   const id = $props.id();
@@ -61,30 +67,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <div class="ribbon">
-  <div
-    class="ribbon__tabs"
-    role="tablist"
-    aria-label={label}
-    tabindex="-1"
-    bind:this={tabList}
-    {onkeydown}
-  >
-    {#each tabs as entry, position (position)}
-      <button
-        class="ribbon__tab"
-        type="button"
-        role="tab"
-        id="{id}-tab-{position}"
-        aria-selected={position === chosen}
-        aria-controls="{id}-panel"
-        tabindex={position === chosen ? 0 : -1}
-        onclick={() => {
-          choose(position, false);
-        }}
-      >
-        {entry.label}
-      </button>
-    {/each}
+  <div class="ribbon__head">
+    {#if lead !== undefined}
+      <div class="ribbon__lead">{@render lead()}</div>
+    {/if}
+    <div
+      class="ribbon__tabs"
+      role="tablist"
+      aria-label={label}
+      tabindex="-1"
+      bind:this={tabList}
+      {onkeydown}
+    >
+      {#each tabs as entry, position (position)}
+        <button
+          class="ribbon__tab"
+          type="button"
+          role="tab"
+          id="{id}-tab-{position}"
+          aria-selected={position === chosen}
+          aria-controls="{id}-panel"
+          tabindex={position === chosen ? 0 : -1}
+          onclick={() => {
+            choose(position, false);
+          }}
+        >
+          {entry.label}
+        </button>
+      {/each}
+    </div>
   </div>
   {#if tab !== undefined}
     <div class="ribbon__panel" role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{chosen}">
@@ -108,11 +119,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-bottom: var(--border-width) solid var(--color-border);
   }
 
+  /* The row of the tabs, led by what the owner puts before them. */
+  .ribbon__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: 0 var(--space-sm);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
   .ribbon__tabs {
     display: flex;
     gap: var(--space-xs);
-    padding: 0 var(--space-sm);
-    border-bottom: var(--border-width) solid var(--color-border);
   }
 
   .ribbon__tab {

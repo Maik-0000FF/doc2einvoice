@@ -40,4 +40,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: var(--icon-size-md);
     height: var(--icon-size-md);
   }
+
+  :global(.app-icon--lg) {
+    width: var(--icon-size-lg);
+    height: var(--icon-size-lg);
+  }
 </style>

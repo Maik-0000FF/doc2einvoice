@@ -18,9 +18,10 @@ kind: RecentKind,
  */
 fileName: string, 
 /**
- * The name of the folder the file is in, without the folders above.
+ * The folder the file is in, written as the user knows it: inside the
+ * folder of the user as `~/...`, elsewhere in full.
  */
-folderName: string, 
+folder: string, 
 /**
  * When the file was opened last, in seconds since 1970 (UTC).
  */

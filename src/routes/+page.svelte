@@ -3,13 +3,15 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+
   import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import Note from '#lib/components/base/Note.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
-  import StartScreen from '#lib/components/StartScreen.svelte';
+  import StartPage from '#lib/components/StartPage.svelte';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -39,6 +41,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let checkShowing = $state(false);
   let draftShowing = $state(false);
   let starting = $state(true);
+  let checkName = $state<string>();
+  let draftName = $state<string>();
+  let workspace = $state<HTMLElement>();
+  // The start page was asked for while something is open.
+  let startAsked = $state(false);
+  const workspaceOpen = $derived(checkShowing || draftShowing);
+  // The start page stands while nothing is open, or while it was asked for:
+  //
+  // | State                                              | Start page    |
+  // | -------------------------------------------------- | ------------- |
+  // | nothing read, nothing checked                      | yes           |
+  // | started with a file, its check still runs          | no, no flash  |
+  // | started without one, the core not answered yet     | no (one call) |
+  // | a file is read or checked                          | yes, busy     |
+  // | reading or checking refused or failed, nothing     | yes, the note |
+  // | else open                                          | below it      |
+  // | the file dialog cancelled                          | unchanged     |
+  // | a draft or a result shown                          | no            |
+  // | asked for from the menu, something open            | yes, with a   |
+  // |                                                    | row back      |
+  // | back, or Escape, or a file read or checked         | no            |
+  const startShown = $derived(!starting && (!workspaceOpen || startAsked));
+  // What the row back names: the draft if there is one, else the result.
+  const openName = $derived(draftShowing ? draftName : checkShowing ? checkName : undefined);
+
+  function answered(): void {
+    startAsked = false;
+  }
   // The files opened last, as the core keeps them.
   let recent = $state<readonly RecentEntry[]>([]);
 
@@ -88,6 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   };
 
   const states: AppActionStates = $derived({
+    start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
     togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
@@ -102,6 +133,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function act(action: AppAction): void {
     switch (action) {
+      case 'start':
+        startAsked = true;
+        return;
       case 'open':
         draft?.open();
         return;
@@ -131,39 +165,51 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- The bar stands at the top; only the content below it scrolls. -->
   <div class="window">
     <AppBar {states} onaction={act} {recent} onrecent={openRecent} />
-    <main class="shell">
+    {#if startShown}
+      <StartPage
+        {states}
+        onaction={act}
+        recent={recentList}
+        back={workspaceOpen ? openName : undefined}
+        onback={() => {
+          startAsked = false;
+          // The page going away would leave the focus nowhere: it goes to
+          // the work it led back to.
+          void tick().then(() => {
+            workspace?.focus();
+          });
+        }}
+      />
+    {/if}
+    <!-- The work stays loaded under the start page, so that its actions
+         answer; while nothing is open, only its notes stand below. -->
+    <main
+      class="shell"
+      class:shell--notes={startShown}
+      class:shell--hidden={startShown && workspaceOpen}
+      tabindex="-1"
+      bind:this={workspace}
+    >
       {#if closeFailure !== undefined}
         <Note tone="danger" size="body" role="alert">
           {i18n.t('app.quitFailed', { detail: closeFailure })}
         </Note>
-      {/if}
-      <!-- The start screen stands while nothing is open:
-
-           | State                                              | Start screen  |
-           | -------------------------------------------------- | ------------- |
-           | nothing read, nothing checked                      | yes           |
-           | started with a file, its check still runs          | no, no flash  |
-           | started without one, the core not answered yet     | no (one call) |
-           | a file is read or checked                          | yes, busy     |
-           | reading or checking refused or failed, nothing     | yes, the note |
-           | else open                                          | below it      |
-           | the file dialog cancelled                          | unchanged     |
-           | a draft is shown                                   | no            |
-           | a result of a check is shown                       | no            | -->
-      {#if !starting && !checkShowing && !draftShowing}
-        <StartScreen {states} onaction={act} recent={recentList} />
       {/if}
       <InvoiceCheck
         bind:this={check}
         bind:busy={checking}
         bind:showing={checkShowing}
         bind:starting
+        bind:openName={checkName}
+        onanswered={answered}
       />
       <InvoiceDraft
         bind:this={draft}
         bind:busy={reading}
         bind:pdfShown
         bind:showing={draftShowing}
+        bind:openName={draftName}
+        onanswered={answered}
       />
     </main>
   </div>
@@ -181,17 +227,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: 100vh;
   }
 
-  .window > .shell {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-  }
-
   .shell {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-sm);
     padding: var(--space-lg);
+  }
+
+  .window > .shell {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  /* Below the start page the work holds only its notes, if any. */
+  .window > .shell--notes {
+    flex: none;
+    padding-block: 0;
+  }
+
+  /* The work takes the focus when the start page goes back to it, to keep
+     the place of the keyboard; it is no control, so it shows no ring. */
+  .shell:focus-visible {
+    outline: none;
+  }
+
+  /* Under the start page, the work that is open is kept, but not shown. It
+     stands after the rules above, and is as specific, so that it wins. */
+  .window > .shell--hidden {
+    display: none;
   }
 </style>

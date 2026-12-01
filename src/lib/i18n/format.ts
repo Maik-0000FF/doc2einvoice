@@ -44,22 +44,53 @@ function isoDateOf(date: Date): string {
   return date.toISOString().slice(0, ISO_DATE_LENGTH);
 }
 
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_DAY = 86_400;
+
 /**
- * Writes a moment, given in seconds since 1970, as a date and a time of day
- * in the way the language writes them, in the time zone of this computer.
+ * Writes how long ago a moment was, short, the way the language does: as a
+ * list of files opened shows it. Both moments are seconds since 1970.
  *
- * | Seconds         | Result (English, in UTC)                 |
- * | --------------- | ---------------------------------------- |
- * | `1796114400`    | `Dec 1, 2026, 8:40 AM`                   |
- * | `0`             | `Jan 1, 1970, 12:00 AM`                  |
- * | negative        | the moment before 1970, as written       |
- * | not finite      | empty: no moment                         |
+ * | Ago                                        | Result (English) |
+ * | ------------------------------------------ | ---------------- |
+ * | under a minute, or ahead                   | `now`            |
+ * | 5 minutes                                  | `5 min. ago`     |
+ * | 3 hours                                    | `3 hr. ago`      |
+ * | a day or more, on the day before today     | `yesterday`      |
+ * | older, this year (also 25 hours, two days  | `Nov 12`         |
+ * | back by the calendar)                      |                  |
+ * | older, another year                        | `Nov 12, 2025`   |
+ * | not finite                                 | empty            |
  */
-export function formatMoment(seconds: number, locale: Locale): string {
-  if (!Number.isFinite(seconds)) {
+export function formatAgo(seconds: number, now: number, locale: Locale): string {
+  if (!Number.isFinite(seconds) || !Number.isFinite(now)) {
     return '';
   }
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(seconds * MILLISECONDS_PER_SECOND),
-  );
+  const ago = Math.max(0, now - seconds);
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
+  if (ago < SECONDS_PER_MINUTE) {
+    return relative.format(0, 'second');
+  }
+  if (ago < SECONDS_PER_HOUR) {
+    return relative.format(-Math.floor(ago / SECONDS_PER_MINUTE), 'minute');
+  }
+  if (ago < SECONDS_PER_DAY) {
+    return relative.format(-Math.floor(ago / SECONDS_PER_HOUR), 'hour');
+  }
+  const date = new Date(seconds * MILLISECONDS_PER_SECOND);
+  const today = new Date(now * MILLISECONDS_PER_SECOND);
+  // The day before today in the time zone of this computer, counted by the
+  // calendar: a clock change does not move it.
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return relative.format(-1, 'day');
+  }
+  const sameYear = date.getFullYear() === today.getFullYear();
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(date);
 }

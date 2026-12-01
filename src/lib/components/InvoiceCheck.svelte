@@ -23,6 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     busy = $bindable(false),
     showing = $bindable(false),
     starting = $bindable(true),
+    openName = $bindable(),
+    onanswered,
   }: {
     /**
      * A check runs, and nothing starts another one meanwhile. The file dialog
@@ -40,6 +42,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * checked, so that nothing else is shown before its result.
      */
     starting?: boolean;
+    /** The name of the file whose result is shown. */
+    openName?: string | undefined;
+    /** A check ended with a result or a refusal, not cancelled. */
+    onanswered?: () => void;
   } = $props();
   let check = $state<InvoiceCheck>();
   let refusal = $state<Refusal>();
@@ -48,6 +54,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   $effect.pre(() => {
     showing = check !== undefined;
+    openName = check?.fileName;
   });
 
   const refused = $derived(refusal === undefined ? undefined : refusalMessage(refusal));
@@ -81,10 +88,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'checked':
         check = outcome.check;
         refusal = undefined;
-        return;
+        break;
       case 'refused':
         refusal = outcome.refusal;
     }
+    onanswered?.();
   }
 
   /** Lets the user choose an invoice and checks it. */

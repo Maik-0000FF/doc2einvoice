@@ -143,6 +143,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#each entries as entry, index (index)}
         {#if entry.kind === 'separator'}
           <li class="menu__separator" role="separator"></li>
+        {:else if entry.kind === 'heading'}
+          <li class="menu__heading" role="presentation">{entry.label}</li>
         {:else}
           {@const position = items.indexOf(entry)}
           <!-- The keys of an entry reach the menu around it. -->
@@ -233,6 +235,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .menu__keys {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
+  }
+
+  .menu__heading {
+    padding: var(--space-xs) var(--space-md) var(--space-xxs);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-bold);
   }
 
   .menu__separator {
