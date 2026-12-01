@@ -82,10 +82,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const at = all.indexOf(focused);
     const control = controlOf(focused);
-    const caret =
-      focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
-        ? caretOf(focused)
-        : undefined;
+    const caret = focused instanceof HTMLInputElement ? caretOf(focused) : undefined;
     const to = toolbarMove(event, { at, count: all.length, control, caret });
     const target = to === undefined ? undefined : all[to];
     if (target instanceof HTMLElement) {

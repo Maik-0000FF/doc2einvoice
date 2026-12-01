@@ -5,6 +5,8 @@
 // control of the toolbar is in the tab order, the arrows go from control to
 // control, and a field keeps the keys it needs itself.
 
+import type { KeyPress } from './actions.ts';
+
 /** What kind of control has the focus: a field keeps some keys. */
 export type ToolbarControl = 'button' | 'select' | 'text';
 
@@ -14,15 +16,6 @@ export interface Caret {
   readonly atStart: boolean;
   /** The caret stands after the last character, nothing selected. */
   readonly atEnd: boolean;
-}
-
-/** A key as it was pressed in the toolbar. */
-export interface ToolbarKeyPress {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly shiftKey: boolean;
-  readonly altKey: boolean;
 }
 
 /** Where the focus stands: which of how many controls, of what kind. */
@@ -59,7 +52,7 @@ const NOWHERE = { atStart: false, atEnd: false } as const satisfies Caret;
  * | any     | any, focus outside (at -1) | any             | none              |
  * | any     | any, no control (count 0)  | any             | none              |
  */
-export function toolbarMove(pressed: ToolbarKeyPress, focus: ToolbarFocus): number | undefined {
+export function toolbarMove(pressed: KeyPress, focus: ToolbarFocus): number | undefined {
   const { at, count, control } = focus;
   if (at < 0 || at >= count) {
     return undefined;
@@ -90,14 +83,14 @@ export function controlOf(element: Element): ToolbarControl {
   if (element instanceof HTMLSelectElement) {
     return 'select';
   }
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+  if (element instanceof HTMLInputElement) {
     return 'text';
   }
   return 'button';
 }
 
 /** Where the caret of a text field stands; a selected range stands at neither end. */
-export function caretOf(field: HTMLInputElement | HTMLTextAreaElement): Caret {
+export function caretOf(field: HTMLInputElement): Caret {
   const { selectionStart, selectionEnd, value } = field;
   if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
     return NOWHERE;
