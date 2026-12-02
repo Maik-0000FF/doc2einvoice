@@ -261,6 +261,46 @@ describe('Overlay', () => {
       expect(frame()?.style.top).toBe('220px');
     });
 
+    it('is placed again when the page scrolls, not when its own content does', () => {
+      show(true, false);
+      anchorAt(200);
+      box()?.dispatchEvent(new Event('scroll'));
+      flushSync();
+      expect(frame()?.style.top).not.toBe('220px');
+      document.dispatchEvent(new Event('scroll'));
+      flushSync();
+      expect(frame()?.style.top).toBe('220px');
+    });
+
+    it('keeps where its content was scrolled to while it is placed again', () => {
+      show(true, false);
+      const content = box();
+      if (content === null) {
+        throw new Error('no box');
+      }
+      // The document of the tests does not scroll; the place is kept by hand,
+      // and lost as a browser loses it once nothing is cut.
+      let scrolled = 120;
+      Object.defineProperty(content, 'scrollTop', {
+        get: () => scrolled,
+        set: (value: number) => {
+          scrolled = value;
+        },
+      });
+      const frameOf = frame();
+      if (frameOf === null) {
+        throw new Error('no frame');
+      }
+      Object.defineProperty(frameOf, 'offsetHeight', {
+        get: () => {
+          scrolled = 0;
+          return 100;
+        },
+      });
+      ofTheBox().report();
+      expect(scrolled).toBe(120);
+    });
+
     it('cuts a box that fits nowhere to the room on its side, and no more once it fits', () => {
       show(true, false);
       const shown = frame();
@@ -287,6 +327,19 @@ describe('Overlay', () => {
       Object.defineProperty(shown, 'offsetHeight', { get: () => window.innerHeight * 2 });
       ofTheBox().report();
       expect(shown.style.maxHeight).toBe('');
+    });
+
+    it('takes a last report of a change of size after it closed without failing', () => {
+      show(true, false);
+      const watcher = ofTheBox();
+      if (component !== undefined) {
+        void unmount(component);
+        component = undefined;
+      }
+      flushSync();
+      expect(() => {
+        watcher.report();
+      }).not.toThrow();
     });
 
     it('stops watching once closed', () => {

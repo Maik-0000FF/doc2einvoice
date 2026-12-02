@@ -17,6 +17,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | no room for it below the anchor                  | shown above it                           |
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | its content scrolls                              | stays where it stands; the content keeps |
+  // |                                                  | where it was scrolled to                 |
   // | a scrolled area ends below the anchor            | not cut off: it stands in the window     |
   // | the window, the frame or its anchor change size  | placed again                             |
   // | a menu or popover fits neither below nor above   | on the side with more room, cut to that  |
@@ -103,6 +105,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const to = anchor;
     const cut = cuts;
     const measure = (): void => {
+      // The cut is taken off to measure the frame's own height; the content
+      // keeps where it was scrolled to, which the browser would otherwise
+      // reset while nothing is cut.
+      // The content is gone once the box closes, while a last report of a
+      // change of size may still come; then there is nothing to keep.
+      const content: HTMLElement | null | undefined = element;
+      const scrolled = content instanceof HTMLElement ? content.scrollTop : 0;
       box.style.maxHeight = '';
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
@@ -116,19 +125,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
       }
+      if (content instanceof HTMLElement) {
+        content.scrollTop = scrolled;
+      }
       place = { ...placed, top: placed.top - gap };
     };
+    // Scrolling within the frame moves nothing it stands beside.
+    const onscroll = (event: Event): void => {
+      if (!(event.target instanceof Node && box.contains(event.target))) {
+        measure();
+      }
+    };
+
     measure();
     // Not every document has it (the one of the tests does not); there the
     // frame is placed on the other occasions only.
     const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     sizes?.observe(box);
     sizes?.observe(to);
-    window.addEventListener('scroll', measure, { capture: true, passive: true });
+    window.addEventListener('scroll', onscroll, { capture: true, passive: true });
     window.addEventListener('resize', measure);
     return () => {
       sizes?.disconnect();
-      window.removeEventListener('scroll', measure, { capture: true });
+      window.removeEventListener('scroll', onscroll, { capture: true });
       window.removeEventListener('resize', measure);
     };
   });

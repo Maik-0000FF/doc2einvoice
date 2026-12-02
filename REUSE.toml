@@ -20,6 +20,7 @@ path = [
   "src-tauri/capabilities/**",
   "src/lib/i18n/messages/**",
   "src/lib/i18n/descriptions/**",
+  "src/lib/i18n/codes/**",
   "src/lib/ipc/bindings/**",
   "tests/conformance/expected/**",
   "vendor/patches/**",

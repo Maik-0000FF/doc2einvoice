@@ -69,6 +69,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     codeListKey,
     DATA_TYPE_KEYS,
     exampleOf,
+    NAMED_CODES,
+    namedCodeListOf,
+    SYSTEM_NAMED_CODES,
+    systemNamedListOf,
     PROBLEM_KEYS,
     problemTone,
   } from '#lib/draft/summary.ts';
@@ -587,6 +591,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }),
   );
 
+  // The codes a place takes, each with its name in the language of the
+  // interface, where its term takes codes of a list the interface names;
+  // for a country or a currency, the common ones, named by the system.
+  function codesOf(identifier: string): { code: string; name: string }[] {
+    const system = systemNamedListOf(identifier);
+    if (system !== undefined) {
+      return SYSTEM_NAMED_CODES[system].map((code) => ({
+        code,
+        name: i18n.systemCodeName(system, code),
+      }));
+    }
+    const list = namedCodeListOf(identifier);
+    return list === undefined
+      ? []
+      : NAMED_CODES[list].map((code) => ({ code, name: i18n.codeName(list, code) ?? code }));
+  }
+
   // What belongs into a place, in full, as its help says it: what its term
   // means, what kind of value it takes, an example in the notation of the
   // user, and the codes of its list, each where there is one.
@@ -609,6 +630,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: i18n.t('field.help.label', { name: i18n.termName(identifier) }),
       hint: helpHint,
       paragraphs,
+      codes: codesOf(identifier),
     };
   }
 

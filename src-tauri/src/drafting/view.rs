@@ -921,8 +921,9 @@ mod tests {
     use std::path::Path;
 
     use doc2einvoice_model::{
-        Adjustment, AdjustmentReason, CodeList, Draft, Entry, GROUPS, Location, Occurrence, Origin,
-        Problem, ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
+        Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, CodeList, Draft,
+        EU_COUNTRY_CODES, Entry, GROUPS, INVOICE_TYPE_CODES, Location, Occurrence, Origin, Problem,
+        ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::Profile;
@@ -1485,37 +1486,75 @@ mod tests {
         )
     }
 
-    /// The language files of the interface, each read as it is shipped.
-    const MESSAGE_FILES: [(&str, &str); 2] = [
-        ("en", include_str!("../../../src/lib/i18n/messages/en.json")),
-        ("de", include_str!("../../../src/lib/i18n/messages/de.json")),
-    ];
+    /// The file that lists the codes the interface names, by the name of
+    /// their list: the kinds of invoice the standard allows, the VAT
+    /// categories, and the common units. The interface keeps a name for each
+    /// in every language, and its tests hold the names to this file, so that
+    /// a code the model gains or loses does not go unnoticed.
+    const NAMED_CODES_FILE: &str = "named-codes.json";
 
-    /// The text that names the codes of the VAT categories.
-    const VAT_CATEGORY_TEXT: &str = "draft.codeList.vatCategory";
+    /// The file that lists the codes the help of a field shows with the
+    /// names the system gives them in the language of the interface: the
+    /// member states of the European Union and the common currencies; every
+    /// other code is valid as well.
+    const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
 
-    /// The text names the codes of the VAT categories by hand, with what each
-    /// means. Every code the model knows has to stand in it, in every
-    /// language, so that a category the model gains does not go unnamed.
+    /// The codes the interface names, by the name of their list.
+    fn named_codes() -> [(CodeList, Vec<&'static str>); 3] {
+        [
+            (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
+            (
+                CodeList::VatCategory,
+                VatCategory::ALL
+                    .iter()
+                    .map(|category| category.code())
+                    .collect(),
+            ),
+            (CodeList::Unit, COMMON_UNIT_CODES.to_vec()),
+        ]
+    }
+
+    /// The codes the system names, by the name of their list.
+    fn system_named_codes() -> [(CodeList, Vec<&'static str>); 2] {
+        [
+            (CodeList::Country, EU_COUNTRY_CODES.to_vec()),
+            (CodeList::Currency, COMMON_CURRENCY_CODES.to_vec()),
+        ]
+    }
+
+    /// Writes codes by the name of their list, a code to a line, as the
+    /// formatter of the interface leaves them.
+    fn write_lists<const LISTS: usize>(
+        file: &str,
+        lists: [(CodeList, Vec<&'static str>); LISTS],
+    ) -> io::Result<()> {
+        let lists = lists
+            .into_iter()
+            .map(|(list, codes)| {
+                let codes = codes
+                    .iter()
+                    .map(|code| serde_json::to_string(code).map(|code| format!("    {code}")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(format!(
+                    "  {}: [\n{}\n  ]",
+                    serde_json::to_string(list_name(list))?,
+                    codes.join(",\n")
+                ))
+            })
+            .collect::<Result<Vec<_>, serde_json::Error>>()?;
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
+            format!("{{\n{}\n}}\n", lists.join(",\n")),
+        )
+    }
+
     #[test]
-    fn the_text_of_the_vat_categories_names_every_code() -> serde_json::Result<()> {
-        for (language, file) in MESSAGE_FILES {
-            let messages: serde_json::Map<String, serde_json::Value> = serde_json::from_str(file)?;
-            let text = messages
-                .get(VAT_CATEGORY_TEXT)
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default();
-            let words: Vec<&str> = text
-                .split(|character: char| !character.is_ascii_alphanumeric())
-                .collect();
-            for category in VatCategory::ALL {
-                assert!(
-                    words.contains(&category.code()),
-                    "{language}: {}",
-                    category.code()
-                );
-            }
-        }
-        Ok(())
+    fn the_codes_the_interface_names_are_written_for_it() -> io::Result<()> {
+        write_lists(NAMED_CODES_FILE, named_codes())
+    }
+
+    #[test]
+    fn the_codes_the_system_names_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(SYSTEM_NAMED_CODES_FILE, system_named_codes())
     }
 }

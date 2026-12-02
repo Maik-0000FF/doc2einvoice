@@ -48,6 +48,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           /** What the mark does, with its keys. */
           readonly hint: string;
           readonly paragraphs: readonly string[];
+          /** The codes the field takes, each with its name, where it takes codes of a list. */
+          readonly codes?: readonly { readonly code: string; readonly name: string }[];
         }
       | undefined;
     /** The control, given the identifier the name labels. */
@@ -94,6 +96,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         title={name}
         {identifier}
         paragraphs={help.paragraphs}
+        codes={help.codes}
         anchor={root}
       />
     {/if}

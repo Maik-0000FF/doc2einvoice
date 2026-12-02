@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     title,
     identifier,
     paragraphs,
+    codes = [],
     anchor,
   }: {
     /** The name of the mark, such as "Help on Invoice number". */
@@ -53,6 +54,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     identifier: string;
     /** What the help says, a paragraph each. */
     paragraphs: readonly string[];
+    /** The codes the field takes, each with its name, in the order of their list. */
+    codes?: readonly { readonly code: string; readonly name: string }[] | undefined;
     /** The element the help stands beside: the whole field, so that it never covers it. */
     anchor: HTMLElement | undefined;
   } = $props();
@@ -143,6 +146,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#each paragraphs as paragraph, index (index)}
       <p class="field-help__text">{paragraph}</p>
     {/each}
+    {#if codes.length > 0}
+      <dl class="field-help__codes">
+        {#each codes as entry (entry.code)}
+          <dt class="field-help__code">{entry.code}</dt>
+          <dd class="field-help__code-name">{entry.name}</dd>
+        {/each}
+      </dl>
+    {/if}
   </Overlay>
 </span>
 
@@ -184,5 +195,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field-help__text {
     margin: var(--space-xs) 0 0;
     font-size: var(--font-size-sm);
+  }
+
+  /* The codes of a list as the model lists them: the code in a fixed width
+     on the left, its name beside it in quiet ink. */
+  .field-help__codes {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-xxs) var(--space-sm);
+    margin: var(--space-sm) 0 0;
+    font-size: var(--font-size-sm);
+  }
+
+  .field-help__code {
+    font-family: var(--font-family-mono);
+  }
+
+  .field-help__code-name {
+    margin: 0;
+    color: var(--color-text-muted);
   }
 </style>
