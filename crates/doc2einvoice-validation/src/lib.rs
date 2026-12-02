@@ -48,7 +48,8 @@ mod validator;
 mod xml_schema;
 
 pub use duties::{
-    DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES, duties_under,
+    CATEGORY_FAMILIES, DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES,
+    category_of, duties_under,
 };
 pub use embedded::EmbeddedFile;
 pub use error::{RuleSetError, ValidationError, XmlSchemaError};

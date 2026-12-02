@@ -36,4 +36,8 @@ repeats: boolean,
 /**
  * What may stand instead: the rule is met by the subject or any of these.
  */
-or: Array<string>, };
+or: Array<string>, 
+/**
+ * The VAT category the rule is about, for a rule of a VAT category.
+ */
+category: string | null, };

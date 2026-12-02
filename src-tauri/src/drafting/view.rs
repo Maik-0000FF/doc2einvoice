@@ -17,7 +17,7 @@ use doc2einvoice_model::{
     Scheme, Subject, Term, group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
-use doc2einvoice_validation::{Duty, Need, Subject as RuleSubject};
+use doc2einvoice_validation::{Duty, Need, Subject as RuleSubject, category_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -685,6 +685,8 @@ pub struct DutyView {
     pub repeats: bool,
     /// What may stand instead: the rule is met by the subject or any of these.
     pub or: Vec<String>,
+    /// The VAT category the rule is about, for a rule of a VAT category.
+    pub category: Option<String>,
 }
 
 /// The identifier of a business term or group a rule names.
@@ -716,6 +718,7 @@ impl From<&Duty> for DutyView {
             group,
             repeats,
             or: duty.or.iter().copied().map(subject_id).collect(),
+            category: category_of(duty.rule).map(str::to_owned),
         }
     }
 }

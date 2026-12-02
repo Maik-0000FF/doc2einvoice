@@ -23,7 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
-  import { dutiesOf, dutyTexts } from '#lib/draft/duties.ts';
+  import { dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import {
     ALL_PAGES,
@@ -668,11 +668,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (draft === undefined) {
       return [];
     }
-    return dutiesOf(identifier, draft.profile).flatMap((duty) =>
+    return dutyLines(dutiesOf(identifier, draft.profile)).flatMap((duty) =>
       dutyTexts(duty, draft.profile, {
         profile: (profile) => i18n.t(PROFILE_KEYS[profile]),
         group: (group) => i18n.groupName(group),
-        condition: (key) => i18n.t(key),
+        condition: (text) => i18n.t(text.key, text.values),
+        categories: (codes) => {
+          const [only] = codes;
+          const named =
+            codes.length === 1 && only !== undefined
+              ? i18n.codeName('vatCategory', only)
+              : undefined;
+          return named === undefined ? i18n.either(codes) : `${only ?? ''} (${named})`;
+        },
         subjects: (identifiers) => i18n.either(identifiers.map(subjectName)),
       }).map((text) => i18n.t(text.key, text.values)),
     );
