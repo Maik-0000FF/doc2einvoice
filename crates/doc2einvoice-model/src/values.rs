@@ -168,6 +168,27 @@ pub const INVOICE_TYPE_CODES: [&str; 62] = [
     "633", "751", "780", "817", "870", "875", "876", "877", "935",
 ];
 
+/// The country codes the standard allows (rule BR-CL-14): those of ISO 3166-1
+/// with two characters, `1A` for Kosovo among them, in the order of the rule.
+pub const COUNTRY_CODES: [&str; 251] = [
+    "1A", "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX",
+    "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BL", "BJ", "BM", "BN", "BO", "BQ", "BR",
+    "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK", "CL", "CM",
+    "CN", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ", "EC",
+    "EE", "EG", "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR", "GA", "GB", "GD", "GE",
+    "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS", "GT", "GU", "GW", "GY", "HK",
+    "HM", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM", "IN", "IO", "IQ", "IR", "IS", "IT", "JE",
+    "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KP", "KR", "KW", "KY", "KZ", "LA", "LB",
+    "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH",
+    "MK", "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT", "MU", "MV", "MW", "MX", "MY", "MZ",
+    "NA", "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF",
+    "PG", "PH", "PK", "PL", "PM", "PN", "PR", "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU",
+    "RW", "SA", "SB", "SC", "SD", "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR",
+    "SS", "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN",
+    "TO", "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE", "VG",
+    "VI", "VN", "VU", "WF", "WS", "XI", "YE", "YT", "ZA", "ZM", "ZW",
+];
+
 /// The member states of the European Union, by their codes of ISO 3166-1,
 /// in the order of their codes. The help of a country field lists them
 /// first, as most invoices of this program name one of them. Greece is
@@ -380,8 +401,9 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        Amount, COMMON_CURRENCY_CODES, COUNTRY_CODE_LENGTH, CURRENCY_CODE_LENGTH, CURRENCY_CODES,
-        CountryCode, CurrencyCode, EU_COUNTRY_CODES, ValueError, VatCategory, is_capital_letters,
+        Amount, COMMON_CURRENCY_CODES, COUNTRY_CODE_LENGTH, COUNTRY_CODES, CURRENCY_CODE_LENGTH,
+        CURRENCY_CODES, CountryCode, CurrencyCode, EU_COUNTRY_CODES, ValueError, VatCategory,
+        is_capital_letters,
     };
 
     #[test]
@@ -394,6 +416,7 @@ mod tests {
     #[test]
     fn the_member_states_are_country_codes_in_order_each_once() {
         for code in EU_COUNTRY_CODES {
+            assert!(COUNTRY_CODES.contains(&code), "{code}");
             assert!(CountryCode::new(code).is_ok(), "{code}");
         }
         assert!(EU_COUNTRY_CODES.is_sorted_by(|before, after| before < after));

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_LOCALE, LOCALES } from './locale.ts';
 import namedCodes from '#lib/ipc/bindings/named-codes.json';
+import allCodes from '#lib/ipc/bindings/all-codes.json';
 
 import {
   CODE_NAMES,
@@ -169,6 +170,7 @@ describe('systemCodeName', () => {
     ['country', 'DE', 'Deutschland'],
     ['country', 'GR', 'Griechenland'],
     ['country', 'XX', 'XX'],
+    ['country', '1A', '1A'],
     ['currency', 'EUR', 'Euro'],
     ['currency', 'XXY', 'XXY'],
   ] as const)('names the %s %s as %s in German', (list, code, name) => {
@@ -196,5 +198,18 @@ describe('isGroupIdentifier', () => {
     ['toString', false],
   ])('says whether %s is a group: %s', (identifier, group) => {
     expect(isGroupIdentifier(identifier)).toBe(group);
+  });
+});
+
+// Every country and currency the standard allows is named by the system of
+// the tests, or shown as it is: none makes the naming fail.
+describe('systemCodeName with every code of the standard', () => {
+  it.each(LOCALES)('names every country and currency without failing (%s)', (locale) => {
+    for (const code of allCodes.country) {
+      expect(systemCodeName(locale, 'country', code).trim(), code).not.toBe('');
+    }
+    for (const code of allCodes.currency) {
+      expect(systemCodeName(locale, 'currency', code).trim(), code).not.toBe('');
+    }
   });
 });

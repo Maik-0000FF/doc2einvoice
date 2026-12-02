@@ -992,9 +992,10 @@ mod tests {
     use std::path::Path;
 
     use doc2einvoice_model::{
-        Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, CodeList, Draft,
-        EU_COUNTRY_CODES, Entry, GROUPS, INVOICE_TYPE_CODES, Location, Occurrence, Origin, Problem,
-        ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
+        Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, COUNTRY_CODES,
+        CURRENCY_CODES, CodeList, Draft, EU_COUNTRY_CODES, Entry, GROUPS, INVOICE_TYPE_CODES,
+        Location, Occurrence, Origin, Problem, ProblemKind, Scheme, Subject, TERMS, UNIT_CODES,
+        VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -1628,6 +1629,30 @@ mod tests {
     #[test]
     fn the_codes_the_system_names_are_written_for_the_interface() -> io::Result<()> {
         write_lists(SYSTEM_NAMED_CODES_FILE, system_named_codes())
+    }
+
+    /// The file that lists every code the standard allows, by its list, as
+    /// the suggestions of a coded field offer them.
+    const ALL_CODES_FILE: &str = "all-codes.json";
+
+    #[test]
+    fn every_code_the_standard_allows_is_written_for_the_interface() -> io::Result<()> {
+        write_lists(
+            ALL_CODES_FILE,
+            [
+                (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
+                (CodeList::Currency, CURRENCY_CODES.to_vec()),
+                (CodeList::Country, COUNTRY_CODES.to_vec()),
+                (
+                    CodeList::VatCategory,
+                    VatCategory::ALL
+                        .iter()
+                        .map(|category| category.code())
+                        .collect(),
+                ),
+                (CodeList::Unit, UNIT_CODES.to_vec()),
+            ],
+        )
     }
 
     /// The file that lists the codes XRechnung recommends, by their list,

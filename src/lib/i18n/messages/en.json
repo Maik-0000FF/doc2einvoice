@@ -137,6 +137,8 @@
   "field.help.label": "Help on {name}",
   "field.help.hint": "Shows what belongs into this field.",
   "draft.help.example": "Example in your notation: {example}",
+  "draft.suggestions.label": "Codes for {name}",
+  "draft.suggestions.more": "More codes match; type on to narrow them.",
   "draft.duty.always": "Required in {profile} ({rule}).",
   "draft.duty.inGroup": "Required in {profile} in every “{group}” the invoice has ({rule}).",
   "draft.duty.inEvery": "Required in {profile} in every “{group}” ({rule}).",

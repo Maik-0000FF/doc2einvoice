@@ -24,6 +24,8 @@ import {
   codeListKey,
   exampleOf,
   codesInOrder,
+  isSystemNamedList,
+  suggestionsOf,
   namedCodeListOf,
   systemNamedListOf,
   PROBLEM_KEYS,
@@ -340,5 +342,39 @@ describe('codesInOrder', () => {
 
   it('marks none of a list XRechnung recommends nothing of', () => {
     expect(codesInOrder('unit', 'xrechnung').some((entry) => entry.recommended)).toBe(false);
+  });
+});
+
+// The tables of suggestionsOf and isSystemNamedList (summary.ts), row by row.
+describe('suggestionsOf', () => {
+  const none = (): undefined => undefined;
+
+  it('offers what the help lists first, then every other code, each once', () => {
+    const first = [{ code: 'C62', name: 'Unit' }];
+    const found = suggestionsOf('BT-130', first, none);
+    expect(found[0]).toEqual({ code: 'C62', name: 'Unit' });
+    expect(found.filter((entry) => entry.code === 'C62')).toHaveLength(1);
+    expect(found.length).toBeGreaterThan(2000);
+  });
+
+  it('names the other codes as it is told', () => {
+    const found = suggestionsOf('BT-40', [], (_list, code) => `name ${code}`);
+    expect(found.find((entry) => entry.code === 'DE')).toEqual({ code: 'DE', name: 'name DE' });
+  });
+
+  it('offers nothing for a term that takes no codes', () => {
+    expect(suggestionsOf('BT-1', [], none)).toEqual([]);
+    expect(suggestionsOf('toString', [], none)).toEqual([]);
+  });
+});
+
+describe('isSystemNamedList', () => {
+  it.each([
+    ['country', true],
+    ['currency', true],
+    ['unit', false],
+    ['toString', false],
+  ])('says whether the system names %s: %s', (list, named) => {
+    expect(isSystemNamedList(list)).toBe(named);
   });
 });

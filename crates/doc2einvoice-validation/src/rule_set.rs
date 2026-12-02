@@ -241,3 +241,49 @@ mod tests {
         assert_eq!(keys.len(), RuleSet::ALL.len());
     }
 }
+
+/// The code lists of the model, held to the rules of EN 16931 that name
+/// them, so that a rule set that is updated cannot leave a list behind.
+#[cfg(test)]
+mod code_list_tests {
+    use std::collections::BTreeSet;
+
+    use doc2einvoice_model::{COUNTRY_CODES, CURRENCY_CODES, INVOICE_TYPE_CODES, UNIT_CODES};
+
+    use super::RuleSet;
+
+    /// What opens the list of codes a rule searches.
+    const LIST: &str = "contains('";
+
+    /// The codes a rule of the CII rule set allows: the words of the first
+    /// list it searches with `contains(' … ', …)`.
+    fn codes_of(rule: &str) -> BTreeSet<String> {
+        let rules = RuleSet::En16931Cii.info().rules.text;
+        let document = roxmltree::Document::parse(rules)
+            .unwrap_or_else(|error| unreachable!("the rule set: {error}"));
+        let assertion = document
+            .descendants()
+            .find(|node| node.attribute("id") == Some(rule))
+            .and_then(|node| node.attribute("test"))
+            .unwrap_or_else(|| unreachable!("no test of {rule}"));
+        assertion
+            .split_once(LIST)
+            .and_then(|(_, rest)| rest.split_once('\''))
+            .map_or_else(|| unreachable!("{rule} lists no codes"), |(list, _)| list)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn set(codes: &[&str]) -> BTreeSet<String> {
+        codes.iter().map(|code| (*code).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_code_lists_of_the_model_are_those_of_the_rules() {
+        assert_eq!(set(&INVOICE_TYPE_CODES), codes_of("BR-CL-01"), "BR-CL-01");
+        assert_eq!(set(&CURRENCY_CODES), codes_of("BR-CL-04"), "BR-CL-04");
+        assert_eq!(set(&COUNTRY_CODES), codes_of("BR-CL-14"), "BR-CL-14");
+        assert_eq!(set(&UNIT_CODES), codes_of("BR-CL-23"), "BR-CL-23");
+    }
+}
