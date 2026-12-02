@@ -9,7 +9,8 @@
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
-import type { MessageKey } from '#lib/i18n/translate.ts';
+import namedCodes from '#lib/ipc/bindings/named-codes.json';
+import { CODE_NAMES, type MessageKey, type NamedCodeList } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
@@ -281,3 +282,24 @@ export const DATA_TYPE_KEYS: Readonly<Record<DataTypeKind, MessageKey>> = {
   documentReference: 'draft.help.kind.documentReference',
   binaryObject: 'draft.help.kind.binaryObject',
 };
+
+/** The codes the interface names, by their list, in the order of the list, as the core writes them. */
+export const NAMED_CODES: Readonly<Record<NamedCodeList, readonly string[]>> = namedCodes;
+
+/**
+ * The list whose codes the interface names, if the business term takes
+ * codes of one: the kinds of invoice, the VAT categories, the common units.
+ *
+ * | Identifier                         | List             |
+ * | ---------------------------------- | ---------------- |
+ * | a term of a named list (`BT-151`)  | it (`vatCategory`) |
+ * | a coded term of another (`BT-5`)   | none: currencies are named by the system |
+ * | any other term (`BT-1`)            | none             |
+ * | none the model names, `toString`   | none: only own keys |
+ */
+export function namedCodeListOf(identifier: string): NamedCodeList | undefined {
+  const list = Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+  return list !== undefined && Object.hasOwn(CODE_NAMES.en, list)
+    ? (list as NamedCodeList)
+    : undefined;
+}

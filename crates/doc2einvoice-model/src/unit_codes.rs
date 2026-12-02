@@ -172,3 +172,32 @@ pub static UNIT_CODES: [&str; 2162] = [
     "XZK", "XZL", "XZM", "XZN", "XZP", "XZQ", "XZR", "XZS", "XZT", "XZU", "XZV", "XZW", "XZX",
     "XZY", "XZZ",
 ];
+
+/// The units invoices commonly use, each named in the interface and read
+/// from a page by the extraction: pieces and units, weights, lengths,
+/// areas, volumes, spans of time and energy. One list for both, so that a
+/// unit the extraction reads always has a name, and no unit is named that
+/// nothing reads. A unit is added here with its reason in the plan.
+pub static COMMON_UNIT_CODES: [&str; 20] = [
+    "H87", "C62", "GRM", "KGM", "TNE", "MMT", "CMT", "MTR", "KMT", "MTK", "MLT", "LTR", "MTQ",
+    "MIN", "HUR", "DAY", "WEE", "MON", "ANN", "KWH",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::{COMMON_UNIT_CODES, UNIT_CODES};
+
+    #[test]
+    fn the_common_units_are_units_the_standard_allows_each_once() {
+        for (at, code) in COMMON_UNIT_CODES.iter().enumerate() {
+            assert!(
+                UNIT_CODES.contains(code),
+                "{code} is no unit of the standard"
+            );
+            assert!(
+                !COMMON_UNIT_CODES[..at].contains(code),
+                "{code} stands twice"
+            );
+        }
+    }
+}

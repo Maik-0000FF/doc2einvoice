@@ -23,7 +23,9 @@ let target: HTMLElement;
 let outside: HTMLButtonElement;
 let component: ReturnType<typeof mount> | undefined;
 
-function draw(help: typeof HELP | undefined): void {
+function draw(
+  help: (typeof HELP & { codes?: readonly { code: string; name: string }[] }) | undefined,
+): void {
   component = mount(Field, {
     target,
     props: { name: 'Invoice number', identifier: 'BT-1', control: input, help },
@@ -106,6 +108,29 @@ describe('FieldHelp', () => {
       'Invoice number BT-1',
       ...HELP.paragraphs,
     ]);
+  });
+
+  it('lists the codes the field takes, each with its name', async () => {
+    draw({
+      ...HELP,
+      codes: [
+        { code: 'S', name: 'Standard rate' },
+        { code: 'Z', name: 'Zero rate' },
+      ],
+    });
+    mark().click();
+    await settle();
+    const terms = [...(help()?.querySelectorAll('dt') ?? [])].map((term) => term.textContent);
+    const names = [...(help()?.querySelectorAll('dd') ?? [])].map((name) => name.textContent);
+    expect(terms).toEqual(['S', 'Z']);
+    expect(names).toEqual(['Standard rate', 'Zero rate']);
+  });
+
+  it('lists no codes where the field takes none', async () => {
+    draw(HELP);
+    mark().click();
+    await settle();
+    expect(help()?.querySelector('dl')).toBeNull();
   });
 
   it('closes on a second click on the mark', async () => {

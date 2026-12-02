@@ -5,8 +5,8 @@ import { formatDate } from './format.ts';
 import { resolveLocale } from './locale.ts';
 import { resolveNotation } from './notation.ts';
 import type { Locale } from './locale.ts';
-import { groupName, termDescription, termName, translate } from './translate.ts';
-import type { MessageKey, MessageValues } from './translate.ts';
+import { codeName, groupName, termDescription, termName, translate } from './translate.ts';
+import type { MessageKey, MessageValues, NamedCodeList } from './translate.ts';
 import type { Language } from '#lib/ipc/bindings/Language.ts';
 import type { Notation } from '#lib/ipc/bindings/Notation.ts';
 
@@ -71,6 +71,10 @@ export const i18n = {
   /** What a business term means, if it is described yet. */
   termDescription(identifier: string): string | undefined {
     return termDescription(locale, identifier);
+  },
+  /** The name of a code of a list, if it has one. */
+  codeName(list: NamedCodeList, code: string): string | undefined {
+    return codeName(locale, list, code);
   },
   /** The name of a business group; its identifier if it names none. */
   groupName(identifier: string): string {

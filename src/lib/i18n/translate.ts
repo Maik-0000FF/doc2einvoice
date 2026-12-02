@@ -6,6 +6,8 @@ import termNamesEn from '#lib/ipc/bindings/terms.en.json';
 
 import descriptionsDe from './descriptions/de.json';
 import descriptionsEn from './descriptions/en.json';
+import codeNamesDe from './codes/de.json';
+import codeNamesEn from './codes/en.json';
 import type { Locale } from './locale.ts';
 import de from './messages/de.json';
 import en from './messages/en.json';
@@ -76,6 +78,29 @@ export const DESCRIPTIONS: Readonly<
   en: descriptionsEn,
   de: descriptionsDe,
 };
+
+/** A list of codes the interface names, such as the kinds of invoice. */
+export type NamedCodeList = keyof typeof codeNamesEn;
+
+/**
+ * The names of the codes the interface names, by list and code, in every
+ * language, written for this program. A language that lacks a list does not
+ * compile; that every code of a list is named in every language, and none
+ * the core does not know, is held by a test against the codes the core
+ * writes (`named-codes.json`).
+ */
+export const CODE_NAMES: Readonly<
+  Record<Locale, Readonly<Record<NamedCodeList, Readonly<Record<string, string>>>>>
+> = {
+  en: codeNamesEn,
+  de: codeNamesDe,
+};
+
+/** The name of a code of a list in the given language, if it has one. */
+export function codeName(locale: Locale, list: NamedCodeList, code: string): string | undefined {
+  const names = CODE_NAMES[locale][list];
+  return Object.hasOwn(names, code) ? names[code] : undefined;
+}
 
 /** What a business term means in the given language, if it is described yet. */
 export function termDescription(locale: Locale, identifier: string): string | undefined {

@@ -4,7 +4,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_LOCALE, LOCALES } from './locale.ts';
+import namedCodes from '#lib/ipc/bindings/named-codes.json';
+
 import {
+  CODE_NAMES,
+  codeName,
   DESCRIPTIONS,
   fill,
   GROUP_NAMES,
@@ -130,5 +134,28 @@ describe('termDescription', () => {
       expect(Object.hasOwn(TERM_NAMES[DEFAULT_LOCALE], identifier), identifier).toBe(true);
       expect(termDescription(locale, identifier)?.trim(), identifier).not.toBe('');
     }
+  });
+});
+
+// The names of the codes against the codes the core writes: every code of
+// a list is named in every language, and no code is named that the core
+// does not know, so that a list the core changes does not go unnoticed.
+describe('the names of the codes', () => {
+  it.each(LOCALES)('name every code the core names, and no other (%s)', (locale) => {
+    expect(Object.keys(CODE_NAMES[locale]).sort()).toEqual(Object.keys(namedCodes).sort());
+    for (const [list, codes] of Object.entries(namedCodes)) {
+      const names: Readonly<Record<string, string>> =
+        CODE_NAMES[locale][list as keyof typeof namedCodes];
+      expect(Object.keys(names).sort(), list).toEqual([...codes].sort());
+      for (const code of codes) {
+        expect(names[code]?.trim(), `${list} ${code}`).not.toBe('');
+      }
+    }
+  });
+
+  it('gives a name only to a code of the list', () => {
+    expect(codeName('de', 'vatCategory', 'S')).toBe('Regelsatz oder ermäßigter Satz');
+    expect(codeName('de', 'vatCategory', 'X')).toBeUndefined();
+    expect(codeName('de', 'vatCategory', 'toString')).toBeUndefined();
   });
 });

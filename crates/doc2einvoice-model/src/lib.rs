@@ -57,7 +57,7 @@ pub use terms::{
     group_number, repeatable_groups, stands_at, term_by_id, term_by_number,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
-pub use unit_codes::UNIT_CODES;
+pub use unit_codes::{COMMON_UNIT_CODES, UNIT_CODES};
 pub use values::{
     AMOUNT_DECIMAL_PLACES, Amount, BinaryObject, CURRENCY_CODES, Code, CountryCode, CurrencyCode,
     Date, DocumentReference, INVOICE_TYPE_CODES, Identifier, ItemClassification, LetterCode,
