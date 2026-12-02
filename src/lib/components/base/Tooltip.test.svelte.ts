@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Button from './Button.svelte';
 import TextField from './TextField.svelte';
+import Tooltip from './Tooltip.svelte';
 import { millisecondsOf } from '#lib/styles/time.ts';
 
 import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
@@ -308,5 +309,23 @@ describe('Tooltip at a text field', () => {
 
     key(field, 'Escape');
     expect(field.value).toBe('RE-1');
+  });
+
+  it('is never shown while quiet, as on a mark whose help is open', () => {
+    component = mount(Tooltip, {
+      target,
+      props: {
+        text: HINT,
+        quiet: true,
+        children: createRawSnippet((id: () => string) => ({
+          render: () => `<button aria-describedby="${id()}">Help</button>`,
+        })),
+      },
+    });
+    const drawn = parts('button');
+    pointer(drawn.wrapper, 'pointerenter');
+    focus(drawn.control, 'focusin');
+    wait(HOVER_PAUSE + FOCUS_PAUSE);
+    expect(shown(drawn)).toBe(false);
   });
 });

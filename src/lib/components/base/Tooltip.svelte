@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Escape while it is not shown yet, or not at all  | the key goes on to the control         |
   // | any other key while it is shown or about to be   | gone; the key goes on to the control   |
   // | the control is disabled, the pointer enters      | shown: the pointer is caught around it |
+  // | `quiet` set, whatever happens                    | not shown; gone at once if shown       |
   // | there is no room, it would reach past the window, | as every box over the content          |
   // | the page scrolls, an area ends below the control | (Overlay.svelte)                       |
   // | always                                           | the control is described by the hint   |
@@ -44,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     text,
     wide = false,
     atPointer = false,
+    quiet = false,
     children,
   }: {
     text: string;
@@ -55,6 +57,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * programs do. Shown by the keyboard, it stands at the left edge.
      */
     atPointer?: boolean;
+    /**
+     * Not shown while set, as on a mark whose help is open and says it
+     * already: a hint on top would say it twice.
+     */
+    quiet?: boolean;
     /** Draws the control; it is given the identifier of the hint to name in `aria-describedby`. */
     children: Snippet<[string]>;
   } = $props();
@@ -72,7 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let pressed = false;
   let around = $state<HTMLElement>();
 
-  const wanted = $derived((hovered || focused) && !dismissed);
+  const wanted = $derived((hovered || focused) && !dismissed && !quiet);
 
   // Shows the hint once the pause is over, and hides it at once when it is
   // no longer wanted. The pause is read from the style, where it is set.

@@ -11,6 +11,7 @@ import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { AdjustmentReasonKind } from '#lib/ipc/bindings/AdjustmentReasonKind.ts';
@@ -262,3 +263,21 @@ export function codeListKey(identifier: string): MessageKey | undefined {
     ? CODE_LIST_KEYS[list]
     : undefined;
 }
+
+/**
+ * The text that says what kind of value a term takes, by its data type, as
+ * the help of a field says it. Every data type has one, or this does not
+ * compile.
+ */
+export const DATA_TYPE_KEYS: Readonly<Record<DataTypeKind, MessageKey>> = {
+  amount: 'draft.help.kind.amount',
+  unitPriceAmount: 'draft.help.kind.unitPriceAmount',
+  quantity: 'draft.help.kind.quantity',
+  percentage: 'draft.help.kind.percentage',
+  date: 'draft.help.kind.date',
+  code: 'draft.help.kind.code',
+  identifier: 'draft.help.kind.identifier',
+  text: 'draft.help.kind.text',
+  documentReference: 'draft.help.kind.documentReference',
+  binaryObject: 'draft.help.kind.binaryObject',
+};

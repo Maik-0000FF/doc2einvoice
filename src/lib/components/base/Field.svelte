@@ -10,7 +10,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // (SettingsRow.svelte); a field of the form takes the whole width, as its
   // names are long. It reports when the pointer or the focus comes to it;
   // the area of fields reports when they leave (FieldArea.svelte).
+  // Where it is given a help, a mark beside the name opens it, and so do the
+  // keys of help (field-help.ts) while the focus is in the field; Escape in
+  // the help brings the focus back to where it was.
   import type { Snippet } from 'svelte';
+
+  import { actionOfKey, MAC_OS } from './actions.ts';
+  import { fieldActions } from './field-help.ts';
+  import FieldHelp from './FieldHelp.svelte';
 
   const {
     name,
@@ -18,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     meta,
     onpoint,
     onfocus,
+    help,
     control,
     actions,
     children,
@@ -32,6 +40,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onpoint?: () => void;
     /** Reports that the focus came into the field. */
     onfocus?: () => void;
+    /** What belongs into the field, opened from a mark beside its name. */
+    help?:
+      | {
+          /** The name of the mark, such as "Help on Invoice number". */
+          readonly label: string;
+          /** What the mark does, with its keys. */
+          readonly hint: string;
+          readonly paragraphs: readonly string[];
+        }
+      | undefined;
     /** The control, given the identifier the name labels. */
     control: Snippet<[string]>;
     /** The actions beside the control. */
@@ -41,17 +59,44 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   const id = $props.id();
+  const ACTIONS = fieldActions(MAC_OS);
+
+  let root = $state<HTMLElement>();
+  let helpOf = $state<{ show: (back?: HTMLElement) => void }>();
+
+  function onkeydown(event: KeyboardEvent): void {
+    if (help === undefined || actionOfKey(ACTIONS, event) !== 'help') {
+      return;
+    }
+    event.preventDefault();
+    helpOf?.show(event.target instanceof HTMLElement ? event.target : undefined);
+  }
 </script>
 
+<!-- The keys of help reach the field from its control. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
+  bind:this={root}
   class="field"
   onpointerenter={onpoint}
   onfocusin={onfocus}
+  {onkeydown}
   role="group"
   aria-labelledby="{id}-name"
 >
   <div class="field__head">
     <label class="field__name" id="{id}-name" for={id}>{name}</label>
+    {#if help !== undefined}
+      <FieldHelp
+        bind:this={helpOf}
+        label={help.label}
+        hint={help.hint}
+        title={name}
+        {identifier}
+        paragraphs={help.paragraphs}
+        anchor={root}
+      />
+    {/if}
     <span class="field__identifier">{identifier}</span>
     {#if meta !== undefined}
       <span class="field__meta">{meta}</span>
