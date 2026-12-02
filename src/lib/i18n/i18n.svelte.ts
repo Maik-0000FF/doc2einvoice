@@ -7,6 +7,7 @@ import { resolveNotation } from './notation.ts';
 import type { Locale } from './locale.ts';
 import {
   codeName,
+  either,
   groupName,
   systemCodeName,
   termDescription,
@@ -86,6 +87,10 @@ export const i18n = {
   /** The name of a country or a currency by its code, as the system names it in the language. */
   systemCodeName(list: SystemNamedCodeList, code: string): string {
     return systemCodeName(locale, list, code);
+  },
+  /** Names joined as alternatives, as "a, b or c". */
+  either(names: readonly string[]): string {
+    return either(locale, names);
   },
   /** The name of a business group; its identifier if it names none. */
   groupName(identifier: string): string {

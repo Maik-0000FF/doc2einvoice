@@ -24,7 +24,9 @@ let outside: HTMLButtonElement;
 let component: ReturnType<typeof mount> | undefined;
 
 function draw(
-  help: (typeof HELP & { codes?: readonly { code: string; name: string }[] }) | undefined,
+  help:
+    | (typeof HELP & { codes?: readonly { code: string; name: string; note?: string }[] })
+    | undefined,
 ): void {
   component = mount(Field, {
     target,
@@ -124,6 +126,15 @@ describe('FieldHelp', () => {
     const names = [...(help()?.querySelectorAll('dd') ?? [])].map((name) => name.textContent);
     expect(terms).toEqual(['S', 'Z']);
     expect(names).toEqual(['Standard rate', 'Zero rate']);
+  });
+
+  it('says what is said of a code beside its name', async () => {
+    draw({ ...HELP, codes: [{ code: '380', name: 'Invoice', note: 'recommended' }] });
+    mark().click();
+    await settle();
+    expect(help()?.querySelector('dd')?.textContent.replace(/\s+/g, ' ').trim()).toBe(
+      'Invoice · recommended',
+    );
   });
 
   it('lists no codes where the field takes none', async () => {

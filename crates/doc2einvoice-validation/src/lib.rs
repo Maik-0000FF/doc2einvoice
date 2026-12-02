@@ -35,6 +35,7 @@
 //! # Ok::<(), doc2einvoice_validation::ValidationError>(())
 //! ```
 
+mod duties;
 mod embedded;
 mod error;
 mod nesting;
@@ -46,6 +47,9 @@ mod syntax;
 mod validator;
 mod xml_schema;
 
+pub use duties::{
+    DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES, duties_under,
+};
 pub use embedded::EmbeddedFile;
 pub use error::{RuleSetError, ValidationError, XmlSchemaError};
 pub use nesting::MAX_NESTING_DEPTH;

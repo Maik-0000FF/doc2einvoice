@@ -49,7 +49,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           readonly hint: string;
           readonly paragraphs: readonly string[];
           /** The codes the field takes, each with its name, where it takes codes of a list. */
-          readonly codes?: readonly { readonly code: string; readonly name: string }[];
+          readonly codes?: readonly {
+            readonly code: string;
+            readonly name: string;
+            readonly note?: string | undefined;
+          }[];
         }
       | undefined;
     /** The control, given the identifier the name labels. */

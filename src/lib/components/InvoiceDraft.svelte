@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
+  import { dutiesOf, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import {
     ALL_PAGES,
@@ -69,7 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     codeListKey,
     DATA_TYPE_KEYS,
     exampleOf,
-    NAMED_CODES,
+    codesInOrder,
     namedCodeListOf,
     SYSTEM_NAMED_CODES,
     systemNamedListOf,
@@ -87,6 +88,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+  import { isGroupIdentifier } from '#lib/i18n/translate.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
@@ -594,7 +596,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The codes a place takes, each with its name in the language of the
   // interface, where its term takes codes of a list the interface names;
   // for a country or a currency, the common ones, named by the system.
-  function codesOf(identifier: string): { code: string; name: string }[] {
+  function codesOf(
+    identifier: string,
+  ): { code: string; name: string; note?: string | undefined }[] {
     const system = systemNamedListOf(identifier);
     if (system !== undefined) {
       return SYSTEM_NAMED_CODES[system].map((code) => ({
@@ -603,9 +607,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }));
     }
     const list = namedCodeListOf(identifier);
-    return list === undefined
+    return list === undefined || draft === undefined
       ? []
-      : NAMED_CODES[list].map((code) => ({ code, name: i18n.codeName(list, code) ?? code }));
+      : codesInOrder(list, draft.profile).map(({ code, recommended }) => ({
+          code,
+          name: i18n.codeName(list, code) ?? code,
+          note: recommended ? i18n.t('draft.code.recommended') : undefined,
+        }));
+  }
+
+  // The name of a business term or group with its identifier, as the help
+  // names what will do instead of a value.
+  function subjectName(identifier: string): string {
+    const name = isGroupIdentifier(identifier)
+      ? i18n.groupName(identifier)
+      : i18n.termName(identifier);
+    return `${name} (${identifier})`;
+  }
+
+  // Whether and when the value of a place is required under the profile of
+  // the draft, a line for each demand of the rules.
+  function dutyLinesOf(identifier: string): string[] {
+    if (draft === undefined) {
+      return [];
+    }
+    return dutiesOf(identifier, draft.profile).flatMap((duty) =>
+      dutyTexts(duty, draft.profile, {
+        profile: (profile) => i18n.t(PROFILE_KEYS[profile]),
+        group: (group) => i18n.groupName(group),
+        condition: (key) => i18n.t(key),
+        subjects: (identifiers) => i18n.either(identifiers.map(subjectName)),
+      }).map((text) => i18n.t(text.key, text.values)),
+    );
   }
 
   // What belongs into a place, in full, as its help says it: what its term
@@ -625,6 +658,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? undefined
         : i18n.t('draft.help.example', { example: formOf(slot).show(example) }),
       list === undefined ? undefined : i18n.t(list),
+      ...dutyLinesOf(identifier),
     ].filter((part) => part !== undefined);
     return {
       label: i18n.t('field.help.label', { name: i18n.termName(identifier) }),

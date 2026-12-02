@@ -14,9 +14,10 @@ use std::collections::BTreeMap;
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, DataType, Entry, Location, Occurrence, Origin, ProblemKind,
-    Scheme, Subject, group_by_number, group_chain, group_id, stands_at, term_by_number,
+    Scheme, Subject, Term, group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
+use doc2einvoice_validation::{Duty, Need, Subject as RuleSubject};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -649,6 +650,76 @@ impl DraftEntry {
     }
 }
 
+/// When a rule demands what it names, as the interface says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NeedKind {
+    /// In every invoice.
+    Always,
+    /// In every occurrence of a group, wherever the invoice has one.
+    InGroup,
+    /// Under a condition the interface states in its own words, by the rule.
+    When,
+}
+
+/// One demand of a rule of a profile, from the table of the rule sets
+/// (`doc2einvoice_validation::DUTIES`), by identifiers only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DutyView {
+    /// The identifier of the rule, such as `BR-02`.
+    pub rule: String,
+    /// The profile whose rule sets hold the rule; one of EN 16931 holds
+    /// under XRechnung as well.
+    pub profile: ProfileKind,
+    /// What the rule demands, such as `BT-1` or `BG-25`.
+    pub subject: String,
+    /// When it is demanded.
+    pub need: NeedKind,
+    /// The group in each occurrence of which it is demanded, for `inGroup`.
+    pub group: Option<String>,
+    /// Whether that group may occur more than once, as the lines of an
+    /// invoice do; false where there is no group.
+    pub repeats: bool,
+    /// What may stand instead: the rule is met by the subject or any of these.
+    pub or: Vec<String>,
+}
+
+/// The identifier of a business term or group a rule names.
+fn subject_id(subject: RuleSubject) -> String {
+    match subject {
+        RuleSubject::Term(number) => {
+            term_by_number(number).map_or_else(|| unreachable!("BT-{number} is no term"), Term::id)
+        }
+        RuleSubject::Group(number) => group_id(number),
+    }
+}
+
+impl From<&Duty> for DutyView {
+    fn from(duty: &Duty) -> Self {
+        let (need, group, repeats) = match duty.need {
+            Need::Always => (NeedKind::Always, None, false),
+            Need::InGroup(number) => (
+                NeedKind::InGroup,
+                Some(group_id(number)),
+                group_by_number(number).is_some_and(|group| group.repeatable),
+            ),
+            Need::When => (NeedKind::When, None, false),
+        };
+        Self {
+            rule: duty.rule.to_owned(),
+            profile: duty.profile.into(),
+            subject: subject_id(duty.subject),
+            need,
+            group,
+            repeats,
+            or: duty.or.iter().copied().map(subject_id).collect(),
+        }
+    }
+}
+
 /// A business term as the standard describes it. Its name is not part of it:
 /// the interface takes it from its language files, by the identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -926,12 +997,13 @@ mod tests {
         ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
-    use doc2einvoice_validation::Profile;
+    use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
 
     use super::{
         AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
-        DraftSlot, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem, GroupStep,
-        InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes, path_of,
+        DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
+        GroupStep, InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes,
+        path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::drafting::conversion::Converted;
@@ -1556,5 +1628,30 @@ mod tests {
     #[test]
     fn the_codes_the_system_names_are_written_for_the_interface() -> io::Result<()> {
         write_lists(SYSTEM_NAMED_CODES_FILE, system_named_codes())
+    }
+
+    /// The file that lists the codes XRechnung recommends, by their list,
+    /// which the help of a field marks under that profile.
+    const XRECHNUNG_RECOMMENDED_FILE: &str = "xrechnung-recommended-codes.json";
+
+    #[test]
+    fn the_codes_xrechnung_recommends_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(
+            XRECHNUNG_RECOMMENDED_FILE,
+            [(CodeList::InvoiceType, XRECHNUNG_INVOICE_TYPE_CODES.to_vec())],
+        )
+    }
+
+    /// The file the demands of the rules are written to, for the help of a
+    /// field to say whether and when its value is required.
+    const DUTIES_FILE: &str = "duties.json";
+
+    #[test]
+    fn the_demands_of_the_rules_are_written_for_the_interface() -> io::Result<()> {
+        let duties: Vec<DutyView> = DUTIES.iter().map(DutyView::from).collect();
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(DUTIES_FILE),
+            format!("{}\n", serde_json::to_string_pretty(&duties)?),
+        )
     }
 }
