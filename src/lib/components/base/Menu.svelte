@@ -18,7 +18,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click beside the menu                | closes, focus stays where it went |
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
-  import { scrollArea } from './scroll-area.ts';
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -206,7 +205,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }}
     bind:element={list}
-    {@attach scrollArea('y')}
     id={menuId}
     role="menu"
     aria-label={label}

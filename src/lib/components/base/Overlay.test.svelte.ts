@@ -5,7 +5,7 @@
 // elements, row by row of its table, and whether the box is in the document.
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Closing, closeOnLeave } from './overlay.ts';
 import Overlay from './Overlay.svelte';
@@ -177,5 +177,94 @@ describe('Overlay', () => {
     show(true, false);
     expect(box()?.classList.contains('overlay--shown')).toBe(true);
     expect(box()?.style.top).not.toBe('');
+  });
+
+  describe('when a size changes while it is open', () => {
+    // Each watcher made, with what it watches; the area that scrolls in the
+    // box makes watchers of its own, so the one of the box is found by what
+    // it watches: the box and its anchor, nothing else.
+    interface Watcher {
+      readonly report: () => void;
+      readonly watched: Element[];
+      connected: boolean;
+    }
+    let watchers: Watcher[];
+
+    beforeEach(() => {
+      watchers = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          private readonly watcher: Watcher;
+          constructor(report: () => void) {
+            this.watcher = { report, watched: [], connected: true };
+            watchers.push(this.watcher);
+          }
+          observe(element: Element): void {
+            this.watcher.watched.push(element);
+          }
+          disconnect(): void {
+            this.watcher.connected = false;
+          }
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    function ofTheBox(): Watcher {
+      const found = watchers.find(
+        (watcher) =>
+          watcher.watched.length === 2 &&
+          watcher.watched[0] === box() &&
+          watcher.watched[1] === target,
+      );
+      if (found === undefined) {
+        throw new Error('nothing watches just the box and its anchor');
+      }
+      return found;
+    }
+
+    function anchorAt(top: number): void {
+      target.getBoundingClientRect = () => new DOMRect(10, top, 50, 20);
+    }
+
+    it('watches the box and its anchor, and places the box again', () => {
+      show(true, false);
+      expect(ofTheBox().connected).toBe(true);
+      anchorAt(200);
+      ofTheBox().report();
+      flushSync();
+      expect(box()?.style.top).toBe('220px');
+    });
+
+    it('cuts a box that fits nowhere to the room on its side, and no more once it fits', () => {
+      show(true, false);
+      const shown = box();
+      if (shown === null) {
+        throw new Error('no box');
+      }
+      anchorAt(20);
+      let own = window.innerHeight * 2;
+      Object.defineProperty(shown, 'offsetHeight', { get: () => own });
+      ofTheBox().report();
+      expect(shown.style.maxHeight).toBe(`${String(window.innerHeight - 40)}px`);
+      own = 100;
+      ofTheBox().report();
+      expect(shown.style.maxHeight).toBe('');
+    });
+
+    it('stops watching once closed', () => {
+      show(true, false);
+      const watcher = ofTheBox();
+      if (component !== undefined) {
+        void unmount(component);
+        component = undefined;
+      }
+      flushSync();
+      expect(watcher.connected).toBe(false);
+    });
   });
 });

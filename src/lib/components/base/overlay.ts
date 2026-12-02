@@ -26,32 +26,39 @@ export interface Size {
  */
 export type Align = 'start' | 'end' | { readonly at: number };
 
-/** Where an overlay stands in the window, and whether above its anchor. */
+/** Where an overlay stands in the window, how high it may be, and whether above its anchor. */
 export interface Placed {
   readonly left: number;
   readonly top: number;
+  /** Its own height where it fits; else the room on its side, and it scrolls within. */
+  readonly height: number;
   readonly above: boolean;
 }
 
 /**
  * Where an overlay of the given size stands for its anchor, in a window of
  * the given size, `gap` apart from the anchor: below it where it fits, else
- * above it where it fits, else on the side with more room; from the edge it
- * keeps to, moved left as far as it would reach past the right edge of the
- * window, never past its left edge.
+ * above it where it fits, else on the side with more room, as high as that
+ * room and no higher, so that no part of it lies outside the window; from
+ * the edge it keeps to, moved left as far as it would reach past the right
+ * edge of the window, never past its left edge.
  *
- * | Anchor (left, top, w × h) | Overlay (w × h) | Align    | Window    | At (left, top)               | Above |
- * | ------------------------- | --------------- | -------- | --------- | ---------------------------- | ----- |
- * | 10, 100, 50 × 20          | 100 × 40        | start    | 800 × 600 | 10, 124                      | no    |
- * | 10, 540, 50 × 20          | 100 × 40        | start    | 800 × 600 | 10, 496                      | yes   |
- * | 10, 20, 50 × 20           | 100 × 700       | start    | 800 × 600 | 10, 44: more room below      | no    |
- * | 750, 100, 40 × 20         | 100 × 40        | start    | 800 × 600 | 700, 124: moved left         | no    |
- * | -20, 100, 40 × 20         | 100 × 40        | start    | 800 × 600 | 0, 124: never past the left  | no    |
- * | 10, 100, 40 × 20          | 900 × 40        | start    | 800 × 600 | 0, 124: wider than the window | no   |
- * | 10, 100, 600 × 20         | 100 × 40        | at 300   | 800 × 600 | 300, 124: at the point       | no    |
- * | 10, 100, 600 × 20         | 100 × 40        | at 750   | 800 × 600 | 700, 124: moved left         | no    |
- * | 600, 100, 40 × 20         | 200 × 40        | end      | 800 × 600 | 440, 124: right edges meet   | no    |
- * | 20, 100, 40 × 20          | 200 × 40        | end      | 800 × 600 | 0, 124: never past the left  | no    |
+ * | Anchor (left, top, w × h) | Overlay (w × h) | Align  | Window    | At (left, top), height              | Above |
+ * | ------------------------- | --------------- | ------ | --------- | ----------------------------------- | ----- |
+ * | 10, 100, 50 × 20          | 100 × 40        | start  | 800 × 600 | 10, 124, 40                         | no    |
+ * | 10, 540, 50 × 20          | 100 × 40        | start  | 800 × 600 | 10, 496, 40                         | yes   |
+ * | 10, 20, 50 × 20           | 100 × 700       | start  | 800 × 600 | 10, 44, 556: fits nowhere, more room below, cut to it | no |
+ * | 10, 560, 50 × 20          | 100 × 700       | start  | 800 × 600 | 10, 0, 556: fits nowhere, more room above, cut to it  | yes |
+ * | 10, 290, 50 × 20          | 100 × 400       | start  | 800 × 600 | 10, 314, 286: equal room, below     | no    |
+ * | 10, 700, 50 × 20 (beyond) | 100 × 40        | start  | 800 × 600 | 10, 656, 40: follows its anchor out | yes   |
+ * | 10, 0, 50 × 30            | 100 × 40        | start  | 800 × 30  | 10, 34, 0: no room on either side   | no    |
+ * | 750, 100, 40 × 20         | 100 × 40        | start  | 800 × 600 | 700, 124, 40: moved left            | no    |
+ * | -20, 100, 40 × 20         | 100 × 40        | start  | 800 × 600 | 0, 124, 40: never past the left     | no    |
+ * | 10, 100, 40 × 20          | 900 × 40        | start  | 800 × 600 | 0, 124, 40: wider than the window   | no    |
+ * | 10, 100, 600 × 20         | 100 × 40        | at 300 | 800 × 600 | 300, 124, 40: at the point          | no    |
+ * | 10, 100, 600 × 20         | 100 × 40        | at 750 | 800 × 600 | 700, 124, 40: moved left            | no    |
+ * | 600, 100, 40 × 20         | 200 × 40        | end    | 800 × 600 | 440, 124, 40: right edges meet      | no    |
+ * | 20, 100, 40 × 20          | 200 × 40        | end    | 800 × 600 | 0, 124, 40: never past the left     | no    |
  */
 export function placeOver(
   anchor: ScreenBox,
@@ -60,11 +67,12 @@ export function placeOver(
   window: Size,
   align: Align = 'start',
 ): Placed {
-  const roomBelow = window.height - (anchor.top + anchor.height + gap);
-  const roomAbove = anchor.top - gap;
-  const above =
-    overlay.height > roomBelow && (overlay.height <= roomAbove || roomAbove > roomBelow);
-  const top = above ? anchor.top - gap - overlay.height : anchor.top + anchor.height + gap;
+  const roomBelow = Math.max(0, window.height - (anchor.top + anchor.height + gap));
+  const roomAbove = Math.max(0, anchor.top - gap);
+  const fitsBelow = overlay.height <= roomBelow;
+  const above = !fitsBelow && (overlay.height <= roomAbove || roomAbove > roomBelow);
+  const height = Math.min(overlay.height, above ? roomAbove : roomBelow);
+  const top = above ? anchor.top - gap - height : anchor.top + anchor.height + gap;
   const wanted =
     align === 'start'
       ? anchor.left
@@ -72,7 +80,7 @@ export function placeOver(
         ? anchor.left + anchor.width - overlay.width
         : align.at;
   const left = Math.max(0, Math.min(wanted, window.width - overlay.width));
-  return { left, top, above };
+  return { left, top, height, above };
 }
 
 /** Why an overlay closes, and whether the focus goes back to where it was opened. */

@@ -18,7 +18,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
   // | a scrolled area ends below the anchor            | not cut off: it stands in the window     |
-  // | the window changes size                          | placed again                             |
+  // | the window, the box or its anchor change size     | placed again                             |
+  // | it fits neither below nor above                  | on the side with more room, cut to that  |
+  // |                                                  | room; a menu or popover scrolls within   |
   // | closed, `keep` set                               | stays in the document, unseen            |
   // | closed, `keep` not set                           | not in the document                      |
   // | open, `onclose` given                            | closes as closeOnLeave says (overlay.ts) |
@@ -35,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { HTMLAttributes } from 'svelte/elements';
 
   import { type Align, type Closing, closeOnLeave, type Placed, placeOver } from './overlay.ts';
+  import { scrollArea } from './scroll-area.ts';
 
   let {
     kind,
@@ -72,9 +75,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let place = $state<Placed>();
 
-  // Places the open box beside its anchor, and keeps it there while anything
-  // scrolls or the window changes size. The place given is that of the box
-  // without its margin, the gap, so the margin is taken off again.
+  // Places the open box beside its anchor, and again whenever anything
+  // scrolls, the window changes size, or the box or its anchor do, as a box
+  // whose list is filtered while it is open. The place given is that of the
+  // box without its margin, the gap, so the margin is taken off again. Where
+  // the box fits on neither side, it is cut to the room on its side and
+  // scrolls within; its own height is measured with that cut taken off, so
+  // that a cut never decides the next one.
   $effect(() => {
     const box = element;
     if (!open || anchor === undefined || box === undefined) {
@@ -83,20 +90,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const to = anchor;
     const measure = (): void => {
+      box.style.maxHeight = '';
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
+      const own = { width: box.offsetWidth, height: box.offsetHeight };
       const placed = placeOver(
         to.getBoundingClientRect(),
-        { width: box.offsetWidth, height: box.offsetHeight },
+        own,
         gap,
         { width: window.innerWidth, height: window.innerHeight },
         align,
       );
+      box.style.maxHeight = placed.height < own.height ? `${String(placed.height)}px` : '';
       place = { ...placed, top: placed.top - gap };
     };
     measure();
+    // Not every document has it (the one of the tests does not); there the
+    // box is placed on the other occasions only.
+    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    sizes?.observe(box);
+    sizes?.observe(to);
     window.addEventListener('scroll', measure, { capture: true, passive: true });
     window.addEventListener('resize', measure);
     return () => {
+      sizes?.disconnect();
       window.removeEventListener('scroll', measure, { capture: true });
       window.removeEventListener('resize', measure);
     };
@@ -116,6 +132,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     this={tag}
     bind:this={element}
     {...rest}
+    {@attach kind === 'tooltip' ? undefined : scrollArea('y')}
     class="overlay overlay--{kind}"
     class:overlay--open={open}
     class:overlay--shown={open && place !== undefined}
