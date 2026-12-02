@@ -82,10 +82,13 @@
   --disabled-opacity: 0.5;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  /* The corners, as the model rounds them: controls 6, a ring around a
+     control 8, dialogs, tiles and framed lists 10. */
   --radius-xs: 2px;
   --radius-sm: 0.25rem;
   --radius-md: 0.375rem;
-  --radius-lg: 0.75rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
 
   /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
      whole multiples their lines lie on whole pixels; smaller sizes are for
@@ -130,6 +133,10 @@
   --swatch-size: 2.125rem;
   --swatch-inset: 2px;
   --swatch-ring-width: 2px;
+  /* A checkbox (Checkbox.svelte): a box of 14 pixels, its label 6 pixels
+     beside it, as the model draws it. */
+  --checkbox-size: 0.875rem;
+  --checkbox-gap: 0.375rem;
   --section-height: calc(var(--settings-row-height) + var(--space-xxs));
 
   /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.

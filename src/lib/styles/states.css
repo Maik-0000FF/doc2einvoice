@@ -23,7 +23,7 @@
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
- * | `check`   | ground `hover`,  | the ring of base.css      | the accent, a white tick    | half opaque      |
+ * | `check`   | ground `hover`,  | a thin ring in the accent | the accent, a white tick    | half opaque      |
  * |           | accent border    |                           |                             |                  |
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
@@ -153,6 +153,12 @@
 
 [data-control='check']:not([aria-checked='true']) .app-icon {
   visibility: hidden;
+}
+
+/* The focus of a checkbox is a thin ring in the accent around the box, as
+   the model draws it, rather than the wide ring of base.css. */
+[data-control='check']:focus-visible {
+  outline: var(--border-width) solid var(--color-accent);
 }
 
 /* A colour chosen: a ring inside the field, around the colour, as the model

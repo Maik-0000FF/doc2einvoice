@@ -42,7 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: hidden;
     list-style: none;
     border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
     background: var(--color-surface);
   }
 
