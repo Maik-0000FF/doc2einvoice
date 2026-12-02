@@ -49,7 +49,9 @@ textarea {
 }
 
 /* The one focus ring: every control the keyboard reaches shows it, in the same
-   colour and width. Only keyboard focus is marked, not a click with the mouse. */
+   colour and width, but for the checkbox, which draws it thin as the model
+   does (states.css). Only keyboard focus is marked, not a click with the
+   mouse. */
 :focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-offset);
