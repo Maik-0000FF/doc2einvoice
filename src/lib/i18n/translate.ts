@@ -153,3 +153,32 @@ export function fill(text: string, values: MessageValues): string {
     Object.hasOwn(values, name) ? String(values[name]) : placeholder,
   );
 }
+
+/** A list of codes the system names: countries (ISO 3166-1) and currencies (ISO 4217). */
+export type SystemNamedCodeList = 'country' | 'currency';
+
+/** What the system calls each such list. */
+const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>> = {
+  country: 'region',
+  currency: 'currency',
+};
+
+/**
+ * The name of a country or a currency in the given language, as the system
+ * names it, by its code. The names may differ a little from one system to
+ * the next; a code the system does not know is shown as it is.
+ *
+ * | List       | Code  | Name (German)  |
+ * | ---------- | ----- | -------------- |
+ * | `country`  | `DE`  | Deutschland    |
+ * | `country`  | `GR`  | Griechenland   |
+ * | `country`  | `XX`  | `XX`           |
+ * | `currency` | `EUR` | Euro           |
+ * | `currency` | `XXY` | `XXY`          |
+ */
+export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: string): string {
+  return (
+    new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'code' }).of(code) ??
+    code
+  );
+}

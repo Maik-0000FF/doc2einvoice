@@ -11,6 +11,8 @@
   "BT-55": "The country of the postal address of the buyer.",
   "BT-72": "The day the goods were delivered or the service was rendered.",
   "BT-81": "How the invoice is to be paid, as a code: 58 for a SEPA credit transfer, 59 for a SEPA direct debit, 48 for a payment card.",
+  "BT-84": "The account the amount is to be paid into. For a SEPA credit transfer this is the IBAN, such as DE89370400440532013000; other accounts may be named by another number.",
+  "BT-86": "The bank or other payment service provider that keeps the account. For a credit transfer this is mostly its BIC, such as DEUTDEFF.",
   "BT-106": "The sum of the net amounts of all lines.",
   "BT-109": "The sum of the lines, less allowances and plus charges on the whole invoice, without VAT.",
   "BT-110": "The VAT of the whole invoice.",

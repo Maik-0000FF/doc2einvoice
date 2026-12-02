@@ -168,6 +168,24 @@ pub const INVOICE_TYPE_CODES: [&str; 62] = [
     "633", "751", "780", "817", "870", "875", "876", "877", "935",
 ];
 
+/// The member states of the European Union, by their codes of ISO 3166-1,
+/// in the order of their codes. The help of a country field lists them
+/// first, as most invoices of this program name one of them. Greece is
+/// `GR` here, as in ISO 3166-1; only its VAT identifiers begin with `EL`.
+pub const EU_COUNTRY_CODES: [&str; 27] = [
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT",
+    "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+];
+
+/// The currencies the help of a currency field lists: the ten most traded
+/// in the Triennial Central Bank Survey of the Bank for International
+/// Settlements of April 2025, the euro first, the others by their share of
+/// the trade. Every other code of [`CURRENCY_CODES`] is valid as well; a
+/// currency is added here with its reason in the plan.
+pub const COMMON_CURRENCY_CODES: [&str; 10] = [
+    "EUR", "USD", "JPY", "GBP", "CNY", "CHF", "AUD", "CAD", "HKD", "SGD",
+];
+
 /// The currency codes the standard allows (rule BR-CL-04): the alphabetic
 /// codes of ISO 4217, in the order of the rule.
 pub const CURRENCY_CODES: [&str; 178] = [
@@ -361,9 +379,24 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        Amount, COUNTRY_CODE_LENGTH, CURRENCY_CODE_LENGTH, CountryCode, CurrencyCode, ValueError,
-        VatCategory, is_capital_letters,
+        Amount, COMMON_CURRENCY_CODES, COUNTRY_CODE_LENGTH, CURRENCY_CODE_LENGTH, CURRENCY_CODES,
+        CountryCode, CurrencyCode, EU_COUNTRY_CODES, ValueError, VatCategory, is_capital_letters,
     };
+
+    #[test]
+    fn the_common_currencies_are_currencies_the_standard_allows() {
+        for code in COMMON_CURRENCY_CODES {
+            assert!(CURRENCY_CODES.contains(&code), "{code}");
+        }
+    }
+
+    #[test]
+    fn the_member_states_are_country_codes_in_order_each_once() {
+        for code in EU_COUNTRY_CODES {
+            assert!(CountryCode::new(code).is_ok(), "{code}");
+        }
+        assert!(EU_COUNTRY_CODES.is_sorted_by(|before, after| before < after));
+    }
 
     fn decimal(text: &str) -> Decimal {
         Decimal::from_str(text).unwrap_or_else(|error| unreachable!("{text}: {error}"))

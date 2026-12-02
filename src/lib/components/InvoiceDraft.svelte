@@ -71,6 +71,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     exampleOf,
     NAMED_CODES,
     namedCodeListOf,
+    SYSTEM_NAMED_CODES,
+    systemNamedListOf,
     PROBLEM_KEYS,
     problemTone,
   } from '#lib/draft/summary.ts';
@@ -590,8 +592,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   // The codes a place takes, each with its name in the language of the
-  // interface, where its term takes codes of a list the interface names.
+  // interface, where its term takes codes of a list the interface names;
+  // for a country or a currency, the common ones, named by the system.
   function codesOf(identifier: string): { code: string; name: string }[] {
+    const system = systemNamedListOf(identifier);
+    if (system !== undefined) {
+      return SYSTEM_NAMED_CODES[system].map((code) => ({
+        code,
+        name: i18n.systemCodeName(system, code),
+      }));
+    }
     const list = namedCodeListOf(identifier);
     return list === undefined
       ? []

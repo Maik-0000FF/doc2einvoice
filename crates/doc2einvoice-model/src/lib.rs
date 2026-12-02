@@ -59,8 +59,8 @@ pub use terms::{
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::{COMMON_UNIT_CODES, UNIT_CODES};
 pub use values::{
-    AMOUNT_DECIMAL_PLACES, Amount, BinaryObject, CURRENCY_CODES, Code, CountryCode, CurrencyCode,
-    Date, DocumentReference, INVOICE_TYPE_CODES, Identifier, ItemClassification, LetterCode,
-    OptionalSchemeIdentifier, Percentage, Quantity, RequiredSchemeIdentifier, Text,
-    UnitPriceAmount, ValueError, VatCategory,
+    AMOUNT_DECIMAL_PLACES, Amount, BinaryObject, COMMON_CURRENCY_CODES, CURRENCY_CODES, Code,
+    CountryCode, CurrencyCode, Date, DocumentReference, EU_COUNTRY_CODES, INVOICE_TYPE_CODES,
+    Identifier, ItemClassification, LetterCode, OptionalSchemeIdentifier, Percentage, Quantity,
+    RequiredSchemeIdentifier, Text, UnitPriceAmount, ValueError, VatCategory,
 };

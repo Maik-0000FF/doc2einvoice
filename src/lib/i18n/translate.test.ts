@@ -9,6 +9,7 @@ import namedCodes from '#lib/ipc/bindings/named-codes.json';
 import {
   CODE_NAMES,
   codeName,
+  systemCodeName,
   DESCRIPTIONS,
   fill,
   GROUP_NAMES,
@@ -157,5 +158,18 @@ describe('the names of the codes', () => {
     expect(codeName('de', 'vatCategory', 'S')).toBe('Regelsatz oder ermäßigter Satz');
     expect(codeName('de', 'vatCategory', 'X')).toBeUndefined();
     expect(codeName('de', 'vatCategory', 'toString')).toBeUndefined();
+  });
+});
+
+// The table of systemCodeName (translate.ts), row by row.
+describe('systemCodeName', () => {
+  it.each([
+    ['country', 'DE', 'Deutschland'],
+    ['country', 'GR', 'Griechenland'],
+    ['country', 'XX', 'XX'],
+    ['currency', 'EUR', 'Euro'],
+    ['currency', 'XXY', 'XXY'],
+  ] as const)('names the %s %s as %s in German', (list, code, name) => {
+    expect(systemCodeName('de', list, code)).toBe(name);
   });
 });

@@ -23,6 +23,8 @@ import {
   placeOf,
   codeListKey,
   exampleOf,
+  namedCodeListOf,
+  systemNamedListOf,
   PROBLEM_KEYS,
   problemTone,
 } from './summary.ts';
@@ -282,5 +284,33 @@ describe('codeListKey', () => {
     for (const identifier of Object.keys(codeLists)) {
       expect(codeListKey(identifier), identifier).toBeDefined();
     }
+  });
+});
+
+// The tables of namedCodeListOf and systemNamedListOf (summary.ts), row by row.
+describe('namedCodeListOf', () => {
+  it.each([
+    ['BT-151', 'vatCategory'],
+    ['BT-3', 'invoiceType'],
+    ['BT-130', 'unit'],
+    ['BT-5', undefined],
+    ['BT-40', undefined],
+    ['BT-1', undefined],
+    ['toString', undefined],
+  ])('gives %s the list %s', (identifier, list) => {
+    expect(namedCodeListOf(identifier)).toBe(list);
+  });
+});
+
+describe('systemNamedListOf', () => {
+  it.each([
+    ['BT-40', 'country'],
+    ['BT-55', 'country'],
+    ['BT-5', 'currency'],
+    ['BT-151', undefined],
+    ['BT-1', undefined],
+    ['toString', undefined],
+  ])('gives %s the list %s', (identifier, list) => {
+    expect(systemNamedListOf(identifier)).toBe(list);
   });
 });

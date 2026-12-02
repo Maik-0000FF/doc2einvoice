@@ -921,9 +921,9 @@ mod tests {
     use std::path::Path;
 
     use doc2einvoice_model::{
-        Adjustment, AdjustmentReason, COMMON_UNIT_CODES, CodeList, Draft, Entry, GROUPS,
-        INVOICE_TYPE_CODES, Location, Occurrence, Origin, Problem, ProblemKind, Scheme, Subject,
-        TERMS, VatCategory, bg, bt, code_list, example_of,
+        Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, CodeList, Draft,
+        EU_COUNTRY_CODES, Entry, GROUPS, INVOICE_TYPE_CODES, Location, Occurrence, Origin, Problem,
+        ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::Profile;
@@ -1493,6 +1493,12 @@ mod tests {
     /// a code the model gains or loses does not go unnoticed.
     const NAMED_CODES_FILE: &str = "named-codes.json";
 
+    /// The file that lists the codes the help of a field shows with the
+    /// names the system gives them in the language of the interface: the
+    /// member states of the European Union and the common currencies. The
+    /// help points to the full help for every other code.
+    const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
+
     /// The codes the interface names, by the name of their list.
     fn named_codes() -> [(CodeList, Vec<&'static str>); 3] {
         [
@@ -1508,11 +1514,21 @@ mod tests {
         ]
     }
 
-    /// Writes the codes the interface names, a code to a line, as the
+    /// The codes the system names, by the name of their list.
+    fn system_named_codes() -> [(CodeList, Vec<&'static str>); 2] {
+        [
+            (CodeList::Country, EU_COUNTRY_CODES.to_vec()),
+            (CodeList::Currency, COMMON_CURRENCY_CODES.to_vec()),
+        ]
+    }
+
+    /// Writes codes by the name of their list, a code to a line, as the
     /// formatter of the interface leaves them.
-    #[test]
-    fn the_codes_the_interface_names_are_written_for_it() -> io::Result<()> {
-        let lists = named_codes()
+    fn write_lists<const LISTS: usize>(
+        file: &str,
+        lists: [(CodeList, Vec<&'static str>); LISTS],
+    ) -> io::Result<()> {
+        let lists = lists
             .into_iter()
             .map(|(list, codes)| {
                 let codes = codes
@@ -1527,8 +1543,18 @@ mod tests {
             })
             .collect::<Result<Vec<_>, serde_json::Error>>()?;
         fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(NAMED_CODES_FILE),
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
             format!("{{\n{}\n}}\n", lists.join(",\n")),
         )
+    }
+
+    #[test]
+    fn the_codes_the_interface_names_are_written_for_it() -> io::Result<()> {
+        write_lists(NAMED_CODES_FILE, named_codes())
+    }
+
+    #[test]
+    fn the_codes_the_system_names_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(SYSTEM_NAMED_CODES_FILE, system_named_codes())
     }
 }
