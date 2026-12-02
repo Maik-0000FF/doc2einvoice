@@ -1,0 +1,181 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What closes a box over the content (closeOnLeave in overlay.ts), with real
+// elements, row by row of its table, and whether the box is in the document.
+
+import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { type Closing, closeOnLeave } from './overlay.ts';
+import Overlay from './Overlay.svelte';
+
+let around: HTMLElement;
+let inside: HTMLButtonElement;
+let beside: HTMLButtonElement;
+let closings: Closing['why'][];
+let backs: boolean[];
+let stop: () => void;
+
+function record(closing: Closing): void {
+  closings.push(closing.why);
+  backs.push(closing.back);
+}
+
+function key(on: HTMLElement, init: KeyboardEventInit): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+  on.dispatchEvent(event);
+  return event;
+}
+
+function watch(escape: boolean): void {
+  stop = closeOnLeave(around, record, escape);
+}
+
+describe('closeOnLeave', () => {
+  beforeEach(() => {
+    closings = [];
+    backs = [];
+    around = document.createElement('div');
+    inside = document.createElement('button');
+    beside = document.createElement('button');
+    around.append(inside);
+    document.body.append(around, beside);
+    inside.focus();
+  });
+
+  afterEach(() => {
+    stop();
+    around.remove();
+    beside.remove();
+  });
+
+  it('closes on a press beside, the focus not back', () => {
+    watch(true);
+    beside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(closings).toEqual(['beside']);
+    expect(backs).toEqual([false]);
+  });
+
+  it('stays open on a press inside', () => {
+    watch(true);
+    inside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(closings).toEqual([]);
+  });
+
+  it('closes when the window loses the focus', () => {
+    watch(true);
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(closings).toEqual(['blur']);
+  });
+
+  it('closes when the focus goes beside', () => {
+    watch(true);
+    beside.focus();
+    expect(closings).toEqual(['focus-left']);
+  });
+
+  it('stays open while the focus moves inside', () => {
+    const other = document.createElement('button');
+    around.append(other);
+    watch(true);
+    other.focus();
+    expect(closings).toEqual([]);
+  });
+
+  it('closes on Escape with the focus back, and keeps the key from going further', () => {
+    watch(true);
+    let further = false;
+    document.body.addEventListener('keydown', () => (further = true), { once: true });
+    const event = key(inside, { key: 'Escape' });
+    expect(closings).toEqual(['escape']);
+    expect(backs).toEqual([true]);
+    expect(event.defaultPrevented).toBe(true);
+    expect(further).toBe(false);
+  });
+
+  it('leaves an Escape already taken', () => {
+    inside.addEventListener('keydown', (event) => {
+      event.preventDefault();
+    });
+    watch(true);
+    key(inside, { key: 'Escape' });
+    expect(closings).toEqual([]);
+  });
+
+  it('leaves Escape to the owner where told', () => {
+    watch(false);
+    const event = key(inside, { key: 'Escape' });
+    expect(closings).toEqual([]);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }])(
+    'leaves Escape with a modifier %o',
+    (modifier) => {
+      watch(true);
+      key(inside, { key: 'Escape', ...modifier });
+      expect(closings).toEqual([]);
+    },
+  );
+
+  it('leaves any other key', () => {
+    watch(true);
+    key(inside, { key: 'a' });
+    expect(closings).toEqual([]);
+  });
+
+  it('watches nothing once stopped', () => {
+    watch(true);
+    stop();
+    beside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    window.dispatchEvent(new FocusEvent('blur'));
+    key(inside, { key: 'Escape' });
+    beside.focus();
+    expect(closings).toEqual([]);
+  });
+});
+
+describe('Overlay', () => {
+  const content = createRawSnippet(() => ({ render: () => '<span>Help</span>' }));
+  let target: HTMLElement;
+  let component: ReturnType<typeof mount> | undefined;
+
+  function box(): HTMLElement | null {
+    return target.querySelector<HTMLElement>('[role="dialog"]');
+  }
+
+  function show(open: boolean, keep: boolean): void {
+    target = document.createElement('div');
+    document.body.append(target);
+    component = mount(Overlay, {
+      target,
+      props: { kind: 'popover', open, keep, anchor: target, role: 'dialog', children: content },
+    });
+    flushSync();
+  }
+
+  afterEach(() => {
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    target.remove();
+  });
+
+  it('is not in the document while closed', () => {
+    show(false, false);
+    expect(box()).toBeNull();
+  });
+
+  it('stays in the document while closed where kept, unseen', () => {
+    show(false, true);
+    expect(box()?.classList.contains('overlay--shown')).toBe(false);
+    expect(box()?.classList.contains('overlay--open')).toBe(false);
+  });
+
+  it('is placed and shown when open', () => {
+    show(true, false);
+    expect(box()?.classList.contains('overlay--shown')).toBe(true);
+    expect(box()?.style.top).not.toBe('');
+  });
+});

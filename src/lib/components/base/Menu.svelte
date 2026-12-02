@@ -5,8 +5,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts" generics="Id">
   // The one menu of the interface: a button that opens a list of entries
   // over the content, after the ARIA pattern "menu button". What the keys do
-  // is in menu.ts; here the menu follows it, and closes as well when a click
-  // lands beside it or the window loses the focus.
+  // is in menu.ts; here the menu follows it. Where the list stands and what
+  // else closes it (a click beside it, the focus leaving) are those of every
+  // box over the content (Overlay.svelte).
   //
   // | What happens                         | The menu                          |
   // | ------------------------------------ | --------------------------------- |
@@ -23,6 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Overlay from './Overlay.svelte';
+  import type { Closing } from './overlay.ts';
   import { itemsOf, type MenuEntry, type MenuItem, menuKey } from './menu.ts';
 
   const {
@@ -132,28 +135,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         choose(outcome.at);
     }
   }
-
-  function onfocusout(event: FocusEvent): void {
-    const next = event.relatedTarget;
-    if (open && !(next instanceof Node && root?.contains(next) === true)) {
-      close(false);
-    }
-  }
-
-  function onpointerdown(event: PointerEvent): void {
-    if (open && !(event.target instanceof Node && root?.contains(event.target) === true)) {
-      close(false);
-    }
-  }
-
-  function onblur(): void {
-    if (open) {
-      close(false);
-    }
-  }
 </script>
-
-<svelte:window {onpointerdown} {onblur} />
 
 {#snippet itemOf(entry: MenuItem<Id>)}
   {@const position = items.indexOf(entry)}
@@ -194,7 +176,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="menu" bind:this={root} {onkeydown} {onfocusout}>
+<div class="menu" bind:this={root} {onkeydown}>
   {#if compact}
     <Button
       bind:this={button}
@@ -210,64 +192,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {label}
     </Button>
   {/if}
-  {#if open}
-    <ul
-      class="menu__list"
-      {@attach scrollArea('y')}
-      class:menu__list--end={opens === 'end'}
-      id={menuId}
-      role="menu"
-      aria-label={label}
-      bind:this={list}
-    >
-      {#each entries as entry, index (index)}
-        {#if entry.kind === 'separator'}
-          <li class="menu__separator" role="separator"></li>
-        {:else if entry.kind === 'heading'}
-          <li class="menu__heading" role="presentation">{entry.label}</li>
-        {:else if entry.kind === 'group'}
-          <li role="none">
-            <span class="menu__heading" id="{menuId}-group-{String(index)}">{entry.label}</span>
-            <ul class="menu__group" role="group" aria-labelledby="{menuId}-group-{String(index)}">
-              {#each entry.items as item, inner (inner)}
-                {@render itemOf(item)}
-              {/each}
-            </ul>
-          </li>
-        {:else}
-          {@render itemOf(entry)}
-        {/if}
-      {/each}
-    </ul>
-  {/if}
+  <Overlay
+    kind="menu"
+    tag="ul"
+    {open}
+    anchor={root}
+    align={opens}
+    around={root}
+    escape={false}
+    onclose={(closing: Closing) => {
+      if (open) {
+        close(closing.back);
+      }
+    }}
+    bind:element={list}
+    {@attach scrollArea('y')}
+    id={menuId}
+    role="menu"
+    aria-label={label}
+  >
+    {#each entries as entry, index (index)}
+      {#if entry.kind === 'separator'}
+        <li class="menu__separator" role="separator"></li>
+      {:else if entry.kind === 'heading'}
+        <li class="menu__heading" role="presentation">{entry.label}</li>
+      {:else if entry.kind === 'group'}
+        <li role="none">
+          <span class="menu__heading" id="{menuId}-group-{String(index)}">{entry.label}</span>
+          <ul class="menu__group" role="group" aria-labelledby="{menuId}-group-{String(index)}">
+            {#each entry.items as item, inner (inner)}
+              {@render itemOf(item)}
+            {/each}
+          </ul>
+        </li>
+      {:else}
+        {@render itemOf(entry)}
+      {/if}
+    {/each}
+  </Overlay>
 </div>
 
 <style>
   .menu {
-    position: relative;
     display: inline-block;
-  }
-
-  .menu__list {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: var(--layer-menu);
-    min-width: var(--menu-min-width);
-    max-height: var(--menu-max-height);
-    margin: var(--space-xxs) 0 0;
-    padding: var(--space-xs) 0;
-    list-style: none;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-    box-shadow: var(--menu-shadow);
-  }
-
-  /* A menu at the end of a row opens towards the row, not past the window. */
-  .menu__list--end {
-    right: 0;
-    left: auto;
   }
 
   /* An entry at rest; under the pointer, with the focus of the keyboard and
