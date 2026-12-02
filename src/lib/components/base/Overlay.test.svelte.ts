@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Closing, closeOnLeave } from './overlay.ts';
 import Overlay from './Overlay.svelte';
+import { BAR_CLASS } from './scroll-area.ts';
 
 let around: HTMLElement;
 let inside: HTMLButtonElement;
@@ -145,12 +146,21 @@ describe('Overlay', () => {
     return target.querySelector<HTMLElement>('[role="dialog"]');
   }
 
-  function show(open: boolean, keep: boolean): void {
+  // The frame around the content, which stands in the window and is cut.
+  function frame(): HTMLElement | null {
+    return box()?.parentElement ?? null;
+  }
+
+  function show(
+    open: boolean,
+    keep: boolean,
+    kind: 'menu' | 'popover' | 'tooltip' = 'popover',
+  ): void {
     target = document.createElement('div');
     document.body.append(target);
     component = mount(Overlay, {
       target,
-      props: { kind: 'popover', open, keep, anchor: target, role: 'dialog', children: content },
+      props: { kind, open, keep, anchor: target, role: 'dialog', children: content },
     });
     flushSync();
   }
@@ -169,14 +179,25 @@ describe('Overlay', () => {
 
   it('stays in the document while closed where kept, unseen', () => {
     show(false, true);
-    expect(box()?.classList.contains('overlay--shown')).toBe(false);
-    expect(box()?.classList.contains('overlay--open')).toBe(false);
+    expect(frame()?.classList.contains('overlay--shown')).toBe(false);
+    expect(frame()?.classList.contains('overlay--open')).toBe(false);
+  });
+
+  it('puts the bar of what scrolls in the frame, which moves with it', () => {
+    show(true, false);
+    const bar = frame()?.querySelector(`.${BAR_CLASS}`);
+    expect(bar?.parentElement?.classList.contains('overlay')).toBe(true);
+  });
+
+  it('gives a hint no bar', () => {
+    show(true, false, 'tooltip');
+    expect(frame()?.querySelector(`.${BAR_CLASS}`)).toBeNull();
   });
 
   it('is placed and shown when open', () => {
     show(true, false);
-    expect(box()?.classList.contains('overlay--shown')).toBe(true);
-    expect(box()?.style.top).not.toBe('');
+    expect(frame()?.classList.contains('overlay--shown')).toBe(true);
+    expect(frame()?.style.top).not.toBe('');
   });
 
   describe('when a size changes while it is open', () => {
@@ -218,7 +239,7 @@ describe('Overlay', () => {
       const found = watchers.find(
         (watcher) =>
           watcher.watched.length === 2 &&
-          watcher.watched[0] === box() &&
+          watcher.watched[0] === frame() &&
           watcher.watched[1] === target,
       );
       if (found === undefined) {
@@ -237,12 +258,12 @@ describe('Overlay', () => {
       anchorAt(200);
       ofTheBox().report();
       flushSync();
-      expect(box()?.style.top).toBe('220px');
+      expect(frame()?.style.top).toBe('220px');
     });
 
     it('cuts a box that fits nowhere to the room on its side, and no more once it fits', () => {
       show(true, false);
-      const shown = box();
+      const shown = frame();
       if (shown === null) {
         throw new Error('no box');
       }
@@ -252,6 +273,18 @@ describe('Overlay', () => {
       ofTheBox().report();
       expect(shown.style.maxHeight).toBe(`${String(window.innerHeight - 40)}px`);
       own = 100;
+      ofTheBox().report();
+      expect(shown.style.maxHeight).toBe('');
+    });
+
+    it('never cuts a hint, which has no bar to scroll with', () => {
+      show(true, false, 'tooltip');
+      const shown = frame();
+      if (shown === null) {
+        throw new Error('no box');
+      }
+      anchorAt(20);
+      Object.defineProperty(shown, 'offsetHeight', { get: () => window.innerHeight * 2 });
       ofTheBox().report();
       expect(shown.style.maxHeight).toBe('');
     });

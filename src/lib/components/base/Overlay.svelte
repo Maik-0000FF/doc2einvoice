@@ -18,9 +18,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
   // | a scrolled area ends below the anchor            | not cut off: it stands in the window     |
-  // | the window, the box or its anchor change size     | placed again                             |
-  // | it fits neither below nor above                  | on the side with more room, cut to that  |
-  // |                                                  | room; a menu or popover scrolls within   |
+  // | the window, the frame or its anchor change size  | placed again                             |
+  // | a menu or popover fits neither below nor above   | on the side with more room, cut to that  |
+  // |                                                  | room; its content scrolls within         |
+  // | a hint fits neither below nor above              | on the side with more room, never cut    |
   // | closed, `keep` set                               | stays in the document, unseen            |
   // | closed, `keep` not set                           | not in the document                      |
   // | open, `onclose` given                            | closes as closeOnLeave says (overlay.ts) |
@@ -33,6 +34,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // `will-change` or `perspective`: such an element becomes the frame a
   // fixed element is placed in, and would cut it off again. Its gap to the
   // anchor is its top margin, set in the style for each kind.
+  //
+  // It is two elements: the frame outside, which stands in the window, is
+  // framed and cut; and the element of its owner inside, which holds the
+  // content and scrolls. The bar of an area that scrolls is placed in the
+  // element around the area (scroll-area.ts), so it is the frame, and moves
+  // with it.
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
 
@@ -67,28 +74,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onclose?: ((closing: Closing) => void) | undefined;
     /** Escape closes it; unset where the owner reads the keys itself, as a menu does. */
     escape?: boolean;
-    /** The element it is: a list for a menu, inline for a hint inside a line. */
+    /** The element inside that holds the content: a list for a menu, inline for a hint inside a line. */
     tag?: 'div' | 'span' | 'ul';
+    /** That element; what is given beside the props (role, name, attachments) goes on it. */
     element?: HTMLElement | undefined;
     children: Snippet;
   } & Omit<HTMLAttributes<HTMLElement>, 'children' | 'class' | 'style' | 'onclose'> = $props();
 
   let place = $state<Placed>();
+  // The frame outside, which stands in the window.
+  let frame = $state<HTMLElement>();
+  // A hint is never cut: it has no bar to scroll with, and its text is short.
+  const cuts = $derived(kind !== 'tooltip');
 
-  // Places the open box beside its anchor, and again whenever anything
-  // scrolls, the window changes size, or the box or its anchor do, as a box
-  // whose list is filtered while it is open. The place given is that of the
-  // box without its margin, the gap, so the margin is taken off again. Where
-  // the box fits on neither side, it is cut to the room on its side and
-  // scrolls within; its own height is measured with that cut taken off, so
-  // that a cut never decides the next one.
+  // Places the open frame beside its anchor, and again whenever anything
+  // scrolls, the window changes size, or the frame or its anchor do, as a
+  // box whose list is filtered while it is open. The place given is that of
+  // the frame without its margin, the gap, so the margin is taken off again.
+  // Where a frame that cuts fits on neither side, it is cut to the room on
+  // its side and its content scrolls; its own height is measured with that
+  // cut taken off, so that a cut never decides the next one.
   $effect(() => {
-    const box = element;
+    const box = frame;
     if (!open || anchor === undefined || box === undefined) {
       place = undefined;
       return;
     }
     const to = anchor;
+    const cut = cuts;
     const measure = (): void => {
       box.style.maxHeight = '';
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
@@ -100,12 +113,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         { width: window.innerWidth, height: window.innerHeight },
         align,
       );
-      box.style.maxHeight = placed.height < own.height ? `${String(placed.height)}px` : '';
+      if (cut && placed.height < own.height) {
+        box.style.maxHeight = `${String(placed.height)}px`;
+      }
       place = { ...placed, top: placed.top - gap };
     };
     measure();
     // Not every document has it (the one of the tests does not); there the
-    // box is placed on the other occasions only.
+    // frame is placed on the other occasions only.
     const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     sizes?.observe(box);
     sizes?.observe(to);
@@ -128,11 +143,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#if open || keep}
+  <!-- Inside a line, as a hint is, the frame is inline as well. -->
   <svelte:element
-    this={tag}
-    bind:this={element}
-    {...rest}
-    {@attach kind === 'tooltip' ? undefined : scrollArea('y')}
+    this={kind === 'tooltip' ? 'span' : 'div'}
+    bind:this={frame}
     class="overlay overlay--{kind}"
     class:overlay--open={open}
     class:overlay--shown={open && place !== undefined}
@@ -140,24 +154,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     style:left={place === undefined ? undefined : `${String(place.left)}px`}
     style:top={place === undefined ? undefined : `${String(place.top)}px`}
   >
-    {@render children()}
+    <svelte:element
+      this={tag}
+      bind:this={element}
+      {...rest}
+      {@attach cuts ? scrollArea('y') : undefined}
+      class="overlay__content overlay__content--{kind}"
+    >
+      {@render children()}
+    </svelte:element>
   </svelte:element>
 {/if}
 
 <style>
-  /* Unseen, a box stands at the top left of the window, out of every area,
-     until it is placed. */
+  /* Unseen, a frame stands at the top left of the window, out of every
+     area, until it is placed. Its content takes the height it is given and
+     no more, so that a frame cut short lets its content scroll. */
   .overlay {
     position: fixed;
     top: 0;
     left: 0;
+    display: flex;
+    flex-direction: column;
     box-sizing: border-box;
     margin: 0;
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-surface);
     color: var(--color-text);
-    list-style: none;
     visibility: hidden;
   }
 
@@ -174,13 +198,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pointer-events: auto;
   }
 
+  .overlay__content {
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    list-style: none;
+  }
+
   .overlay--menu {
     z-index: var(--layer-menu);
     min-width: var(--menu-min-width);
     max-height: var(--menu-max-height);
     margin-top: var(--space-xxs);
-    padding: var(--space-xs) 0;
     box-shadow: var(--menu-shadow);
+  }
+
+  .overlay__content--menu {
+    padding: var(--space-xs) 0;
   }
 
   .overlay--popover {
@@ -188,8 +223,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: max-content;
     max-width: var(--popover-width);
     margin-top: var(--space-xs);
-    padding: var(--space-sm) var(--space-md);
     box-shadow: var(--popover-shadow);
+  }
+
+  .overlay__content--popover {
+    padding: var(--space-sm) var(--space-md);
   }
 
   .overlay--tooltip {
@@ -197,8 +235,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: max-content;
     max-width: var(--tooltip-width);
     margin-top: var(--space-xs);
-    padding: var(--space-xs) var(--space-sm);
     box-shadow: var(--tooltip-shadow);
+  }
+
+  .overlay__content--tooltip {
+    padding: var(--space-xs) var(--space-sm);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-regular);
     text-align: left;

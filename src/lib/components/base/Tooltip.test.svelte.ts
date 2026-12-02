@@ -59,7 +59,7 @@ function button(disabled = false): Drawn {
 }
 
 function shown({ hint }: Drawn): boolean {
-  return hint.classList.contains(SHOWN);
+  return hint.closest('.overlay')?.classList.contains(SHOWN) === true;
 }
 
 function wait(milliseconds: number): void {

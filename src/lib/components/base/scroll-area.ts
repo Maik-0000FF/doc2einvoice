@@ -42,7 +42,7 @@ export const SCROLLING_ATTRIBUTE = 'data-scrolling';
 const DRAGGING_ATTRIBUTE = 'data-dragging';
 
 /** The classes of a bar and its thumb (base.css). */
-const BAR_CLASS = 'scroll-bar';
+export const BAR_CLASS = 'scroll-bar';
 const THUMB_CLASS = 'scroll-bar__thumb';
 
 /** The tokens the bars are measured by (tokens.css). */
