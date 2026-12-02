@@ -105,7 +105,8 @@
   /* The bar of an area that scrolls lies over its content, below all else. */
   --layer-scroll-bar: 1;
   --layer-menu: calc(var(--layer-scroll-bar) + 1);
-  --layer-tooltip: calc(var(--layer-menu) + 1);
+  --layer-popover: calc(var(--layer-menu) + 1);
+  --layer-tooltip: calc(var(--layer-popover) + 1);
 
   /* The shadow of what lies over the content: hints and menus. */
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
@@ -199,6 +200,11 @@
   --tooltip-delay-focus: 500ms;
   --tooltip-width: 22rem;
   --tooltip-shadow: var(--shadow-raised);
+
+  /* A help that opens beside a field (Overlay.svelte, kind `popover`): wider
+     than a hint, since it holds a whole explanation. */
+  --popover-width: 28rem;
+  --popover-shadow: var(--shadow-raised);
 
   /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
      in both appearances) on a muted ground, and the pause after a change of

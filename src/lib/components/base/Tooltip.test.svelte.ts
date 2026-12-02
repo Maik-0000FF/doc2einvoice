@@ -17,7 +17,7 @@ import { millisecondsOf } from '#lib/styles/time.ts';
 import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
 
 const HINT = 'Sets exactly this value.';
-const SHOWN = 'tooltip__hint--shown';
+const SHOWN = 'overlay--shown';
 const HOVER_PAUSE = 500;
 const FOCUS_PAUSE = 300;
 const JUST_BEFORE = 1;
@@ -59,7 +59,7 @@ function button(disabled = false): Drawn {
 }
 
 function shown({ hint }: Drawn): boolean {
-  return hint.classList.contains(SHOWN);
+  return hint.closest('.overlay')?.classList.contains(SHOWN) === true;
 }
 
 function wait(milliseconds: number): void {
