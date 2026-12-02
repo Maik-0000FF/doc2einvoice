@@ -36,6 +36,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--icon-size-xs);
   }
 
+  /* A mark beside a name is drawn with a thin line, as the model draws it. */
+  :global(.app-icon--mark) {
+    width: var(--icon-size-mark);
+    height: var(--icon-size-mark);
+  }
+
+  :global(.app-icon--mark *) {
+    stroke-width: var(--icon-stroke-width-mark);
+  }
+
   :global(.app-icon--sm) {
     width: var(--icon-size-sm);
     height: var(--icon-size-sm);

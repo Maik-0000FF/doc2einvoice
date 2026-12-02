@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
   // where these stand.
   import { scrollArea } from './base/scroll-area.ts';
-  import { untrack } from 'svelte';
+  import { type ComponentProps, untrack } from 'svelte';
 
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
@@ -67,6 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pageOf,
     placeOf,
     codeListKey,
+    DATA_TYPE_KEYS,
     exampleOf,
     PROBLEM_KEYS,
     problemTone,
@@ -102,6 +103,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Button from './base/Button.svelte';
   import FactList from './base/FactList.svelte';
+  import { keysOf, MAC_OS } from './base/actions.ts';
+  import { fieldActions } from './base/field-help.ts';
   import { whenFocusLeft } from './base/focus.ts';
   import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
@@ -563,18 +566,50 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
   }
 
-  // What a place means and which codes it takes, if anything is known of it
-  // yet: the description of its term and the text of its code list.
+  // What a place means, short, as its hint says it: the description of its
+  // term and an example of a value, each where there is one. The rest, such
+  // as the codes of its list, is in its help.
   function hintOf(slot: DraftSlot): string | undefined {
     if (slot.term === null) {
       return undefined;
     }
-    const list = codeListKey(slot.term.identifier);
-    const parts = [
-      i18n.termDescription(slot.term.identifier),
+    const parts = [i18n.termDescription(slot.term.identifier), placeholderOf(slot)].filter(
+      (part) => part !== undefined,
+    );
+    return parts.length === 0 ? undefined : parts.join('\n');
+  }
+
+  // The keys that open the help of a field, as its mark names them.
+  const helpHint = $derived(
+    i18n.t('action.hintWithKeys', {
+      hint: i18n.t('field.help.hint'),
+      keys: keysOf(fieldActions(MAC_OS).help, (key, values) => i18n.t(key, values), MAC_OS) ?? '',
+    }),
+  );
+
+  // What belongs into a place, in full, as its help says it: what its term
+  // means, what kind of value it takes, an example in the notation of the
+  // user, and the codes of its list, each where there is one.
+  function helpOf(slot: DraftSlot): ComponentProps<typeof Field>['help'] {
+    if (slot.term === null) {
+      return undefined;
+    }
+    const { identifier, dataType } = slot.term;
+    const example = exampleOf(identifier);
+    const list = codeListKey(identifier);
+    const paragraphs = [
+      i18n.termDescription(identifier),
+      i18n.t(DATA_TYPE_KEYS[dataType]),
+      example === undefined
+        ? undefined
+        : i18n.t('draft.help.example', { example: formOf(slot).show(example) }),
       list === undefined ? undefined : i18n.t(list),
     ].filter((part) => part !== undefined);
-    return parts.length === 0 ? undefined : parts.join(' ');
+    return {
+      label: i18n.t('field.help.label', { name: i18n.termName(identifier) }),
+      hint: helpHint,
+      paragraphs,
+    };
   }
 
   // An example of a value of the place, as the model gives it, if it gives
@@ -746,6 +781,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     name={slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier)}
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
     meta={metaOf(slot)}
+    help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);
     }}

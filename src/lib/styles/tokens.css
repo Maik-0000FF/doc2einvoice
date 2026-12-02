@@ -95,6 +95,10 @@
      beside text. The stroke keeps one width at every size. */
   /* The arrow that opens and closes a section, as small as the model draws it. */
   --icon-size-xs: 11px;
+  /* The mark that opens the help of a field (FieldHelp.svelte), 13 pixels
+     with a line of 1, as the model draws it. */
+  --icon-size-mark: 13px;
+  --icon-stroke-width-mark: 1px;
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
   --icon-size-lg: 48px;

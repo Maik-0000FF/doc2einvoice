@@ -28,6 +28,8 @@
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
+ * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
+ * |           |                  | of base.css               | ink of the text             |                  |
  *
  * Running (`aria-busy="true"`) goes before disabled: fully opaque, the
  * pointer shows it is busy. Hover, focus and on never look the same, so a
@@ -230,4 +232,13 @@ dialog:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A mark beside a name, as the one that opens the help of a field, is quiet
+   at rest and takes the ink of the text under the pointer, with the focus
+   and while what it opens is open, as the model draws it. */
+[data-control='mark']:hover:not(:disabled),
+[data-control='mark']:focus-visible,
+[data-control='mark'][aria-expanded='true'] {
+  color: var(--color-text);
 }
