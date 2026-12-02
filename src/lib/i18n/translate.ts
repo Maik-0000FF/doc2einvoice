@@ -182,3 +182,22 @@ export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: 
     code
   );
 }
+
+/** Whether an identifier is that of a business group, such as `BG-25`. */
+export function isGroupIdentifier(identifier: string): boolean {
+  return Object.hasOwn(GROUP_NAMES.en, identifier);
+}
+
+/**
+ * Names joined as alternatives in the given language, as "a, b or c".
+ *
+ * | Names             | Joined (English)   |
+ * | ----------------- | ------------------ |
+ * | none              | empty              |
+ * | `a`               | `a`                |
+ * | `a`, `b`          | `a or b`           |
+ * | `a`, `b`, `c`     | `a, b, or c`       |
+ */
+export function either(locale: Locale, names: readonly string[]): string {
+  return new Intl.ListFormat([locale], { type: 'disjunction' }).format(names);
+}

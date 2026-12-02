@@ -55,7 +55,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** What the help says, a paragraph each. */
     paragraphs: readonly string[];
     /** The codes the field takes, each with its name, in the order of their list. */
-    codes?: readonly { readonly code: string; readonly name: string }[] | undefined;
+    codes?:
+      | readonly {
+          readonly code: string;
+          readonly name: string;
+          /** What is said of the code beside its name, such as that a profile recommends it. */
+          readonly note?: string | undefined;
+        }[]
+      | undefined;
     /** The element the help stands beside: the whole field, so that it never covers it. */
     anchor: HTMLElement | undefined;
   } = $props();
@@ -150,7 +157,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <dl class="field-help__codes">
         {#each codes as entry (entry.code)}
           <dt class="field-help__code">{entry.code}</dt>
-          <dd class="field-help__code-name">{entry.name}</dd>
+          <dd class="field-help__code-name">
+            {entry.name}{#if entry.note !== undefined}<span class="field-help__code-note">
+                {` · ${entry.note}`}
+              </span>{/if}
+          </dd>
         {/each}
       </dl>
     {/if}
@@ -214,5 +225,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field-help__code-name {
     margin: 0;
     color: var(--color-text-muted);
+  }
+
+  /* What is said of a code stands after its name, in the accent, so that the
+     codes a profile recommends are found at a glance. */
+  .field-help__code-note {
+    color: var(--color-accent);
   }
 </style>

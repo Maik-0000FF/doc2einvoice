@@ -1,0 +1,533 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What an invoice has to contain under each profile, rule by rule: which
+//! business term or group a rule of the bundled rule sets demands, and when.
+//!
+//! The table is written from the rule sets and held to them by its tests,
+//! in both directions and in both syntaxes: every rule it names stands in
+//! the rule sets of its profile and names what the table says it demands,
+//! and every rule of the families it covers (EN 16931 `BR-n`, XRechnung
+//! `BR-DE-n`, and the Peppol rules XRechnung applies) is either in it or
+//! named in [`NOT_DUTIES`] with the reason it demands nothing. A rule set
+//! that is updated therefore cannot leave the table behind unnoticed.
+
+use crate::profile::Profile;
+
+/// A business term or a business group, by its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject {
+    /// A business term, 27 for BT-27.
+    Term(u16),
+    /// A business group, 25 for BG-25.
+    Group(u16),
+}
+
+/// When a rule demands its subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    /// In every invoice.
+    Always,
+    /// In every occurrence of the business group of this number, wherever
+    /// the invoice has one.
+    InGroup(u16),
+    /// Only under a condition the rule states; the interface says it in its
+    /// own words, by the identifier of the rule.
+    When,
+}
+
+/// One demand of a rule: its subject, when it is demanded, and under which
+/// profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Duty {
+    /// The identifier of the rule, such as `BR-02`.
+    pub rule: &'static str,
+    /// The profile whose rule sets hold the rule. A rule of EN 16931 holds
+    /// under XRechnung as well, since XRechnung applies EN 16931 first.
+    pub profile: Profile,
+    /// What the rule demands.
+    pub subject: Subject,
+    /// When it demands it.
+    pub need: Need,
+    /// What may stand instead: the rule is met by the subject or by any of
+    /// these. Empty where the subject alone meets it.
+    pub or: &'static [Subject],
+}
+
+const fn duty(rule: &'static str, profile: Profile, subject: Subject, need: Need) -> Duty {
+    Duty {
+        rule,
+        profile,
+        subject,
+        need,
+        or: &[],
+    }
+}
+
+const fn either(
+    rule: &'static str,
+    profile: Profile,
+    subject: Subject,
+    need: Need,
+    or: &'static [Subject],
+) -> Duty {
+    Duty {
+        rule,
+        profile,
+        subject,
+        need,
+        or,
+    }
+}
+
+use Need::{Always, InGroup, When};
+use Profile::{En16931 as EN, XRechnung as XR};
+use Subject::{Group as BG, Term as BT};
+
+/// Every demand of the covered rules, in the order of the rules.
+pub static DUTIES: &[Duty] = &[
+    duty("BR-01", EN, BT(24), Always),
+    duty("BR-02", EN, BT(1), Always),
+    duty("BR-03", EN, BT(2), Always),
+    duty("BR-04", EN, BT(3), Always),
+    duty("BR-05", EN, BT(5), Always),
+    duty("BR-06", EN, BT(27), Always),
+    duty("BR-07", EN, BT(44), Always),
+    duty("BR-08", EN, BG(5), Always),
+    duty("BR-09", EN, BT(40), InGroup(5)),
+    duty("BR-10", EN, BG(8), Always),
+    duty("BR-11", EN, BT(55), InGroup(8)),
+    duty("BR-12", EN, BT(106), Always),
+    duty("BR-13", EN, BT(109), Always),
+    duty("BR-14", EN, BT(112), Always),
+    duty("BR-15", EN, BT(115), Always),
+    duty("BR-16", EN, BG(25), Always),
+    duty("BR-17", EN, BT(59), InGroup(10)),
+    duty("BR-18", EN, BT(62), InGroup(11)),
+    duty("BR-19", EN, BG(12), InGroup(11)),
+    duty("BR-20", EN, BT(69), InGroup(11)),
+    duty("BR-21", EN, BT(126), InGroup(25)),
+    duty("BR-22", EN, BT(129), InGroup(25)),
+    duty("BR-23", EN, BT(130), InGroup(25)),
+    duty("BR-24", EN, BT(131), InGroup(25)),
+    duty("BR-25", EN, BT(153), InGroup(25)),
+    duty("BR-26", EN, BT(146), InGroup(25)),
+    duty("BR-31", EN, BT(92), InGroup(20)),
+    duty("BR-32", EN, BT(95), InGroup(20)),
+    either("BR-33", EN, BT(97), InGroup(20), &[BT(98)]),
+    either("BR-33", EN, BT(98), InGroup(20), &[BT(97)]),
+    duty("BR-36", EN, BT(99), InGroup(21)),
+    duty("BR-37", EN, BT(102), InGroup(21)),
+    either("BR-38", EN, BT(104), InGroup(21), &[BT(105)]),
+    either("BR-38", EN, BT(105), InGroup(21), &[BT(104)]),
+    duty("BR-41", EN, BT(136), InGroup(27)),
+    either("BR-42", EN, BT(139), InGroup(27), &[BT(140)]),
+    either("BR-42", EN, BT(140), InGroup(27), &[BT(139)]),
+    duty("BR-43", EN, BT(141), InGroup(28)),
+    either("BR-44", EN, BT(144), InGroup(28), &[BT(145)]),
+    either("BR-44", EN, BT(145), InGroup(28), &[BT(144)]),
+    duty("BR-45", EN, BT(116), InGroup(23)),
+    duty("BR-46", EN, BT(117), InGroup(23)),
+    duty("BR-47", EN, BT(118), InGroup(23)),
+    duty("BR-48", EN, BT(119), When),
+    duty("BR-49", EN, BT(81), InGroup(16)),
+    duty("BR-50", EN, BT(84), InGroup(17)),
+    duty("BR-52", EN, BT(122), InGroup(24)),
+    duty("BR-53", EN, BT(111), When),
+    duty("BR-54", EN, BT(160), InGroup(32)),
+    duty("BR-54", EN, BT(161), InGroup(32)),
+    duty("BR-55", EN, BT(25), InGroup(3)),
+    duty("BR-56", EN, BT(63), InGroup(11)),
+    duty("BR-57", EN, BT(80), InGroup(15)),
+    duty("BR-61", EN, BT(84), When),
+    duty("BR-DE-1", XR, BG(16), Always),
+    duty("BR-DE-2", XR, BG(6), Always),
+    duty("BR-DE-3", XR, BT(37), Always),
+    duty("BR-DE-4", XR, BT(38), Always),
+    duty("BR-DE-5", XR, BT(41), Always),
+    duty("BR-DE-6", XR, BT(42), Always),
+    duty("BR-DE-7", XR, BT(43), Always),
+    duty("BR-DE-8", XR, BT(52), Always),
+    duty("BR-DE-9", XR, BT(53), Always),
+    duty("BR-DE-10", XR, BT(77), InGroup(15)),
+    duty("BR-DE-11", XR, BT(78), InGroup(15)),
+    duty("BR-DE-14", XR, BT(119), InGroup(23)),
+    duty("BR-DE-15", XR, BT(10), Always),
+    either("BR-DE-16", XR, BT(31), When, &[BT(32), BG(11)]),
+    either("BR-DE-16", XR, BT(32), When, &[BT(31), BG(11)]),
+    either("BR-DE-16", XR, BG(11), When, &[BT(31), BT(32)]),
+    duty("BR-DE-23-a", XR, BG(17), When),
+    duty("BR-DE-24-a", XR, BG(18), When),
+    duty("BR-DE-25-a", XR, BG(19), When),
+    duty("BR-DE-30", XR, BT(90), InGroup(19)),
+    duty("BR-DE-31", XR, BT(91), InGroup(19)),
+    duty("PEPPOL-EN16931-R001", XR, BT(23), Always),
+    duty("PEPPOL-EN16931-R010", XR, BT(49), Always),
+    duty("PEPPOL-EN16931-R020", XR, BT(34), Always),
+    duty("PEPPOL-EN16931-R041", XR, BT(93), When),
+    duty("PEPPOL-EN16931-R041", XR, BT(100), When),
+    duty("PEPPOL-EN16931-R041", XR, BT(137), When),
+    duty("PEPPOL-EN16931-R041", XR, BT(142), When),
+    duty("PEPPOL-EN16931-R042", XR, BT(94), When),
+    duty("PEPPOL-EN16931-R042", XR, BT(101), When),
+    duty("PEPPOL-EN16931-R042", XR, BT(138), When),
+    duty("PEPPOL-EN16931-R042", XR, BT(143), When),
+    duty("PEPPOL-EN16931-R061", XR, BT(89), When),
+];
+
+/// Why the rules on clean vehicles demand nothing here: they hold only for an
+/// invoice that states the extension for clean vehicles as its specification
+/// (BT-24), and this program writes none.
+const CLEAN_VEHICLES: &str =
+    "only for the extension for clean vehicles, which this program does not write";
+
+/// The rules of the covered families that demand no business term or group
+/// to be there, each with the reason. Together with [`DUTIES`] they are
+/// every rule of those families in the bundled rule sets.
+pub static NOT_DUTIES: &[(&str, &str)] = &[
+    ("BR-27", "a sign: the net price is not negative"),
+    ("BR-28", "a sign: the gross price is not negative"),
+    ("BR-29", "an order of dates within the invoicing period"),
+    ("BR-30", "an order of dates within the line period"),
+    ("BR-51", "a warning against a full card number"),
+    (
+        "BR-62",
+        "the scheme of an address that is there, not the address",
+    ),
+    (
+        "BR-63",
+        "the scheme of an address that is there, not the address",
+    ),
+    (
+        "BR-64",
+        "the scheme of an identifier that is there, not the identifier",
+    ),
+    (
+        "BR-65",
+        "the scheme of an identifier that is there, not the identifier",
+    ),
+    ("BR-DE-17", "a warning on which invoice type codes to use"),
+    (
+        "BR-DE-18",
+        "the form of the discount lines in the payment terms",
+    ),
+    ("BR-DE-19", "a warning on the form of an IBAN"),
+    ("BR-DE-20", "a warning on the form of an IBAN"),
+    (
+        "BR-DE-21",
+        "a warning on the form of the specification identifier",
+    ),
+    ("BR-DE-22", "unique names of attached files"),
+    ("BR-DE-23-b", "groups that must not be there"),
+    ("BR-DE-24-b", "groups that must not be there"),
+    ("BR-DE-25-b", "groups that must not be there"),
+    (
+        "BR-DE-26",
+        "a warning: a corrected invoice should refer to the one it corrects",
+    ),
+    ("BR-DE-27", "a warning on the form of a telephone number"),
+    ("BR-DE-28", "a warning on the form of an email address"),
+    ("BR-DE-CVD-01", CLEAN_VEHICLES),
+    ("BR-DE-CVD-02", CLEAN_VEHICLES),
+    ("BR-DE-CVD-03", CLEAN_VEHICLES),
+    ("BR-DE-CVD-04", CLEAN_VEHICLES),
+    ("BR-DE-CVD-05", CLEAN_VEHICLES),
+    ("BR-DE-CVD-06-a", CLEAN_VEHICLES),
+    ("BR-DE-CVD-06-b", CLEAN_VEHICLES),
+    ("BR-DE-TMP-32", "a recommendation on the date of delivery"),
+    ("PEPPOL-EN16931-R005", "two currencies that must differ"),
+    ("PEPPOL-EN16931-R008", "no empty elements"),
+    ("PEPPOL-EN16931-R040", "a sum of amounts"),
+    (
+        "PEPPOL-EN16931-R043",
+        "the form of an indicator of the syntax",
+    ),
+    (
+        "PEPPOL-EN16931-R043-1",
+        "the form of an indicator of the syntax",
+    ),
+    (
+        "PEPPOL-EN16931-R043-2",
+        "the form of an indicator of the syntax",
+    ),
+    (
+        "PEPPOL-EN16931-R044",
+        "a charge on the price that must not be there",
+    ),
+    ("PEPPOL-EN16931-R046", "a sum of prices"),
+    ("PEPPOL-EN16931-R053", "how many tax totals there are"),
+    ("PEPPOL-EN16931-R054", "how many tax totals there are"),
+    ("PEPPOL-EN16931-R055", "a sign shared by two amounts"),
+    (
+        "PEPPOL-EN16931-R101",
+        "where a document reference may stand",
+    ),
+    ("PEPPOL-EN16931-R110", "a date within the invoicing period"),
+    ("PEPPOL-EN16931-R111", "a date within the invoicing period"),
+    ("PEPPOL-EN16931-R120", "a sum of the line"),
+    ("PEPPOL-EN16931-R121", "a quantity above zero"),
+    (
+        "PEPPOL-EN16931-R130",
+        "two unit codes that must be the same",
+    ),
+];
+
+/// The invoice type codes (BT-3) XRechnung recommends, in the order of its
+/// rule BR-DE-17. The rule is a warning: other codes the standard allows
+/// stay valid, an XRechnung only should not use them.
+pub const XRECHNUNG_INVOICE_TYPE_CODES: [&str; 8] =
+    ["326", "380", "384", "389", "381", "875", "876", "877"];
+
+/// The demands that hold under a profile: those of its own rule sets and,
+/// under XRechnung, those of EN 16931 as well.
+pub fn duties_under(profile: Profile) -> impl Iterator<Item = &'static Duty> {
+    DUTIES
+        .iter()
+        .filter(move |duty| duty.profile == profile || duty.profile == Profile::En16931)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::{
+        DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES, duties_under,
+    };
+    use crate::{Profile, RuleSet, Syntax};
+
+    const ASSERTION: &str = "assert";
+    const REPORT: &str = "report";
+
+    /// Whether a rule belongs to the families the table covers: `BR-n` of
+    /// EN 16931, `BR-DE-…` of XRechnung, and the Peppol rules XRechnung
+    /// applies.
+    fn covered(rule: &str) -> bool {
+        rule.starts_with("BR-DE-")
+            || rule.starts_with("PEPPOL-EN16931-R")
+            || rule
+                .strip_prefix("BR-")
+                .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+    }
+
+    /// The rules of a rule set by their identifiers, each with the text of
+    /// its message, read from the embedded files with an XML parser.
+    fn rules_of(set: RuleSet) -> BTreeMap<String, String> {
+        let mut rules = BTreeMap::new();
+        for file in set.info().files() {
+            let document = roxmltree::Document::parse(file.text)
+                .unwrap_or_else(|error| unreachable!("{}: {error}", file.name));
+            for node in document.descendants().filter(|node| {
+                node.is_element() && [ASSERTION, REPORT].contains(&node.tag_name().name())
+            }) {
+                if let Some(id) = node.attribute("id") {
+                    // A message may be broken over lines; its words count, not
+                    // how they are spaced.
+                    let text: String = node
+                        .descendants()
+                        .filter(roxmltree::Node::is_text)
+                        .filter_map(|inner| inner.text())
+                        .collect::<String>()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    rules.entry(id.to_owned()).or_insert(text);
+                }
+            }
+        }
+        rules
+    }
+
+    /// The rule sets of a profile's own, in a syntax: EN 16931 for EN 16931,
+    /// the additional rules for XRechnung.
+    fn own_sets(profile: Profile, syntax: Syntax) -> RuleSet {
+        match (profile, syntax) {
+            (Profile::En16931, Syntax::Ubl) => RuleSet::En16931Ubl,
+            (Profile::En16931, Syntax::Cii) => RuleSet::En16931Cii,
+            (Profile::XRechnung, Syntax::Ubl) => RuleSet::XRechnungUbl,
+            (Profile::XRechnung, Syntax::Cii) => RuleSet::XRechnungCii,
+        }
+    }
+
+    const SYNTAXES: [Syntax; 2] = [Syntax::Ubl, Syntax::Cii];
+
+    /// The identifiers of business terms or groups a text names, such as
+    /// `BT-27`, whole, so that `BT-1` is not found in `BT-10`.
+    fn named(text: &str, prefix: &str) -> BTreeSet<u16> {
+        text.match_indices(prefix)
+            .filter_map(|(at, _)| {
+                let digits: String = text[at + prefix.len()..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                digits.parse().ok()
+            })
+            .collect()
+    }
+
+    const TERM: &str = "BT-";
+    const GROUP: &str = "BG-";
+
+    fn names_subject(text: &str, subject: Subject) -> bool {
+        match subject {
+            Subject::Term(number) => named(text, TERM).contains(&number),
+            Subject::Group(number) => named(text, GROUP).contains(&number),
+        }
+    }
+
+    /// The words by which a rule whose message names no identifier names
+    /// what it demands, so that the table is held to it all the same.
+    const WORDINGS: [(&str, &str); 8] = [
+        ("BR-08", "Seller postal address"),
+        ("BR-44", "Invoice line charge reason"),
+        ("PEPPOL-EN16931-R001", "Business process"),
+        ("PEPPOL-EN16931-R010", "Buyer electronic address"),
+        ("PEPPOL-EN16931-R020", "Seller electronic address"),
+        ("PEPPOL-EN16931-R041", "base amount"),
+        ("PEPPOL-EN16931-R042", "percentage"),
+        ("PEPPOL-EN16931-R061", "Mandate reference"),
+    ];
+
+    /// Groups a message names for another, by a slip of its publisher: the
+    /// UBL message of BR-50 names payment instructions (BG-16) where the
+    /// rule, and the CII message, mean the credit transfer (BG-17).
+    const SLIPS: [(&str, u16); 1] = [("BR-50", 16)];
+
+    fn check(duty: &Duty, text: &str) {
+        let terms = named(text, TERM);
+        let groups = named(text, GROUP);
+        if terms.is_empty() && groups.is_empty() {
+            let wording = WORDINGS
+                .iter()
+                .find(|(rule, _)| *rule == duty.rule)
+                .map_or_else(
+                    || unreachable!("{} names nothing and has no wording", duty.rule),
+                    |(_, words)| *words,
+                );
+            assert!(text.contains(wording), "{}: {text}", duty.rule);
+            return;
+        }
+        for subject in std::iter::once(duty.subject).chain(duty.or.iter().copied()) {
+            assert!(
+                names_subject(text, subject),
+                "{} does not name {subject:?}: {text}",
+                duty.rule
+            );
+        }
+        if let Need::InGroup(group) = duty.need
+            && !groups.is_empty()
+        {
+            let slip = SLIPS
+                .iter()
+                .any(|(rule, named)| *rule == duty.rule && groups.contains(named));
+            assert!(
+                groups.contains(&group) || slip,
+                "{} does not name BG-{group}: {text}",
+                duty.rule
+            );
+        }
+    }
+
+    #[test]
+    fn every_duty_is_a_rule_of_its_profile_that_names_what_it_demands() {
+        for syntax in SYNTAXES {
+            for profile in Profile::ALL {
+                let rules = rules_of(own_sets(profile, syntax));
+                for duty in DUTIES.iter().filter(|duty| duty.profile == profile) {
+                    let text = rules.get(duty.rule).unwrap_or_else(|| {
+                        unreachable!("{} is no rule of {profile:?} in {syntax:?}", duty.rule)
+                    });
+                    check(duty, text);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_covered_rule_is_a_duty_or_named_as_none() {
+        let duties: BTreeSet<&str> = DUTIES.iter().map(|duty| duty.rule).collect();
+        let none: BTreeSet<&str> = NOT_DUTIES.iter().map(|(rule, _)| *rule).collect();
+        let mut seen = BTreeSet::new();
+        for set in RuleSet::ALL {
+            for rule in rules_of(set).into_keys().filter(|rule| covered(rule)) {
+                assert!(
+                    duties.contains(rule.as_str()) || none.contains(rule.as_str()),
+                    "{rule} of {set:?} is neither a duty nor named as none"
+                );
+                seen.insert(rule);
+            }
+        }
+        for rule in none {
+            assert!(
+                seen.contains(rule),
+                "{rule} is named as none but is no rule"
+            );
+            assert!(
+                !duties.contains(rule),
+                "{rule} is both a duty and named as none"
+            );
+        }
+    }
+
+    #[test]
+    fn every_rule_named_as_none_is_named_once_with_a_reason() {
+        let mut rules = BTreeSet::new();
+        for (rule, reason) in NOT_DUTIES {
+            assert!(rules.insert(rule), "{rule} stands twice");
+            assert!(!reason.trim().is_empty(), "{rule} has no reason");
+        }
+    }
+
+    /// The quoted values of an expression, such as `'326'`, in their order.
+    fn quoted(expression: &str) -> Vec<String> {
+        expression
+            .split('\'')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The codes BR-DE-17 compares the invoice type code with, in both
+    /// syntaxes: quoted in its test, or in the variable its test names, as
+    /// the UBL rules keep them.
+    #[test]
+    fn the_recommended_invoice_types_are_those_of_br_de_17() {
+        for set in [RuleSet::XRechnungUbl, RuleSet::XRechnungCii] {
+            let mut test = None;
+            let mut variables = BTreeMap::new();
+            for file in set.info().files() {
+                let document = roxmltree::Document::parse(file.text)
+                    .unwrap_or_else(|error| unreachable!("{}: {error}", file.name));
+                for node in document.descendants().filter(roxmltree::Node::is_element) {
+                    if node.attribute("id") == Some("BR-DE-17") {
+                        test = node.attribute("test").map(str::to_owned);
+                    }
+                    if node.tag_name().name() == "let"
+                        && let (Some(name), Some(value)) =
+                            (node.attribute("name"), node.attribute("value"))
+                    {
+                        variables.insert(name.to_owned(), value.to_owned());
+                    }
+                }
+            }
+            let test = test.unwrap_or_else(|| unreachable!("no BR-DE-17 in {set:?}"));
+            let mut codes = quoted(&test);
+            if codes.is_empty() {
+                let named = variables
+                    .iter()
+                    .find(|(name, _)| test.contains(&format!("${name}")))
+                    .unwrap_or_else(|| unreachable!("{set:?} names no codes: {test}"));
+                codes = quoted(named.1);
+            }
+            assert_eq!(codes, XRECHNUNG_INVOICE_TYPE_CODES, "{set:?}: {test}");
+        }
+    }
+
+    #[test]
+    fn a_profile_holds_its_own_duties_and_those_of_en16931() {
+        assert!(duties_under(Profile::En16931).all(|duty| duty.profile == Profile::En16931));
+        assert!(duties_under(Profile::XRechnung).any(|duty| duty.rule == "BR-02"));
+        assert!(duties_under(Profile::XRechnung).any(|duty| duty.rule == "BR-DE-15"));
+        assert!(!duties_under(Profile::En16931).any(|duty| duty.rule == "BR-DE-15"));
+    }
+}

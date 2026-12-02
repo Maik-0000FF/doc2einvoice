@@ -23,6 +23,7 @@ import {
   placeOf,
   codeListKey,
   exampleOf,
+  codesInOrder,
   namedCodeListOf,
   systemNamedListOf,
   PROBLEM_KEYS,
@@ -312,5 +313,32 @@ describe('systemNamedListOf', () => {
     ['toString', undefined],
   ])('gives %s the list %s', (identifier, list) => {
     expect(systemNamedListOf(identifier)).toBe(list);
+  });
+});
+
+// The table of codesInOrder (summary.ts), row by row.
+describe('codesInOrder', () => {
+  it('puts the codes XRechnung recommends first, marked, under XRechnung', () => {
+    const codes = codesInOrder('invoiceType', 'xrechnung');
+    expect(codes.slice(0, 2)).toEqual([
+      { code: '326', recommended: true },
+      { code: '380', recommended: true },
+    ]);
+    expect(codes.filter((entry) => entry.recommended)).toHaveLength(8);
+    expect(codes.map((entry) => entry.code).sort()).toEqual(
+      codesInOrder('invoiceType', 'en16931')
+        .map((entry) => entry.code)
+        .sort(),
+    );
+  });
+
+  it('keeps the order of the list and marks none under EN 16931', () => {
+    const codes = codesInOrder('invoiceType', 'en16931');
+    expect(codes[0]).toEqual({ code: '71', recommended: false });
+    expect(codes.some((entry) => entry.recommended)).toBe(false);
+  });
+
+  it('marks none of a list XRechnung recommends nothing of', () => {
+    expect(codesInOrder('unit', 'xrechnung').some((entry) => entry.recommended)).toBe(false);
   });
 });

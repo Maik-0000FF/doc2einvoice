@@ -9,6 +9,8 @@ import namedCodes from '#lib/ipc/bindings/named-codes.json';
 import {
   CODE_NAMES,
   codeName,
+  either,
+  isGroupIdentifier,
   systemCodeName,
   DESCRIPTIONS,
   fill,
@@ -171,5 +173,28 @@ describe('systemCodeName', () => {
     ['currency', 'XXY', 'XXY'],
   ] as const)('names the %s %s as %s in German', (list, code, name) => {
     expect(systemCodeName('de', list, code)).toBe(name);
+  });
+});
+
+// The tables of either and isGroupIdentifier (translate.ts), row by row.
+describe('either', () => {
+  it.each([
+    [[], ''],
+    [['a'], 'a'],
+    [['a', 'b'], 'a or b'],
+    [['a', 'b', 'c'], 'a, b, or c'],
+  ])('joins %j as %j in English', (names, joined) => {
+    expect(either('en', names)).toBe(joined);
+  });
+});
+
+describe('isGroupIdentifier', () => {
+  it.each([
+    ['BG-25', true],
+    ['BT-25', false],
+    ['BG-999', false],
+    ['toString', false],
+  ])('says whether %s is a group: %s', (identifier, group) => {
+    expect(isGroupIdentifier(identifier)).toBe(group);
   });
 });

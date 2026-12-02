@@ -11,6 +11,7 @@ import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
 import namedCodes from '#lib/ipc/bindings/named-codes.json';
 import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
+import xrechnungRecommended from '#lib/ipc/bindings/xrechnung-recommended-codes.json';
 import {
   CODE_NAMES,
   type MessageKey,
@@ -27,6 +28,7 @@ import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
+import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
 /** The text that names where a value came from. */
@@ -335,4 +337,36 @@ export function systemNamedListOf(identifier: string): SystemNamedCodeList | und
   return list !== undefined && Object.hasOwn(SYSTEM_NAMED_CODES, list)
     ? (list as SystemNamedCodeList)
     : undefined;
+}
+
+/**
+ * The codes XRechnung recommends, by their list, as the core writes them
+ * from its rule BR-DE-17: a warning, so the other codes stay valid.
+ */
+export const XRECHNUNG_RECOMMENDED: Readonly<Partial<Record<NamedCodeList, readonly string[]>>> =
+  xrechnungRecommended;
+
+/**
+ * The codes of a list in the order the help shows them under a profile:
+ * under XRechnung, those it recommends first, in its order, each marked;
+ * the rest after them in the order of the list.
+ *
+ * | List          | Profile    | Order                                  |
+ * | ------------- | ---------- | -------------------------------------- |
+ * | `invoiceType` | XRechnung  | recommended first, marked; then the rest |
+ * | `invoiceType` | EN 16931   | the order of the list, none marked     |
+ * | `unit`        | XRechnung  | the order of the list, none marked     |
+ */
+export function codesInOrder(
+  list: NamedCodeList,
+  profile: ProfileKind,
+): { readonly code: string; readonly recommended: boolean }[] {
+  const all = NAMED_CODES[list];
+  const recommended = profile === 'xrechnung' ? (XRECHNUNG_RECOMMENDED[list] ?? []) : [];
+  return [
+    ...recommended.map((code) => ({ code, recommended: true })),
+    ...all
+      .filter((code) => !recommended.includes(code))
+      .map((code) => ({ code, recommended: false })),
+  ];
 }
