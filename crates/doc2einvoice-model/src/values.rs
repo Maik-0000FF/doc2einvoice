@@ -180,8 +180,9 @@ pub const EU_COUNTRY_CODES: [&str; 27] = [
 /// The currencies the help of a currency field lists: the ten most traded
 /// in the Triennial Central Bank Survey of the Bank for International
 /// Settlements of April 2025 (table 25.2, turnover by currency), the euro
-/// first, the others by their turnover there. Every other code of [`CURRENCY_CODES`] is valid as well; a
-/// currency is added here with its reason in the plan.
+/// first, the others by their turnover there. Every other code of
+/// [`CURRENCY_CODES`] is valid as well; a currency is added here with its
+/// reason in the plan.
 pub const COMMON_CURRENCY_CODES: [&str; 10] = [
     "EUR", "USD", "JPY", "GBP", "CNY", "CHF", "AUD", "CAD", "HKD", "SGD",
 ];

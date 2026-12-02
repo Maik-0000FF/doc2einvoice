@@ -329,6 +329,19 @@ describe('Overlay', () => {
       expect(shown.style.maxHeight).toBe('');
     });
 
+    it('takes a last report of a change of size after it closed without failing', () => {
+      show(true, false);
+      const watcher = ofTheBox();
+      if (component !== undefined) {
+        void unmount(component);
+        component = undefined;
+      }
+      flushSync();
+      expect(() => {
+        watcher.report();
+      }).not.toThrow();
+    });
+
     it('stops watching once closed', () => {
       show(true, false);
       const watcher = ofTheBox();
