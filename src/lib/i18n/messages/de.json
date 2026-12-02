@@ -137,6 +137,8 @@
   "field.help.label": "Hilfe zu {name}",
   "field.help.hint": "Zeigt, was in dieses Feld gehört.",
   "draft.help.example": "Beispiel in Ihrer Schreibweise: {example}",
+  "draft.suggestions.label": "Codes für {name}",
+  "draft.suggestions.more": "Weitere Codes passen; weiter tippen, um einzugrenzen.",
   "draft.duty.always": "Pflicht in {profile} ({rule}).",
   "draft.duty.inGroup": "Pflicht in {profile} in jeder Gruppe „{group}“, die die Rechnung enthält ({rule}).",
   "draft.duty.inEvery": "Pflicht in {profile} in jeder Gruppe „{group}“ ({rule}).",

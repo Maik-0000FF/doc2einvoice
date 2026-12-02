@@ -11,6 +11,7 @@ import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
 import namedCodes from '#lib/ipc/bindings/named-codes.json';
 import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
+import allCodes from '#lib/ipc/bindings/all-codes.json';
 import xrechnungRecommended from '#lib/ipc/bindings/xrechnung-recommended-codes.json';
 import {
   CODE_NAMES,
@@ -369,4 +370,51 @@ export function codesInOrder(
       .filter((code) => !recommended.includes(code))
       .map((code) => ({ code, recommended: false })),
   ];
+}
+
+/** Every code the standard allows, by its list, as the core writes them. */
+export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
+
+/** The list of codes a business term takes, if it takes codes of one. */
+export function codeListOf(identifier: string): string | undefined {
+  return Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+}
+
+/**
+ * The codes a coded field suggests, in the order it offers them: those the
+ * help lists first (as the help orders and marks them), then every other
+ * code the standard allows, named where a name is known.
+ *
+ * | Term                 | Suggests                                            |
+ * | -------------------- | --------------------------------------------------- |
+ * | a unit (`BT-130`)    | the common units by name, then the other codes      |
+ * | a country (`BT-40`)  | the member states, then every other country, named |
+ * | an invoice type      | every type; under XRechnung the recommended first    |
+ * | not coded (`BT-1`)   | nothing                                             |
+ */
+export function suggestionsOf(
+  identifier: string,
+  first: readonly {
+    readonly code: string;
+    readonly name: string;
+    readonly note?: string | undefined;
+  }[],
+  nameOf: (list: string, code: string) => string | undefined,
+): { code: string; name?: string | undefined; note?: string | undefined }[] {
+  const list = codeListOf(identifier);
+  if (list === undefined || !Object.hasOwn(ALL_CODES, list)) {
+    return [];
+  }
+  const listed = new Set(first.map((entry) => entry.code));
+  return [
+    ...first,
+    ...(ALL_CODES[list] ?? [])
+      .filter((code) => !listed.has(code))
+      .map((code) => ({ code, name: nameOf(list, code) })),
+  ];
+}
+
+/** Whether the system names the codes of a list, as it names countries and currencies. */
+export function isSystemNamedList(list: string): list is SystemNamedCodeList {
+  return Object.hasOwn(SYSTEM_NAMED_CODES, list);
 }

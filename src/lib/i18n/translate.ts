@@ -163,6 +163,10 @@ const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>
   currency: 'currency',
 };
 
+// The namers of the system, made once for each language and list: a field
+// that suggests every country names some 250 codes at a time.
+const namers = new Map<string, Intl.DisplayNames>();
+
 /**
  * The name of a country or a currency in the given language, as the system
  * names it, by its code. The names may differ a little from one system to
@@ -177,10 +181,13 @@ const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>
  * | `currency` | `XXY` | `XXY`          |
  */
 export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: string): string {
-  return (
-    new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'code' }).of(code) ??
-    code
-  );
+  const key = `${locale} ${list}`;
+  let namer = namers.get(key);
+  if (namer === undefined) {
+    namer = new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'code' });
+    namers.set(key, namer);
+  }
+  return namer.of(code) ?? code;
 }
 
 /** Whether an identifier is that of a business group, such as `BG-25`. */

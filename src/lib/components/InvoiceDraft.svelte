@@ -71,6 +71,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     DATA_TYPE_KEYS,
     exampleOf,
     codesInOrder,
+    isSystemNamedList,
+    suggestionsOf,
     namedCodeListOf,
     SYSTEM_NAMED_CODES,
     systemNamedListOf,
@@ -616,6 +618,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }));
   }
 
+  // The codes a coded place suggests while the user types: those its help
+  // lists, then every other code the standard allows, named where the
+  // system names them.
+  function suggestionsFor(slot: DraftSlot): ComponentProps<typeof TextField>['suggestions'] {
+    if (slot.term === null) {
+      return undefined;
+    }
+    const { identifier } = slot.term;
+    const entries = suggestionsOf(identifier, codesOf(identifier), (list, code) =>
+      isSystemNamedList(list) ? i18n.systemCodeName(list, code) : undefined,
+    );
+    return entries.length === 0
+      ? undefined
+      : {
+          entries,
+          label: i18n.t('draft.suggestions.label', { name: i18n.termName(identifier) }),
+          more: i18n.t('draft.suggestions.more'),
+        };
+  }
+
   // The name of a business term or group with its identifier, as the help
   // names what will do instead of a value.
   function subjectName(identifier: string): string {
@@ -781,6 +803,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         forgetRefusal(slot);
       }}
       hint={hintOf(slot)}
+      suggestions={suggestionsFor(slot)}
       disabled={busy || !slot.settable}
       oncommit={(text: string) =>
         changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
