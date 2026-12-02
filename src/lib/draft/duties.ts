@@ -53,6 +53,169 @@ export const CONDITION_KEYS: Readonly<Record<string, MessageKey>> = {
   'PEPPOL-EN16931-R061': 'draft.duty.when.PEPPOL-EN16931-R061',
 };
 
+/**
+ * The words of the condition of a rule of a VAT category, by the number its
+ * identifier ends in: the rules of every category follow one pattern. 01
+ * holds where a line, an allowance or a charge has the category; 02, 03 and
+ * 04 where a line, an allowance or a charge has it; 10 to 12 where a VAT
+ * breakdown has it.
+ */
+const CATEGORY_SCOPES: Readonly<Record<string, MessageKey>> = {
+  '01': 'draft.duty.when.category.any',
+  '02': 'draft.duty.when.category.line',
+  '03': 'draft.duty.when.category.allowance',
+  '04': 'draft.duty.when.category.charge',
+  '10': 'draft.duty.when.category.breakdown',
+  '11': 'draft.duty.when.category.breakdown',
+  '12': 'draft.duty.when.category.breakdown',
+};
+
+/** The scope of a rule of a VAT category: the number its identifier ends in. */
+function scopeOf(rule: string): string {
+  return rule.slice(rule.lastIndexOf('-') + 1);
+}
+
+/** The scope of the rules that hold where a line, an allowance or a charge has a category. */
+const ANY_SCOPE = '01';
+
+/** The scopes of a line, an allowance and a charge, which together are `ANY_SCOPE`. */
+const ITEM_SCOPES: readonly string[] = ['02', '03', '04'];
+
+/**
+ * A demand as the help says it: one rule, or the rules of several VAT
+ * categories that demand the same in the same way, said once.
+ */
+export interface DutyLine extends DutyView {
+  /** The VAT categories the rules are about; none for a rule of no category. */
+  readonly categories: readonly string[];
+  /** The scope of the rules of VAT categories, as their identifiers end; none for others. */
+  readonly scope: string | null;
+}
+
+/**
+ * The demands as the help says them: the rules of the VAT categories that
+ * demand the same of the same term, in the same scope and with the same
+ * alternatives, said once with all their categories; and where they do so
+ * for lines, allowances and charges alike, said once for all three. Their
+ * rules are written short, as `BR-S/Z-02/03/04`. Every other demand stands
+ * as it is, in its order.
+ *
+ * | Demands                                          | Lines                            |
+ * | ------------------------------------------------ | -------------------------------- |
+ * | `BR-02`                                          | `BR-02`                          |
+ * | `BR-S-02`, `BR-Z-02`, the same alternatives      | `BR-S/Z-02`, categories S and Z  |
+ * | `BR-S-02`, `-03`, `-04`, the same categories     | `BR-S-02/03/04`, scope 01        |
+ * | `BR-S-02`, `BR-IC-02`, other alternatives        | two lines                        |
+ */
+export function dutyLines(duties: readonly DutyView[]): DutyLine[] {
+  interface Group {
+    readonly duty: DutyView;
+    readonly scope: string;
+    readonly categories: string[];
+    readonly families: string[];
+  }
+  const order: (DutyLine | Group)[] = [];
+  const groups = new Map<string, Group>();
+  for (const duty of duties) {
+    if (duty.category === null) {
+      order.push({ ...duty, categories: [], scope: null });
+      continue;
+    }
+    const scope = scopeOf(duty.rule);
+    const key = [duty.profile, duty.need, duty.subject, [...duty.or].sort().join(), scope].join(
+      '|',
+    );
+    const found = groups.get(key);
+    const family = duty.rule.slice(0, duty.rule.lastIndexOf('-'));
+    if (found === undefined) {
+      const group: Group = { duty, scope, categories: [duty.category], families: [family] };
+      groups.set(key, group);
+      order.push(group);
+    } else if (!found.categories.includes(duty.category)) {
+      found.categories.push(duty.category);
+      found.families.push(family);
+    }
+  }
+  // Groups of lines, allowances and charges with the same categories become one.
+  const merged = new Map<string, Group[]>();
+  for (const group of groups.values()) {
+    if (ITEM_SCOPES.includes(group.scope)) {
+      const key = [
+        group.duty.profile,
+        group.duty.subject,
+        [...group.duty.or].sort().join(),
+        [...group.categories].sort().join(),
+      ].join('|');
+      merged.set(key, [...(merged.get(key) ?? []), group]);
+    }
+  }
+  const dropped = new Set<Group>();
+  const joined = new Map<Group, string>();
+  for (const together of merged.values()) {
+    const first = together[0];
+    if (first !== undefined && together.length === ITEM_SCOPES.length) {
+      joined.set(first, ANY_SCOPE);
+      together.slice(1).forEach((group) => dropped.add(group));
+    }
+  }
+  const short = (families: readonly string[], scopes: readonly string[]): string =>
+    `${families[0] ?? ''}${families
+      .slice(1)
+      .map((family) => `/${family.slice(family.indexOf('-') + 1)}`)
+      .join('')}-${scopes.join('/')}`;
+  return order.flatMap((entry): DutyLine[] => {
+    if (!('families' in entry)) {
+      return [entry];
+    }
+    if (dropped.has(entry)) {
+      return [];
+    }
+    const scope = joined.get(entry);
+    return [
+      {
+        ...entry.duty,
+        rule: short(entry.families, scope === undefined ? [entry.scope] : ITEM_SCOPES),
+        categories: entry.categories,
+        scope: scope ?? entry.scope,
+      },
+    ];
+  });
+}
+
+/** The words of a condition and the values of their placeholders. */
+export interface ConditionText {
+  readonly key: MessageKey;
+  readonly values: Readonly<Record<string, string>>;
+}
+
+/**
+ * The words of the condition of a demand, if it holds under one: those
+ * written for its rule, or, for rules of VAT categories, those of their
+ * scope with their categories named.
+ *
+ * | Line                              | Condition                              |
+ * | --------------------------------- | -------------------------------------- |
+ * | `BR-53`                           | its own words                          |
+ * | `BR-S-02`, category S, scope 02   | a line has the category S              |
+ * | `BR-S/Z-02/03/04`, scope 01       | a line, an allowance or a charge has S or Z |
+ * | `BR-IC-10`, category K, scope 10  | a VAT breakdown has the category K     |
+ * | a rule of neither                 | none                                   |
+ */
+export function conditionOf(
+  line: DutyLine,
+  categories: (codes: readonly string[]) => string,
+): ConditionText | undefined {
+  if (Object.hasOwn(CONDITION_KEYS, line.rule)) {
+    const key = CONDITION_KEYS[line.rule];
+    return key === undefined ? undefined : { key, values: {} };
+  }
+  if (line.categories.length === 0 || line.scope === null) {
+    return undefined;
+  }
+  const key = Object.hasOwn(CATEGORY_SCOPES, line.scope) ? CATEGORY_SCOPES[line.scope] : undefined;
+  return key === undefined ? undefined : { key, values: { category: categories(line.categories) } };
+}
+
 /** A text and the values of its placeholders, as the help says a demand. */
 export interface DutyText {
   readonly key: MessageKey;
@@ -70,8 +233,8 @@ export function groupRequired(group: string, profile: ProfileKind): boolean {
 
 /**
  * How the help says a demand under the profile of the draft, given how it
- * names a profile, a group and a condition. A demand that may be met by
- * another term says that as well.
+ * names a profile, a group, a condition and VAT categories. A demand that
+ * may be met by another term says that as well.
  *
  * | Need        | Its group                     | Says                                          |
  * | ----------- | ----------------------------- | --------------------------------------------- |
@@ -84,37 +247,36 @@ export function groupRequired(group: string, profile: ProfileKind): boolean {
  * | any, `or`   | –                             | and what will do instead                      |
  */
 export function dutyTexts(
-  duty: DutyView,
+  line: DutyLine,
   profile: ProfileKind,
   name: {
     readonly profile: (profile: ProfileKind) => string;
     readonly group: (identifier: string) => string;
-    readonly condition: (key: MessageKey) => string;
+    readonly condition: (text: ConditionText) => string;
+    readonly categories: (codes: readonly string[]) => string;
     readonly subjects: (identifiers: readonly string[]) => string;
   },
 ): DutyText[] {
-  const base = { profile: name.profile(duty.profile), rule: duty.rule };
-  const condition = Object.hasOwn(CONDITION_KEYS, duty.rule)
-    ? CONDITION_KEYS[duty.rule]
-    : undefined;
+  const base = { profile: name.profile(line.profile), rule: line.rule };
+  const condition = conditionOf(line, name.categories);
   const main = ((): DutyText => {
-    if (duty.need === 'inGroup' && duty.group !== null) {
-      const values = { ...base, group: name.group(duty.group) };
-      if (!groupRequired(duty.group, profile)) {
+    if (line.need === 'inGroup' && line.group !== null) {
+      const values = { ...base, group: name.group(line.group) };
+      if (!groupRequired(line.group, profile)) {
         return { key: 'draft.duty.inGroup', values };
       }
-      return duty.repeats
+      return line.repeats
         ? { key: 'draft.duty.inEvery', values }
         : { key: 'draft.duty.always', values: base };
     }
-    if (duty.need === 'when') {
+    if (line.need === 'when') {
       return condition === undefined
         ? { key: 'draft.duty.whenUnstated', values: base }
         : { key: 'draft.duty.when', values: { ...base, condition: name.condition(condition) } };
     }
     return { key: 'draft.duty.always', values: base };
   })();
-  return duty.or.length === 0
+  return line.or.length === 0
     ? [main]
-    : [main, { key: 'draft.duty.or', values: { others: name.subjects(duty.or) } }];
+    : [main, { key: 'draft.duty.or', values: { others: name.subjects(line.or) } }];
 }

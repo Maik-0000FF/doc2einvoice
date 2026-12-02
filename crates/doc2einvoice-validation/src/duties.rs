@@ -140,6 +140,120 @@ pub static DUTIES: &[Duty] = &[
     duty("BR-56", EN, BT(63), InGroup(11)),
     duty("BR-57", EN, BT(80), InGroup(15)),
     duty("BR-61", EN, BT(84), When),
+    duty("BR-CO-04", EN, BT(151), InGroup(25)),
+    duty("BR-CO-18", EN, BG(23), Always),
+    either("BR-CO-19", EN, BT(73), InGroup(14), &[BT(74)]),
+    either("BR-CO-19", EN, BT(74), InGroup(14), &[BT(73)]),
+    either("BR-CO-20", EN, BT(134), InGroup(26), &[BT(135)]),
+    either("BR-CO-20", EN, BT(135), InGroup(26), &[BT(134)]),
+    either("BR-CO-21", EN, BT(97), InGroup(20), &[BT(98)]),
+    either("BR-CO-21", EN, BT(98), InGroup(20), &[BT(97)]),
+    either("BR-CO-22", EN, BT(104), InGroup(21), &[BT(105)]),
+    either("BR-CO-22", EN, BT(105), InGroup(21), &[BT(104)]),
+    either("BR-CO-23", EN, BT(139), InGroup(27), &[BT(140)]),
+    either("BR-CO-23", EN, BT(140), InGroup(27), &[BT(139)]),
+    either("BR-CO-24", EN, BT(144), InGroup(28), &[BT(145)]),
+    either("BR-CO-24", EN, BT(145), InGroup(28), &[BT(144)]),
+    either("BR-CO-26", EN, BT(29), Always, &[BT(30), BT(31)]),
+    either("BR-CO-26", EN, BT(30), Always, &[BT(29), BT(31)]),
+    either("BR-CO-26", EN, BT(31), Always, &[BT(29), BT(30)]),
+    duty("BR-S-01", EN, BG(23), When),
+    either("BR-S-02", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-S-02", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-S-02", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-S-03", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-S-03", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-S-03", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-S-04", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-S-04", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-S-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-Z-01", EN, BG(23), When),
+    either("BR-Z-02", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-Z-02", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-Z-02", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-Z-03", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-Z-03", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-Z-03", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-Z-04", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-Z-04", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-Z-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-E-01", EN, BG(23), When),
+    either("BR-E-02", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-E-02", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-E-02", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-E-03", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-E-03", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-E-03", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-E-04", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-E-04", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-E-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-E-10", EN, BT(121), When, &[BT(120)]),
+    either("BR-E-10", EN, BT(120), When, &[BT(121)]),
+    duty("BR-AE-01", EN, BG(23), When),
+    either("BR-AE-02", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-AE-02", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-AE-02", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-AE-02", EN, BT(48), When, &[BT(47)]),
+    either("BR-AE-02", EN, BT(47), When, &[BT(48)]),
+    either("BR-AE-03", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-AE-03", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-AE-03", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-AE-03", EN, BT(48), When, &[BT(47)]),
+    either("BR-AE-03", EN, BT(47), When, &[BT(48)]),
+    either("BR-AE-04", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-AE-04", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-AE-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-AE-04", EN, BT(48), When, &[BT(47)]),
+    either("BR-AE-04", EN, BT(47), When, &[BT(48)]),
+    either("BR-AE-10", EN, BT(121), When, &[BT(120)]),
+    either("BR-AE-10", EN, BT(120), When, &[BT(121)]),
+    duty("BR-IC-01", EN, BG(23), When),
+    either("BR-IC-02", EN, BT(31), When, &[BT(63)]),
+    either("BR-IC-02", EN, BT(63), When, &[BT(31)]),
+    duty("BR-IC-02", EN, BT(48), When),
+    either("BR-IC-03", EN, BT(31), When, &[BT(63)]),
+    either("BR-IC-03", EN, BT(63), When, &[BT(31)]),
+    duty("BR-IC-03", EN, BT(48), When),
+    either("BR-IC-04", EN, BT(31), When, &[BT(63)]),
+    either("BR-IC-04", EN, BT(63), When, &[BT(31)]),
+    duty("BR-IC-04", EN, BT(48), When),
+    either("BR-IC-10", EN, BT(121), When, &[BT(120)]),
+    either("BR-IC-10", EN, BT(120), When, &[BT(121)]),
+    either("BR-IC-11", EN, BT(72), When, &[BG(14)]),
+    either("BR-IC-11", EN, BG(14), When, &[BT(72)]),
+    duty("BR-IC-12", EN, BT(80), When),
+    duty("BR-G-01", EN, BG(23), When),
+    either("BR-G-02", EN, BT(31), When, &[BT(63)]),
+    either("BR-G-02", EN, BT(63), When, &[BT(31)]),
+    either("BR-G-03", EN, BT(31), When, &[BT(63)]),
+    either("BR-G-03", EN, BT(63), When, &[BT(31)]),
+    either("BR-G-04", EN, BT(31), When, &[BT(63)]),
+    either("BR-G-04", EN, BT(63), When, &[BT(31)]),
+    either("BR-G-10", EN, BT(121), When, &[BT(120)]),
+    either("BR-G-10", EN, BT(120), When, &[BT(121)]),
+    duty("BR-O-01", EN, BG(23), When),
+    either("BR-O-10", EN, BT(121), When, &[BT(120)]),
+    either("BR-O-10", EN, BT(120), When, &[BT(121)]),
+    duty("BR-IG-01", EN, BG(23), When),
+    either("BR-IG-02", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-IG-02", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-IG-02", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-IG-03", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-IG-03", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-IG-03", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-IG-04", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-IG-04", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-IG-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-IP-01", EN, BG(23), When),
+    either("BR-IP-02", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-IP-02", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-IP-02", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-IP-03", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-IP-03", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-IP-03", EN, BT(63), When, &[BT(31), BT(32)]),
+    either("BR-IP-04", EN, BT(31), When, &[BT(32), BT(63)]),
+    either("BR-IP-04", EN, BT(32), When, &[BT(31), BT(63)]),
+    either("BR-IP-04", EN, BT(63), When, &[BT(31), BT(32)]),
     duty("BR-DE-1", XR, BG(16), Always),
     duty("BR-DE-2", XR, BG(6), Always),
     duty("BR-DE-3", XR, BT(37), Always),
@@ -206,6 +320,78 @@ pub static NOT_DUTIES: &[(&str, &str)] = &[
         "BR-65",
         "the scheme of an identifier that is there, not the identifier",
     ),
+    ("BR-AE-05", "the VAT rate of the category"),
+    ("BR-AE-06", "the VAT rate of the category"),
+    ("BR-AE-07", "the VAT rate of the category"),
+    ("BR-AE-08", "a sum of the category"),
+    ("BR-AE-09", "the tax amount of the category"),
+    ("BR-B-01", "only an Italian invoice may use the category"),
+    ("BR-B-02", "categories that must not stand together"),
+    ("BR-CO-03", "two terms that exclude each other"),
+    ("BR-CO-05", "a code and a text that must agree"),
+    ("BR-CO-06", "a code and a text that must agree"),
+    ("BR-CO-07", "a code and a text that must agree"),
+    ("BR-CO-08", "a code and a text that must agree"),
+    ("BR-CO-09", "the form of a VAT identifier"),
+    ("BR-CO-10", "a sum of amounts"),
+    ("BR-CO-11", "a sum of amounts"),
+    ("BR-CO-12", "a sum of amounts"),
+    ("BR-CO-13", "a sum of amounts"),
+    ("BR-CO-14", "a sum of amounts"),
+    ("BR-CO-15", "a sum of amounts"),
+    ("BR-CO-16", "a sum of amounts"),
+    ("BR-CO-17", "a sum of amounts"),
+    ("BR-E-05", "the VAT rate of the category"),
+    ("BR-E-06", "the VAT rate of the category"),
+    ("BR-E-07", "the VAT rate of the category"),
+    ("BR-E-08", "a sum of the category"),
+    ("BR-E-09", "the tax amount of the category"),
+    ("BR-G-05", "the VAT rate of the category"),
+    ("BR-G-06", "the VAT rate of the category"),
+    ("BR-G-07", "the VAT rate of the category"),
+    ("BR-G-08", "a sum of the category"),
+    ("BR-G-09", "the tax amount of the category"),
+    ("BR-IC-05", "the VAT rate of the category"),
+    ("BR-IC-06", "the VAT rate of the category"),
+    ("BR-IC-07", "the VAT rate of the category"),
+    ("BR-IC-08", "a sum of the category"),
+    ("BR-IC-09", "the tax amount of the category"),
+    ("BR-IG-05", "the VAT rate of the category"),
+    ("BR-IG-06", "the VAT rate of the category"),
+    ("BR-IG-07", "the VAT rate of the category"),
+    ("BR-IG-08", "a sum of the category"),
+    ("BR-IG-09", "the tax amount of the category"),
+    ("BR-IG-10", "an exemption reason that must not be there"),
+    ("BR-IP-05", "the VAT rate of the category"),
+    ("BR-IP-06", "the VAT rate of the category"),
+    ("BR-IP-07", "the VAT rate of the category"),
+    ("BR-IP-08", "a sum of the category"),
+    ("BR-IP-09", "the tax amount of the category"),
+    ("BR-IP-10", "an exemption reason that must not be there"),
+    ("BR-O-02", "terms or groups that must not be there"),
+    ("BR-O-03", "terms or groups that must not be there"),
+    ("BR-O-04", "terms or groups that must not be there"),
+    ("BR-O-05", "terms or groups that must not be there"),
+    ("BR-O-06", "terms or groups that must not be there"),
+    ("BR-O-07", "terms or groups that must not be there"),
+    ("BR-O-08", "a sum of the category"),
+    ("BR-O-09", "the tax amount of the category"),
+    ("BR-O-11", "terms or groups that must not be there"),
+    ("BR-O-12", "terms or groups that must not be there"),
+    ("BR-O-13", "terms or groups that must not be there"),
+    ("BR-O-14", "terms or groups that must not be there"),
+    ("BR-S-05", "the VAT rate of the category"),
+    ("BR-S-06", "the VAT rate of the category"),
+    ("BR-S-07", "the VAT rate of the category"),
+    ("BR-S-08", "a sum of the category"),
+    ("BR-S-09", "the tax amount of the category"),
+    ("BR-S-10", "an exemption reason that must not be there"),
+    ("BR-Z-05", "the VAT rate of the category"),
+    ("BR-Z-06", "the VAT rate of the category"),
+    ("BR-Z-07", "the VAT rate of the category"),
+    ("BR-Z-08", "a sum of the category"),
+    ("BR-Z-09", "the tax amount of the category"),
+    ("BR-Z-10", "an exemption reason that must not be there"),
     ("BR-DE-17", "a warning on which invoice type codes to use"),
     (
         "BR-DE-18",
@@ -278,6 +464,33 @@ pub static NOT_DUTIES: &[(&str, &str)] = &[
 pub const XRECHNUNG_INVOICE_TYPE_CODES: [&str; 8] =
     ["326", "380", "384", "389", "381", "875", "876", "877"];
 
+/// The VAT category (UNTDID 5305) the rules of each family are about, by the
+/// beginning of their identifiers: the rules of `BR-IC` are those of the
+/// intra-community supply, `K`; of `BR-IG`, IGIC, `L`; of `BR-IP`, IPSI, `M`, as
+/// the UBL rules test them (the CII rules swap the two, a slip their tests
+/// hold as such).
+pub const CATEGORY_FAMILIES: [(&str, &str); 10] = [
+    ("BR-S-", "S"),
+    ("BR-Z-", "Z"),
+    ("BR-E-", "E"),
+    ("BR-AE-", "AE"),
+    ("BR-IC-", "K"),
+    ("BR-G-", "G"),
+    ("BR-O-", "O"),
+    ("BR-IG-", "L"),
+    ("BR-IP-", "M"),
+    ("BR-B-", "B"),
+];
+
+/// The VAT category a rule is about, if it is a rule of a VAT category.
+#[must_use]
+pub fn category_of(rule: &str) -> Option<&'static str> {
+    CATEGORY_FAMILIES
+        .iter()
+        .find(|(family, _)| rule.starts_with(family))
+        .map(|(_, category)| *category)
+}
+
 /// The demands that hold under a profile: those of its own rule sets and,
 /// under XRechnung, those of EN 16931 as well.
 pub fn duties_under(profile: Profile) -> impl Iterator<Item = &'static Duty> {
@@ -291,19 +504,29 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES, duties_under,
+        DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES, category_of,
+        duties_under,
     };
     use crate::{Profile, RuleSet, Syntax};
 
     const ASSERTION: &str = "assert";
     const REPORT: &str = "report";
 
-    /// Whether a rule belongs to the families the table covers: `BR-n` of
-    /// EN 16931, `BR-DE-…` of XRechnung, and the Peppol rules XRechnung
-    /// applies.
+    /// Whether a rule belongs to the families the table covers: `BR-n` and
+    /// [`FAMILIES`] of EN 16931, `BR-DE-…` of XRechnung, and the Peppol rules
+    /// XRechnung applies.
+    /// The families of EN 16931 beyond `BR-n`: the conditions between terms
+    /// (`BR-CO`) and the rules of each VAT category. The rules of code lists
+    /// (`BR-CL`) and of decimals (`BR-DEC`) demand no term and stay out.
+    const FAMILIES: [&str; 11] = [
+        "BR-CO-", "BR-S-", "BR-Z-", "BR-E-", "BR-AE-", "BR-IC-", "BR-G-", "BR-O-", "BR-IG-",
+        "BR-IP-", "BR-B-",
+    ];
+
     fn covered(rule: &str) -> bool {
         rule.starts_with("BR-DE-")
             || rule.starts_with("PEPPOL-EN16931-R")
+            || FAMILIES.iter().any(|family| rule.starts_with(family))
             || rule
                 .strip_prefix("BR-")
                 .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
@@ -520,6 +743,44 @@ mod tests {
                 codes = quoted(named.1);
             }
             assert_eq!(codes, XRECHNUNG_INVOICE_TYPE_CODES, "{set:?}: {test}");
+        }
+    }
+
+    /// The families the CII rules swap the category of, by a slip of their
+    /// publisher: there `BR-IG` tests IPSI (`M`) and `BR-IP` IGIC (`L`).
+    const SWAPPED_IN_CII: [(&str, &str); 2] = [("BR-IG-", "M"), ("BR-IP-", "L")];
+
+    /// Every demand of a rule of a VAT category names that category's code
+    /// in its test or in the context of its rule, in both syntaxes.
+    #[test]
+    fn every_rule_of_a_category_is_about_that_category() {
+        for set in [RuleSet::En16931Ubl, RuleSet::En16931Cii] {
+            for file in set.info().files() {
+                let document = roxmltree::Document::parse(file.text)
+                    .unwrap_or_else(|error| unreachable!("{}: {error}", file.name));
+                for duty in DUTIES {
+                    let Some(category) = category_of(duty.rule) else {
+                        continue;
+                    };
+                    let swapped = SWAPPED_IN_CII
+                        .iter()
+                        .find(|(family, _)| {
+                            set == RuleSet::En16931Cii && duty.rule.starts_with(family)
+                        })
+                        .map(|(_, code)| *code);
+                    let quoted = format!("'{}'", swapped.unwrap_or(category));
+                    let node = document
+                        .descendants()
+                        .find(|node| node.attribute("id") == Some(duty.rule))
+                        .unwrap_or_else(|| unreachable!("no {} in {set:?}", duty.rule));
+                    let context = node.parent().and_then(|rule| rule.attribute("context"));
+                    let said = [node.attribute("test"), context]
+                        .into_iter()
+                        .flatten()
+                        .any(|text| text.contains(&quoted));
+                    assert!(said, "{} does not name {quoted} in {set:?}", duty.rule);
+                }
+            }
         }
     }
 
