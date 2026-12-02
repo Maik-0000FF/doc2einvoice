@@ -621,11 +621,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The codes a coded place suggests while the user types: those its help
   // lists, then every other code the standard allows, named where the
   // system names them.
+  // They are built once for each term, profile and language and kept: a
+  // draft of many lines shows a unit field in each, with some 2000 codes.
+  // A plain map on purpose: it is filled while the form is drawn and must not
+  // make that drawing start again, as a reactive map would.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const suggestionsMade = new Map<string, ComponentProps<typeof TextField>['suggestions']>();
+
   function suggestionsFor(slot: DraftSlot): ComponentProps<typeof TextField>['suggestions'] {
-    if (slot.term === null) {
+    if (slot.term === null || draft === undefined) {
       return undefined;
     }
     const { identifier } = slot.term;
+    const key = `${identifier} ${draft.profile} ${i18n.locale}`;
+    if (!suggestionsMade.has(key)) {
+      suggestionsMade.set(key, makeSuggestions(identifier));
+    }
+    return suggestionsMade.get(key);
+  }
+
+  function makeSuggestions(identifier: string): ComponentProps<typeof TextField>['suggestions'] {
     const entries = suggestionsOf(identifier, codesOf(identifier), (list, code) =>
       isSystemNamedList(list) ? i18n.systemCodeName(list, code) : undefined,
     );

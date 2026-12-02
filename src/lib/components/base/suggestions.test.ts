@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { prepare, suggest } from './suggestions.ts';
+import { keptInView, prepare, suggest } from './suggestions.ts';
 
 // The table of suggest (suggestions.ts), row by row.
 describe('suggest', () => {
@@ -40,5 +40,18 @@ describe('suggest', () => {
     expect(suggest(units, '', 2)).toMatchObject({ more: true });
     expect(codes('', 2)).toEqual(['H87', 'C62']);
     expect(suggest(units, 'kilo', 2)).toMatchObject({ more: false });
+  });
+});
+
+// The table of keptInView (suggestions.ts), row by row.
+describe('keptInView', () => {
+  it.each([
+    [0, 100, 40, 20, 0],
+    [0, 100, 90, 20, 10],
+    [50, 100, 20, 20, 20],
+    [50, 100, 50, 20, 50],
+    [0, 100, 0, 200, 0],
+  ])('stands at %d, seeing %d, for a row at %d of %d: %d', (scrolled, seen, top, height, kept) => {
+    expect(keptInView(scrolled, seen, top, height)).toBe(kept);
   });
 });

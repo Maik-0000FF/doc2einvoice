@@ -43,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { tick } from 'svelte';
 
   import Overlay from './Overlay.svelte';
-  import { prepare, suggest, type Suggestion } from './suggestions.ts';
+  import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
   import Tooltip from './Tooltip.svelte';
 
   const {
@@ -120,6 +120,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let marked = $state(-1);
   let input = $state<HTMLInputElement>();
   let around = $state<HTMLElement>();
+  let list = $state<HTMLElement>();
   const prepared = $derived(suggestions === undefined ? [] : prepare(suggestions.entries));
 
   // `value` is read once here on purpose: the effect below follows it.
@@ -188,6 +189,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     closeList();
     void commit();
   }
+
+  // The marked row stays in view of the list, which scrolls past a dozen
+  // rows: it is scrolled to where the row is wholly seen, as the model keeps
+  // the chosen row in view.
+  $effect(() => {
+    const box: HTMLElement | null | undefined = list;
+    const row = marked >= 0 && shownList ? box?.children.item(marked) : null;
+    if (!(box instanceof HTMLElement) || !(row instanceof HTMLElement)) {
+      return;
+    }
+    box.scrollTop = keptInView(box.scrollTop, box.clientHeight, row.offsetTop, row.offsetHeight);
+  });
 
   // The keys of the list; true where the key was the list's to take.
   function listKey(event: KeyboardEvent): boolean {
@@ -289,6 +302,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       open={shownList}
       anchor={input}
       {around}
+      bind:element={list}
       id={listId}
       role="listbox"
       aria-label={suggestions.label}
@@ -315,7 +329,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           <span class="text-field__code">{item.code}</span>
           {#if item.name !== undefined}
-            <span class="text-field__name">{item.name}</span>
+            <span class="text-field__name">
+              {item.name}{#if item.note !== undefined}<span class="text-field__note">
+                  {` · ${item.note}`}
+                </span>{/if}
+            </span>
           {/if}
         </li>
       {/each}
@@ -348,6 +366,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .text-field__name {
     color: var(--color-text-muted);
+  }
+
+  /* What is said of a code stands after its name in the accent, as in the
+     help of a field. */
+  .text-field__note {
+    color: var(--color-accent);
   }
 
   .text-field__more {

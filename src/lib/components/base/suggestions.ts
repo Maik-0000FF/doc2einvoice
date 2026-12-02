@@ -66,3 +66,28 @@ export function suggest(
         ];
   return { items: matches.slice(0, most), more: matches.length > most };
 }
+
+/**
+ * Where a list that scrolls stands so that a row of it is wholly seen,
+ * moved as little as it takes: the row at the top where it lies above,
+ * at the bottom where it lies below, else where the list stands.
+ *
+ * | Scrolled | Seen | Row (top, height) | Scrolled then        |
+ * | -------- | ---- | ----------------- | -------------------- |
+ * | 0        | 100  | 40, 20            | 0: wholly seen       |
+ * | 0        | 100  | 90, 20            | 10: brought up       |
+ * | 50       | 100  | 20, 20            | 20: brought down     |
+ * | 50       | 100  | 50, 20            | 50: at the top edge  |
+ * | 0        | 100  | 0, 200            | 0: higher than seen, its top kept |
+ */
+export function keptInView(
+  scrolled: number,
+  seen: number,
+  rowTop: number,
+  rowHeight: number,
+): number {
+  if (rowTop < scrolled || rowHeight > seen) {
+    return rowTop;
+  }
+  return rowTop + rowHeight > scrolled + seen ? rowTop + rowHeight - seen : scrolled;
+}

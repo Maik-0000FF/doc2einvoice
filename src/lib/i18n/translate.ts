@@ -170,13 +170,15 @@ const namers = new Map<string, Intl.DisplayNames>();
 /**
  * The name of a country or a currency in the given language, as the system
  * names it, by its code. The names may differ a little from one system to
- * the next; a code the system does not know is shown as it is.
+ * the next; a code the system does not know, or holds to be no code at all,
+ * is shown as it is.
  *
  * | List       | Code  | Name (German)  |
  * | ---------- | ----- | -------------- |
  * | `country`  | `DE`  | Deutschland    |
  * | `country`  | `GR`  | Griechenland   |
  * | `country`  | `XX`  | `XX`           |
+ * | `country`  | `1A`  | `1A`: Kosovo in the standard, which the system refuses as a code |
  * | `currency` | `EUR` | Euro           |
  * | `currency` | `XXY` | `XXY`          |
  */
@@ -187,7 +189,15 @@ export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: 
     namer = new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'code' });
     namers.set(key, namer);
   }
-  return namer.of(code) ?? code;
+  try {
+    return namer.of(code) ?? code;
+  } catch (error) {
+    // A code that is not of the form of the list, as `1A`: shown as it is.
+    if (error instanceof RangeError) {
+      return code;
+    }
+    throw error;
+  }
 }
 
 /** Whether an identifier is that of a business group, such as `BG-25`. */
