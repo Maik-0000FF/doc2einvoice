@@ -108,7 +108,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       // The cut is taken off to measure the frame's own height; the content
       // keeps where it was scrolled to, which the browser would otherwise
       // reset while nothing is cut.
-      const scrolled = element?.scrollTop ?? 0;
+      // The content is gone once the box closes, while a last report of a
+      // change of size may still come; then there is nothing to keep.
+      const content: HTMLElement | null | undefined = element;
+      const scrolled = content instanceof HTMLElement ? content.scrollTop : 0;
       box.style.maxHeight = '';
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
@@ -122,8 +125,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
       }
-      if (element !== undefined) {
-        element.scrollTop = scrolled;
+      if (content instanceof HTMLElement) {
+        content.scrollTop = scrolled;
       }
       place = { ...placed, top: placed.top - gap };
     };

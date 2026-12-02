@@ -1495,8 +1495,8 @@ mod tests {
 
     /// The file that lists the codes the help of a field shows with the
     /// names the system gives them in the language of the interface: the
-    /// member states of the European Union and the common currencies. The
-    /// help points to the full help for every other code.
+    /// member states of the European Union and the common currencies; every
+    /// other code is valid as well.
     const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
 
     /// The codes the interface names, by the name of their list.
