@@ -60,19 +60,32 @@ export interface DutyText {
 }
 
 /**
- * How the help says a demand, given how it names a profile, a group and a
- * condition. A demand that may be met by another term says that as well.
+ * Whether a business group must be in every invoice under a profile, as
+ * the seller's postal address must; then a value demanded in it is
+ * demanded in every invoice as well.
+ */
+export function groupRequired(group: string, profile: ProfileKind): boolean {
+  return dutiesOf(group, profile).some((duty) => duty.need === 'always');
+}
+
+/**
+ * How the help says a demand under the profile of the draft, given how it
+ * names a profile, a group and a condition. A demand that may be met by
+ * another term says that as well.
  *
- * | Need        | Says                                                    |
- * | ----------- | ------------------------------------------------------- |
- * | always      | required in the profile, with the rule                  |
- * | inGroup     | required in every occurrence of the group, with the rule |
- * | when        | required if its condition holds, with the rule          |
- * | when, without words for its condition | required under a condition, with the rule: never read as always |
- * | any, `or`   | and what will do instead                                |
+ * | Need        | Its group                     | Says                                          |
+ * | ----------- | ----------------------------- | --------------------------------------------- |
+ * | always      | –                             | required, with the rule                       |
+ * | inGroup     | required, occurs once         | required, with the rule: the group is always there |
+ * | inGroup     | required, repeats (the lines) | required in every one of the group            |
+ * | inGroup     | not required                  | required in every one of the group the invoice has |
+ * | when        | –                             | required if its condition holds               |
+ * | when, without words for its condition | – | required under a condition: never read as always |
+ * | any, `or`   | –                             | and what will do instead                      |
  */
 export function dutyTexts(
   duty: DutyView,
+  profile: ProfileKind,
   name: {
     readonly profile: (profile: ProfileKind) => string;
     readonly group: (identifier: string) => string;
@@ -84,14 +97,23 @@ export function dutyTexts(
   const condition = Object.hasOwn(CONDITION_KEYS, duty.rule)
     ? CONDITION_KEYS[duty.rule]
     : undefined;
-  const main: DutyText =
-    duty.need === 'inGroup' && duty.group !== null
-      ? { key: 'draft.duty.inGroup', values: { ...base, group: name.group(duty.group) } }
-      : duty.need === 'when' && condition !== undefined
-        ? { key: 'draft.duty.when', values: { ...base, condition: name.condition(condition) } }
-        : duty.need === 'when'
-          ? { key: 'draft.duty.whenUnstated', values: base }
-          : { key: 'draft.duty.always', values: base };
+  const main = ((): DutyText => {
+    if (duty.need === 'inGroup' && duty.group !== null) {
+      const values = { ...base, group: name.group(duty.group) };
+      if (!groupRequired(duty.group, profile)) {
+        return { key: 'draft.duty.inGroup', values };
+      }
+      return duty.repeats
+        ? { key: 'draft.duty.inEvery', values }
+        : { key: 'draft.duty.always', values: base };
+    }
+    if (duty.need === 'when') {
+      return condition === undefined
+        ? { key: 'draft.duty.whenUnstated', values: base }
+        : { key: 'draft.duty.when', values: { ...base, condition: name.condition(condition) } };
+    }
+    return { key: 'draft.duty.always', values: base };
+  })();
   return duty.or.length === 0
     ? [main]
     : [main, { key: 'draft.duty.or', values: { others: name.subjects(duty.or) } }];

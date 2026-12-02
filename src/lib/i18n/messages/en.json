@@ -139,6 +139,7 @@
   "draft.help.example": "Example in your notation: {example}",
   "draft.duty.always": "Required in {profile} ({rule}).",
   "draft.duty.inGroup": "Required in {profile} in every “{group}” the invoice has ({rule}).",
+  "draft.duty.inEvery": "Required in {profile} in every “{group}” ({rule}).",
   "draft.duty.when": "Required in {profile} if {condition} ({rule}).",
   "draft.duty.whenUnstated": "Required in {profile} under a condition ({rule}).",
   "draft.duty.or": "Instead of it, this will do as well: {others}.",

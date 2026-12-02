@@ -139,6 +139,7 @@
   "draft.help.example": "Beispiel in Ihrer Schreibweise: {example}",
   "draft.duty.always": "Pflicht in {profile} ({rule}).",
   "draft.duty.inGroup": "Pflicht in {profile} in jeder Gruppe „{group}“, die die Rechnung enthält ({rule}).",
+  "draft.duty.inEvery": "Pflicht in {profile} in jeder Gruppe „{group}“ ({rule}).",
   "draft.duty.when": "Pflicht in {profile}, wenn {condition} ({rule}).",
   "draft.duty.whenUnstated": "Pflicht in {profile} unter einer Bedingung ({rule}).",
   "draft.duty.or": "Stattdessen genügt auch: {others}.",

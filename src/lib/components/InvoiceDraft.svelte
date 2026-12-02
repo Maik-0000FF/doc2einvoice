@@ -632,7 +632,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return [];
     }
     return dutiesOf(identifier, draft.profile).flatMap((duty) =>
-      dutyTexts(duty, {
+      dutyTexts(duty, draft.profile, {
         profile: (profile) => i18n.t(PROFILE_KEYS[profile]),
         group: (group) => i18n.groupName(group),
         condition: (key) => i18n.t(key),

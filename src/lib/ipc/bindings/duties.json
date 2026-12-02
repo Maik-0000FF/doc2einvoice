@@ -5,6 +5,7 @@
     "subject": "BT-24",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -13,6 +14,7 @@
     "subject": "BT-1",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -21,6 +23,7 @@
     "subject": "BT-2",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -29,6 +32,7 @@
     "subject": "BT-3",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -37,6 +41,7 @@
     "subject": "BT-5",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -45,6 +50,7 @@
     "subject": "BT-27",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -53,6 +59,7 @@
     "subject": "BT-44",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -61,6 +68,7 @@
     "subject": "BG-5",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -69,6 +77,7 @@
     "subject": "BT-40",
     "need": "inGroup",
     "group": "BG-5",
+    "repeats": false,
     "or": []
   },
   {
@@ -77,6 +86,7 @@
     "subject": "BG-8",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -85,6 +95,7 @@
     "subject": "BT-55",
     "need": "inGroup",
     "group": "BG-8",
+    "repeats": false,
     "or": []
   },
   {
@@ -93,6 +104,7 @@
     "subject": "BT-106",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -101,6 +113,7 @@
     "subject": "BT-109",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -109,6 +122,7 @@
     "subject": "BT-112",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -117,6 +131,7 @@
     "subject": "BT-115",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -125,6 +140,7 @@
     "subject": "BG-25",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -133,6 +149,7 @@
     "subject": "BT-59",
     "need": "inGroup",
     "group": "BG-10",
+    "repeats": false,
     "or": []
   },
   {
@@ -141,6 +158,7 @@
     "subject": "BT-62",
     "need": "inGroup",
     "group": "BG-11",
+    "repeats": false,
     "or": []
   },
   {
@@ -149,6 +167,7 @@
     "subject": "BG-12",
     "need": "inGroup",
     "group": "BG-11",
+    "repeats": false,
     "or": []
   },
   {
@@ -157,6 +176,7 @@
     "subject": "BT-69",
     "need": "inGroup",
     "group": "BG-11",
+    "repeats": false,
     "or": []
   },
   {
@@ -165,6 +185,7 @@
     "subject": "BT-126",
     "need": "inGroup",
     "group": "BG-25",
+    "repeats": true,
     "or": []
   },
   {
@@ -173,6 +194,7 @@
     "subject": "BT-129",
     "need": "inGroup",
     "group": "BG-25",
+    "repeats": true,
     "or": []
   },
   {
@@ -181,6 +203,7 @@
     "subject": "BT-130",
     "need": "inGroup",
     "group": "BG-25",
+    "repeats": true,
     "or": []
   },
   {
@@ -189,6 +212,7 @@
     "subject": "BT-131",
     "need": "inGroup",
     "group": "BG-25",
+    "repeats": true,
     "or": []
   },
   {
@@ -197,6 +221,7 @@
     "subject": "BT-153",
     "need": "inGroup",
     "group": "BG-25",
+    "repeats": true,
     "or": []
   },
   {
@@ -205,6 +230,7 @@
     "subject": "BT-146",
     "need": "inGroup",
     "group": "BG-25",
+    "repeats": true,
     "or": []
   },
   {
@@ -213,6 +239,7 @@
     "subject": "BT-92",
     "need": "inGroup",
     "group": "BG-20",
+    "repeats": true,
     "or": []
   },
   {
@@ -221,6 +248,7 @@
     "subject": "BT-95",
     "need": "inGroup",
     "group": "BG-20",
+    "repeats": true,
     "or": []
   },
   {
@@ -229,6 +257,7 @@
     "subject": "BT-97",
     "need": "inGroup",
     "group": "BG-20",
+    "repeats": true,
     "or": [
       "BT-98"
     ]
@@ -239,6 +268,7 @@
     "subject": "BT-98",
     "need": "inGroup",
     "group": "BG-20",
+    "repeats": true,
     "or": [
       "BT-97"
     ]
@@ -249,6 +279,7 @@
     "subject": "BT-99",
     "need": "inGroup",
     "group": "BG-21",
+    "repeats": true,
     "or": []
   },
   {
@@ -257,6 +288,7 @@
     "subject": "BT-102",
     "need": "inGroup",
     "group": "BG-21",
+    "repeats": true,
     "or": []
   },
   {
@@ -265,6 +297,7 @@
     "subject": "BT-104",
     "need": "inGroup",
     "group": "BG-21",
+    "repeats": true,
     "or": [
       "BT-105"
     ]
@@ -275,6 +308,7 @@
     "subject": "BT-105",
     "need": "inGroup",
     "group": "BG-21",
+    "repeats": true,
     "or": [
       "BT-104"
     ]
@@ -285,6 +319,7 @@
     "subject": "BT-136",
     "need": "inGroup",
     "group": "BG-27",
+    "repeats": true,
     "or": []
   },
   {
@@ -293,6 +328,7 @@
     "subject": "BT-139",
     "need": "inGroup",
     "group": "BG-27",
+    "repeats": true,
     "or": [
       "BT-140"
     ]
@@ -303,6 +339,7 @@
     "subject": "BT-140",
     "need": "inGroup",
     "group": "BG-27",
+    "repeats": true,
     "or": [
       "BT-139"
     ]
@@ -313,6 +350,7 @@
     "subject": "BT-141",
     "need": "inGroup",
     "group": "BG-28",
+    "repeats": true,
     "or": []
   },
   {
@@ -321,6 +359,7 @@
     "subject": "BT-144",
     "need": "inGroup",
     "group": "BG-28",
+    "repeats": true,
     "or": [
       "BT-145"
     ]
@@ -331,6 +370,7 @@
     "subject": "BT-145",
     "need": "inGroup",
     "group": "BG-28",
+    "repeats": true,
     "or": [
       "BT-144"
     ]
@@ -341,6 +381,7 @@
     "subject": "BT-116",
     "need": "inGroup",
     "group": "BG-23",
+    "repeats": true,
     "or": []
   },
   {
@@ -349,6 +390,7 @@
     "subject": "BT-117",
     "need": "inGroup",
     "group": "BG-23",
+    "repeats": true,
     "or": []
   },
   {
@@ -357,6 +399,7 @@
     "subject": "BT-118",
     "need": "inGroup",
     "group": "BG-23",
+    "repeats": true,
     "or": []
   },
   {
@@ -365,6 +408,7 @@
     "subject": "BT-119",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -373,6 +417,7 @@
     "subject": "BT-81",
     "need": "inGroup",
     "group": "BG-16",
+    "repeats": false,
     "or": []
   },
   {
@@ -381,6 +426,7 @@
     "subject": "BT-84",
     "need": "inGroup",
     "group": "BG-17",
+    "repeats": true,
     "or": []
   },
   {
@@ -389,6 +435,7 @@
     "subject": "BT-122",
     "need": "inGroup",
     "group": "BG-24",
+    "repeats": true,
     "or": []
   },
   {
@@ -397,6 +444,7 @@
     "subject": "BT-111",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -405,6 +453,7 @@
     "subject": "BT-160",
     "need": "inGroup",
     "group": "BG-32",
+    "repeats": true,
     "or": []
   },
   {
@@ -413,6 +462,7 @@
     "subject": "BT-161",
     "need": "inGroup",
     "group": "BG-32",
+    "repeats": true,
     "or": []
   },
   {
@@ -421,6 +471,7 @@
     "subject": "BT-25",
     "need": "inGroup",
     "group": "BG-3",
+    "repeats": true,
     "or": []
   },
   {
@@ -429,6 +480,7 @@
     "subject": "BT-63",
     "need": "inGroup",
     "group": "BG-11",
+    "repeats": false,
     "or": []
   },
   {
@@ -437,6 +489,7 @@
     "subject": "BT-80",
     "need": "inGroup",
     "group": "BG-15",
+    "repeats": false,
     "or": []
   },
   {
@@ -445,6 +498,7 @@
     "subject": "BT-84",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -453,6 +507,7 @@
     "subject": "BG-16",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -461,6 +516,7 @@
     "subject": "BG-6",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -469,6 +525,7 @@
     "subject": "BT-37",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -477,6 +534,7 @@
     "subject": "BT-38",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -485,6 +543,7 @@
     "subject": "BT-41",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -493,6 +552,7 @@
     "subject": "BT-42",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -501,6 +561,7 @@
     "subject": "BT-43",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -509,6 +570,7 @@
     "subject": "BT-52",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -517,6 +579,7 @@
     "subject": "BT-53",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -525,6 +588,7 @@
     "subject": "BT-77",
     "need": "inGroup",
     "group": "BG-15",
+    "repeats": false,
     "or": []
   },
   {
@@ -533,6 +597,7 @@
     "subject": "BT-78",
     "need": "inGroup",
     "group": "BG-15",
+    "repeats": false,
     "or": []
   },
   {
@@ -541,6 +606,7 @@
     "subject": "BT-119",
     "need": "inGroup",
     "group": "BG-23",
+    "repeats": true,
     "or": []
   },
   {
@@ -549,6 +615,7 @@
     "subject": "BT-10",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -557,6 +624,7 @@
     "subject": "BT-31",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": [
       "BT-32",
       "BG-11"
@@ -568,6 +636,7 @@
     "subject": "BT-32",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": [
       "BT-31",
       "BG-11"
@@ -579,6 +648,7 @@
     "subject": "BG-11",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": [
       "BT-31",
       "BT-32"
@@ -590,6 +660,7 @@
     "subject": "BG-17",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -598,6 +669,7 @@
     "subject": "BG-18",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -606,6 +678,7 @@
     "subject": "BG-19",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -614,6 +687,7 @@
     "subject": "BT-90",
     "need": "inGroup",
     "group": "BG-19",
+    "repeats": false,
     "or": []
   },
   {
@@ -622,6 +696,7 @@
     "subject": "BT-91",
     "need": "inGroup",
     "group": "BG-19",
+    "repeats": false,
     "or": []
   },
   {
@@ -630,6 +705,7 @@
     "subject": "BT-23",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -638,6 +714,7 @@
     "subject": "BT-49",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -646,6 +723,7 @@
     "subject": "BT-34",
     "need": "always",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -654,6 +732,7 @@
     "subject": "BT-93",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -662,6 +741,7 @@
     "subject": "BT-100",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -670,6 +750,7 @@
     "subject": "BT-137",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -678,6 +759,7 @@
     "subject": "BT-142",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -686,6 +768,7 @@
     "subject": "BT-94",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -694,6 +777,7 @@
     "subject": "BT-101",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -702,6 +786,7 @@
     "subject": "BT-138",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -710,6 +795,7 @@
     "subject": "BT-143",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   },
   {
@@ -718,6 +804,7 @@
     "subject": "BT-89",
     "need": "when",
     "group": null,
+    "repeats": false,
     "or": []
   }
 ]

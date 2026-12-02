@@ -29,6 +29,11 @@ need: NeedKind,
  */
 group: string | null, 
 /**
+ * Whether that group may occur more than once, as the lines of an
+ * invoice do; false where there is no group.
+ */
+repeats: boolean, 
+/**
  * What may stand instead: the rule is met by the subject or any of these.
  */
 or: Array<string>, };

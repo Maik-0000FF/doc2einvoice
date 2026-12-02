@@ -7,7 +7,7 @@ import { LOCALES } from '#lib/i18n/locale.ts';
 import { MESSAGES } from '#lib/i18n/translate.ts';
 import type { DutyView } from '#lib/ipc/bindings/DutyView.ts';
 
-import { CONDITION_KEYS, DUTIES, dutiesOf, dutyTexts } from './duties.ts';
+import { CONDITION_KEYS, DUTIES, dutiesOf, dutyTexts, groupRequired } from './duties.ts';
 
 // The table of dutiesOf (duties.ts), row by row.
 describe('dutiesOf', () => {
@@ -39,6 +39,19 @@ describe('the conditions of the demands', () => {
   });
 });
 
+// The table of groupRequired (duties.ts), row by row.
+describe('groupRequired', () => {
+  it.each([
+    ['BG-5', 'en16931', true],
+    ['BG-25', 'en16931', true],
+    ['BG-6', 'en16931', false],
+    ['BG-6', 'xrechnung', true],
+    ['BG-20', 'xrechnung', false],
+  ] as const)('says whether %s is required under %s: %s', (group, profile, required) => {
+    expect(groupRequired(group, profile)).toBe(required);
+  });
+});
+
 // The table of dutyTexts (duties.ts), row by row.
 describe('dutyTexts', () => {
   const name = {
@@ -53,27 +66,44 @@ describe('dutyTexts', () => {
     subject: 'BT-1',
     need: 'always',
     group: null,
+    repeats: false,
     or: [],
     ...fields,
   });
+  const base = { profile: 'EN16931', rule: 'BR-X' };
 
   it('says a demand in every invoice', () => {
-    expect(dutyTexts(duty({}), name)).toEqual([
-      { key: 'draft.duty.always', values: { profile: 'EN16931', rule: 'BR-X' } },
+    expect(dutyTexts(duty({}), 'en16931', name)).toEqual([
+      { key: 'draft.duty.always', values: base },
     ]);
   });
 
-  it('says a demand in every occurrence of a group', () => {
-    expect(dutyTexts(duty({ need: 'inGroup', group: 'BG-25' }), name)).toEqual([
-      {
-        key: 'draft.duty.inGroup',
-        values: { profile: 'EN16931', rule: 'BR-X', group: 'group BG-25' },
-      },
+  it('says a demand in a required group that occurs once as one in every invoice', () => {
+    expect(dutyTexts(duty({ need: 'inGroup', group: 'BG-5' }), 'en16931', name)).toEqual([
+      { key: 'draft.duty.always', values: base },
     ]);
+  });
+
+  it('says a demand in a required group that repeats as one in every occurrence', () => {
+    expect(
+      dutyTexts(duty({ need: 'inGroup', group: 'BG-25', repeats: true }), 'en16931', name),
+    ).toEqual([{ key: 'draft.duty.inEvery', values: { ...base, group: 'group BG-25' } }]);
+  });
+
+  it('says a demand in a group that may be missing as one in every one the invoice has', () => {
+    expect(dutyTexts(duty({ need: 'inGroup', group: 'BG-20' }), 'en16931', name)).toEqual([
+      { key: 'draft.duty.inGroup', values: { ...base, group: 'group BG-20' } },
+    ]);
+  });
+
+  it('takes the profile of the draft for whether the group is required', () => {
+    const contact = duty({ need: 'inGroup', group: 'BG-6' });
+    expect(dutyTexts(contact, 'en16931', name)[0]?.key).toBe('draft.duty.inGroup');
+    expect(dutyTexts(contact, 'xrechnung', name)[0]?.key).toBe('draft.duty.always');
   });
 
   it('says a demand under its condition', () => {
-    expect(dutyTexts(duty({ rule: 'BR-53', need: 'when' }), name)).toEqual([
+    expect(dutyTexts(duty({ rule: 'BR-53', need: 'when' }), 'en16931', name)).toEqual([
       {
         key: 'draft.duty.when',
         values: { profile: 'EN16931', rule: 'BR-53', condition: 'condition draft.duty.when.BR-53' },
@@ -82,11 +112,13 @@ describe('dutyTexts', () => {
   });
 
   it('never says a demand under an unworded condition as one in every invoice', () => {
-    expect(dutyTexts(duty({ need: 'when' }), name)[0]?.key).toBe('draft.duty.whenUnstated');
+    expect(dutyTexts(duty({ need: 'when' }), 'en16931', name)[0]?.key).toBe(
+      'draft.duty.whenUnstated',
+    );
   });
 
   it('says what will do instead', () => {
-    expect(dutyTexts(duty({ or: ['BT-98'] }), name)[1]).toEqual({
+    expect(dutyTexts(duty({ or: ['BT-98'] }), 'en16931', name)[1]).toEqual({
       key: 'draft.duty.or',
       values: { others: 'BT-98' },
     });

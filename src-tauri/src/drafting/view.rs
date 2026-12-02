@@ -680,6 +680,9 @@ pub struct DutyView {
     pub need: NeedKind,
     /// The group in each occurrence of which it is demanded, for `inGroup`.
     pub group: Option<String>,
+    /// Whether that group may occur more than once, as the lines of an
+    /// invoice do; false where there is no group.
+    pub repeats: bool,
     /// What may stand instead: the rule is met by the subject or any of these.
     pub or: Vec<String>,
 }
@@ -696,10 +699,14 @@ fn subject_id(subject: RuleSubject) -> String {
 
 impl From<&Duty> for DutyView {
     fn from(duty: &Duty) -> Self {
-        let (need, group) = match duty.need {
-            Need::Always => (NeedKind::Always, None),
-            Need::InGroup(number) => (NeedKind::InGroup, Some(group_id(number))),
-            Need::When => (NeedKind::When, None),
+        let (need, group, repeats) = match duty.need {
+            Need::Always => (NeedKind::Always, None, false),
+            Need::InGroup(number) => (
+                NeedKind::InGroup,
+                Some(group_id(number)),
+                group_by_number(number).is_some_and(|group| group.repeatable),
+            ),
+            Need::When => (NeedKind::When, None, false),
         };
         Self {
             rule: duty.rule.to_owned(),
@@ -707,6 +714,7 @@ impl From<&Duty> for DutyView {
             subject: subject_id(duty.subject),
             need,
             group,
+            repeats,
             or: duty.or.iter().copied().map(subject_id).collect(),
         }
     }
