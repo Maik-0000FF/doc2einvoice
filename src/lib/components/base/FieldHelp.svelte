@@ -3,8 +3,8 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one help of a field: a quiet mark beside its name that opens what
-  // belongs into the field, in a box over the content (Overlay.svelte, kind
+  // The one help of a field or of a group of the form: a quiet mark beside
+  // its name that opens what belongs into it, in a box over the content (Overlay.svelte, kind
   // `popover`), as the model opens the help of a setting. The texts are its
   // owner's; how the help opens, where it stands and what closes it are set
   // here.

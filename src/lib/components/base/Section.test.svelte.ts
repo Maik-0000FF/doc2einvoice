@@ -9,6 +9,9 @@
 // |                                    | shown                               |
 // | the heading clicked                | closed: rows hidden; again: open    |
 // | drawn anew after it was closed     | still closed                        |
+// | given a help                       | a mark beside the heading opens it, |
+// |                                    | and the heading still opens and closes |
+// | given none                         | no mark                             |
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,10 +23,17 @@ const ROWS = createRawSnippet(() => ({ render: () => '<p>rows</p>' }));
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 
-function draw(key: string): void {
+const HELP = {
+  label: 'Help on Theme',
+  hint: 'Shows what this group demands.',
+  identifier: 'BG-5',
+  paragraphs: ['Required in EN 16931 (BR-08).'],
+};
+
+function draw(key: string, help?: typeof HELP): void {
   target = document.createElement('div');
   document.body.append(target);
-  component = mount(Section, { target, props: { key, title: 'Theme', children: ROWS } });
+  component = mount(Section, { target, props: { key, title: 'Theme', help, children: ROWS } });
   flushSync();
 }
 
@@ -65,5 +75,25 @@ describe('Section', () => {
 
     draw('second');
     expect(heading()?.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('Section with a help', () => {
+  const mark = (): HTMLButtonElement | null =>
+    target.querySelector<HTMLButtonElement>('button[data-control="mark"]');
+
+  it('opens its help from a mark beside the heading, not in it', () => {
+    draw('helped', HELP);
+    expect(mark()?.getAttribute('aria-label')).toBe(HELP.label);
+    expect(heading()?.contains(mark())).toBe(false);
+    mark()?.click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(HELP.paragraphs[0]);
+    expect(heading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('shows no mark without a help', () => {
+    draw('plain');
+    expect(mark()).toBeNull();
   });
 });

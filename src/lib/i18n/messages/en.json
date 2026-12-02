@@ -136,6 +136,7 @@
   "draft.placeholder": "e.g. {example}",
   "field.help.label": "Help on {name}",
   "field.help.hint": "Shows what belongs into this field.",
+  "group.help.hint": "Shows what this group demands.",
   "draft.help.example": "Example in your notation: {example}",
   "draft.suggestions.label": "Codes for {name}",
   "draft.suggestions.more": "More codes match; type on to narrow them.",

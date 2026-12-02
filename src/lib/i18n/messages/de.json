@@ -136,6 +136,7 @@
   "draft.placeholder": "z. B. {example}",
   "field.help.label": "Hilfe zu {name}",
   "field.help.hint": "Zeigt, was in dieses Feld gehört.",
+  "group.help.hint": "Zeigt, was diese Gruppe verlangt.",
   "draft.help.example": "Beispiel in Ihrer Schreibweise: {example}",
   "draft.suggestions.label": "Codes für {name}",
   "draft.suggestions.more": "Weitere Codes passen; weiter tippen, um einzugrenzen.",
