@@ -14,7 +14,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click on the mark                         | opens, the focus goes into it              |
   // | click on the mark while it is open        | closes, the focus stays on the mark        |
   // | `show(from)`, as F1 in the field does     | opens, the focus goes into it              |
-  // | `show` while it is open                   | stays open, the focus goes into it         |
+  // | `show` while it is open, as F1 in it does | stays open, the focus goes into it; where  |
+  // |                                           | Escape sends the focus back stays the same |
   // | Escape in it, opened by the mark          | closes, the focus goes back to the mark    |
   // | Escape in it, opened by `show(from)`      | closes, the focus goes back to `from`      |
   // | Escape, `from` gone meanwhile             | closes, the focus goes back to the mark    |
@@ -66,9 +67,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // help was opened from.
   let from: HTMLElement | undefined;
 
-  /** Opens the help with the focus in it; Escape gives the focus back to `back`. */
+  /**
+   * Opens the help with the focus in it; Escape gives the focus back to
+   * `back`. Once open, it keeps where the focus goes back to: a key of help
+   * pressed in the help itself does not make the help that place.
+   */
   export function show(back?: HTMLElement): void {
-    from = back;
+    if (!open) {
+      from = back;
+    }
     open = true;
     focusHelp();
   }

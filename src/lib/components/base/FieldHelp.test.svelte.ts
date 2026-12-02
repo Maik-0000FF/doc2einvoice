@@ -147,7 +147,7 @@ describe('FieldHelp', () => {
     expect(help()).not.toBeNull();
   });
 
-  it('stays open on F1 while open, with the focus in it', async () => {
+  it('stays open on F1 while open, and Escape still brings the focus back to the field', async () => {
     draw(HELP);
     field().focus();
     key(field(), { key: 'F1' });
@@ -156,6 +156,10 @@ describe('FieldHelp', () => {
     await settle();
     expect(help()).not.toBeNull();
     expect(document.activeElement).toBe(help());
+    key(help() ?? target, { key: 'Escape' });
+    flushSync();
+    expect(help()).toBeNull();
+    expect(document.activeElement).toBe(field());
   });
 
   it('closes on a click beside it', async () => {
