@@ -217,7 +217,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pointer-events: auto;
   }
 
+  /* The content is the frame its rows are measured in: a row's offsetTop
+     counts from the top of the list, in the same terms as its scrolling. */
   .overlay__content {
+    position: relative;
     display: block;
     flex: 1 1 auto;
     min-height: 0;
