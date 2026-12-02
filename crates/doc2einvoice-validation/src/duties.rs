@@ -504,29 +504,31 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES, category_of,
-        duties_under,
+        CATEGORY_FAMILIES, DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES,
+        category_of, duties_under,
     };
     use crate::{Profile, RuleSet, Syntax};
 
     const ASSERTION: &str = "assert";
     const REPORT: &str = "report";
 
-    /// Whether a rule belongs to the families the table covers: `BR-n` and
-    /// [`FAMILIES`] of EN 16931, `BR-DE-…` of XRechnung, and the Peppol rules
-    /// XRechnung applies.
-    /// The families of EN 16931 beyond `BR-n`: the conditions between terms
-    /// (`BR-CO`) and the rules of each VAT category. The rules of code lists
-    /// (`BR-CL`) and of decimals (`BR-DEC`) demand no term and stay out.
-    const FAMILIES: [&str; 11] = [
-        "BR-CO-", "BR-S-", "BR-Z-", "BR-E-", "BR-AE-", "BR-IC-", "BR-G-", "BR-O-", "BR-IG-",
-        "BR-IP-", "BR-B-",
-    ];
+    /// The family of EN 16931 beyond `BR-n` that is no VAT category: the
+    /// conditions between terms. The families of the categories are those of
+    /// [`CATEGORY_FAMILIES`]. The rules of code lists (`BR-CL`) and of
+    /// decimals (`BR-DEC`) demand no term and stay out.
+    const CONDITIONS_FAMILY: &str = "BR-CO-";
 
+    /// Whether a rule belongs to the families the table covers: `BR-n`, the
+    /// conditions between terms and the rules of each VAT category of
+    /// EN 16931, `BR-DE-…` of XRechnung, and the Peppol rules XRechnung
+    /// applies.
     fn covered(rule: &str) -> bool {
         rule.starts_with("BR-DE-")
             || rule.starts_with("PEPPOL-EN16931-R")
-            || FAMILIES.iter().any(|family| rule.starts_with(family))
+            || rule.starts_with(CONDITIONS_FAMILY)
+            || CATEGORY_FAMILIES
+                .iter()
+                .any(|(family, _)| rule.starts_with(family))
             || rule
                 .strip_prefix("BR-")
                 .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
