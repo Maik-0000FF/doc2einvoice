@@ -281,13 +281,22 @@ function dayOf(text: string): Date | undefined {
 }
 
 /**
- * What is typed for the mark between the parts of a day: the mark itself,
- * any space for a space, and nothing for a mark of the writing direction.
+ * What is typed for the mark between the parts of a day: the mark itself and
+ * nothing for a mark of the writing direction. A space of the mark may be any
+ * of the spaces, and may be left out where the mark holds another character
+ * as well: `21.11.2026` for `21. 11. 2026`.
  */
 function markPattern(mark: string): string {
-  return Array.from(mark.replace(DIRECTION_MARKS, ''), (character) =>
-    DAY_SPACES.includes(character) ? `[${DAY_SPACES}]` : escaped(character),
-  ).join('');
+  const characters = Array.from(mark.replace(DIRECTION_MARKS, ''));
+  const onlySpaces = characters.every((character) => DAY_SPACES.includes(character));
+  return characters
+    .map((character) => {
+      if (!DAY_SPACES.includes(character)) {
+        return escaped(character);
+      }
+      return onlySpaces ? `[${DAY_SPACES}]` : `[${DAY_SPACES}]?`;
+    })
+    .join('');
 }
 
 /** What reading a typed day gave. */
@@ -296,7 +305,9 @@ export type ReadDay =
 
 /**
  * A day the user typed, in the short form of the notation, as a day of the
- * draft. The form of the draft is taken as well: it cannot be mistaken.
+ * draft. What has the shape of the notation is read as the notation means
+ * it, and only so. The form of the draft is taken where the notation has
+ * another shape.
  *
  * | Typed                        | Result                                |
  * | ---------------------------- | ------------------------------------- |
@@ -306,7 +317,9 @@ export type ReadDay =
  * | `05/06/2026` (`en-US`)       | `2026-05-06`                          |
  * | `21/11/2026` (`th-TH`)       | `2026-11-21`: the year is taken as typed |
  * | `21/11/2569` (`th-TH`)       | `2569-11-21`: likewise, no calendar is guessed |
- * | `2026-11-21` (any)           | `2026-11-21`                          |
+ * | `2026-11-21` (`de-DE`)       | `2026-11-21`: the form of the draft   |
+ * | `2026-02-01` (`ky`)          | `2026-01-02`: the notation writes year, day, month with hyphens, and it goes first |
+ * | `2026-11-21` (`ky`)          | unreadable: no month 21, and the form of the draft is not tried after the notation |
  * | `30.02.2026`                 | unreadable: no such day               |
  * | `21.11.26`                   | unreadable: the year has four digits  |
  * | `21/11/2026` (`de-DE`)       | unreadable: not the mark of the notation |
@@ -314,14 +327,12 @@ export type ReadDay =
  * | `21.11.2026 г.` (`bg-BG`)    | `2026-11-21`, with any of the spaces  |
  * | `21.11.2026` (`bg-BG`)       | `2026-11-21`: what stands after the last number may be left out |
  * | `2026. 11. 21` (`ko-KR`)     | `2026-11-21`: likewise                |
+ * | `21.11.2026` (`cs-CZ`), `2026.11.21` (`ko-KR`) | `2026-11-21`: the space of a mark may be left out |
  * | `21/11/2026` (`ar-EG`)       | `2026-11-21`: with or without the marks of the writing direction |
  * | what `showDay` shows (any)   | the day it was shown for              |
  */
 export function readDay(typed: string, notation: string): ReadDay {
   const text = typed.replace(DIRECTION_MARKS, '').trim();
-  if (dayOf(text) !== undefined) {
-    return { kind: 'day', value: text };
-  }
   const order: string[] = [];
   const parts = dayParts(notation);
   const pattern = parts
@@ -336,7 +347,7 @@ export function readDay(typed: string, notation: string): ReadDay {
     .join('');
   const match = new RegExp(`^${pattern}$`, 'u').exec(text);
   if (match === null) {
-    return { kind: 'unreadable' };
+    return dayOf(text) === undefined ? { kind: 'unreadable' } : { kind: 'day', value: text };
   }
   const value = (type: string): string => {
     const at = order.indexOf(type);

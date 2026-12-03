@@ -121,6 +121,12 @@ describe('readDay', () => {
     ['2026. 11. 21', 'ko-KR', { kind: 'day', value: '2026-11-21' }],
     ['2026. 11. 21.', 'ko-KR', { kind: 'day', value: '2026-11-21' }],
     ['21/11/2026', 'ar-EG', { kind: 'day', value: '2026-11-21' }],
+    ['2026-02-01', 'ky', { kind: 'day', value: '2026-01-02' }],
+    ['2026-11-21', 'ky', { kind: 'unreadable' }],
+    ['21.11.2026', 'cs-CZ', { kind: 'day', value: '2026-11-21' }],
+    ['21. 11. 2026', 'cs-CZ', { kind: 'day', value: '2026-11-21' }],
+    ['2026.11.21', 'ko-KR', { kind: 'day', value: '2026-11-21' }],
+    ['21112026', 'cs-CZ', { kind: 'unreadable' }],
     ['21\u200F/11\u200F/2026', 'ar-EG', { kind: 'day', value: '2026-11-21' }],
     ['2026-11-21', 'de-DE', { kind: 'day', value: '2026-11-21' }],
     ['30.02.2026', 'de-DE', { kind: 'unreadable' }],
@@ -148,11 +154,15 @@ describe('readDay', () => {
     'ja-JP-u-ca-japanese',
     'he-IL-u-ca-hebrew',
     'hi-IN-u-nu-deva',
+    'ky',
+    'cs-CZ',
   ])('reads back what it shows in %s', (notation) => {
-    expect(readDay(showDay('2026-11-21', notation), notation)).toEqual({
-      kind: 'day',
-      value: '2026-11-21',
-    });
+    for (const draft of ['2026-11-21', '2026-01-02', '2026-02-01', '2024-02-29']) {
+      expect(readDay(showDay(draft, notation), notation), draft).toEqual({
+        kind: 'day',
+        value: draft,
+      });
+    }
   });
 });
 
