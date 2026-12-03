@@ -9,8 +9,6 @@
 //! and month could be swapped, or a number whose separator could group
 //! thousands or mark decimals.
 
-use std::str::FromStr;
-
 use chrono::NaiveDate;
 use doc2einvoice_model::{Amount, CurrencyCode, DATE_FORMAT};
 use iban::{Iban, IbanLike};
@@ -27,19 +25,20 @@ pub struct Read {
     pub skipped: usize,
     /// The words the value was read from, after the skipped ones.
     pub used: usize,
+    /// Whether a part of the value does not stand on the page and was worked
+    /// out: the century of a year printed with two digits.
+    pub worked_out: bool,
 }
 
 /// Punctuation that may follow a value without belonging to it.
 const TRAILING: &[char] = &[',', ';', ':'];
 
 /// How a date is printed: the character between its parts, whether the
-/// year comes first, and the chrono format for a year of two and of four
-/// digits.
+/// year comes first, and whether the year may have two digits.
 struct DateForm {
     separator: char,
     year_first: bool,
-    short_year: Option<&'static str>,
-    long_year: &'static str,
+    short_year: bool,
     /// Whether day and month could also be read the other way round.
     may_swap: bool,
 }
@@ -51,25 +50,31 @@ const DATE_FORMS: [DateForm; 3] = [
     DateForm {
         separator: '.',
         year_first: false,
-        short_year: Some("%d.%m.%y"),
-        long_year: "%d.%m.%Y",
+        short_year: true,
         may_swap: false,
     },
     DateForm {
         separator: '-',
         year_first: true,
-        short_year: None,
-        long_year: "%Y-%m-%d",
+        short_year: false,
         may_swap: false,
     },
     DateForm {
         separator: '/',
         year_first: false,
-        short_year: None,
-        long_year: "%d/%m/%Y",
+        short_year: false,
         may_swap: true,
     },
 ];
+
+/// The point that ends a sentence, which may follow a date without
+/// belonging to it.
+const SENTENCE_END: char = '.';
+
+/// The century a year printed with two digits is taken to lie in: an
+/// invoice that is read now was most likely written in this one. The year
+/// is then worked out, not read.
+const CENTURY: i32 = 2000;
 
 /// How many digits a year is printed with.
 const SHORT_YEAR: usize = 2;
@@ -130,7 +135,7 @@ const RATE_MOST: Decimal = Decimal::ONE_HUNDRED;
 /// | `Nr.` `Kunde:`                     | none (no digit after it)      |
 /// | `des` `Versicherers`               | none (no digit)               |
 /// | `gemäß` `Bestellung` `vom`         | none                          |
-/// | `16.09.2026`                       | none (a date)                 |
+/// | `16.09.2026`, `16.09.2026.`        | none (a date)                 |
 /// | `(380)`                            | none (a code in brackets)     |
 /// | `Nr.` `16.09.2026`                 | none (a date after the marker) |
 /// | nothing                            | none                          |
@@ -140,6 +145,7 @@ pub fn identifier(words: &[&str]) -> Option<Read> {
             text,
             skipped: 0,
             used: 1,
+            worked_out: false,
         });
     }
     let skipped = after_marker(words)?;
@@ -148,6 +154,7 @@ pub fn identifier(words: &[&str]) -> Option<Read> {
         text,
         skipped,
         used: 1,
+        worked_out: false,
     })
 }
 
@@ -195,28 +202,36 @@ fn identifier_word(word: &str) -> Option<String> {
 /// |-----------------|--------------|
 /// | `16.09.2026`    | `2026-09-16` |
 /// | `6.9.2026`      | `2026-09-06` |
-/// | `16.09.26`      | `2026-09-16` |
+/// | `16.09.26`      | `2026-09-16`, worked out: the century is not printed |
+/// | `16.09.99`      | `2099-09-16`, worked out: every such year lies in this century |
 /// | `2026-09-16`    | `2026-09-16` |
 /// | `16/11/2017`    | `2017-11-16` |
 /// | `05/08/2026`    | none (day and month could be swapped) |
 /// | `05/05/2026`    | `2026-05-05` (both readings agree) |
 /// | `16.09.2026,`   | `2026-09-16` |
-/// | `31.02.2026`    | none (no such day) |
+/// | `16.09.2026.`, `2026-09-16.` | `2026-09-16` (the point ends the sentence) |
+/// | `16.09.2026.,`  | `2026-09-16` (likewise, then a comma) |
+/// | `16.09.2026..`  | none         |
+/// | `31.02.2026`, `29.02.2026`, `0.9.2026`, `16.13.2026` | none (no such day) |
 /// | `16.09.026`, `16.09.20266`, `016.09.2026`, `26-09-16` | none |
-/// | `16.09.2026.`, `16-09-2026`, `16.09` | none |
-/// | `2.7`, `Datum`  | none         |
+/// | `16-09-2026`, `16.09`, `16.09.`, `16/11/17` | none |
+/// | `١٦.٠٩.٢٠٢٦` (digits of another script) | none |
+/// | `2.7`, `Datum`, `.`  | none      |
 pub fn date(words: &[&str]) -> Option<Read> {
     let word = words.first()?.trim_end_matches(TRAILING);
-    let parsed = DATE_FORMS.iter().find_map(|form| dated(word, form))?;
+    let read = |word: &str| DATE_FORMS.iter().find_map(|form| dated(word, form));
+    let (parsed, worked_out) = read(word).or_else(|| read(word.strip_suffix(SENTENCE_END)?))?;
     Some(Read {
         text: parsed.format(DATE_FORMAT).to_string(),
         skipped: 0,
         used: 1,
+        worked_out,
     })
 }
 
-/// The date `word` stands for in `form`, if it has the shape of the form.
-fn dated(word: &str, form: &DateForm) -> Option<NaiveDate> {
+/// The date `word` stands for in `form`, if it has the shape of the form,
+/// and whether its century was worked out.
+fn dated(word: &str, form: &DateForm) -> Option<(NaiveDate, bool)> {
     let parts: Vec<&str> = word.split(form.separator).collect();
     let [first, second, third] = parts.as_slice() else {
         return None;
@@ -226,22 +241,23 @@ fn dated(word: &str, form: &DateForm) -> Option<NaiveDate> {
     } else {
         (*third, *first, *second)
     };
-    let digits = |part: &str, most: usize| {
-        !part.is_empty() && part.len() <= most && part.chars().all(|c| c.is_ascii_digit())
-    };
-    let year_digits = year.chars().all(|c| c.is_ascii_digit());
-    let format = match year.len() {
-        SHORT_YEAR if year_digits => form.short_year?,
-        LONG_YEAR if year_digits => form.long_year,
-        _ => return None,
-    };
-    if !digits(day, DAY_DIGITS) || !digits(month, DAY_DIGITS) {
+    let digits = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
+    if !digits(year) || !digits(day) || !digits(month) {
         return None;
     }
-    let parsed = NaiveDate::parse_from_str(word, format).ok()?;
+    if day.len() > DAY_DIGITS || month.len() > DAY_DIGITS {
+        return None;
+    }
+    let short = match year.len() {
+        SHORT_YEAR if form.short_year => true,
+        LONG_YEAR => false,
+        _ => return None,
+    };
+    let year: i32 = year.parse().ok()?;
     let (day, month): (u32, u32) = (day.parse().ok()?, month.parse().ok()?);
+    let parsed = NaiveDate::from_ymd_opt(if short { CENTURY + year } else { year }, month, day)?;
     let unambiguous = !form.may_swap || day > MONTHS || day == month;
-    unambiguous.then_some(parsed)
+    unambiguous.then_some((parsed, short))
 }
 
 /// The amount the first word after any currency marks and rates stands
@@ -265,6 +281,7 @@ fn dated(word: &str, form: &DateForm) -> Option<NaiveDate> {
 /// | `218,48-`                 | `-218.48`                  |
 /// | `0,025`                   | `0.025`                    |
 /// | `100`                     | `100`                      |
+/// | `0,` and 29 decimal places, 30 digits | none (more than a number holds: never rounded) |
 /// | `1.234`, `1,234`          | none (thousands or decimals) |
 /// | `1.23.4`, `1,2,3`, `1.234.5` | none (groups out of place) |
 /// | `1,234,5.0`, `1.0,5`      | none                       |
@@ -279,6 +296,7 @@ pub fn amount(words: &[&str]) -> Option<Read> {
         text: value.normalize().to_string(),
         skipped,
         used: 1,
+        worked_out: false,
     })
 }
 
@@ -299,7 +317,53 @@ pub fn monetary(words: &[&str]) -> Option<Read> {
         text: amount.value().to_string(),
         skipped,
         used: 1,
+        worked_out: false,
     })
+}
+
+/// A total after its label: a monetary amount, unless the word after it
+/// could be a further group of the same number. A page that groups
+/// thousands with a space prints `1 234,50`; whether `1` is the amount or its
+/// first group, nothing in the words says, so neither is read.
+///
+/// In the columns of a line the same two words are mostly two values, a
+/// quantity and a price; there [`monetary`] reads the first.
+///
+/// | Words                 | Read     |
+/// |-----------------------|----------|
+/// | `571,04` `€`          | `571.04` |
+/// | `1` `234,50` `€`      | none (one amount in two groups, or two) |
+/// | `1` `234` `567,89`    | none     |
+/// | `12` `345`, `-1` `234,50`, `1` `234,50,` | none |
+/// | `EUR` `1` `234,50`    | none (after the mark as well) |
+/// | `1` `23,50`, `1` `2345,50` | `1` (no group of three digits follows) |
+/// | `1,00` `234,50`       | `1` (an amount with decimals is whole) |
+/// | `1234` `567,00`       | `1234` (four digits are no first group) |
+/// | `1` `€` `234,50`      | `1` (the mark ends the amount) |
+/// | `19` `%` `119,00`     | `119` (a rate before it) |
+/// | `1`                   | `1`      |
+pub fn total(words: &[&str]) -> Option<Read> {
+    let read = monetary(words)?;
+    let word = strip_currency(words.get(read.skipped)?.trim_end_matches(TRAILING));
+    let next = words.get(read.skipped + read.used);
+    let first_group = is_first_group(signed(word).1);
+    (!(first_group && next.is_some_and(|next| is_further_group(next)))).then_some(read)
+}
+
+/// Whether `digits` could be the first group of a number grouped by
+/// thousands: one to three digits and nothing else.
+fn is_first_group(digits: &str) -> bool {
+    (1..=GROUP_DIGITS).contains(&digits.len()) && digits.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether `word` could go on a number grouped by thousands: three digits,
+/// then nothing or a separator and decimals.
+fn is_further_group(word: &str) -> bool {
+    let word = strip_currency(word.trim_end_matches(TRAILING));
+    let (group, rest) = word.split_at_checked(GROUP_DIGITS).unwrap_or((word, ""));
+    let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    let decimals = rest.strip_prefix(SEPARATORS).is_some_and(&digits);
+    group.len() == GROUP_DIGITS && digits(group) && (rest.is_empty() || decimals)
 }
 
 /// The number of the first word after currency marks and rates, and how
@@ -358,6 +422,7 @@ pub fn rate(words: &[&str]) -> Option<Read> {
         text: value.normalize().to_string(),
         skipped: 0,
         used,
+        worked_out: false,
     })
 }
 
@@ -385,10 +450,12 @@ fn signed(text: &str) -> (bool, &str) {
     }
 }
 
-/// The number `text` stands for, a sign in front or behind.
+/// The number `text` stands for, a sign in front or behind. A number with
+/// more digits than a number holds is none: it would be rounded, and what is
+/// read is never changed.
 fn number(text: &str) -> Option<Decimal> {
     let (negative, digits) = signed(text);
-    let value = Decimal::from_str(&plain_digits(digits)?).ok()?;
+    let value = Decimal::from_str_exact(&plain_digits(digits)?).ok()?;
     Some(if negative { -value } else { value })
 }
 
@@ -420,8 +487,8 @@ pub fn open_number(word: &str) -> Option<(Decimal, Decimal)> {
     if !open {
         return None;
     }
-    let thousands = Decimal::from_str(&format!("{whole}{fraction}")).ok()?;
-    let decimals = Decimal::from_str(&format!("{whole}.{fraction}")).ok()?;
+    let thousands = Decimal::from_str_exact(&format!("{whole}{fraction}")).ok()?;
+    let decimals = Decimal::from_str_exact(&format!("{whole}.{fraction}")).ok()?;
     let sign = |value: Decimal| if negative { -value } else { value };
     Some((sign(thousands), sign(decimals)))
 }
@@ -526,16 +593,21 @@ pub fn joined_symbol(word: &str) -> Option<String> {
 }
 
 /// The VAT identifier the first words stand for, whether printed in one or
-/// in groups: the fewest words from the first on that start with the two
-/// letters of a country and have the form of a VAT identifier of that
-/// country, as the library for VAT identifiers checks it. Only the form is
-/// checked, not the check digit: an identifier that is printed wrong is
-/// better questioned in the form than left out.
+/// in groups: the words from the first on that start with the two letters of
+/// a country and have the form of a VAT identifier of that country, as the
+/// library for VAT identifiers checks it. Only the form is checked, not the
+/// check digit: an identifier that is printed wrong is better questioned in
+/// the form than left out.
 ///
-/// A VAT identifier is written in the letters and digits of ASCII. Words
-/// with anything else are no identifier and are not handed to the library:
-/// it takes a digit of another script for a digit and then stops the program
-/// when it calculates with it.
+/// Some countries have identifiers of several lengths. Printed in groups,
+/// such an identifier has the form of one before its last group: it goes on
+/// as long as groups of digits follow that leave it the form of one.
+///
+/// A VAT identifier is written in the capital letters and digits of ASCII.
+/// Words with anything else are no identifier and are not handed to the
+/// library: it writes small letters as capitals, which would change what is
+/// read, and it takes a digit of another script for a digit and then stops
+/// the program when it calculates with it.
 ///
 /// | Words                         | Read            |
 /// |-------------------------------|-----------------|
@@ -544,12 +616,18 @@ pub fn joined_symbol(word: &str) -> Option<String> {
 /// | `ATU12345678`                 | `ATU12345678`   |
 /// | `FR11999999998`               | `FR11999999998` |
 /// | `DE123456789,`                | `DE123456789`   |
+/// | `RO` `12` `345` `678`         | `RO12345678`, four words (not `RO12`) |
+/// | `RO12` `345` `Seite`          | `RO12345`, two words |
+/// | `RO12,` `345`                 | `RO12` (the comma ends it) |
+/// | `RO12` `3A5`                  | `RO12` (no group of digits follows) |
+/// | `DE` `123` `456` `789` `12`   | `DE123456789`, four words (no German identifier has eleven digits) |
 /// | `DE012345678`                 | none (no German identifier starts with 0) |
 /// | `DE12345678`                  | none (eight digits) |
 /// | `DE`                          | none            |
 /// | `123456789`                   | none (no country) |
 /// | `DEUTSCHLAND`                 | none            |
 /// | `de123456789`                 | none            |
+/// | `ATu12345678`                 | none (a small letter) |
 /// | `DE12345678٣`                 | none (a digit of another script) |
 /// | `PT12345678٣`, `LU1234567٣`   | none (the same, other countries) |
 /// | `DE` `123` `456` `78٣`        | none (the same, in groups) |
@@ -559,22 +637,42 @@ pub fn vat_identifier(words: &[&str]) -> Option<Read> {
     if !country.chars().all(|c| c.is_ascii_uppercase()) {
         return None;
     }
-    (1..=VAT_WORDS_MOST.min(words.len())).find_map(|used| {
-        let joined: String = words[..used]
-            .iter()
-            .map(|word| word.trim_end_matches(TRAILING))
-            .collect();
-        if !joined.is_ascii() {
-            return None;
+    let most = VAT_WORDS_MOST.min(words.len());
+    let mut found = None;
+    for used in 1..=most {
+        let word = words[used - 1];
+        let group = word.trim_end_matches(TRAILING);
+        if found.is_some() && !group.chars().all(|c| c.is_ascii_digit()) {
+            break;
         }
-        let checked = vat_id_validator::check_vat(&joined);
-        let text = checked.value.filter(|_| checked.is_valid_format)?;
-        text.starts_with(country).then_some(Read {
-            text,
-            skipped: 0,
-            used,
-        })
-    })
+        if let Some(text) = vat_form(&words[..used], country) {
+            found = Some(Read {
+                text,
+                skipped: 0,
+                used,
+                worked_out: false,
+            });
+        }
+        if found.is_some() && group != word {
+            break;
+        }
+    }
+    found
+}
+
+/// The words joined, if they have the form of a VAT identifier of
+/// `country` and are written as one.
+fn vat_form(words: &[&str], country: &str) -> Option<String> {
+    let joined: String = words
+        .iter()
+        .map(|word| word.trim_end_matches(TRAILING))
+        .collect();
+    if !joined.is_ascii() || joined.chars().any(|c| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let checked = vat_id_validator::check_vat(&joined);
+    let text = checked.value.filter(|_| checked.is_valid_format)?;
+    text.starts_with(country).then_some(text)
 }
 
 /// The IBAN the first words stand for, whether printed in one or in groups
@@ -599,6 +697,7 @@ pub fn iban(words: &[&str]) -> Option<Read> {
             text: parsed.electronic_str().to_owned(),
             skipped: 0,
             used,
+            worked_out: false,
         })
     })
 }
@@ -620,6 +719,7 @@ pub fn text(words: &[&str]) -> Option<Read> {
         text: words.join(" "),
         skipped: 0,
         used: words.len(),
+        worked_out: false,
     })
 }
 
@@ -636,6 +736,7 @@ pub fn currency(words: &[&str]) -> Option<Read> {
         text: code,
         skipped: 0,
         used: 1,
+        worked_out: false,
     })
 }
 
@@ -645,7 +746,7 @@ mod tests {
 
     use super::{
         amount, currency, currency_mark, date, has_decimals, iban, identifier, joined_symbol,
-        may_be_rate, monetary, open_number, rate, text as text_of, vat_identifier,
+        may_be_rate, monetary, open_number, rate, text as text_of, total, vat_identifier,
     };
 
     fn text(read: Option<super::Read>) -> Option<String> {
@@ -654,7 +755,7 @@ mod tests {
 
     #[test]
     fn identifiers_follow_their_table() {
-        let rows: [Row; 15] = [
+        let rows: [Row; 16] = [
             (&["RE-2026-17"], Some(("RE-2026-17", 0))),
             (&["471102,", "vom"], Some(("471102", 0))),
             (&["RE-20190610/507", "issued"], Some(("RE-20190610/507", 0))),
@@ -680,6 +781,7 @@ mod tests {
             (&["des", "Versicherers"], None),
             (&["gemäß", "Bestellung", "vom"], None),
             (&["16.09.2026"], None),
+            (&["16.09.2026."], None),
             (&["(380)"], None),
             (&[], None),
             (&["Nr.", "16.09.2026"], None),
@@ -693,28 +795,50 @@ mod tests {
 
     #[test]
     fn dates_follow_their_table() {
+        // The word, the date read, and whether its century was worked out.
+        let read = |day: &'static str| Some((day, false));
+        let worked_out = |day: &'static str| Some((day, true));
         let rows = [
+            ("16.09.2026", read("2026-09-16")),
+            ("6.9.2026", read("2026-09-06")),
+            ("16.09.26", worked_out("2026-09-16")),
+            ("16.09.99", worked_out("2099-09-16")),
+            ("16.09.00", worked_out("2000-09-16")),
+            ("29.02.24", worked_out("2024-02-29")),
+            ("2026-09-16", read("2026-09-16")),
+            ("16/11/2017", read("2017-11-16")),
+            ("05/08/2026", None),
+            ("05/05/2026", read("2026-05-05")),
+            ("16.09.2026,", read("2026-09-16")),
+            ("16.09.2026.", read("2026-09-16")),
+            ("2026-09-16.", read("2026-09-16")),
+            ("16.09.26.", worked_out("2026-09-16")),
+            ("16.09.2026..", None),
+            ("16.09.2026.,", read("2026-09-16")),
+            ("31.02.2026", None),
+            ("29.02.2026", None),
+            ("29.02.25", None),
+            ("0.9.2026", None),
+            ("16.13.2026", None),
             ("16.09.026", None),
             ("16.09.20266", None),
             ("016.09.2026", None),
             ("26-09-16", None),
-            ("16.09.2026.", None),
             ("16-09-2026", None),
             ("16.09", None),
-            ("16.09.2026", Some("2026-09-16")),
-            ("6.9.2026", Some("2026-09-06")),
-            ("16.09.26", Some("2026-09-16")),
-            ("2026-09-16", Some("2026-09-16")),
-            ("16/11/2017", Some("2017-11-16")),
-            ("05/08/2026", None),
-            ("05/05/2026", Some("2026-05-05")),
-            ("16.09.2026,", Some("2026-09-16")),
-            ("31.02.2026", None),
+            ("16.09.", None),
+            ("16/11/17", None),
+            ("١٦.٠٩.٢٠٢٦", None),
+            ("+6.9.2026", None),
             ("2.7", None),
             ("Datum", None),
+            (".", None),
+            ("", None),
         ];
         for (word, expected) in rows {
-            assert_eq!(text(date(&[word])).as_deref(), expected, "{word}");
+            let found = date(&[word]).map(|read| (read.text, read.worked_out));
+            let expected = expected.map(|(day, worked_out)| (day.to_owned(), worked_out));
+            assert_eq!(found, expected, "{word}");
         }
     }
 
@@ -723,8 +847,10 @@ mod tests {
 
     #[test]
     fn amounts_follow_their_table() {
-        let rows: [Row; 31] = [
+        let rows: [Row; 33] = [
             (&["(19", "%)", "11,20"], Some(("11.2", 2))),
+            (&["0,00000000000000000000000000001"], None),
+            (&["123456789012345678901234567890"], None),
             (&["119%", "11,20"], None),
             (&["-5%", "11,20"], None),
             (&["19", "%", "11,20"], Some(("11.2", 2))),
@@ -764,13 +890,14 @@ mod tests {
     }
 
     #[test]
-    fn totals_follow_their_table() {
-        let rows: [Row; 5] = [
+    fn monetary_amounts_follow_their_table() {
+        let rows: [Row; 6] = [
             (&["571,04"], Some(("571.04", 0))),
             (&["1.234,50"], Some(("1234.5", 0))),
             (&["1234,567"], None),
             (&["0,025"], None),
             (&["19", "%", "11,20"], Some(("11.2", 2))),
+            (&["1", "234,50"], Some(("1", 0))),
         ];
         for (words, expected) in rows {
             let read = monetary(words).map(|read| (read.text, read.skipped));
@@ -780,9 +907,47 @@ mod tests {
     }
 
     #[test]
+    fn totals_follow_their_table() {
+        let rows: [Row; 16] = [
+            (&["571,04", "€"], Some(("571.04", 0))),
+            (&["1", "234,50", "€"], None),
+            (&["1", "234", "567,89"], None),
+            (&["12", "345"], None),
+            (&["-1", "234,50"], None),
+            (&["1", "234,50,"], None),
+            (&["1", "234.50"], None),
+            (&["EUR", "1", "234,50"], None),
+            (&["1", "23,50"], Some(("1", 0))),
+            (&["1", "2345,50"], Some(("1", 0))),
+            (&["1,00", "234,50"], Some(("1", 0))),
+            (&["1234", "567,00"], Some(("1234", 0))),
+            (&["1", "€", "234,50"], Some(("1", 0))),
+            (&["19", "%", "119,00"], Some(("119", 2))),
+            (&["1"], Some(("1", 0))),
+            (&["1234,567"], None),
+        ];
+        for (words, expected) in rows {
+            let read = total(words).map(|read| (read.text, read.skipped));
+            let expected = expected.map(|(text, skipped)| (text.to_owned(), skipped));
+            assert_eq!(read, expected, "{words:?}");
+        }
+    }
+
+    #[test]
     fn vat_identifiers_follow_their_table() {
-        let rows: [Row; 15] = [
+        let rows: [Row; 23] = [
             (&["DE123456789"], Some(("DE123456789", 1))),
+            (&["RO", "12", "345", "678"], Some(("RO12345678", 4))),
+            (&["RO12", "345", "Seite"], Some(("RO12345", 2))),
+            (&["RO12,", "345"], Some(("RO12", 1))),
+            (&["RO12", "3A5"], Some(("RO12", 1))),
+            (&["DE", "123", "456", "789", "12"], Some(("DE123456789", 4))),
+            (&["ATu12345678"], None),
+            (&["DE", "123", "456", "789", "x"], Some(("DE123456789", 4))),
+            (
+                &["RO12", "345", "678", "901", "234"],
+                Some(("RO12345678", 3)),
+            ),
             (&["DE", "123", "456", "789"], Some(("DE123456789", 4))),
             (&["ATU12345678"], Some(("ATU12345678", 1))),
             (&["FR11999999998"], Some(("FR11999999998", 1))),

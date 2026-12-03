@@ -33,8 +33,10 @@
 //! # The sign of a credit note
 //!
 //! A credit note is often printed with negative amounts, and the standard
-//! writes it with positive ones under its own kind of invoice. Where the
-//! draft is such a credit note, the sign of every amount and of every
+//! writes it with positive ones under its own kind of invoice. Every kind
+//! the standard takes for a credit note counts
+//! ([`crate::CREDIT_NOTE_TYPE_CODES`]), not only the plain one: under each of
+//! them the kind carries the sign. Where the draft is such a credit note, the sign of every amount and of every
 //! invoiced quantity is reversed, all together, so that the invoice still
 //! adds up. Each reversed value is named in the result with its reason: the
 //! invoice then states a value the page prints with another sign, and whoever
@@ -69,8 +71,10 @@
 //! such an invoice fails the rule in any case.
 //!
 //! The single allowances (BT-92) follow their sum: they are reversed all
-//! together, each with the amount it is taken of (BT-93), where that alone
-//! makes them give the sum of allowances (BR-CO-11).
+//! together where that alone makes them give the sum of allowances
+//! (BR-CO-11). The amount an allowance is taken of (BT-93) is reversed with
+//! it only where the page prints it with the same sign: a page that prints
+//! what is taken off with a minus prints what it is taken of without one.
 
 mod build;
 mod form;
@@ -83,9 +87,7 @@ use self::reader::Reader;
 use crate::draft::{Draft, Occurrence};
 use crate::invoice::Invoice;
 use crate::numbers::bt;
-
-/// The kind of invoice that is a credit note, a code of UNTDID 1001.
-const CREDIT_NOTE: &str = "381";
+use crate::values::CREDIT_NOTE_TYPE_CODES;
 
 /// What a problem is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,14 +225,17 @@ pub struct Conversion {
 /// | Kind of invoice (BT-3) | Total with VAT (BT-112) as written | Reversed |
 /// |------------------------|------------------------------------|----------|
 /// | 381, a credit note     | negative                           | yes      |
+/// | 396, 261, 81 and every other kind of credit note | negative | yes      |
 /// | 381                    | positive                           | no       |
 /// | 381                    | zero                               | no       |
 /// | 381                    | missing, or not a number           | no       |
 /// | 380, an invoice        | negative                           | no       |
 /// | 384, a correction      | negative                           | no       |
+/// | 389, a self-billed invoice | negative                       | no       |
+/// | ` 381`, `0381`, empty  | negative                           | no: not the code as its list writes it |
 /// | missing                | negative                           | no       |
 fn reverses(kind: Option<&str>, total_with_vat: Option<Decimal>) -> bool {
-    kind == Some(CREDIT_NOTE)
+    kind.is_some_and(|kind| CREDIT_NOTE_TYPE_CODES.contains(&kind))
         && total_with_vat.is_some_and(|total| total.is_sign_negative() && !total.is_zero())
 }
 
@@ -317,6 +322,7 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::reverses;
+    use crate::values::{CREDIT_NOTE_TYPE_CODES, INVOICE_TYPE_CODES};
 
     #[test]
     fn whether_the_signs_are_reversed_follows_its_table() -> Result<(), rust_decimal::Error> {
@@ -330,10 +336,31 @@ mod tests {
             (Some("381"), None, false),
             (Some("380"), negative, false),
             (Some("384"), negative, false),
+            (Some("389"), negative, false),
+            (Some(" 381"), negative, false),
+            (Some("0381"), negative, false),
+            (Some(""), negative, false),
             (None, negative, false),
         ];
         for (kind, total, expected) in table {
             assert_eq!(reverses(kind, total), expected, "{kind:?} {total:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_kind_of_credit_note_reverses_and_no_other_kind_does() -> Result<(), rust_decimal::Error>
+    {
+        let negative = Some(Decimal::from_str("-119")?);
+        for kind in INVOICE_TYPE_CODES {
+            assert_eq!(
+                reverses(Some(kind), negative),
+                CREDIT_NOTE_TYPE_CODES.contains(&kind),
+                "{kind}"
+            );
+        }
+        for kind in CREDIT_NOTE_TYPE_CODES {
+            assert!(INVOICE_TYPE_CODES.contains(&kind), "{kind}");
         }
         Ok(())
     }
