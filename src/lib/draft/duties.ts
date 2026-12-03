@@ -222,13 +222,23 @@ export interface DutyText {
   readonly values: Readonly<Record<string, string>>;
 }
 
+/** What stands between the rules that make a demand together. */
+const RULES_TOGETHER = ', ';
+
 /**
- * Whether a business group must be in every invoice under a profile, as
- * the seller's postal address must; then a value demanded in it is
- * demanded in every invoice as well.
+ * The demand that a business group be in every invoice under a profile, as
+ * the seller's postal address must be; none where it may be missing.
+ */
+function groupDemand(group: string, profile: ProfileKind): DutyView | undefined {
+  return dutiesOf(group, profile).find((duty) => duty.need === 'always');
+}
+
+/**
+ * Whether a business group must be in every invoice under a profile; then
+ * a value demanded in it is demanded in every invoice as well.
  */
 export function groupRequired(group: string, profile: ProfileKind): boolean {
-  return dutiesOf(group, profile).some((duty) => duty.need === 'always');
+  return groupDemand(group, profile) !== undefined;
 }
 
 /**
@@ -241,6 +251,7 @@ export function groupRequired(group: string, profile: ProfileKind): boolean {
  * | always      | –                             | required, with the rule                       |
  * | inGroup     | required, occurs once         | required, with the rule: the group is always there |
  * | inGroup     | required, repeats (the lines) | required in every one of the group            |
+ * | inGroup     | required under the profile of the draft only, not under that of the rule | as above, but said of the profile of the draft and with both rules: neither demands it alone |
  * | inGroup     | not required                  | required in every one of the group the invoice has |
  * | when        | –                             | required if its condition holds               |
  * | when, without words for its condition | – | required under a condition: never read as always |
@@ -261,13 +272,20 @@ export function dutyTexts(
   const condition = conditionOf(line, name.categories);
   const main = ((): DutyText => {
     if (line.need === 'inGroup' && line.group !== null) {
-      const values = { ...base, group: name.group(line.group) };
-      if (!groupRequired(line.group, profile)) {
-        return { key: 'draft.duty.inGroup', values };
+      const group = name.group(line.group);
+      const demand = groupDemand(line.group, profile);
+      if (demand === undefined) {
+        return { key: 'draft.duty.inGroup', values: { ...base, group } };
       }
+      const said = groupRequired(line.group, line.profile)
+        ? base
+        : {
+            profile: name.profile(demand.profile),
+            rule: [line.rule, demand.rule].join(RULES_TOGETHER),
+          };
       return line.repeats
-        ? { key: 'draft.duty.inEvery', values }
-        : { key: 'draft.duty.always', values: base };
+        ? { key: 'draft.duty.inEvery', values: { ...said, group } }
+        : { key: 'draft.duty.always', values: said };
     }
     if (line.need === 'when') {
       return condition === undefined

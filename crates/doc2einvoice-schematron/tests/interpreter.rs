@@ -52,7 +52,7 @@ const CONVERSION_ERROR: &str = "FORG0001";
 /// user-defined functions.
 fn schema_with(body: &str) -> String {
     format!(
-        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" queryBinding="xslt2">
              <ns prefix="u" uri="utils"/>
              {body}
            </schema>"#
@@ -534,7 +534,7 @@ fn a_function_that_reads_a_failed_variable_fails_its_callers() -> TestResult {
 
 #[test]
 fn the_text_of_a_finding_is_filled_in_for_its_node() -> TestResult {
-    let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron">
+    let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
              <ns prefix="c" uri="urn:c"/>
              <pattern><rule context="c:line">
                <assert id="R-1" test="false()">The element <name/> has

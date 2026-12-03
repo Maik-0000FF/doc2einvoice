@@ -45,6 +45,23 @@ pub const EN16931_IDENTIFIER: &str = "urn:cen.eu:en16931:2017";
 pub const XRECHNUNG_IDENTIFIER: &str =
     "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";
 
+/// The specification identifier of an invoice that uses the extension of the
+/// bundled XRechnung: `XR-EXTENSION-ID` of its rule sets.
+pub const XRECHNUNG_EXTENSION_IDENTIFIER: &str = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0";
+
+/// The specification identifier of an invoice for clean vehicles under the
+/// bundled XRechnung: `XR-CVD-ID` of its rule sets.
+pub const XRECHNUNG_CVD_IDENTIFIER: &str = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#compliant#urn:xeinkauf.de:kosit:xrechnung:cvd_0.9";
+
+/// The specification identifiers the bundled rules of XRechnung are written
+/// for: the three rule BR-DE-21 accepts. An XRechnung of another version
+/// names another one, and the rules of its version are not bundled.
+pub const XRECHNUNG_IDENTIFIERS: [&str; 3] = [
+    XRECHNUNG_IDENTIFIER,
+    XRECHNUNG_EXTENSION_IDENTIFIER,
+    XRECHNUNG_CVD_IDENTIFIER,
+];
+
 /// The business process (BT-23) of a plain invoice in the Peppol network.
 /// The XRechnung rules ask that an invoice name a business process
 /// (PEPPOL-EN16931-R001) and set none; this is the one the program gives.
@@ -87,9 +104,58 @@ impl Profile {
 
 #[cfg(test)]
 mod tests {
-    use super::{EN16931_IDENTIFIER, PEPPOL_BILLING_PROCESS, Profile, XRECHNUNG_IDENTIFIER};
+    use super::{
+        EN16931_IDENTIFIER, PEPPOL_BILLING_PROCESS, Profile, XRECHNUNG_CVD_IDENTIFIER,
+        XRECHNUNG_EXTENSION_IDENTIFIER, XRECHNUNG_IDENTIFIER,
+    };
     use crate::rule_set::XRECHNUNG_COMMON_FILE;
     use crate::syntax::Syntax;
+
+    /// The value a variable of the common rules of XRechnung is given, as it
+    /// stands in the file.
+    fn variable(name: &str) -> &'static str {
+        let opening = format!("<let name=\"{name}\" value=\"");
+        XRECHNUNG_COMMON_FILE
+            .text
+            .split_once(opening.as_str())
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map_or_else(|| unreachable!("no variable {name}"), |(value, _)| value)
+    }
+
+    #[test]
+    fn the_identifiers_of_xrechnung_are_those_its_rules_build() {
+        assert_eq!(variable("XR-MAJOR-MINOR-VERSION"), "'3.0'");
+        assert_eq!(variable("CVD-MAJOR-MINOR-VERSION"), "'0.9'");
+        assert_eq!(
+            variable("XR-CIUS-ID"),
+            "concat('urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_', \
+             $XR-MAJOR-MINOR-VERSION )"
+        );
+        assert_eq!(
+            variable("XR-EXTENSION-ID"),
+            "concat($XR-CIUS-ID, '#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_' \
+             ,$XR-MAJOR-MINOR-VERSION )"
+        );
+        assert_eq!(
+            variable("XR-CVD-ID"),
+            "concat($XR-CIUS-ID, '#compliant#urn:xeinkauf.de:kosit:xrechnung:cvd_' , \
+             $CVD-MAJOR-MINOR-VERSION )"
+        );
+        assert_eq!(
+            XRECHNUNG_IDENTIFIER,
+            "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
+        );
+        assert_eq!(
+            XRECHNUNG_EXTENSION_IDENTIFIER,
+            format!(
+                "{XRECHNUNG_IDENTIFIER}#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0"
+            )
+        );
+        assert_eq!(
+            XRECHNUNG_CVD_IDENTIFIER,
+            format!("{XRECHNUNG_IDENTIFIER}#compliant#urn:xeinkauf.de:kosit:xrechnung:cvd_0.9")
+        );
+    }
 
     #[test]
     fn xrechnung_applies_the_rules_of_the_standard_and_not_the_other_way_round() {

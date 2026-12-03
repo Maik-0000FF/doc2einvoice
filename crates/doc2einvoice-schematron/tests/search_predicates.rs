@@ -30,7 +30,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// A rule file with one rule on `context` and what `rule_body` holds.
 fn rules(context: &str, rule_body: &str) -> String {
     format!(
-        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" queryBinding="xslt2">
              <ns prefix="u" uri="utils"/>
              <xsl:function name="u:marked">
                <xsl:param name="node"/>

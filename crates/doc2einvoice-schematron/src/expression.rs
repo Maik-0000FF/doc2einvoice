@@ -208,6 +208,108 @@ pub(crate) fn context_selection(pattern: &str) -> String {
         .join(" | ")
 }
 
+/// What parts a name from its prefix, and an axis from its node test.
+const NAME_PREFIX_MARK: char = ':';
+
+/// The operators that join two sets of nodes and are written as a word.
+const SET_OPERATORS: [&str; 3] = ["union", "intersect", "except"];
+
+/// What may stand directly before an operand: after one of these a word is
+/// a name, not an operator. The marks of an attribute and of a variable are
+/// among them, since their names follow them.
+const BEFORE_OPERAND: [char; 6] = [UNION_OPERATOR, PATH_ROOT, GROUP_OPEN, ',', '@', '$'];
+
+/// The set operator a match pattern writes as a word outside its
+/// predicates, if it writes one.
+///
+/// [`context_selection`] anchors each alternative of a pattern on its own
+/// and knows them by `|` alone. An alternative joined with a word would stay
+/// where the first one was anchored, and the rule would fire on other nodes
+/// than its pattern matches; such a pattern is named here so that its rule
+/// file can be refused.
+///
+/// A word is an operator where an operand stands before it and one follows.
+/// White space around it is not asked for: the language lets the word touch
+/// a bracket, a comment or a path.
+///
+/// | Pattern                                  | Operator                    |
+/// |------------------------------------------|-----------------------------|
+/// | `a union b`, `a except b`, `a intersect b` | that word                |
+/// | `(/a union /b)[c]`                       | `union`: in a group as well |
+/// | `a[b]  except\tc`                        | `except`: any white space   |
+/// | `(a)union(b)`, `a[1]union b`, `a union(b)` | `union`: no white space needed |
+/// | `a(::)union(::)b`, `a union/b`           | `union`: beside a comment, before a path |
+/// | `a[b union c]`                           | none: a predicate is an expression of its own |
+/// | `union`, `a/union`, `a | union`, `(union)` | none: a name            |
+/// | `@union`, `$union`, `f(a, union)`        | none: a name                |
+/// | `a/union-list`, `x:union`, `a/unions`    | none: part of a longer name |
+/// | `a[. = 'x union y']`, `a (: b union c :)` | none: a literal, a comment |
+/// | `a union`, `a | b`, nothing              | none                        |
+pub(crate) fn set_operator_word(pattern: &str) -> Option<&'static str> {
+    let code = code_characters(pattern);
+    let mut predicates = 0_usize;
+    let mut before = None;
+    let mut index = 0;
+    while index < code.len() {
+        let (position, character) = code[index];
+        match character {
+            PREDICATE_OPEN => predicates += 1,
+            PREDICATE_CLOSE => predicates = predicates.saturating_sub(1),
+            _ => {}
+        }
+        if character.is_whitespace() {
+            index += 1;
+            continue;
+        }
+        let word_end = word_end(&code, index);
+        if word_end == index {
+            before = Some(character);
+            index += 1;
+            continue;
+        }
+        let (last_position, last) = code[word_end - 1];
+        let word = &pattern[position..last_position + last.len_utf8()];
+        let after_operand = before.is_some_and(|before| !BEFORE_OPERAND.contains(&before));
+        let operand_follows = code[word_end..]
+            .iter()
+            .any(|(_, character)| !character.is_whitespace());
+        if predicates == 0
+            && after_operand
+            && operand_follows
+            && let Some(operator) = SET_OPERATORS.iter().find(|operator| **operator == word)
+        {
+            return Some(operator);
+        }
+        before = Some(last);
+        index = word_end;
+    }
+    None
+}
+
+/// Where the name that starts at `start` ends among the characters of code:
+/// the first one that cannot stand in a name, or that does not follow the
+/// one before it directly, a comment or a literal lying in between.
+fn word_end(code: &[(usize, char)], start: usize) -> usize {
+    let mut end = start;
+    while let Some((position, character)) = code.get(end).copied() {
+        let follows = end == start
+            || code
+                .get(end - 1)
+                .is_some_and(|(before, last)| before + last.len_utf8() == position);
+        if !follows || !is_qualified_name_character(character) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// Whether a character can stand in a name with its prefix, or in the name
+/// of an axis before it.
+fn is_qualified_name_character(character: char) -> bool {
+    is_name_character(character) || character == NAME_PREFIX_MARK
+}
+
 /// Whether an alternative selects from the root by itself: an absolute path,
 /// or a parenthesised union of such paths (possibly followed by predicates).
 /// Searching the whole document for an anchored alternative would select the
@@ -270,7 +372,48 @@ fn top_level_alternatives(pattern: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{context_selection, function_variable, normalize, variable_references};
+    use super::{
+        context_selection, function_variable, normalize, set_operator_word, variable_references,
+    };
+
+    #[test]
+    fn a_set_operator_written_as_a_word_is_found_outside_predicates_only() {
+        for (pattern, expected) in [
+            ("a union b", Some("union")),
+            ("a except b", Some("except")),
+            ("a intersect b", Some("intersect")),
+            ("(/a union /b)[c]", Some("union")),
+            ("a[b]  except\tc", Some("except")),
+            ("a | b union c", Some("union")),
+            ("(a)union(b)", Some("union")),
+            ("a[1]union b", Some("union")),
+            ("a union(b)", Some("union")),
+            ("a(::)union(::)b", Some("union")),
+            ("a union/b", Some("union")),
+            ("a(: c :)except b", Some("except")),
+            ("@union", None),
+            ("$union", None),
+            ("f(a, union)", None),
+            ("a/@union", None),
+            ("a(::)b", None),
+            ("a[b union c]", None),
+            ("a[b[c] union d]", None),
+            ("union", None),
+            ("a/union", None),
+            ("a | union", None),
+            ("(union)", None),
+            ("a/union-list", None),
+            ("x:union", None),
+            ("a/unions", None),
+            ("a[. = 'x union y']", None),
+            ("a (: b union c :)", None),
+            ("a union", None),
+            ("a | b", None),
+            ("", None),
+        ] {
+            assert_eq!(set_operator_word(pattern), expected, "{pattern}");
+        }
+    }
 
     // Input table for `context_selection`:
     //

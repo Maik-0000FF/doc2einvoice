@@ -105,7 +105,7 @@ const SELECTIONS: [(&str, &str); 21] = [
 /// `$none`, an empty list of arguments.
 fn rules(test: &str) -> String {
     format!(
-        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron">
+        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
              <pattern>
                <rule context="/doc">
                  <let name="second" value="2"/>
@@ -186,7 +186,7 @@ fn a_search_for_attributes_finds_them_all() -> TestResult {
 fn a_rule_context_is_searched_in_the_whole_document() -> TestResult {
     // A relative context is searched with `//`. The rule sees every `b`, and
     // each is asked for its own first child.
-    let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron">
+    let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
                      <pattern>
                        <rule context="b[@k = '1']">
                          <assert id="R-1" flag="fatal" test="@id = 'b1'">text</assert>

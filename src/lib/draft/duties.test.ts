@@ -190,6 +190,27 @@ describe('dutyTexts', () => {
     expect(dutyTexts(contact, 'xrechnung', name)[0]?.key).toBe('draft.duty.always');
   });
 
+  it('says a demand its group makes one in every invoice of the profile of the draft, with both rules', () => {
+    const contact = line({ need: 'inGroup', group: 'BG-6' });
+    expect(dutyTexts(contact, 'xrechnung', name)).toEqual([
+      { key: 'draft.duty.always', values: { profile: 'XRECHNUNG', rule: 'BR-X, BR-DE-2' } },
+    ]);
+  });
+
+  it('says the payment account of an XRechnung as demanded there, not in EN 16931 alone', () => {
+    const [account] = dutyLines(dutiesOf('BT-81', 'xrechnung'));
+    expect(account === undefined ? [] : dutyTexts(account, 'xrechnung', name)).toEqual([
+      { key: 'draft.duty.always', values: { profile: 'XRECHNUNG', rule: 'BR-49, BR-DE-1' } },
+    ]);
+    const [plain] = dutyLines(dutiesOf('BT-81', 'en16931'));
+    expect(plain === undefined ? [] : dutyTexts(plain, 'en16931', name)).toEqual([
+      {
+        key: 'draft.duty.inGroup',
+        values: { profile: 'EN16931', rule: 'BR-49', group: 'group BG-16' },
+      },
+    ]);
+  });
+
   it('says a demand under its condition', () => {
     expect(dutyTexts(line({ rule: 'BR-53', need: 'when' }), 'en16931', name)).toEqual([
       {
