@@ -469,6 +469,35 @@ fn sign_by_sum(sum: Option<Decimal>, parts: Option<Decimal>) -> Sign {
     }
 }
 
+/// The sign of the amount an allowance is taken of, given the sign settled
+/// for the allowance: it is reversed with its allowance only where the page
+/// prints both with the same sign. Both numbers are given as the draft holds
+/// them.
+///
+/// | Allowance says | Allowance | Taken of | Sign of what it is taken of |
+/// |----------------|-----------|----------|-----------------------------|
+/// | reversed       | -10       | -100     | reversed: printed like its allowance |
+/// | reversed       | -10       | 100      | as written: it carries no minus to take away |
+/// | reversed       | 10        | -100     | as written: likewise, the other way round |
+/// | reversed       | -10       | 0        | as written: zero has no sign |
+/// | reversed       | none      | 100      | as written: nothing to hold it against |
+/// | reversed       | -10       | none     | as written: there is none |
+/// | as written     | any       | any      | as written                  |
+/// | unsettled      | any       | any      | unsettled, which is read as written |
+fn base_sign(allowance: Sign, amount: Option<Decimal>, base: Option<Decimal>) -> Sign {
+    let alike = matches!(
+        (amount, base),
+        (Some(amount), Some(base))
+            if !amount.is_zero()
+                && !base.is_zero()
+                && amount.is_sign_negative() == base.is_sign_negative()
+    );
+    match allowance {
+        Sign::Reversed if !alike => Sign::AsWritten,
+        sign => sign,
+    }
+}
+
 /// Builds an invoice from the entries of a draft.
 pub struct Builder<'a> {
     reader: Reader<'a>,
@@ -1167,8 +1196,9 @@ impl<'a> Builder<'a> {
     }
 
     /// The allowances or the charges on the invoice as a whole. Their
-    /// amounts, and the amounts they are taken of, take the sign given for
-    /// the occurrences found.
+    /// amounts take the sign given for the occurrences found, and the
+    /// amounts they are taken of follow them where they are printed alike
+    /// ([`base_sign`]).
     fn document_adjustments(
         &mut self,
         group: u16,
@@ -1180,8 +1210,13 @@ impl<'a> Builder<'a> {
         let sign = sign_of(self, &occurrences);
         for index in occurrences {
             let within = deeper(&[], group, index);
+            let taken_of = base_sign(
+                sign,
+                self.written_amount(terms.amount, &within),
+                self.written_amount(terms.base_amount, &within),
+            );
             let amount = self.amount_as(terms.amount, &within, true, sign);
-            let base_amount = self.amount_as(terms.base_amount, &within, false, sign);
+            let base_amount = self.amount_as(terms.base_amount, &within, false, taken_of);
             let rate = self.optional(terms.percentage, &within, percentage);
             let category = self.required(terms.vat_category, &within, vat_category);
             let vat_rate = self.optional(terms.vat_rate, &within, percentage);
@@ -1499,7 +1534,7 @@ mod tests {
 
     use rust_decimal::Decimal;
 
-    use super::{LineSum, Sign, sign_by_sum, sign_by_totals, signs_disagree, sum_of};
+    use super::{LineSum, Sign, base_sign, sign_by_sum, sign_by_totals, signs_disagree, sum_of};
 
     fn decimal(text: &str) -> Option<Decimal> {
         Decimal::from_str(text).ok()
@@ -1576,6 +1611,41 @@ mod tests {
                 sign_by_sum(sum.and_then(decimal), parts.and_then(decimal)),
                 expected,
                 "{sum:?} {parts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_sign_of_what_an_allowance_is_taken_of_follows_its_table() {
+        // What the allowance says, the allowance, what it is taken of.
+        let table = [
+            ((Sign::Reversed, Some("-10"), Some("-100")), Sign::Reversed),
+            ((Sign::Reversed, Some("10"), Some("100")), Sign::Reversed),
+            ((Sign::Reversed, Some("-10"), Some("100")), Sign::AsWritten),
+            ((Sign::Reversed, Some("10"), Some("-100")), Sign::AsWritten),
+            ((Sign::Reversed, Some("-10"), Some("0")), Sign::AsWritten),
+            (
+                (Sign::Reversed, Some("-10"), Some("-0.00")),
+                Sign::AsWritten,
+            ),
+            ((Sign::Reversed, None, Some("100")), Sign::AsWritten),
+            ((Sign::Reversed, Some("-10"), None), Sign::AsWritten),
+            (
+                (Sign::AsWritten, Some("-10"), Some("-100")),
+                Sign::AsWritten,
+            ),
+            ((Sign::AsWritten, Some("-10"), Some("100")), Sign::AsWritten),
+            (
+                (Sign::Unsettled, Some("-10"), Some("-100")),
+                Sign::Unsettled,
+            ),
+            ((Sign::Unsettled, Some("-10"), Some("100")), Sign::Unsettled),
+        ];
+        for ((allowance, amount, base), expected) in table {
+            assert_eq!(
+                base_sign(allowance, amount.and_then(decimal), base.and_then(decimal)),
+                expected,
+                "{allowance:?} {amount:?} {base:?}"
             );
         }
     }

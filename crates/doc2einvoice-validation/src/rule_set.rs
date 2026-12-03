@@ -248,17 +248,29 @@ mod tests {
 mod code_list_tests {
     use std::collections::BTreeSet;
 
-    use doc2einvoice_model::{COUNTRY_CODES, CURRENCY_CODES, INVOICE_TYPE_CODES, UNIT_CODES};
+    use doc2einvoice_model::{
+        COUNTRY_CODES, CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, INVOICE_TYPE_CODES, UNIT_CODES,
+    };
 
     use super::RuleSet;
 
     /// What opens the list of codes a rule searches.
     const LIST: &str = "contains('";
 
+    /// Which of the lists rule BR-CL-01 searches in the UBL rule set holds
+    /// the codes of a credit note: the second, after those of an invoice.
+    const CREDIT_NOTE_LIST: usize = 1;
+
     /// The codes a rule of the CII rule set allows: the words of the first
     /// list it searches with `contains(' … ', …)`.
     fn codes_of(rule: &str) -> BTreeSet<String> {
-        let rules = RuleSet::En16931Cii.info().rules.text;
+        codes_of_list(RuleSet::En16931Cii, rule, 0)
+    }
+
+    /// The words of one of the lists a rule of a rule set searches with
+    /// `contains(' … ', …)`, counted from the first.
+    fn codes_of_list(rule_set: RuleSet, rule: &str, list: usize) -> BTreeSet<String> {
+        let rules = rule_set.info().rules.text;
         let document = roxmltree::Document::parse(rules)
             .unwrap_or_else(|error| unreachable!("the rule set: {error}"));
         let assertion = document
@@ -267,8 +279,9 @@ mod code_list_tests {
             .and_then(|node| node.attribute("test"))
             .unwrap_or_else(|| unreachable!("no test of {rule}"));
         assertion
-            .split_once(LIST)
-            .and_then(|(_, rest)| rest.split_once('\''))
+            .split(LIST)
+            .nth(list + 1)
+            .and_then(|rest| rest.split_once('\''))
             .map_or_else(|| unreachable!("{rule} lists no codes"), |(list, _)| list)
             .split_whitespace()
             .map(str::to_owned)
@@ -285,5 +298,13 @@ mod code_list_tests {
         assert_eq!(set(&CURRENCY_CODES), codes_of("BR-CL-04"), "BR-CL-04");
         assert_eq!(set(&COUNTRY_CODES), codes_of("BR-CL-14"), "BR-CL-14");
         assert_eq!(set(&UNIT_CODES), codes_of("BR-CL-23"), "BR-CL-23");
+    }
+
+    #[test]
+    fn the_kinds_of_credit_note_are_those_the_ubl_rules_allow_for_one() {
+        assert_eq!(
+            set(&CREDIT_NOTE_TYPE_CODES),
+            codes_of_list(RuleSet::En16931Ubl, "BR-CL-01", CREDIT_NOTE_LIST)
+        );
     }
 }

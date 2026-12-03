@@ -167,7 +167,7 @@ const fn name(term: u16) -> Rule {
 const fn total(term: u16) -> Rule {
     Rule {
         term,
-        read: values::monetary,
+        read: values::total,
         kind: Kind::Total,
         group: None,
     }
@@ -858,9 +858,16 @@ fn read_after_separators(rule: &Rule, span: &Span) -> Option<Read> {
     Some(read)
 }
 
+/// The entry of a value read. Where a part of it was worked out, the whole
+/// value is: it does not stand on the page as the draft holds it.
 fn entry(rule: &Rule, span: &Span, read: &Read) -> Option<Entry> {
+    let origin = if read.worked_out {
+        Origin::Derived
+    } else {
+        Origin::Rule
+    };
     Some(
-        Entry::new(rule.term, read.text.clone(), Origin::Rule)
+        Entry::new(rule.term, read.text.clone(), origin)
             .in_occurrences(
                 rule.group
                     .map(|group| Occurrence { group, index: 0 })

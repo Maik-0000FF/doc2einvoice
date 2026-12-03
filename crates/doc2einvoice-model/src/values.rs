@@ -27,9 +27,6 @@ pub const AMOUNT_DECIMAL_PLACES: u32 = 2;
 /// Number of letters of an ISO 4217 alphabetic currency code.
 const CURRENCY_CODE_LENGTH: usize = 3;
 
-/// Number of letters of an ISO 3166-1 alpha-2 country code.
-const COUNTRY_CODE_LENGTH: usize = 2;
-
 /// A value that does not have the form its data type demands.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValueError {
@@ -50,6 +47,9 @@ pub enum ValueError {
     /// A currency code is none of the codes the standard allows.
     #[error("\"{0}\" is not a currency code the standard allows")]
     UnknownCurrency(String),
+    /// A country code is none of the codes the standard allows.
+    #[error("\"{0}\" is not a country code the standard allows")]
+    UnknownCountry(String),
 }
 
 /// A monetary amount, in the currency the invoice names, or in the VAT
@@ -125,11 +125,8 @@ fn is_capital_letters(code: &str, length: usize) -> bool {
     code.len() == length && code.bytes().all(|byte| byte.is_ascii_uppercase())
 }
 
-/// A code of `N` capital letters A to Z, as the ISO lists of countries use
-/// them.
-///
-/// Only the form is checked here. Whether the code is in its list is checked
-/// by the validation rules, which carry the list itself.
+/// A code of `N` capital letters A to Z, as the ISO list of currencies uses
+/// them. Only the form is checked here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LetterCode<const N: usize>(String);
 
@@ -166,6 +163,14 @@ pub const INVOICE_TYPE_CODES: [&str; 62] = [
     "385", "386", "387", "388", "389", "390", "393", "394", "395", "396", "420", "456", "457",
     "458", "471", "472", "473", "500", "501", "502", "503", "527", "532", "553", "575", "623",
     "633", "751", "780", "817", "870", "875", "876", "877", "935",
+];
+
+/// The codes of [`INVOICE_TYPE_CODES`] that are kinds of credit note: those
+/// rule BR-CL-01 allows for the type code of a `CreditNote` in the UBL
+/// syntax, in the order of the rule. The standard writes a document of one of
+/// these kinds with positive amounts; the kind says that they are credited.
+pub const CREDIT_NOTE_TYPE_CODES: [&str; 13] = [
+    "81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "502", "503", "532",
 ];
 
 /// The country codes the standard allows (rule BR-CL-14): those of ISO 3166-1
@@ -263,8 +268,40 @@ impl CurrencyCode {
     }
 }
 
-/// A country, as an alpha-2 code of ISO 3166-1 (DE, FR).
-pub type CountryCode = LetterCode<COUNTRY_CODE_LENGTH>;
+/// A country, as a code of [`COUNTRY_CODES`]: an alpha-2 code of ISO 3166-1
+/// (DE, FR) or one of the few codes the standard allows beside them.
+///
+/// | Given   | Result                                   |
+/// |---------|------------------------------------------|
+/// | DE      | the code                                 |
+/// | 1A      | the code: Kosovo, which has none of ISO  |
+/// | XI      | the code: Northern Ireland               |
+/// | ZZ      | error, two capitals but no country       |
+/// | de      | error, the list writes capitals          |
+/// | DEU     | error, the code of three letters         |
+/// | (empty) | error                                    |
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountryCode(String);
+
+impl CountryCode {
+    /// Takes a country code the standard allows.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError::UnknownCountry`] for a code outside the list.
+    pub fn new(code: &str) -> Result<Self, ValueError> {
+        if !COUNTRY_CODES.contains(&code) {
+            return Err(ValueError::UnknownCountry(code.to_owned()));
+        }
+        Ok(Self(code.to_owned()))
+    }
+
+    /// The code as written.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 /// A code from a code list the model names but does not hold, such as the
 /// invoice type (UNTDID 1001) or the unit of measure (UN/ECE Recommendation
@@ -401,9 +438,8 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        Amount, COMMON_CURRENCY_CODES, COUNTRY_CODE_LENGTH, COUNTRY_CODES, CURRENCY_CODE_LENGTH,
-        CURRENCY_CODES, CountryCode, CurrencyCode, EU_COUNTRY_CODES, ValueError, VatCategory,
-        is_capital_letters,
+        Amount, COMMON_CURRENCY_CODES, COUNTRY_CODES, CURRENCY_CODE_LENGTH, CURRENCY_CODES,
+        CountryCode, CurrencyCode, EU_COUNTRY_CODES, ValueError, VatCategory, is_capital_letters,
     };
 
     #[test]
@@ -482,14 +518,23 @@ mod tests {
             );
         }
         assert!(CurrencyCode::new("DE").is_err());
-        assert!(CountryCode::new("DE").is_ok());
-        assert_eq!(
-            CountryCode::new("DEU"),
-            Err(ValueError::CodeForm {
-                code: "DEU".to_owned(),
-                length: COUNTRY_CODE_LENGTH
-            })
-        );
+    }
+
+    #[test]
+    fn a_country_code_is_one_of_the_list_of_the_standard() {
+        for code in COUNTRY_CODES {
+            assert_eq!(
+                CountryCode::new(code).map(|c| c.as_str().to_owned()),
+                Ok(code.to_owned())
+            );
+        }
+        for code in ["ZZ", "de", "DEU", "", "D", " DE", "1a"] {
+            assert_eq!(
+                CountryCode::new(code),
+                Err(ValueError::UnknownCountry(code.to_owned())),
+                "{code}"
+            );
+        }
     }
 
     #[test]
