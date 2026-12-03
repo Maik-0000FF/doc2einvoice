@@ -76,7 +76,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onclose?: ((closing: Closing) => void) | undefined;
     /** Escape closes it; unset where the owner reads the keys itself, as a menu does. */
     escape?: boolean;
-    /** The element inside that holds the content: a list for a menu, inline for a hint inside a line. */
+    /**
+     * The element inside that holds the content: a list for a menu, inline
+     * for a hint inside a line.
+     */
     tag?: 'div' | 'span' | 'ul';
     /** That element; what is given beside the props (role, name, attachments) goes on it. */
     element?: HTMLElement | undefined;

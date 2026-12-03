@@ -16,7 +16,7 @@ yanked = "deny"
 ignore = [
   { id = "RUSTSEC-2024-0370", reason = "proc-macro-error runs at build time only; it comes with the GTK bindings of the WebView and with the XPath engine" },
   { id = "RUSTSEC-2022-0081", reason = "json is a dependency of the XPath engine; no rule evaluated here uses its JSON functions" },
-  { id = "RUSTSEC-2026-0543", reason = "chrono is a dependency of the XPath engine and has no replacement there yet" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono reads the dates of a page here and is a dependency of the XPath engine; it has no replacement in either place yet" },
 ]
 
 [licenses]

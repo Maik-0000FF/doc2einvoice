@@ -57,6 +57,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
+      - run: npm run lint:comments
       - run: npm run lint:style
       - run: npm run check
       - name: Check the licence of every file
@@ -108,16 +109,21 @@ jobs:
       - run: npm run test
       # The application embeds the built frontend, so it is built before Rust.
       - run: npm run build
+      # The Rust tests write the bindings. Where they are taken away first, a
+      # binding no test writes any more is missing afterwards and found by
+      # the check below. One platform answers that.
+      - if: runner.os == 'Linux'
+        run: npm run bindings:clear
       - run: npm run rust:test
-      # The Rust tests regenerate the bindings; they must not differ from the
-      # committed ones. One platform answers that.
+      # The bindings written must not differ from the committed ones.
       - if: runner.os == 'Linux'
         run: npm run bindings:check
 
-  # The one check that says the gates on Linux passed. Whoever requires the
-  # gates, as the protection of a branch does, asks for this name and need not
-  # know how they are spread over jobs. The tests it waits for include the
-  # other platforms.
+  # The one check that says the gates passed. Whoever requires the gates, as
+  # the protection of a branch does, asks for this name and need not know how
+  # they are spread over jobs. The tests it waits for include the other
+  # platforms, and the checks of the dependencies are among the gates: a
+  # crate withdrawn by its publisher fails them, whatever the change is.
   #
   # | The jobs it waits for                           | This job |
   # |-------------------------------------------------|----------|
@@ -128,7 +134,7 @@ jobs:
   # | what is reported cannot be read                 | fails    |
   quality:
     name: Quality gates (Linux)
-    needs: [static, lint, tests]
+    needs: [static, lint, tests, dependencies]
     # Without this the job would be skipped when a gate fails, and a skipped
     # check counts as passed.
     if: always()

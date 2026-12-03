@@ -342,7 +342,10 @@ export interface PageMark {
  */
 export const DESCENT_SHARE = 0.25;
 
-/** The points a mark reaches beyond the place on every side, so that it does not cut into the text. */
+/**
+ * The points a mark reaches beyond the place on every side, so that it does
+ * not cut into the text.
+ */
 export const MARK_MARGIN = 2;
 
 /**

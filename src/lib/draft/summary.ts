@@ -292,7 +292,10 @@ export const DATA_TYPE_KEYS: Readonly<Record<DataTypeKind, MessageKey>> = {
   binaryObject: 'draft.help.kind.binaryObject',
 };
 
-/** The codes the interface names, by their list, in the order of the list, as the core writes them. */
+/**
+ * The codes the interface names, by their list, in the order of the list, as
+ * the core writes them.
+ */
 export const NAMED_CODES: Readonly<Record<NamedCodeList, readonly string[]>> = namedCodes;
 
 /**
