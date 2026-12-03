@@ -335,6 +335,8 @@ pub fn monetary(words: &[&str]) -> Option<Read> {
 /// | `1` `234,50` `€`      | none (one amount in two groups, or two) |
 /// | `1` `234` `567,89`    | none     |
 /// | `12` `345`, `-1` `234,50`, `1` `234,50,` | none |
+/// | `1` `234,50-`, `1` `234-`  | none (the minus behind is that of the whole number) |
+/// | `1` `-234,50`           | `1` (a number of its own follows) |
 /// | `EUR` `1` `234,50`    | none (after the mark as well) |
 /// | `1` `23,50`, `1` `2345,50` | `1` (no group of three digits follows) |
 /// | `1,00` `234,50`       | `1` (an amount with decimals is whole) |
@@ -357,9 +359,20 @@ fn is_first_group(digits: &str) -> bool {
 }
 
 /// Whether `word` could go on a number grouped by thousands: three digits,
-/// then nothing or a separator and decimals.
+/// then nothing or a separator and decimals, and after them the minus of a
+/// number that carries its sign behind.
+///
+/// | Word                              | Further group |
+/// |-----------------------------------|---------------|
+/// | `234`, `234,50`, `234.50`         | yes           |
+/// | `234,50,`, `234,`, `234,50€`      | yes (a comma behind is punctuation) |
+/// | `234,50-`, `234-`, `234,50−`      | yes (the sign of the whole number) |
+/// | `-234,50`                         | no (a number of its own) |
+/// | `23,50`, `2345,50`, `234,5x`      | no            |
+/// | `2٣4`, `€`, nothing               | no            |
 fn is_further_group(word: &str) -> bool {
     let word = strip_currency(word.trim_end_matches(TRAILING));
+    let word = word.strip_suffix(MINUS_SIGNS).unwrap_or(word);
     let (group, rest) = word.split_at_checked(GROUP_DIGITS).unwrap_or((word, ""));
     let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
     let decimals = rest.strip_prefix(SEPARATORS).is_some_and(&digits);
@@ -745,8 +758,9 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        amount, currency, currency_mark, date, has_decimals, iban, identifier, joined_symbol,
-        may_be_rate, monetary, open_number, rate, text as text_of, total, vat_identifier,
+        amount, currency, currency_mark, date, has_decimals, iban, identifier, is_further_group,
+        joined_symbol, may_be_rate, monetary, open_number, rate, text as text_of, total,
+        vat_identifier,
     };
 
     fn text(read: Option<super::Read>) -> Option<String> {
@@ -890,6 +904,26 @@ mod tests {
     }
 
     #[test]
+    fn further_groups_follow_their_table() {
+        for word in [
+            "234",
+            "234,50",
+            "234.50",
+            "234,50,",
+            "234,",
+            "234,50€",
+            "234,50-",
+            "234-",
+            "234,50\u{2212}",
+        ] {
+            assert!(is_further_group(word), "{word}");
+        }
+        for word in ["-234,50", "23,50", "2345,50", "234,5x", "2٣4", "€", ""] {
+            assert!(!is_further_group(word), "{word}");
+        }
+    }
+
+    #[test]
     fn monetary_amounts_follow_their_table() {
         let rows: [Row; 6] = [
             (&["571,04"], Some(("571.04", 0))),
@@ -908,8 +942,12 @@ mod tests {
 
     #[test]
     fn totals_follow_their_table() {
-        let rows: [Row; 16] = [
+        let rows: [Row; 20] = [
             (&["571,04", "€"], Some(("571.04", 0))),
+            (&["1", "234,50-"], None),
+            (&["1", "234-"], None),
+            (&["1", "234,50\u{2212}"], None),
+            (&["1", "-234,50"], Some(("1", 0))),
             (&["1", "234,50", "€"], None),
             (&["1", "234", "567,89"], None),
             (&["12", "345"], None),

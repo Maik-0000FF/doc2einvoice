@@ -36,9 +36,9 @@
 //! writes it with positive ones under its own kind of invoice. Every kind
 //! the standard takes for a credit note counts
 //! ([`crate::CREDIT_NOTE_TYPE_CODES`]), not only the plain one: under each of
-//! them the kind carries the sign. Where the draft is such a credit note, the sign of every amount and of every
-//! invoiced quantity is reversed, all together, so that the invoice still
-//! adds up. Each reversed value is named in the result with its reason: the
+//! them the kind carries the sign. Where the draft is such a credit note,
+//! the sign of every amount and of every invoiced quantity is reversed, all
+//! together, so that the invoice still adds up. Each reversed value is named in the result with its reason: the
 //! invoice then states a value the page prints with another sign, and whoever
 //! shows it has to be able to say so.
 //!
