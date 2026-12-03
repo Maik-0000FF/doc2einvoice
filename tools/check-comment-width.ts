@@ -24,7 +24,7 @@
 // Usage: node tools/check-comment-width.ts
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -169,8 +169,10 @@ function main(): void {
 }
 
 // Run as a script, not read by a test. The path it was called with says so
-// on every version of the platform that runs this file.
+// on every version of the platform that runs this file. Both paths are
+// followed to the file itself: the platform names the script by its real
+// path, and the repository may be reached through a link.
 const called = process.argv[1];
-if (called !== undefined && path.resolve(called) === fileURLToPath(import.meta.url)) {
+if (called !== undefined && realpathSync(called) === realpathSync(fileURLToPath(import.meta.url))) {
   main();
 }
