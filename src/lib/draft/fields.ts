@@ -88,7 +88,10 @@ function dayForm(notation: string): FieldForm {
  * | Data type                                 | Shown and read                    |
  * | ----------------------------------------- | --------------------------------- |
  * | amount                                    | a number, at least two decimals   |
- * | price of one unit, quantity, percentage   | a number, its decimals as written |
+ * | price of one unit                         | likewise: it is money, and no rule |
+ * |                                           | sets how many decimals it has; one |
+ * |                                           | with more shows them all          |
+ * | quantity, percentage                      | a number, its decimals as written |
  * | date                                      | a day in the short form           |
  * | code, identifier, text, reference, file   | as it is                          |
  * | none: a number that is no business term   | as it is                          |
@@ -100,8 +103,8 @@ export function fieldForm(
 ): FieldForm {
   switch (dataType) {
     case 'amount':
-      return numberForm(notation, AMOUNT_PLACES, strict);
     case 'unitPriceAmount':
+      return numberForm(notation, AMOUNT_PLACES, strict);
     case 'quantity':
     case 'percentage':
       return numberForm(notation, 0, strict);
