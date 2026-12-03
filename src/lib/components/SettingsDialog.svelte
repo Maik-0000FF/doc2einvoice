@@ -8,6 +8,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // that sets the page shown back to its defaults. A change shows at once
   // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
   // settings again (settings.svelte.ts).
+  //
+  // | While the settings are being kept     | The dialog                        |
+  // | ------------------------------------- | --------------------------------- |
+  // | a control of the page                 | takes nothing: what was sent is   |
+  // |                                       | what the answer will show         |
+  // | Cancel                                | disabled                          |
+  // | Escape or the ×                       | closes; nothing is undone, since  |
+  // |                                       | the settings are on their way     |
+  // | the core cannot keep them             | says so as an alert, stays open   |
   import { scrollArea } from './base/scroll-area.ts';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Palette from '@lucide/svelte/icons/palette';
@@ -144,7 +153,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function cancel(): void {
     failure = undefined;
-    settings.cancel();
+    // What is being kept is not undone: its answer would show it again.
+    if (!keeping) {
+      settings.cancel();
+    }
   }
 
   async function apply(): Promise<boolean> {
@@ -183,7 +195,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     bind:chosen={page}
     panel={PANEL_ID}
   />
-  <div class="settings__page" id={PANEL_ID} role="tabpanel" {@attach scrollArea('y')}>
+  <div
+    class="settings__page"
+    id={PANEL_ID}
+    role="tabpanel"
+    aria-label={shownPage === undefined ? undefined : i18n.t(shownPage.label)}
+    inert={keeping}
+    {@attach scrollArea('y')}
+  >
     {#if shownPage !== undefined}
       <PageTitle text={i18n.t(shownPage.label)} hint={i18n.t(shownPage.hint)} />
     {/if}
@@ -216,7 +235,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </Section>
     {:else if page === 'appearance'}
       <Section key="theme" title={i18n.t('settings.themeSection')}>
-        <SettingsRow label={i18n.t('settings.theme')}>
+        <SettingsRow label={i18n.t('settings.theme')} names="group">
           {#snippet control(id)}
             <Segments
               {id}
@@ -236,7 +255,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </SettingsRow>
       </Section>
       <Section key="marks" title={i18n.t('settings.marksSection')}>
-        <SettingsRow label={i18n.t('settings.markFill')} hint={i18n.t('settings.markFillHint')}>
+        <SettingsRow
+          label={i18n.t('settings.markFill')}
+          hint={i18n.t('settings.markFillHint')}
+          names="group"
+        >
           {#snippet control(id)}
             <Checkbox
               label={i18n.t('settings.markShown')}
@@ -262,7 +285,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
             />
           {/snippet}
         </SettingsRow>
-        <SettingsRow label={i18n.t('settings.markFrame')} hint={i18n.t('settings.markFrameHint')}>
+        <SettingsRow
+          label={i18n.t('settings.markFrame')}
+          hint={i18n.t('settings.markFrameHint')}
+          names="group"
+        >
           {#snippet control(id)}
             <Checkbox
               label={i18n.t('settings.markShown')}
@@ -291,7 +318,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </Section>
     {:else}
       <Section key="pdf" title={i18n.t('settings.pdfSection')}>
-        <SettingsRow label={i18n.t('settings.pdfSide')} hint={i18n.t('settings.pdfSideHint')}>
+        <SettingsRow
+          label={i18n.t('settings.pdfSide')}
+          hint={i18n.t('settings.pdfSideHint')}
+          names="group"
+        >
           {#snippet control(id)}
             <Segments
               {id}
@@ -315,9 +346,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/snippet}
   {#snippet actions()}
     {#if failure !== undefined}
-      <Note tone="danger">{failure}</Note>
+      <Note tone="danger" role="alert">{failure}</Note>
     {/if}
     <Button
+      disabled={keeping}
       onclick={() => {
         cancel();
         open = false;

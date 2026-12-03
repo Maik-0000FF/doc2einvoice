@@ -155,7 +155,55 @@ describe('SettingsDialog', () => {
     await settle();
     expect(open).toBe(true);
     expect(target.textContent).toContain('disk full');
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('disk full');
     expect(settings.kept).toEqual(KEPT);
+  });
+
+  it('takes nothing while the settings are being kept, and undoes nothing on Escape', async () => {
+    let answer: (kept: Settings) => void = () => undefined;
+    vi.mocked(keepSettings).mockImplementationOnce(
+      () =>
+        new Promise<Settings>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    chooseDark();
+    const panel = target.querySelector<HTMLElement>('[role="tabpanel"]');
+    expect(panel?.inert).toBe(false);
+    button(i18n.t('settings.apply'))?.click();
+    await tick();
+    flushSync();
+    expect(panel?.inert).toBe(true);
+    expect(button(i18n.t('settings.cancel'))?.disabled).toBe(true);
+
+    target.querySelector('dialog')?.dispatchEvent(new Event('cancel'));
+    flushSync();
+    expect(settings.shown.appearance).toBe('dark');
+
+    answer({ ...KEPT, appearance: 'dark' });
+    await settle();
+    expect(settings.kept.appearance).toBe('dark');
+    expect(panel?.inert).toBe(false);
+    expect(button(i18n.t('settings.cancel'))?.disabled).toBe(false);
+  });
+
+  it('names the page shown, and points no label at a group of controls', () => {
+    for (const name of ['settings.general', 'settings.appearance', 'settings.workspace'] as const) {
+      tab(i18n.t(name))?.click();
+      flushSync();
+      const panel = target.querySelector('[role="tabpanel"]');
+      expect(panel?.getAttribute('aria-label')).toBe(i18n.t(name));
+      for (const label of target.querySelectorAll('label')) {
+        const pointed = document.getElementById(label.htmlFor);
+        expect(pointed?.getAttribute('role'), label.textContent).not.toBe('radiogroup');
+        expect(pointed, label.textContent).not.toBeNull();
+      }
+      for (const group of target.querySelectorAll('[role="radiogroup"]')) {
+        const named = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
+        expect(named?.textContent.trim(), group.id).not.toBe('');
+        expect(named, group.id).not.toBeNull();
+      }
+    }
   });
 
   it('sets only the page shown back to its defaults', () => {

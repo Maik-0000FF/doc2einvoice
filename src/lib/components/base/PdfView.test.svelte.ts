@@ -262,7 +262,12 @@ describe('PdfView', () => {
   it('names the range of pages for a number that names none', async () => {
     await typeAndEnter('9');
     expect(scrolledTo).toEqual([]);
-    expect(target.querySelector('[role="status"]')?.textContent).toContain('draft.pdf.pageRange');
+    const note = target.querySelector('[role="status"]');
+    expect(note?.textContent).toContain('draft.pdf.pageRange');
+    // It lies over the pages and stands in no line of its own above them.
+    expect(note?.closest('.pdf-view__note')).not.toBeNull();
+    expect(target.querySelector('.pdf-view > [role="status"]')).toBeNull();
+    expect(target.querySelector('.pdf-view__scroller')?.previousElementSibling).toBeNull();
   });
 
   it('goes to the start of the current page typed again', async () => {
