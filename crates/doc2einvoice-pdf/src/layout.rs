@@ -33,8 +33,9 @@ const SAME_LINE_EM: f64 = 0.25;
 const WORD_GAP_EM: f64 = 0.15;
 
 /// A distance above this starts a new column. The word gaps of justified text
-/// stay below it.
-const COLUMN_GAP_EM: f64 = 1.0;
+/// stay below it, and so does the spacing of spaced-out letters: the reader
+/// measures no spacing on a pair of characters set further apart.
+pub(crate) const COLUMN_GAP_EM: f64 = 1.0;
 
 /// The largest distance of two baselines that still belong to one paragraph.
 const LINE_PITCH_EM: f64 = 1.6;

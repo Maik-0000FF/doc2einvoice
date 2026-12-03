@@ -29,6 +29,7 @@ use hayro_interpret::{
 
 use crate::error::PdfError;
 use crate::glyph::{Glyph, Page};
+use crate::layout::COLUMN_GAP_EM;
 
 /// Units per em in the coordinates the interpreter places a character in.
 const GLYPH_UNITS_PER_EM: f64 = 1000.0;
@@ -314,7 +315,8 @@ impl Collector {
 /// alone measures nothing: a gap set by hand is wider than its neighbours,
 /// and where it is half of what there is to measure, or all of it, it must
 /// not be taken for the spacing of the run. Two cells would be read as one
-/// number.
+/// number. A pair set further apart than the gap of a column is never
+/// measured: no letters are spaced out that far, it is a gap between cells.
 ///
 /// | Run                                               | Scale                     |
 /// |---------------------------------------------------|---------------------------|
@@ -327,6 +329,13 @@ impl Collector {
 /// |                                                   | the gap: the lower middle |
 /// | two characters, a gap between them (`1` `2`)      | 1: one pair cannot tell a |
 /// |                                                   | gap from spacing          |
+/// | pairs set apart by more than the gap of a column  | not measured: the cells   |
+/// | (`1` `2` `3`, three times the font size apart)  | stay apart                |
+/// | every character equally far apart, by less than   | above 1: one word, though |
+/// | the gap of a column (`1` `2` `3`, 0.4 of the    | they could be three       |
+/// | font size apart)                                  | cells. Nothing on the     |
+/// |                                                   | page tells spaced-out     |
+/// |                                                   | letters from such cells   |
 /// | every letter spaced out                           | above 1: the spacing      |
 /// |                                                   | counts as width, the      |
 /// |                                                   | letters stay one word     |
@@ -344,7 +353,9 @@ fn horizontal_scale(run: &[Option<Placed>]) -> f64 {
         .filter_map(|pair| match pair {
             [Some(this), Some(next)] => {
                 let distance = (next.origin - this.origin).hypot();
-                this.nominal_advance().map(|nominal| distance / nominal)
+                this.nominal_advance()
+                    .filter(|nominal| distance - nominal <= COLUMN_GAP_EM * this.font_size)
+                    .map(|nominal| distance / nominal)
             }
             _ => None,
         })
