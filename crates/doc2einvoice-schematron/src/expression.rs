@@ -24,8 +24,8 @@ const IMPLICIT_CONTEXT_CALLS: [(&str, &str); 2] = [
 
 const PATH_ROOT: char = '/';
 const DESCENDANT_PREFIX: &str = "//";
-/// What a test for the document node starts with.
-const DOCUMENT_NODE_TEST: &str = "document-node(";
+/// The name of the test for the document node; its bracket follows.
+const DOCUMENT_NODE: &str = "document-node";
 /// The axis of the node an expression is evaluated at.
 const SELF_AXIS: &str = "self::";
 const UNION_OPERATOR: char = '|';
@@ -198,22 +198,87 @@ fn comment_length(text: &str) -> usize {
 /// A pattern matches a node wherever the node sits, so each alternative that
 /// is not already anchored at the root is searched for in the whole document.
 /// The document node sits nowhere below itself: an alternative that tests
-/// for it is taken at the document node.
+/// for it is taken at the document node ([`at_document`]).
 pub(crate) fn context_selection(pattern: &str) -> String {
     top_level_alternatives(pattern)
         .iter()
         .map(|alternative| alternative.trim())
-        .map(|alternative| {
-            if is_anchored(alternative) {
-                alternative.to_owned()
-            } else if alternative.starts_with(DOCUMENT_NODE_TEST) {
-                format!("{SELF_AXIS}{alternative}")
-            } else {
-                format!("{DESCENDANT_PREFIX}{alternative}")
-            }
+        .map(|alternative| match at_document(alternative) {
+            DocumentTest::All(taken) => taken,
+            _ if is_anchored(alternative) => alternative.to_owned(),
+            _ => format!("{DESCENDANT_PREFIX}{alternative}"),
         })
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+/// Whether an alternative of a pattern tests for the document node.
+enum DocumentTest {
+    /// It does, alone or as every alternative of a group: the alternative
+    /// as it is taken at the document node.
+    All(String),
+    /// It does not.
+    None,
+    /// A group that tests for the document node in some of its alternatives
+    /// and for other nodes in the rest.
+    Mixed,
+}
+
+/// An alternative that tests for the document node, as it is taken at the
+/// document node.
+///
+/// | Alternative                              | Result                           |
+/// |------------------------------------------|----------------------------------|
+/// | `document-node()`, `document-node(element(a))` | taken at the document node |
+/// | `document-node ()`, `document-node\t()`  | likewise: white space may stand before the bracket |
+/// | `document-node()[a]`, `document-node()/a` | likewise, with what follows      |
+/// | `(document-node())`, `((document-node()))[a]` | likewise, in its group       |
+/// | `(document-node() | document-node(element(a)))` | likewise, each in the group |
+/// | `(a | document-node())`                  | mixed: its rule file is refused  |
+/// | `a`, `/a`, `(a | b)`, `document-nodes`, `document-node` | no test for the document node |
+fn at_document(alternative: &str) -> DocumentTest {
+    let alternative = alternative.trim();
+    let tests = alternative
+        .strip_prefix(DOCUMENT_NODE)
+        .is_some_and(|rest| rest.trim_start().starts_with(GROUP_OPEN));
+    if tests {
+        return DocumentTest::All(format!("{SELF_AXIS}{alternative}"));
+    }
+    let Some(group) = leading_group(alternative) else {
+        return DocumentTest::None;
+    };
+    let inner: Vec<DocumentTest> = top_level_alternatives(group)
+        .iter()
+        .map(|each| at_document(each))
+        .collect();
+    let taken: Vec<&str> = inner
+        .iter()
+        .filter_map(|each| match each {
+            DocumentTest::All(taken) => Some(taken.as_str()),
+            _ => None,
+        })
+        .collect();
+    if taken.len() == inner.len() {
+        let after = &alternative[group.len() + GROUP_OPEN.len_utf8() + GROUP_CLOSE.len_utf8()..];
+        DocumentTest::All(format!(
+            "{GROUP_OPEN}{}{GROUP_CLOSE}{after}",
+            taken.join(" | ")
+        ))
+    } else if taken.is_empty() && !inner.iter().any(|each| matches!(each, DocumentTest::Mixed)) {
+        DocumentTest::None
+    } else {
+        DocumentTest::Mixed
+    }
+}
+
+/// Whether a pattern holds a group that tests for the document node in some
+/// of its alternatives and for other nodes in the rest. Such a group cannot
+/// be searched in the whole document and taken at the document node at once;
+/// its rule file is refused.
+pub(crate) fn mixes_document_test(pattern: &str) -> bool {
+    top_level_alternatives(pattern)
+        .iter()
+        .any(|alternative| matches!(at_document(alternative), DocumentTest::Mixed))
 }
 
 /// What parts a name from its prefix, and an axis from its node test.
@@ -381,7 +446,8 @@ fn top_level_alternatives(pattern: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        context_selection, function_variable, normalize, set_operator_word, variable_references,
+        context_selection, function_variable, mixes_document_test, normalize, set_operator_word,
+        variable_references,
     };
 
     #[test]
@@ -465,6 +531,40 @@ mod tests {
             "self::document-node(element(a))"
         );
         assert_eq!(context_selection("document-nodes"), "//document-nodes");
+        assert_eq!(context_selection("document-node"), "//document-node");
+    }
+
+    #[test]
+    fn a_test_for_the_document_node_is_known_in_every_spelling() {
+        for (pattern, selection) in [
+            ("document-node ()", "self::document-node ()"),
+            ("document-node\t()[a]", "self::document-node\t()[a]"),
+            ("document-node()/a", "self::document-node()/a"),
+            ("(document-node())", "(self::document-node())"),
+            ("((document-node()))[a]", "((self::document-node()))[a]"),
+            (
+                "(document-node() | document-node(element(a)))",
+                "(self::document-node() | self::document-node(element(a)))",
+            ),
+            ("(document-node()) | b", "(self::document-node()) | //b"),
+            ("(a | b)", "//(a | b)"),
+            ("(/a | /b)[c]", "(/a | /b)[c]"),
+        ] {
+            assert_eq!(context_selection(pattern), selection, "{pattern}");
+            assert!(!mixes_document_test(pattern), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_group_that_mixes_the_document_node_with_other_nodes_is_named() {
+        for pattern in [
+            "(a | document-node())",
+            "(document-node() | /a)[b]",
+            "c | ((document-node()) | a)",
+            "((a | document-node()) | document-node())",
+        ] {
+            assert!(mixes_document_test(pattern), "{pattern}");
+        }
     }
 
     #[test]

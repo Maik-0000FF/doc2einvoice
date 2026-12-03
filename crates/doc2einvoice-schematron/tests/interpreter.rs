@@ -499,16 +499,18 @@ fn a_rule_whose_context_selects_no_node_is_reported_as_a_whole() -> TestResult {
 
 #[test]
 fn a_rule_for_the_document_node_is_checked_once_at_the_document() -> TestResult {
-    let rules = schema_with(
-        r#"<pattern><rule context="document-node()">
-             <assert id="R-1" test="doc">text</assert>
-             <assert id="R-2" test="other">text</assert>
-           </rule></pattern>"#,
-    );
-    let found = findings(&rules, DOCUMENT_WITH_TEXT_AMOUNT)?;
+    for context in ["document-node()", "document-node ()", "(document-node())"] {
+        let rules = schema_with(&format!(
+            r#"<pattern><rule context="{context}">
+                 <assert id="R-1" test="doc">text</assert>
+                 <assert id="R-2" test="other">text</assert>
+               </rule></pattern>"#
+        ));
+        let found = findings(&rules, DOCUMENT_WITH_TEXT_AMOUNT)?;
 
-    assert_eq!(ids(&found), ["R-2"]);
-    assert_eq!(found[0].outcome, Outcome::Violated);
+        assert_eq!(ids(&found), ["R-2"], "{context}");
+        assert_eq!(found[0].outcome, Outcome::Violated, "{context}");
+    }
     Ok(())
 }
 
