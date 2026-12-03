@@ -411,6 +411,35 @@ mod tests {
     }
 
     #[test]
+    fn settings_kept_at_the_same_time_leave_the_disk_and_the_store_alike() -> io::Result<()> {
+        /// How often each of the two threads keeps its settings.
+        const ROUNDS: usize = 50;
+
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join(SETTINGS_FILE);
+        let store = SettingsStore::load(Some(path.clone()));
+        std::thread::scope(|scope| {
+            for appearance in [Appearance::Light, Appearance::Dark] {
+                let store = &store;
+                scope.spawn(move || {
+                    for _ in 0..ROUNDS {
+                        let _kept = store.keep(Settings {
+                            appearance,
+                            ..Settings::default()
+                        });
+                    }
+                });
+            }
+        });
+
+        let held = store.settings();
+        assert_ne!(held, Settings::default());
+        assert_eq!(SettingsStore::load(Some(path)).settings(), held);
+        assert!(file::left_pending(folder.path())?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn settings_kept_are_written_whole_and_read_again() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("config").join(SETTINGS_FILE);
@@ -423,7 +452,7 @@ mod tests {
         };
         store.keep(settings)?;
         assert_eq!(SettingsStore::load(Some(path.clone())).settings(), settings);
-        assert!(!path.with_extension(file::PENDING_EXTENSION).exists());
+        assert!(file::left_pending(&folder.path().join("config"))?.is_empty());
         // A setting outside its range is refused, and not held.
         let wide = Settings {
             pdf_share: PDF_SHARE_WHOLE + 1,

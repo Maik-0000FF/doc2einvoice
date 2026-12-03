@@ -4,11 +4,11 @@
 // Runs tasks one after the other, in the order they are given.
 //
 // The application core runs every command on a thread of its own, and which
-// of two commands takes the draft first is left open. Two changes of one
-// place sent at once (a text typed, then a value taken over with a click that
-// leaves the field) could then be made in the other order, and the change
-// the user made first would win. Sent in turn, each change starts only once
-// the one before it has been answered.
+// of two commands comes first there is left open. Two requests about the
+// same thing sent at once (two changes of one place of a draft, settings
+// kept twice) could then be carried out in the other order, and the earlier
+// one would be what stays. Sent in turn, each request starts only once the
+// one before it has been answered.
 
 /** Gives a task its turn: it starts once every task given before has ended. */
 export type InTurn = <Result>(task: () => Promise<Result>) => Promise<Result>;

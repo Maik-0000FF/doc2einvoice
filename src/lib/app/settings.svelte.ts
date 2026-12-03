@@ -8,8 +8,8 @@
 
 import defaults from '#lib/ipc/bindings/settings-defaults.json';
 import ranges from '#lib/ipc/bindings/settings-ranges.json';
-import { inTurn } from '#lib/draft/in-turn.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import { inTurn } from '#lib/ipc/in-turn.ts';
 import { keepSettings } from '#lib/ipc/settings.ts';
 
 /**
@@ -26,9 +26,9 @@ export const DEFAULT_SETTINGS = defaults as Settings;
 export const PDF_SHARE_WHOLE: number = ranges.pdfShareWhole;
 
 let kept = $state<Settings>(DEFAULT_SETTINGS);
-// Counts what was asked of the core to keep: only the answer to the latest
-// is taken, so that the answer to an earlier one does not show as kept what
-// a later one is about to replace.
+// Counts what was asked of the core to keep. Every answer says what the core
+// keeps now, and is taken as kept; only the answer to the latest is shown as
+// well, so that an earlier one does not undo what the user chose since.
 let keepsAsked = 0;
 // What is asked of the core is asked one after the other. Two requests
 // under way at once may reach the core in the other order, and the older
@@ -63,8 +63,8 @@ export const settings = {
     const asked = ++keepsAsked;
     const wanted = shown;
     const keptNow = await keepInTurn(() => keepSettings(wanted));
+    kept = keptNow;
     if (asked === keepsAsked) {
-      kept = keptNow;
       shown = keptNow;
     }
   },
@@ -76,12 +76,10 @@ export const settings = {
    */
   async keepNow(change: Partial<Settings>): Promise<void> {
     shown = { ...shown, ...change };
-    const asked = ++keepsAsked;
+    // What Apply asked before is not shown over this change.
+    keepsAsked += 1;
     const wanted = shown;
-    const keptNow = await keepInTurn(() => keepSettings(wanted));
-    if (asked === keepsAsked) {
-      kept = keptNow;
-    }
+    kept = await keepInTurn(() => keepSettings(wanted));
   },
   /** Shows the kept settings again. */
   cancel(): void {

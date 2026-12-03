@@ -38,7 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     VISIBLE_PAGE,
   } from '#lib/draft/filters.ts';
   import { type FormSection, formSections } from '#lib/draft/sections.ts';
-  import { inTurn } from '#lib/draft/in-turn.ts';
+  import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
     answered,
     candidatesOf,

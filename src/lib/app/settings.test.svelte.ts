@@ -18,6 +18,9 @@
 // |                                 |              | first is answered;|
 // |                                 |              | the later stays   |
 // | kept after one the core refused | the change   | sent all the same |
+// | two kept at once, the core      | the later    | the earlier: what |
+// | keeps the earlier and refuses   |              | the core holds    |
+// | the later                       |              |                   |
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -94,13 +97,27 @@ describe('settings', () => {
     await first;
     expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfShare: 500 });
     expect(keepSettings).toHaveBeenCalledTimes(2);
-    expect(settings.kept.pdfShare).not.toBe(300);
+    expect(settings.kept.pdfShare).toBe(300);
+    expect(settings.shown.pdfShare).toBe(500);
 
     answers[1]?.({ ...DEFAULT_SETTINGS, pdfShare: 500 });
     await second;
     expect(settings.kept.pdfShare).toBe(500);
     expect(settings.shown.pdfShare).toBe(500);
     vi.mocked(keepSettings).mockImplementation((kept: Settings) => Promise.resolve(kept));
+  });
+
+  it('takes as kept what the core holds where it refuses the later of two', async () => {
+    vi.mocked(keepSettings)
+      .mockImplementationOnce((kept: Settings) => Promise.resolve(kept))
+      .mockRejectedValueOnce(new Error('disk full'));
+    const first = settings.keepNow({ pdfShare: 300 });
+    const second = settings.keepNow({ pdfShare: 500 });
+    await first;
+    await expect(second).rejects.toThrow('disk full');
+    expect(settings.kept.pdfShare).toBe(300);
+    expect(settings.shown.pdfShare).toBe(500);
+    expect(settings.changed).toBe(true);
   });
 
   it('asks the core again after a request it refused', async () => {
