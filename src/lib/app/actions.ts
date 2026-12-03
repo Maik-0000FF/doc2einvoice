@@ -7,11 +7,14 @@
 
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
+import Highlighter from '@lucide/svelte/icons/highlighter';
 import House from '@lucide/svelte/icons/house';
 import Info from '@lucide/svelte/icons/info';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
+import PanelRight from '@lucide/svelte/icons/panel-right';
 import SettingsIcon from '@lucide/svelte/icons/settings';
+import SquareDashed from '@lucide/svelte/icons/square-dashed';
 
 import {
   type ActionDefinition,
@@ -23,8 +26,22 @@ import {
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 
-/** What the window can do. */
-export type AppAction = 'start' | 'open' | 'check' | 'togglePdf' | 'settings' | 'about' | 'quit';
+/**
+ * What the window can do. `pdfRight`, `markFill` and `markFrame` are
+ * switches of settings of the view: each changes the same setting the
+ * settings dialog shows, and it is kept at once.
+ */
+export type AppAction =
+  | 'start'
+  | 'open'
+  | 'check'
+  | 'togglePdf'
+  | 'pdfRight'
+  | 'markFill'
+  | 'markFrame'
+  | 'settings'
+  | 'about'
+  | 'quit';
 
 /** Where an action stands right now; the window sets it from its parts. */
 export interface AppActionState {
@@ -74,6 +91,18 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
     keys: [],
   },
+  pdfRight: {
+    button: { icon: PanelRight, label: 'app.pdfRight', hint: 'app.pdfRightHint' },
+    keys: [],
+  },
+  markFill: {
+    button: { icon: Highlighter, label: 'app.markFill', hint: 'app.markFillHint' },
+    keys: [],
+  },
+  markFrame: {
+    button: { icon: SquareDashed, label: 'app.markFrame', hint: 'app.markFrameHint' },
+    keys: [],
+  },
   settings: {
     button: { icon: SettingsIcon, label: 'app.settings', hint: 'app.settingsHint' },
     // Ctrl and the comma, Command and the comma on macOS: the key of the
@@ -107,7 +136,10 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   },
   {
     label: 'app.tabView',
-    groups: [{ label: 'app.groupPdf', actions: ['togglePdf'] }],
+    groups: [
+      { label: 'app.groupPdf', actions: ['togglePdf', 'pdfRight'] },
+      { label: 'app.groupMarks', actions: ['markFill', 'markFrame'] },
+    ],
   },
 ];
 
