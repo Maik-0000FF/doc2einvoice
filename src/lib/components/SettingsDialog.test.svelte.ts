@@ -159,7 +159,7 @@ describe('SettingsDialog', () => {
     expect(settings.kept).toEqual(KEPT);
   });
 
-  it('takes nothing while the settings are being kept, and undoes nothing on Escape', async () => {
+  it('takes nothing and cannot be closed while the settings are being kept', async () => {
     let answer: (kept: Settings) => void = () => undefined;
     vi.mocked(keepSettings).mockImplementationOnce(
       () =>
@@ -176,15 +176,46 @@ describe('SettingsDialog', () => {
     expect(panel?.inert).toBe(true);
     expect(button(i18n.t('settings.cancel'))?.disabled).toBe(true);
 
-    target.querySelector('dialog')?.dispatchEvent(new Event('cancel'));
+    const dialog = target.querySelector('dialog');
+    const escape = new Event('cancel', { cancelable: true });
+    dialog?.dispatchEvent(escape);
     flushSync();
+    expect(escape.defaultPrevented).toBe(true);
     expect(settings.shown.appearance).toBe('dark');
+    expect(button(i18n.t('settings.close'))?.disabled).toBe(true);
+    // A browser may close it on a second Escape all the same.
+    dialog?.close();
+    flushSync();
+    expect(open).toBe(true);
+    expect(dialog?.hasAttribute('open')).toBe(true);
 
     answer({ ...KEPT, appearance: 'dark' });
     await settle();
     expect(settings.kept.appearance).toBe('dark');
     expect(panel?.inert).toBe(false);
     expect(button(i18n.t('settings.cancel'))?.disabled).toBe(false);
+  });
+
+  it('says a failure that comes after Escape was pressed while keeping', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    vi.mocked(keepSettings).mockImplementationOnce(
+      () =>
+        new Promise<Settings>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    chooseDark();
+    button(i18n.t('settings.ok'))?.click();
+    await tick();
+    flushSync();
+    target.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
+    flushSync();
+
+    fail(new Error('disk full'));
+    await settle();
+    expect(open).toBe(true);
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('disk full');
+    expect(settings.kept).toEqual(KEPT);
   });
 
   it('names the page shown, and points no label at a group of controls', () => {

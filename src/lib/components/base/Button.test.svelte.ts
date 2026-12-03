@@ -139,6 +139,20 @@ describe('Button that cannot be pressed', () => {
     expect(button.hasAttribute('aria-disabled')).toBe(false);
   });
 
+  it('keeps the focus through the window losing it', () => {
+    const button = draw();
+    button.focus();
+    busy = true;
+    flushSync();
+    // The window lost the focus: the button reports a blur and is still the
+    // element of the page that holds the focus.
+    button.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(document.activeElement).toBe(button);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('is enabled again with the focus where it was', () => {
     const button = draw();
     button.focus();

@@ -20,6 +20,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                        |                 | keeps the focus, a press does      |
   // |                        |                 | nothing and submits no form        |
   // | cannot be pressed      | leaves it       | disabled from then on              |
+  // | cannot be pressed      | the window      | as before: the button is still the |
+  // |                        | loses it        | one that holds the focus of the    |
+  // |                        |                 | page, and has it back with the     |
+  // |                        |                 | window (a dialog of the system     |
+  // |                        |                 | opened by the button itself)       |
   // | can be pressed again   | still on it     | enabled, the focus where it was    |
   import type { Snippet } from 'svelte';
 
@@ -117,7 +122,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       focused = true;
     }}
     onblur={() => {
-      focused = false;
+      // A window that loses the focus reports the same; the button then
+      // still is the element of the page that holds it.
+      focused = element?.ownerDocument.activeElement === element;
     }}
     onclick={(event: MouseEvent) => {
       if (unavailable) {

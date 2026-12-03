@@ -14,8 +14,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a control of the page                 | takes nothing: what was sent is   |
   // |                                       | what the answer will show         |
   // | Cancel                                | disabled                          |
-  // | Escape or the ×                       | closes; nothing is undone, since  |
-  // |                                       | the settings are on their way     |
+  // | Escape or the ×                       | nothing: the dialog stays until   |
+  // |                                       | the core has answered, so that a  |
+  // |                                       | failure is seen                   |
   // | the core cannot keep them             | says so as an alert, stays open   |
   import { scrollArea } from './base/scroll-area.ts';
   import Columns2 from '@lucide/svelte/icons/columns-2';
@@ -153,10 +154,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function cancel(): void {
     failure = undefined;
-    // What is being kept is not undone: its answer would show it again.
-    if (!keeping) {
-      settings.cancel();
-    }
+    settings.cancel();
   }
 
   async function apply(): Promise<boolean> {
@@ -185,6 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <Dialog
   bind:open
   form="panes"
+  held={keeping}
   title={i18n.t('settings.title')}
   closeLabel={i18n.t('settings.close')}
   oncancel={cancel}
