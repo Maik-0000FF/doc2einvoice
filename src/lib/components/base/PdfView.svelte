@@ -477,62 +477,68 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <div class="pdf-view">
   <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
-  {#if refused}
-    <Note role="status">{say('draft.pdf.pageRange', { count: pages.length })}</Note>
-  {/if}
-  <!-- The pages take the keys of the view; the toolbar stands outside, so its
+  <div class="pdf-view__body">
+    <!-- The pages take the keys of the view; the toolbar stands outside, so its
        fields keep their own. -->
-  <!-- A scrolled region takes the focus and the keys to be scrolled, paged
+    <!-- A scrolled region takes the focus and the keys to be scrolled, paged
        and zoomed. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <div
-    class="pdf-view__scroller"
-    {@attach scrollArea('both')}
-    role="region"
-    aria-label={say('draft.pdf.view')}
-    tabindex="0"
-    bind:this={scroller}
-    bind:clientWidth={innerWidth}
-    bind:clientHeight={innerHeight}
-    {onkeydown}
-    {onwheel}
-    onscroll={followScroll}
-  >
-    <div class="pdf-view__pages">
-      <!-- The pages never change order. -->
-      {#each pages as page, index (index)}
-        <div
-          class="pdf-view__page"
-          style:width="{page.width * scale}px"
-          style:height="{page.height * scale}px"
-          bind:this={pageElements[index]}
-        >
-          {#if failed[index] === true}
-            <span class="pdf-view__failed">{say('draft.pdf.failed')}</span>
-          {:else if shown[index] !== undefined}
-            <img
-              class="pdf-view__image"
-              src={shown[index]}
-              alt={say('draft.pdf.page', { page: index + 1, count: pages.length })}
-            />
-          {/if}
-          {#each MARK_KINDS as kind (kind)}
-            <!-- The marks of a row never change order. -->
-            {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
-              {@const box = markBox(mark, scale, { left: 0, top: 0 })}
-              <div
-                class="pdf-view__mark pdf-view__mark--{kind}"
-                style:left="{box.left}px"
-                style:top="{box.top}px"
-                style:width="{box.width}px"
-                style:height="{box.height}px"
-                aria-hidden="true"
-              ></div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="pdf-view__scroller"
+      {@attach scrollArea('both')}
+      role="region"
+      aria-label={say('draft.pdf.view')}
+      tabindex="0"
+      bind:this={scroller}
+      bind:clientWidth={innerWidth}
+      bind:clientHeight={innerHeight}
+      {onkeydown}
+      {onwheel}
+      onscroll={followScroll}
+    >
+      <div class="pdf-view__pages">
+        <!-- The pages never change order. -->
+        {#each pages as page, index (index)}
+          <div
+            class="pdf-view__page"
+            style:width="{page.width * scale}px"
+            style:height="{page.height * scale}px"
+            bind:this={pageElements[index]}
+          >
+            {#if failed[index] === true}
+              <span class="pdf-view__failed">{say('draft.pdf.failed')}</span>
+            {:else if shown[index] !== undefined}
+              <img
+                class="pdf-view__image"
+                src={shown[index]}
+                alt={say('draft.pdf.page', { page: index + 1, count: pages.length })}
+              />
+            {/if}
+            {#each MARK_KINDS as kind (kind)}
+              <!-- The marks of a row never change order. -->
+              {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
+                {@const box = markBox(mark, scale, { left: 0, top: 0 })}
+                <div
+                  class="pdf-view__mark pdf-view__mark--{kind}"
+                  style:left="{box.left}px"
+                  style:top="{box.top}px"
+                  style:width="{box.width}px"
+                  style:height="{box.height}px"
+                  aria-hidden="true"
+                ></div>
+              {/each}
             {/each}
-          {/each}
-        </div>
-      {/each}
+          </div>
+        {/each}
+      </div>
     </div>
+    <!-- After the pages, so that it lies over them; it takes no room of its
+       own, and the pages stay where they are when it comes and goes. -->
+    {#if refused}
+      <div class="pdf-view__note">
+        <Note role="status">{say('draft.pdf.pageRange', { count: pages.length })}</Note>
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -544,10 +550,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: 100%;
   }
 
+  /* The pages and what is said over them. */
+  .pdf-view__body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* Over the top of the pages, in the middle; the pointer goes through to
+     the pages below. */
+  .pdf-view__note {
+    position: absolute;
+    top: var(--space-sm);
+    left: 50%;
+    box-sizing: border-box;
+    max-width: calc(100% - 2 * var(--space-sm));
+    padding: var(--space-xs) var(--space-sm);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    box-shadow: var(--pdf-note-shadow);
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
   .pdf-view__scroller {
     position: relative;
     flex: 1;
     box-sizing: border-box;
+    min-width: 0;
     min-height: 0;
     padding: var(--space-sm);
     background: var(--color-pdf-ground);

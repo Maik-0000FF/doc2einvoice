@@ -220,6 +220,10 @@
   --popover-width: 28rem;
   --popover-shadow: var(--shadow-raised);
 
+  /* What the view of a PDF says about a page number that names no page: it
+     lies over the top of the pages, raised as a hint is. */
+  --pdf-note-shadow: var(--shadow-raised);
+
   /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
      in both appearances) on a muted ground, and the pause after a change of
      size before the pages are drawn anew, so that resizing does not draw

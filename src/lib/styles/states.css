@@ -110,7 +110,7 @@
   [aria-selected='true'],
   [aria-checked='true'],
   [aria-current='page'],
-  :active:not(:disabled)
+  :active:not(:disabled, [aria-disabled='true'])
 ) {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);

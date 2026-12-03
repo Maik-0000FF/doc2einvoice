@@ -269,21 +269,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ],
   );
 
+  // The profile the user chose and the core has not answered yet. It is
+  // shown at once: a choice that waited for its answer would jump back to
+  // the old profile meanwhile. The control stays usable, so the focus stays
+  // in it.
+  let profileChosen = $state<ProfileKind>();
+  // Counts the choices, so that the answer to an earlier one does not end
+  // the showing of a later one.
+  let profileChoices = 0;
+
   // The form by the groups of the standard, built from the paths of the
   // places; the sections of groups follow those of the invoice itself.
-  // The filters of the form, for this draft only: a new draft starts
-  // without. The page the view of the PDF rests on, for the filter that
-  // follows it.
+  // What belongs to one draft only, which a new draft starts without: the
+  // filters of the form, the page the view of the PDF rests on (for the
+  // filter that follows it), the places pointed at and edited, whose keys
+  // would mark the places of the same name in the next draft, and a profile
+  // chosen for the draft before.
   let filter = $state<FormFilter>(NO_FILTER);
   let visiblePage = $state<number>();
-  let filtersOf = untrack(() => draftId);
+  let stateOf = untrack(() => draftId);
   $effect.pre(() => {
-    if (draftId === filtersOf) {
+    if (draftId === stateOf) {
       return;
     }
-    filtersOf = draftId;
+    stateOf = draftId;
     filter = NO_FILTER;
     visiblePage = undefined;
+    pointedKey = undefined;
+    focusedKey = undefined;
+    fieldFocused = undefined;
+    placeFocused = false;
+    profileChosen = undefined;
   });
   const filterContext: FilterContext = $derived({
     visiblePage: pdfShown ? visiblePage : undefined,
@@ -569,8 +585,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
   }
 
-  function changeProfile(profile: ProfileKind): void {
-    void change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile));
+  // | What happens                              | The profile shown                |
+  // | ----------------------------------------- | -------------------------------- |
+  // | a profile is chosen                       | the chosen one, at once          |
+  // | the core answers with the draft           | that of the draft                |
+  // | the core refuses, or cannot be reached    | that of the draft: the old one   |
+  // | a second is chosen before the first is answered | the second, until its own answer |
+  // | another draft is read meanwhile           | that of the new draft            |
+  async function changeProfile(profile: ProfileKind): Promise<void> {
+    profileChoices += 1;
+    const choice = profileChoices;
+    profileChosen = profile;
+    await change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile));
+    if (choice === profileChoices) {
+      profileChosen = undefined;
+    }
   }
 
   // What is shown now, read anew after a wait.
@@ -822,11 +851,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if draft !== undefined}
     <Select
       id={profileId}
-      value={draft.profile}
+      value={profileChosen ?? draft.profile}
       options={profiles}
       disabled={busy}
       hint={i18n.t('draft.hint.profile')}
-      onchange={changeProfile}
+      onchange={(profile: ProfileKind) => {
+        void changeProfile(profile);
+      }}
     />
   {/if}
 {/snippet}

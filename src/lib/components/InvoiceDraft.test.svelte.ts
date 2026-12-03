@@ -10,6 +10,15 @@
 // | the focus leaves the view for a control elsewhere | the frame goes              |
 // | a switch to another window from the view and back | the frame stays             |
 // | the view hidden with the focus in it, shown again | no frame                    |
+// | another PDF read with a row framed or pointed at  | neither frame nor highlight |
+//
+// The profile of the draft.
+//
+// | Done                                              | The profile shown           |
+// | ------------------------------------------------- | --------------------------- |
+// | a profile chosen, the core not yet answered       | the chosen one              |
+// | the core answers with the draft                   | that of the draft           |
+// | the core cannot be reached                        | the old one                 |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +46,12 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
 // What the core answers to a change, once a test sets it.
 let changed: EditOutcome = { kind: 'superseded' };
 
+// What the core answers to a change of the profile; at once with `changed`
+// unless a test holds the answer back.
+let profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+
 vi.mock('#lib/ipc/edit-draft.ts', () => ({
+  setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
   setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
   removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
@@ -369,6 +383,75 @@ describe('InvoiceDraft and the marks on the PDF', () => {
   );
 });
 
+describe('InvoiceDraft and the profile of its draft', () => {
+  const CHOSEN = 'xrechnung';
+
+  afterEach(() => {
+    profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+  });
+
+  /** Draws a draft and chooses another profile for it; gives its control. */
+  async function chooseProfile(): Promise<HTMLSelectElement> {
+    answers.push(drafted(91, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const control = [...target.querySelectorAll('select')].find((each) =>
+      [...each.options].some((option) => option.value === CHOSEN),
+    );
+    if (control === undefined) {
+      throw new Error('the profile was not drawn');
+    }
+    expect(control.value).toBe('en16931');
+    control.value = CHOSEN;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    await tick();
+    await tick();
+    flushSync();
+    return control;
+  }
+
+  async function answered(): Promise<void> {
+    await vi.runAllTimersAsync();
+    flushSync();
+    await tick();
+    flushSync();
+  }
+
+  it('shows the profile chosen while the core has not answered, and then that of the draft', async () => {
+    let answer: (outcome: EditOutcome) => void = () => undefined;
+    profileAnswer = (): Promise<EditOutcome> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    const control = await chooseProfile();
+    expect(control.value).toBe(CHOSEN);
+
+    const fixed = drafted(91, 1, [READ_NUMBER]);
+    if (fixed.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answer({ kind: 'changed', draft: { ...fixed.draft, revision: 1, profile: CHOSEN } });
+    await answered();
+    expect(control.value).toBe(CHOSEN);
+  });
+
+  it('shows the old profile again where the core cannot be reached', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    profileAnswer = (): Promise<EditOutcome> =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    const control = await chooseProfile();
+    expect(control.value).toBe(CHOSEN);
+
+    fail(new Error('no core'));
+    await answered();
+    expect(control.value).toBe('en16931');
+  });
+});
+
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {
@@ -530,6 +613,20 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     pages.focus();
     await settle();
     expect(frames()).toBe(1);
+  });
+
+  it('shows neither the frame nor the highlight of a row in the next PDF', async () => {
+    const { frames } = await lookIntoView();
+    target
+      .querySelector('.draft__form [role="group"]')
+      ?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    expect(frames()).toBe(1);
+
+    answers.push(drafted(2, 1, [READ_NUMBER]));
+    await readNext();
+    expect(frames()).toBe(0);
+    expect(target.querySelectorAll('.pdf-view__mark--pointed')).toHaveLength(0);
   });
 
   it('forgets the frame when the view is hidden with the focus in it', async () => {

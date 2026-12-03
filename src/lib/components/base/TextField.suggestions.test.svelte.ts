@@ -8,6 +8,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import TextField from './TextField.svelte';
+import { FOCUS_DELAY_TOKEN } from './tooltip.ts';
 
 const UNITS = [
   { code: 'H87', name: 'Piece' },
@@ -16,6 +17,9 @@ const UNITS = [
 ];
 const LABEL = 'Codes for Unit';
 const MORE = 'Type on';
+const HINT = 'The unit of measure';
+/** The class of a box over the content while it is shown (Overlay.svelte). */
+const SHOWN = 'overlay--shown';
 
 let target: HTMLElement;
 let outside: HTMLButtonElement;
@@ -23,12 +27,16 @@ let component: ReturnType<typeof mount> | undefined;
 let reported: string[];
 let reverted: string[];
 
-function setup(entries: readonly { code: string; name?: string }[] = UNITS): HTMLInputElement {
+function setup(
+  entries: readonly { code: string; name?: string }[] = UNITS,
+  hint?: string,
+): HTMLInputElement {
   component = mount(TextField, {
     target,
     props: {
       label: 'Unit',
       value: 'C62',
+      hint,
       suggestions: { entries, label: LABEL, more: MORE },
       oncommit: (text: string) => {
         reported.push(text);
@@ -154,6 +162,56 @@ describe('TextField with suggestions', () => {
     option?.click();
     flushSync();
     expect(reported).toEqual(['H87']);
+  });
+
+  it('keeps the focus on a press on the row that says to type on, and on the edge of the list', () => {
+    const many = Array.from({ length: 60 }, (_, index) => ({ code: `X${String(index)}` }));
+    const field = setup(many);
+    type(field, 'x');
+    const list = target.querySelector<HTMLElement>('[role="listbox"]');
+    const more = list?.querySelector<HTMLElement>('[role="presentation"]');
+    for (const pressed of [more, list]) {
+      const press = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+      pressed?.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      pressed?.click();
+      flushSync();
+    }
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('x');
+    expect(reported).toEqual([]);
+    expect(options()).toHaveLength(50);
+  });
+
+  it('does not show the hint of the field over the open list', async () => {
+    const pause = (): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    // A hint stays in the document while it is unseen; its box says whether
+    // it is shown.
+    const shownHint = (): boolean =>
+      [...target.querySelectorAll('[role="tooltip"]')].some(
+        (hint) =>
+          hint.textContent.includes(HINT) &&
+          hint.closest('.overlay')?.classList.contains(SHOWN) === true,
+      );
+    const field = setup(UNITS, HINT);
+    // The pause before a hint shows is read from the style; the document of
+    // the tests has none.
+    target.querySelector<HTMLElement>('.tooltip')?.style.setProperty(FOCUS_DELAY_TOKEN, '0ms');
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    flushSync();
+    await pause();
+    await pause();
+    flushSync();
+    expect(shownHint()).toBe(true);
+
+    type(field, 'h');
+    await pause();
+    flushSync();
+    expect(options()).toHaveLength(1);
+    expect(shownHint()).toBe(false);
   });
 
   it('closes on the first Escape and brings the value back on the second', () => {
