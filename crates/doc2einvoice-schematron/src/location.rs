@@ -3,7 +3,9 @@
 
 //! Describing where in a document a node sits and what it is called.
 
-use xot::{Node, Xot};
+use std::collections::HashMap;
+
+use xot::{NameId, Node, Xot};
 
 const STEP_SEPARATOR: char = '/';
 const ATTRIBUTE_MARKER: char = '@';
@@ -16,7 +18,7 @@ const UNNAMED_NODE: &str = "node()";
 ///
 /// Names are local names. The path is meant for people locating a finding, not
 /// for evaluation.
-pub(crate) fn path_of(xot: &Xot, node: Node) -> String {
+pub(crate) fn path_of(xot: &Xot, node: Node, positions: &mut Positions) -> String {
     let mut steps = Vec::new();
     let mut current = Some(node);
 
@@ -29,7 +31,7 @@ pub(crate) fn path_of(xot: &Xot, node: Node) -> String {
             // An element has at most one attribute of a name.
             format!("{ATTRIBUTE_MARKER}{name}")
         } else {
-            format!("{name}[{}]", position_of(xot, step))
+            format!("{name}[{}]", positions.of(xot, step))
         });
         current = xot.parent(step);
     }
@@ -59,14 +61,41 @@ fn local_name_of(xot: &Xot, node: Node) -> &str {
         .map_or(UNNAMED_NODE, |name| xot.local_name_str(name))
 }
 
-/// The one-based position of a node among the siblings that share its name.
-fn position_of(xot: &Xot, node: Node) -> usize {
-    let name = xot.node_name(node);
-    let Some(parent) = xot.parent(node) else {
-        return 1;
-    };
-    xot.children(parent)
-        .filter(|sibling| xot.node_name(*sibling) == name)
-        .position(|sibling| sibling == node)
-        .map_or(1, |index| index + 1)
+/// The positions of nodes among their siblings of the same name, counted
+/// once for all children of a parent and kept for one document.
+///
+/// Counted anew for every node asked for, an invoice with tens of thousands
+/// of lines and a finding on each would walk all the lines before each one:
+/// the time would grow with the square of their number.
+///
+/// | Node                                          | Position                    |
+/// |-----------------------------------------------|-----------------------------|
+/// | the first child of its name                   | 1                           |
+/// | the third `b` among `a b b c b`               | 3: only its name is counted |
+/// | a node without a name, as a text              | among the unnamed ones      |
+/// | a node without a parent                       | 1                           |
+/// | asked for again, or after its sibling         | the same, not counted anew  |
+#[derive(Default)]
+pub(crate) struct Positions {
+    known: HashMap<Node, usize>,
+}
+
+impl Positions {
+    /// The one-based position of a node among the siblings that share its
+    /// name.
+    fn of(&mut self, xot: &Xot, node: Node) -> usize {
+        if let Some(position) = self.known.get(&node) {
+            return *position;
+        }
+        let Some(parent) = xot.parent(node) else {
+            return 1;
+        };
+        let mut counted: HashMap<Option<NameId>, usize> = HashMap::new();
+        for sibling in xot.children(parent) {
+            let count = counted.entry(xot.node_name(sibling)).or_insert(0);
+            *count += 1;
+            self.known.insert(sibling, *count);
+        }
+        self.known.get(&node).copied().unwrap_or(1)
+    }
 }

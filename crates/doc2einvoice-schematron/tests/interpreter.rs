@@ -472,6 +472,30 @@ fn a_rule_whose_context_raises_an_error_is_reported_as_a_whole() -> TestResult {
 }
 
 #[test]
+fn a_finding_names_the_position_of_its_node_among_those_of_its_name() -> TestResult {
+    let rules = schema_with(
+        r#"<pattern><rule context="b | c">
+             <assert id="R-1" test="false()">text</assert>
+           </rule></pattern>"#,
+    );
+    let found = findings(&rules, "<a><b/><c/><b/>text<b><c/></b><c/></a>")?;
+    let locations: Vec<&str> = found.iter().map(|each| each.location.as_str()).collect();
+
+    assert_eq!(
+        locations,
+        [
+            "/a[1]/b[1]",
+            "/a[1]/c[1]",
+            "/a[1]/b[2]",
+            "/a[1]/b[3]",
+            "/a[1]/b[3]/c[1]",
+            "/a[1]/c[2]",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_rule_whose_context_selects_no_node_is_reported_as_a_whole() -> TestResult {
     for context in [
         "/doc/string(amount)",
