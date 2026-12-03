@@ -29,6 +29,7 @@ use hayro_interpret::{
 
 use crate::error::PdfError;
 use crate::glyph::{Glyph, Page};
+use crate::layout::COLUMN_GAP_EM;
 
 /// Units per em in the coordinates the interpreter places a character in.
 const GLYPH_UNITS_PER_EM: f64 = 1000.0;
@@ -45,6 +46,9 @@ const MAX_GLYPH_TEXT_CHARS: usize = 16;
 
 /// The scale of text that is neither condensed nor spread.
 const FULL_WIDTH: f64 = 1.0;
+
+/// How many pairs of characters a run needs before its spacing is measured.
+const PAIRS_TO_MEASURE: usize = 2;
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
@@ -306,7 +310,13 @@ impl Collector {
 /// It is measured on the run itself: the distance from each character to the
 /// next, divided by the width the font states for it. The middle value of all
 /// pairs is taken, so that the few pairs a file moves apart or together by
-/// hand (kerning, a gap instead of a space) do not change it.
+/// hand (kerning, a gap instead of a space) do not change it. Of an even
+/// number of pairs the lower of the two middle values is taken, and one pair
+/// alone measures nothing: a gap set by hand is wider than its neighbours,
+/// and where it is half of what there is to measure, or all of it, it must
+/// not be taken for the spacing of the run. Two cells would be read as one
+/// number. A pair set further apart than the gap of a column is never
+/// measured: no letters are spaced out that far, it is a gap between cells.
 ///
 /// | Run                                               | Scale                     |
 /// |---------------------------------------------------|---------------------------|
@@ -315,9 +325,23 @@ impl Collector {
 /// | a substitute font with stretched shapes           | 1: the shapes are not     |
 /// |                                                   | looked at                 |
 /// | some pairs kerned or set apart                    | as without them           |
+/// | three characters, a gap before the last (`12` `3`) | that of the pair without  |
+/// |                                                   | the gap: the lower middle |
+/// | two characters, a gap between them (`1` `2`)      | 1: one pair cannot tell a |
+/// |                                                   | gap from spacing          |
+/// | pairs set apart by more than the gap of a column  | not measured: the cells   |
+/// | (`1` `2` `3`, three times the font size apart)  | stay apart                |
+/// | every character equally far apart, by less than   | above 1: one word, though |
+/// | the gap of a column (`1` `2` `3`, 0.4 of the    | they could be three       |
+/// | font size apart)                                  | cells. Nothing on the     |
+/// |                                                   | page tells spaced-out     |
+/// |                                                   | letters from such cells   |
 /// | every letter spaced out                           | above 1: the spacing      |
 /// |                                                   | counts as width, the      |
 /// |                                                   | letters stay one word     |
+/// | two letters spaced out                            | 1: they are read as two   |
+/// |                                                   | words rather than two     |
+/// |                                                   | cells as one              |
 /// | a single character, or none with a stated width   | 1: nothing to measure.    |
 /// |                                                   | Such a character in       |
 /// |                                                   | condensed text gets the   |
@@ -329,17 +353,19 @@ fn horizontal_scale(run: &[Option<Placed>]) -> f64 {
         .filter_map(|pair| match pair {
             [Some(this), Some(next)] => {
                 let distance = (next.origin - this.origin).hypot();
-                this.nominal_advance().map(|nominal| distance / nominal)
+                this.nominal_advance()
+                    .filter(|nominal| distance - nominal <= COLUMN_GAP_EM * this.font_size)
+                    .map(|nominal| distance / nominal)
             }
             _ => None,
         })
         .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
         .collect();
-    if ratios.is_empty() {
+    if ratios.len() < PAIRS_TO_MEASURE {
         return FULL_WIDTH;
     }
     ratios.sort_by(f64::total_cmp);
-    ratios[ratios.len() / 2]
+    ratios[(ratios.len() - 1) / 2]
 }
 
 impl Device<'_> for Collector {
