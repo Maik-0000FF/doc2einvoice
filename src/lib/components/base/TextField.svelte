@@ -35,11 +35,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Enter while one is marked                 | it is taken and reported, the list closes |
   // | Enter while none is marked                | what is typed is reported, as without     |
   // | a click on one                            | it is taken and reported; the focus stays |
+  // | a press on the row that says to type on,  | nothing: the focus stays in the field,    |
+  // | or on the edge of the list                | what is typed stays and is not reported   |
   // | Escape while open                         | closes; what is typed stays               |
   // | Escape while closed                       | the value of the owner comes back         |
   // | the field is left                         | closes; what is typed is reported         |
   // | more match than are shown                 | the last row says to type on to narrow it |
   // | always, while open                        | the field names the list and the one marked |
+  // | always, while open                        | the hint of the field is not shown: it    |
+  // |                                           | would lie over the list                   |
   import { tick } from 'svelte';
 
   import Overlay from './Overlay.svelte';
@@ -291,7 +295,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if hint === undefined}
     {@render control(undefined)}
   {:else}
-    <Tooltip text={hint} wide>
+    <Tooltip text={hint} wide quiet={shownList}>
       {#snippet children(id: string)}{@render control(id)}{/snippet}
     </Tooltip>
   {/if}
@@ -306,10 +310,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       id={listId}
       role="listbox"
       aria-label={suggestions.label}
+      onpointerdown={(event: PointerEvent) => {
+        // A press anywhere in the list keeps the focus in the field: on a
+        // suggestion, on the row that says to type on, on the edge.
+        event.preventDefault();
+      }}
     >
       {#each found.items as item, index (item.code)}
-        <!-- The keys stay in the field (aria-activedescendant); a press here
-             keeps the focus there. -->
+        <!-- The keys stay in the field (aria-activedescendant). -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li
           id="{listId}-{String(index)}"
@@ -317,9 +325,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           data-control="item"
           role="option"
           aria-selected={index === marked}
-          onpointerdown={(event) => {
-            event.preventDefault();
-          }}
           onclick={() => {
             take(item.code);
           }}

@@ -15,6 +15,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click on an entry                    | does it and closes, focus back    |
   // | click on an entry to tick            | ticks it, stays open, focus stays |
   // | click on a disabled entry            | stays open                        |
+  // | press on the heading of a group, a   | stays open, the focus stays on    |
+  // | line between entries or the edge     | its entry: nothing there takes it |
   // | click beside the menu                | closes, focus stays where it went |
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
@@ -63,6 +65,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let button = $state<{ focus: () => void }>();
 
   const items = $derived(itemsOf(entries));
+  /** What finds an entry of the menu among its elements. */
+  const ENTRY = '[data-menu-item]';
+
   /** The roles of the entries that are ticked: a box of their own, or a choice of a group. */
   const CHECK_ROLES = { box: 'menuitemcheckbox', radio: 'menuitemradio' } as const;
 
@@ -106,7 +111,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The entry the keys are on takes the focus, once it is drawn.
   $effect(() => {
     if (open && at >= 0) {
-      list?.querySelectorAll<HTMLElement>('[data-menu-item]')[at]?.focus();
+      list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
 
@@ -208,6 +213,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     id={menuId}
     role="menu"
     aria-label={label}
+    onpointerdown={(event: PointerEvent) => {
+      // What is no entry cannot take the focus; a press on it would send
+      // the focus to nothing, which closes the menu as the focus leaving it.
+      if (!(event.target instanceof Element) || event.target.closest(ENTRY) === null) {
+        event.preventDefault();
+      }
+    }}
   >
     {#each entries as entry, index (index)}
       {#if entry.kind === 'separator'}

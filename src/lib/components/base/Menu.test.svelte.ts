@@ -221,6 +221,19 @@ describe('Menu with entries to tick', () => {
     expect(box?.textContent).toContain('3');
   });
 
+  it('keeps the focus on a press on what is no entry, and lets an entry take it', () => {
+    const pressOn = (element: Element | null | undefined): boolean => {
+      const press = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+      element?.dispatchEvent(press);
+      return press.defaultPrevented;
+    };
+    const menu = host.querySelector('[role="menu"]');
+    expect(pressOn(host.querySelector('.menu__heading'))).toBe(true);
+    expect(pressOn(menu)).toBe(true);
+    expect(pressOn(host.querySelector('[role="menuitemcheckbox"]'))).toBe(false);
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+  });
+
   it('stays open when an entry is ticked', () => {
     host.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.click();
     flushSync();
