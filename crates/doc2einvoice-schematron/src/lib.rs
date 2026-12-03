@@ -35,7 +35,7 @@
 //! ```
 //! use doc2einvoice_schematron::{NoIncludes, Schema};
 //!
-//! let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron">
+//! let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
 //!   <pattern>
 //!     <rule context="/invoice">
 //!       <assert id="R-1" flag="fatal" test="total">An invoice has a total.</assert>

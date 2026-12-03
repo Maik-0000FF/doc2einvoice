@@ -10,7 +10,7 @@
 
 use crate::error::ValidationError;
 use crate::nesting;
-use crate::profile::{EN16931_IDENTIFIER, Profile};
+use crate::profile::{EN16931_IDENTIFIER, Profile, XRECHNUNG_IDENTIFIERS};
 use crate::syntax::Syntax;
 
 const UBL_BASIC_NAMESPACE: &str =
@@ -132,18 +132,23 @@ impl RuleCoverage {
     /// |                                             |              | contains    |
     /// |                                             |              | the rules   |
     /// |                                             |              | of EN 16931 |
-    /// | an XRechnung, in any version or spelling    | XRechnung    | applied:    |
-    /// |                                             |              | its rules   |
-    /// |                                             |              | judge the   |
-    /// |                                             |              | identifier  |
+    /// | the XRechnung whose rules are bundled, its  | XRechnung    | applied     |
+    /// | extension or its invoice for clean vehicles |              |             |
+    /// | an XRechnung of another version, as 2.3, or | XRechnung    | not applied:|
+    /// | in another spelling                         |              | the rules   |
+    /// |                                             |              | of its own  |
+    /// |                                             |              | version did |
+    /// |                                             |              | not run     |
     /// | an XRechnung                                | EN 16931     | not applied |
     /// | a profile of Factur-X, Peppol BIS Billing   | any          | not applied |
     /// | `URN:CEN.EU:EN16931:2017`, wrong case       | any          | not applied |
     /// | `urn:cen.eu:en16931:2017#`, anything added  | any          | not applied |
     /// | `123`, any other text                       | any          | not applied |
     ///
-    /// Identifiers are compared exactly. What is not known to be covered counts
-    /// as not applied: saying too often that rules are missing is harmless,
+    /// Identifiers are compared exactly. The bundled rules only warn of an
+    /// identifier that is not theirs (BR-DE-21), so an XRechnung of another
+    /// version could pass them without having been held against its own
+    /// rules. What is not known to be covered counts as not applied: saying too often that rules are missing is harmless,
     /// saying it too rarely lets a verdict claim more than was checked.
     #[must_use]
     pub fn of(identifier: Option<&str>, validated_as: Profile) -> Self {
@@ -154,7 +159,7 @@ impl RuleCoverage {
         // this crate has such a profile.
         let named = if identifier == EN16931_IDENTIFIER {
             Some(Profile::En16931)
-        } else if Profile::suggested_for(Some(identifier)) == Profile::XRechnung {
+        } else if XRECHNUNG_IDENTIFIERS.contains(&identifier) {
             Some(Profile::XRechnung)
         } else {
             None
@@ -200,7 +205,10 @@ impl Profile {
 mod tests {
     use super::{RuleCoverage, specification_identifier};
     use crate::error::ValidationError;
-    use crate::profile::{EN16931_IDENTIFIER, Profile, XRECHNUNG_IDENTIFIER};
+    use crate::profile::{
+        EN16931_IDENTIFIER, Profile, XRECHNUNG_CVD_IDENTIFIER, XRECHNUNG_EXTENSION_IDENTIFIER,
+        XRECHNUNG_IDENTIFIER,
+    };
 
     fn ubl(content: &str) -> String {
         format!(
@@ -368,9 +376,34 @@ mod tests {
                 RuleCoverage::Applied,
             ),
             (
-                Some(OLD_XRECHNUNG),
+                Some(XRECHNUNG_EXTENSION_IDENTIFIER),
                 Profile::XRechnung,
                 RuleCoverage::Applied,
+            ),
+            (
+                Some(XRECHNUNG_CVD_IDENTIFIER),
+                Profile::XRechnung,
+                RuleCoverage::Applied,
+            ),
+            (
+                Some(OLD_XRECHNUNG),
+                Profile::XRechnung,
+                RuleCoverage::NotApplied,
+            ),
+            (
+                Some(OLD_XRECHNUNG),
+                Profile::En16931,
+                RuleCoverage::NotApplied,
+            ),
+            (
+                Some("urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:XRECHNUNG_3.0"),
+                Profile::XRechnung,
+                RuleCoverage::NotApplied,
+            ),
+            (
+                Some("urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#x"),
+                Profile::XRechnung,
+                RuleCoverage::NotApplied,
             ),
             (
                 Some(XRECHNUNG_IDENTIFIER),
