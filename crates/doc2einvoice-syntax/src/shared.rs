@@ -60,7 +60,8 @@ pub(crate) fn vat_totals(invoice: &Invoice) -> Vec<(Amount, &str)> {
         .collect()
 }
 
-/// The account to transfer to (BT-84), as both syntaxes write it.
+/// An account, to transfer to (BT-84) or debited (BT-91), as both syntaxes
+/// write it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Account<'a> {
     /// An IBAN, in its electronic form: no spaces, capital letters.
@@ -88,7 +89,13 @@ impl Account<'_> {
 /// | `DE75512108001245126198`        | other, as given: the check digits fail |
 /// | `0123456789`                    | other, as given                      |
 pub(crate) fn account(transfer: &CreditTransfer) -> Account<'_> {
-    let given = transfer.account.0.as_str();
+    account_of(transfer.account.0.as_str())
+}
+
+/// An identifier of an account, by its form and check digits: an IBAN in
+/// its electronic form wherever it is written, so that the account to
+/// transfer to and the debited one are written alike.
+pub(crate) fn account_of(given: &str) -> Account<'_> {
     match given.parse::<Iban>() {
         Ok(iban) => Account::Iban(iban.electronic_str().to_owned()),
         Err(_) => Account::Other(given),

@@ -61,7 +61,7 @@ pub use unit_codes::{COMMON_UNIT_CODES, UNIT_CODES};
 pub use values::{
     AMOUNT_DECIMAL_PLACES, Amount, BinaryObject, COMMON_CURRENCY_CODES, COUNTRY_CODES,
     CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, Code, CountryCode, CurrencyCode, Date,
-    DocumentReference, EU_COUNTRY_CODES, INVOICE_TYPE_CODES, Identifier, ItemClassification,
-    LetterCode, OptionalSchemeIdentifier, Percentage, Quantity, RequiredSchemeIdentifier, Text,
-    UnitPriceAmount, ValueError, VatCategory,
+    DocumentReference, EU_COUNTRY_CODES, FIRST_YEAR, INVOICE_TYPE_CODES, Identifier,
+    ItemClassification, LAST_YEAR, LetterCode, OptionalSchemeIdentifier, Percentage, Quantity,
+    RequiredSchemeIdentifier, Text, UnitPriceAmount, ValueError, VatCategory,
 };

@@ -102,7 +102,7 @@ fn date_attributes() -> [Attribute<'static>; 1] {
 /// A date in the element `name`, in the date type `kind`.
 fn date(xml: &mut Xml, name: &str, kind: &str, value: Date) -> io::Result<()> {
     xml.element(name, &[], |xml| {
-        xml.text(kind, &date_attributes(), &format::cii_date(value))
+        xml.text(kind, &date_attributes(), &format::cii_date(value)?)
     })
 }
 
@@ -215,22 +215,27 @@ impl CiiWriter<'_> {
         for supporting in &invoice.supporting_documents {
             supporting_document(xml, supporting)?;
         }
-        if let Some(tender) = &invoice.tender_or_lot_reference {
-            xml.element(n::ADDITIONAL_REFERENCED_DOCUMENT, &[], |xml| {
+        xml.element_of(
+            invoice.tender_or_lot_reference.as_deref(),
+            n::ADDITIONAL_REFERENCED_DOCUMENT,
+            &[],
+            |xml, tender| {
                 xml.text(n::ISSUER_ASSIGNED_ID, &[], tender)?;
                 xml.text(n::TYPE_CODE, &[], n::TENDER_TYPE)
-            })?;
-        }
+            },
+        )?;
         if let Some(object) = &invoice.invoiced_object {
             object_reference(xml, object)?;
         }
-        if let Some(project) = &invoice.project_reference {
-            xml.element(n::SPECIFIED_PROCURING_PROJECT, &[], |xml| {
+        xml.element_of(
+            invoice.project_reference.as_deref(),
+            n::SPECIFIED_PROCURING_PROJECT,
+            &[],
+            |xml, project| {
                 xml.text(n::ID, &[], project)?;
                 xml.text(n::NAME, &[], n::PROJECT_NAME)
-            })?;
-        }
-        Ok(())
+            },
+        )
     }
 
     fn delivery(&self, xml: &mut Xml) -> io::Result<()> {
@@ -423,11 +428,16 @@ fn referenced(xml: &mut Xml, name: &str, identifier: Option<&str>) -> io::Result
 /// An invoiced object (BT-18, BT-128): its identifier, its type code, and its
 /// scheme as the reference type code.
 fn object_reference(xml: &mut Xml, object: &OptionalSchemeIdentifier) -> io::Result<()> {
-    xml.element(n::ADDITIONAL_REFERENCED_DOCUMENT, &[], |xml| {
-        xml.text(n::ISSUER_ASSIGNED_ID, &[], &object.content)?;
-        xml.text(n::TYPE_CODE, &[], n::INVOICED_OBJECT_TYPE)?;
-        xml.optional_text(n::REFERENCE_TYPE_CODE, object.scheme.as_deref())
-    })
+    xml.element_of(
+        Some(&object.content),
+        n::ADDITIONAL_REFERENCED_DOCUMENT,
+        &[],
+        |xml, content| {
+            xml.text(n::ISSUER_ASSIGNED_ID, &[], content)?;
+            xml.text(n::TYPE_CODE, &[], n::INVOICED_OBJECT_TYPE)?;
+            xml.optional_text(n::REFERENCE_TYPE_CODE, object.scheme.as_deref())
+        },
+    )
 }
 
 fn supporting_document(xml: &mut Xml, document: &SupportingDocument) -> io::Result<()> {
@@ -644,7 +654,7 @@ fn payment_means(xml: &mut Xml, payment: &PaymentInstructions) -> io::Result<()>
             }
             if let (Some(debited), true) = (debited, first) {
                 xml.element(n::PAYER_PARTY_DEBTOR_FINANCIAL_ACCOUNT, &[], |xml| {
-                    xml.text(n::IBAN_ID, &[], &debited.0)
+                    xml.text(n::IBAN_ID, &[], shared::account_of(&debited.0).value())
                 })?;
             }
             let Some(account) = account else {

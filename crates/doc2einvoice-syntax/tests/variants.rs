@@ -88,6 +88,57 @@ fn a_blank_optional_value_is_left_out() {
 }
 
 #[test]
+fn a_blank_value_beside_a_fixed_code_leaves_no_element_of_the_code_alone() {
+    const BLANK: &str = "  ";
+    let mut invoice = complete(Payment::CreditTransfer, EN16931);
+    invoice.project_reference = Some(BLANK.to_owned());
+    invoice.tender_or_lot_reference = Some(BLANK.to_owned());
+    if let Some(object) = &mut invoice.invoiced_object {
+        object.content = BLANK.to_owned();
+    }
+    invoice.seller.vat_identifier = Some(doc2einvoice_model::Identifier(BLANK.to_owned()));
+    invoice.notes = vec![InvoiceNote {
+        subject_code: Some(Code(BLANK.to_owned())),
+        text: "Hello".to_owned(),
+    }];
+    let plain = complete(Payment::CreditTransfer, EN16931);
+    let count =
+        |document: &[u8], element: &str| String::from_utf8_lossy(document).matches(element).count();
+
+    // UBL: the project of a credit note, the invoiced object, the VAT
+    // registration of the seller, the notes.
+    let written = ubl(&invoice, UblDocument::CreditNote);
+    let full = ubl(&plain, UblDocument::CreditNote);
+    let text = String::from_utf8_lossy(&written).into_owned();
+    assert!(text.contains("<cbc:Note>Hello</cbc:Note>"), "{text}");
+    assert!(!text.contains("##"), "{text}");
+    assert_eq!(
+        count(&full, "<cac:AdditionalDocumentReference>")
+            - count(&written, "<cac:AdditionalDocumentReference>"),
+        2,
+        "{text}"
+    );
+    assert_eq!(
+        count(&full, "<cac:PartyTaxScheme>") - count(&written, "<cac:PartyTaxScheme>"),
+        1,
+        "{text}"
+    );
+
+    // CII: the tender, the project, the invoiced object, the notes.
+    let written = cii(&invoice);
+    let full = cii(&plain);
+    let text = String::from_utf8_lossy(&written).into_owned();
+    assert!(!text.contains("<ram:SubjectCode>"), "{text}");
+    assert!(!text.contains("<ram:SpecifiedProcuringProject>"), "{text}");
+    assert_eq!(
+        count(&full, "<ram:AdditionalReferencedDocument>")
+            - count(&written, "<ram:AdditionalReferencedDocument>"),
+        2,
+        "{text}"
+    );
+}
+
+#[test]
 fn an_invoice_with_only_what_is_required_conforms() {
     assert_clean(&ubl(&minimal(), UblDocument::Invoice), Profile::En16931);
     assert_clean(&cii(&minimal()), Profile::En16931);
@@ -256,6 +307,25 @@ fn an_iban_given_with_spaces_is_written_in_its_electronic_form() {
     for document in [ubl(&invoice, UblDocument::Invoice), cii(&invoice)] {
         assert_clean(&document, Profile::XRechnung);
         assert!(String::from_utf8_lossy(&document).contains("DE75512108001245126199"));
+    }
+}
+
+#[test]
+fn the_debited_account_is_written_as_the_account_to_transfer_to_is() {
+    let mut invoice = complete(Payment::DirectDebit, XRECHNUNG);
+    if let Some(debit) = invoice
+        .payment_instructions
+        .as_mut()
+        .and_then(|payment| payment.direct_debit.as_mut())
+    {
+        debit.debited_account = Some(doc2einvoice_model::Identifier(
+            "DE02 1203 0000 0000 2020 51".to_owned(),
+        ));
+    }
+    for document in [ubl(&invoice, UblDocument::Invoice), cii(&invoice)] {
+        let text = String::from_utf8_lossy(&document);
+        assert!(text.contains("DE02120300000000202051"), "{text}");
+        assert!(!text.contains("DE02 1203"), "{text}");
     }
 }
 

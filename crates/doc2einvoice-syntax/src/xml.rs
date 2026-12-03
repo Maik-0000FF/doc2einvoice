@@ -36,6 +36,47 @@ pub(crate) fn given(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.trim().is_empty())
 }
 
+/// The characters below the space that XML 1.0 allows: tab, line feed and
+/// carriage return.
+const ALLOWED_CONTROLS: [char; 3] = ['\t', '\n', '\r'];
+
+/// The first character XML 1.0 allows that is no control character.
+const FIRST_PLAIN: char = ' ';
+
+/// The two characters at the end of the first plane that XML 1.0 does not
+/// allow, though they are no control characters.
+const NONCHARACTERS: [char; 2] = ['\u{FFFE}', '\u{FFFF}'];
+
+/// Refuses a text XML 1.0 cannot hold. Escaping does not help: the standard
+/// allows these characters in no form, and a document with one is not XML.
+/// The text is not changed to make it fit; what is written is what was
+/// given, or nothing.
+///
+/// | Text                                   | Result                    |
+/// |----------------------------------------|---------------------------|
+/// | letters, digits, `<`, `&`, any script  | written (escaped where needed) |
+/// | tab, line feed, carriage return        | written                   |
+/// | any other character below the space, as a form feed or a null | refused |
+/// | `U+FFFE`, `U+FFFF`                     | refused                   |
+/// | `U+007F`, `U+0085`, a private-use or an unassigned character | written: the standard allows them |
+/// | empty                                  | written                   |
+fn writable(text: &str) -> std::io::Result<()> {
+    let refused = text.chars().find(|character| {
+        (*character < FIRST_PLAIN && !ALLOWED_CONTROLS.contains(character))
+            || NONCHARACTERS.contains(character)
+    });
+    match refused {
+        None => Ok(()),
+        Some(character) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "a value holds the character U+{:04X}, which XML 1.0 does not allow",
+                u32::from(character)
+            ),
+        )),
+    }
+}
+
 /// A document being written.
 pub(crate) struct Xml {
     writer: Writer<Vec<u8>>,
@@ -74,6 +115,32 @@ impl Xml {
         self.wrap(name, attributes, &content)
     }
 
+    /// An element that stands for one value and holds a fixed code beside
+    /// it, as a reference with its type code: written only if the value is
+    /// given. `body` writes the content and is handed the value.
+    ///
+    /// Without this, the fixed code alone would be content enough for
+    /// [`Xml::element`] to write the element, and the document would hold a
+    /// reference to nothing.
+    ///
+    /// | Value              | Written                         |
+    /// |--------------------|---------------------------------|
+    /// | `4711`             | the element, as `body` writes it |
+    /// | none               | nothing                         |
+    /// | empty, only spaces | nothing: not the code alone     |
+    pub(crate) fn element_of(
+        &mut self,
+        value: Option<&str>,
+        name: &str,
+        attributes: &[Attribute<'_>],
+        body: impl FnOnce(&mut Self, &str) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        match given(value) {
+            Some(value) => self.element(name, attributes, |xml| body(xml, value)),
+            None => Ok(()),
+        }
+    }
+
     /// An element the XML Schema requires, written even if it is empty.
     pub(crate) fn required_element(
         &mut self,
@@ -101,6 +168,9 @@ impl Xml {
         attributes: &[Attribute<'_>],
         content: &[u8],
     ) -> std::io::Result<()> {
+        for (_, value) in attributes {
+            writable(value)?;
+        }
         let start = BytesStart::new(name).with_attributes(attributes.iter().copied());
         let end = start.to_end().into_owned();
         self.writer.write_event(Event::Start(start))?;
@@ -116,6 +186,7 @@ impl Xml {
     /// | ` a `                      | `<x> a </x>`   |
     /// | empty                      | nothing        |
     /// | only spaces or line breaks | nothing        |
+    /// | a character XML 1.0 does not allow, in the text or in an attribute | an error: nothing is written of it |
     pub(crate) fn text(
         &mut self,
         name: &str,
@@ -125,6 +196,7 @@ impl Xml {
         if given(Some(text)).is_none() {
             return Ok(());
         }
+        writable(text)?;
         self.element(name, attributes, |xml| {
             xml.writer.write_event(Event::Text(BytesText::new(text)))
         })
@@ -146,7 +218,7 @@ impl Xml {
 
 #[cfg(test)]
 mod tests {
-    use super::Xml;
+    use super::{Xml, writable};
 
     fn written_xml(build: impl FnOnce(&mut Xml) -> std::io::Result<()>) -> String {
         let mut xml = Xml::new().unwrap_or_else(|error| unreachable!("{error}"));
@@ -164,6 +236,37 @@ mod tests {
     }
 
     #[test]
+    fn what_xml_cannot_hold_is_refused_and_everything_else_written() {
+        for text in [
+            "a\u{0}b",
+            "\u{1}",
+            "a\u{C}",
+            "\u{1F}",
+            "\u{FFFE}",
+            "x\u{FFFF}",
+        ] {
+            assert!(writable(text).is_err(), "{text:?}");
+            let mut xml = Xml::new().unwrap_or_else(|error| unreachable!("{error}"));
+            assert!(xml.text("x", &[], text).is_err(), "{text:?}");
+            assert!(xml.text("x", &[("a", text)], "1").is_err(), "{text:?}");
+        }
+        for text in [
+            "",
+            "a\tb\nc\rd",
+            "ä €",
+            "\u{7F}",
+            "\u{85}",
+            "\u{E000}",
+            "\u{10FFFF}",
+            "<&>",
+        ] {
+            assert!(writable(text).is_ok(), "{text:?}");
+        }
+        let document = written_xml(|xml| xml.text("x", &[("a", "1\t2")], "a\nb"));
+        assert!(document.contains("a\nb"), "{document}");
+    }
+
+    #[test]
     fn blank_texts_follow_their_table() {
         for (text, written) in [
             ("a", "<x>a</x>"),
@@ -176,6 +279,22 @@ mod tests {
                 document.ends_with(&format!("?>{written}")),
                 "{text:?}: {document}"
             );
+        }
+    }
+
+    #[test]
+    fn an_element_of_a_value_is_not_written_for_its_fixed_code_alone() {
+        let reference = |value: Option<&str>| {
+            written_xml(|xml| {
+                xml.element_of(value, "ref", &[], |xml, value| {
+                    xml.text("id", &[], value)?;
+                    xml.text("type", &[], "50")
+                })
+            })
+        };
+        assert!(reference(Some("4711")).ends_with("<ref><id>4711</id><type>50</type></ref>"));
+        for blank in [None, Some(""), Some("  \n")] {
+            assert!(reference(blank).ends_with("?>"), "{blank:?}");
         }
     }
 

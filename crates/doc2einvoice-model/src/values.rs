@@ -18,6 +18,14 @@ pub type Text = String;
 /// A calendar day, without time of day.
 pub type Date = chrono::NaiveDate;
 
+/// The first and the last year a day of an invoice lies in: the years
+/// written in four digits, as a draft and both syntaxes write them. The type
+/// of a day also holds the year 0, years before it and years of five digits,
+/// which are no year of an invoice.
+pub const FIRST_YEAR: i32 = 1;
+/// See [`FIRST_YEAR`].
+pub const LAST_YEAR: i32 = 9999;
+
 /// A reference that identifies a document or a line of one.
 pub type DocumentReference = String;
 

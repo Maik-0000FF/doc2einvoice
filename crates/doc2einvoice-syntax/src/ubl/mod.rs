@@ -21,7 +21,7 @@ use self::names as n;
 use crate::error::{Gap, Syntax, WriteError};
 use crate::format;
 use crate::shared;
-use crate::xml::{Attribute, Xml, optional_attribute};
+use crate::xml::{Attribute, Xml, given, optional_attribute};
 
 /// Which UBL document an invoice is written as. UBL has a document of its own
 /// for a credit note; the caller chooses it, from the invoice type (BT-3).
@@ -168,14 +168,14 @@ impl UblWriter<'_> {
             invoice.process_control.business_process.as_deref(),
         )?;
         xml.text(n::ID, &[], &invoice.number.0)?;
-        xml.text(n::ISSUE_DATE, &[], &format::ubl_date(invoice.issue_date))?;
+        xml.text(n::ISSUE_DATE, &[], &format::ubl_date(invoice.issue_date)?)?;
         if credit_note {
             self.tax_point_date(xml)?;
             xml.text(n::CREDIT_NOTE_TYPE_CODE, &[], &invoice.type_code.0)?;
             self.notes(xml)?;
         } else {
             if let Some(due) = invoice.payment_due_date {
-                xml.text(n::DUE_DATE, &[], &format::ubl_date(due))?;
+                xml.text(n::DUE_DATE, &[], &format::ubl_date(due)?)?;
             }
             xml.text(n::INVOICE_TYPE_CODE, &[], &invoice.type_code.0)?;
             self.notes(xml)?;
@@ -240,7 +240,7 @@ impl UblWriter<'_> {
                 xml.element(n::INVOICE_DOCUMENT_REFERENCE, &[], |xml| {
                     xml.text(n::ID, &[], &preceding.reference)?;
                     match preceding.issue_date {
-                        Some(date) => xml.text(n::ISSUE_DATE, &[], &format::ubl_date(date)),
+                        Some(date) => xml.text(n::ISSUE_DATE, &[], &format::ubl_date(date)?),
                         None => Ok(()),
                     }
                 })
@@ -306,11 +306,14 @@ impl UblWriter<'_> {
 
     fn notes(&self, xml: &mut Xml) -> io::Result<()> {
         for note in &self.invoice.notes {
-            let text = match &note.subject_code {
+            // A blank subject is none, and must not leave its delimiters
+            // behind. A note without a text is refused before anything is
+            // written (`shared::blank_required_value`).
+            let subject = note.subject_code.as_ref().map(|code| code.0.as_str());
+            let text = match given(subject) {
                 Some(code) => format!(
                     "{d}{code}{d}{text}",
                     d = n::NOTE_SUBJECT_DELIMITER,
-                    code = code.0,
                     text = note.text
                 ),
                 None => note.text.clone(),
@@ -323,7 +326,7 @@ impl UblWriter<'_> {
     fn tax_point_date(&self, xml: &mut Xml) -> io::Result<()> {
         match &self.invoice.vat_point {
             Some(VatPoint::Date(date)) => {
-                xml.text(n::TAX_POINT_DATE, &[], &format::ubl_date(*date))
+                xml.text(n::TAX_POINT_DATE, &[], &format::ubl_date(*date)?)
             }
             _ => Ok(()),
         }
@@ -364,13 +367,16 @@ impl UblWriter<'_> {
                 n::INVOICED_OBJECT_TYPE,
             )?;
         }
-        if self.document == UblDocument::CreditNote
-            && let Some(project) = &invoice.project_reference
-        {
-            xml.element(n::ADDITIONAL_DOCUMENT_REFERENCE, &[], |xml| {
-                xml.text(n::ID, &[], project)?;
-                xml.text(n::DOCUMENT_TYPE_CODE, &[], n::PROJECT_TYPE)
-            })?;
+        if self.document == UblDocument::CreditNote {
+            xml.element_of(
+                invoice.project_reference.as_deref(),
+                n::ADDITIONAL_DOCUMENT_REFERENCE,
+                &[],
+                |xml, project| {
+                    xml.text(n::ID, &[], project)?;
+                    xml.text(n::DOCUMENT_TYPE_CODE, &[], n::PROJECT_TYPE)
+                },
+            )?;
         }
         for supporting in &invoice.supporting_documents {
             supporting_document(xml, supporting)?;
@@ -465,7 +471,7 @@ impl UblWriter<'_> {
         }
         xml.element(n::DELIVERY, &[], |xml| {
             if let Some(date) = delivery.actual_date {
-                xml.text(n::ACTUAL_DELIVERY_DATE, &[], &format::ubl_date(date))?;
+                xml.text(n::ACTUAL_DELIVERY_DATE, &[], &format::ubl_date(date)?)?;
             }
             if delivery.location.is_some() || delivery.address.is_some() {
                 xml.element(n::DELIVERY_LOCATION, &[], |xml| {
@@ -504,7 +510,7 @@ impl UblWriter<'_> {
                     && self.document == UblDocument::CreditNote
                     && let Some(due) = self.invoice.payment_due_date
                 {
-                    xml.text(n::PAYMENT_DUE_DATE, &[], &format::ubl_date(due))?;
+                    xml.text(n::PAYMENT_DUE_DATE, &[], &format::ubl_date(due)?)?;
                 }
                 xml.optional_text(n::PAYMENT_ID, payment.remittance_information.as_deref())?;
                 if let Some(account) = account {
@@ -533,7 +539,7 @@ impl UblWriter<'_> {
                             match &debit.debited_account {
                                 Some(account) => {
                                     xml.element(n::PAYER_FINANCIAL_ACCOUNT, &[], |xml| {
-                                        xml.text(n::ID, &[], &account.0)
+                                        xml.text(n::ID, &[], shared::account_of(&account.0).value())
                                     })
                                 }
                                 None => Ok(()),
@@ -743,8 +749,8 @@ fn typed_reference(
     object: &OptionalSchemeIdentifier,
     type_code: &str,
 ) -> io::Result<()> {
-    xml.element(name, &[], |xml| {
-        xml.text(n::ID, &scheme(object.scheme.as_deref()), &object.content)?;
+    xml.element_of(Some(&object.content), name, &[], |xml, content| {
+        xml.text(n::ID, &scheme(object.scheme.as_deref()), content)?;
         xml.text(n::DOCUMENT_TYPE_CODE, &[], type_code)
     })
 }
@@ -840,13 +846,10 @@ fn company_id(xml: &mut Xml, registration: Option<&OptionalSchemeIdentifier>) ->
 
 /// A tax registration of a party under the tax scheme `scheme_id`.
 fn tax_scheme(xml: &mut Xml, company: Option<&str>, scheme_id: &str) -> io::Result<()> {
-    match company {
-        Some(company) => xml.element(n::PARTY_TAX_SCHEME, &[], |xml| {
-            xml.text(n::COMPANY_ID, &[], company)?;
-            xml.element(n::TAX_SCHEME, &[], |xml| xml.text(n::ID, &[], scheme_id))
-        }),
-        None => Ok(()),
-    }
+    xml.element_of(company, n::PARTY_TAX_SCHEME, &[], |xml, company| {
+        xml.text(n::COMPANY_ID, &[], company)?;
+        xml.element(n::TAX_SCHEME, &[], |xml| xml.text(n::ID, &[], scheme_id))
+    })
 }
 
 fn postal_address(xml: &mut Xml, name: &str, address: &PostalAddress) -> io::Result<()> {
@@ -878,10 +881,10 @@ fn contact(xml: &mut Xml, contact: Option<&Contact>) -> io::Result<()> {
 
 fn period_dates(xml: &mut Xml, period: &Period) -> io::Result<()> {
     if let Some(start) = period.start {
-        xml.text(n::START_DATE, &[], &format::ubl_date(start))?;
+        xml.text(n::START_DATE, &[], &format::ubl_date(start)?)?;
     }
     match period.end {
-        Some(end) => xml.text(n::END_DATE, &[], &format::ubl_date(end)),
+        Some(end) => xml.text(n::END_DATE, &[], &format::ubl_date(end)?),
         None => Ok(()),
     }
 }
