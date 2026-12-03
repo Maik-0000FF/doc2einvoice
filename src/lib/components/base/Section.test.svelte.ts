@@ -9,9 +9,12 @@
 // |                                    | shown                               |
 // | the heading clicked                | closed: rows hidden; again: open    |
 // | drawn anew after it was closed     | still closed                        |
-// | given a help                       | a mark beside the heading opens it, |
-// |                                    | and the heading still opens and closes |
-// | given none                         | no mark                             |
+// | given a help                       | a mark beside the heading, not in   |
+// |                                    | it, opens the help; the section     |
+// |                                    | stays as it was                     |
+// | given a help, the heading clicked  | closed and open as without a help   |
+// | given none                         | no mark, and no place kept for it   |
+// | given none, keeping the place      | no mark, its place kept free        |
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,10 +33,13 @@ const HELP = {
   paragraphs: ['Required in EN 16931 (BR-08).'],
 };
 
-function draw(key: string, help?: typeof HELP): void {
+function draw(key: string, help?: typeof HELP, keepsHelpPlace = false): void {
   target = document.createElement('div');
   document.body.append(target);
-  component = mount(Section, { target, props: { key, title: 'Theme', help, children: ROWS } });
+  component = mount(Section, {
+    target,
+    props: { key, title: 'Theme', help, keepsHelpPlace, children: ROWS },
+  });
   flushSync();
 }
 
@@ -82,18 +88,42 @@ describe('Section with a help', () => {
   const mark = (): HTMLButtonElement | null =>
     target.querySelector<HTMLButtonElement>('button[data-control="mark"]');
 
+  const headingElement = (): HTMLElement | null => target.querySelector('h3');
+  const place = (): HTMLElement | null => target.querySelector('.section__help-place');
+
   it('opens its help from a mark beside the heading, not in it', () => {
     draw('helped', HELP);
     expect(mark()?.getAttribute('aria-label')).toBe(HELP.label);
-    expect(heading()?.contains(mark())).toBe(false);
+    expect(headingElement()?.contains(mark())).toBe(false);
     mark()?.click();
     flushSync();
-    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(HELP.paragraphs[0]);
+    const help = target.querySelector('[role="dialog"]');
+    expect(help?.textContent).toContain(HELP.paragraphs[0]);
+    expect(headingElement()?.contains(help)).toBe(false);
     expect(heading()?.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('shows no mark without a help', () => {
+  it('closes and opens by its heading as without a help', () => {
+    draw('helped-toggled', HELP);
+    heading()?.click();
+    flushSync();
+    expect(heading()?.getAttribute('aria-expanded')).toBe('false');
+    expect(rows()?.hidden).toBe(true);
+
+    heading()?.click();
+    flushSync();
+    expect(rows()?.hidden).toBe(false);
+  });
+
+  it('shows no mark and keeps no place without a help', () => {
     draw('plain');
     expect(mark()).toBeNull();
+    expect(place()).toBeNull();
+  });
+
+  it('keeps the place of the mark free where it is told to', () => {
+    draw('plain-kept', undefined, true);
+    expect(mark()).toBeNull();
+    expect(place()).not.toBeNull();
   });
 });
