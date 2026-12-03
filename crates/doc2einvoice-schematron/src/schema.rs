@@ -21,7 +21,7 @@
 use roxmltree::{Document, Node};
 
 use crate::error::SchemaError;
-use crate::expression::{context_selection, normalize, set_operator_word};
+use crate::expression::{context_selection, mixes_document_test, normalize, set_operator_word};
 use crate::functions::{self, Function};
 
 pub(crate) const SCHEMATRON_NAMESPACE: &str = "http://purl.oclc.org/dsdl/schematron";
@@ -249,7 +249,7 @@ fn parse_pattern(
 fn parse_rule(rule: &Node, function_names: &[String]) -> Result<ParsedRule, SchemaError> {
     refuse_abstract(rule, ELEMENT_RULE)?;
     let context = required(rule, ELEMENT_RULE, ATTRIBUTE_CONTEXT)?;
-    if set_operator_word(context).is_some() {
+    if set_operator_word(context).is_some() || mixes_document_test(context) {
         return Err(SchemaError::UnsupportedAttribute {
             element: ELEMENT_RULE,
             attribute: ATTRIBUTE_CONTEXT,
@@ -574,6 +574,7 @@ mod tests {
     // | `name` with `path`                          | UnsupportedAttribute  |
     // | `defaultPhase` other than `#ALL`            | UnsupportedAttribute  |
     // | a context joined with `union`, `intersect` or `except` | UnsupportedAttribute |
+    // | a context with a group of the document node and other nodes | UnsupportedAttribute |
     // | `queryBinding="xslt"` (XPath 1.0)           | UnsupportedAttribute  |
     // | `queryBinding` empty, padded, in capitals   | UnsupportedAttribute  |
     // | no `queryBinding`                           | MissingAttribute      |
@@ -639,6 +640,7 @@ mod tests {
             rule_with(r#"<assert id="R" test="b"><name path="c"/></assert>"#),
             schema_with(r#"<pattern><rule context="a union b"/></pattern>"#),
             schema_with(r#"<pattern><rule context="(/a except /b)[c]"/></pattern>"#),
+            schema_with(r#"<pattern><rule context="(a | document-node())"/></pattern>"#),
             r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" defaultPhase="model"/>"#
                 .to_owned(),
             r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt"/>"#

@@ -216,9 +216,20 @@ impl Schema {
             // context matches it, and by no other.
             let mut claimed = HashSet::new();
             for rule in rules {
-                match globals.evaluate(&rule.selection, &mut documents, root) {
-                    Ok(selected) => {
-                        for node in selected.nodes().filter_map(Result::ok) {
+                // A context selects nodes. One that gives anything else, as
+                // a string does, names no node its rule could be held
+                // against; passing it over would let the rule hold unseen.
+                let selected = globals
+                    .evaluate(&rule.selection, &mut documents, root)
+                    .and_then(|selected| {
+                        selected
+                            .nodes()
+                            .collect::<Result<Vec<Node>, _>>()
+                            .map_err(|error| error_code(&error))
+                    });
+                match selected {
+                    Ok(nodes) => {
+                        for node in nodes {
                             if claimed.insert(node) {
                                 rule.check(node, &mut documents, &globals, &mut findings);
                             }
