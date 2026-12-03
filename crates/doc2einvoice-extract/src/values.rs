@@ -532,6 +532,11 @@ pub fn joined_symbol(word: &str) -> Option<String> {
 /// checked, not the check digit: an identifier that is printed wrong is
 /// better questioned in the form than left out.
 ///
+/// A VAT identifier is written in the letters and digits of ASCII. Words
+/// with anything else are no identifier and are not handed to the library:
+/// it takes a digit of another script for a digit and then stops the program
+/// when it calculates with it.
+///
 /// | Words                         | Read            |
 /// |-------------------------------|-----------------|
 /// | `DE123456789`                 | `DE123456789`   |
@@ -545,6 +550,9 @@ pub fn joined_symbol(word: &str) -> Option<String> {
 /// | `123456789`                   | none (no country) |
 /// | `DEUTSCHLAND`                 | none            |
 /// | `de123456789`                 | none            |
+/// | `DE12345678٣`                 | none (a digit of another script) |
+/// | `PT12345678٣`, `LU1234567٣`   | none (the same, other countries) |
+/// | `DE` `123` `456` `78٣`        | none (the same, in groups) |
 pub fn vat_identifier(words: &[&str]) -> Option<Read> {
     let first = words.first()?;
     let country = first.get(..VAT_COUNTRY_LETTERS)?;
@@ -556,6 +564,9 @@ pub fn vat_identifier(words: &[&str]) -> Option<Read> {
             .iter()
             .map(|word| word.trim_end_matches(TRAILING))
             .collect();
+        if !joined.is_ascii() {
+            return None;
+        }
         let checked = vat_id_validator::check_vat(&joined);
         let text = checked.value.filter(|_| checked.is_valid_format)?;
         text.starts_with(country).then_some(Read {
@@ -770,7 +781,7 @@ mod tests {
 
     #[test]
     fn vat_identifiers_follow_their_table() {
-        let rows: [Row; 11] = [
+        let rows: [Row; 15] = [
             (&["DE123456789"], Some(("DE123456789", 1))),
             (&["DE", "123", "456", "789"], Some(("DE123456789", 4))),
             (&["ATU12345678"], Some(("ATU12345678", 1))),
@@ -782,6 +793,10 @@ mod tests {
             (&["123456789"], None),
             (&["DEUTSCHLAND"], None),
             (&["de123456789"], None),
+            (&["DE12345678٣"], None),
+            (&["PT12345678٣"], None),
+            (&["LU1234567٣"], None),
+            (&["DE", "123", "456", "78٣"], None),
         ];
         for (words, expected) in rows {
             let read = vat_identifier(words).map(|read| (read.text, read.used));

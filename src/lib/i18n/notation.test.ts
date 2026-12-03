@@ -93,6 +93,10 @@ describe('showDay', () => {
     ['2026-11-21', 'de-DE', '21.11.2026'],
     ['2026-11-21', 'en-GB', '21/11/2026'],
     ['2026-11-21', 'en-US', '11/21/2026'],
+    ['2026-11-21', 'th-TH', '21/11/2026'],
+    ['2026-11-21', 'fa-IR', '2026/11/21'],
+    ['2026-11-21', 'ja-JP-u-ca-japanese', '2026/11/21'],
+    ['2026-11-21', 'hi-IN-u-nu-deva', '21/11/2026'],
     ['2026-02-30', 'de-DE', '2026-02-30'],
     ['21.11.2026', 'de-DE', '21.11.2026'],
     ['abc', 'de-DE', 'abc'],
@@ -108,6 +112,22 @@ describe('readDay', () => {
     ['1.2.2026', 'de-DE', { kind: 'day', value: '2026-02-01' }],
     ['05/06/2026', 'en-GB', { kind: 'day', value: '2026-06-05' }],
     ['05/06/2026', 'en-US', { kind: 'day', value: '2026-05-06' }],
+    ['21/11/2026', 'th-TH', { kind: 'day', value: '2026-11-21' }],
+    ['21/11/2569', 'th-TH', { kind: 'day', value: '2569-11-21' }],
+    ['21.11.2026 г.', 'bg-BG', { kind: 'day', value: '2026-11-21' }],
+    ['21.11.2026\u202Fг.', 'bg-BG', { kind: 'day', value: '2026-11-21' }],
+    ['21.11.2026', 'bg-BG', { kind: 'day', value: '2026-11-21' }],
+    ['21.11.2026 x.', 'bg-BG', { kind: 'unreadable' }],
+    ['2026. 11. 21', 'ko-KR', { kind: 'day', value: '2026-11-21' }],
+    ['2026. 11. 21.', 'ko-KR', { kind: 'day', value: '2026-11-21' }],
+    ['21/11/2026', 'ar-EG', { kind: 'day', value: '2026-11-21' }],
+    ['2026-02-01', 'ky', { kind: 'day', value: '2026-01-02' }],
+    ['2026-11-21', 'ky', { kind: 'unreadable' }],
+    ['21.11.2026', 'cs-CZ', { kind: 'day', value: '2026-11-21' }],
+    ['21. 11. 2026', 'cs-CZ', { kind: 'day', value: '2026-11-21' }],
+    ['2026.11.21', 'ko-KR', { kind: 'day', value: '2026-11-21' }],
+    ['21112026', 'cs-CZ', { kind: 'unreadable' }],
+    ['21\u200F/11\u200F/2026', 'ar-EG', { kind: 'day', value: '2026-11-21' }],
     ['2026-11-21', 'de-DE', { kind: 'day', value: '2026-11-21' }],
     ['30.02.2026', 'de-DE', { kind: 'unreadable' }],
     ['21.11.26', 'de-DE', { kind: 'unreadable' }],
@@ -119,15 +139,31 @@ describe('readDay', () => {
     expect(readDay(typed, notation)).toEqual(result);
   });
 
-  it.each(['de-DE', 'en-US', 'en-GB', 'de-CH', 'fr-FR'])(
-    'reads back what it shows in %s',
-    (notation) => {
-      expect(readDay(showDay('2026-11-21', notation), notation)).toEqual({
+  it.each([
+    'de-DE',
+    'en-US',
+    'en-GB',
+    'de-CH',
+    'fr-FR',
+    'th-TH',
+    'fa-IR',
+    'ar-EG',
+    'ar-SA',
+    'bg-BG',
+    'ko-KR',
+    'ja-JP-u-ca-japanese',
+    'he-IL-u-ca-hebrew',
+    'hi-IN-u-nu-deva',
+    'ky',
+    'cs-CZ',
+  ])('reads back what it shows in %s', (notation) => {
+    for (const draft of ['2026-11-21', '2026-01-02', '2026-02-01', '2024-02-29']) {
+      expect(readDay(showDay(draft, notation), notation), draft).toEqual({
         kind: 'day',
-        value: '2026-11-21',
+        value: draft,
       });
-    },
-  );
+    }
+  });
 });
 
 describe('readNumber, read strictly', () => {
