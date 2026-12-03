@@ -16,6 +16,9 @@ describe('fieldForm', () => {
   it.each([
     ['amount', '496', '496,00', '1.234,5', { value: '1234.5' }],
     ['unitPriceAmount', '12.125', '12,125', '12,5', { value: '12.5' }],
+    ['unitPriceAmount', '0.1', '0,10', '0,10', { value: '0.10' }],
+    ['unitPriceAmount', '5', '5,00', '5', { value: '5' }],
+    ['unitPriceAmount', '0.0125', '0,0125', '0,0125', { value: '0.0125' }],
     ['quantity', '2', '2', '10', { value: '10' }],
     ['percentage', '19', '19', '7', { value: '7' }],
     ['date', '2026-11-21', '21.11.2026', '1.2.2026', { value: '2026-02-01' }],
