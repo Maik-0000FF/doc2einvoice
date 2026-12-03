@@ -26,6 +26,8 @@
 //! | a comment with an apostrophe before a function call    | the call is still evaluated            |
 //! | a rule context that reads a failed variable            | every assertion of the rule reported   |
 //! | a rule context that raises an error itself             | every assertion of the rule reported   |
+//! | a rule context that selects what is no node (a string) | every assertion of the rule reported   |
+//! | a rule context that tests for the document node        | checked once, at the document          |
 //! | test reads `$brokenIsDE`, only `$broken` failed        | evaluated, no false finding            |
 //! | test binds `$broken` itself (`for $broken in`)         | evaluated, no false finding            |
 //! | test reads two failed variables                        | error of the one declared first        |
@@ -466,6 +468,47 @@ fn a_rule_whose_context_raises_an_error_is_reported_as_a_whole() -> TestResult {
 
     assert_eq!(ids(&found), ["R-1"]);
     assert_eq!(found[0].outcome, evaluation_error(CONVERSION_ERROR));
+    Ok(())
+}
+
+#[test]
+fn a_rule_whose_context_selects_no_node_is_reported_as_a_whole() -> TestResult {
+    for context in [
+        "/doc/string(amount)",
+        "/doc/amount | /doc/string(amount)",
+        "1",
+    ] {
+        let rules = schema_with(&format!(
+            r#"<pattern><rule context="{context}">
+                 <assert id="R-1" test="true()">text</assert>
+                 <assert id="R-2" test="false()">text</assert>
+               </rule></pattern>"#
+        ));
+        let found = findings(&rules, DOCUMENT_WITH_TEXT_AMOUNT)?;
+
+        assert_eq!(ids(&found), ["R-1", "R-2"], "{context}");
+        assert!(
+            found
+                .iter()
+                .all(|finding| matches!(finding.outcome, Outcome::EvaluationError { .. })),
+            "{context}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_rule_for_the_document_node_is_checked_once_at_the_document() -> TestResult {
+    let rules = schema_with(
+        r#"<pattern><rule context="document-node()">
+             <assert id="R-1" test="doc">text</assert>
+             <assert id="R-2" test="other">text</assert>
+           </rule></pattern>"#,
+    );
+    let found = findings(&rules, DOCUMENT_WITH_TEXT_AMOUNT)?;
+
+    assert_eq!(ids(&found), ["R-2"]);
+    assert_eq!(found[0].outcome, Outcome::Violated);
     Ok(())
 }
 

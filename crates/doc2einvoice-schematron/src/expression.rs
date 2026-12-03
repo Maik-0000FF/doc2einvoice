@@ -24,6 +24,10 @@ const IMPLICIT_CONTEXT_CALLS: [(&str, &str); 2] = [
 
 const PATH_ROOT: char = '/';
 const DESCENDANT_PREFIX: &str = "//";
+/// What a test for the document node starts with.
+const DOCUMENT_NODE_TEST: &str = "document-node(";
+/// The axis of the node an expression is evaluated at.
+const SELF_AXIS: &str = "self::";
 const UNION_OPERATOR: char = '|';
 const GROUP_OPEN: char = '(';
 const GROUP_CLOSE: char = ')';
@@ -193,6 +197,8 @@ fn comment_length(text: &str) -> usize {
 ///
 /// A pattern matches a node wherever the node sits, so each alternative that
 /// is not already anchored at the root is searched for in the whole document.
+/// The document node sits nowhere below itself: an alternative that tests
+/// for it is taken at the document node.
 pub(crate) fn context_selection(pattern: &str) -> String {
     top_level_alternatives(pattern)
         .iter()
@@ -200,6 +206,8 @@ pub(crate) fn context_selection(pattern: &str) -> String {
         .map(|alternative| {
             if is_anchored(alternative) {
                 alternative.to_owned()
+            } else if alternative.starts_with(DOCUMENT_NODE_TEST) {
+                format!("{SELF_AXIS}{alternative}")
             } else {
                 format!("{DESCENDANT_PREFIX}{alternative}")
             }
@@ -426,6 +434,8 @@ mod tests {
     // | `|` inside a string literal              | not a split point                |
     // | group of absolute paths, with predicate  | kept: already anchored           |
     // | group with a relative path               | searched in the whole document   |
+    // | a test for the document node             | taken at the document node       |
+    // | such a test with a predicate, or beside another alternative | likewise, each on its own |
     // | group of absolute paths, nested          | kept                             |
     // | `(` that is never closed                 | searched in the whole document   |
     // | `|` inside a comment                     | not a split point                |
@@ -438,6 +448,23 @@ mod tests {
     #[test]
     fn an_absolute_pattern_is_kept() {
         assert_eq!(context_selection("/ubl:Invoice"), "/ubl:Invoice");
+    }
+
+    #[test]
+    fn a_test_for_the_document_node_is_taken_at_the_document_node() {
+        assert_eq!(
+            context_selection("document-node()"),
+            "self::document-node()"
+        );
+        assert_eq!(
+            context_selection("document-node()[a] | b"),
+            "self::document-node()[a] | //b"
+        );
+        assert_eq!(
+            context_selection("document-node(element(a))"),
+            "self::document-node(element(a))"
+        );
+        assert_eq!(context_selection("document-nodes"), "//document-nodes");
     }
 
     #[test]
