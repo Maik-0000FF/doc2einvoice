@@ -6,7 +6,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { tick } from 'svelte';
 
-  import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
+  import {
+    type AppAction,
+    type AppActionState,
+    type AppActionStates,
+    type ViewSwitch,
+    viewSwitchChange,
+    viewSwitchOn,
+  } from '#lib/app/actions.ts';
   import { settings } from '#lib/app/settings.svelte.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
@@ -159,6 +166,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
   };
 
+  function viewSwitchState(action: ViewSwitch): AppActionState {
+    return {
+      available: draftShowing,
+      running: false,
+      pressed: viewSwitchOn(action, settings.shown),
+    };
+  }
+
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
     open: { available: true, running: reading },
@@ -166,21 +181,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
-    pdfRight: {
-      available: draftShowing,
-      running: false,
-      pressed: settings.shown.pdfSide === 'right',
-    },
-    markFill: {
-      available: draftShowing,
-      running: false,
-      pressed: settings.shown.markFillShown,
-    },
-    markFrame: {
-      available: draftShowing,
-      running: false,
-      pressed: settings.shown.markFrameShown,
-    },
+    pdfRight: viewSwitchState('pdfRight'),
+    markFill: viewSwitchState('markFill'),
+    markFrame: viewSwitchState('markFrame'),
     settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
@@ -213,13 +216,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         draft?.togglePdf();
         return;
       case 'pdfRight':
-        keepSetting({ pdfSide: settings.shown.pdfSide === 'right' ? 'left' : 'right' });
-        return;
       case 'markFill':
-        keepSetting({ markFillShown: !settings.shown.markFillShown });
-        return;
       case 'markFrame':
-        keepSetting({ markFrameShown: !settings.shown.markFrameShown });
+        keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':
         settingsOpen = true;

@@ -13,7 +13,11 @@ import {
   appActionOfKey,
   FILE_MENU,
   RIBBON,
+  type ViewSwitch,
+  viewSwitchChange,
+  viewSwitchOn,
 } from './actions.ts';
+import { DEFAULT_SETTINGS } from './settings.svelte.ts';
 
 const press = (key: string, modifiers: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -80,5 +84,39 @@ describe('the tables of the window', () => {
     );
     const names = bindings.map((binding) => `${String(binding.command)}${binding.key}`);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+// The tables of viewSwitchOn and viewSwitchChange (actions.ts), row by row.
+describe('the switches of the view', () => {
+  const left = { ...DEFAULT_SETTINGS, pdfSide: 'left' } as const;
+  const right = { ...DEFAULT_SETTINGS, pdfSide: 'right' } as const;
+  const marked = { ...DEFAULT_SETTINGS, markFillShown: true, markFrameShown: false };
+  const framed = { ...DEFAULT_SETTINGS, markFillShown: false, markFrameShown: true };
+
+  it.each([
+    ['pdfRight', left, false, { pdfSide: 'right' }],
+    ['pdfRight', right, true, { pdfSide: 'left' }],
+    ['markFill', marked, true, { markFillShown: false }],
+    ['markFill', framed, false, { markFillShown: true }],
+    ['markFrame', framed, true, { markFrameShown: false }],
+    ['markFrame', marked, false, { markFrameShown: true }],
+  ] as const)('%s says %j is on: %s, and changes one setting', (action, shown, on, change) => {
+    expect(viewSwitchOn(action, shown)).toBe(on);
+    expect(viewSwitchChange(action, shown)).toEqual(change);
+  });
+
+  it('is off again after it was pressed, with every other setting as it was', () => {
+    const switches: readonly ViewSwitch[] = ['pdfRight', 'markFill', 'markFrame'];
+    for (const action of switches) {
+      for (const shown of [left, right, marked, framed]) {
+        const pressed = { ...shown, ...viewSwitchChange(action, shown) };
+        expect(viewSwitchOn(action, pressed), action).toBe(!viewSwitchOn(action, shown));
+        for (const other of switches.filter((each) => each !== action)) {
+          expect(viewSwitchOn(other, pressed), other).toBe(viewSwitchOn(other, shown));
+        }
+        expect({ ...pressed, ...viewSwitchChange(action, pressed) }, action).toEqual(shown);
+      }
+    }
   });
 });

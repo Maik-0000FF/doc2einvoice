@@ -25,6 +25,7 @@ import {
 } from '#lib/components/base/actions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
+import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 
 /**
  * What the window can do. `pdfRight`, `markFill` and `markFrame` are
@@ -42,6 +43,54 @@ export type AppAction =
   | 'settings'
   | 'about'
   | 'quit';
+
+/** The actions that are switches of settings of the view. */
+export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame'>;
+
+/**
+ * Whether a switch of the view is on, as the settings shown say.
+ *
+ * | Switch      | On while                              |
+ * | ----------- | ------------------------------------- |
+ * | `pdfRight`  | the PDF stands on the right           |
+ * | `markFill`  | the highlighter is shown              |
+ * | `markFrame` | the frame is shown                    |
+ */
+export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
+  switch (action) {
+    case 'pdfRight':
+      return shown.pdfSide === 'right';
+    case 'markFill':
+      return shown.markFillShown;
+    case 'markFrame':
+      return shown.markFrameShown;
+  }
+}
+
+/**
+ * What pressing a switch of the view changes in the settings shown: its one
+ * setting, to the other of its two values. Nothing else is touched.
+ *
+ * | Switch      | Settings shown        | Change                   |
+ * | ----------- | --------------------- | ------------------------ |
+ * | `pdfRight`  | the PDF on the left   | `pdfSide: 'right'`       |
+ * | `pdfRight`  | the PDF on the right  | `pdfSide: 'left'`        |
+ * | `markFill`  | the highlighter shown | `markFillShown: false`   |
+ * | `markFill`  | not shown             | `markFillShown: true`    |
+ * | `markFrame` | the frame shown       | `markFrameShown: false`  |
+ * | `markFrame` | not shown             | `markFrameShown: true`   |
+ */
+export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
+  const on = viewSwitchOn(action, shown);
+  switch (action) {
+    case 'pdfRight':
+      return { pdfSide: on ? 'left' : 'right' };
+    case 'markFill':
+      return { markFillShown: !on };
+    case 'markFrame':
+      return { markFrameShown: !on };
+  }
+}
 
 /** Where an action stands right now; the window sets it from its parts. */
 export interface AppActionState {
