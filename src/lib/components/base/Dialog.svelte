@@ -17,7 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | Held | Escape                          | The ×     | Closed all the same      |
   // | ---- | ------------------------------- | --------- | ------------------------ |
-  // | no   | `oncancel`, closes              | likewise  | –                        |
+  // | no   | `oncancel`, closes              | likewise  | does not happen          |
   // | yes  | nothing: neither undone nor closed | disabled | opened again at once: a |
   // |      |                                 |           | browser may close it on a |
   // |      |                                 |           | second Escape whatever a |
