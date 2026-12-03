@@ -46,6 +46,9 @@ const MAX_GLYPH_TEXT_CHARS: usize = 16;
 /// The scale of text that is neither condensed nor spread.
 const FULL_WIDTH: f64 = 1.0;
 
+/// How many pairs of characters a run needs before its spacing is measured.
+const PAIRS_TO_MEASURE: usize = 2;
+
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
 /// How large a PDF may be to be read.
@@ -306,7 +309,12 @@ impl Collector {
 /// It is measured on the run itself: the distance from each character to the
 /// next, divided by the width the font states for it. The middle value of all
 /// pairs is taken, so that the few pairs a file moves apart or together by
-/// hand (kerning, a gap instead of a space) do not change it.
+/// hand (kerning, a gap instead of a space) do not change it. Of an even
+/// number of pairs the lower of the two middle values is taken, and one pair
+/// alone measures nothing: a gap set by hand is wider than its neighbours,
+/// and where it is half of what there is to measure, or all of it, it must
+/// not be taken for the spacing of the run. Two cells would be read as one
+/// number.
 ///
 /// | Run                                               | Scale                     |
 /// |---------------------------------------------------|---------------------------|
@@ -315,9 +323,16 @@ impl Collector {
 /// | a substitute font with stretched shapes           | 1: the shapes are not     |
 /// |                                                   | looked at                 |
 /// | some pairs kerned or set apart                    | as without them           |
+/// | three characters, a gap before the last (`12` `3`) | that of the pair without  |
+/// |                                                   | the gap: the lower middle |
+/// | two characters, a gap between them (`1` `2`)      | 1: one pair cannot tell a |
+/// |                                                   | gap from spacing          |
 /// | every letter spaced out                           | above 1: the spacing      |
 /// |                                                   | counts as width, the      |
 /// |                                                   | letters stay one word     |
+/// | two letters spaced out                            | 1: they are read as two   |
+/// |                                                   | words rather than two     |
+/// |                                                   | cells as one              |
 /// | a single character, or none with a stated width   | 1: nothing to measure.    |
 /// |                                                   | Such a character in       |
 /// |                                                   | condensed text gets the   |
@@ -335,11 +350,11 @@ fn horizontal_scale(run: &[Option<Placed>]) -> f64 {
         })
         .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
         .collect();
-    if ratios.is_empty() {
+    if ratios.len() < PAIRS_TO_MEASURE {
         return FULL_WIDTH;
     }
     ratios.sort_by(f64::total_cmp);
-    ratios[ratios.len() / 2]
+    ratios[(ratios.len() - 1) / 2]
 }
 
 impl Device<'_> for Collector {

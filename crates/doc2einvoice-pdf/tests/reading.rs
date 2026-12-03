@@ -86,6 +86,29 @@ fn a_gap_without_a_space_separates_words() -> Result<(), PdfError> {
 }
 
 #[test]
+fn a_gap_in_a_short_run_separates_its_cells() -> Result<(), PdfError> {
+    // The number moves what follows by 40 % of the font size: a gap between
+    // two cells, set by hand in a run of a few characters.
+    for (run, cells) in [
+        ("[(12) -400 (3)] TJ", vec!["12", "3"]),
+        ("[(1) -400 (2)] TJ", vec!["1", "2"]),
+        ("[(1) -400 (23)] TJ", vec!["1", "23"]),
+        ("[(12) -400 (34)] TJ", vec!["12", "34"]),
+    ] {
+        let content = format!("BT /F1 {FONT_SIZE} Tf {LEFT_COLUMN} {FIRST_BASELINE} Td {run} ET");
+        let layout = layout_of(&content)?;
+        let words: Vec<&str> = layout.blocks[0].lines[0]
+            .words
+            .iter()
+            .map(|word| word.text.as_str())
+            .collect();
+
+        assert_eq!(words, cells, "{run}");
+    }
+    Ok(())
+}
+
+#[test]
 fn cells_on_one_baseline_are_separate_blocks() -> Result<(), PdfError> {
     let content = text_at(LEFT_COLUMN, FIRST_BASELINE, "Blue pen")
         + &text_at(RIGHT_COLUMN, FIRST_BASELINE, "9,90");
