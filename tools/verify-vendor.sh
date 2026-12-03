@@ -46,7 +46,8 @@ while read -r name version checksum patch_file; do
 done <"$vendor/upstream.env"
 
 # Whatever else stands under vendor/ as a folder, or as a link to one, was
-# held against nothing.
+# held against nothing. A folder whose name begins with a point is one too.
+shopt -s dotglob
 for entry in "$vendor"/*/; do
   name=$(basename "$entry")
   [ "$name" = "$patches" ] && continue

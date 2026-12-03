@@ -11,6 +11,9 @@
 // | a comment one character wider                    | too wide                 |
 // | code, however wide                               | not a comment: left to the formatter |
 // | a comment after code on its line                 | not counted: the line is code |
+// | a further line of a comment that began with `/*` or `<!--` and has not ended | counted as its first line is |
+// | the line such a comment ends on                  | counted; the next line is code again |
+// | `/*` inside a line of code (`'src/**/*.ts'`)     | opens nothing: a comment begins a line |
 // | a row of a table in a comment (`// | a | b |`)   | not counted: a row cannot be wrapped |
 // | a comment that holds an address (`https://…`)    | not counted: an address cannot be wrapped |
 // | a word for a tool (`svelte-ignore`, `SPDX-…`)    | not counted: its form is the tool's |
@@ -24,6 +27,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 /** The file that states the width code is held to, and the name it has there. */
 const FORMAT_FILE = '.prettierrc.json';
@@ -41,6 +45,12 @@ const COMMENT_MARKS: Readonly<Record<string, readonly string[]>> = {
   '.yml': ['#'],
   '.toml': ['#'],
 };
+
+/**
+ * The marks that open a comment of several lines, each with what ends it.
+ * Its further lines need no mark of their own.
+ */
+const BLOCKS: Readonly<Record<string, string>> = { '/*': '*/', '<!--': '-->' };
 
 /** What follows the mark of a comment of documentation in Rust. */
 const DOC_MARKS: readonly string[] = ['/', '!'];
@@ -113,8 +123,14 @@ export function isRead(file: string): boolean {
 /** The lines of comments in a text that are wider than `width` characters. */
 export function wideLines(file: string, text: string, width: number): WideLine[] {
   const marks = COMMENT_MARKS[path.extname(file)] ?? [];
+  // What ends the comment of several lines the line stands in, if it does.
+  let ends: string | undefined;
   return text.split('\n').flatMap((line, index) => {
-    const comment = commentText(line, marks);
+    const marked = commentText(line, marks);
+    const comment = marked ?? (ends === undefined ? undefined : line.trim());
+    const opened = marks.find((mark) => line.trimStart().startsWith(mark) && mark in BLOCKS);
+    const closing = ends ?? (opened === undefined ? undefined : BLOCKS[opened]);
+    ends = closing === undefined || line.includes(closing) ? undefined : closing;
     const characters = Array.from(line.trimEnd()).length;
     return comment === undefined || characters <= width || mayBeWide(comment)
       ? []
@@ -152,6 +168,9 @@ function main(): void {
   }
 }
 
-if (import.meta.main) {
+// Run as a script, not read by a test. The path it was called with says so
+// on every version of the platform that runs this file.
+const called = process.argv[1];
+if (called !== undefined && path.resolve(called) === fileURLToPath(import.meta.url)) {
   main();
 }

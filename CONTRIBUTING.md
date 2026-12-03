@@ -26,6 +26,11 @@ npm run verify      # every quality gate: format, lint, types, tests, licences
 `npm run verify` must pass before a pull request is opened. The README
 describes the layout of the repository and the further checks.
 
+On its way, it takes the generated bindings in `src/lib/ipc/bindings` away
+and has the Rust tests write them anew, so that a binding no test writes any
+more is found. If it stops in between, `git restore src/lib/ipc/bindings`
+brings them back.
+
 ## Branches
 
 Pull requests target `dev`. `main` receives the state of `dev` once it is

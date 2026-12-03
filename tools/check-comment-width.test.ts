@@ -61,6 +61,26 @@ describe('wideLines', () => {
     expect(wideLines(file, line, WIDTH)).toHaveLength(1);
   });
 
+  it('counts the further lines of a comment of several lines, to the line it ends on', () => {
+    const wide = 'x'.repeat(WIDTH + 1);
+    const css = ['/* begins', `   ${wide}`, `   ${wide} */`, `.a { --b: "${wide}"; }`];
+    expect(wideLines('a.css', css.join('\n'), WIDTH).map((each) => each.line)).toEqual([2, 3]);
+    const svelte = ['<!-- begins', wide, '-->', `<p>${wide}</p>`];
+    expect(wideLines('a.svelte', svelte.join('\n'), WIDTH).map((each) => each.line)).toEqual([2]);
+  });
+
+  it('ends a comment on the line it begins on, and does not count a table inside one', () => {
+    const wide = 'x'.repeat(WIDTH + 1);
+    const text = ['/* one line */', `const a = '${wide}';`, '/*', `| ${wide} |`, '*/'];
+    expect(wideLines('a.ts', text.join('\n'), WIDTH)).toEqual([]);
+  });
+
+  it('opens no comment where its mark stands inside a line of code', () => {
+    const wide = 'x'.repeat(WIDTH + 1);
+    const text = ["const files = 'src/**/*.ts';", `const a = '${wide}';`];
+    expect(wideLines('a.ts', text.join('\n'), WIDTH)).toEqual([]);
+  });
+
   it.each([
     ['a.rs', `#[derive(${'X'.repeat(WIDTH)})]`],
     ['a.css', `#${'x'.repeat(WIDTH)} { color: red; }`],
