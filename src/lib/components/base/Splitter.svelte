@@ -7,9 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // ARIA pattern "window splitter". Dragged, it moves the line between them;
   // the keys move it in steps (split.ts); a double click puts it back where
   // it starts (`home`). Once the line is set, it reports so (`onsettle`):
-  // when a drag ends, on a double click, and a moment after the last key. It stands in the middle column of a grid of three, the sides
-  // left and right of it, and measures that grid. Its look in every state
-  // comes from states.css (kind `gutter`).
+  // when a drag ends, on a double click, and a moment after the last key. It
+  // stands in the middle column of a grid of three, the sides left and right
+  // of it, and measures that grid. Its look in every state comes from
+  // states.css (kind `gutter`).
   //
   // | What happens                                  | Share                        |
   // | --------------------------------------------- | ---------------------------- |

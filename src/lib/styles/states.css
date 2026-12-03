@@ -9,9 +9,9 @@
  * class prefix `control-`, and set nothing of this themselves
  * (stylelint.config.mjs); a block gives the ground, the frame and the ink of a
  * control at rest as `--control-ground`, `--control-border` and
- * `--control-ink` (and, for a ground
- * that stays under the pointer, `--control-hover-ground`), and reads `--control-lit` (0 or 1) where a part of it
- * answers the pointer, such as a picture that rises.
+ * `--control-ink` (and, for a ground that stays under the pointer,
+ * `--control-hover-ground`), and reads `--control-lit` (0 or 1) where a part
+ * of it answers the pointer, such as a picture that rises.
  *
  * | Kind      | Hover            | Focus (keyboard)          | On                          | Disabled         |
  * | --------- | ---------------- | ------------------------- | --------------------------- | ---------------- |
