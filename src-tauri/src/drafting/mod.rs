@@ -19,6 +19,7 @@ pub mod pages;
 pub mod session;
 pub mod view;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use doc2einvoice_pdf::PageLayout;
@@ -108,11 +109,27 @@ fn described(id: DraftId, held: &Held) -> InvoiceDraft {
     InvoiceDraft::of(id, held, &conversion::convert(&held.draft, held.profile))
 }
 
+/// Runs the reading of a page that is done by code which answers for no
+/// failure of its own: where it stops the thread, the file is refused for a
+/// reason that lies in the program, as every other refusal is, and the
+/// request still learns whether a later one overtook it.
+///
+/// | The work                 | Result                          |
+/// |--------------------------|---------------------------------|
+/// | gives a value            | the value                       |
+/// | stops the thread         | refused: internal               |
+fn guarded<Value>(work: impl FnOnce() -> Value) -> Result<Value, DraftRefusal> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|_| DraftRefusal::Internal)
+}
+
 /// What is held and what is shown of the PDF at the given path.
 fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusal> {
     let document = document::load(path)?;
-    let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
-    let draft = doc2einvoice_extract::extract(&layouts);
+    let (layouts, draft) = guarded(|| {
+        let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
+        let draft = doc2einvoice_extract::extract(&layouts);
+        (layouts, draft)
+    })?;
     let pages = document
         .pages
         .iter()
@@ -179,8 +196,17 @@ mod tests {
     use super::session::{DraftId, DraftSession};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
-    use super::{change_profile, change_value, draft_file};
+    use super::{change_profile, change_value, draft_file, guarded};
     use crate::checking::outcome::ProfileKind;
+
+    #[test]
+    fn work_that_stops_its_thread_is_refused_as_a_failure_of_the_program() {
+        assert_eq!(guarded(|| 7), Ok(7));
+        assert_eq!(
+            guarded(|| -> u8 { std::panic::resume_unwind(Box::new(())) }),
+            Err(DraftRefusal::Internal)
+        );
+    }
 
     fn written(directory: &TempDir, name: &str, content: &[u8]) -> io::Result<PathBuf> {
         let path = directory.path().join(name);
