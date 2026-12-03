@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use rust_decimal::Decimal;
 
 use super::{Problem, ProblemKind, Subject, form};
-use crate::draft::{Draft, Entry, Occurrence};
+use crate::draft::{Draft, Entry, Occurrence, Scheme};
 use crate::terms::{
     DataType, Misplacement, group_by_number, repeatable_groups, stands_at, term_by_number,
 };
@@ -82,8 +82,9 @@ fn groups_of(term: u16) -> Vec<u16> {
 /// pairs, and the time would grow with the square of their number.
 #[derive(PartialEq, Eq, Hash)]
 struct Said<'a> {
-    /// The scheme the value is formed after, with its version.
-    scheme: Option<(&'a str, Option<&'a str>)>,
+    /// The scheme the value is formed after, whole: whatever a scheme
+    /// holds belongs to what the entry says.
+    scheme: Option<&'a Scheme>,
     value: SaidValue<'a>,
 }
 
@@ -107,10 +108,7 @@ impl<'a> Said<'a> {
         );
         let number = is_number.then(|| form::number(&entry.text).ok()).flatten();
         Self {
-            scheme: entry
-                .scheme
-                .as_ref()
-                .map(|scheme| (scheme.identifier.as_str(), scheme.version.as_deref())),
+            scheme: entry.scheme.as_ref(),
             value: number.map_or(SaidValue::Text(&entry.text), |number| {
                 SaidValue::Number(number.normalize())
             }),
