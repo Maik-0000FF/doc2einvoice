@@ -18,6 +18,12 @@
 // Numbers are written and read with Latin digits and groups of three. A
 // notation with other digits or groups of two (as in India) is shown in that
 // form, and read back in it, not in its own.
+//
+// A day is always one of the Gregorian calendar, written with Latin digits:
+// that is the calendar of the invoice file. A notation with another calendar
+// (the Buddhist one in Thailand, the Persian one in Iran) or other digits
+// gives only its order and its marks. Its own year, read back as it is shown,
+// would be another day in the draft.
 
 /** A number of the draft: digits, a point before the decimals, a minus in front. */
 const DRAFT_NUMBER = /^(-?)(\d+)(?:\.(\d+))?$/;
@@ -50,6 +56,19 @@ const SAMPLE_NUMBER = 12345.6;
 const SAMPLE_DAY = new Date(Date.UTC(2026, 10, 21));
 
 const UTC = 'UTC';
+
+/**
+ * The spaces a notation writes between the parts of a day (plain, no-break,
+ * narrow no-break): one that is typed stands for any of them.
+ */
+const DAY_SPACES = ' \u00A0\u202F';
+
+/** The marks of the writing direction: not seen and not typed, so never asked for. */
+const DIRECTION_MARKS = /[\u200E\u200F\u061C]/gu;
+
+/** The calendar and the digits a day is written with, whatever the notation. */
+const DAY_CALENDAR = 'gregory';
+const DAY_DIGITS = 'latn';
 
 /**
  * The notation of the user: the first of the languages the system states that
@@ -103,7 +122,10 @@ function separatorsOf(notation: string): Separators {
   return separators;
 }
 
-/** The short form of a day in a notation, with the year in four digits. */
+/**
+ * The short form of a day in a notation, with the year in four digits, in the
+ * Gregorian calendar and with Latin digits.
+ */
 function dayFormatOf(notation: string): Intl.DateTimeFormat {
   const known = daysByNotation.get(notation);
   if (known !== undefined) {
@@ -114,6 +136,8 @@ function dayFormatOf(notation: string): Intl.DateTimeFormat {
     month: '2-digit',
     year: 'numeric',
     timeZone: UTC,
+    calendar: DAY_CALENDAR,
+    numberingSystem: DAY_DIGITS,
   });
   daysByNotation.set(notation, format);
   return format;
@@ -234,6 +258,7 @@ function dayParts(notation: string): Intl.DateTimeFormatPart[] {
  * | Draft          | Shown                              |
  * | -------------- | ---------------------------------- |
  * | `2026-11-21`   | `21.11.2026` (`de-DE`), `21/11/2026` (`en-GB`), `11/21/2026` (`en-US`) |
+ * | `2026-11-21`   | `21/11/2026` (`th-TH`), `2026/11/21` (`fa-IR`): the year of the draft, not that of another calendar, in Latin digits |
  * | `2026-02-30`   | unchanged: no such day             |
  * | `21.11.2026`, `abc`, `` | unchanged: no day of the draft |
  */
@@ -255,6 +280,16 @@ function dayOf(text: string): Date | undefined {
   return Number.isNaN(day.getTime()) || !day.toISOString().startsWith(text) ? undefined : day;
 }
 
+/**
+ * What is typed for the mark between the parts of a day: the mark itself,
+ * any space for a space, and nothing for a mark of the writing direction.
+ */
+function markPattern(mark: string): string {
+  return Array.from(mark.replace(DIRECTION_MARKS, ''), (character) =>
+    DAY_SPACES.includes(character) ? `[${DAY_SPACES}]` : escaped(character),
+  ).join('');
+}
+
 /** What reading a typed day gave. */
 export type ReadDay =
   { readonly kind: 'day'; readonly value: string } | { readonly kind: 'unreadable' };
@@ -269,22 +304,31 @@ export type ReadDay =
  * | `1.2.2026` (`de-DE`)         | `2026-02-01`: day and month may have one digit |
  * | `05/06/2026` (`en-GB`)       | `2026-06-05`                          |
  * | `05/06/2026` (`en-US`)       | `2026-05-06`                          |
+ * | `21/11/2026` (`th-TH`)       | `2026-11-21`: the year is taken as typed |
+ * | `21/11/2569` (`th-TH`)       | `2569-11-21`: likewise, no calendar is guessed |
  * | `2026-11-21` (any)           | `2026-11-21`                          |
  * | `30.02.2026`                 | unreadable: no such day               |
  * | `21.11.26`                   | unreadable: the year has four digits  |
  * | `21/11/2026` (`de-DE`)       | unreadable: not the mark of the notation |
  * | `21. November 2026`, `abc`, `` | unreadable                          |
+ * | `21.11.2026 г.` (`bg-BG`)    | `2026-11-21`, with any of the spaces  |
+ * | `21.11.2026` (`bg-BG`)       | `2026-11-21`: what stands after the last number may be left out |
+ * | `2026. 11. 21` (`ko-KR`)     | `2026-11-21`: likewise                |
+ * | `21/11/2026` (`ar-EG`)       | `2026-11-21`: with or without the marks of the writing direction |
+ * | what `showDay` shows (any)   | the day it was shown for              |
  */
 export function readDay(typed: string, notation: string): ReadDay {
-  const text = typed.trim();
+  const text = typed.replace(DIRECTION_MARKS, '').trim();
   if (dayOf(text) !== undefined) {
     return { kind: 'day', value: text };
   }
   const order: string[] = [];
-  const pattern = dayParts(notation)
-    .map((part) => {
+  const parts = dayParts(notation);
+  const pattern = parts
+    .map((part, index) => {
       if (part.type === 'literal') {
-        return escaped(part.value);
+        const between = index > 0 && index < parts.length - 1;
+        return between ? markPattern(part.value) : `(?:${markPattern(part.value)})?`;
       }
       order.push(part.type);
       return part.type === 'year' ? '(\\d{4})' : '(\\d{1,2})';
