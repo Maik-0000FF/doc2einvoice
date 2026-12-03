@@ -23,17 +23,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // while it is open. It starts open; what the user chose is kept by its
   // key. The heading is a row of a list (states.css, kind `item`); its level
   // says how deep the section stands.
+  // Given a help, the mark that opens it stands beside the heading, not in
+  // it: the heading holds only the row that opens and closes the section, so
+  // that it is named by its title alone. Where sections with and without a
+  // help stand below each other, those without keep the place of the mark,
+  // so that their lines end at the same place.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { Snippet } from 'svelte';
 
   import Icon from './Icon.svelte';
+  import FieldHelp from './FieldHelp.svelte';
 
   const {
     key,
     title,
     level = 3,
     aside,
+    help,
+    keepsHelpPlace = false,
     children,
   }: {
     /** What the section is remembered by; the title changes with the language. */
@@ -43,10 +51,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     level?: number;
     /** What it holds, said on the right of its heading, such as "3 values". */
     aside?: string | undefined;
+    /** What the section stands for demands, opened from a mark beside its heading. */
+    help?:
+      | {
+          /** The name of the mark, such as "Help on Seller postal address". */
+          readonly label: string;
+          readonly hint: string;
+          /** The identifier of what the section stands for, such as `BG-5`. */
+          readonly identifier: string;
+          readonly paragraphs: readonly string[];
+        }
+      | undefined;
+    /** Whether a section without a help keeps the place of the mark free. */
+    keepsHelpPlace?: boolean;
     children: Snippet;
   } = $props();
 
   const id = $props.id();
+  let headElement = $state<HTMLElement>();
   // Open until the user closes it. Read once: a section is drawn anew where
   // its key changes.
   // svelte-ignore state_referenced_locally
@@ -55,26 +77,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <section class="section" aria-labelledby="{id}-title">
-  <svelte:element this={heading} class="section__heading">
-    <button
-      class="control-section-toggle"
-      data-control="item"
-      type="button"
-      aria-expanded={open}
-      aria-controls={id}
-      onclick={() => {
-        open = !open;
-        opened.set(key, open);
-      }}
-    >
-      <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
-      <span class="section__title" id="{id}-title">{title}</span>
-      <span class="section__rule"></span>
-      {#if aside !== undefined}
-        <span class="section__aside">{aside}</span>
-      {/if}
-    </button>
-  </svelte:element>
+  <div class="section__head" bind:this={headElement}>
+    <svelte:element this={heading} class="section__heading">
+      <button
+        class="control-section-toggle"
+        data-control="item"
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onclick={() => {
+          open = !open;
+          opened.set(key, open);
+        }}
+      >
+        <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
+        <span class="section__title" id="{id}-title">{title}</span>
+        <span class="section__rule"></span>
+        {#if aside !== undefined}
+          <span class="section__aside">{aside}</span>
+        {/if}
+      </button>
+    </svelte:element>
+    {#if help !== undefined}
+      <FieldHelp
+        label={help.label}
+        hint={help.hint}
+        {title}
+        identifier={help.identifier}
+        paragraphs={help.paragraphs}
+        anchor={headElement}
+      />
+    {:else if keepsHelpPlace}
+      <span class="section__help-place"></span>
+    {/if}
+  </div>
   <div {id} class="section__content" hidden={!open}>
     {#if open}
       {@render children()}
@@ -87,16 +123,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
     margin-top: var(--section-gap);
   }
 
-  .section__heading {
+  .section__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
     margin: 0 0 var(--space-sm);
+  }
+
+  .section__heading {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
     font-size: inherit;
+  }
+
+  /* As wide as the mark of a help (FieldHelp.svelte). */
+  .section__help-place {
+    flex: none;
+    width: var(--icon-size-mark);
   }
 
   .control-section-toggle {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     height: var(--section-height);
     padding: 0 var(--space-xs);
     border-style: none;

@@ -435,6 +435,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return section.step.index === null ? name : `${name} ${occurrenceNumber(section.step.index)}`;
   }
 
+  // What the group of a section demands under the profile of the draft,
+  // opened from a mark beside its heading and named with the number of its
+  // occurrence, as the heading is; none where it demands nothing.
+  function groupHelpOf(section: FormSection): ComponentProps<typeof Section>['help'] {
+    if (section.step === undefined) {
+      return undefined;
+    }
+    const identifier = section.step.groupIdentifier;
+    const paragraphs = dutyLinesOf(identifier);
+    return paragraphs.length === 0
+      ? undefined
+      : {
+          label: i18n.t('field.help.label', { name: sectionTitle(section) }),
+          hint: i18n.t('group.help.hint'),
+          identifier,
+          paragraphs,
+        };
+  }
+
   // What a section holds, said beside its heading: its values and problems.
   function sectionAside(section: FormSection): string {
     const parts = [i18n.t('draft.section.values', { count: section.values })];
@@ -908,6 +927,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       level={SECTION_LEVEL + inner.depth - 1}
       title={sectionTitle(inner)}
       aside={sectionAside(inner)}
+      help={groupHelpOf(inner)}
+      keepsHelpPlace
     >
       {@render sectionOf(inner)}
     </Section>
@@ -1055,6 +1076,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 level={SECTION_LEVEL}
                 title={sectionTitle(section)}
                 aside={sectionAside(section)}
+                help={groupHelpOf(section)}
+                keepsHelpPlace
               >
                 {@render sectionOf(section)}
               </Section>
