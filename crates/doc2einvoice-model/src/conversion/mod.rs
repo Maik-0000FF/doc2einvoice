@@ -38,9 +38,9 @@
 //! ([`crate::CREDIT_NOTE_TYPE_CODES`]), not only the plain one: under each of
 //! them the kind carries the sign. Where the draft is such a credit note,
 //! the sign of every amount and of every invoiced quantity is reversed, all
-//! together, so that the invoice still adds up. Each reversed value is named in the result with its reason: the
-//! invoice then states a value the page prints with another sign, and whoever
-//! shows it has to be able to say so.
+//! together, so that the invoice still adds up. Each reversed value is named
+//! in the result with its reason: the invoice then states a value the page
+//! prints with another sign, and whoever shows it has to be able to say so.
 //!
 //! A price of one unit is never reversed. A negative one is refused, on a
 //! credit note and on every other invoice: nothing printed says which sign
