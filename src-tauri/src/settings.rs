@@ -11,7 +11,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,11 +230,23 @@ impl SettingsStore {
     /// The settings kept.
     #[must_use]
     pub fn settings(&self) -> Settings {
-        self.kept.lock().map(|kept| *kept).unwrap_or_default()
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Keeps the settings: written whole, and held once they are written, so
     /// that the core never holds what the disk does not.
+    ///
+    /// | Settings                               | Afterwards                           |
+    /// |----------------------------------------|--------------------------------------|
+    /// | in range, written                      | on the disk and held                 |
+    /// | outside their range                    | refused; those kept before stay      |
+    /// | in range, but writing fails            | the error; those kept before stay, held and on the disk |
+    /// | two at the same time                   | one after the other: the one that came last is on the disk and held, never one on the disk and the other held |
+    /// | after a thread failed while keeping    | kept all the same                    |
+    ///
+    /// Writing and holding happen under one lock. Two calls that overlap
+    /// would otherwise write beside the same place at once, and the older
+    /// settings could be the ones that stay.
     ///
     /// # Errors
     ///
@@ -247,12 +259,11 @@ impl SettingsStore {
                 "a setting stands outside its range",
             ));
         }
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(path) = &self.file {
             write(path, settings)?;
         }
-        if let Ok(mut kept) = self.kept.lock() {
-            *kept = settings;
-        }
+        *kept = settings;
         Ok(())
     }
 }

@@ -12,8 +12,12 @@
 // | Apply, the core cannot keep it  | the change   | unchanged; throws |
 // | kept at once (outside the       | the change   | sent at once      |
 // | dialog: the line moved)         |              |                   |
-// | two kept at once, the earlier   | the later    | the later stays   |
-// | answered last                   |              |                   |
+// | two kept at once                | the later    | sent one after    |
+// |                                 |              | the other, the    |
+// |                                 |              | second once the   |
+// |                                 |              | first is answered;|
+// |                                 |              | the later stays   |
+// | kept after one the core refused | the change   | sent all the same |
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,7 +76,7 @@ describe('settings', () => {
     expect(settings.changed).toBe(false);
   });
 
-  it('takes only the answer to the latest, when an earlier one arrives last', async () => {
+  it('asks the core one after the other, and the later of two stays', async () => {
     const answers: ((kept: Settings) => void)[] = [];
     vi.mocked(keepSettings).mockImplementation(
       () =>
@@ -82,12 +86,28 @@ describe('settings', () => {
     );
     const first = settings.keepNow({ pdfShare: 300 });
     const second = settings.keepNow({ pdfShare: 500 });
-    answers[1]?.({ ...DEFAULT_SETTINGS, pdfShare: 500 });
-    await second;
+    await Promise.resolve();
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, pdfShare: 300 });
+    expect(settings.shown.pdfShare).toBe(500);
+
     answers[0]?.({ ...DEFAULT_SETTINGS, pdfShare: 300 });
     await first;
+    expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfShare: 500 });
+    expect(keepSettings).toHaveBeenCalledTimes(2);
+    expect(settings.kept.pdfShare).not.toBe(300);
+
+    answers[1]?.({ ...DEFAULT_SETTINGS, pdfShare: 500 });
+    await second;
     expect(settings.kept.pdfShare).toBe(500);
     expect(settings.shown.pdfShare).toBe(500);
     vi.mocked(keepSettings).mockImplementation((kept: Settings) => Promise.resolve(kept));
+  });
+
+  it('asks the core again after a request it refused', async () => {
+    vi.mocked(keepSettings).mockRejectedValueOnce(new Error('disk full'));
+    await expect(settings.keepNow({ pdfShare: 300 })).rejects.toThrow('disk full');
+    await settings.keepNow({ pdfShare: 500 });
+    expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfShare: 500 });
+    expect(settings.kept.pdfShare).toBe(500);
   });
 });

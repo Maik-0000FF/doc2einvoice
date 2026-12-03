@@ -55,9 +55,13 @@ const tab = (name: string): HTMLElement | undefined =>
     (each) => each.textContent.trim() === name,
   );
 
+// Lets everything that is due settle: the settings are asked of the core in
+// turn, so their answer takes more than one step to arrive.
 async function settle(): Promise<void> {
   await tick();
-  await Promise.resolve();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
   flushSync();
 }
 

@@ -8,6 +8,7 @@
 
 import defaults from '#lib/ipc/bindings/settings-defaults.json';
 import ranges from '#lib/ipc/bindings/settings-ranges.json';
+import { inTurn } from '#lib/draft/in-turn.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 import { keepSettings } from '#lib/ipc/settings.ts';
 
@@ -26,8 +27,13 @@ export const PDF_SHARE_WHOLE: number = ranges.pdfShareWhole;
 
 let kept = $state<Settings>(DEFAULT_SETTINGS);
 // Counts what was asked of the core to keep: only the answer to the latest
-// is taken, so that an earlier one arriving last does not undo a later one.
+// is taken, so that the answer to an earlier one does not show as kept what
+// a later one is about to replace.
 let keepsAsked = 0;
+// What is asked of the core is asked one after the other. Two requests
+// under way at once may reach the core in the other order, and the older
+// settings would be the ones on the disk.
+const keepInTurn = inTurn();
 let shown = $state<Settings>(DEFAULT_SETTINGS);
 
 export const settings = {
@@ -55,7 +61,8 @@ export const settings = {
   /** Keeps what is shown. Rejects if the core could not keep it. */
   async apply(): Promise<void> {
     const asked = ++keepsAsked;
-    const keptNow = await keepSettings(shown);
+    const wanted = shown;
+    const keptNow = await keepInTurn(() => keepSettings(wanted));
     if (asked === keepsAsked) {
       kept = keptNow;
       shown = keptNow;
@@ -70,7 +77,8 @@ export const settings = {
   async keepNow(change: Partial<Settings>): Promise<void> {
     shown = { ...shown, ...change };
     const asked = ++keepsAsked;
-    const keptNow = await keepSettings(shown);
+    const wanted = shown;
+    const keptNow = await keepInTurn(() => keepSettings(wanted));
     if (asked === keepsAsked) {
       kept = keptNow;
     }
