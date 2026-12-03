@@ -531,7 +531,13 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].file_name, "invoice.pdf");
         assert!(!entries[0].missing);
-        assert!(!file.with_extension(file::PENDING_EXTENSION).exists());
+        assert!(
+            file.parent()
+                .map(file::left_pending)
+                .transpose()?
+                .unwrap_or_default()
+                .is_empty()
+        );
 
         fs::remove_file(&opened)?;
         assert!(again.entries()[0].missing);

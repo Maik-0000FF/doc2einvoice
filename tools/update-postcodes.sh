@@ -28,6 +28,10 @@ readonly header=$'country\tpostcode\tplace'
 # The columns of a GeoNames postal code file: country, postal code, place.
 readonly columns="1-3"
 
+# The table is built beside its place and takes it only once every country
+# is read: a download that fails leaves the table as it was.
+readonly built="$work/postcodes.tsv"
+
 {
   echo "$header"
   for country in $GEONAMES_POSTCODE_COUNTRIES; do
@@ -36,6 +40,7 @@ readonly columns="1-3"
     sha256sum "$work/$country.zip" | sed "s|$work/||" >&2
     unzip -q -p "$work/$country.zip" "$country.txt" | cut -f "$columns"
   done | LC_ALL=C sort -u
-} >"$table"
+} >"$built"
+mv "$built" "$table"
 
 echo "Wrote $(($(wc -l <"$table") - 1)) postal codes to ${table#"$repository"/}" >&2

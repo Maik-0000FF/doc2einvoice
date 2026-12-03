@@ -366,7 +366,8 @@ pub async fn settings(app: AppHandle) -> Settings {
 ///
 /// # Errors
 ///
-/// The text of the error of writing them; they are held all the same.
+/// The text of the error of writing them; those kept before stay then, held
+/// and on the disk.
 #[tauri::command]
 pub async fn keep_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
     off_the_event_loop(
