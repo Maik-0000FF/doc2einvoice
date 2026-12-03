@@ -20,6 +20,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the last row is taken away with the focus in  | goes to the sentence that      |
   // | it                                            | stands for the empty list      |
   // | a row is taken away, the focus elsewhere      | stays where it is              |
+  // | a row is taken away that held the focus       | stays where it is: only where  |
+  // | before, until a click on nothing took it      | the focus stands as the row    |
+  // |                                               | goes counts                    |
   // | the rows change, none of them gone            | stays where it is              |
   // | `focus()`, as after the whole list was taken  | the first control of the first |
   // | away from outside                             | row, or the sentence           |
@@ -43,38 +46,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let list = $state<HTMLElement>();
   let sentence = $state<HTMLElement>();
-  // Where the focus last was in the list: the file of its row, the place of
-  // the row, and which control of the row. Read when that row is gone.
-  let held: { key: string | number; row: number; control: number } | undefined;
+  // The files of the rows as they are drawn now, to tell which file a row
+  // stands for while the files given have changed already.
+  let drawn: (string | number)[] = [];
+  // Where the focus stands in a row whose file is about to go: the place of
+  // the row, and which control of it.
+  let leaving: { row: number; control: number } | undefined;
 
   function controlsOf(row: Element | undefined): HTMLElement[] {
     return row === undefined ? [] : [...row.querySelectorAll<HTMLElement>(CONTROLS)];
-  }
-
-  function remember(event: FocusEvent): void {
-    const rows = [...(list?.children ?? [])];
-    const row = rows.findIndex(
-      (each) => event.target instanceof Node && each.contains(event.target),
-    );
-    const item = items[row];
-    held =
-      item === undefined
-        ? undefined
-        : {
-            key: key(item),
-            row,
-            control: Math.max(
-              0,
-              controlsOf(rows[row]).findIndex((each) => each === event.target),
-            ),
-          };
-  }
-
-  function forget(event: FocusEvent): void {
-    // Gone to another control; a row taken away reports no control.
-    if (event.relatedTarget instanceof Node && list?.contains(event.relatedTarget) !== true) {
-      held = undefined;
-    }
   }
 
   /** Puts the focus into the list: on its first row, or on what stands for none. */
@@ -82,15 +62,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     (controlsOf(list?.children[0])[0] ?? sentence)?.focus();
   }
 
-  $effect(() => {
-    // Read first, whatever follows: the files are what this waits for.
+  // Before the rows are drawn anew: is the focus in a row whose file goes?
+  // It is looked for now and not remembered from before, so that a focus
+  // that left meanwhile, for another control or for nothing, is not handed
+  // on.
+  $effect.pre(() => {
     const listed = items.map(key);
-    const was = held;
-    if (was === undefined || listed.includes(was.key)) {
+    const rows = [...(list?.children ?? [])];
+    const active = document.activeElement;
+    const row = rows.findIndex((each) => active !== null && each.contains(active));
+    const file = drawn[row];
+    leaving =
+      file === undefined || listed.includes(file)
+        ? undefined
+        : {
+            row,
+            control: Math.max(
+              0,
+              controlsOf(rows[row]).findIndex((each) => each === active),
+            ),
+          };
+  });
+
+  // After they are drawn: the focus of the row that went is handed on,
+  // unless something else took it meanwhile.
+  $effect(() => {
+    drawn = items.map(key);
+    const was = leaving;
+    leaving = undefined;
+    if (was === undefined) {
       return;
     }
-    held = undefined;
-    // The rows are drawn anew before the focus is looked for.
     void tick().then(() => {
       const active = document.activeElement;
       if (active !== null && active !== document.body) {
@@ -106,7 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- A script can give it the focus; the Tab key does not stop at it. -->
   <p class="file-list__empty" tabindex="-1" bind:this={sentence}>{empty}</p>
 {:else}
-  <ul class="file-list" bind:this={list} onfocusin={remember} onfocusout={forget}>
+  <ul class="file-list" bind:this={list}>
     {#each items as item (key(item))}
       <li class="file-list__item">{@render row(item)}</li>
     {/each}

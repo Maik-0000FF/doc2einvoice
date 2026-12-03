@@ -80,9 +80,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
-  /** What can be done with a file of the list, from the menu of its row. */
   // The button that clears the list goes with its last file, and the focus
-  // it held would go to nothing: it is handed to what stands for the list.
+  // it held would go to nothing: it is handed to what stands for the list,
+  // unless something else took it meanwhile. A clearing the core refused
+  // leaves the list as it is, and nothing to hand on.
   let fileList = $state<{ focus: () => void }>();
   let clearing = false;
   $effect(() => {
@@ -91,10 +92,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     clearing = false;
     void tick().then(() => {
-      fileList?.focus();
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        fileList?.focus();
+      }
     });
   });
 
+  /** What can be done with a file of the list, from the menu of its row. */
   type RowChoice = 'reveal' | 'remove';
 
   // The menus of the rows, by the number of their entry, to open them from a

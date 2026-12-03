@@ -270,8 +270,11 @@ describe('StartPage', () => {
 // | the row the focus is in is taken away          | on the row in its place          |
 // | that row cannot be opened                      | on what it can do: its menu      |
 // | a row is taken away, the focus in another      | stays                            |
+// | a row is taken away that held the focus until  | stays on nothing                 |
+// | a click on nothing took it                     |                                  |
 // | the last row is taken away with the focus in it | on the sentence of the empty list |
 // | the list is cleared with its button            | on the sentence of the empty list |
+// | the list is cleared, the focus taken meanwhile | stays where it went              |
 describe('StartPage when files leave the list', () => {
   const LATER: RecentEntry = {
     id: 3,
@@ -364,6 +367,31 @@ describe('StartPage when files leave the list', () => {
     openOf('march.pdf')?.blur();
     await leave([{ ...march, openedAt: NOW - 1 }, LATER]);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('hands on no focus that left its row for nothing before the row went', async () => {
+    const [march] = ENTRIES;
+    if (march === undefined) {
+      throw new Error('no entries');
+    }
+    drawListed([march, LATER]);
+    openOf('march.pdf')?.focus();
+    // A click on nothing: the focus goes to nothing, the row stays.
+    openOf('march.pdf')?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await leave([LATER]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves a focus alone that something else took while the list was cleared', async () => {
+    drawListed(ENTRIES);
+    button('Clear the list')?.click();
+    const elsewhere = target.querySelector<HTMLButtonElement>('button.control-tile');
+    elsewhere?.focus();
+
+    await leave([]);
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('hands the focus of the button that clears the list to the sentence', async () => {
