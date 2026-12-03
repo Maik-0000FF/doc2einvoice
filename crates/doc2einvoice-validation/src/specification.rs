@@ -148,8 +148,9 @@ impl RuleCoverage {
     /// Identifiers are compared exactly. The bundled rules only warn of an
     /// identifier that is not theirs (BR-DE-21), so an XRechnung of another
     /// version could pass them without having been held against its own
-    /// rules. What is not known to be covered counts as not applied: saying too often that rules are missing is harmless,
-    /// saying it too rarely lets a verdict claim more than was checked.
+    /// rules. What is not known to be covered counts as not applied: saying
+    /// too often that rules are missing is harmless, saying it too rarely
+    /// lets a verdict claim more than was checked.
     #[must_use]
     pub fn of(identifier: Option<&str>, validated_as: Profile) -> Self {
         let Some(identifier) = identifier else {
