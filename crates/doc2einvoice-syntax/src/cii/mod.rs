@@ -844,10 +844,7 @@ fn product(xml: &mut Xml, item: &ItemInformation) -> io::Result<()> {
             })?;
         }
         for classification in &item.classifications {
-            let mut attributes = vec![(n::LIST_ID, classification.scheme.as_str())];
-            if let Some(version) = &classification.scheme_version {
-                attributes.push((n::LIST_VERSION_ID, version));
-            }
+            let attributes = shared::classification_attributes(classification);
             xml.element(n::DESIGNATED_PRODUCT_CLASSIFICATION, &[], |xml| {
                 xml.text(n::CLASS_CODE, &attributes, &classification.content)
             })?;

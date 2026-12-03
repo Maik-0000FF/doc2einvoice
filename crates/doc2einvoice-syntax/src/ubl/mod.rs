@@ -84,7 +84,11 @@ fn gap(invoice: &Invoice, document: UblDocument) -> Option<Gap> {
         return Some(Gap::BlankRequiredValue(term));
     }
     let lines = || invoice.lines.iter();
-    if invoice.sales_order_reference.is_some() && invoice.purchase_order_reference.is_none() {
+    // A blank reference is one that is not given: the sales order needs a
+    // purchase order that is written.
+    if given(invoice.sales_order_reference.as_deref()).is_some()
+        && given(invoice.purchase_order_reference.as_deref()).is_none()
+    {
         return Some(Gap::SalesOrderWithoutPurchaseOrder);
     }
     if invoice.totals.vat_total.is_none() {
@@ -229,12 +233,15 @@ impl UblWriter<'_> {
     fn references(&self, xml: &mut Xml) -> io::Result<()> {
         let invoice = self.invoice;
         let credit_note = self.document == UblDocument::CreditNote;
-        if let Some(order) = &invoice.purchase_order_reference {
-            xml.element(n::ORDER_REFERENCE, &[], |xml| {
+        xml.element_of(
+            invoice.purchase_order_reference.as_deref(),
+            n::ORDER_REFERENCE,
+            &[],
+            |xml, order| {
                 xml.text(n::ID, &[], order)?;
                 xml.optional_text(n::SALES_ORDER_ID, invoice.sales_order_reference.as_deref())
-            })?;
-        }
+            },
+        )?;
         for preceding in &invoice.preceding_invoices {
             xml.element(n::BILLING_REFERENCE, &[], |xml| {
                 xml.element(n::INVOICE_DOCUMENT_REFERENCE, &[], |xml| {
@@ -949,10 +956,7 @@ fn item(
             })?;
         }
         for classification in &item.classifications {
-            let mut attributes = vec![(n::LIST_ID, classification.scheme.as_str())];
-            if let Some(version) = &classification.scheme_version {
-                attributes.push((n::LIST_VERSION_ID, version));
-            }
+            let attributes = shared::classification_attributes(classification);
             xml.element(n::COMMODITY_CLASSIFICATION, &[], |xml| {
                 xml.text(
                     n::ITEM_CLASSIFICATION_CODE,

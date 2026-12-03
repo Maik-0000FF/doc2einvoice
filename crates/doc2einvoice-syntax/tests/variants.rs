@@ -174,6 +174,18 @@ fn ubl_refuses_what_it_cannot_express() {
         ubl(&invoice, UblDocument::Invoice),
         refused(Gap::SalesOrderWithoutPurchaseOrder)
     );
+    // A blank purchase order is none: the sales order still has nothing to
+    // stand beside.
+    invoice.purchase_order_reference = Some("  ".to_owned());
+    assert_eq!(
+        ubl(&invoice, UblDocument::Invoice),
+        refused(Gap::SalesOrderWithoutPurchaseOrder)
+    );
+    // Both blank: no reference to an order is written at all.
+    invoice.sales_order_reference = Some(String::new());
+    let written = write_ubl(&invoice, UblDocument::Invoice).unwrap_or_default();
+    assert!(!written.is_empty());
+    assert!(!String::from_utf8_lossy(&written).contains("OrderReference"));
 
     let mut invoice = minimal();
     invoice.totals.vat_total = None;

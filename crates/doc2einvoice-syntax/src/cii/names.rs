@@ -5,8 +5,8 @@
 //! elements, attributes and fixed values, each written once.
 
 pub(super) use crate::names::{
-    CURRENCY_ID, FALSE, FILENAME, INVOICED_OBJECT_TYPE, LIST_ID, LIST_VERSION_ID, MIME_CODE,
-    SCHEME_ID, TRUE, UNIT_CODE, VAT as VAT_TYPE,
+    CURRENCY_ID, FALSE, FILENAME, INVOICED_OBJECT_TYPE, MIME_CODE, SCHEME_ID, TRUE, UNIT_CODE,
+    VAT as VAT_TYPE,
 };
 pub(super) use crate::namespaces::{
     CII_AGGREGATE as RAM_NAMESPACE, CII_INVOICE as RSM_NAMESPACE, CII_QUALIFIED as QDT_NAMESPACE,

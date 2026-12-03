@@ -4,8 +4,31 @@
 //! What both syntaxes derive from an invoice in the same way before writing
 //! it in their own elements.
 
-use doc2einvoice_model::{Amount, CreditTransfer, Invoice, PaymentInstructions};
+use doc2einvoice_model::{
+    Amount, CreditTransfer, Invoice, ItemClassification, PaymentInstructions,
+};
 use iban::{Iban, IbanLike};
+
+use crate::names::{LIST_ID, LIST_VERSION_ID};
+use crate::xml::{Attribute, optional_attribute};
+
+/// The attributes of the code of a classification of an item (BT-158): its
+/// scheme and the version of the scheme, as both syntaxes name them. A blank
+/// one is left out, as every blank attribute is.
+///
+/// | Scheme | Version            | Attributes                        |
+/// |--------|--------------------|-----------------------------------|
+/// | `STI`  | `2.0`              | `listID`, `listVersionID`         |
+/// | `STI`  | none, empty, blank | `listID`                          |
+/// | blank  | `2.0`              | `listVersionID`: the rules ask for the scheme |
+pub(crate) fn classification_attributes(classification: &ItemClassification) -> Vec<Attribute<'_>> {
+    let mut attributes = optional_attribute(LIST_ID, Some(&classification.scheme));
+    attributes.extend(optional_attribute(
+        LIST_VERSION_ID,
+        classification.scheme_version.as_deref(),
+    ));
+    attributes
+}
 
 /// One payment means as both syntaxes write it: one for each account to
 /// transfer to, or a single one if there is none. The card and the direct
@@ -208,7 +231,32 @@ fn required_texts(invoice: &Invoice) -> Vec<(&'static str, &str)> {
 mod tests {
     use doc2einvoice_model::{CreditTransfer, Identifier};
 
-    use super::{Account, account};
+    use doc2einvoice_model::ItemClassification;
+
+    use super::{Account, account, classification_attributes};
+
+    #[test]
+    fn the_attributes_of_a_classification_follow_their_table() {
+        let of = |scheme: &str, version: Option<&str>| ItemClassification {
+            content: "0721-880X".to_owned(),
+            scheme: scheme.to_owned(),
+            scheme_version: version.map(str::to_owned),
+        };
+        let names = |classification: &ItemClassification| -> Vec<String> {
+            classification_attributes(classification)
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect()
+        };
+        assert_eq!(
+            names(&of("STI", Some("2.0"))),
+            ["listID=STI", "listVersionID=2.0"]
+        );
+        for blank in [None, Some(""), Some("  ")] {
+            assert_eq!(names(&of("STI", blank)), ["listID=STI"], "{blank:?}");
+        }
+        assert_eq!(names(&of(" ", Some("2.0"))), ["listVersionID=2.0"]);
+    }
 
     fn of(given: &str) -> CreditTransfer {
         CreditTransfer {
