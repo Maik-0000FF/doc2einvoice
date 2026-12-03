@@ -11,6 +11,10 @@
 // | click on "Check XML" in the ribbon         | `check` reported                    |
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
+// | the tab "View"                             | the PDF and its side, then the      |
+// |                                            | highlighter and the frame           |
+// | a switch of the view, as its setting is    | pressed where the setting is on     |
+// | click on a switch of the view              | its action reported                 |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
 // | "Quit" chosen in the menu                  | `quit` reported                     |
@@ -29,6 +33,9 @@ const STATES: AppActionStates = {
   open: READY,
   check: READY,
   togglePdf: { available: false, running: false, pressed: false },
+  pdfRight: { available: false, running: false, pressed: false },
+  markFill: { available: false, running: false, pressed: true },
+  markFrame: { available: false, running: false, pressed: true },
   settings: READY,
   about: READY,
   quit: READY,
@@ -136,6 +143,31 @@ describe('AppBar', () => {
     flushSync();
     expect(ribbonButtons()[0]?.disabled).toBe(false);
     expect(ribbonButtons()[0]?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows the switches of the view as their settings are, and reports them', () => {
+    const on = { available: true, running: false, pressed: true };
+    const off = { available: true, running: false, pressed: false };
+    draw({ ...STATES, togglePdf: on, pdfRight: off, markFill: on, markFrame: off });
+    tab('View')?.click();
+    flushSync();
+    const switches = ribbonButtons();
+    expect(switches.map((button) => button.textContent.trim())).toEqual([
+      'PDF',
+      'PDF on the right',
+      'Highlighter',
+      'Frame',
+    ]);
+    expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
+      'true',
+      'false',
+    ]);
+    for (const button of switches.slice(1)) {
+      button.click();
+    }
+    expect(reported).toEqual(['pdfRight', 'markFill', 'markFrame']);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {

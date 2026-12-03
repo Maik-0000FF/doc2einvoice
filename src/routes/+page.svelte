@@ -6,7 +6,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { tick } from 'svelte';
 
-  import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
+  import {
+    type AppAction,
+    type AppActionState,
+    type AppActionStates,
+    type ViewSwitch,
+    viewSwitchChange,
+    viewSwitchOn,
+  } from '#lib/app/actions.ts';
+  import { settings } from '#lib/app/settings.svelte.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import Note from '#lib/components/base/Note.svelte';
@@ -18,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+  import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { closeWindow } from '#lib/ipc/close-window.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
@@ -157,11 +166,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
   };
 
+  function viewSwitchState(action: ViewSwitch): AppActionState {
+    return {
+      available: draftShowing,
+      running: false,
+      pressed: viewSwitchOn(action, settings.shown),
+    };
+  }
+
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
     togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
+    // The switches of the view say what the settings hold, and can be set
+    // once there is a view of a PDF to see them in.
+    pdfRight: viewSwitchState('pdfRight'),
+    markFill: viewSwitchState('markFill'),
+    markFrame: viewSwitchState('markFrame'),
     settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
@@ -171,6 +193,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     documentTitle = info.name;
     return info;
   });
+
+  // A switch of the ribbon changes a setting as the dialog does, but at
+  // once: shown and kept in one step. One that cannot be kept stays shown,
+  // and is kept with the next change, as the width of the PDF is.
+  function keepSetting(change: Partial<Settings>): void {
+    settings.keepNow(change).catch(() => undefined);
+  }
 
   function act(action: AppAction): void {
     switch (action) {
@@ -185,6 +214,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'togglePdf':
         draft?.togglePdf();
+        return;
+      case 'pdfRight':
+      case 'markFill':
+      case 'markFrame':
+        keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':
         settingsOpen = true;
