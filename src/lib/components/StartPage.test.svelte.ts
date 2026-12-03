@@ -23,7 +23,7 @@
 // |                                       | for a file gone or an XML file; a picture|
 // |                                       | that fails leaves the icon, faint        |
 
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
@@ -260,5 +260,149 @@ describe('StartPage', () => {
     expect(target.querySelector('[role="alert"]')?.textContent).toBe(
       'The folder could not be opened.',
     );
+  });
+});
+
+// The focus when files leave the list (FileList.svelte, StartPage.svelte).
+//
+// | What happens                                   | The focus                        |
+// | ---------------------------------------------- | -------------------------------- |
+// | the row the focus is in is taken away          | on the row in its place          |
+// | that row cannot be opened                      | on what it can do: its menu      |
+// | a row is taken away, the focus in another      | stays                            |
+// | a row is taken away that held the focus until  | stays on nothing                 |
+// | a click on nothing took it                     |                                  |
+// | the last row is taken away with the focus in it | on the sentence of the empty list |
+// | the list is cleared with its button            | on the sentence of the empty list |
+// | the list is cleared, the focus taken meanwhile | stays where it went              |
+describe('StartPage when files leave the list', () => {
+  const LATER: RecentEntry = {
+    id: 3,
+    kind: 'pdf',
+    fileName: 'april.pdf',
+    folder: '~/invoices',
+    path: '/home/user/invoices/april.pdf',
+    openedAt: NOW - 60,
+    missing: false,
+  };
+  let listed = $state<readonly RecentEntry[]>([]);
+
+  function drawListed(entries: readonly RecentEntry[]): void {
+    listed = entries;
+    component = mount(StartPage, {
+      target,
+      props: {
+        states: STATES,
+        onaction: () => undefined,
+        recent: {
+          get entries() {
+            return listed;
+          },
+          onopen: () => undefined,
+          onforget: () => undefined,
+          onreveal: () => undefined,
+          onforgetall: () => {
+            reported.push('forget all');
+          },
+        },
+        onback: () => undefined,
+      },
+    });
+    flushSync();
+  }
+
+  // The list hands the focus on once its rows are drawn anew: everything
+  // that is due is let settle before the focus is looked at.
+  async function leave(entries: readonly RecentEntry[]): Promise<void> {
+    listed = entries;
+    flushSync();
+    await tick();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    flushSync();
+  }
+
+  const rowOf = (name: string): Element | undefined =>
+    [...target.querySelectorAll('.control-file-row')].find((row) => row.textContent.includes(name));
+  const openOf = (name: string): HTMLButtonElement | null | undefined =>
+    rowOf(name)?.querySelector<HTMLButtonElement>('.file-row__open');
+  const sentence = (): Element | null => target.querySelector('.file-list__empty');
+
+  it('hands the focus of a row that goes to the row in its place, and at last to the sentence', async () => {
+    const [march, gone] = ENTRIES;
+    if (march === undefined || gone === undefined) {
+      throw new Error('no entries');
+    }
+    drawListed([march, LATER, gone]);
+    openOf('march.pdf')?.focus();
+    expect(document.activeElement).toBe(openOf('march.pdf'));
+
+    await leave([LATER, gone]);
+    expect(document.activeElement).toBe(openOf('april.pdf'));
+
+    // Another row goes: the focus stays where it is.
+    await leave([LATER]);
+    expect(document.activeElement).toBe(openOf('april.pdf'));
+
+    // The row in its place cannot be opened: its menu takes the focus.
+    await leave([LATER, gone]);
+    await leave([gone]);
+    expect(rowOf('gone.xml')?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(openOf('gone.xml')?.disabled).toBe(true);
+
+    await leave([]);
+    expect(sentence()).not.toBeNull();
+    expect(document.activeElement).toBe(sentence());
+  });
+
+  it('leaves the focus alone where the rows only change', async () => {
+    const [march] = ENTRIES;
+    if (march === undefined) {
+      throw new Error('no entries');
+    }
+    drawListed([march, LATER]);
+    openOf('march.pdf')?.focus();
+    openOf('march.pdf')?.blur();
+    await leave([{ ...march, openedAt: NOW - 1 }, LATER]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('hands on no focus that left its row for nothing before the row went', async () => {
+    const [march] = ENTRIES;
+    if (march === undefined) {
+      throw new Error('no entries');
+    }
+    drawListed([march, LATER]);
+    openOf('march.pdf')?.focus();
+    // A click on nothing: the focus goes to nothing, the row stays.
+    openOf('march.pdf')?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await leave([LATER]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves a focus alone that something else took while the list was cleared', async () => {
+    drawListed(ENTRIES);
+    button('Clear the list')?.click();
+    const elsewhere = target.querySelector<HTMLButtonElement>('button.control-tile');
+    elsewhere?.focus();
+
+    await leave([]);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('hands the focus of the button that clears the list to the sentence', async () => {
+    drawListed(ENTRIES);
+    const clear = button('Clear the list');
+    clear?.focus();
+    clear?.click();
+    expect(reported).toEqual(['forget all']);
+
+    await leave([]);
+    expect(button('Clear the list')).toBeUndefined();
+    expect(document.activeElement).toBe(sentence());
   });
 });
