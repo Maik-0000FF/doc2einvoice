@@ -83,6 +83,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  // The start page going away would leave the focus nowhere, whatever made
+  // it go (the row back, Escape, a file read or checked from a tile): it
+  // goes to the work then, unless something else took it meanwhile.
+  $effect(() => {
+    if (startShown) {
+      return;
+    }
+    void tick().then(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        workspace?.focus();
+      }
+    });
+  });
+
   function answered(): void {
     startAsked = false;
   }
@@ -203,11 +218,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         back={workspaceOpen ? openName : undefined}
         onback={() => {
           startAsked = false;
-          // The page going away would leave the focus nowhere: it goes to
-          // the work it led back to.
-          void tick().then(() => {
-            workspace?.focus();
-          });
         }}
       />
     {/if}

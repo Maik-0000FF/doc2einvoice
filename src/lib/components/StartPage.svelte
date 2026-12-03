@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // back does, while no dialog or menu takes it.
   import { scrollArea } from './base/scroll-area.ts';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import { tick } from 'svelte';
 
   import {
     APP_ACTIONS,
@@ -80,6 +81,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   /** What can be done with a file of the list, from the menu of its row. */
+  // The button that clears the list goes with its last file, and the focus
+  // it held would go to nothing: it is handed to what stands for the list.
+  let fileList = $state<{ focus: () => void }>();
+  let clearing = false;
+  $effect(() => {
+    if (recent.entries.length > 0 || !clearing) {
+      return;
+    }
+    clearing = false;
+    void tick().then(() => {
+      fileList?.focus();
+    });
+  });
+
   type RowChoice = 'reveal' | 'remove';
 
   // The menus of the rows, by the number of their entry, to open them from a
@@ -229,10 +244,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <div class="start__section-head">
         <SectionHeading text={i18n.t('app.recent')} />
         {#if recent.entries.length > 0}
-          <Button onclick={recent.onforgetall}>{i18n.t('app.recentForgetAll')}</Button>
+          <Button
+            onclick={() => {
+              clearing = true;
+              recent.onforgetall();
+            }}
+          >
+            {i18n.t('app.recentForgetAll')}
+          </Button>
         {/if}
       </div>
       <FileList
+        bind:this={fileList}
         items={recent.entries}
         key={(entry: RecentEntry) => entry.id}
         row={recentRow}
