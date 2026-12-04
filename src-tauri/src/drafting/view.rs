@@ -136,8 +136,8 @@ pub fn bytes(size: usize) -> u64 {
 }
 
 /// A draft as the table shows it: every place that holds a value, was
-/// changed by the user, or lacks a value the conversion asks for, with what
-/// stands in the way of an invoice.
+/// changed or added by the user, or lacks a value the conversion asks for,
+/// with what stands in the way of an invoice.
 ///
 /// The core describes the whole draft after it was read and after every
 /// change: a change at one place can settle or raise a problem at another,
@@ -1770,6 +1770,19 @@ mod tests {
         };
         assert!(structure.terms.iter().all(|term| named(&term.group)));
         assert!(structure.groups.iter().all(|group| named(&group.parent)));
+        // Both come by number, each once: the order the form shows them in.
+        assert!(
+            structure
+                .terms
+                .windows(2)
+                .all(|pair| pair[0].number < pair[1].number)
+        );
+        assert!(
+            structure
+                .groups
+                .windows(2)
+                .all(|pair| pair[0].number < pair[1].number)
+        );
 
         fs::write(
             Path::new(env!("TS_RS_EXPORT_DIR")).join(STRUCTURE_FILE),
@@ -1797,6 +1810,34 @@ mod tests {
             marks,
             [(bt::INVOICE_NUMBER, false, 1), (bt::ITEM_NAME, true, 0)]
         );
+    }
+
+    #[test]
+    fn a_place_added_where_a_value_is_lacking_stays_shown_without_the_mark() {
+        let number = Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+        let lacking = Converted::Problems(vec![problem(
+            Subject::Term(bt::INVOICE_NUMBER),
+            &[],
+            ProblemKind::Missing,
+        )]);
+        let mut added = held(Vec::new());
+        added.added.insert(number);
+
+        let marks = |held: &Held| -> Vec<(u16, bool, usize)> {
+            InvoiceDraft::of(ID, held, &lacking)
+                .slots
+                .iter()
+                .map(|slot| (slot.number, slot.added, slot.problems.len()))
+                .collect()
+        };
+
+        assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, true, 1)]);
+        // Removed empty, it is not added any more and still lacks its value.
+        added.added.clear();
+        assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, false, 1)]);
     }
 
     #[test]

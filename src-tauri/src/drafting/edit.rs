@@ -124,6 +124,7 @@ impl From<Misplacement> for EditError {
 /// | add where nothing stands and nothing is set aside         | added: shown empty                             |
 /// | add twice                                                 | the same; the revision does not count          |
 /// | add where values stand or something is set aside          | nothing changes: the place is shown already    |
+/// | add where the place is shown empty only for a value the conversion lacks | added like any empty place: removing it empty takes only that away, and it stays shown while the value is lacking |
 /// | add, an occurrence far beyond the last one                | added: the conversion names the gap once it is filled |
 /// | add, a number that is no term (0, 4, 9999)                | refused: unknown term                          |
 /// | add, the term does not stand at the occurrences named     | refused: misplaced                             |
