@@ -5,9 +5,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Using doc2einvoice
 
-What the application can do today is check an existing e-invoice. Creating
-invoices is not possible yet.
+The application does two things today: it reads an invoice from a PDF into a
+draft that is reviewed and corrected in a form, and it checks an existing
+e-invoice. Writing the draft as an invoice is not possible yet.
 
+- [The window](#the-window)
+- [Reading an invoice from a PDF](#reading-an-invoice-from-a-pdf)
+- [The draft and its form](#the-draft-and-its-form)
+- [Changing, adding and deleting](#changing-adding-and-deleting)
+- [The PDF beside the form](#the-pdf-beside-the-form)
+- [Keys](#keys)
+- [Settings](#settings)
 - [What is checked](#what-is-checked)
 - [Checking an invoice in the window](#checking-an-invoice-in-the-window)
 - [Checking invoices on the command line](#checking-invoices-on-the-command-line)
@@ -16,6 +24,147 @@ invoices is not possible yet.
 - [If the window cannot be shown](#if-the-window-cannot-be-shown)
 - [What a result means](#what-a-result-means)
 - [Limits](#limits)
+
+## The window
+
+The window starts with the start page: **Open PDF** reads an invoice from a
+PDF, **Check XML** checks an e-invoice, and the files opened recently are
+listed below, up to ten. A file of the list is opened again by a click; its
+menu shows it in its folder or removes it from the list.
+
+At the top stand the **File** menu and a ribbon with two tabs:
+
+| Tab     | Group | What it holds                                             |
+| ------- | ----- | --------------------------------------------------------- |
+| Invoice | File  | the start page, **Open PDF**, **Check XML**               |
+| Invoice | Draft | **Add**: a field or a group for the draft                 |
+| View    | PDF   | show or hide the PDF, and show it on the right instead    |
+| View    | Marks | the highlighter and the frame that mark values on the PDF |
+
+The **File** menu also opens the settings and the dialog about the program,
+which names its version, its licence and the libraries it contains.
+
+## Reading an invoice from a PDF
+
+1. Choose **Open PDF** and select the file.
+2. The draft appears: the pages of the PDF on one side, the form on the other.
+
+The values are read from the text of the PDF. The file itself is not changed,
+and nothing leaves the machine.
+
+- A scanned document holds pictures of its pages and no text: it cannot be
+  read yet, and the window says so.
+- A PDF protected by a password is not opened.
+- Where characters of a page were left out, a note above the form says which
+  and why: characters that could not be read, characters that do not run
+  horizontally, as a watermark does, and characters that repeat one at the
+  same place, as bold print drawn twice does.
+
+What was read is a suggestion. Every value has to be reviewed.
+
+## The draft and its form
+
+The form shows one field for each value, in sections after the business groups
+of EN 16931: the invoice itself, the seller, the buyer, each invoice line, and
+so on. A group within a group stands in from a line down its side. A section is
+opened and closed by its heading, which says how many of its fields hold a
+value and how many have a problem.
+
+Each field shows:
+
+- the name of its business term and the identifier of the standard, such as
+  `BT-1`,
+- where its value came from: read, calculated, entered, added, or missing, and
+  the page it was found on,
+- a mark that opens its help: what belongs into the field, an example, the
+  codes it takes, and whether a rule of the profile demands it,
+- what keeps its value from going into an invoice, if anything does.
+
+Where several different values were read for one field, they are listed below
+it, and one of them is taken over by its button.
+
+Above the form stand the file, the profile the invoice is written for, and
+whether the draft becomes an invoice. The profile is EN 16931 or XRechnung; what
+is demanded changes with it. As long as problems are counted there, the draft
+does not become an invoice.
+
+The fields can be filtered: by the page their value stands on, to those with a
+problem, and to those that were changed. The form says how many fields the
+filters hide, and how many of them have a problem.
+
+## Changing, adding and deleting
+
+**Changing.** Type into a field and press Enter, or leave the field. Escape
+brings back the value that stood there. Numbers and dates are typed and shown
+in the notation chosen in the settings; the draft keeps the form of the
+standard. A code of a list, such as a country or a currency, is read as its list
+writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
+
+**Restoring.** The button with the arrow brings back what was read at a field
+and drops what was entered.
+
+**Deleting.** The button with the bin deletes the field: its value goes from
+the invoice, and the field from the form. It asks first and says what that
+means. A value read from the PDF is kept: when the field is added again,
+restoring brings the value back. A value that was typed is lost. A field whose
+value the invoice needs stays, marked as missing. To empty the text of a value
+without deleting the field, empty it in the field itself.
+
+**Adding.** **Add** in the ribbon lists what the section worked in can take: the
+fields it does not show yet, and the groups it does not hold yet. The section
+worked in is the one whose field or heading was used last, or that was clicked
+anywhere; it is framed. The menu names it at its top.
+
+- A group is added with the fields its rules demand, so that a new invoice line
+  begins with what every line needs.
+- A group that occurs more than once, such as the invoice lines, takes a
+  further one from the same menu. A gap in their count is filled first.
+- A field or a group that brings back a value read is named so.
+
+**Deleting an occurrence.** The last occurrence of such a group, where nothing
+was read from the PDF, has a bin at its heading. It deletes the whole
+occurrence and asks first.
+
+## The PDF beside the form
+
+The pages are shown beside the form, on the left or on the right; the line
+between them moves, and its place is kept. The tools above the pages set the
+zoom, to the width of the page, to the whole page or in steps, and go from page
+to page.
+
+Two marks show on the pages where a value was found: the highlighter over the
+values of the field under the pointer, and a frame around the values of the
+field being edited. Both can be switched off, and their colours chosen.
+
+## Keys
+
+Ctrl stands for Command on macOS.
+
+| Key                | Does                                                |
+| ------------------ | --------------------------------------------------- |
+| Ctrl+O             | read an invoice from a PDF                          |
+| Ctrl+Shift+O       | check an e-invoice in XML                           |
+| Ctrl+B             | show or hide the PDF                                |
+| Insert             | open **Add**                                        |
+| Ctrl+Shift+L       | open the filters of the form                        |
+| Ctrl+,             | open the settings                                   |
+| Ctrl+Q             | quit (on macOS, Command+Q of the system)            |
+| Enter, Escape      | in a field: take what was typed, or give it up      |
+| F1                 | in a field: open its help (on macOS also Command+?) |
+| Ctrl+Plus, Ctrl+-  | in the PDF: larger, smaller                         |
+| Ctrl+0             | in the PDF: the width of the page                   |
+| Page Up, Page Down | in the PDF: the previous, the next page             |
+| Home, End          | in the PDF: the first, the last page                |
+
+The hint of a button names its key.
+
+## Settings
+
+| Page       | Sets                                                                   |
+| ---------- | ---------------------------------------------------------------------- |
+| General    | the language, English or German, and how numbers and dates are written |
+| Appearance | a light or a dark theme, or that of the system                         |
+| Workspace  | where the PDF stands beside the form, and the marks on it              |
 
 ## What is checked
 
@@ -39,8 +188,8 @@ are used.
 
 ## Checking an invoice in the window
 
-1. Choose **Check an e-invoice** and select the file.
-2. The result appears below the button.
+1. Choose **Check XML** and select the file.
+2. The result is shown in the window.
 
 The result shows:
 
@@ -156,8 +305,14 @@ in content or fail the legal requirements of a country. See the
 
 ## Limits
 
-- Only XML files are read. An invoice embedded in a PDF (ZUGFeRD, Factur-X)
-  cannot be checked yet.
+- A draft cannot be written as an invoice yet.
+- A PDF is read from its text only: a scan is not read. A PDF of more than 64
+  MiB, of more than 1 000 pages or of more than 2 000 000 characters is not
+  read.
+- Not every value of an invoice is found on its pages, and a value found can be
+  wrong: the draft is a suggestion to review, field by field.
+- Only XML files are checked. An invoice embedded in a PDF (ZUGFeRD, Factur-X)
+  cannot be checked yet, and it is not compared with the page that shows it.
 - Only files in UTF-8 are read, up to 32 MiB, with elements nested up to 256
   levels deep.
 - Only the rules of EN 16931 and of XRechnung are included. An invoice that

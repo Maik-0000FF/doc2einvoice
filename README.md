@@ -24,11 +24,17 @@ Its one purpose is a file that conforms technically. It does not check whether
 an invoice is correct in content or under tax law, and it does not aim to: that
 stays with whoever issues the invoice. See the [disclaimer](#disclaimer).
 
-**Status: early development. The application cannot create invoices yet.** What
-it can do today is check an existing e-invoice: an XML file in UBL or CII is
-validated against EN 16931 or XRechnung, and every finding is listed with its
-rule, in the window or on the command line. The validation is tested against
-the published rule sets.
+**Status: early development. The application cannot write invoices yet.** What
+it can do today:
+
+- **Read an invoice from a PDF into a draft.** The values are read from the text
+  of the PDF and shown in a form, beside the pages they were found on. Every
+  value can be corrected, removed or added, and the form says what still keeps
+  the draft from becoming an invoice.
+- **Check an existing e-invoice.** An XML file in UBL or CII is validated
+  against EN 16931 or XRechnung, and every finding is listed with its rule, in
+  the window or on the command line. The validation is tested against the
+  published rule sets.
 
 ## Contents
 
@@ -46,9 +52,10 @@ the published rule sets.
 
 ## Usage
 
-The application checks e-invoices in its window, which can also be started with
-a file, and on the command line. The [usage guide](docs/usage.md) describes
-both, what a result shows and where the limits are.
+The application reads an invoice from a PDF into a draft and checks e-invoices,
+both in its window; checking also runs on the command line, and the window can
+be started with a file. The [usage guide](docs/usage.md) describes the window,
+the draft and its form, the keys, what a result shows and where the limits are.
 
 ## Principles
 
@@ -222,6 +229,7 @@ The Rust code is a workspace:
 Further checks need a network connection and are run on demand:
 
 ```sh
+npm run dependencies:check       # known vulnerabilities and licences of the libraries used
 npm run vendor:check             # the copies under vendor/ against the published crates
 npm run sources:check            # rule files, schemas and test documents against their publishers
 npm run conformance:regenerate   # the reference results, with Saxon (Java)
