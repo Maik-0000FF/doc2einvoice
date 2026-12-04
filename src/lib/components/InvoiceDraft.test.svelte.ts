@@ -1017,6 +1017,27 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(discarded).toEqual(['25#1']);
   });
 
+  it('keeps the focus in the outline after deleting from it, on the row now in place', async () => {
+    await drawWith(81, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const row = (name: string): HTMLElement | undefined =>
+      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (each) => each.getAttribute('aria-label') === name,
+      );
+    const lineTwo = row('Invoice line 2');
+    lineTwo?.focus();
+    lineTwo?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Delete')
+      ?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+  });
+
   it('adds what the menu of a row in the outline offers to its section', async () => {
     await drawWith(79, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     [...target.querySelectorAll('[role="treeitem"]')]

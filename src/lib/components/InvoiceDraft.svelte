@@ -664,6 +664,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const outlineAt = $derived(fieldFocused === undefined ? undefined : fieldRowKey(fieldFocused));
 
+  // The tree of the outline while it is shown, to give it the focus.
+  let outlineView = $state<{ focus: () => void }>();
+
   // The rows of the outline as the tree draws them.
   //
   // | Row                                      | Shown                              |
@@ -760,6 +763,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           discard: i18n.t('draft.outline.discard'),
           remove: i18n.t('draft.outline.remove'),
           restore: i18n.t('draft.outline.restore'),
+          nothing: i18n.t('app.addEmptyHint'),
         },
       }),
     onchoose: (target: OutlineTarget, choice: OutlineChoice) => {
@@ -778,11 +782,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           target.section,
           occurrencesAlong(target.section.path),
           sectionTitle(target.section),
+          true,
         );
         return;
       case 'remove':
         if (target.kind === 'field') {
-          askToRemove(target.slot);
+          askToRemove(target.slot, true);
         }
         return;
       case 'restore':
@@ -831,8 +836,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
-  // that go, and the change that deletes it.
+  // that go, and the change that deletes it; and whether it was asked from
+  // the menu of a row of the outline, to give the focus back there.
   let asked = $state<Question>();
+  let askedInOutline = false;
 
   // The button at the heading of a section that deletes it: only an
   // occurrence the core says can go has one, so that it is seen at once
@@ -900,6 +907,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     section: FormSection,
     within: readonly GroupOccurrence[],
     title: string,
+    inOutline = false,
   ): void {
     if (draft === undefined) {
       return;
@@ -914,6 +922,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         const name = nameOf(slot);
         return factOf(slot, demanded(slot) ? i18n.t('draft.add.required', { name }) : name);
       });
+    askedInOutline = inOutline;
     asked = {
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
@@ -933,13 +942,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // (`removalNotes`), with its values. The button deletes the field, every
   // time and nothing less: the text of a value is emptied in the field
   // itself.
-  function askToRemove(slot: DraftSlot): void {
+  function askToRemove(slot: DraftSlot, inOutline = false): void {
     if (draft === undefined) {
       return;
     }
     const sentFor = draft.id;
     const profile = i18n.t(PROFILE_KEYS[draft.profile]);
     const name = nameOf(slot);
+    askedInOutline = inOutline;
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
@@ -966,10 +976,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | the one before the end         |
   // | nowhere, no field is left or an occurrence  | the part of the window that    |
   // | was deleted                                 | takes it then                  |
+  // | nowhere, asked from the outline while it is | the row of the outline now at  |
+  // | shown                                       | the place of the one that went |
   async function deleteAsked(confirmed: Question): Promise<void> {
     if (shown?.draft.id !== confirmed.draft) {
       return;
     }
+    const fromOutline = askedInOutline;
     const place = fieldPosition(formPane, confirmed.key);
     await change(confirmed.key, confirmed.send);
     await tick();
@@ -980,6 +993,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       !active.isConnected ||
       active.closest(CLOSED_DIALOG) !== null;
     if (!nowhere) {
+      return;
+    }
+    if (fromOutline && outlineView !== undefined) {
+      outlineView.focus();
       return;
     }
     if (!focusFieldAt(formPane, place)) {
@@ -1753,6 +1770,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#snippet outlineColumn()}
       <nav class="draft__outline" aria-label={i18n.t('draft.outline')} {@attach scrollArea('y')}>
         <Tree
+          bind:this={outlineView}
           label={i18n.t('draft.outline')}
           rows={outlineTree}
           selected={outlineAt}

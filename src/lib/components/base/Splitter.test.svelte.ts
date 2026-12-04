@@ -10,8 +10,8 @@
 // | dragged                            | follows the pointer, once a frame      |
 // | Escape while dragged               | back to where the drag began           |
 // | a double click                     | back to where it started               |
-// | least widths given, then changed   | its bounds measured anew, the grid of  |
-// |                                    | the same width                         |
+// | least widths given, then changed,  | its bounds measured anew, the grid of  |
+// | then none given                    | the same width                         |
 
 import { flushSync, mount, unmount, untrack } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -236,6 +236,7 @@ describe('Splitter', () => {
 
 describe('Splitter with least widths given', () => {
   it('measures its bounds anew when they change, though the grid keeps its width', () => {
+    const free = separator().getAttribute('aria-valuemax');
     given = { first: 100, second: 600 };
     flushSync();
     expect(separator().getAttribute('aria-valuemax')).toBe('40');
@@ -243,5 +244,10 @@ describe('Splitter with least widths given', () => {
     given = { first: 100, second: 300 };
     flushSync();
     expect(separator().getAttribute('aria-valuemax')).toBe('70');
+
+    // None given any more: the bounds are those of the tokens again.
+    given = undefined;
+    flushSync();
+    expect(separator().getAttribute('aria-valuemax')).toBe(free);
   });
 });

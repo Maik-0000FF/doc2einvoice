@@ -15,7 +15,12 @@
 // |                                           | is reported with the row          |
 // | the key of the context menu on a row      | its menu opens                    |
 // | a key in the open menu                    | the menu's, the tree stays        |
-// | a row whose menu has no entry             | no button                         |
+// | the rows drawn, no menu opened            | no entry made                     |
+// | a right click in the open menu, or the    | the menu stays open               |
+// | one sent after the key that opened it     |                                   |
+// | the menu closed after the button opened   | the focus on the row              |
+// | it                                        |                                   |
+// | a row with a menu                         | named by its own name alone       |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +45,8 @@ let menu = $state<
   | undefined
 >();
 let chosen: [string, string][];
+// The rows whose entries were made.
+let made: string[];
 
 function row(label: string): TreeRow<string> {
   return { id: label, key: label, label, depth: 0, expandable: false, open: false };
@@ -154,11 +161,13 @@ describe('Tree and the row the keys are on', () => {
 
 describe('Tree and the menu of a row', () => {
   beforeEach(() => {
+    made = [];
     menu = {
       label: (each) => `Actions for ${each.label}`,
-      // The invoice offers nothing.
-      entries: (id) =>
-        id === 'Invoice' ? [] : [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }],
+      entries: (id) => {
+        made.push(String(id));
+        return [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }];
+      },
       onchoose: (id, choice) => {
         chosen.push([String(id), String(choice)]);
       },
@@ -195,11 +204,51 @@ describe('Tree and the menu of a row', () => {
     expect(tabStop()).toBe('Buyer');
   });
 
-  it('has no button where the menu of a row has no entry', () => {
+  it('gives every row a button out of the Tab order, and makes no entry before it opens', () => {
     const buttons = drawn().map((each) => each.querySelector('button[aria-haspopup="menu"]'));
 
-    expect(buttons.map((each) => each !== null)).toEqual([false, true, true, true]);
+    expect(buttons.every((each) => each !== null)).toBe(true);
     expect(buttons[1]?.getAttribute('aria-label')).toBe('Actions for Seller');
     expect(buttons[1]?.getAttribute('tabindex')).toBe('-1');
+    expect(made).toEqual([]);
+  });
+
+  it('names a row by its own name, not with the name of its menu', () => {
+    expect(drawn()[1]?.getAttribute('aria-label')).toBe('Seller');
+  });
+
+  it('stays open on a right click in it, as the one sent after the key', () => {
+    const buyer = drawn()[2];
+    buyer?.focus();
+    buyer?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+    flushSync();
+    const entry = entries()[0];
+    entry?.focus();
+    // The focus does not leave the menu for the row, not even for a moment.
+    let left = false;
+    buyer?.addEventListener('focus', () => {
+      left = true;
+    });
+
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    entry?.dispatchEvent(event);
+    flushSync();
+    expect(event.defaultPrevented).toBe(true);
+    expect(entries()).toHaveLength(1);
+    expect(document.activeElement).toBe(entry);
+    expect(left).toBe(false);
+  });
+
+  it('gives the focus back to the row once a menu its button opened closes', () => {
+    drawn()[1]?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click();
+    flushSync();
+    expect(entries()).toHaveLength(1);
+
+    entries()[0]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    expect(entries()).toHaveLength(0);
+    expect(document.activeElement).toBe(drawn()[1]);
   });
 });

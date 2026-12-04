@@ -94,12 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Least widths given anew, as when a pane beside is shown or hidden, do
-  // not change the size of the grid: the bounds are measured anew here.
+  // Least widths given anew, as when a pane beside is shown or hidden, or
+  // none given any more, do not change the size of the grid: the bounds are
+  // measured anew here, as the measuring reads them.
   $effect(() => {
-    if (given !== undefined) {
-      measureBounds();
-    }
+    measureBounds();
   });
 
   $effect(() => {

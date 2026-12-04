@@ -108,7 +108,13 @@ export interface OutlineMenuParts {
   /** Whether nothing can be done now, as while a change is sent. */
   readonly busy: boolean;
   /** The names of the entries in the language shown. */
-  readonly names: { readonly discard: string; readonly remove: string; readonly restore: string };
+  readonly names: {
+    readonly discard: string;
+    readonly remove: string;
+    readonly restore: string;
+    /** What says that nothing can be added, where nothing else is offered. */
+    readonly nothing: string;
+  };
 }
 
 /**
@@ -119,8 +125,8 @@ export interface OutlineMenuParts {
  * | a section                                | what adding offers there; then,     |
  * |                                          | after a line, deleting it where it  |
  * |                                          | can go                              |
- * | a section nothing can be added to, and   | none: the row has no menu           |
- * | that cannot go                           |                                     |
+ * | a section nothing can be added to, and   | that nothing can be added, disabled |
+ * | that cannot go                           | so every row has a menu             |
  * | a field                                  | restoring it and deleting it, each  |
  * |                                          | disabled where the field's own      |
  * |                                          | button is                           |
@@ -154,7 +160,9 @@ export function outlineEntries(
     busy,
   );
   if (!parts.discardable(target.section)) {
-    return added;
+    return added.length > 0
+      ? added
+      : [{ kind: 'item', id: { kind: 'add', places: [] }, label: names.nothing, disabled: true }];
   }
   const discard: MenuEntry<OutlineChoice> = {
     kind: 'item',

@@ -27,12 +27,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | its place, or on the last where   |
   // |                                        | the tree is shorter               |
   // | a right click on a row, or the key of  | the menu of the row opens, the    |
-  // | the context menu or Shift+F10 on it    | focus on its first entry; back on |
-  // |                                        | the row once it closes            |
+  // | the context menu or Shift+F10 on it    | focus on its first entry          |
   // | the pointer over a row, or the focus   | the button of its menu at its end |
   // | in it                                  |                                   |
-  // | a row with no entry in its menu        | no button, no menu                |
+  // | the menu closes, opened any way        | the focus back on the row         |
   // | a key in an open menu                  | the menu's own, not the tree's    |
+  // | a right click in an open menu, or the  | nothing: the menu stays open      |
+  // | one the browser sends after the key    |                                   |
+  // | of the context menu                    |                                   |
+  // | the owner gives the tree the focus     | on the row the keys are on        |
+  //
+  // The entries of a menu are made only when it is opened, not each time
+  // the rows are drawn.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -61,7 +67,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shown?: string | undefined;
     ontoggle: (id: Id, open: boolean) => void;
     onchoose: (id: Id) => void;
-    /** What can be done with a row, from its menu; the tree has none without. */
+    /**
+     * What can be done with a row, from its menu, which every row then has;
+     * the tree has none without.
+     */
     menu?:
       | {
           /** The name of the menu of a row, as its button says it. */
@@ -113,6 +122,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     list?.querySelectorAll<HTMLElement>(ROW)[position]?.focus();
   }
 
+  /** Gives the focus to the row the keys are on, as after what it stood on went. */
+  export function focus(): void {
+    focusRow(at);
+  }
+
+  /** What finds the menu of a row among its elements. */
+  const ROW_MENU = '.tree__menu';
+
   function onkeydown(event: KeyboardEvent): void {
     // A key in the menu of a row is the menu's.
     if (!(event.target instanceof Element) || !event.target.matches(ROW)) {
@@ -150,6 +167,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     event.preventDefault();
+    // One in the menu itself, a right click on an entry or the one the
+    // browser sends after the key that opened it, leaves the menu open.
+    if (event.target instanceof Element && event.target.closest(ROW_MENU) !== null) {
+      return;
+    }
     focusRow(position);
     menus[row.key]?.openMenu();
   }
@@ -173,7 +195,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <!-- The keys of the rows reach the tree here. -->
 <ul class="tree" role="tree" aria-label={label} bind:this={list} {onkeydown}>
   {#each rows as row, position (row.key)}
-    {@const entries = menu?.entries(row.id) ?? []}
     <!-- A click chooses the row; the keys are those of the tree around it. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <li
@@ -183,6 +204,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class:tree__row--branch={row.mark === 'branch'}
       data-control="item"
       role="treeitem"
+      aria-label={row.label}
       aria-level={row.depth + 1}
       aria-expanded={row.expandable ? row.open : undefined}
       aria-selected={row.key === selected}
@@ -220,7 +242,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#if row.aside !== undefined}
         <span class="tree__aside" class:tree__aside--warns={row.warns === true}>{row.aside}</span>
       {/if}
-      {#if menu !== undefined && entries.length > 0}
+      {#if menu !== undefined}
         <!-- A click in the menu is not one on the row. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <span
@@ -236,9 +258,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
             icon={Ellipsis}
             compact
             tabStop={false}
-            {entries}
+            entries={menu.entries(row.id)}
             onchoose={(choice: Choice) => {
               menu.onchoose(row.id, choice);
+            }}
+            onback={() => {
+              focusRow(position);
             }}
           />
         </span>

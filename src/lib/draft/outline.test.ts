@@ -119,7 +119,12 @@ describe('outlineRows', () => {
 
 // The table of outlineEntries (outline.ts), row by row.
 describe('outlineEntries', () => {
-  const NAMES = { discard: 'Delete', remove: 'Delete field', restore: 'Restore' };
+  const NAMES = {
+    discard: 'Delete',
+    remove: 'Delete field',
+    restore: 'Restore',
+    nothing: 'Nothing can be added here.',
+  };
   const ADDITION: MenuEntry<Addition>[] = [
     { kind: 'heading', label: 'Seller' },
     {
@@ -180,8 +185,11 @@ describe('outlineEntries', () => {
     ).toEqual(['Delete']);
   });
 
-  it('has no entry at a section nothing can be added to and that cannot go', () => {
-    expect(outlineEntries(sectionOf('invoice/BG-4'), parts({ additions: () => [] }))).toEqual([]);
+  it('says that nothing can be added at a section that offers nothing and cannot go', () => {
+    const entries = outlineEntries(sectionOf('invoice/BG-4'), parts({ additions: () => [] }));
+
+    expect(labels(entries)).toEqual(['Nothing can be added here.']);
+    expect(itemsOf(entries).every((item) => item.disabled)).toBe(true);
   });
 
   it('offers restoring and deleting a field, each where its button would', () => {

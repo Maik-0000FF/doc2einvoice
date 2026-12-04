@@ -33,6 +33,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds the focus                      | button                            |
   // | opened from outside a second time    | what was remembered the first     |
   // | while open                           | time stays                        |
+  // | closed with the focus going back,    | the focus to where the owner says |
+  // | the owner says where (`onback`)      | in place of the button            |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -54,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabStop = true,
     entries,
     onchoose,
+    onback,
   }: {
     /** The text of the button, or its name and hint where it shows the icon only. */
     label: string;
@@ -82,6 +85,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabStop?: boolean;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
+    /**
+     * Gives the focus back where the menu closes and it did not come from
+     * elsewhere, in place of the button: to the row of a tree the menu
+     * stands in, whose keys the button does not hear.
+     */
+    onback?: (() => void) | undefined;
   } = $props();
 
   const menuId = $props.id();
@@ -114,8 +123,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = -1;
     const origin = cameFrom;
     cameFrom = undefined;
-    if (back) {
-      (origin?.isConnected === true ? origin : button)?.focus();
+    if (!back) {
+      return;
+    }
+    if (origin?.isConnected === true) {
+      origin.focus();
+    } else if (onback === undefined) {
+      button?.focus();
+    } else {
+      onback();
     }
   }
 
