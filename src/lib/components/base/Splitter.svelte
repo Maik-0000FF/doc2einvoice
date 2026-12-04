@@ -27,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the least widths given change                 | its bounds measured anew     |
   import { onDestroy } from 'svelte';
 
+  import { MAIN_BUTTON } from './pointer.ts';
   import { shareAt, shareBounds, shareOfKey, SPLIT_SETTLE_MS, type SplitSpan } from './split.ts';
 
   let {
@@ -94,12 +95,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Least widths given anew, as when a pane beside is shown or hidden, do
-  // not change the size of the grid: the bounds are measured anew here.
+  // Least widths given anew, as when a pane beside is shown or hidden, or
+  // none given any more, do not change the size of the grid: the bounds are
+  // measured anew here, as the measuring reads them.
   $effect(() => {
-    if (given !== undefined) {
-      measureBounds();
-    }
+    measureBounds();
   });
 
   $effect(() => {
@@ -149,7 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onpointerdown(event: PointerEvent): void {
-    if (event.button !== 0) {
+    if (event.button !== MAIN_BUTTON) {
       return;
     }
     before = share;

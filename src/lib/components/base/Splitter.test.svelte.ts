@@ -10,12 +10,13 @@
 // | dragged                            | follows the pointer, once a frame      |
 // | Escape while dragged               | back to where the drag began           |
 // | a double click                     | back to where it started               |
-// | least widths given, then changed   | its bounds measured anew, the grid of  |
-// |                                    | the same width                         |
+// | least widths given, then changed,  | its bounds measured anew, the grid of  |
+// | then none given                    | the same width                         |
 
 import { flushSync, mount, unmount, untrack } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
+import { MAIN_BUTTON } from './pointer.ts';
 import { SPLIT_SETTLE_MS } from './split.ts';
 import Splitter from './Splitter.svelte';
 
@@ -76,7 +77,13 @@ function press(key: string): void {
 
 function pointer(type: string, clientX: number): void {
   separator().dispatchEvent(
-    new PointerEvent(type, { clientX, button: 0, pointerId: 1, bubbles: true, cancelable: true }),
+    new PointerEvent(type, {
+      clientX,
+      button: MAIN_BUTTON,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+    }),
   );
   flushSync();
 }
@@ -236,6 +243,7 @@ describe('Splitter', () => {
 
 describe('Splitter with least widths given', () => {
   it('measures its bounds anew when they change, though the grid keeps its width', () => {
+    const free = separator().getAttribute('aria-valuemax');
     given = { first: 100, second: 600 };
     flushSync();
     expect(separator().getAttribute('aria-valuemax')).toBe('40');
@@ -243,5 +251,10 @@ describe('Splitter with least widths given', () => {
     given = { first: 100, second: 300 };
     flushSync();
     expect(separator().getAttribute('aria-valuemax')).toBe('70');
+
+    // None given any more: the bounds are those of the tokens again.
+    given = undefined;
+    flushSync();
+    expect(separator().getAttribute('aria-valuemax')).toBe(free);
   });
 });

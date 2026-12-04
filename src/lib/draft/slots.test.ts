@@ -20,6 +20,8 @@ import {
   occurrencesOf,
   originOf,
   pagesOf,
+  removable,
+  restorable,
   schemeOf,
   type Shown,
   shownOf,
@@ -299,5 +301,19 @@ describe('takeOverOf', () => {
     ['not changed, two read', slot({ entries: [first, second] }), first, 'offered'],
   ] as const)('%s: %s', (_case, place, candidate, offered) => {
     expect(takeOverOf(place, candidate)).toBe(offered);
+  });
+});
+
+// The tables of restorable and removable (slots.ts), row by row.
+describe('restorable and removable', () => {
+  it('restores only where something was read', () => {
+    expect(restorable(slot({ read: [entry({})] }))).toBe(true);
+    expect(restorable(slot({ read: null }))).toBe(false);
+  });
+
+  it('deletes a place with a value, or an empty one the user added', () => {
+    expect(removable(slot({}))).toBe(true);
+    expect(removable(slot({ entries: [], added: true }))).toBe(true);
+    expect(removable(slot({ entries: [], added: false }))).toBe(false);
   });
 });

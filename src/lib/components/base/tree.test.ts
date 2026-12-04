@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
-import { treeKey, type TreeOutcome, type TreeRowInfo } from './tree.ts';
+import { rowName, treeKey, type TreeOutcome, type TreeRowInfo } from './tree.ts';
 
 const press = (key: string, modifiers: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -67,6 +67,14 @@ describe('treeKey', () => {
     ['ArrowLeft on a row at the top with none within stays', press('ArrowLeft'), 6, STAY],
     ['Enter chooses', press('Enter'), 3, { kind: 'choose', at: 3 }],
     ['Space chooses', press(' '), 5, { kind: 'choose', at: 5 }],
+    [
+      'the key of the context menu opens the menu',
+      press('ContextMenu'),
+      2,
+      { kind: 'menu', at: 2 },
+    ],
+    ['Shift+F10 opens the menu', press('F10', { shiftKey: true }), 3, { kind: 'menu', at: 3 }],
+    ['F10 alone is left to the window', press('F10'), 3, NONE],
     ['a letter goes to the next row starting with it', press('n'), 1, focus(3)],
     ['a letter goes round from the end', press('n'), 6, focus(1)],
     ['a capital letter is the same letter', press('B'), 0, focus(5)],
@@ -84,5 +92,18 @@ describe('treeKey', () => {
 
   it('does nothing in a tree without rows', () => {
     expect(treeKey(press('ArrowDown'), 0, [])).toEqual(NONE);
+  });
+});
+
+// The table of rowName (tree.ts), row by row.
+describe('rowName', () => {
+  it('names a row by its name and what its end says, if anything', () => {
+    expect(rowName({ label: 'Seller', aside: undefined, asideSaid: '2 with a problem' })).toBe(
+      'Seller',
+    );
+    expect(rowName({ label: 'Seller', aside: '2', asideSaid: undefined })).toBe('Seller, 2');
+    expect(rowName({ label: 'Seller', aside: '2', asideSaid: '2 with a problem' })).toBe(
+      'Seller, 2 with a problem',
+    );
   });
 });

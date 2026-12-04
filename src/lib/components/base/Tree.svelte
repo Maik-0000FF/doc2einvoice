@@ -2,7 +2,7 @@
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
-<script lang="ts" generics="Id">
+<script lang="ts" generics="Id, Choice">
   // The one tree of the interface, after the ARIA pattern "tree view" and as
   // the model draws it: rows of one height, each standing in by its depth, an
   // arrow before a row that holds others, the row chosen on the soft accent
@@ -26,13 +26,48 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | that is gone, on the row now at   |
   // |                                        | its place, or on the last where   |
   // |                                        | the tree is shorter               |
+  // | the owner gives the tree the focus     | on the row the keys are on: true; |
+  // |                                        | without a row, nowhere: false     |
+  //
+  // The menu of a row. The tree has one, drawn only while it is open, at
+  // the row it was asked at, with the entries made for that row then. It
+  // closes as soon as the rows or the menu change, so that it never offers
+  // what a row offered before. Where the focus goes when it closes is the
+  // menu's to say (Menu.svelte); the tree hands it on only where it took
+  // the menu away itself.
+  //
+  // | What happens                          | The menu                 | The focus             |
+  // | ------------------------------------- | ------------------------ | --------------------- |
+  // | a right click, Ctrl+click on macOS,   | opens below the row      | on its first entry    |
+  // | the key of the context menu or        |                          |                       |
+  // | Shift+F10 on a row                    |                          |                       |
+  // | the same where the row's entries are  | does not open; the click | stays                 |
+  // | none                                  | or key is the window's   |                       |
+  // | the same on a row while it is open    | closes, opens at that    | on its first entry    |
+  // |                                       | row                      |                       |
+  // | Ctrl+click on macOS                   | as a right click         | the row not chosen    |
+  // | a touch                               | none: a press as any     |                       |
+  // | Escape, an entry chosen               | closes                   | back on the row       |
+  // | the window losing the focus           | closes                   | back on the row       |
+  // | a click beside it, the focus leaving  | closes                   | stays where it went   |
+  // | it                                    |                          |                       |
+  // | the rows or the menu change while it  | closes                   | where it was in it:   |
+  // | is open                               |                          | on its row, else the  |
+  // |                                       |                          | row now at its place; |
+  // |                                       |                          | the owner is told     |
+  // |                                       |                          | where no row is left  |
+  // | a tree with a menu                    | every row says it has    |                       |
+  // |                                       | one                      |                       |
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-
-  import { untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
 
   import Icon from './Icon.svelte';
-  import { treeKey, type TreeRow } from './tree.ts';
+  import Menu from './Menu.svelte';
+  import { itemsOf, type MenuEntry } from './menu.ts';
+  import { MAC_OS } from './actions.ts';
+  import { asksForMenu } from './pointer.ts';
+  import { rowName, treeKey, type TreeRow } from './tree.ts';
 
   const {
     label,
@@ -41,6 +76,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shown,
     ontoggle,
     onchoose,
+    menu,
+    onleave,
   }: {
     /** The name of the tree for assistive technology. */
     label: string;
@@ -51,7 +88,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shown?: string | undefined;
     ontoggle: (id: Id, open: boolean) => void;
     onchoose: (id: Id) => void;
+    /** What can be done with a row, from its menu; the tree has none without. */
+    menu?:
+      | {
+          /** The name of the menu of a row, for assistive technology. */
+          readonly label: (row: TreeRow<Id>) => string;
+          readonly entries: (id: Id) => readonly MenuEntry<Choice>[];
+          readonly onchoose: (id: Id, choice: Choice) => void;
+        }
+      | undefined;
+    /** Told where the tree had the focus to hand on and no row is left to take it. */
+    onleave?: (() => void) | undefined;
   } = $props();
+
+  // The menu while it is open: the row it was opened at with its element,
+  // the entries made for it, and the rows and the menu it was opened with.
+  let menuView = $state<{ openMenu: () => void; holdsFocus: () => boolean }>();
+  let menuAt = $state<{
+    readonly row: TreeRow<Id>;
+    readonly element: HTMLElement;
+    readonly entries: readonly MenuEntry<Choice>[];
+    readonly rows: readonly TreeRow<Id>[];
+    readonly menu: NonNullable<typeof menu>;
+  }>();
 
   let list = $state<HTMLElement>();
   // The key of the row the keys are on: it keeps the place of the Tab key;
@@ -90,9 +149,72 @@ SPDX-License-Identifier: GPL-3.0-or-later
     list?.querySelectorAll<HTMLElement>(ROW)[position]?.focus();
   }
 
+  /**
+   * Gives the focus to the row the keys are on, as after what it stood on
+   * went. Returns whether a row took it: none does in a tree without rows.
+   */
+  export function focus(): boolean {
+    const row = list?.querySelectorAll<HTMLElement>(ROW)[at];
+    if (row === undefined) {
+      return false;
+    }
+    focusRow(at);
+    return document.activeElement === row;
+  }
+
+  // Opens the menu at a row, with the focus first on the row, so that the
+  // menu gives it back there. Returns whether it opened: where the row's
+  // entries are none, the click or the key is left to the window.
+  function openMenuAt(position: number): boolean {
+    const row = rows[position];
+    const element = list?.querySelectorAll<HTMLElement>(ROW)[position];
+    if (menu === undefined || row === undefined || element === undefined) {
+      return false;
+    }
+    const entries = menu.entries(row.id);
+    if (itemsOf(entries).length === 0) {
+      return false;
+    }
+    focusRow(position);
+    // The menu is drawn at the row at once, so that it opens in the same
+    // turn as the click or the key.
+    flushSync(() => {
+      menuAt = { row, element, entries, rows, menu };
+    });
+    menuView?.openMenu();
+    return true;
+  }
+
+  // The rows or the menu changed while the menu is open: it closes. Where
+  // the focus was in it, it goes to the row the keys are on, which is the
+  // row of the menu, or the row now at its place.
+  $effect.pre(() => {
+    const now = { rows, menu };
+    untrack(() => {
+      if (menuAt === undefined || (now.rows === menuAt.rows && now.menu === menuAt.menu)) {
+        return;
+      }
+      const held = menuView?.holdsFocus() === true;
+      menuAt = undefined;
+      if (held) {
+        void tick().then(() => {
+          if (!focus()) {
+            onleave?.();
+          }
+        });
+      }
+    });
+  });
+
   function onkeydown(event: KeyboardEvent): void {
     const outcome = treeKey(event, at, rows);
     if (outcome.kind === 'none') {
+      return;
+    }
+    if (outcome.kind === 'menu') {
+      if (openMenuAt(outcome.at)) {
+        event.preventDefault();
+      }
       return;
     }
     event.preventDefault();
@@ -140,6 +262,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class:tree__row--branch={row.mark === 'branch'}
       data-control="item"
       role="treeitem"
+      aria-label={rowName(row)}
       aria-level={row.depth + 1}
       aria-expanded={row.expandable ? row.open : undefined}
       aria-selected={row.key === selected}
@@ -149,9 +272,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onfocus={() => {
         standOn(position);
       }}
-      onclick={() => {
+      onclick={(event: MouseEvent) => {
+        // Ctrl+click on macOS asks for the menu, not for the row.
+        if (asksForMenu(event, MAC_OS)) {
+          return;
+        }
         standOn(position);
         onchoose(row.id);
+      }}
+      aria-haspopup={menu === undefined ? undefined : 'menu'}
+      oncontextmenu={(event: MouseEvent) => {
+        if (openMenuAt(position)) {
+          event.preventDefault();
+        }
       }}
     >
       {#if row.expandable}
@@ -177,6 +310,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </li>
   {/each}
 </ul>
+{#if menuAt !== undefined}
+  {@const opened = menuAt}
+  <Menu
+    bind:this={menuView}
+    label={opened.menu.label(opened.row)}
+    opensAt={opened.element}
+    entries={opened.entries}
+    onchoose={(choice: Choice) => {
+      opened.menu.onchoose(opened.row.id, choice);
+    }}
+    onclose={() => {
+      menuAt = undefined;
+    }}
+  />
+{/if}
 
 <style>
   .tree {

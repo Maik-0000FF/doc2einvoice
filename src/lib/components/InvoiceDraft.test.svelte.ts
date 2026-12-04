@@ -282,6 +282,8 @@ afterEach(() => {
   addedTerms.length = 0;
   discarded.length = 0;
   removedTerms.length = 0;
+  changed = { kind: 'superseded' };
+  settings.start(DEFAULT_SETTINGS);
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -397,8 +399,9 @@ describe('InvoiceDraft and its filters', () => {
       return event.defaultPrevented;
     };
     const open = (): boolean =>
-      target.querySelector('button[aria-haspopup="menu"]')?.getAttribute('aria-expanded') ===
-      'true';
+      target
+        .querySelector(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+        ?.getAttribute('aria-expanded') === 'true';
     let covered = $state(true);
     answers.push(drafted(41, 1, [READ_NUMBER]));
     component = mount(InvoiceDraft, {
@@ -986,6 +989,117 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     press('Delete');
     await vi.runAllTimersAsync();
     expect(removedTerms).toEqual([1]);
+  });
+
+  it('deletes a field and an occurrence from the menus of their rows in the outline', async () => {
+    await drawWith(78, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    /** Opens the menu of the row of the outline named, and chooses an entry. */
+    const fromOutline = (row: string, entry: string): void => {
+      [...target.querySelectorAll('[role="treeitem"]')]
+        .find((each) => each.querySelector('.tree__label')?.textContent === row)
+        ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      flushSync();
+      [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((each) => each.textContent.trim() === entry)
+        ?.click();
+      flushSync();
+    };
+
+    fromOutline('Invoice number', 'Delete field');
+    expect(dialog()?.textContent).toContain('Delete the field “Invoice number”?');
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(removedTerms).toEqual([1]);
+
+    fromOutline('Invoice line 2', 'Delete');
+    expect(dialog()?.textContent).toContain('Delete Invoice line 2?');
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(discarded).toEqual(['25#1']);
+  });
+
+  it('keeps the focus in the outline after deleting from it, on the row now in place', async () => {
+    await drawWith(81, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const row = (name: string): HTMLElement | undefined =>
+      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (each) => each.getAttribute('aria-label') === name,
+      );
+    const lineTwo = row('Invoice line 2');
+    lineTwo?.focus();
+    lineTwo?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Delete')
+      ?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+  });
+
+  it('hands the focus on as from the form where the outline went while it deleted', async () => {
+    await drawWith(82, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+      .find((each) => each.getAttribute('aria-label') === 'Invoice number')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Delete field')
+      ?.click();
+    flushSync();
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    press('Delete');
+    await vi.runAllTimersAsync();
+
+    expect(removedTerms).toEqual([1]);
+    // The field now at the place of the one deleted, as from the form.
+    expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('hands the focus on as from the form where the outline went while an occurrence went', async () => {
+    // The part of the window that takes the focus once an occurrence went,
+    // as the page marks it.
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(83, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+      .find((each) => each.getAttribute('aria-label') === 'Invoice line 2')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Delete')
+      ?.click();
+    flushSync();
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    press('Delete');
+    await vi.runAllTimersAsync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(document.activeElement).toBe(target);
+  });
+
+  it('adds what the menu of a row in the outline offers to its section', async () => {
+    await drawWith(79, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    [...target.querySelectorAll('[role="treeitem"]')]
+      .find((each) => each.querySelector('.tree__label')?.textContent === 'Invoice line 1')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    const offered = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+      (each) => each.getAttribute('aria-disabled') !== 'true',
+    );
+    expect(offered.length).toBeGreaterThan(0);
+
+    offered[0]?.click();
+    await vi.runAllTimersAsync();
+    expect(addedTerms.length).toBeGreaterThan(0);
   });
 
   it('says that a value read goes for good where its term cannot stand', async () => {

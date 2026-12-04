@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fieldPosition, focusFieldAt, focusMarkedField } from './fields.ts';
 
 let pane: HTMLElement;
+// The fields brought into view, by their marks; and how the elements did so
+// before the test, given back after it: the test environment draws nothing.
+let scrolled: string[];
+let scrollBefore: PropertyDescriptor | undefined;
 
 /** A field with the mark, with a control unless told otherwise. */
 function field(mark: string, control = true): void {
@@ -23,6 +27,11 @@ const focused = (): string | undefined =>
   document.activeElement?.closest<HTMLElement>('[data-field]')?.dataset['field'];
 
 beforeEach(() => {
+  scrolled = [];
+  scrollBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement): void {
+    scrolled.push(this.dataset['field'] ?? this.tagName.toLowerCase());
+  };
   pane = document.createElement('div');
   document.body.append(pane);
   field('1');
@@ -32,6 +41,11 @@ beforeEach(() => {
 
 afterEach(() => {
   pane.remove();
+  if (scrollBefore === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollBefore);
+  }
 });
 
 describe('fieldPosition', () => {
@@ -44,9 +58,12 @@ describe('fieldPosition', () => {
 });
 
 describe('focusMarkedField', () => {
-  it('focuses the control of the field with the mark', () => {
+  it('focuses the control of the field with the mark, and brings the field and it into view', () => {
     expect(focusMarkedField(pane, '27 4.0')).toBe(true);
     expect(focused()).toBe('27 4.0');
+    // The control after the field, so that a field higher than the form
+    // still shows it.
+    expect(scrolled).toEqual(['27 4.0', 'input']);
   });
 
   it('does nothing where no field has the mark, or there is no element', () => {

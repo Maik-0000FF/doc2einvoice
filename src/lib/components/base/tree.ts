@@ -27,6 +27,11 @@ export interface TreeRow<Id> extends TreeRowInfo {
   readonly hint?: string | undefined;
   /** What it holds, said small at its end, such as a count. */
   readonly aside?: string | undefined;
+  /**
+   * What the end says, for assistive technology, where the short mark alone
+   * says too little, such as a count or a sign; without it, the mark.
+   */
+  readonly asideSaid?: string | undefined;
   /** Whether what is said at its end is a warning. */
   readonly warns?: boolean | undefined;
   /**
@@ -34,6 +39,23 @@ export interface TreeRow<Id> extends TreeRowInfo {
    * stands in, so that the bars trace the way to it.
    */
   readonly mark?: 'here' | 'branch' | undefined;
+}
+
+/**
+ * The name of a row for assistive technology: its own name, and what its
+ * end says. The menu in a row is no part of it.
+ *
+ * | Row                                       | Name                          |
+ * | ----------------------------------------- | ----------------------------- |
+ * | nothing at its end, said or not           | its name                      |
+ * | a mark at its end                         | its name, the mark            |
+ * | a mark, with what it says                 | its name, what the mark says  |
+ */
+export function rowName(row: Pick<TreeRow<unknown>, 'label' | 'aside' | 'asideSaid'>): string {
+  if (row.aside === undefined) {
+    return row.label;
+  }
+  return `${row.label}, ${row.asideSaid ?? row.aside}`;
 }
 
 /** What the tree does about a key. */
@@ -47,7 +69,9 @@ export type TreeOutcome =
   /** The row `at` is opened or closed. */
   | { readonly kind: 'toggle'; readonly at: number; readonly open: boolean }
   /** The row `at` is chosen: the tree leads to what it stands for. */
-  | { readonly kind: 'choose'; readonly at: number };
+  | { readonly kind: 'choose'; readonly at: number }
+  /** The menu of the row `at` is opened, as a right click opens it. */
+  | { readonly kind: 'menu'; readonly at: number };
 
 /**
  * What a key does to the tree, the focus on the row `at`.
@@ -64,6 +88,7 @@ export type TreeOutcome =
  * | ArrowLeft                 | closed, or no rows within   | the row it stands in; stay    |
  * |                           |                             | where it stands in none       |
  * | Enter, Space              | any                         | chosen                        |
+ * | ContextMenu, Shift+F10    | any                         | its menu opened               |
  * | a letter or a digit       | any                         | next row starting with it,    |
  * |                           |                             | round; stay if none does      |
  * | with Ctrl, Command or Alt | any                         | none: the keys of the window  |
@@ -99,6 +124,10 @@ export function treeKey(pressed: KeyPress, at: number, rows: readonly TreeRowInf
     case 'Enter':
     case ' ':
       return { kind: 'choose', at };
+    case 'ContextMenu':
+      return { kind: 'menu', at };
+    case 'F10':
+      return pressed.shiftKey ? { kind: 'menu', at } : { kind: 'none' };
     default:
       return byLetter(pressed.key, at, rows);
   }

@@ -47,6 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/additions.ts';
   import {
     fieldRowKey,
+    type OutlineChoice,
+    outlineEntries,
     type OutlineTarget,
     outlineRows,
     PROBLEM_MARK,
@@ -68,6 +70,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pagesOf,
     placeKey,
     refusedAtField,
+    removable,
+    restorable,
     withoutProblem,
     withoutRefusals,
     schemeOf,
@@ -660,6 +664,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const outlineAt = $derived(fieldFocused === undefined ? undefined : fieldRowKey(fieldFocused));
 
+  // The tree of the outline while it is shown, to give it the focus.
+  // None while it is not drawn: a tree taken down leaves null behind.
+  let outlineView = $state<{ focus: () => boolean } | null>();
+
   // The rows of the outline as the tree draws them.
   //
   // | Row                                      | Shown                              |
@@ -694,6 +702,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               ? name
               : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
+          asideSaid: i18n.t('draft.outline.problem'),
           warns: true,
         };
       }
@@ -704,6 +713,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         label: title,
         hint: title,
         aside: section.problems > 0 ? String(section.problems) : undefined,
+        asideSaid: i18n.t('draft.section.problems', { count: section.problems }),
         warns: true,
         mark:
           addsToKey === undefined
@@ -741,32 +751,96 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusSection(formPane, keyAt(section.key));
   }
 
+  // The menu of a row of the outline (`outlineEntries`), and what its
+  // entries do: what is added to a section goes there, and it is worked in
+  // from then on, as where "Add" was chosen in it; deleting asks first, as
+  // the buttons in the form do.
+  const outlineMenu = $derived({
+    label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
+    entries: (target: OutlineTarget) =>
+      outlineEntries(target, {
+        additions: (section: FormSection) => additionsAt(section.path),
+        discardable: canDiscard,
+        busy,
+        names: {
+          discard: i18n.t('draft.outline.discard'),
+          remove: i18n.t('draft.outline.remove'),
+          restore: i18n.t('draft.outline.restore'),
+          nothing: i18n.t('app.addEmptyHint'),
+        },
+      }),
+    onchoose: (target: OutlineTarget, choice: OutlineChoice) => {
+      void chooseInOutlineMenu(target, choice);
+    },
+  });
+
+  async function chooseInOutlineMenu(target: OutlineTarget, choice: OutlineChoice): Promise<void> {
+    switch (choice.kind) {
+      case 'add':
+        worksIn = target.section.path;
+        await add(choice.places);
+        return;
+      case 'discard':
+        askToDiscard(
+          target.section,
+          occurrencesAlong(target.section.path),
+          sectionTitle(target.section),
+          true,
+        );
+        return;
+      case 'remove':
+        if (target.kind === 'field') {
+          askToRemove(target.slot, true);
+        }
+        return;
+      case 'restore':
+        if (target.kind === 'field') {
+          await changeAt(target.slot, restoreDraftValue);
+        }
+    }
+  }
+
+  // What adding offers in the group at the end of a path, the invoice itself
+  // for none: the menu "Add" for the group worked in, the menu of a row of
+  // the outline for its section.
+  function additionsAt(path: readonly GroupStep[]): MenuEntry<Addition>[] {
+    if (draft === undefined) {
+      return [];
+    }
+    return additionEntries(
+      offerOf(path, draft.slots, draft.profile, draft.kept),
+      titleOf(path.at(-1)),
+      {
+        term: (identifier) => i18n.termName(identifier),
+        group: (identifier) => i18n.groupName(identifier),
+        required: (name) => i18n.t('draft.add.required', { name }),
+        further: (group) => i18n.t('draft.add.further', { group }),
+        missing: (group, index) =>
+          i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+        kept: (name) => i18n.t('draft.add.kept', { name }),
+        requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
+      },
+    );
+  }
+
   $effect.pre(() => {
-    additions =
-      draft === undefined
-        ? []
-        : additionEntries(
-            offerOf(addsTo, draft.slots, draft.profile, draft.kept),
-            titleOf(addsTo.at(-1)),
-            {
-              term: (identifier) => i18n.termName(identifier),
-              group: (identifier) => i18n.groupName(identifier),
-              required: (name) => i18n.t('draft.add.required', { name }),
-              further: (group) => i18n.t('draft.add.further', { group }),
-              missing: (group, index) =>
-                i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
-              kept: (name) => i18n.t('draft.add.kept', { name }),
-              requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
-            },
-          );
+    additions = additionsAt(addsTo);
   });
 
   // The occurrences the core says can be discarded whole, by their keys.
   const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
 
+  // Whether a section is an occurrence the core says can be discarded whole.
+  function canDiscard(section: FormSection): boolean {
+    return (
+      section.step?.index != null && discardable.has(occurrencesKey(occurrencesAlong(section.path)))
+    );
+  }
+
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
-  // that go, and the change that deletes it.
+  // that go, the change that deletes it, and whether it was asked from the
+  // outline.
   let asked = $state<Question>();
 
   // The button at the heading of a section that deletes it: only an
@@ -780,10 +854,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | an occurrence something was read in            | none                  |
   // | the last occurrence, nothing read in it        | deletes it, asking first |
   function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
-    const within = occurrencesAlong(section.path);
-    if (section.step?.index == null || !discardable.has(occurrencesKey(within))) {
+    if (!canDiscard(section)) {
       return undefined;
     }
+    const within = occurrencesAlong(section.path);
     const title = sectionTitle(section);
     return {
       label: i18n.t('draft.discard.label', { section: title }),
@@ -835,6 +909,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     section: FormSection,
     within: readonly GroupOccurrence[],
     title: string,
+    inOutline = false,
   ): void {
     if (draft === undefined) {
       return;
@@ -861,6 +936,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       facts,
       key: WHOLE_DRAFT,
       send: () => discardDraftOccurrence(sentFor, within),
+      inOutline,
     };
   }
 
@@ -868,7 +944,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // (`removalNotes`), with its values. The button deletes the field, every
   // time and nothing less: the text of a value is emptied in the field
   // itself.
-  function askToRemove(slot: DraftSlot): void {
+  function askToRemove(slot: DraftSlot, inOutline = false): void {
     if (draft === undefined) {
       return;
     }
@@ -886,6 +962,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       key: keyOf(slot),
       send: () =>
         removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
+      inOutline,
     };
   }
 
@@ -901,6 +978,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | the one before the end         |
   // | nowhere, no field is left or an occurrence  | the part of the window that    |
   // | was deleted                                 | takes it then                  |
+  // | nowhere, asked from the outline while it is | the row of the outline now at  |
+  // | shown with a row left                       | the place of the one that went |
+  // | nowhere, asked from the outline, which went | as asked from the form         |
+  // | or has no row left                          |                                |
   async function deleteAsked(confirmed: Question): Promise<void> {
     if (shown?.draft.id !== confirmed.draft) {
       return;
@@ -915,6 +996,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       !active.isConnected ||
       active.closest(CLOSED_DIALOG) !== null;
     if (!nowhere) {
+      return;
+    }
+    if (confirmed.inOutline && outlineView?.focus() === true) {
       return;
     }
     if (!focusFieldAt(formPane, place)) {
@@ -1522,7 +1606,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <div class="draft__actions">
     <Button
       icon={RotateCcw}
-      disabled={busy || slot.read === null}
+      disabled={busy || !restorable(slot)}
       hint={i18n.t('draft.hint.restore')}
       label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
       onclick={() => {
@@ -1531,7 +1615,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
     <Button
       icon={Trash}
-      disabled={busy || (slot.entries.length === 0 && !slot.added)}
+      disabled={busy || !removable(slot)}
       hint={removeHint(slot)}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
@@ -1688,7 +1772,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#snippet outlineColumn()}
       <nav class="draft__outline" aria-label={i18n.t('draft.outline')} {@attach scrollArea('y')}>
         <Tree
+          bind:this={outlineView}
           label={i18n.t('draft.outline')}
+          onleave={() => {
+            formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
+          }}
           rows={outlineTree}
           selected={outlineAt}
           shown={outlineAt}
@@ -1700,6 +1788,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           onchoose={(target: OutlineTarget) => {
             void chooseInOutline(target);
           }}
+          menu={outlineMenu}
         />
       </nav>
     {/snippet}
@@ -1873,12 +1962,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* The space below the last section holds the frame of the section worked
+     in, which stands beyond its edge: the area would cut it off there. A
+     field brought into view keeps the same space to the edges. */
   .draft__form {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
     padding-inline: var(--form-inset);
+    padding-block-end: var(--form-inset);
+    scroll-padding-block: var(--form-inset);
     min-width: 0;
     min-height: 0;
   }

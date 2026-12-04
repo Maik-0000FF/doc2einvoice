@@ -4,7 +4,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
-import { type MenuItemInfo, type MenuOutcome, menuKey } from './menu.ts';
+import {
+  itemsOf,
+  mapEntries,
+  type MenuEntry,
+  type MenuItemInfo,
+  type MenuOutcome,
+  menuKey,
+} from './menu.ts';
 
 const ITEMS: readonly MenuItemInfo[] = [
   { label: 'Open', disabled: false },
@@ -61,5 +68,36 @@ describe('menuKey', () => {
 
   it('does nothing in a menu without entries', () => {
     expect(menuKey(press('Enter'), CLOSED, [])).toEqual({ kind: 'none' });
+  });
+});
+
+describe('mapEntries', () => {
+  const ENTRIES: MenuEntry<number>[] = [
+    { kind: 'heading', label: 'Lines' },
+    { kind: 'item', id: 1, label: 'One', disabled: false },
+    { kind: 'separator' },
+    {
+      kind: 'group',
+      label: 'More',
+      items: [{ kind: 'item', id: 2, label: 'Two', disabled: true }],
+    },
+  ];
+
+  it('turns what each item stands for, in groups as well, and keeps the rest', () => {
+    expect(mapEntries(ENTRIES, (id) => `#${String(id)}`)).toEqual([
+      { kind: 'heading', label: 'Lines' },
+      { kind: 'item', id: '#1', label: 'One', disabled: false },
+      { kind: 'separator' },
+      {
+        kind: 'group',
+        label: 'More',
+        items: [{ kind: 'item', id: '#2', label: 'Two', disabled: true }],
+      },
+    ]);
+  });
+
+  it('disables every item where told', () => {
+    const items = itemsOf(mapEntries(ENTRIES, (id) => id, true));
+    expect(items.map((each) => each.disabled)).toEqual([true, true]);
   });
 });

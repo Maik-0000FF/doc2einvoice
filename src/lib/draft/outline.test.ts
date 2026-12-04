@@ -3,10 +3,21 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { itemsOf, type MenuEntry } from '#lib/components/base/menu.ts';
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 
-import { fieldRowKey, outlineRows, sectionRowKey } from './outline.ts';
+import type { Addition } from './additions.ts';
+import {
+  fieldRowKey,
+  type OutlineChoice,
+  outlineEntries,
+  type OutlineMenuParts,
+  outlineRows,
+  type OutlineTarget,
+  sectionRowKey,
+} from './outline.ts';
 import { type FormSection, formSections } from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
@@ -103,5 +114,121 @@ describe('outlineRows', () => {
     expect(rows.find((each) => each.key === fieldRowKey('1'))?.expandable).toBe(false);
     // A section the filters left no field in has nothing to open.
     expect(outlineRows(formSections([]), everyOpen)[0]?.expandable).toBe(false);
+  });
+});
+
+// The table of outlineEntries (outline.ts), row by row.
+describe('outlineEntries', () => {
+  const NAMES = {
+    discard: 'Delete',
+    remove: 'Delete field',
+    restore: 'Restore',
+    nothing: 'Nothing can be added here.',
+  };
+  const ADDITION: MenuEntry<Addition>[] = [
+    { kind: 'heading', label: 'Seller' },
+    {
+      kind: 'item',
+      id: [{ term: 29, identifier: 'BT-29', within: [] }],
+      label: 'Seller identifier',
+      disabled: false,
+    },
+  ];
+  const VALUE: DraftEntry = {
+    number: 1,
+    term: { identifier: 'BT-1', dataType: 'text' },
+    within: [],
+    text: 'RE-1',
+    scheme: null,
+    origin: 'rule',
+    location: null,
+  };
+  const parts = (part: Partial<OutlineMenuParts> = {}): OutlineMenuParts => ({
+    additions: () => ADDITION,
+    discardable: () => false,
+    busy: false,
+    names: NAMES,
+    ...part,
+  });
+  /** The section of the form with a key. */
+  const sectionOf = (key: string): OutlineTarget & { kind: 'section' } => {
+    const section = SECTIONS.find((each) => each.key === key);
+    if (section === undefined) {
+      throw new Error(`no section ${key}`);
+    }
+    return { kind: 'section', section };
+  };
+  const labels = (entries: readonly MenuEntry<OutlineChoice>[]): string[] =>
+    entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
+
+  it('offers at a section what adding offers there', () => {
+    const entries = outlineEntries(sectionOf('invoice/BG-4'), parts());
+
+    expect(labels(entries)).toEqual(['Seller', 'Seller identifier']);
+    expect(itemsOf(entries)[0]?.id).toEqual({
+      kind: 'add',
+      places: [{ term: 29, identifier: 'BT-29', within: [] }],
+    });
+  });
+
+  it('offers deleting a section that can go, after a line, or alone', () => {
+    const line = sectionOf('invoice/BG-25#1');
+
+    expect(labels(outlineEntries(line, parts({ discardable: () => true })))).toEqual([
+      'Seller',
+      'Seller identifier',
+      '-',
+      'Delete',
+    ]);
+    expect(
+      labels(outlineEntries(line, parts({ additions: () => [], discardable: () => true }))),
+    ).toEqual(['Delete']);
+  });
+
+  it('says that nothing can be added at a section that offers nothing and cannot go', () => {
+    const entries = outlineEntries(sectionOf('invoice/BG-4'), parts({ additions: () => [] }));
+
+    expect(labels(entries)).toEqual(['Nothing can be added here.']);
+    expect(itemsOf(entries).every((item) => item.disabled)).toBe(true);
+  });
+
+  it('counts a heading or an empty group as nothing offered', () => {
+    const empty: MenuEntry<Addition>[] = [
+      { kind: 'heading', label: 'Seller' },
+      { kind: 'group', label: 'Address', items: [] },
+    ];
+
+    expect(
+      labels(outlineEntries(sectionOf('invoice/BG-4'), parts({ additions: () => empty }))),
+    ).toEqual(['Nothing can be added here.']);
+    expect(
+      labels(
+        outlineEntries(
+          sectionOf('invoice/BG-25#1'),
+          parts({ additions: () => empty, discardable: () => true }),
+        ),
+      ),
+    ).toEqual(['Delete']);
+  });
+
+  it('offers restoring and deleting a field, each where its button would', () => {
+    const { section } = sectionOf('invoice');
+    const disabled = (part: Partial<DraftSlot>): boolean[] =>
+      itemsOf(outlineEntries({ kind: 'field', slot: slot(1, [], part), section }, parts())).map(
+        (item) => item.disabled,
+      );
+
+    expect(disabled({ entries: [VALUE], read: [VALUE] })).toEqual([false, false]);
+    expect(disabled({})).toEqual([true, true]);
+    expect(disabled({ added: true })).toEqual([true, false]);
+  });
+
+  it('disables every entry while busy', () => {
+    const entries = outlineEntries(
+      sectionOf('invoice/BG-25#1'),
+      parts({ discardable: () => true, busy: true }),
+    );
+
+    expect(itemsOf(entries).every((item) => item.disabled)).toBe(true);
   });
 });
