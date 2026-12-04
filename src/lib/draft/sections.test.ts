@@ -7,7 +7,7 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 
-import { type FormSection, formSections } from './sections.ts';
+import { type FormSection, formSections, pathKey } from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
   return { group, groupIdentifier: `BG-${String(group)}`, index };
@@ -53,6 +53,15 @@ const VALUE: DraftEntry = {
 };
 
 describe('formSections', () => {
+  it('names each section by the groups it stands in', () => {
+    const [invoice, line] = formSections([slot(153, [step(25, 1), ITEM])]);
+
+    expect(invoice?.path).toEqual([]);
+    expect(line?.path).toEqual([step(25, 1)]);
+    expect(line?.sections[0]?.path).toEqual([step(25, 1), ITEM]);
+    expect(pathKey(line?.sections[0]?.path ?? [])).toBe(line?.sections[0]?.key);
+  });
+
   it('is the invoice alone, empty, without places', () => {
     expect(shapes([])).toEqual([{ key: 'invoice', slots: [] }]);
   });

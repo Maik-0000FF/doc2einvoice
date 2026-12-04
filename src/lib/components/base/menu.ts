@@ -26,6 +26,8 @@ export interface MenuItem<Id> {
   readonly checked?: boolean | undefined;
   /** What it would give, said on the right, such as a number of hits. */
   readonly count?: string | undefined;
+  /** What tells it from the others beside its name, said on the right, such as an identifier. */
+  readonly note?: string | undefined;
 }
 
 /** An entry of a menu, a line between groups of entries, or a named group. */

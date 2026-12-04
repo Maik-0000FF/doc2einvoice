@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click beside the menu                | closes, focus stays where it went |
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
+  // | disabled, a click or a key           | stays closed                      |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -35,6 +36,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     compact = false,
     opens = compact ? 'end' : 'start',
     badge,
+    layout = 'row',
+    hint,
+    disabled = false,
     entries,
     onchoose,
   }: {
@@ -51,6 +55,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opens?: 'start' | 'end';
     /** A count at the corner of the button, such as the filters set. */
     badge?: number | undefined;
+    /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
+    layout?: 'row' | 'stacked';
+    /** What the menu is for, shown as a hint of a button with a text. */
+    hint?: string | undefined;
+    /** The menu cannot be opened: it has nothing to choose from. */
+    disabled?: boolean;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
   } = $props();
@@ -116,6 +126,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   function onkeydown(event: KeyboardEvent): void {
+    if (disabled) {
+      return;
+    }
     const outcome = menuKey(event, { open, at }, items);
     switch (outcome.kind) {
       case 'none':
@@ -172,6 +185,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#if entry.count !== undefined}
       <span class="menu__keys">{entry.count}</span>
     {/if}
+    {#if entry.note !== undefined}
+      <span class="menu__keys">{entry.note}</span>
+    {/if}
     {#if entry.keys !== undefined}
       <span class="menu__keys">{entry.keys}</span>
     {/if}
@@ -192,7 +208,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onclick={toggle}
     />
   {:else}
-    <Button bind:this={button} {icon} {badge} menu={{ id: menuId, open }} onclick={toggle}>
+    <Button
+      bind:this={button}
+      {icon}
+      {badge}
+      {layout}
+      {hint}
+      {disabled}
+      menu={{ id: menuId, open }}
+      onclick={toggle}
+    >
       {label}
     </Button>
   {/if}
@@ -243,8 +268,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </div>
 
 <style>
+  /* A box of its own line would stand higher than the button in it, and
+     higher than a button beside it in a toolbar. */
   .menu {
-    display: inline-block;
+    display: inline-flex;
   }
 
   /* An entry at rest; under the pointer, with the focus of the keyboard and

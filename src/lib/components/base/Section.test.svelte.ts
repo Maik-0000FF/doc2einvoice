@@ -20,6 +20,7 @@ import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import Section from './Section.svelte';
+import { openSections } from './sections.svelte.ts';
 
 const ROWS = createRawSnippet(() => ({ render: () => '<p>rows</p>' }));
 
@@ -81,6 +82,46 @@ describe('Section', () => {
 
     draw('second');
     expect(heading()?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens from outside, drawn or not', () => {
+    draw('third');
+    heading()?.click();
+    flushSync();
+    expect(rows()?.hidden).toBe(true);
+
+    openSections(['third']);
+    flushSync();
+    expect(heading()?.getAttribute('aria-expanded')).toBe('true');
+    expect(rows()?.hidden).toBe(false);
+
+    heading()?.click();
+    flushSync();
+    remove();
+    openSections(['third']);
+    draw('third');
+    expect(heading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('reports that its heading took the focus', () => {
+    let focused = 0;
+    target = document.createElement('div');
+    document.body.append(target);
+    component = mount(Section, {
+      target,
+      props: {
+        key: 'fourth',
+        title: 'Theme',
+        children: ROWS,
+        onfocus: () => {
+          focused += 1;
+        },
+      },
+    });
+    flushSync();
+
+    heading()?.focus();
+    expect(focused).toBe(1);
   });
 });
 

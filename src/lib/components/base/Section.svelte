@@ -3,13 +3,6 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" module>
-  import { SvelteMap } from 'svelte/reactivity';
-
-  // Which sections the user closed or opened, by their key, while the
-  // program runs: a section keeps its state when it is drawn again, as the
-  // model keeps it.
-  const opened = new SvelteMap<string, boolean>();
-
   /** The levels a heading of a section can take: h2 to h6, the deepest kept below. */
   const LEVEL_TOP = 2;
   const LEVEL_DEEPEST = 6;
@@ -21,8 +14,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // pattern "disclosure": an arrow, the title in small capitals, a line to
   // the edge, and what it holds on the right; its content below, drawn only
   // while it is open. It starts open; what the user chose is kept by its
-  // key. The heading is a row of a list (states.css, kind `item`); its level
-  // says how deep the section stands.
+  // key (sections.svelte.ts), and can be opened from outside. The heading
+  // is a row of a list (states.css, kind `item`); its level says how deep the section
+  // stands.
   // Given a help, the mark that opens it stands beside the heading, not in
   // it: the heading holds only the row that opens and closes the section, so
   // that it is named by its title alone. Where sections with and without a
@@ -34,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Icon from './Icon.svelte';
   import FieldHelp from './FieldHelp.svelte';
+  import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
 
   const {
     key,
@@ -42,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aside,
     help,
     keepsHelpPlace = false,
+    onfocus,
     children,
   }: {
     /** What the section is remembered by; the title changes with the language. */
@@ -64,15 +60,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       | undefined;
     /** Whether a section without a help keeps the place of the mark free. */
     keepsHelpPlace?: boolean;
+    /** The heading took the focus: the section is the one worked on. */
+    onfocus?: (() => void) | undefined;
     children: Snippet;
   } = $props();
 
   const id = $props.id();
   let headElement = $state<HTMLElement>();
-  // Open until the user closes it. Read once: a section is drawn anew where
-  // its key changes.
-  // svelte-ignore state_referenced_locally
-  let open = $state(opened.get(key) ?? true);
+  // Open until the user closes it, and again once it is opened from outside.
+  const open = $derived(sectionOpen(key));
   const heading = $derived(`h${String(Math.min(LEVEL_DEEPEST, Math.max(LEVEL_TOP, level)))}`);
 </script>
 
@@ -85,9 +81,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         type="button"
         aria-expanded={open}
         aria-controls={id}
+        {onfocus}
         onclick={() => {
-          open = !open;
-          opened.set(key, open);
+          setSectionOpen(key, !open);
         }}
       >
         <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
