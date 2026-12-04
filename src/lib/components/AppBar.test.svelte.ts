@@ -22,8 +22,6 @@
 // |                                            | says so; a click opens nothing      |
 // | something can be added, "Add" clicked      | its entries, each with its note     |
 // | an entry of "Add" chosen                   | its places reported                 |
-// | nothing can be discarded                   | "Discard" disabled                  |
-// | something can, "Discard" clicked           | `discard` reported                  |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -40,7 +38,6 @@ const STATES: AppActionStates = {
   start: READY,
   open: READY,
   check: READY,
-  discard: { available: false, running: false },
   togglePdf: { available: false, running: false, pressed: false },
   pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
@@ -141,7 +138,6 @@ describe('AppBar', () => {
       'Open PDF',
       'Check XML',
       'Add',
-      'Discard',
     ]);
   });
 
@@ -153,18 +149,6 @@ describe('AppBar', () => {
     add?.click();
     flushSync();
     expect(target.querySelectorAll('[role="menu"] [role="menuitem"]')).toHaveLength(0);
-  });
-
-  it('offers to discard only while something can be discarded, and reports it', () => {
-    draw(STATES);
-    expect(ribbonButtons()[4]?.disabled).toBe(true);
-    if (component !== undefined) {
-      void unmount(component);
-    }
-
-    draw({ ...STATES, discard: READY });
-    ribbonButtons()[4]?.click();
-    expect(reported).toEqual(['discard']);
   });
 
   it('lists what can be added, and reports the places of the entry chosen', () => {

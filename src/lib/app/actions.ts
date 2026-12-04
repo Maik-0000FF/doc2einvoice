@@ -14,7 +14,6 @@ import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
 import Plus from '@lucide/svelte/icons/plus';
-import Trash from '@lucide/svelte/icons/trash';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 
@@ -33,15 +32,12 @@ import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 /**
  * What the window can do. `pdfRight`, `markFill` and `markFrame` are
  * switches of settings of the view: each changes the same setting the
- * settings dialog shows, and it is kept at once. `discard` discards the
- * last occurrence of the group worked in, such as an invoice line added by
- * mistake.
+ * settings dialog shows, and it is kept at once.
  */
 export type AppAction =
   | 'start'
   | 'open'
   | 'check'
-  | 'discard'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
@@ -142,10 +138,6 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     button: { icon: FileCheck, label: 'app.check', hint: 'app.checkHint' },
     keys: [],
   },
-  discard: {
-    button: { icon: Trash, label: 'app.discard', hint: 'app.discardHint' },
-    keys: [],
-  },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
     keys: [],
@@ -224,7 +216,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     label: 'app.tabInvoice',
     groups: [
       { label: 'app.groupFile', items: ['start', 'open', 'check'] },
-      { label: 'app.groupDraft', items: ['add', 'discard'] },
+      { label: 'app.groupDraft', items: ['add'] },
     ],
   },
   {

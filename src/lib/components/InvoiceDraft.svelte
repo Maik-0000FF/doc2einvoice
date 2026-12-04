@@ -40,7 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     type Addition,
     additionEntries,
-    type GroupOffer,
+    occurrencesAlong,
     offerOf,
   } from '#lib/draft/additions.ts';
   import { type FormSection, formSections, pathKey } from '#lib/draft/sections.ts';
@@ -55,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takeOverOf,
     occurrencesOf,
     originOf,
+    occurrencesKey,
     pagesOf,
     placeKey,
     refusedAtField,
@@ -116,7 +117,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Check from '@lucide/svelte/icons/check';
   import Funnel from '@lucide/svelte/icons/funnel';
-  import Plus from '@lucide/svelte/icons/plus';
   import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash from '@lucide/svelte/icons/trash';
@@ -146,7 +146,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing = $bindable(false),
     openName = $bindable(),
     additions = $bindable([]),
-    discardable = $bindable(false),
     onanswered,
   }: {
     /**
@@ -172,11 +171,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * with the entry chosen.
      */
     additions?: readonly MenuEntry<Addition>[];
-    /**
-     * Whether the section worked in is, or stands in, an occurrence that can
-     * be discarded whole. The owner offers it and calls `discard`.
-     */
-    discardable?: boolean;
     /**
      * A reading ended with an answer to show: a draft, a refusal, or a file
      * of the list that is gone. A cancelled dialog is none.
@@ -338,6 +332,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeFocused = false;
     profileChosen = undefined;
     worksIn = undefined;
+    asked = undefined;
   });
   const filterContext: FilterContext = $derived({
     visiblePage: pdfShown ? visiblePage : undefined,
@@ -534,98 +529,70 @@ SPDX-License-Identifier: GPL-3.0-or-later
           });
   });
 
-  // The further occurrence offered below a section, where the list of the
-  // occurrences of its group ends: the same the menu offers for the section
-  // around it.
-  //
-  // | Section                                         | Button below it       |
-  // | ----------------------------------------------- | --------------------- |
-  // | of a group that stands once, or the invoice     | none                  |
-  // | an occurrence, another of its group follows     | none                  |
-  // | the last occurrence shown of its group          | a further one         |
-  // | the last, nothing is demanded in the group      | none: the menu offers |
-  // |                                                 | its terms to choose   |
-  function furtherAt(
-    list: readonly FormSection[],
-    section: FormSection,
-    around: readonly GroupStep[],
-  ): GroupOffer | undefined {
-    const step = section.step;
-    const next = list[list.indexOf(section) + 1];
-    if (
-      draft === undefined ||
-      step === undefined ||
-      step.index === null ||
-      next?.step?.group === step.group
-    ) {
-      return undefined;
-    }
-    return offerOf(around, draft.slots, draft.profile).further.find(
-      (offer) => offer.identifier === step.groupIdentifier && offer.demanded.length > 0,
-    );
-  }
+  // The occurrences the core says can be discarded whole, by their keys.
+  const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
 
-  // The occurrence that is discarded: the innermost one the section worked
-  // in is or stands in, of those the core says can be discarded.
-  //
-  // | Section worked in                            | Discarded                 |
-  // | -------------------------------------------- | ------------------------- |
-  // | none, or the invoice, or a group that stands | nothing                   |
-  // | once outside every occurrence                |                           |
-  // | the last line, nothing read in it            | that line                 |
-  // | the item of that line (a group within it)    | that line                 |
-  // | an allowance of that line, the last of them  | the allowance, not the line |
-  // | a line something was read in, or not the last | nothing                  |
-  const discards = $derived.by(() => {
-    const canGo = new Set(draft?.discardable.map((within) => placeKey(0, within)));
-    for (let steps = addsTo.length; steps > 0; steps -= 1) {
-      const path = addsTo.slice(0, steps);
-      const last = path.at(-1);
-      const within = path.flatMap((step) =>
-        step.index === null ? [] : [{ group: step.group, index: step.index }],
-      );
-      if (last?.index !== null && canGo.has(placeKey(0, within))) {
-        return { path, within };
-      }
-    }
-    return undefined;
-  });
-
-  $effect.pre(() => {
-    discardable = discards !== undefined;
-  });
-
-  // What is asked before an occurrence that holds something is discarded:
+  // What is asked before an occurrence is discarded: the draft it stands in,
   // its name, and the values that go with it.
   let asked = $state<{
+    readonly draft: number;
     readonly within: readonly GroupOccurrence[];
     readonly title: string;
     readonly facts: Fact[];
   }>();
 
-  /**
-   * Discards the occurrence the section worked in is or stands in. One that
-   * holds values is discarded only after the user said so, shown what goes:
-   * nothing of it was read from the PDF, so nothing brings it back.
-   *
-   * | The occurrence                       | Done                                |
-   * | ------------------------------------ | ----------------------------------- |
-   * | none can be discarded                | nothing                             |
-   * | only empty fields                    | discarded at once                   |
-   * | fields with values                   | asked first, each value shown, the  |
-   * |                                      | name of a demanded one marked       |
-   * | asked, and confirmed                 | discarded                           |
-   * | asked, and cancelled or closed       | nothing                             |
-   */
-  export function discard(): void {
-    if (draft === undefined || discards === undefined) {
+  // The button at the heading of a section that discards it: only an
+  // occurrence the core says can go has one, so that it is seen at once
+  // which can, and what the button removes is the section it stands at.
+  //
+  // | Section                                        | Button at its heading |
+  // | ---------------------------------------------- | --------------------- |
+  // | the invoice, or a group that stands once       | none                  |
+  // | an occurrence that is not the last of its group | none                 |
+  // | an occurrence something was read in            | none                  |
+  // | the last occurrence, nothing read in it        | discards it, asking first |
+  function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
+    const within = occurrencesAlong(section.path);
+    if (section.step?.index == null || !discardable.has(occurrencesKey(within))) {
+      return undefined;
+    }
+    const title = sectionTitle(section);
+    return {
+      label: i18n.t('draft.discard.label', { section: title }),
+      hint: i18n.t('draft.discard.hint', { section: title }),
+      disabled: busy,
+      onclick: () => {
+        askToDiscard(section, within, title);
+      },
+    };
+  }
+
+  // Asks whether an occurrence is to be discarded, and shows what goes with
+  // it. It is asked every time, also of an empty one: nothing of it was read
+  // from the PDF, so nothing brings it back.
+  //
+  // | The occurrence, and the answer          | Done                             |
+  // | --------------------------------------- | -------------------------------- |
+  // | only empty fields                       | asked, told that it holds nothing |
+  // | fields with values, also in groups in it | asked, each value shown, the    |
+  // |                                         | name of a demanded one marked    |
+  // | confirmed                               | discarded                        |
+  // | cancelled or closed                     | nothing                          |
+  // | another file read while it is asked     | the question goes, nothing done  |
+  function askToDiscard(
+    section: FormSection,
+    within: readonly GroupOccurrence[],
+    title: string,
+  ): void {
+    if (draft === undefined) {
       return;
     }
-    const { path, within } = discards;
-    const key = pathKey(path);
     const { profile } = draft;
+    const steps = section.path.length;
     const facts = draft.slots
-      .filter((slot) => slot.entries.length > 0 && pathKey(slot.path.slice(0, path.length)) === key)
+      .filter(
+        (slot) => slot.entries.length > 0 && pathKey(slot.path.slice(0, steps)) === section.key,
+      )
       .map((slot): Fact => {
         const name = slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier);
         return {
@@ -636,15 +603,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
           value: slot.entries.map((entry) => formOf(slot).show(entry.text)).join(VALUES_TOGETHER),
         };
       });
-    if (facts.length === 0) {
-      void discardNow(within);
-    } else {
-      asked = { within, title: titleOf(path.at(-1)), facts };
-    }
+    asked = { draft: draft.id, within, title, facts };
   }
 
-  function discardNow(within: readonly GroupOccurrence[]): Promise<void> {
-    return change(WHOLE_DRAFT, (draftId) => discardDraftOccurrence(draftId, within));
+  // Discards what was asked about, in the draft it was asked for.
+  function discardAsked(): void {
+    const confirmed = asked;
+    asked = undefined;
+    if (confirmed !== undefined && shown?.draft.id === confirmed.draft) {
+      void change(WHOLE_DRAFT, () => discardDraftOccurrence(confirmed.draft, confirmed.within));
+    }
   }
 
   /**
@@ -1076,19 +1044,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : i18n.t('draft.candidate.onPage', { value, origin, page });
   }
 
-  // What removing does, said at the button. Where a rule of the profile
-  // demands the value, the hint says so first: it is what should stay.
+  // What removing does, said at the button, so that it is known before the
+  // click: a field the user added goes, with what was typed into it; a value
+  // read goes from the invoice and its field stays, to bring it back. Where a
+  // rule of the profile demands the value, the hint says so first: it is
+  // what should stay.
   //
-  // | Field                                      | Hint                        |
-  // | ------------------------------------------ | --------------------------- |
-  // | a term a rule demands there                | demanded, under the profile |
-  // | any other, or a number that is no term     | what removing does          |
+  // | Field                                      | Hint                           |
+  // | ------------------------------------------ | ------------------------------ |
+  // | added by the user                          | the field goes with its value  |
+  // | any other                                  | the value goes, the field stays |
+  // | a term a rule demands there                | that first, then one of these  |
   function removeHint(slot: DraftSlot): string {
+    const does = i18n.t(slot.added ? 'draft.hint.removeAdded' : 'draft.hint.remove');
     return draft !== undefined &&
       slot.term !== null &&
       demandedThere(slot.term.identifier, draft.profile)
-      ? i18n.t('draft.hint.removeRequired', { profile: i18n.t(PROFILE_KEYS[draft.profile]) })
-      : i18n.t('draft.hint.remove');
+      ? i18n.t('draft.hint.removeRequired', {
+          profile: i18n.t(PROFILE_KEYS[draft.profile]),
+          does,
+        })
+      : does;
   }
 
   function originText(slot: DraftSlot): string {
@@ -1223,33 +1199,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       help={groupHelpOf(inner)}
       keepsHelpPlace
       current={inner.key === addsToKey}
+      discard={discardOf(inner)}
       onenter={() => {
         worksIn = inner.path;
       }}
     >
       {@render sectionOf(inner)}
     </Section>
-    {@render furtherAfter(section.sections, inner, section.path)}
   {/each}
-{/snippet}
-{#snippet furtherAfter(
-  list: readonly FormSection[],
-  section: FormSection,
-  around: readonly GroupStep[],
-)}
-  {@const further = furtherAt(list, section, around)}
-  {#if further !== undefined}
-    <Button
-      wide
-      icon={Plus}
-      disabled={busy}
-      onclick={() => {
-        void add(further.demanded);
-      }}
-    >
-      {i18n.t('draft.add.further', { group: i18n.groupName(further.identifier) })}
-    </Button>
-  {/if}
 {/snippet}
 {#snippet placeActions(slot: DraftSlot)}
   <!-- Both stand at every field, so that a field does not change its width
@@ -1276,8 +1233,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-<!-- Asked before an occurrence with values is discarded. Closing it any
-     other way than by the button that discards leaves the draft as it is. -->
+<!-- Asked before an occurrence is discarded. Closing it any other way than
+     by the button that discards leaves the draft as it is. -->
 <Dialog
   bind:open={
     () => asked !== undefined,
@@ -1290,8 +1247,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   title={i18n.t('draft.discard.title', { section: asked?.title ?? '' })}
   closeLabel={i18n.t('draft.discard.cancel')}
 >
-  <Note tone="text">{i18n.t('draft.discard.text')}</Note>
-  <FactList facts={asked?.facts ?? []} />
+  {#if asked?.facts.length === 0}
+    <Note tone="text">{i18n.t('draft.discard.empty')}</Note>
+  {:else}
+    <Note tone="text">{i18n.t('draft.discard.text')}</Note>
+    <FactList facts={asked?.facts ?? []} />
+  {/if}
   {#snippet actions()}
     <Button
       onclick={() => {
@@ -1300,16 +1261,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     >
       {i18n.t('draft.discard.cancel')}
     </Button>
-    <Button
-      emphasis="primary"
-      onclick={() => {
-        const within = asked?.within;
-        asked = undefined;
-        if (within !== undefined) {
-          void discardNow(within);
-        }
-      }}
-    >
+    <Button emphasis="primary" onclick={discardAsked}>
       {i18n.t('draft.discard.confirm')}
     </Button>
   {/snippet}
@@ -1435,13 +1387,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 help={groupHelpOf(section)}
                 keepsHelpPlace
                 current={section.key === addsToKey}
+                discard={discardOf(section)}
                 onenter={() => {
                   worksIn = section.path;
                 }}
               >
                 {@render sectionOf(section)}
               </Section>
-              {@render furtherAfter(sections ?? [], section, [])}
             {/each}
           </FieldArea>
         {/if}

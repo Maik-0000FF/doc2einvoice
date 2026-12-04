@@ -43,7 +43,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     hint,
     layout = 'row',
-    wide = false,
     pressed,
     menu,
     badge,
@@ -74,12 +73,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * text, as on a ribbon.
      */
     layout?: 'row' | 'stacked';
-    /**
-     * The button spans the row it stands in, its icon and text at the start:
-     * the button at the end of a list that adds to it, as the model draws
-     * it, a button like any other and no placeholder for a row.
-     */
-    wide?: boolean;
     /** A button that switches something on and off: whether it is on. */
     pressed?: boolean | undefined;
     /**
@@ -114,7 +107,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class:control-button--icon={children === undefined}
     class:control-button--busy={busy}
     class:control-button--stacked={layout === 'stacked'}
-    class:control-button--wide={wide}
     {type}
     disabled={unavailable && !focused}
     aria-disabled={unavailable && focused ? true : undefined}
@@ -213,13 +205,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* A button that is only an icon is as high as one with text, and square. */
   .control-button--icon {
     padding: var(--space-xs);
-  }
-
-  /* At the end of a list: as wide as the list, the content at its start. */
-  .control-button--wide {
-    display: flex;
-    justify-content: flex-start;
-    width: 100%;
   }
 
   /* On a ribbon: the icon large above the text, the text small below, no

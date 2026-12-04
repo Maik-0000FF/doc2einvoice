@@ -42,7 +42,6 @@ const STATES: AppActionStates = {
   start: READY,
   open: READY,
   check: READY,
-  discard: { available: false, running: false },
   togglePdf: { available: false, running: false },
   pdfRight: { available: false, running: false },
   markFill: { available: false, running: false },

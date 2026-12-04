@@ -67,7 +67,7 @@ export interface Offer {
 }
 
 /** The occurrences a path names: those of its groups that repeat. */
-function occurrencesOf(path: readonly GroupStep[]): GroupOccurrence[] {
+export function occurrencesAlong(path: readonly GroupStep[]): GroupOccurrence[] {
   return path.flatMap((step) =>
     step.index === null ? [] : [{ group: step.group, index: step.index }],
   );
@@ -162,7 +162,7 @@ export function offerOf(
   profile: ProfileKind,
 ): Offer {
   const group = path.at(-1)?.group ?? null;
-  const within = occurrencesOf(path);
+  const within = occurrencesAlong(path);
   const { placed, begun, counted } = heldAt(path, slots);
   const last = path.at(-1);
   const around = path.slice(0, -1);
@@ -183,7 +183,7 @@ export function offerOf(
       // The section is an occurrence itself: a further one of its own group.
       ...(last === undefined || last.index === null
         ? []
-        : furtherOf(heldAt(around, slots).counted, occurrencesOf(around), profile).filter(
+        : furtherOf(heldAt(around, slots).counted, occurrencesAlong(around), profile).filter(
             (offer) => offer.identifier === last.groupIdentifier,
           )),
       ...furtherOf(counted, within, profile),

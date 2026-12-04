@@ -35,7 +35,6 @@ const ALL_READY: AppActionStates = {
   start: READY,
   open: READY,
   check: READY,
-  discard: READY,
   togglePdf: READY,
   pdfRight: READY,
   markFill: READY,

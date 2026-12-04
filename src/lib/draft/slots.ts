@@ -55,12 +55,20 @@ const PAGE_SEPARATOR = ', ';
  * the draft shows there, or will show once it is added.
  */
 export function placeKey(term: number, within: readonly GroupOccurrence[]): string {
-  return [
-    String(term),
-    ...within.map(
-      (occurrence) => `${String(occurrence.group)}${INDEX_SEPARATOR}${String(occurrence.index)}`,
-    ),
-  ].join(KEY_SEPARATOR);
+  return [String(term), ...within.map(occurrenceKey)].join(KEY_SEPARATOR);
+}
+
+function occurrenceKey(occurrence: GroupOccurrence): string {
+  return `${String(occurrence.group)}${INDEX_SEPARATOR}${String(occurrence.index)}`;
+}
+
+/**
+ * The key of an occurrence of a group that repeats, named by the
+ * occurrences around it and itself last: tells it from every other
+ * occurrence of the draft. A place has a key of its own (`placeKey`).
+ */
+export function occurrencesKey(within: readonly GroupOccurrence[]): string {
+  return within.map(occurrenceKey).join(KEY_SEPARATOR);
 }
 
 /** Tells the place apart from every other place of the draft. */

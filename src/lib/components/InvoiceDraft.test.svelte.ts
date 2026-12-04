@@ -33,23 +33,23 @@
 // | an added field that is empty                      | can be removed, and stays   |
 // |                                                   | under every filter          |
 //
-// Discarding the occurrence worked in.
+// Discarding an occurrence, and what removing says.
 //
 // | Done                                              | Offered, or done            |
 // | ------------------------------------------------- | --------------------------- |
-// | no section chosen, or one that cannot go          | not offered, nothing done   |
-// | the last line chosen, its fields empty            | offered; discarded at once  |
-// | the item of that line chosen (a group within)     | the line is discarded       |
-// | the last line holds a value                       | asked first, the value and  |
-// |                                                   | its name shown, a demanded  |
-// |                                                   | one marked                  |
+// | an occurrence the core says can go                | a button at its heading     |
+// | every other section                               | none                        |
+// | that button pressed, the fields empty             | asked, told it holds nothing |
+// | that button pressed, a field holds a value        | asked, the value and its    |
+// |                                                   | name shown, a demanded one  |
+// |                                                   | marked                      |
 // | asked, cancelled                                  | nothing discarded           |
 // | asked, confirmed                                  | discarded                   |
-// | a field a rule demands                            | its button to remove says so |
-// | below the last line                               | a button that adds a        |
-// |                                                   | further line: what every    |
-// |                                                   | line needs, at the next     |
-// |                                                   | count                       |
+// | another file read while it is asked               | the question goes           |
+// | the button that removes: an added field           | says the field goes         |
+// | the button that removes: a value read             | says the value goes and the |
+// |                                                   | field stays                 |
+// | the button that removes: a demanded value         | says that first             |
 //
 // The profile of the draft.
 //
@@ -189,7 +189,6 @@ let component:
       openRecent: (id: number) => void;
       togglePdf: () => void;
       add: (places: Addition) => Promise<void>;
-      discard: () => void;
     }
   | undefined;
 // A control outside the draft, to move the focus to.
@@ -783,40 +782,27 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     };
   }
 
-  let offered = false;
-
-  async function drawWith(id: number, slots: DraftSlot[]): Promise<void> {
+  /** A draft whose second line the core says can be discarded. */
+  function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
     const outcome = drafted(id, 1, slots);
     if (outcome.kind === 'drafted') {
       outcome.draft.discardable = [[{ group: 25, index: 1 }]];
-      // The core answers a change with the same draft, a revision on.
-      changed = { kind: 'changed', draft: { ...outcome.draft, revision: 1 } };
     }
-    answers.push(outcome);
-    component = mount(InvoiceDraft, {
-      target,
-      props: {
-        get discardable() {
-          return offered;
-        },
-        set discardable(can: boolean) {
-          offered = can;
-        },
-      },
-    });
+    return outcome;
+  }
+
+  async function drawWith(id: number, slots: DraftSlot[]): Promise<void> {
+    answers.push(withSecondLine(id, slots));
+    component = mount(InvoiceDraft, { target });
     flushSync();
     await readNext();
   }
 
-  /** Works in the section whose heading has the title. */
-  function workIn(title: string): void {
-    [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')]
-      .filter((each) => each.querySelector('.section__title')?.textContent === title)
-      .at(-1)
-      ?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    flushSync();
-  }
-
+  /** The buttons that discard a section, by their names. */
+  const discardButtons = (): HTMLButtonElement[] =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => each.getAttribute('aria-label')?.startsWith('Discard ') === true,
+    );
   const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
   function press(name: string): void {
     [...(dialog()?.querySelectorAll('button') ?? [])]
@@ -825,67 +811,71 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     flushSync();
   }
 
-  it('offers nothing before a section that can go is worked in', async () => {
+  it('offers it at the heading of the occurrence that can go, and nowhere else', async () => {
     await drawWith(71, [itemName(0, 'First'), itemName(1)]);
-    expect(offered).toBe(false);
-    component?.discard();
-    expect(discarded).toEqual([]);
 
-    workIn('Invoice line 1');
-    expect(offered).toBe(false);
+    expect(discardButtons().map((each) => each.getAttribute('aria-label'))).toEqual([
+      'Discard Invoice line 2',
+    ]);
   });
 
-  it('discards an empty occurrence at once, also from a group within it', async () => {
+  it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
     await drawWith(72, [itemName(0, 'First'), itemName(1)]);
-    workIn('Item information');
-    expect(offered).toBe(true);
 
-    component?.discard();
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('Discard Invoice line 2?');
+    expect(dialog()?.textContent).toContain('It holds no entries.');
+    expect(discarded).toEqual([]);
+
+    press('Discard');
     await tick();
-
     expect(dialog()).toBeNull();
     expect(discarded).toEqual(['25#1']);
   });
 
-  it('asks before it discards an occurrence that holds a value', async () => {
+  it('shows the values that go, and discards nothing where it is cancelled', async () => {
     await drawWith(73, [itemName(0, 'First'), itemName(1, 'Typed')]);
-    workIn('Invoice line 2');
 
-    component?.discard();
+    discardButtons()[0]?.click();
     flushSync();
-    expect(dialog()?.textContent).toContain('Discard Invoice line 2?');
     expect(dialog()?.textContent).toContain('Item name (required)');
     expect(dialog()?.textContent).toContain('Typed');
     press('Cancel');
     expect(dialog()).toBeNull();
     expect(discarded).toEqual([]);
+  });
 
-    component?.discard();
+  it('drops the question once another file is read', async () => {
+    await drawWith(74, [itemName(0, 'First'), itemName(1)]);
+    answers.push(drafted(75, 1, [READ_NUMBER]));
+
+    discardButtons()[0]?.click();
     flushSync();
-    press('Discard');
-    await tick();
-    expect(discarded).toEqual(['25#1']);
+    expect(dialog()).not.toBeNull();
+    await readNext();
+
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual([]);
   });
 
-  it('adds a further occurrence from the button below the last one', async () => {
-    await drawWith(75, [itemName(0, 'First'), itemName(1, 'Second')]);
-    const further = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
-      (each) => each.textContent.trim() === 'Another: Invoice line',
-    );
-    expect(further).toHaveLength(1);
-
-    further[0]?.click();
-    await vi.runAllTimersAsync();
-
-    // What every line needs under EN 16931, in the order of the standard.
-    expect(addedTerms).toEqual([126, 129, 130, 131, 146, 151, 153]);
-  });
-
-  it('says at the button to remove that a rule demands the value', async () => {
-    await drawWith(74, [READ_NUMBER, itemName(0, 'First')]);
+  it('says at the button that removes what it does, a demand first', async () => {
+    const read: DraftSlot = {
+      ...READ_NUMBER,
+      number: 9,
+      term: { identifier: 'BT-9', dataType: 'date' },
+    };
+    await drawWith(76, [READ_NUMBER, read, itemName(0, 'First')]);
     const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
 
-    expect(hints.some((hint) => hint.startsWith('Required in EN 16931'))).toBe(true);
+    // A value read that no rule demands: the value goes, the field stays.
+    expect(hints.some((hint) => hint.startsWith('Takes the value out of the invoice.'))).toBe(true);
+    // An added field a rule demands: the demand, then that the field goes.
+    expect(
+      hints.some(
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('with what it holds.'),
+      ),
+    ).toBe(true);
   });
 });
 

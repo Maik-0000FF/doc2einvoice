@@ -12,7 +12,8 @@
 //! draft, to be shown and brought back, never to be made into an invoice.
 //!
 //! A place the user adds holds nothing: it is kept beside the draft as well,
-//! shown empty until a value is set there, and goes when it is removed empty.
+//! shown empty until a value is set there, and goes when it is removed, with
+//! the value the user set there.
 //!
 //! The last occurrence of a repeatable group, such as an invoice line added
 //! by mistake, is discarded whole where nothing was read in it: no other
@@ -141,14 +142,16 @@ impl From<Misplacement> for EditError {
 /// | add, a number that is no term (0, 4, 9999)                | refused: unknown term                          |
 /// | add, the term does not stand at the occurrences named     | refused: misplaced                             |
 /// | set at an added place                                     | the value of the user; set aside: nothing; still added |
-/// | remove at an added place that holds a value               | nothing stands there; still added, shown empty |
+/// | remove at an added place that holds a value               | gone, the value with it: not added, nothing set aside |
 /// | remove at an added place that holds nothing               | gone: not added, nothing set aside             |
 /// | restore at an added place after set                       | nothing stands there; still added              |
 /// | restore at an added place never filled                    | refused: nothing to restore                    |
 ///
 /// Nothing was read at an added place: a place is added only where nothing
 /// stands and nothing is set aside, so what is set aside for it later is
-/// nothing. Removing it empty therefore loses no value.
+/// nothing. Removing it therefore loses no value that was read; the value
+/// the user set there goes with the place, which is what removing a place
+/// the user added means.
 ///
 /// The revision counts only a change of what stands at the place, of what is
 /// set aside for it, or of whether it is added. A refused change changes
@@ -178,11 +181,12 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
             });
         }
         Change::Remove => {
-            if !before.entries.is_empty() {
-                set_aside(held, slot);
-            } else if before.added {
+            if before.added {
+                let _users = take_out(held, slot);
                 held.added.remove(slot);
                 held.read.remove(slot);
+            } else if !before.entries.is_empty() {
+                set_aside(held, slot);
             } else if before.read.is_none() {
                 return Err(EditError::NothingThere);
             }
@@ -782,7 +786,7 @@ mod tests {
     }
 
     #[test]
-    fn an_added_place_stays_added_while_it_is_filled_and_emptied() {
+    fn an_added_place_stays_added_while_it_is_filled_and_restored() {
         let name = slot(bt::ITEM_NAME, &[LINE]);
         let item = users(bt::ITEM_NAME, &[LINE], "Item");
         let mut held = held(Vec::new());
@@ -793,13 +797,8 @@ mod tests {
             Ok(added(2, vec![item], Some(Vec::new())))
         );
         assert_eq!(
-            apply(&mut held, &name, Change::Remove),
-            Ok(added(3, Vec::new(), Some(Vec::new())))
-        );
-        let _set = apply(&mut held, &name, set("Item"));
-        assert_eq!(
             apply(&mut held, &name, Change::Restore),
-            Ok(added(5, Vec::new(), None))
+            Ok(added(3, Vec::new(), None))
         );
         assert_eq!(
             apply(&mut held, &name, Change::Restore),
@@ -808,14 +807,13 @@ mod tests {
     }
 
     #[test]
-    fn an_added_place_removed_empty_is_gone() {
+    fn an_added_place_removed_is_gone_with_its_value() {
         let name = slot(bt::ITEM_NAME, &[LINE]);
-        for filled_before in [false, true] {
+        for filled in [false, true] {
             let mut held = held(Vec::new());
             let _added = apply(&mut held, &name, Change::Add);
-            if filled_before {
+            if filled {
                 let _set = apply(&mut held, &name, set("Item"));
-                let _emptied = apply(&mut held, &name, Change::Remove);
             }
             let revision = held.revision;
 
@@ -823,6 +821,7 @@ mod tests {
                 apply(&mut held, &name, Change::Remove),
                 Ok(state(revision + 1, Vec::new(), None))
             );
+            assert_eq!(held.draft.entries, []);
             assert!(held.added.is_empty());
             assert!(held.read.is_empty());
             // Nothing is there any more to remove.
