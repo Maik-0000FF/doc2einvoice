@@ -55,7 +55,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     togglePdf: () => void;
     add: (places: Addition) => Promise<void>;
   }>();
-  // What can be added to the draft shown, as the ribbon lists it.
+  // What can be added to the draft shown, as the ribbon lists it. Under the
+  // start page the draft stays loaded but is not seen: nothing is listed
+  // then, so that nothing is added to a form out of sight.
   let additions = $state<readonly MenuEntry<Addition>[]>([]);
   let checking = $state<boolean>(false);
   let reading = $state<boolean>(false);
@@ -252,7 +254,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onaction={act}
       {recent}
       onrecent={openRecent}
-      {additions}
+      additions={startShown ? [] : additions}
       onadd={(places: Addition) => {
         void draft?.add(places);
       }}

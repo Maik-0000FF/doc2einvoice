@@ -18,6 +18,9 @@
 // | ------------------------------------------------- | --------------------------- |
 // | a draft read, no field touched                    | what the invoice lacks      |
 // | the focus was in a field of a group, then left    | what that group lacks       |
+// | a term of the invoice added, its section closed   | that section opened, the    |
+// |                                                   | field focused               |
+// | another file read while an entry is added         | no further place asked for  |
 // | an entry added                                    | the core asked for each of  |
 // |                                                   | its places; the section of  |
 // |                                                   | the first opened, its field |
@@ -62,6 +65,10 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
 
+// What the core answers to a place added; at once with `changed` unless a
+// test holds the answer back.
+let addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+
 // What the core answers to a change, once a test sets it.
 let changed: EditOutcome = { kind: 'superseded' };
 
@@ -75,7 +82,7 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
   removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
   addDraftPlace: (place: { term: number }): Promise<EditOutcome> => {
     addedTerms.push(place.term);
-    return Promise.resolve(changed);
+    return addAnswer();
   },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
 }));
@@ -205,6 +212,7 @@ afterEach(() => {
   outside.remove();
   answers.length = 0;
   addedTerms.length = 0;
+  addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -592,6 +600,55 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(sellerHeading()?.getAttribute('aria-expanded')).toBe('true');
     expect(fieldOf('BT-28')).not.toBeNull();
     expect(document.activeElement).toBe(fieldOf('BT-28'));
+  });
+
+  it('opens the section of the invoice for a term of the invoice itself', async () => {
+    answers.push(drafted(64, 1, [READ_NUMBER]));
+    mountDraft();
+    await readNext();
+    const invoice = target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    invoice?.click();
+    flushSync();
+    expect(invoice?.getAttribute('aria-expanded')).toBe('false');
+    const issueDate: DraftSlot = {
+      ...READ_NUMBER,
+      number: 2,
+      term: { identifier: 'BT-2', dataType: 'date' },
+      entries: [],
+      added: true,
+    };
+    const after = drafted(64, 1, [READ_NUMBER, issueDate]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    await component?.add([{ term: 2, identifier: 'BT-2', within: [] }]);
+    flushSync();
+
+    expect(invoice?.getAttribute('aria-expanded')).toBe('true');
+    expect(fieldOf('BT-2')).not.toBeNull();
+    expect(document.activeElement).toBe(fieldOf('BT-2'));
+  });
+
+  it('adds no further place once another file is read', async () => {
+    answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]), drafted(66, 1, [READ_NUMBER]));
+    mountDraft();
+    await readNext();
+    let answer: (outcome: EditOutcome) => void = () => undefined;
+    addAnswer = (): Promise<EditOutcome> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+
+    const adding = component?.add([
+      { term: 28, identifier: 'BT-28', within: [] },
+      { term: 29, identifier: 'BT-29', within: [] },
+    ]);
+    await readNext();
+    answer({ kind: 'superseded' });
+    await adding;
+
+    expect(addedTerms).toEqual([28]);
   });
 
   it('lets an added field that is empty be removed, and keeps it under a filter', async () => {

@@ -103,7 +103,7 @@ describe('Section', () => {
     expect(heading()?.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('reports that its heading took the focus', () => {
+  it('reports that the user came to it, by the focus or by a click', () => {
     let focused = 0;
     target = document.createElement('div');
     document.body.append(target);
@@ -113,7 +113,7 @@ describe('Section', () => {
         key: 'fourth',
         title: 'Theme',
         children: ROWS,
-        onfocus: () => {
+        onenter: () => {
           focused += 1;
         },
       },
@@ -122,6 +122,9 @@ describe('Section', () => {
 
     heading()?.focus();
     expect(focused).toBe(1);
+    // A click alone gives no focus here, as in some browsers.
+    heading()?.click();
+    expect(focused).toBe(2);
   });
 });
 

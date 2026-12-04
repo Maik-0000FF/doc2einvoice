@@ -15,8 +15,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the edge, and what it holds on the right; its content below, drawn only
   // while it is open. It starts open; what the user chose is kept by its
   // key (sections.svelte.ts), and can be opened from outside. The heading
-  // is a row of a list (states.css, kind `item`); its level says how deep the section
-  // stands.
+  // is a row of a list (states.css, kind `item`); its level says how deep
+  // the section stands.
   // Given a help, the mark that opens it stands beside the heading, not in
   // it: the heading holds only the row that opens and closes the section, so
   // that it is named by its title alone. Where sections with and without a
@@ -37,7 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aside,
     help,
     keepsHelpPlace = false,
-    onfocus,
+    onenter,
     children,
   }: {
     /** What the section is remembered by; the title changes with the language. */
@@ -60,8 +60,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       | undefined;
     /** Whether a section without a help keeps the place of the mark free. */
     keepsHelpPlace?: boolean;
-    /** The heading took the focus: the section is the one worked on. */
-    onfocus?: (() => void) | undefined;
+    /**
+     * The user came to the section: its heading took the focus or was
+     * clicked. Both are reported, since a click gives a button the focus in
+     * some browsers only.
+     */
+    onenter?: (() => void) | undefined;
     children: Snippet;
   } = $props();
 
@@ -81,9 +85,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        {onfocus}
+        onfocus={onenter}
         onclick={() => {
           setSectionOpen(key, !open);
+          onenter?.();
         }}
       >
         <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />

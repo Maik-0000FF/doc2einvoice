@@ -515,15 +515,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * Adds the places of an entry of `additions` to the draft, in turn, and
    * gives the field of the first the focus: its sections are opened, and it
    * is scrolled into view as the focus does.
+   *
+   * | While the places are added                | Done                              |
+   * | ----------------------------------------- | --------------------------------- |
+   * | the draft stays the one shown             | every place, then the focus       |
+   * | another file is read                      | no further place: the entry was   |
+   * |                                           | chosen for the draft before       |
+   * | the field is a term of the invoice itself | the section of the invoice opened |
+   * | the field stands in groups                | the invoice and each group opened |
    */
   export async function add(places: Addition): Promise<void> {
+    const addedTo = shown?.draft.id;
     for (const place of places) {
-      await change(placeKey(place.term, place.within), (draftId) =>
-        addDraftPlace({ draft: draftId, term: place.term, within: place.within }),
+      if (addedTo === undefined || shown?.draft.id !== addedTo) {
+        return;
+      }
+      await change(placeKey(place.term, place.within), () =>
+        addDraftPlace({ draft: addedTo, term: place.term, within: place.within }),
       );
     }
     const [first] = places;
-    if (first === undefined) {
+    if (first === undefined || shown?.draft.id !== addedTo) {
       return;
     }
     const key = placeKey(first.term, first.within);
@@ -531,7 +543,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (path === undefined) {
       return;
     }
-    openSections(path.map((_step, index) => keyAt(pathKey(path.slice(0, index + 1)))));
+    // The invoice itself is a section as well: the path taken step by step,
+    // from no step on.
+    openSections(
+      Array.from({ length: path.length + 1 }, (_step, steps) =>
+        keyAt(pathKey(path.slice(0, steps))),
+      ),
+    );
     await tick();
     for (const field of formPane?.querySelectorAll<HTMLElement>(FIELD) ?? []) {
       if (field.dataset['field'] === key) {
@@ -1053,7 +1071,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       aside={sectionAside(inner)}
       help={groupHelpOf(inner)}
       keepsHelpPlace
-      onfocus={() => {
+      onenter={() => {
         worksIn = inner.path;
       }}
     >
@@ -1205,7 +1223,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 aside={sectionAside(section)}
                 help={groupHelpOf(section)}
                 keepsHelpPlace
-                onfocus={() => {
+                onenter={() => {
                   worksIn = section.path;
                 }}
               >
