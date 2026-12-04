@@ -64,14 +64,28 @@ const AS_IT_IS: FieldForm = {
  * | nothing, or only spaces                    | as it is                        |
  */
 function codeForm(codes: readonly string[]): FieldForm {
+  const known = CODE_FORMS.get(codes);
+  if (known !== undefined) {
+    return known;
+  }
   // The codes by their letters without case; not by the rules of a language,
   // under which a letter of a code could turn into another.
   const written = new Map(codes.map((code) => [code.toLowerCase(), code]));
-  return {
+  const form: FieldForm = {
     show: (value) => value,
     read: (typed) => ({ value: written.get(typed.trim().toLowerCase()) ?? typed }),
   };
+  CODE_FORMS.set(codes, form);
+  return form;
 }
+
+/**
+ * The form of each list of codes, made once: a field asks for its form many
+ * times while it is drawn, and a list such as that of the units has
+ * thousands of codes. A list is told by itself, not by its codes: the lists
+ * of the standard are the same objects as long as the program runs.
+ */
+const CODE_FORMS = new WeakMap<readonly string[], FieldForm>();
 
 function numberForm(notation: string, places: number, strict: boolean): FieldForm {
   const example = showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES);

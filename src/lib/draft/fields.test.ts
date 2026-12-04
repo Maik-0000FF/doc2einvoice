@@ -54,6 +54,19 @@ describe('fieldForm', () => {
     expect(form.show(read)).toBe(read);
   });
 
+  it('makes the form of a list once, and that of another list apart from it', () => {
+    const countries = ['DE', 'FR'];
+    const currencies = ['EUR'];
+
+    expect(fieldForm('code', NOTATION, false, countries)).toBe(
+      fieldForm('code', 'en-GB', true, countries),
+    );
+    expect(fieldForm('code', NOTATION, false, currencies)).not.toBe(
+      fieldForm('code', NOTATION, false, countries),
+    );
+    expect(fieldForm('code', NOTATION, false, currencies).read('de')).toEqual({ value: 'de' });
+  });
+
   it('reads a code as it is where its term has no list', () => {
     expect(fieldForm('code', NOTATION).read('de')).toEqual({ value: 'de' });
   });
