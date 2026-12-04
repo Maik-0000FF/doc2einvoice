@@ -319,7 +319,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {:else}
       <Section key="pdf" title={i18n.t('settings.pdfSection')}>
         <SettingsRow
-          label={i18n.t('settings.pdfSide')}
+          label={i18n.t('settings.side')}
           hint={i18n.t('settings.pdfSideHint')}
           names="group"
         >
@@ -358,7 +358,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {/snippet}
         </SettingsRow>
         <SettingsRow
-          label={i18n.t('settings.outlineSide')}
+          label={i18n.t('settings.side')}
           hint={i18n.t('settings.outlineSideHint')}
           names="group"
         >

@@ -74,6 +74,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onPosition = position;
   }
 
+  // Where the row the keys were on is gone, the row that took its place
+  // is the one they are on from then on: the row that went does not take
+  // the place back when it comes again.
+  $effect.pre(() => {
+    if (onKey !== undefined && !rows.some((row) => row.key === onKey)) {
+      untrack(() => {
+        standOn(at);
+      });
+    }
+  });
+
   function focusRow(position: number): void {
     standOn(position);
     list?.querySelectorAll<HTMLElement>(ROW)[position]?.focus();

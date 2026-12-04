@@ -41,8 +41,13 @@ function tabStop(): string | undefined {
     ?.textContent.trim();
 }
 
+// What the elements bring into view with before the test, given back after
+// it: the test environment draws nothing and has none of its own.
+let scrollBefore: PropertyDescriptor | undefined;
+
 beforeEach(() => {
   scrolled = [];
+  scrollBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement): void {
     scrolled.push(this.textContent.trim());
   };
@@ -73,6 +78,11 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
+  if (scrollBefore === undefined) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  } else {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollBefore);
+  }
 });
 
 describe('Tree and the row it shows', () => {
@@ -94,6 +104,18 @@ describe('Tree and the row the keys are on', () => {
     expect(tabStop()).toBe('Buyer');
 
     rows = rows.filter((each) => each.key !== 'Buyer');
+    flushSync();
+    expect(tabStop()).toBe('Lines');
+  });
+
+  it('keeps it at the row it moved to when the row that went comes back', () => {
+    const before = rows;
+    drawn()[2]?.focus();
+    flushSync();
+
+    rows = rows.filter((each) => each.key !== 'Buyer');
+    flushSync();
+    rows = before;
     flushSync();
     expect(tabStop()).toBe('Lines');
   });

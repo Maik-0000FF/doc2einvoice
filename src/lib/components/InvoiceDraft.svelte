@@ -277,10 +277,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | on      | narrower                                    | hidden  |
   // | on      | not measured yet, or the tokens unknown     | shown   |
   //
-  // The least width of the rest is handed to the grid in pixels as well:
-  // the splitter reads it from there, and it cannot read a sum in CSS.
+  // The least widths of the outline and of the rest are handed to its
+  // splitter in pixels as well: it cannot read a sum in CSS, and it learns
+  // so that they changed, as when the PDF is shown or hidden.
   let frame = $state<HTMLElement>();
-  let outlineRestLeast = $state<number>();
+  let outlineLeast = $state<{ readonly first: number; readonly second: number }>();
   const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
 
   function measureFrame(): void {
@@ -293,7 +294,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const gutter = least(SPLIT_GUTTER);
     const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
     outlineRoom = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
-    outlineRestLeast = Number.isNaN(rest) ? undefined : rest;
+    const pane = least(OUTLINE_LEAST);
+    outlineLeast =
+      Number.isNaN(pane) || Number.isNaN(rest)
+        ? undefined
+        : outlineRight
+          ? { first: rest, second: pane }
+          : { first: pane, second: rest };
   }
 
   $effect(() => {
@@ -664,6 +671,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a section that one stands in             | the fainter bar                    |
   // | a field                                  | the name of its term; the name     |
   // |                                          | with the identifier as its hint    |
+  // | a field of a place without a term        | its number, also as its hint       |
   // | a field with a problem                   | a mark at its end                  |
   const outlineTree: TreeRow<OutlineTarget>[] = $derived(
     outlineRows(sections ?? [], rowOpen).map((row): TreeRow<OutlineTarget> => {
@@ -1701,6 +1709,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           () => outlineFirstShare, (first: number) => (outlineShare = outlineShareOf(first))
         }
         home={outlineHome}
+        least={outlineLeast}
         label={i18n.t('draft.outline.split')}
         onsettle={keepOutlineShare}
       />
@@ -1713,9 +1722,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class:draft__frame--outline-right={outlineShown && outlineRight}
       class:draft__frame--pdf={pdfShown}
       style:--outline-share={outlineFirstShare}
-      style:--outline-rest-min={outlineRestLeast === undefined
-        ? undefined
-        : `${String(outlineRestLeast)}px`}
       bind:this={frame}
     >
       {#if outlineShown && !outlineRight}
@@ -1778,9 +1784,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      form: the side on the left takes its share of the width, the one on the
      right the rest, and neither goes below its least width. The rest needs
      the least width of the form, and that of the PDF with its gutter where
-     the PDF is shown; the script sets it in pixels once it is measured, for
-     the splitter, and the sum here stands until then. Without the outline
-     the panes take the whole width. */
+     the PDF is shown. Without the outline the panes take the whole width. */
   .draft__frame {
     --outline-rest-min: var(--form-pane-min-width);
 
