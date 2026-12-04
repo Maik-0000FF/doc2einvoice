@@ -22,6 +22,7 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
     settable: true,
     entries: [],
     read: null,
+    added: false,
     problems: [],
     adjustment: null,
     ...part,

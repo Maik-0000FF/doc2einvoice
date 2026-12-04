@@ -13,8 +13,9 @@
 use std::collections::BTreeMap;
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, DataType, Entry, Location, Occurrence, Origin, ProblemKind,
-    Scheme, Subject, Term, group_by_number, group_chain, group_id, stands_at, term_by_number,
+    Adjustment, AdjustmentReason, DataType, Entry, GROUPS, Location, Occurrence, Origin,
+    ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id, stands_at,
+    term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use doc2einvoice_validation::{Duty, Need, Subject as RuleSubject, category_of};
@@ -178,6 +179,7 @@ impl InvoiceDraft {
     /// | holds values                                             | yes, with them                  |
     /// | was changed by the user and holds nothing now            | yes, with what was read         |
     /// | lacks a value the conversion asks for                    | yes, empty, with the problem    |
+    /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
     /// | lacked a value, the profile changed, never filled        | no                              |
     /// | a problem concerns a group                               | no place: among the group problems |
@@ -192,6 +194,9 @@ impl InvoiceDraft {
         for (slot, read) in &held.read {
             slot_at(&mut slots, slot.term, &slot.within).read =
                 Some(read.iter().map(DraftEntry::of).collect());
+        }
+        for slot in &held.added {
+            slot_at(&mut slots, slot.term, &slot.within).added = true;
         }
         let mut group_problems = Vec::new();
         let conversion = match converted {
@@ -294,6 +299,9 @@ pub struct DraftSlot {
     /// user was found on no page: where its place is marked on a page is
     /// told by these.
     pub read: Option<Vec<DraftEntry>>,
+    /// Whether the user added the place to fill it. Such a place is shown
+    /// though it holds nothing, and goes when it is removed empty.
+    pub added: bool,
     /// What keeps the value of the place from going into an invoice, each
     /// kind once.
     pub problems: Vec<ProblemKindView>,
@@ -312,6 +320,7 @@ impl DraftSlot {
             settable: stands_at(term, within).is_ok(),
             entries: Vec::new(),
             read: None,
+            added: false,
             problems: Vec::new(),
             adjustment: None,
         }
@@ -746,6 +755,79 @@ impl KnownTerm {
     }
 }
 
+/// Where the business terms and groups of the standard stand, for the
+/// interface to tell what can be added to a draft: the terms of a group that
+/// are not shown, and the groups within it that are not.
+///
+/// It is the same for every draft and written once, next to the bindings,
+/// not sent with a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StructureView {
+    /// Every business group, by number.
+    pub groups: Vec<PlacedGroup>,
+    /// Every business term, by number: the order the form shows the terms of
+    /// a group in.
+    pub terms: Vec<PlacedTerm>,
+}
+
+impl StructureView {
+    /// The structure after the tables of the model.
+    #[must_use]
+    pub fn of_the_standard() -> Self {
+        Self {
+            groups: GROUPS
+                .iter()
+                .map(|group| PlacedGroup {
+                    number: group.number,
+                    identifier: group.id(),
+                    parent: group.parent,
+                    repeatable: group.repeatable,
+                })
+                .collect(),
+            terms: TERMS
+                .iter()
+                .map(|term| PlacedTerm {
+                    number: term.number,
+                    identifier: term.id(),
+                    group: term.group,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A business group with its place among the groups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlacedGroup {
+    /// The number, 25 for BG-25, as an occurrence names it.
+    pub number: u16,
+    /// The identifier as the standard writes it, such as `BG-25`.
+    pub identifier: String,
+    /// The number of the group it stands in, none for a group of the invoice
+    /// itself.
+    pub parent: Option<u16>,
+    /// Whether it may occur more than once where it stands.
+    pub repeatable: bool,
+}
+
+/// A business term with the group it stands in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlacedTerm {
+    /// The number, 27 for BT-27, as a place names it.
+    pub number: u16,
+    /// The identifier as the standard writes it, such as `BT-27`.
+    pub identifier: String,
+    /// The number of the group it belongs to directly, none for a term of
+    /// the invoice itself.
+    pub group: Option<u16>,
+}
+
 /// One occurrence of a repeated business group, such as the second invoice
 /// line, as the interface is given it and names it back in a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1006,8 +1088,8 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
         DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
-        GroupStep, InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes,
-        path_of,
+        GroupStep, InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView,
+        StructureView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::drafting::conversion::Converted;
@@ -1673,6 +1755,49 @@ mod tests {
     /// The file the demands of the rules are written to, for the help of a
     /// field to say whether and when its value is required.
     const DUTIES_FILE: &str = "duties.json";
+
+    /// The file the places of the terms and groups are written to, for the
+    /// form to tell what can be added to a draft.
+    const STRUCTURE_FILE: &str = "structure.json";
+
+    #[test]
+    fn the_places_of_terms_and_groups_are_written_for_the_interface() -> io::Result<()> {
+        let structure = StructureView::of_the_standard();
+
+        // Every term and group is placed in a group the file names.
+        let named = |group: &Option<u16>| {
+            group.is_none_or(|number| structure.groups.iter().any(|group| group.number == number))
+        };
+        assert!(structure.terms.iter().all(|term| named(&term.group)));
+        assert!(structure.groups.iter().all(|group| named(&group.parent)));
+
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(STRUCTURE_FILE),
+            format!("{}\n", serde_json::to_string_pretty(&structure)?),
+        )
+    }
+
+    #[test]
+    fn a_place_the_user_added_is_shown_empty_and_named_as_added() {
+        let name = Slot {
+            term: bt::ITEM_NAME,
+            within: vec![at(bg::LINE, 0)],
+        };
+        let mut added = held(vec![entry(bt::INVOICE_NUMBER, &[], "RE-1")]);
+        added.added.insert(name);
+
+        let view = shown(&added);
+
+        let marks: Vec<(u16, bool, usize)> = view
+            .slots
+            .iter()
+            .map(|slot| (slot.number, slot.added, slot.entries.len()))
+            .collect();
+        assert_eq!(
+            marks,
+            [(bt::INVOICE_NUMBER, false, 1), (bt::ITEM_NAME, true, 0)]
+        );
+    }
 
     #[test]
     fn the_demands_of_the_rules_are_written_for_the_interface() -> io::Result<()> {

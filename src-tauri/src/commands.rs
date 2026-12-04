@@ -224,6 +224,17 @@ pub async fn restore_draft_value(
     change_draft(app, draft, term, within, Change::Restore).await
 }
 
+/// Adds a place to the draft named, empty, for the user to fill.
+#[tauri::command]
+pub async fn add_draft_place(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    change_draft(app, draft, term, within, Change::Add).await
+}
+
 /// Writes the draft named for another profile.
 #[tauri::command]
 pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind) -> EditOutcome {

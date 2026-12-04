@@ -1,0 +1,1018 @@
+{
+  "groups": [
+    {
+      "number": 1,
+      "identifier": "BG-1",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 2,
+      "identifier": "BG-2",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 3,
+      "identifier": "BG-3",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 4,
+      "identifier": "BG-4",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 5,
+      "identifier": "BG-5",
+      "parent": 4,
+      "repeatable": false
+    },
+    {
+      "number": 6,
+      "identifier": "BG-6",
+      "parent": 4,
+      "repeatable": false
+    },
+    {
+      "number": 7,
+      "identifier": "BG-7",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 8,
+      "identifier": "BG-8",
+      "parent": 7,
+      "repeatable": false
+    },
+    {
+      "number": 9,
+      "identifier": "BG-9",
+      "parent": 7,
+      "repeatable": false
+    },
+    {
+      "number": 10,
+      "identifier": "BG-10",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 11,
+      "identifier": "BG-11",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 12,
+      "identifier": "BG-12",
+      "parent": 11,
+      "repeatable": false
+    },
+    {
+      "number": 13,
+      "identifier": "BG-13",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 14,
+      "identifier": "BG-14",
+      "parent": 13,
+      "repeatable": false
+    },
+    {
+      "number": 15,
+      "identifier": "BG-15",
+      "parent": 13,
+      "repeatable": false
+    },
+    {
+      "number": 16,
+      "identifier": "BG-16",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 17,
+      "identifier": "BG-17",
+      "parent": 16,
+      "repeatable": true
+    },
+    {
+      "number": 18,
+      "identifier": "BG-18",
+      "parent": 16,
+      "repeatable": false
+    },
+    {
+      "number": 19,
+      "identifier": "BG-19",
+      "parent": 16,
+      "repeatable": false
+    },
+    {
+      "number": 20,
+      "identifier": "BG-20",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 21,
+      "identifier": "BG-21",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 22,
+      "identifier": "BG-22",
+      "parent": null,
+      "repeatable": false
+    },
+    {
+      "number": 23,
+      "identifier": "BG-23",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 24,
+      "identifier": "BG-24",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 25,
+      "identifier": "BG-25",
+      "parent": null,
+      "repeatable": true
+    },
+    {
+      "number": 26,
+      "identifier": "BG-26",
+      "parent": 25,
+      "repeatable": false
+    },
+    {
+      "number": 27,
+      "identifier": "BG-27",
+      "parent": 25,
+      "repeatable": true
+    },
+    {
+      "number": 28,
+      "identifier": "BG-28",
+      "parent": 25,
+      "repeatable": true
+    },
+    {
+      "number": 29,
+      "identifier": "BG-29",
+      "parent": 25,
+      "repeatable": false
+    },
+    {
+      "number": 30,
+      "identifier": "BG-30",
+      "parent": 25,
+      "repeatable": false
+    },
+    {
+      "number": 31,
+      "identifier": "BG-31",
+      "parent": 25,
+      "repeatable": false
+    },
+    {
+      "number": 32,
+      "identifier": "BG-32",
+      "parent": 31,
+      "repeatable": true
+    }
+  ],
+  "terms": [
+    {
+      "number": 1,
+      "identifier": "BT-1",
+      "group": null
+    },
+    {
+      "number": 2,
+      "identifier": "BT-2",
+      "group": null
+    },
+    {
+      "number": 3,
+      "identifier": "BT-3",
+      "group": null
+    },
+    {
+      "number": 5,
+      "identifier": "BT-5",
+      "group": null
+    },
+    {
+      "number": 6,
+      "identifier": "BT-6",
+      "group": null
+    },
+    {
+      "number": 7,
+      "identifier": "BT-7",
+      "group": null
+    },
+    {
+      "number": 8,
+      "identifier": "BT-8",
+      "group": null
+    },
+    {
+      "number": 9,
+      "identifier": "BT-9",
+      "group": null
+    },
+    {
+      "number": 10,
+      "identifier": "BT-10",
+      "group": null
+    },
+    {
+      "number": 11,
+      "identifier": "BT-11",
+      "group": null
+    },
+    {
+      "number": 12,
+      "identifier": "BT-12",
+      "group": null
+    },
+    {
+      "number": 13,
+      "identifier": "BT-13",
+      "group": null
+    },
+    {
+      "number": 14,
+      "identifier": "BT-14",
+      "group": null
+    },
+    {
+      "number": 15,
+      "identifier": "BT-15",
+      "group": null
+    },
+    {
+      "number": 16,
+      "identifier": "BT-16",
+      "group": null
+    },
+    {
+      "number": 17,
+      "identifier": "BT-17",
+      "group": null
+    },
+    {
+      "number": 18,
+      "identifier": "BT-18",
+      "group": null
+    },
+    {
+      "number": 19,
+      "identifier": "BT-19",
+      "group": null
+    },
+    {
+      "number": 20,
+      "identifier": "BT-20",
+      "group": null
+    },
+    {
+      "number": 21,
+      "identifier": "BT-21",
+      "group": 1
+    },
+    {
+      "number": 22,
+      "identifier": "BT-22",
+      "group": 1
+    },
+    {
+      "number": 23,
+      "identifier": "BT-23",
+      "group": 2
+    },
+    {
+      "number": 24,
+      "identifier": "BT-24",
+      "group": 2
+    },
+    {
+      "number": 25,
+      "identifier": "BT-25",
+      "group": 3
+    },
+    {
+      "number": 26,
+      "identifier": "BT-26",
+      "group": 3
+    },
+    {
+      "number": 27,
+      "identifier": "BT-27",
+      "group": 4
+    },
+    {
+      "number": 28,
+      "identifier": "BT-28",
+      "group": 4
+    },
+    {
+      "number": 29,
+      "identifier": "BT-29",
+      "group": 4
+    },
+    {
+      "number": 30,
+      "identifier": "BT-30",
+      "group": 4
+    },
+    {
+      "number": 31,
+      "identifier": "BT-31",
+      "group": 4
+    },
+    {
+      "number": 32,
+      "identifier": "BT-32",
+      "group": 4
+    },
+    {
+      "number": 33,
+      "identifier": "BT-33",
+      "group": 4
+    },
+    {
+      "number": 34,
+      "identifier": "BT-34",
+      "group": 4
+    },
+    {
+      "number": 35,
+      "identifier": "BT-35",
+      "group": 5
+    },
+    {
+      "number": 36,
+      "identifier": "BT-36",
+      "group": 5
+    },
+    {
+      "number": 37,
+      "identifier": "BT-37",
+      "group": 5
+    },
+    {
+      "number": 38,
+      "identifier": "BT-38",
+      "group": 5
+    },
+    {
+      "number": 39,
+      "identifier": "BT-39",
+      "group": 5
+    },
+    {
+      "number": 40,
+      "identifier": "BT-40",
+      "group": 5
+    },
+    {
+      "number": 41,
+      "identifier": "BT-41",
+      "group": 6
+    },
+    {
+      "number": 42,
+      "identifier": "BT-42",
+      "group": 6
+    },
+    {
+      "number": 43,
+      "identifier": "BT-43",
+      "group": 6
+    },
+    {
+      "number": 44,
+      "identifier": "BT-44",
+      "group": 7
+    },
+    {
+      "number": 45,
+      "identifier": "BT-45",
+      "group": 7
+    },
+    {
+      "number": 46,
+      "identifier": "BT-46",
+      "group": 7
+    },
+    {
+      "number": 47,
+      "identifier": "BT-47",
+      "group": 7
+    },
+    {
+      "number": 48,
+      "identifier": "BT-48",
+      "group": 7
+    },
+    {
+      "number": 49,
+      "identifier": "BT-49",
+      "group": 7
+    },
+    {
+      "number": 50,
+      "identifier": "BT-50",
+      "group": 8
+    },
+    {
+      "number": 51,
+      "identifier": "BT-51",
+      "group": 8
+    },
+    {
+      "number": 52,
+      "identifier": "BT-52",
+      "group": 8
+    },
+    {
+      "number": 53,
+      "identifier": "BT-53",
+      "group": 8
+    },
+    {
+      "number": 54,
+      "identifier": "BT-54",
+      "group": 8
+    },
+    {
+      "number": 55,
+      "identifier": "BT-55",
+      "group": 8
+    },
+    {
+      "number": 56,
+      "identifier": "BT-56",
+      "group": 9
+    },
+    {
+      "number": 57,
+      "identifier": "BT-57",
+      "group": 9
+    },
+    {
+      "number": 58,
+      "identifier": "BT-58",
+      "group": 9
+    },
+    {
+      "number": 59,
+      "identifier": "BT-59",
+      "group": 10
+    },
+    {
+      "number": 60,
+      "identifier": "BT-60",
+      "group": 10
+    },
+    {
+      "number": 61,
+      "identifier": "BT-61",
+      "group": 10
+    },
+    {
+      "number": 62,
+      "identifier": "BT-62",
+      "group": 11
+    },
+    {
+      "number": 63,
+      "identifier": "BT-63",
+      "group": 11
+    },
+    {
+      "number": 64,
+      "identifier": "BT-64",
+      "group": 12
+    },
+    {
+      "number": 65,
+      "identifier": "BT-65",
+      "group": 12
+    },
+    {
+      "number": 66,
+      "identifier": "BT-66",
+      "group": 12
+    },
+    {
+      "number": 67,
+      "identifier": "BT-67",
+      "group": 12
+    },
+    {
+      "number": 68,
+      "identifier": "BT-68",
+      "group": 12
+    },
+    {
+      "number": 69,
+      "identifier": "BT-69",
+      "group": 12
+    },
+    {
+      "number": 70,
+      "identifier": "BT-70",
+      "group": 13
+    },
+    {
+      "number": 71,
+      "identifier": "BT-71",
+      "group": 13
+    },
+    {
+      "number": 72,
+      "identifier": "BT-72",
+      "group": 13
+    },
+    {
+      "number": 73,
+      "identifier": "BT-73",
+      "group": 14
+    },
+    {
+      "number": 74,
+      "identifier": "BT-74",
+      "group": 14
+    },
+    {
+      "number": 75,
+      "identifier": "BT-75",
+      "group": 15
+    },
+    {
+      "number": 76,
+      "identifier": "BT-76",
+      "group": 15
+    },
+    {
+      "number": 77,
+      "identifier": "BT-77",
+      "group": 15
+    },
+    {
+      "number": 78,
+      "identifier": "BT-78",
+      "group": 15
+    },
+    {
+      "number": 79,
+      "identifier": "BT-79",
+      "group": 15
+    },
+    {
+      "number": 80,
+      "identifier": "BT-80",
+      "group": 15
+    },
+    {
+      "number": 81,
+      "identifier": "BT-81",
+      "group": 16
+    },
+    {
+      "number": 82,
+      "identifier": "BT-82",
+      "group": 16
+    },
+    {
+      "number": 83,
+      "identifier": "BT-83",
+      "group": 16
+    },
+    {
+      "number": 84,
+      "identifier": "BT-84",
+      "group": 17
+    },
+    {
+      "number": 85,
+      "identifier": "BT-85",
+      "group": 17
+    },
+    {
+      "number": 86,
+      "identifier": "BT-86",
+      "group": 17
+    },
+    {
+      "number": 87,
+      "identifier": "BT-87",
+      "group": 18
+    },
+    {
+      "number": 88,
+      "identifier": "BT-88",
+      "group": 18
+    },
+    {
+      "number": 89,
+      "identifier": "BT-89",
+      "group": 19
+    },
+    {
+      "number": 90,
+      "identifier": "BT-90",
+      "group": 19
+    },
+    {
+      "number": 91,
+      "identifier": "BT-91",
+      "group": 19
+    },
+    {
+      "number": 92,
+      "identifier": "BT-92",
+      "group": 20
+    },
+    {
+      "number": 93,
+      "identifier": "BT-93",
+      "group": 20
+    },
+    {
+      "number": 94,
+      "identifier": "BT-94",
+      "group": 20
+    },
+    {
+      "number": 95,
+      "identifier": "BT-95",
+      "group": 20
+    },
+    {
+      "number": 96,
+      "identifier": "BT-96",
+      "group": 20
+    },
+    {
+      "number": 97,
+      "identifier": "BT-97",
+      "group": 20
+    },
+    {
+      "number": 98,
+      "identifier": "BT-98",
+      "group": 20
+    },
+    {
+      "number": 99,
+      "identifier": "BT-99",
+      "group": 21
+    },
+    {
+      "number": 100,
+      "identifier": "BT-100",
+      "group": 21
+    },
+    {
+      "number": 101,
+      "identifier": "BT-101",
+      "group": 21
+    },
+    {
+      "number": 102,
+      "identifier": "BT-102",
+      "group": 21
+    },
+    {
+      "number": 103,
+      "identifier": "BT-103",
+      "group": 21
+    },
+    {
+      "number": 104,
+      "identifier": "BT-104",
+      "group": 21
+    },
+    {
+      "number": 105,
+      "identifier": "BT-105",
+      "group": 21
+    },
+    {
+      "number": 106,
+      "identifier": "BT-106",
+      "group": 22
+    },
+    {
+      "number": 107,
+      "identifier": "BT-107",
+      "group": 22
+    },
+    {
+      "number": 108,
+      "identifier": "BT-108",
+      "group": 22
+    },
+    {
+      "number": 109,
+      "identifier": "BT-109",
+      "group": 22
+    },
+    {
+      "number": 110,
+      "identifier": "BT-110",
+      "group": 22
+    },
+    {
+      "number": 111,
+      "identifier": "BT-111",
+      "group": 22
+    },
+    {
+      "number": 112,
+      "identifier": "BT-112",
+      "group": 22
+    },
+    {
+      "number": 113,
+      "identifier": "BT-113",
+      "group": 22
+    },
+    {
+      "number": 114,
+      "identifier": "BT-114",
+      "group": 22
+    },
+    {
+      "number": 115,
+      "identifier": "BT-115",
+      "group": 22
+    },
+    {
+      "number": 116,
+      "identifier": "BT-116",
+      "group": 23
+    },
+    {
+      "number": 117,
+      "identifier": "BT-117",
+      "group": 23
+    },
+    {
+      "number": 118,
+      "identifier": "BT-118",
+      "group": 23
+    },
+    {
+      "number": 119,
+      "identifier": "BT-119",
+      "group": 23
+    },
+    {
+      "number": 120,
+      "identifier": "BT-120",
+      "group": 23
+    },
+    {
+      "number": 121,
+      "identifier": "BT-121",
+      "group": 23
+    },
+    {
+      "number": 122,
+      "identifier": "BT-122",
+      "group": 24
+    },
+    {
+      "number": 123,
+      "identifier": "BT-123",
+      "group": 24
+    },
+    {
+      "number": 124,
+      "identifier": "BT-124",
+      "group": 24
+    },
+    {
+      "number": 125,
+      "identifier": "BT-125",
+      "group": 24
+    },
+    {
+      "number": 126,
+      "identifier": "BT-126",
+      "group": 25
+    },
+    {
+      "number": 127,
+      "identifier": "BT-127",
+      "group": 25
+    },
+    {
+      "number": 128,
+      "identifier": "BT-128",
+      "group": 25
+    },
+    {
+      "number": 129,
+      "identifier": "BT-129",
+      "group": 25
+    },
+    {
+      "number": 130,
+      "identifier": "BT-130",
+      "group": 25
+    },
+    {
+      "number": 131,
+      "identifier": "BT-131",
+      "group": 25
+    },
+    {
+      "number": 132,
+      "identifier": "BT-132",
+      "group": 25
+    },
+    {
+      "number": 133,
+      "identifier": "BT-133",
+      "group": 25
+    },
+    {
+      "number": 134,
+      "identifier": "BT-134",
+      "group": 26
+    },
+    {
+      "number": 135,
+      "identifier": "BT-135",
+      "group": 26
+    },
+    {
+      "number": 136,
+      "identifier": "BT-136",
+      "group": 27
+    },
+    {
+      "number": 137,
+      "identifier": "BT-137",
+      "group": 27
+    },
+    {
+      "number": 138,
+      "identifier": "BT-138",
+      "group": 27
+    },
+    {
+      "number": 139,
+      "identifier": "BT-139",
+      "group": 27
+    },
+    {
+      "number": 140,
+      "identifier": "BT-140",
+      "group": 27
+    },
+    {
+      "number": 141,
+      "identifier": "BT-141",
+      "group": 28
+    },
+    {
+      "number": 142,
+      "identifier": "BT-142",
+      "group": 28
+    },
+    {
+      "number": 143,
+      "identifier": "BT-143",
+      "group": 28
+    },
+    {
+      "number": 144,
+      "identifier": "BT-144",
+      "group": 28
+    },
+    {
+      "number": 145,
+      "identifier": "BT-145",
+      "group": 28
+    },
+    {
+      "number": 146,
+      "identifier": "BT-146",
+      "group": 29
+    },
+    {
+      "number": 147,
+      "identifier": "BT-147",
+      "group": 29
+    },
+    {
+      "number": 148,
+      "identifier": "BT-148",
+      "group": 29
+    },
+    {
+      "number": 149,
+      "identifier": "BT-149",
+      "group": 29
+    },
+    {
+      "number": 150,
+      "identifier": "BT-150",
+      "group": 29
+    },
+    {
+      "number": 151,
+      "identifier": "BT-151",
+      "group": 30
+    },
+    {
+      "number": 152,
+      "identifier": "BT-152",
+      "group": 30
+    },
+    {
+      "number": 153,
+      "identifier": "BT-153",
+      "group": 31
+    },
+    {
+      "number": 154,
+      "identifier": "BT-154",
+      "group": 31
+    },
+    {
+      "number": 155,
+      "identifier": "BT-155",
+      "group": 31
+    },
+    {
+      "number": 156,
+      "identifier": "BT-156",
+      "group": 31
+    },
+    {
+      "number": 157,
+      "identifier": "BT-157",
+      "group": 31
+    },
+    {
+      "number": 158,
+      "identifier": "BT-158",
+      "group": 31
+    },
+    {
+      "number": 159,
+      "identifier": "BT-159",
+      "group": 31
+    },
+    {
+      "number": 160,
+      "identifier": "BT-160",
+      "group": 32
+    },
+    {
+      "number": 161,
+      "identifier": "BT-161",
+      "group": 32
+    },
+    {
+      "number": 162,
+      "identifier": "BT-162",
+      "group": 5
+    },
+    {
+      "number": 163,
+      "identifier": "BT-163",
+      "group": 8
+    },
+    {
+      "number": 164,
+      "identifier": "BT-164",
+      "group": 12
+    },
+    {
+      "number": 165,
+      "identifier": "BT-165",
+      "group": 15
+    }
+  ]
+}
