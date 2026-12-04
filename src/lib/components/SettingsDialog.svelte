@@ -32,9 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Language } from '#lib/ipc/bindings/Language.ts';
   import type { MarkColor } from '#lib/ipc/bindings/MarkColor.ts';
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
-  import type { OutlineSide } from '#lib/ipc/bindings/OutlineSide.ts';
-  import type { PdfSide } from '#lib/ipc/bindings/PdfSide.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import type { Side } from '#lib/ipc/bindings/Side.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
   import Button from './base/Button.svelte';
@@ -100,7 +99,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   ];
 
   /** The sides a pane can stand at, the PDF beside the form and the outline at an edge. */
-  const SIDES: readonly { value: PdfSide & OutlineSide; label: MessageKey }[] = [
+  const SIDES: readonly { value: Side; label: MessageKey }[] = [
     { value: 'left', label: 'settings.sideLeft' },
     { value: 'right', label: 'settings.sideRight' },
   ];
@@ -331,7 +330,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               options={SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
               bind:value={
                 () => settings.shown.pdfSide,
-                (pdfSide: PdfSide) => {
+                (pdfSide: Side) => {
                   settings.show({ pdfSide });
                 }
               }
@@ -373,7 +372,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               }))}
               bind:value={
                 () => settings.shown.outlineSide,
-                (outlineSide: OutlineSide) => {
+                (outlineSide: Side) => {
                   settings.show({ outlineSide });
                 }
               }

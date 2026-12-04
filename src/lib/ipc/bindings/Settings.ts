@@ -3,8 +3,7 @@ import type { Appearance } from "./Appearance";
 import type { Language } from "./Language";
 import type { MarkColor } from "./MarkColor";
 import type { Notation } from "./Notation";
-import type { OutlineSide } from "./OutlineSide";
-import type { PdfSide } from "./PdfSide";
+import type { Side } from "./Side";
 
 /**
  * The settings of the user.
@@ -39,9 +38,10 @@ markFrameShown: boolean,
  */
 markFrame: MarkColor, 
 /**
- * Where the PDF stands beside the form.
+ * Where the PDF stands beside the form; on the left by default, so
+ * that the page is read first, then written out.
  */
-pdfSide: PdfSide, 
+pdfSide: Side, 
 /**
  * The share of the PDF in the width beside the form, in thousandths:
  * fine enough that the line does not move when it is kept; at most
@@ -55,9 +55,10 @@ pdfShare: number,
  */
 outlineShown: boolean, 
 /**
- * At which edge of the window the outline stands.
+ * At which edge of the window the outline stands; on the left by
+ * default, before the PDF and the form, as the contents of a document.
  */
-outlineSide: OutlineSide, 
+outlineSide: Side, 
 /**
  * The share of the outline in the width of the draft, in thousandths;
  * at most [`SHARE_WHOLE`]. The interface holds it within the bounds

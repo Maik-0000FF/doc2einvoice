@@ -99,28 +99,16 @@ pub enum MarkColor {
     Orange,
 }
 
-/// Where the PDF stands beside the form.
+/// The side a pane of the draft stands at: the PDF beside the form, the
+/// outline at an edge of the window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub enum PdfSide {
-    /// Left of the form: the page is read first, then written out.
+pub enum Side {
+    /// On the left: what stands there is seen first.
     #[default]
     Left,
-    /// Right of the form.
-    Right,
-}
-
-/// At which edge of the window the outline of the draft stands.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum OutlineSide {
-    /// At the left edge, before the PDF and the form: the draft is found
-    /// there first, as the contents of a document are.
-    #[default]
-    Left,
-    /// At the right edge.
+    /// On the right.
     Right,
 }
 
@@ -143,8 +131,9 @@ pub struct Settings {
     pub mark_frame_shown: bool,
     /// The colour of the frame around the values being edited.
     pub mark_frame: MarkColor,
-    /// Where the PDF stands beside the form.
-    pub pdf_side: PdfSide,
+    /// Where the PDF stands beside the form; on the left by default, so
+    /// that the page is read first, then written out.
+    pub pdf_side: Side,
     /// The share of the PDF in the width beside the form, in thousandths:
     /// fine enough that the line does not move when it is kept; at most
     /// [`SHARE_WHOLE`]. The interface holds it within the bounds the
@@ -153,8 +142,9 @@ pub struct Settings {
     /// Whether the outline of the draft is shown: its sections and fields,
     /// to go to one of them.
     pub outline_shown: bool,
-    /// At which edge of the window the outline stands.
-    pub outline_side: OutlineSide,
+    /// At which edge of the window the outline stands; on the left by
+    /// default, before the PDF and the form, as the contents of a document.
+    pub outline_side: Side,
     /// The share of the outline in the width of the draft, in thousandths;
     /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
     /// the window allows.
@@ -173,11 +163,11 @@ impl Default for Settings {
             mark_frame_shown: true,
             mark_fill: MarkColor::Yellow,
             mark_frame: MarkColor::Orange,
-            pdf_side: PdfSide::default(),
+            pdf_side: Side::default(),
             // 40 %, so that the form keeps the larger part.
             pdf_share: 400,
             outline_shown: true,
-            outline_side: OutlineSide::default(),
+            outline_side: Side::default(),
             // 18 %: wide enough for the names of most terms, and narrow
             // beside the page and the form.
             outline_share: 180,
@@ -319,10 +309,10 @@ mod tests {
             mark_fill: MarkColor::Pink,
             mark_frame_shown: true,
             mark_frame: MarkColor::Green,
-            pdf_side: PdfSide::Right,
+            pdf_side: Side::Right,
             pdf_share: 550,
             outline_shown: false,
-            outline_side: OutlineSide::Right,
+            outline_side: Side::Right,
             outline_share: 250,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
@@ -422,10 +412,10 @@ mod tests {
             mark_fill: MarkColor::Green,
             mark_frame_shown: false,
             mark_frame: MarkColor::Blue,
-            pdf_side: PdfSide::Right,
+            pdf_side: Side::Right,
             pdf_share: 600,
             outline_shown: false,
-            outline_side: OutlineSide::Right,
+            outline_side: Side::Right,
             outline_share: 300,
         };
         let written: Map<String, Value> = serde_json::from_value(serde_json::to_value(chosen)?)?;
