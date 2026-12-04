@@ -1061,6 +1061,30 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
   });
 
+  it('hands the focus on as from the form where the outline went while an occurrence went', async () => {
+    // The part of the window that takes the focus once an occurrence went,
+    // as the page marks it.
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(83, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+      .find((each) => each.getAttribute('aria-label') === 'Invoice line 2')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Delete')
+      ?.click();
+    flushSync();
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(document.activeElement).toBe(target);
+  });
+
   it('adds what the menu of a row in the outline offers to its section', async () => {
     await drawWith(79, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     [...target.querySelectorAll('[role="treeitem"]')]

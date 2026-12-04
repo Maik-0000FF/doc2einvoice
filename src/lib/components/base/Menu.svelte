@@ -45,7 +45,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | closed, the focus going back         | to where it stood before, if that |
   // |                                      | is still there, else to the       |
   // |                                      | element, if that is still there   |
-  // | closed, neither is there any more    | nowhere: the owner hands it on    |
+  // | closed, neither is there any more    | nowhere: the owner, told that it  |
+  // |                                      | closed, hands it on               |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
 
@@ -68,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opensAt,
     entries,
     onchoose,
+    onclose,
   }: {
     /** The text of the button, or its name and hint where it shows the icon only. */
     label: string;
@@ -99,6 +101,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opensAt?: HTMLElement | undefined;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
+    /** Told when the menu closes, whatever closed it, once the focus is handed back. */
+    onclose?: (() => void) | undefined;
   } = $props();
 
   const menuId = $props.id();
@@ -131,9 +135,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = -1;
     const origin = cameFrom;
     cameFrom = undefined;
-    if (!back) {
-      return;
+    if (back) {
+      giveBack(origin);
     }
+    onclose?.();
+  }
+
+  // The focus back where it stood before, else on the button, or for a
+  // context menu on its element, while that is still there.
+  function giveBack(origin: HTMLElement | undefined): void {
     if (origin?.isConnected === true) {
       origin.focus();
     } else if (opensAt === undefined) {

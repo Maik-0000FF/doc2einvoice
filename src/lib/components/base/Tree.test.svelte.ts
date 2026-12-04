@@ -24,8 +24,17 @@
 // |                                           | it has one                        |
 // | the owner gives the focus, rows or none   | on the row: true; none: false     |
 // | a row with a menu                         | named by its own name alone       |
+// | the menu closed                           | taken down: no entry made after   |
+// | the row changes while the menu is open    | the choice goes with the row as   |
+// |                                           | it stands now                     |
+// | the row goes while the menu is open       | closed, the focus on the row now  |
+// |                                           | at its place                      |
+// | a right press and click on the row of     | stays open, the focus in it       |
+// | the open menu                             |                                   |
+// | a right click on a row offering nothing   | left to the window, no menu, the  |
+// |                                           | focus stays                       |
 
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MenuEntry } from './menu.ts';
@@ -260,6 +269,106 @@ describe('Tree and the menu of a row', () => {
 function outside(): void {
   (document.activeElement as HTMLElement | null)?.blur();
 }
+
+describe('Tree and the menu as the rows change', () => {
+  beforeEach(() => {
+    made = [];
+    menu = {
+      label: (each) => `Actions for ${each.label}`,
+      // The invoice offers nothing.
+      entries: (id) => {
+        made.push(String(id));
+        return id === 'Invoice'
+          ? []
+          : [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }];
+      },
+      onchoose: (id, choice) => {
+        chosen.push([String(id), String(choice)]);
+      },
+    };
+    flushSync();
+  });
+
+  const menuItems = (): HTMLElement[] => [
+    ...target.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ];
+  function rightClick(row: HTMLElement | undefined): MouseEvent {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    row?.dispatchEvent(event);
+    flushSync();
+    return event;
+  }
+  /** Lets the menu be taken down and the focus handed on. */
+  async function settle(): Promise<void> {
+    await tick();
+    await tick();
+    flushSync();
+  }
+
+  it('is taken down once closed, and makes no entry after', async () => {
+    rightClick(drawn()[1]);
+    menuItems()[0]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    await settle();
+    const before = made.length;
+
+    rows = rows.map((each) => ({ ...each }));
+    flushSync();
+    // Nothing of the menu stays in the document.
+    expect(target.querySelector('.menu')).toBeNull();
+    expect(made).toHaveLength(before);
+  });
+
+  it('chooses for the row as it stands now', async () => {
+    rightClick(drawn()[1]);
+    rows = rows.map((each) => (each.key === 'Seller' ? { ...each, id: 'Seller, changed' } : each));
+    flushSync();
+
+    menuItems()[0]?.click();
+    await settle();
+    expect(chosen).toEqual([['Seller, changed', 'delete']]);
+  });
+
+  it('closes when its row goes, and gives the focus to the row now at its place', async () => {
+    rightClick(drawn()[2]);
+    expect(menuItems()).toHaveLength(1);
+
+    rows = rows.filter((each) => each.key !== 'Buyer');
+    flushSync();
+    await settle();
+    expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Lines');
+  });
+
+  it('stays open on a right press and click on its own row', () => {
+    const seller = drawn()[1];
+    rightClick(seller);
+    const entry = menuItems()[0];
+    let left = false;
+    seller?.addEventListener('focus', () => {
+      left = true;
+    });
+
+    seller?.dispatchEvent(
+      new PointerEvent('pointerdown', { button: 2, bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    rightClick(seller);
+    expect(menuItems()).toHaveLength(1);
+    expect(document.activeElement).toBe(entry);
+    expect(left).toBe(false);
+  });
+
+  it('leaves a right click on a row offering nothing to the window', () => {
+    drawn()[2]?.focus();
+    const event = rightClick(drawn()[0]);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement).toBe(drawn()[2]);
+  });
+});
 
 describe('Tree and the focus its owner gives', () => {
   it('puts it on the row the keys are on, and says where there is none', () => {
