@@ -19,8 +19,10 @@ pub mod pages;
 pub mod session;
 pub mod view;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
+use doc2einvoice_model::Occurrence;
 use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
@@ -76,6 +78,27 @@ pub fn change_value(
     let changed = session.change(id, |held| {
         edit::apply(held, slot, change).map(|()| held.clone())
     });
+    answered(id, changed)
+}
+
+/// Discards the occurrence of a repeatable group of the draft named, if that
+/// draft is held, and describes the whole draft afterwards. The answers are
+/// those of a change at a place.
+#[must_use]
+pub fn discard_occurrence(
+    session: &DraftSession,
+    id: DraftId,
+    within: &[Occurrence],
+) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        edit::discard(held, within).map(|()| held.clone())
+    });
+    answered(id, changed)
+}
+
+/// What a change of the draft answers: the draft as it is now, why the change
+/// was refused, or that the draft is not held any more.
+fn answered(id: DraftId, changed: Option<Result<Held, edit::EditError>>) -> EditOutcome {
     match changed {
         Some(Ok(held)) => EditOutcome::Changed {
             draft: described(id, &held),
@@ -108,11 +131,27 @@ fn described(id: DraftId, held: &Held) -> InvoiceDraft {
     InvoiceDraft::of(id, held, &conversion::convert(&held.draft, held.profile))
 }
 
+/// Runs the reading of a page that is done by code which answers for no
+/// failure of its own: where it stops the thread, the file is refused for a
+/// reason that lies in the program, as every other refusal is, and the
+/// request still learns whether a later one overtook it.
+///
+/// | The work                 | Result                          |
+/// |--------------------------|---------------------------------|
+/// | gives a value            | the value                       |
+/// | stops the thread         | refused: internal               |
+fn guarded<Value>(work: impl FnOnce() -> Value) -> Result<Value, DraftRefusal> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|_| DraftRefusal::Internal)
+}
+
 /// What is held and what is shown of the PDF at the given path.
 fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusal> {
     let document = document::load(path)?;
-    let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
-    let draft = doc2einvoice_extract::extract(&layouts);
+    let (layouts, draft) = guarded(|| {
+        let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
+        let draft = doc2einvoice_extract::extract(&layouts);
+        (layouts, draft)
+    })?;
     let pages = document
         .pages
         .iter()
@@ -179,8 +218,17 @@ mod tests {
     use super::session::{DraftId, DraftSession};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
-    use super::{change_profile, change_value, draft_file};
+    use super::{change_profile, change_value, draft_file, guarded};
     use crate::checking::outcome::ProfileKind;
+
+    #[test]
+    fn work_that_stops_its_thread_is_refused_as_a_failure_of_the_program() {
+        assert_eq!(guarded(|| 7), Ok(7));
+        assert_eq!(
+            guarded(|| -> u8 { std::panic::resume_unwind(Box::new(())) }),
+            Err(DraftRefusal::Internal)
+        );
+    }
 
     fn written(directory: &TempDir, name: &str, content: &[u8]) -> io::Result<PathBuf> {
         let path = directory.path().join(name);

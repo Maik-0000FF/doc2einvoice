@@ -7,13 +7,18 @@
 
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
+import Highlighter from '@lucide/svelte/icons/highlighter';
 import House from '@lucide/svelte/icons/house';
 import Info from '@lucide/svelte/icons/info';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
+import PanelRight from '@lucide/svelte/icons/panel-right';
+import Plus from '@lucide/svelte/icons/plus';
 import SettingsIcon from '@lucide/svelte/icons/settings';
+import SquareDashed from '@lucide/svelte/icons/square-dashed';
 
 import {
+  type ActionButton,
   type ActionDefinition,
   actionOfKey,
   type KeyBinding,
@@ -22,9 +27,72 @@ import {
 } from '#lib/components/base/actions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
+import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 
-/** What the window can do. */
-export type AppAction = 'start' | 'open' | 'check' | 'togglePdf' | 'settings' | 'about' | 'quit';
+/**
+ * What the window can do. `pdfRight`, `markFill` and `markFrame` are
+ * switches of settings of the view: each changes the same setting the
+ * settings dialog shows, and it is kept at once.
+ */
+export type AppAction =
+  | 'start'
+  | 'open'
+  | 'check'
+  | 'togglePdf'
+  | 'pdfRight'
+  | 'markFill'
+  | 'markFrame'
+  | 'settings'
+  | 'about'
+  | 'quit';
+
+/** The actions that are switches of settings of the view. */
+export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame'>;
+
+/**
+ * Whether a switch of the view is on, as the settings shown say.
+ *
+ * | Switch      | On while                              |
+ * | ----------- | ------------------------------------- |
+ * | `pdfRight`  | the PDF stands on the right           |
+ * | `markFill`  | the highlighter is shown              |
+ * | `markFrame` | the frame is shown                    |
+ */
+export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
+  switch (action) {
+    case 'pdfRight':
+      return shown.pdfSide === 'right';
+    case 'markFill':
+      return shown.markFillShown;
+    case 'markFrame':
+      return shown.markFrameShown;
+  }
+}
+
+/**
+ * What pressing a switch of the view changes in the settings shown: its one
+ * setting, to the other of its two values. Nothing else is touched.
+ *
+ * | Switch      | Settings shown        | Change                   |
+ * | ----------- | --------------------- | ------------------------ |
+ * | `pdfRight`  | the PDF on the left   | `pdfSide: 'right'`       |
+ * | `pdfRight`  | the PDF on the right  | `pdfSide: 'left'`        |
+ * | `markFill`  | the highlighter shown | `markFillShown: false`   |
+ * | `markFill`  | not shown             | `markFillShown: true`    |
+ * | `markFrame` | the frame shown       | `markFrameShown: false`  |
+ * | `markFrame` | not shown             | `markFrameShown: true`   |
+ */
+export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
+  const on = viewSwitchOn(action, shown);
+  switch (action) {
+    case 'pdfRight':
+      return { pdfSide: on ? 'left' : 'right' };
+    case 'markFill':
+      return { markFillShown: !on };
+    case 'markFrame':
+      return { markFrameShown: !on };
+  }
+}
 
 /** Where an action stands right now; the window sets it from its parts. */
 export interface AppActionState {
@@ -50,6 +118,11 @@ function commandLetter(letter: string): readonly KeyBinding[] {
   ];
 }
 
+/** A letter with Ctrl and Shift, or Command and Shift on macOS, in both cases as well. */
+function shiftedCommandLetter(letter: string): readonly KeyBinding[] {
+  return commandLetter(letter).map((binding) => ({ ...binding, withShift: true }));
+}
+
 /**
  * Quitting has no key of its own on macOS: the menu of the application the
  * framework puts there already quits with Command and Q, and catches the key
@@ -68,10 +141,24 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   check: {
     button: { icon: FileCheck, label: 'app.check', hint: 'app.checkHint' },
-    keys: [],
+    // The second way of opening a file, on the key of the first with Shift.
+    keys: shiftedCommandLetter('o'),
   },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
+    // Ctrl and B, as the panel at the side is shown and hidden in editors.
+    keys: commandLetter('b'),
+  },
+  pdfRight: {
+    button: { icon: PanelRight, label: 'app.pdfRight', hint: 'app.pdfRightHint' },
+    keys: [],
+  },
+  markFill: {
+    button: { icon: Highlighter, label: 'app.markFill', hint: 'app.markFillHint' },
+    keys: [],
+  },
+  markFrame: {
+    button: { icon: SquareDashed, label: 'app.markFrame', hint: 'app.markFrameHint' },
     keys: [],
   },
   settings: {
@@ -90,12 +177,87 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
 };
 
-/** A tab of the ribbon: its name, and its groups with their names and actions. */
+/**
+ * What the ribbon opens a list for. A menu is no action of the window: what
+ * it lists, and what choosing does, the part that knows it says. `add` adds
+ * a field or a group to the draft.
+ */
+export type RibbonMenu = 'add';
+
+/**
+ * How the button of each menu of the ribbon is drawn and named, and the keys
+ * that open it. The button is that of an action, so that its hint names the
+ * keys as the hint of an action does; `empty` is the hint while the menu has
+ * nothing to list.
+ */
+export const RIBBON_MENUS: Readonly<
+  Record<
+    RibbonMenu,
+    ActionDefinition & { readonly button: ActionButton; readonly empty: MessageKey }
+  >
+> = {
+  add: {
+    button: { icon: Plus, label: 'app.add', hint: 'app.addHint' },
+    empty: 'app.addEmptyHint',
+    // The key that inserts a row in a table.
+    keys: [{ key: 'Insert' }],
+  },
+};
+
+/** What the form of a draft does by a key of the window. */
+export type FormAction = 'filter';
+
+/** The actions of the form of a draft that have a key: the list of its filters. */
+export const FORM_ACTIONS: Readonly<Record<FormAction, ActionDefinition>> = {
+  // Ctrl and Shift and L, as a table sets and takes its filter in a spreadsheet.
+  filter: { keys: shiftedCommandLetter('l') },
+};
+
+/**
+ * The tab of the ribbon a menu stands on, counted from zero: the tab that is
+ * chosen before the menu is opened by its key.
+ */
+export function tabOfMenu(menu: RibbonMenu): number {
+  return RIBBON.findIndex((tab) => tab.groups.some((group) => group.items.includes(menu)));
+}
+
+/**
+ * Which menu of the ribbon a key opens, or none.
+ *
+ * | Key      | Dialog open | The menu           | Opens |
+ * | -------- | ----------- | ------------------ | ----- |
+ * | Insert   | no          | has entries        | add   |
+ * | Insert   | no          | has nothing        | none  |
+ * | Insert   | yes         | any                | none  |
+ * | Ctrl+Insert, Shift+Insert | no | any         | none: copying and pasting |
+ * | any other | any        | any                | none  |
+ */
+export function ribbonMenuOfKey(
+  pressed: KeyPress,
+  filled: (menu: RibbonMenu) => boolean,
+  dialogOpen: boolean,
+): RibbonMenu | undefined {
+  if (dialogOpen) {
+    return undefined;
+  }
+  const menu = actionOfKey(RIBBON_MENUS, pressed);
+  return menu !== undefined && filled(menu) ? menu : undefined;
+}
+
+/** Whether an item of the ribbon is a menu and not an action. */
+export function isRibbonMenu(item: AppAction | RibbonMenu): item is RibbonMenu {
+  return item in RIBBON_MENUS;
+}
+
+/**
+ * A tab of the ribbon: its name, and its groups with their names and their
+ * items, actions and menus in the order they stand in.
+ */
 export interface RibbonTabDefinition {
   readonly label: MessageKey;
   readonly groups: readonly {
     readonly label: MessageKey;
-    readonly actions: readonly AppAction[];
+    readonly items: readonly (AppAction | RibbonMenu)[];
   }[];
 }
 
@@ -103,11 +265,17 @@ export interface RibbonTabDefinition {
 export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
-    groups: [{ label: 'app.groupFile', actions: ['start', 'open', 'check'] }],
+    groups: [
+      { label: 'app.groupFile', items: ['start', 'open', 'check'] },
+      { label: 'app.groupDraft', items: ['add'] },
+    ],
   },
   {
     label: 'app.tabView',
-    groups: [{ label: 'app.groupPdf', actions: ['togglePdf'] }],
+    groups: [
+      { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
+      { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
+    ],
   },
 ];
 
@@ -174,7 +342,10 @@ export function canStart(state: AppActionState): boolean {
  * | Ctrl+O        | yes         | any                      | none   |
  * | Ctrl+O        | no          | running                  | none   |
  * | Ctrl+o (Caps) | no          | available, not running   | open   |
- * | Ctrl+Shift+O  | no          | any                      | none   |
+ * | Ctrl+Shift+O  | no          | available, not running   | check  |
+ * | Ctrl+Shift+o (Caps) | no    | available, not running   | check  |
+ * | Ctrl+B        | no          | a draft is shown         | togglePdf |
+ * | Ctrl+B        | no          | no draft                 | none   |
  * | Ctrl+Alt+O    | no          | any                      | none   |
  * | Ctrl+Q        | no          | available (not macOS)    | quit   |
  * | Ctrl+Q        | yes         | any                      | none   |

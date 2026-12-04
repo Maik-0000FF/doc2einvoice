@@ -11,7 +11,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,11 +230,23 @@ impl SettingsStore {
     /// The settings kept.
     #[must_use]
     pub fn settings(&self) -> Settings {
-        self.kept.lock().map(|kept| *kept).unwrap_or_default()
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Keeps the settings: written whole, and held once they are written, so
     /// that the core never holds what the disk does not.
+    ///
+    /// | Settings                               | Afterwards                           |
+    /// |----------------------------------------|--------------------------------------|
+    /// | in range, written                      | on the disk and held                 |
+    /// | outside their range                    | refused; those kept before stay      |
+    /// | in range, but writing fails            | the error; those kept before stay, held and on the disk |
+    /// | two at the same time                   | one after the other: the one that came last is on the disk and held, never one on the disk and the other held |
+    /// | after a thread failed while keeping    | kept all the same                    |
+    ///
+    /// Writing and holding happen under one lock. Two calls that overlap
+    /// would otherwise write beside the same place at once, and the older
+    /// settings could be the ones that stay.
     ///
     /// # Errors
     ///
@@ -247,12 +259,11 @@ impl SettingsStore {
                 "a setting stands outside its range",
             ));
         }
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(path) = &self.file {
             write(path, settings)?;
         }
-        if let Ok(mut kept) = self.kept.lock() {
-            *kept = settings;
-        }
+        *kept = settings;
         Ok(())
     }
 }
@@ -400,6 +411,35 @@ mod tests {
     }
 
     #[test]
+    fn settings_kept_at_the_same_time_leave_the_disk_and_the_store_alike() -> io::Result<()> {
+        /// How often each of the two threads keeps its settings.
+        const ROUNDS: usize = 50;
+
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join(SETTINGS_FILE);
+        let store = SettingsStore::load(Some(path.clone()));
+        std::thread::scope(|scope| {
+            for appearance in [Appearance::Light, Appearance::Dark] {
+                let store = &store;
+                scope.spawn(move || {
+                    for _ in 0..ROUNDS {
+                        let _kept = store.keep(Settings {
+                            appearance,
+                            ..Settings::default()
+                        });
+                    }
+                });
+            }
+        });
+
+        let held = store.settings();
+        assert_ne!(held, Settings::default());
+        assert_eq!(SettingsStore::load(Some(path)).settings(), held);
+        assert!(file::left_pending(folder.path())?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn settings_kept_are_written_whole_and_read_again() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("config").join(SETTINGS_FILE);
@@ -412,7 +452,7 @@ mod tests {
         };
         store.keep(settings)?;
         assert_eq!(SettingsStore::load(Some(path.clone())).settings(), settings);
-        assert!(!path.with_extension(file::PENDING_EXTENSION).exists());
+        assert!(file::left_pending(&folder.path().join("config"))?.is_empty());
         // A setting outside its range is refused, and not held.
         let wide = Settings {
             pdf_share: PDF_SHARE_WHOLE + 1,

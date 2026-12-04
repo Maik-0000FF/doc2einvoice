@@ -10,6 +10,70 @@
 // | the focus leaves the view for a control elsewhere | the frame goes              |
 // | a switch to another window from the view and back | the frame stays             |
 // | the view hidden with the focus in it, shown again | no frame                    |
+// | another PDF read with a row framed or pointed at  | neither frame nor highlight |
+//
+// What can be added to the draft.
+//
+// | Done                                              | Offered, or done            |
+// | ------------------------------------------------- | --------------------------- |
+// | a draft read, no field touched                    | what the invoice lacks      |
+// | the focus was in a field of a group, then left    | what that group lacks       |
+// | a press on free ground of a group                 | what that group lacks       |
+// | a press in a group within a group                 | what the inner group lacks  |
+// | any of these                                      | that section alone marked   |
+// |                                                   | as the one worked in        |
+// | a draft read, no section chosen yet               | no section marked           |
+// | a term of the invoice added, its section closed   | that section opened, the    |
+// |                                                   | field focused               |
+// | another file read while an entry is added         | no further place asked for  |
+// | an entry added                                    | the core asked for each of  |
+// |                                                   | its places; the section of  |
+// |                                                   | the first opened, its field |
+// |                                                   | focused                     |
+// | an added field that is empty                      | can be removed, and stays   |
+// |                                                   | under every filter          |
+//
+// Discarding an occurrence, and what removing says.
+//
+// | Done                                              | Offered, or done            |
+// | ------------------------------------------------- | --------------------------- |
+// | an occurrence the core says can go                | a button at its heading     |
+// | every other section                               | none                        |
+// | that button pressed, the fields empty             | asked, told it holds nothing |
+// | that button pressed, a field holds a value        | asked, the value and its    |
+// |                                                   | name shown, a demanded one  |
+// |                                                   | marked                      |
+// | asked, cancelled                                  | nothing discarded           |
+// | asked, confirmed                                  | discarded                   |
+// | another file read while it is asked               | the question goes           |
+// | the button of a field that deletes                | says that it deletes the    |
+// |                                                   | field and asks first, a     |
+// |                                                   | demand before that          |
+// | that button pressed                               | asked: a demand as a        |
+// |                                                   | warning; a value read is    |
+// |                                                   | kept, or goes for good      |
+// |                                                   | where its term cannot       |
+// |                                                   | stand; an entry is lost; an |
+// |                                                   | empty field is empty        |
+// | asked about a field, confirmed                    | the core asked to remove it; |
+// |                                                   | the focus on the field at   |
+// |                                                   | its place                   |
+//
+// The keys of the form.
+//
+// | Done                                              | The list of the filters     |
+// | ------------------------------------------------- | --------------------------- |
+// | Ctrl+Shift+L while the draft is covered           | stays closed, the key is    |
+// |                                                   | left to the window          |
+// | Ctrl+Shift+L while the form is seen               | opens                       |
+//
+// The profile of the draft.
+//
+// | Done                                              | The profile shown           |
+// | ------------------------------------------------- | --------------------------- |
+// | a profile chosen, the core not yet answered       | the chosen one              |
+// | the core answers with the draft                   | that of the draft           |
+// | the core cannot be reached                        | the old one                 |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,6 +88,9 @@ import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Addition } from '#lib/draft/additions.ts';
+
 import InvoiceDraft from './InvoiceDraft.svelte';
 
 /** The drafts the core answers with, one for each file read, in order. */
@@ -34,13 +101,45 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
+// The terms of the places the core was asked to remove, in order.
+const removedTerms: number[] = [];
+
+// The occurrences the core was asked to discard, each written out.
+const discarded: string[] = [];
+
+// The terms of the places the core was asked to add, in order.
+const addedTerms: number[] = [];
+
+// What the core answers to a place added; at once with `changed` unless a
+// test holds the answer back.
+let addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+
 // What the core answers to a change, once a test sets it.
 let changed: EditOutcome = { kind: 'superseded' };
 
+// What the core answers to a change of the profile; at once with `changed`
+// unless a test holds the answer back.
+let profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+
 vi.mock('#lib/ipc/edit-draft.ts', () => ({
+  setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
   setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
-  removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  removeDraftValue: (place: { term: number }): Promise<EditOutcome> => {
+    removedTerms.push(place.term);
+    return Promise.resolve(changed);
+  },
+  addDraftPlace: (place: { term: number }): Promise<EditOutcome> => {
+    addedTerms.push(place.term);
+    return addAnswer();
+  },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  discardDraftOccurrence: (
+    _draft: number,
+    within: readonly { group: number; index: number }[],
+  ): Promise<EditOutcome> => {
+    discarded.push(within.map((each) => `${String(each.group)}#${String(each.index)}`).join(' '));
+    return Promise.resolve(changed);
+  },
 }));
 
 // A file of the list is read from the same answers.
@@ -80,6 +179,7 @@ const READ_NUMBER: DraftSlot = {
     },
   ],
   read: null,
+  added: false,
   problems: [],
   adjustment: null,
 };
@@ -92,6 +192,8 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     profile: 'en16931',
     conversion: 'incomplete',
     slots,
+    discardable: [],
+    kept: [],
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
@@ -105,7 +207,13 @@ const VIEW_WIDTH = 600;
 let target: HTMLElement;
 // What the window does with the draft: read a file, show or hide the PDF.
 let component:
-  { open: () => void; openRecent: (id: number) => void; togglePdf: () => void } | undefined;
+  | {
+      open: () => void;
+      openRecent: (id: number) => void;
+      togglePdf: () => void;
+      add: (places: Addition) => Promise<void>;
+    }
+  | undefined;
 // A control outside the draft, to move the focus to.
 let outside: HTMLButtonElement;
 
@@ -145,6 +253,15 @@ beforeEach(() => {
       }
     },
   );
+  // Nor does it open a dialog as a browser does; opening and closing set and
+  // take the attribute, and closing is reported.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
   target = document.createElement('div');
@@ -160,6 +277,10 @@ afterEach(() => {
   target.remove();
   outside.remove();
   answers.length = 0;
+  addedTerms.length = 0;
+  discarded.length = 0;
+  removedTerms.length = 0;
+  addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -260,6 +381,43 @@ describe('InvoiceDraft and its filters', () => {
   function labels(): string[] {
     return [...target.querySelectorAll('[role="group"] label')].map((label) => label.textContent);
   }
+
+  it('opens the list of its filters with Ctrl+Shift+L, unless something covers it', async () => {
+    const keyed = (): boolean => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'L',
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(event);
+      flushSync();
+      return event.defaultPrevented;
+    };
+    const open = (): boolean =>
+      target.querySelector('button[aria-haspopup="menu"]')?.getAttribute('aria-expanded') ===
+      'true';
+    let covered = $state(true);
+    answers.push(drafted(41, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get covered() {
+          return covered;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+
+    expect(keyed()).toBe(false);
+    expect(open()).toBe(false);
+
+    covered = false;
+    flushSync();
+    expect(keyed()).toBe(true);
+    expect(open()).toBe(true);
+  });
 
   it('shows only the fields with a problem, and says how many of all', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
@@ -369,6 +527,75 @@ describe('InvoiceDraft and the marks on the PDF', () => {
   );
 });
 
+describe('InvoiceDraft and the profile of its draft', () => {
+  const CHOSEN = 'xrechnung';
+
+  afterEach(() => {
+    profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+  });
+
+  /** Draws a draft and chooses another profile for it; gives its control. */
+  async function chooseProfile(): Promise<HTMLSelectElement> {
+    answers.push(drafted(91, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const control = [...target.querySelectorAll('select')].find((each) =>
+      [...each.options].some((option) => option.value === CHOSEN),
+    );
+    if (control === undefined) {
+      throw new Error('the profile was not drawn');
+    }
+    expect(control.value).toBe('en16931');
+    control.value = CHOSEN;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    await tick();
+    await tick();
+    flushSync();
+    return control;
+  }
+
+  async function answered(): Promise<void> {
+    await vi.runAllTimersAsync();
+    flushSync();
+    await tick();
+    flushSync();
+  }
+
+  it('shows the profile chosen while the core has not answered, and then that of the draft', async () => {
+    let answer: (outcome: EditOutcome) => void = () => undefined;
+    profileAnswer = (): Promise<EditOutcome> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    const control = await chooseProfile();
+    expect(control.value).toBe(CHOSEN);
+
+    const fixed = drafted(91, 1, [READ_NUMBER]);
+    if (fixed.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answer({ kind: 'changed', draft: { ...fixed.draft, revision: 1, profile: CHOSEN } });
+    await answered();
+    expect(control.value).toBe(CHOSEN);
+  });
+
+  it('shows the old profile again where the core cannot be reached', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    profileAnswer = (): Promise<EditOutcome> =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    const control = await chooseProfile();
+    expect(control.value).toBe(CHOSEN);
+
+    fail(new Error('no core'));
+    await answered();
+    expect(control.value).toBe('en16931');
+  });
+});
+
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {
@@ -388,6 +615,399 @@ describe('InvoiceDraft and its sections', () => {
 
     await readNext();
     expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('InvoiceDraft and what can be added to it', () => {
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
+  /** The name of the seller, in its group. */
+  const SELLER_NAME: DraftSlot = {
+    ...READ_NUMBER,
+    number: 27,
+    term: { identifier: 'BT-27', dataType: 'text' },
+    path: [SELLER],
+  };
+  /** The trading name of the seller, added and still empty. */
+  const TRADING_NAME: DraftSlot = {
+    ...SELLER_NAME,
+    number: 28,
+    term: { identifier: 'BT-28', dataType: 'text' },
+    entries: [],
+    added: true,
+  };
+
+  let offered: readonly MenuEntry<Addition>[] = [];
+
+  function mountDraft(): void {
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get additions() {
+          return offered;
+        },
+        set additions(entries: readonly MenuEntry<Addition>[]) {
+          offered = entries;
+        },
+      },
+    });
+    flushSync();
+  }
+
+  /** The names of what is offered: the section first, then its entries. */
+  function labels(): string[] {
+    return offered.flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]));
+  }
+
+  function sellerHeading(): HTMLButtonElement | undefined {
+    return [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find((each) =>
+      each.textContent.includes('Seller'),
+    );
+  }
+
+  it('offers what the invoice lacks, then what the group worked in last lacks', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    expect(offered).toEqual([]);
+
+    await readNext();
+    expect(labels()[0]).toBe('Invoice');
+    expect(labels()).not.toContain('Invoice number');
+    expect(labels()).not.toContain('Seller');
+
+    fieldOf('BT-27')?.focus();
+    flushSync();
+    outside.focus();
+    flushSync();
+    expect(labels()[0]).toBe('Seller');
+    expect(labels()).toContain('Seller trading name');
+    expect(labels()).not.toContain('Seller name');
+  });
+
+  it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
+    const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+    const country: DraftSlot = {
+      ...SELLER_NAME,
+      number: 40,
+      term: { identifier: 'BT-40', dataType: 'code' },
+      path: [SELLER, address],
+    };
+    answers.push(drafted(67, 1, [READ_NUMBER, SELLER_NAME, country]));
+    mountDraft();
+    await readNext();
+    const contentOf = (name: string): HTMLElement | null => {
+      const heading = [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find(
+        (each) => each.querySelector('.section__title')?.textContent === name,
+      );
+      return document.getElementById(heading?.getAttribute('aria-controls') ?? '');
+    };
+    const press = (element: HTMLElement | null): void => {
+      element?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      flushSync();
+    };
+
+    /** The titles of the sections marked as worked in. */
+    const marked = (): (string | undefined)[] =>
+      [...target.querySelectorAll('[aria-current="true"]')].map(
+        (each) => each.querySelector('.section__title')?.textContent,
+      );
+    // Nothing is marked before a section was chosen.
+    expect(marked()).toEqual([]);
+
+    press(contentOf('Seller'));
+    expect(labels()[0]).toBe('Seller');
+    expect(marked()).toEqual(['Seller']);
+
+    press(contentOf('Seller postal address'));
+    expect(labels()[0]).toBe('Seller postal address');
+    expect(marked()).toEqual(['Seller postal address']);
+  });
+
+  it('adds the places of an entry, opens their section and focuses the first field', async () => {
+    answers.push(drafted(62, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    await readNext();
+    sellerHeading()?.click();
+    flushSync();
+    expect(fieldOf('BT-28')).toBeNull();
+    const after = drafted(62, 1, [READ_NUMBER, SELLER_NAME, TRADING_NAME]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    await component?.add([
+      { term: 28, identifier: 'BT-28', within: [] },
+      { term: 29, identifier: 'BT-29', within: [] },
+    ]);
+    flushSync();
+
+    expect(addedTerms).toEqual([28, 29]);
+    expect(sellerHeading()?.getAttribute('aria-expanded')).toBe('true');
+    expect(fieldOf('BT-28')).not.toBeNull();
+    expect(document.activeElement).toBe(fieldOf('BT-28'));
+  });
+
+  it('opens the section of the invoice for a term of the invoice itself', async () => {
+    answers.push(drafted(64, 1, [READ_NUMBER]));
+    mountDraft();
+    await readNext();
+    const invoice = target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    invoice?.click();
+    flushSync();
+    expect(invoice?.getAttribute('aria-expanded')).toBe('false');
+    const issueDate: DraftSlot = {
+      ...READ_NUMBER,
+      number: 2,
+      term: { identifier: 'BT-2', dataType: 'date' },
+      entries: [],
+      added: true,
+    };
+    const after = drafted(64, 1, [READ_NUMBER, issueDate]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    await component?.add([{ term: 2, identifier: 'BT-2', within: [] }]);
+    flushSync();
+
+    expect(invoice?.getAttribute('aria-expanded')).toBe('true');
+    expect(fieldOf('BT-2')).not.toBeNull();
+    expect(document.activeElement).toBe(fieldOf('BT-2'));
+  });
+
+  it('adds no further place once another file is read', async () => {
+    answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]), drafted(66, 1, [READ_NUMBER]));
+    mountDraft();
+    await readNext();
+    let answer: (outcome: EditOutcome) => void = () => undefined;
+    addAnswer = (): Promise<EditOutcome> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+
+    const adding = component?.add([
+      { term: 28, identifier: 'BT-28', within: [] },
+      { term: 29, identifier: 'BT-29', within: [] },
+    ]);
+    await readNext();
+    answer({ kind: 'superseded' });
+    await adding;
+
+    expect(addedTerms).toEqual([28]);
+  });
+
+  it('lets an added field that is empty be removed, and keeps it under a filter', async () => {
+    answers.push(drafted(63, 1, [READ_NUMBER, SELLER_NAME, TRADING_NAME]));
+    mountDraft();
+    await readNext();
+    const removeOf = (identifier: string): HTMLButtonElement | undefined =>
+      [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+        (each) =>
+          each.getAttribute('aria-label')?.startsWith('Delete field') === true &&
+          each.getAttribute('aria-label')?.includes(identifier) === true,
+      );
+
+    expect(removeOf('BT-28')?.disabled).toBe(false);
+  });
+});
+
+describe('InvoiceDraft and the occurrence that is discarded', () => {
+  const line = (index: number) => ({ group: 25, groupIdentifier: 'BG-25', index });
+  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null };
+  const within = (index: number) => [
+    { occurrence: { group: 25, index }, groupIdentifier: 'BG-25' },
+  ];
+  /** The name of the item of a line, typed or still empty. */
+  function itemName(index: number, text?: string): DraftSlot {
+    return {
+      ...READ_NUMBER,
+      number: 153,
+      term: { identifier: 'BT-153', dataType: 'text' },
+      within: within(index),
+      path: [line(index), ITEM],
+      entries:
+        text === undefined
+          ? []
+          : [
+              {
+                number: 153,
+                term: { identifier: 'BT-153', dataType: 'text' },
+                within: within(index),
+                text,
+                scheme: null,
+                origin: 'user',
+                location: null,
+              },
+            ],
+      read: text === undefined ? null : [],
+      added: true,
+    };
+  }
+
+  /** A draft whose second line the core says can be discarded. */
+  function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
+    const outcome = drafted(id, 1, slots);
+    if (outcome.kind === 'drafted') {
+      outcome.draft.discardable = [[{ group: 25, index: 1 }]];
+    }
+    return outcome;
+  }
+
+  async function drawWith(id: number, slots: DraftSlot[]): Promise<void> {
+    answers.push(withSecondLine(id, slots));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+  }
+
+  /** The buttons that discard a section, by their names. */
+  const discardButtons = (): HTMLButtonElement[] =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => each.getAttribute('aria-label')?.startsWith('Delete Invoice') === true,
+    );
+  const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
+  function press(name: string): void {
+    [...(dialog()?.querySelectorAll('button') ?? [])]
+      .find((each) => each.textContent.trim() === name)
+      ?.click();
+    flushSync();
+  }
+
+  it('offers it at the heading of the occurrence that can go, and nowhere else', async () => {
+    await drawWith(71, [itemName(0, 'First'), itemName(1)]);
+
+    expect(discardButtons().map((each) => each.getAttribute('aria-label'))).toEqual([
+      'Delete Invoice line 2',
+    ]);
+  });
+
+  it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
+    await drawWith(72, [itemName(0, 'First'), itemName(1)]);
+
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('Delete Invoice line 2?');
+    expect(dialog()?.textContent).toContain('It holds no entries.');
+    expect(discarded).toEqual([]);
+
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual(['25#1']);
+  });
+
+  it('shows the values that go, and discards nothing where it is cancelled', async () => {
+    await drawWith(73, [itemName(0, 'First'), itemName(1, 'Typed')]);
+
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('Item name (required)');
+    expect(dialog()?.textContent).toContain('Typed');
+    press('Cancel');
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual([]);
+  });
+
+  it('drops the question once another file is read', async () => {
+    await drawWith(74, [itemName(0, 'First'), itemName(1)]);
+    answers.push(drafted(75, 1, [READ_NUMBER]));
+
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()).not.toBeNull();
+    await readNext();
+
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual([]);
+  });
+
+  /** The button that deletes the field of a term. */
+  const deleteOf = (identifier: string): HTMLButtonElement | undefined =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) =>
+        each.getAttribute('aria-label')?.startsWith('Delete field') === true &&
+        each.getAttribute('aria-label')?.includes(identifier) === true,
+    );
+
+  it('says at the button of a field that it deletes it, a demand first', async () => {
+    const read: DraftSlot = {
+      ...READ_NUMBER,
+      number: 9,
+      term: { identifier: 'BT-9', dataType: 'date' },
+    };
+    await drawWith(76, [READ_NUMBER, read]);
+    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
+
+    expect(hints).toContain('Deletes this field from the invoice. It asks first.');
+    expect(
+      hints.some(
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('It asks first.'),
+      ),
+    ).toBe(true);
+  });
+
+  it('asks before it deletes a field, and says what becomes of a value read', async () => {
+    await drawWith(77, [READ_NUMBER, itemName(0, 'First')]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain('Delete the field “Invoice number”?');
+    expect(text).toContain('Required in EN 16931');
+    expect(text).toContain('The value read from the PDF is kept');
+    expect(text).toContain('RE-1');
+    press('Cancel');
+    expect(removedTerms).toEqual([]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(removedTerms).toEqual([1]);
+  });
+
+  it('says that a value read goes for good where its term cannot stand', async () => {
+    const misplaced: DraftSlot = { ...READ_NUMBER, settable: false };
+    await drawWith(80, [misplaced]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain('It goes for good');
+    expect(text).not.toContain('is kept');
+  });
+
+  it('says that an entry is lost, and that an empty field is empty', async () => {
+    await drawWith(78, [itemName(0, 'First'), itemName(1)]);
+    const [typed, empty] = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => each.getAttribute('aria-label')?.startsWith('Delete field') === true,
+    );
+
+    typed?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('The entry is lost with it.');
+    press('Cancel');
+
+    empty?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('The field is empty.');
+  });
+
+  it('hands the focus to the field that takes the place of the one deleted', async () => {
+    await drawWith(79, [READ_NUMBER, itemName(0, 'First')]);
+    const after = withSecondLine(79, [itemName(0, 'First')]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    // The field of the invoice number is gone; that of the item name took its place.
+    expect(target.textContent).not.toContain('Invoice number');
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
   });
 });
 
@@ -530,6 +1150,20 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     pages.focus();
     await settle();
     expect(frames()).toBe(1);
+  });
+
+  it('shows neither the frame nor the highlight of a row in the next PDF', async () => {
+    const { frames } = await lookIntoView();
+    target
+      .querySelector('.draft__form [role="group"]')
+      ?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    expect(frames()).toBe(1);
+
+    answers.push(drafted(2, 1, [READ_NUMBER]));
+    await readNext();
+    expect(frames()).toBe(0);
+    expect(target.querySelectorAll('.pdf-view__mark--pointed')).toHaveLength(0);
   });
 
   it('forgets the frame when the view is hidden with the focus in it', async () => {

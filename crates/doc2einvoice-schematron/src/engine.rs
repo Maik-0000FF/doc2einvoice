@@ -16,7 +16,7 @@ use crate::error::{DocumentError, SchemaError};
 use crate::expression::variable_references;
 use crate::functions::{self, Function};
 use crate::include::{self, IncludeResolver};
-use crate::location::{name_of, path_of};
+use crate::location::{Positions, name_of, path_of};
 use crate::report::{Finding, Outcome, Report};
 use crate::schema::{self, MessagePart, ParsedAssertion, ParsedRule, Variable};
 use crate::search::Searches;
@@ -211,16 +211,35 @@ impl Schema {
         globals.bind(&self.global_variables, &mut documents, root);
 
         let mut findings = Vec::new();
+        // Where the findings are, counted once for the whole document.
+        let mut positions = Positions::default();
         for rules in &self.patterns {
             // Within one pattern a node is checked by the first rule whose
             // context matches it, and by no other.
             let mut claimed = HashSet::new();
             for rule in rules {
-                match globals.evaluate(&rule.selection, &mut documents, root) {
-                    Ok(selected) => {
-                        for node in selected.nodes().filter_map(Result::ok) {
+                // A context selects nodes. One that gives anything else, as
+                // a string does, names no node its rule could be held
+                // against; passing it over would let the rule hold unseen.
+                let selected = globals
+                    .evaluate(&rule.selection, &mut documents, root)
+                    .and_then(|selected| {
+                        selected
+                            .nodes()
+                            .collect::<Result<Vec<Node>, _>>()
+                            .map_err(|error| error_code(&error))
+                    });
+                match selected {
+                    Ok(nodes) => {
+                        for node in nodes {
                             if claimed.insert(node) {
-                                rule.check(node, &mut documents, &globals, &mut findings);
+                                rule.check(
+                                    node,
+                                    &mut documents,
+                                    &globals,
+                                    &mut positions,
+                                    &mut findings,
+                                );
                             }
                         }
                     }
@@ -239,6 +258,7 @@ impl CompiledRule {
         node: Node,
         documents: &mut Documents,
         globals: &Scope,
+        positions: &mut Positions,
         findings: &mut Vec<Finding>,
     ) {
         let mut scope = globals.clone();
@@ -260,7 +280,7 @@ impl CompiledRule {
                 assertion_id: assertion.id.clone(),
                 flag: assertion.flag.clone(),
                 message: assertion.message_on(node, documents, &scope),
-                location: path_of(documents.xot(), node),
+                location: path_of(documents.xot(), node, positions),
                 outcome,
             });
         }

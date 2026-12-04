@@ -9,8 +9,18 @@
 import { fileRefusalMessage, isFileRefusal, type Message } from '#lib/file/summary.ts';
 import codeLists from '#lib/ipc/bindings/code-lists.json';
 import examples from '#lib/ipc/bindings/examples.json';
-import type { MessageKey } from '#lib/i18n/translate.ts';
+import namedCodes from '#lib/ipc/bindings/named-codes.json';
+import systemNamedCodes from '#lib/ipc/bindings/system-named-codes.json';
+import allCodes from '#lib/ipc/bindings/all-codes.json';
+import xrechnungRecommended from '#lib/ipc/bindings/xrechnung-recommended-codes.json';
+import {
+  CODE_NAMES,
+  type MessageKey,
+  type NamedCodeList,
+  type SystemNamedCodeList,
+} from '#lib/i18n/translate.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
+import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { AdjustmentReasonKind } from '#lib/ipc/bindings/AdjustmentReasonKind.ts';
@@ -19,6 +29,7 @@ import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
+import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
 /** The text that names where a value came from. */
@@ -132,6 +143,10 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.nothingThere' };
     case 'nothingToRestore':
       return { name: 'draft.edit.refusal.nothingToRestore' };
+    case 'notLast':
+      return { name: 'draft.edit.refusal.notLast' };
+    case 'readThere':
+      return { name: 'draft.edit.refusal.readThere' };
     case 'internal':
       return { name: 'draft.edit.refusal.internal' };
   }
@@ -261,4 +276,152 @@ export function codeListKey(identifier: string): MessageKey | undefined {
   return list !== undefined && Object.hasOwn(CODE_LIST_KEYS, list)
     ? CODE_LIST_KEYS[list]
     : undefined;
+}
+
+/**
+ * The text that says what kind of value a term takes, by its data type, as
+ * the help of a field says it. Every data type has one, or this does not
+ * compile.
+ */
+export const DATA_TYPE_KEYS: Readonly<Record<DataTypeKind, MessageKey>> = {
+  amount: 'draft.help.kind.amount',
+  unitPriceAmount: 'draft.help.kind.unitPriceAmount',
+  quantity: 'draft.help.kind.quantity',
+  percentage: 'draft.help.kind.percentage',
+  date: 'draft.help.kind.date',
+  code: 'draft.help.kind.code',
+  identifier: 'draft.help.kind.identifier',
+  text: 'draft.help.kind.text',
+  documentReference: 'draft.help.kind.documentReference',
+  binaryObject: 'draft.help.kind.binaryObject',
+};
+
+/**
+ * The codes the interface names, by their list, in the order of the list, as
+ * the core writes them.
+ */
+export const NAMED_CODES: Readonly<Record<NamedCodeList, readonly string[]>> = namedCodes;
+
+/**
+ * The list whose codes the interface names, if the business term takes
+ * codes of one: the kinds of invoice, the VAT categories, the common units.
+ *
+ * | Identifier                         | List             |
+ * | ---------------------------------- | ---------------- |
+ * | a term of a named list (`BT-151`)  | it (`vatCategory`) |
+ * | a coded term of another (`BT-5`)   | none: currencies are named by the system |
+ * | any other term (`BT-1`)            | none             |
+ * | none the model names, `toString`   | none: only own keys |
+ */
+export function namedCodeListOf(identifier: string): NamedCodeList | undefined {
+  const list = Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+  return list !== undefined && Object.hasOwn(CODE_NAMES.en, list)
+    ? (list as NamedCodeList)
+    : undefined;
+}
+
+/**
+ * The codes the help of a field lists with the names the system gives them,
+ * by their list, as the core writes them: the member states of the
+ * European Union and the most traded currencies.
+ */
+export const SYSTEM_NAMED_CODES: Readonly<Record<SystemNamedCodeList, readonly string[]>> =
+  systemNamedCodes;
+
+/**
+ * The list of codes the system names, if the business term takes codes of
+ * one.
+ *
+ * | Identifier                         | List      |
+ * | ---------------------------------- | --------- |
+ * | a country code (`BT-40`)           | `country` |
+ * | a currency code (`BT-5`)           | `currency` |
+ * | a term of a named list (`BT-151`)  | none      |
+ * | any other term (`BT-1`)            | none      |
+ * | none the model names, `toString`   | none: only own keys |
+ */
+export function systemNamedListOf(identifier: string): SystemNamedCodeList | undefined {
+  const list = Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+  return list !== undefined && Object.hasOwn(SYSTEM_NAMED_CODES, list)
+    ? (list as SystemNamedCodeList)
+    : undefined;
+}
+
+/**
+ * The codes XRechnung recommends, by their list, as the core writes them
+ * from its rule BR-DE-17: a warning, so the other codes stay valid.
+ */
+export const XRECHNUNG_RECOMMENDED: Readonly<Partial<Record<NamedCodeList, readonly string[]>>> =
+  xrechnungRecommended;
+
+/**
+ * The codes of a list in the order the help shows them under a profile:
+ * under XRechnung, those it recommends first, in its order, each marked;
+ * the rest after them in the order of the list.
+ *
+ * | List          | Profile    | Order                                  |
+ * | ------------- | ---------- | -------------------------------------- |
+ * | `invoiceType` | XRechnung  | recommended first, marked; then the rest |
+ * | `invoiceType` | EN 16931   | the order of the list, none marked     |
+ * | `unit`        | XRechnung  | the order of the list, none marked     |
+ */
+export function codesInOrder(
+  list: NamedCodeList,
+  profile: ProfileKind,
+): { readonly code: string; readonly recommended: boolean }[] {
+  const all = NAMED_CODES[list];
+  const recommended = profile === 'xrechnung' ? (XRECHNUNG_RECOMMENDED[list] ?? []) : [];
+  return [
+    ...recommended.map((code) => ({ code, recommended: true })),
+    ...all
+      .filter((code) => !recommended.includes(code))
+      .map((code) => ({ code, recommended: false })),
+  ];
+}
+
+/** Every code the standard allows, by its list, as the core writes them. */
+export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
+
+/** The list of codes a business term takes, if it takes codes of one. */
+export function codeListOf(identifier: string): string | undefined {
+  return Object.hasOwn(CODE_LISTS, identifier) ? CODE_LISTS[identifier] : undefined;
+}
+
+/**
+ * The codes a coded field suggests, in the order it offers them: those the
+ * help lists first (as the help orders and marks them), then every other
+ * code the standard allows, named where a name is known.
+ *
+ * | Term                 | Suggests                                            |
+ * | -------------------- | --------------------------------------------------- |
+ * | a unit (`BT-130`)    | the common units by name, then the other codes      |
+ * | a country (`BT-40`)  | the member states, then every other country, named |
+ * | an invoice type      | every type; under XRechnung the recommended first    |
+ * | not coded (`BT-1`)   | nothing                                             |
+ */
+export function suggestionsOf(
+  identifier: string,
+  first: readonly {
+    readonly code: string;
+    readonly name: string;
+    readonly note?: string | undefined;
+  }[],
+  nameOf: (list: string, code: string) => string | undefined,
+): { code: string; name?: string | undefined; note?: string | undefined }[] {
+  const list = codeListOf(identifier);
+  if (list === undefined || !Object.hasOwn(ALL_CODES, list)) {
+    return [];
+  }
+  const listed = new Set(first.map((entry) => entry.code));
+  return [
+    ...first,
+    ...(ALL_CODES[list] ?? [])
+      .filter((code) => !listed.has(code))
+      .map((code) => ({ code, name: nameOf(list, code) })),
+  ];
+}
+
+/** Whether the system names the codes of a list, as it names countries and currencies. */
+export function isSystemNamedList(list: string): list is SystemNamedCodeList {
+  return Object.hasOwn(SYSTEM_NAMED_CODES, list);
 }

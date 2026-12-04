@@ -35,6 +35,7 @@
 //! # Ok::<(), doc2einvoice_validation::ValidationError>(())
 //! ```
 
+mod duties;
 mod embedded;
 mod error;
 mod nesting;
@@ -46,10 +47,17 @@ mod syntax;
 mod validator;
 mod xml_schema;
 
+pub use duties::{
+    CATEGORY_FAMILIES, DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES,
+    category_of, duties_under,
+};
 pub use embedded::EmbeddedFile;
 pub use error::{RuleSetError, ValidationError, XmlSchemaError};
 pub use nesting::MAX_NESTING_DEPTH;
-pub use profile::{EN16931_IDENTIFIER, PEPPOL_BILLING_PROCESS, Profile, XRECHNUNG_IDENTIFIER};
+pub use profile::{
+    EN16931_IDENTIFIER, PEPPOL_BILLING_PROCESS, Profile, XRECHNUNG_CVD_IDENTIFIER,
+    XRECHNUNG_EXTENSION_IDENTIFIER, XRECHNUNG_IDENTIFIER, XRECHNUNG_IDENTIFIERS,
+};
 pub use report::{RuleSetResult, SchemaFinding, Severity, ValidationFinding, ValidationReport};
 pub use rule_set::{RuleSet, RuleSetInfo};
 pub use specification::{RuleCoverage, specification_identifier};

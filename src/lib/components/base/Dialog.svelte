@@ -11,6 +11,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | `panes` | its own panes, flush to the edge | the owner's `actions` | `oncancel`, closes  |
   //
   // In both, a title and an optional line below it head the dialog.
+  //
+  // While its owner holds it (`held`), a dialog cannot be closed: its owner
+  // is at work and still has something to say in it.
+  //
+  // | Held | Escape                          | The ×     | Closed all the same      |
+  // | ---- | ------------------------------- | --------- | ------------------------ |
+  // | no   | `oncancel`, closes              | likewise  | does not happen          |
+  // | yes  | nothing: neither undone nor closed | disabled | opened again at once: a |
+  // |      |                                 |           | browser may close it on a |
+  // |      |                                 |           | second Escape whatever a |
+  // |      |                                 |           | page says                |
   import { scrollArea } from './scroll-area.ts';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
@@ -24,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     subtitle,
     closeLabel,
     form = 'text',
+    held = false,
     actions,
     actionsStart,
     oncancel,
@@ -35,6 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The name of the button that closes the dialog, or of its ×. */
     closeLabel: string;
     form?: 'text' | 'panes';
+    /** The owner is at work in the dialog: it cannot be closed meanwhile. */
+    held?: boolean;
     /** The buttons below the content, on the right, in place of the one that closes it. */
     actions?: Snippet;
     /** A button below the content on the left, such as one that resets a page. */
@@ -86,6 +100,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <Button
         icon={X}
         label={closeLabel}
+        disabled={held}
         onclick={() => {
           oncancel?.();
           open = false;
@@ -120,10 +135,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   tabindex={NOT_IN_TAB_ORDER}
   aria-labelledby={titleId}
   class:dialog--panes={form === 'panes'}
-  oncancel={() => {
+  oncancel={(event: Event) => {
+    if (held) {
+      event.preventDefault();
+      return;
+    }
     oncancel?.();
   }}
   onclose={() => {
+    if (held && open) {
+      dialog?.showModal();
+      return;
+    }
     open = false;
   }}
 >
@@ -143,7 +166,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: 0;
     overflow: hidden;
     border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
     background: var(--color-surface);
     color: var(--color-text);
   }

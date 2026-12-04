@@ -6,18 +6,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { tick } from 'svelte';
 
-  import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
+  import {
+    type AppAction,
+    type AppActionState,
+    type AppActionStates,
+    type ViewSwitch,
+    viewSwitchChange,
+    viewSwitchOn,
+  } from '#lib/app/actions.ts';
+  import { settings } from '#lib/app/settings.svelte.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
+  import type { MenuEntry } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
+  import type { Addition } from '#lib/draft/additions.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+  import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { closeWindow } from '#lib/ipc/close-window.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
@@ -42,7 +53,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open: () => void;
     openRecent: (id: number) => void;
     togglePdf: () => void;
+    add: (places: Addition) => Promise<void>;
   }>();
+  // What can be added to the draft shown, as the ribbon lists it. Under the
+  // start page the draft stays loaded but is not seen: nothing is listed
+  // then, so that nothing is added to a form out of sight.
+  let additions = $state<readonly MenuEntry<Addition>[]>([]);
   let checking = $state<boolean>(false);
   let reading = $state<boolean>(false);
   let pdfShown = $state(true);
@@ -81,6 +97,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!startShown) {
       startError = undefined;
     }
+  });
+
+  // The start page going away would leave the focus nowhere, whatever made
+  // it go (the row back, Escape, a file read or checked from a tile): it
+  // goes to the work then, unless something else took it meanwhile.
+  $effect(() => {
+    if (startShown) {
+      return;
+    }
+    void tick().then(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        workspace?.focus();
+      }
+    });
   });
 
   function answered(): void {
@@ -142,11 +173,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
   };
 
+  function viewSwitchState(action: ViewSwitch): AppActionState {
+    return {
+      available: draftShowing,
+      running: false,
+      pressed: viewSwitchOn(action, settings.shown),
+    };
+  }
+
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
-    togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
+    // Under the start page the draft is not seen: its PDF is neither shown
+    // nor hidden there, by the button or by its key.
+    togglePdf: {
+      available: draftShowing && !startShown,
+      running: false,
+      pressed: draftShowing && pdfShown,
+    },
+    // The switches of the view say what the settings hold, and can be set
+    // once there is a view of a PDF to see them in.
+    pdfRight: viewSwitchState('pdfRight'),
+    markFill: viewSwitchState('markFill'),
+    markFrame: viewSwitchState('markFrame'),
     settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
@@ -156,6 +206,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     documentTitle = info.name;
     return info;
   });
+
+  // A switch of the ribbon changes a setting as the dialog does, but at
+  // once: shown and kept in one step. One that cannot be kept stays shown,
+  // and is kept with the next change, as the width of the PDF is.
+  function keepSetting(change: Partial<Settings>): void {
+    settings.keepNow(change).catch(() => undefined);
+  }
 
   function act(action: AppAction): void {
     switch (action) {
@@ -170,6 +227,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'togglePdf':
         draft?.togglePdf();
+        return;
+      case 'pdfRight':
+      case 'markFill':
+      case 'markFrame':
+        keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':
         settingsOpen = true;
@@ -193,7 +255,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#await appInfo then info}
   <!-- The bar stands at the top; only the content below it scrolls. -->
   <div class="window">
-    <AppBar {states} onaction={act} {recent} onrecent={openRecent} />
+    <AppBar
+      {states}
+      onaction={act}
+      {recent}
+      onrecent={openRecent}
+      additions={startShown ? [] : additions}
+      onadd={(places: Addition) => {
+        void draft?.add(places);
+      }}
+    />
     {#if startShown}
       <StartPage
         {states}
@@ -203,11 +274,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         back={workspaceOpen ? openName : undefined}
         onback={() => {
           startAsked = false;
-          // The page going away would leave the focus nowhere: it goes to
-          // the work it led back to.
-          void tick().then(() => {
-            workspace?.focus();
-          });
         }}
       />
     {/if}
@@ -241,6 +307,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:pdfShown
         bind:showing={draftShowing}
         bind:openName={draftName}
+        bind:additions
+        covered={startShown}
         onanswered={answered}
       />
     </main>

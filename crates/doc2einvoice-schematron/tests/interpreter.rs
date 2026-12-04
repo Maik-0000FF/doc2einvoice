@@ -26,6 +26,8 @@
 //! | a comment with an apostrophe before a function call    | the call is still evaluated            |
 //! | a rule context that reads a failed variable            | every assertion of the rule reported   |
 //! | a rule context that raises an error itself             | every assertion of the rule reported   |
+//! | a rule context that selects what is no node (a string) | every assertion of the rule reported   |
+//! | a rule context that tests for the document node        | checked once, at the document          |
 //! | test reads `$brokenIsDE`, only `$broken` failed        | evaluated, no false finding            |
 //! | test binds `$broken` itself (`for $broken in`)         | evaluated, no false finding            |
 //! | test reads two failed variables                        | error of the one declared first        |
@@ -52,7 +54,7 @@ const CONVERSION_ERROR: &str = "FORG0001";
 /// user-defined functions.
 fn schema_with(body: &str) -> String {
     format!(
-        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" queryBinding="xslt2">
              <ns prefix="u" uri="utils"/>
              {body}
            </schema>"#
@@ -470,6 +472,73 @@ fn a_rule_whose_context_raises_an_error_is_reported_as_a_whole() -> TestResult {
 }
 
 #[test]
+fn a_finding_names_the_position_of_its_node_among_those_of_its_name() -> TestResult {
+    let rules = schema_with(
+        r#"<pattern><rule context="b | c">
+             <assert id="R-1" test="false()">text</assert>
+           </rule></pattern>"#,
+    );
+    let found = findings(&rules, "<a><b/><c/><b/>text<b><c/></b><c/></a>")?;
+    let locations: Vec<&str> = found.iter().map(|each| each.location.as_str()).collect();
+
+    assert_eq!(
+        locations,
+        [
+            "/a[1]/b[1]",
+            "/a[1]/c[1]",
+            "/a[1]/b[2]",
+            "/a[1]/b[3]",
+            "/a[1]/b[3]/c[1]",
+            "/a[1]/c[2]",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rule_whose_context_selects_no_node_is_reported_as_a_whole() -> TestResult {
+    for context in [
+        "/doc/string(amount)",
+        "/doc/amount | /doc/string(amount)",
+        "1",
+    ] {
+        let rules = schema_with(&format!(
+            r#"<pattern><rule context="{context}">
+                 <assert id="R-1" test="true()">text</assert>
+                 <assert id="R-2" test="false()">text</assert>
+               </rule></pattern>"#
+        ));
+        let found = findings(&rules, DOCUMENT_WITH_TEXT_AMOUNT)?;
+
+        assert_eq!(ids(&found), ["R-1", "R-2"], "{context}");
+        assert!(
+            found
+                .iter()
+                .all(|finding| matches!(finding.outcome, Outcome::EvaluationError { .. })),
+            "{context}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_rule_for_the_document_node_is_checked_once_at_the_document() -> TestResult {
+    for context in ["document-node()", "document-node ()", "(document-node())"] {
+        let rules = schema_with(&format!(
+            r#"<pattern><rule context="{context}">
+                 <assert id="R-1" test="doc">text</assert>
+                 <assert id="R-2" test="other">text</assert>
+               </rule></pattern>"#
+        ));
+        let found = findings(&rules, DOCUMENT_WITH_TEXT_AMOUNT)?;
+
+        assert_eq!(ids(&found), ["R-2"], "{context}");
+        assert_eq!(found[0].outcome, Outcome::Violated, "{context}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_name_that_only_starts_like_a_failed_variable_is_not_affected() -> TestResult {
     let rules = schema_with(&format!(
         r#"{BROKEN}
@@ -534,7 +603,7 @@ fn a_function_that_reads_a_failed_variable_fails_its_callers() -> TestResult {
 
 #[test]
 fn the_text_of_a_finding_is_filled_in_for_its_node() -> TestResult {
-    let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron">
+    let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
              <ns prefix="c" uri="urn:c"/>
              <pattern><rule context="c:line">
                <assert id="R-1" test="false()">The element <name/> has

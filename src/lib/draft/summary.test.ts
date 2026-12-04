@@ -23,6 +23,11 @@ import {
   placeOf,
   codeListKey,
   exampleOf,
+  codesInOrder,
+  isSystemNamedList,
+  suggestionsOf,
+  namedCodeListOf,
+  systemNamedListOf,
   PROBLEM_KEYS,
   problemTone,
 } from './summary.ts';
@@ -204,6 +209,8 @@ describe('the texts of the conversion', () => {
       profile: 'en16931',
       conversion: 'complete',
       slots: [],
+      discardable: [],
+      kept: [],
       groupProblems: [],
       pages: [],
       pagesDrawable: true,
@@ -216,6 +223,7 @@ describe('the texts of the conversion', () => {
       settable: true,
       entries: [],
       read: null,
+      added: false,
       problems: ['missing', 'blank'] as const,
       adjustment: null,
     };
@@ -229,6 +237,8 @@ describe('the texts of the conversion', () => {
         ...base,
         conversion: 'incomplete',
         slots: [{ ...slot, problems: [...slot.problems] }],
+        discardable: [],
+        kept: [],
         groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
       }),
     ).toEqual({ name: 'draft.conversion.incomplete', values: { count: 3 } });
@@ -282,5 +292,94 @@ describe('codeListKey', () => {
     for (const identifier of Object.keys(codeLists)) {
       expect(codeListKey(identifier), identifier).toBeDefined();
     }
+  });
+});
+
+// The tables of namedCodeListOf and systemNamedListOf (summary.ts), row by row.
+describe('namedCodeListOf', () => {
+  it.each([
+    ['BT-151', 'vatCategory'],
+    ['BT-3', 'invoiceType'],
+    ['BT-130', 'unit'],
+    ['BT-5', undefined],
+    ['BT-40', undefined],
+    ['BT-1', undefined],
+    ['toString', undefined],
+  ])('gives %s the list %s', (identifier, list) => {
+    expect(namedCodeListOf(identifier)).toBe(list);
+  });
+});
+
+describe('systemNamedListOf', () => {
+  it.each([
+    ['BT-40', 'country'],
+    ['BT-55', 'country'],
+    ['BT-5', 'currency'],
+    ['BT-151', undefined],
+    ['BT-1', undefined],
+    ['toString', undefined],
+  ])('gives %s the list %s', (identifier, list) => {
+    expect(systemNamedListOf(identifier)).toBe(list);
+  });
+});
+
+// The table of codesInOrder (summary.ts), row by row.
+describe('codesInOrder', () => {
+  it('puts the codes XRechnung recommends first, marked, under XRechnung', () => {
+    const codes = codesInOrder('invoiceType', 'xrechnung');
+    expect(codes.slice(0, 2)).toEqual([
+      { code: '326', recommended: true },
+      { code: '380', recommended: true },
+    ]);
+    expect(codes.filter((entry) => entry.recommended)).toHaveLength(8);
+    expect(codes.map((entry) => entry.code).sort()).toEqual(
+      codesInOrder('invoiceType', 'en16931')
+        .map((entry) => entry.code)
+        .sort(),
+    );
+  });
+
+  it('keeps the order of the list and marks none under EN 16931', () => {
+    const codes = codesInOrder('invoiceType', 'en16931');
+    expect(codes[0]).toEqual({ code: '71', recommended: false });
+    expect(codes.some((entry) => entry.recommended)).toBe(false);
+  });
+
+  it('marks none of a list XRechnung recommends nothing of', () => {
+    expect(codesInOrder('unit', 'xrechnung').some((entry) => entry.recommended)).toBe(false);
+  });
+});
+
+// The tables of suggestionsOf and isSystemNamedList (summary.ts), row by row.
+describe('suggestionsOf', () => {
+  const none = (): undefined => undefined;
+
+  it('offers what the help lists first, then every other code, each once', () => {
+    const first = [{ code: 'C62', name: 'Unit' }];
+    const found = suggestionsOf('BT-130', first, none);
+    expect(found[0]).toEqual({ code: 'C62', name: 'Unit' });
+    expect(found.filter((entry) => entry.code === 'C62')).toHaveLength(1);
+    expect(found.length).toBeGreaterThan(2000);
+  });
+
+  it('names the other codes as it is told', () => {
+    const found = suggestionsOf('BT-40', [], (_list, code) => `name ${code}`);
+    expect(found.find((entry) => entry.code === 'DE')).toEqual({ code: 'DE', name: 'name DE' });
+  });
+
+  it('offers nothing for a term that takes no codes', () => {
+    expect(suggestionsOf('BT-1', [], none)).toEqual([]);
+    expect(suggestionsOf('toString', [], none)).toEqual([]);
+  });
+});
+
+describe('isSystemNamedList', () => {
+  it.each([
+    ['country', true],
+    ['currency', true],
+    ['unit', false],
+    ['toString', false],
+  ])('says whether the system names %s: %s', (list, named) => {
+    expect(isSystemNamedList(list)).toBe(named);
   });
 });

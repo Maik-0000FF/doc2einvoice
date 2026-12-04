@@ -42,7 +42,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * rows, with the element it went to, if it went to one (none with a row).
      */
     onfocusrow?: (row: Row | undefined, movedTo: Element | null) => void;
-    /** The least width of the table, as a token; where its room is narrower, it scrolls sideways. */
+    /**
+     * The least width of the table, as a token; where its room is narrower,
+     * it scrolls sideways.
+     */
     minWidth?: string;
   } = $props();
 

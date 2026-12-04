@@ -2,13 +2,15 @@
 import type { ConversionKind } from "./ConversionKind";
 import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
+import type { GroupOccurrence } from "./GroupOccurrence";
 import type { GroupProblem } from "./GroupProblem";
+import type { KeptPlace } from "./KeptPlace";
 import type { ProfileKind } from "./ProfileKind";
 
 /**
- * A draft as the table shows it: every place that holds a value, was
- * changed by the user, or lacks a value the conversion asks for, with what
- * stands in the way of an invoice.
+ * A draft as the table shows it: every place that holds a value, was added
+ * by the user, or lacks a value the conversion asks for, with what stands
+ * in the way of an invoice.
  *
  * The core describes the whole draft after it was read and after every
  * change: a change at one place can settle or raise a problem at another,
@@ -41,6 +43,19 @@ conversion: ConversionKind,
  * The places, in the order they are shown in.
  */
 slots: Array<DraftSlot>, 
+/**
+ * The occurrences of repeatable groups that can be discarded whole,
+ * each named by the occurrences around it and itself last: the last
+ * one of its group, with nothing read in it.
+ */
+discardable: Array<Array<GroupOccurrence>>, 
+/**
+ * The places that are not shown and still hold what was read there: the
+ * user removed them. Added again, such a place brings back what was
+ * read, so the interface names it where it offers the place. A place
+ * its term cannot stand at is not among them: it is never added again.
+ */
+kept: Array<KeptPlace>, 
 /**
  * What stands in the way and concerns a group, not one place: a group
  * the invoice lacks, or a gap in the count of its occurrences.

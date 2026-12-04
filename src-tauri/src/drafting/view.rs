@@ -10,18 +10,20 @@
 //! The places come in the order they are shown in: which group stands in
 //! which is known here, and the interface only draws.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, DataType, Entry, Location, Occurrence, Origin, ProblemKind,
-    Scheme, Subject, group_by_number, group_chain, group_id, stands_at, term_by_number,
+    Adjustment, AdjustmentReason, DataType, Entry, GROUPS, Location, Occurrence, Origin,
+    ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id, stands_at,
+    term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
+use doc2einvoice_validation::{Duty, Need, Subject as RuleSubject, category_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::conversion::Converted;
-use super::edit::{EditError, Slot};
+use super::edit::{EditError, Slot, discardable};
 use super::session::{DraftId, Held};
 use crate::checking::outcome::ProfileKind;
 use crate::file::FileRefusal;
@@ -133,9 +135,9 @@ pub fn bytes(size: usize) -> u64 {
     u64::try_from(size).unwrap_or(u64::MAX)
 }
 
-/// A draft as the table shows it: every place that holds a value, was
-/// changed by the user, or lacks a value the conversion asks for, with what
-/// stands in the way of an invoice.
+/// A draft as the table shows it: every place that holds a value, was added
+/// by the user, or lacks a value the conversion asks for, with what stands
+/// in the way of an invoice.
 ///
 /// The core describes the whole draft after it was read and after every
 /// change: a change at one place can settle or raise a problem at another,
@@ -160,6 +162,15 @@ pub struct InvoiceDraft {
     pub conversion: ConversionKind,
     /// The places, in the order they are shown in.
     pub slots: Vec<DraftSlot>,
+    /// The occurrences of repeatable groups that can be discarded whole,
+    /// each named by the occurrences around it and itself last: the last
+    /// one of its group, with nothing read in it.
+    pub discardable: Vec<Vec<GroupOccurrence>>,
+    /// The places that are not shown and still hold what was read there: the
+    /// user removed them. Added again, such a place brings back what was
+    /// read, so the interface names it where it offers the place. A place
+    /// its term cannot stand at is not among them: it is never added again.
+    pub kept: Vec<KeptPlace>,
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
     pub group_problems: Vec<GroupProblem>,
@@ -175,8 +186,9 @@ impl InvoiceDraft {
     /// | Place                                                    | Shown                           |
     /// |----------------------------------------------------------|---------------------------------|
     /// | holds values                                             | yes, with them                  |
-    /// | was changed by the user and holds nothing now            | yes, with what was read         |
-    /// | lacks a value the conversion asks for                    | yes, empty, with the problem    |
+    /// | the user removed what stood there, nothing else holds it | no: it is offered to add again, and named among the places kept where something was read there |
+    /// | lacks a value the conversion asks for                    | yes, empty, with the problem, and with what was read there if the user removed it |
+    /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
     /// | lacked a value, the profile changed, never filled        | no                              |
     /// | a problem concerns a group                               | no place: among the group problems |
@@ -191,6 +203,9 @@ impl InvoiceDraft {
         for (slot, read) in &held.read {
             slot_at(&mut slots, slot.term, &slot.within).read =
                 Some(read.iter().map(DraftEntry::of).collect());
+        }
+        for slot in &held.added {
+            slot_at(&mut slots, slot.term, &slot.within).added = true;
         }
         let mut group_problems = Vec::new();
         let conversion = match converted {
@@ -220,6 +235,28 @@ impl InvoiceDraft {
             }
             Converted::Failed => ConversionKind::Failed,
         };
+        // What is set aside for a place alone does not show it.
+        slots.retain(|_, slot| !slot.entries.is_empty() || slot.added || !slot.problems.is_empty());
+        let kept = held
+            .read
+            .iter()
+            // Where its term cannot stand, a place is never added again: what
+            // was read there does not come back, and it is not named.
+            .filter(|(slot, read)| {
+                !read.is_empty()
+                    && !slots.contains_key(slot)
+                    && stands_at(slot.term, &slot.within).is_ok()
+            })
+            .map(|(slot, _)| KeptPlace {
+                number: slot.term,
+                within: slot
+                    .within
+                    .iter()
+                    .copied()
+                    .map(GroupOccurrence::from)
+                    .collect(),
+            })
+            .collect();
         let mut slots: Vec<(Slot, DraftSlot)> = slots.into_iter().collect();
         slots.sort_by_cached_key(|(slot, _)| place_of(slot.term, &slot.within));
         Self {
@@ -229,11 +266,30 @@ impl InvoiceDraft {
             profile: held.profile.into(),
             conversion,
             slots: slots.into_iter().map(|(_, slot)| slot).collect(),
+            discardable: discardable_in(held),
+            kept,
             group_problems,
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
         }
     }
+}
+
+/// The occurrences of the draft that can be discarded, in the order of their
+/// groups and counts. Whether one can, the change itself decides
+/// ([`discardable`]): the interface offers what the core would do.
+fn discardable_in(held: &Held) -> Vec<Vec<GroupOccurrence>> {
+    let entries = held.draft.entries.iter().map(|entry| &entry.within);
+    let kept = held.read.keys().chain(&held.added).map(|slot| &slot.within);
+    let named: BTreeSet<&[Occurrence]> = entries
+        .chain(kept)
+        .flat_map(|within| (1..=within.len()).map(|length| &within[..length]))
+        .collect();
+    named
+        .into_iter()
+        .filter(|within| discardable(held, within).is_ok())
+        .map(|within| within.iter().copied().map(GroupOccurrence::from).collect())
+        .collect()
 }
 
 /// The place of a term at the occurrences named, made empty the first time
@@ -293,6 +349,10 @@ pub struct DraftSlot {
     /// user was found on no page: where its place is marked on a page is
     /// told by these.
     pub read: Option<Vec<DraftEntry>>,
+    /// Whether the user added the place to fill it. Such a place is shown
+    /// though it holds nothing, and goes when it is removed, with the value
+    /// set there.
+    pub added: bool,
     /// What keeps the value of the place from going into an invoice, each
     /// kind once.
     pub problems: Vec<ProblemKindView>,
@@ -311,6 +371,7 @@ impl DraftSlot {
             settable: stands_at(term, within).is_ok(),
             entries: Vec::new(),
             read: None,
+            added: false,
             problems: Vec::new(),
             adjustment: None,
         }
@@ -562,6 +623,11 @@ pub enum EditRefusal {
     NothingThere,
     /// The place was not changed, so there is nothing to bring back.
     NothingToRestore,
+    /// A later occurrence of the group holds something: only the last one
+    /// is discarded.
+    NotLast,
+    /// Something was read in the occurrence: it is not discarded whole.
+    ReadThere,
     /// The change failed for a reason that lies in the program: the work
     /// ended without an answer.
     Internal,
@@ -575,6 +641,8 @@ impl From<EditError> for EditRefusal {
             EditError::TooLong { limit } => Self::TooLong { limit },
             EditError::NothingThere => Self::NothingThere,
             EditError::NothingToRestore => Self::NothingToRestore,
+            EditError::NotLast => Self::NotLast,
+            EditError::ReadThere => Self::ReadThere,
         }
     }
 }
@@ -649,6 +717,79 @@ impl DraftEntry {
     }
 }
 
+/// When a rule demands what it names, as the interface says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NeedKind {
+    /// In every invoice.
+    Always,
+    /// In every occurrence of a group, wherever the invoice has one.
+    InGroup,
+    /// Under a condition the interface states in its own words, by the rule.
+    When,
+}
+
+/// One demand of a rule of a profile, from the table of the rule sets
+/// (`doc2einvoice_validation::DUTIES`), by identifiers only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DutyView {
+    /// The identifier of the rule, such as `BR-02`.
+    pub rule: String,
+    /// The profile whose rule sets hold the rule; one of EN 16931 holds
+    /// under XRechnung as well.
+    pub profile: ProfileKind,
+    /// What the rule demands, such as `BT-1` or `BG-25`.
+    pub subject: String,
+    /// When it is demanded.
+    pub need: NeedKind,
+    /// The group in each occurrence of which it is demanded, for `inGroup`.
+    pub group: Option<String>,
+    /// Whether that group may occur more than once, as the lines of an
+    /// invoice do; false where there is no group.
+    pub repeats: bool,
+    /// What may stand instead: the rule is met by the subject or any of these.
+    pub or: Vec<String>,
+    /// The VAT category the rule is about, for a rule of a VAT category.
+    pub category: Option<String>,
+}
+
+/// The identifier of a business term or group a rule names.
+fn subject_id(subject: RuleSubject) -> String {
+    match subject {
+        RuleSubject::Term(number) => {
+            term_by_number(number).map_or_else(|| unreachable!("BT-{number} is no term"), Term::id)
+        }
+        RuleSubject::Group(number) => group_id(number),
+    }
+}
+
+impl From<&Duty> for DutyView {
+    fn from(duty: &Duty) -> Self {
+        let (need, group, repeats) = match duty.need {
+            Need::Always => (NeedKind::Always, None, false),
+            Need::InGroup(number) => (
+                NeedKind::InGroup,
+                Some(group_id(number)),
+                group_by_number(number).is_some_and(|group| group.repeatable),
+            ),
+            Need::When => (NeedKind::When, None, false),
+        };
+        Self {
+            rule: duty.rule.to_owned(),
+            profile: duty.profile.into(),
+            subject: subject_id(duty.subject),
+            need,
+            group,
+            repeats,
+            or: duty.or.iter().copied().map(subject_id).collect(),
+            category: category_of(duty.rule).map(str::to_owned),
+        }
+    }
+}
+
 /// A business term as the standard describes it. Its name is not part of it:
 /// the interface takes it from its language files, by the identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -670,6 +811,92 @@ impl KnownTerm {
             data_type: term.data_type.into(),
         })
     }
+}
+
+/// Where the business terms and groups of the standard stand, for the
+/// interface to tell what can be added to a draft: the terms of a group that
+/// are not shown, and the groups within it that are not.
+///
+/// It is the same for every draft and written once, next to the bindings,
+/// not sent with a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StructureView {
+    /// Every business group, by number.
+    pub groups: Vec<PlacedGroup>,
+    /// Every business term, by number: the order the form shows the terms of
+    /// a group in.
+    pub terms: Vec<PlacedTerm>,
+}
+
+impl StructureView {
+    /// The structure after the tables of the model.
+    #[must_use]
+    pub fn of_the_standard() -> Self {
+        Self {
+            groups: GROUPS
+                .iter()
+                .map(|group| PlacedGroup {
+                    number: group.number,
+                    identifier: group.id(),
+                    parent: group.parent,
+                    repeatable: group.repeatable,
+                })
+                .collect(),
+            terms: TERMS
+                .iter()
+                .map(|term| PlacedTerm {
+                    number: term.number,
+                    identifier: term.id(),
+                    group: term.group,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A business group with its place among the groups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlacedGroup {
+    /// The number, 25 for BG-25, as an occurrence names it.
+    pub number: u16,
+    /// The identifier as the standard writes it, such as `BG-25`.
+    pub identifier: String,
+    /// The number of the group it stands in, none for a group of the invoice
+    /// itself.
+    pub parent: Option<u16>,
+    /// Whether it may occur more than once where it stands.
+    pub repeatable: bool,
+}
+
+/// A business term with the group it stands in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlacedTerm {
+    /// The number, 27 for BT-27, as a place names it.
+    pub number: u16,
+    /// The identifier as the standard writes it, such as `BT-27`.
+    pub identifier: String,
+    /// The number of the group it belongs to directly, none for a term of
+    /// the invoice itself.
+    pub group: Option<u16>,
+}
+
+/// A place that is not shown and holds what was read there, by the number of
+/// its term and the occurrences of its groups, as a change names a place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeptPlace {
+    /// The number of the business term, 27 for BT-27.
+    pub number: u16,
+    /// The occurrences of the repeatable groups the place lies in, outermost
+    /// first.
+    pub within: Vec<GroupOccurrence>,
 }
 
 /// One occurrence of a repeated business group, such as the second invoice
@@ -921,16 +1148,19 @@ mod tests {
     use std::path::Path;
 
     use doc2einvoice_model::{
-        Adjustment, AdjustmentReason, CodeList, Draft, Entry, GROUPS, Location, Occurrence, Origin,
-        Problem, ProblemKind, Scheme, Subject, TERMS, VatCategory, bg, bt, code_list, example_of,
+        Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, COUNTRY_CODES,
+        CURRENCY_CODES, CodeList, Draft, EU_COUNTRY_CODES, Entry, GROUPS, INVOICE_TYPE_CODES,
+        Location, Occurrence, Origin, Problem, ProblemKind, Scheme, Subject, TERMS, UNIT_CODES,
+        VatCategory, bg, bt, code_list, example_of,
     };
     use doc2einvoice_pdf::PdfError;
-    use doc2einvoice_validation::Profile;
+    use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
 
     use super::{
         AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
-        DraftSlot, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem, GroupStep,
-        InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView, bytes, path_of,
+        DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
+        GroupStep, InvoiceDraft, KeptPlace, KnownTerm, OriginKind, PageLocation, ProblemKindView,
+        StructureView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::drafting::conversion::Converted;
@@ -1164,10 +1394,10 @@ mod tests {
     }
 
     #[test]
-    fn a_place_the_user_emptied_is_shown_with_what_was_read() {
+    fn a_place_the_user_removed_is_shown_only_where_its_value_is_lacking() {
         let read = entry(bt::INVOICE_NUMBER, &[], "RE-1");
-        let mut emptied = held(Vec::new());
-        emptied.read.insert(
+        let mut removed = held(Vec::new());
+        removed.read.insert(
             Slot {
                 term: bt::INVOICE_NUMBER,
                 within: Vec::new(),
@@ -1175,8 +1405,38 @@ mod tests {
             vec![read],
         );
 
-        let view = shown(&emptied);
+        // What is set aside alone shows no place; the place is named as kept.
+        let hidden = shown(&removed);
+        assert_eq!(hidden.slots, []);
+        assert_eq!(
+            hidden.kept,
+            [KeptPlace {
+                number: bt::INVOICE_NUMBER,
+                within: Vec::new(),
+            }]
+        );
 
+        // Nor is a place named whose term cannot stand there: it is never
+        // added again, so what was read there does not come back.
+        let mut misplaced = held(Vec::new());
+        misplaced.read.insert(
+            Slot {
+                term: bt::INVOICE_NUMBER,
+                within: vec![at(bg::LINE, 0)],
+            },
+            vec![entry(bt::INVOICE_NUMBER, &[at(bg::LINE, 0)], "RE-1")],
+        );
+        assert_eq!(shown(&misplaced).kept, []);
+
+        // Lacking, it is shown with what was read, to be brought back.
+        let lacking = Converted::Problems(vec![problem(
+            Subject::Term(bt::INVOICE_NUMBER),
+            &[],
+            ProblemKind::Missing,
+        )]);
+        let view = InvoiceDraft::of(ID, &removed, &lacking);
+        // Shown, it is not named as kept: what was read is brought back there.
+        assert_eq!(view.kept, []);
         let [slot] = view.slots.as_slice() else {
             unreachable!("one place: {:?}", view.slots)
         };
@@ -1187,6 +1447,22 @@ mod tests {
                 .map(|value| value.text.as_str())
                 .collect::<Vec<_>>()),
             Some(vec!["RE-1"])
+        );
+
+        // Added again, it is shown as well, and still holds what was read.
+        removed.added.insert(Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        });
+        let again = shown(&removed);
+        assert_eq!(again.kept, []);
+        assert_eq!(
+            again
+                .slots
+                .iter()
+                .map(|slot| (slot.added, slot.read.as_ref().map(Vec::len)))
+                .collect::<Vec<_>>(),
+            [(true, Some(1))]
         );
     }
 
@@ -1350,6 +1626,8 @@ mod tests {
             ),
             (EditError::NothingThere, EditRefusal::NothingThere),
             (EditError::NothingToRestore, EditRefusal::NothingToRestore),
+            (EditError::NotLast, EditRefusal::NotLast),
+            (EditError::ReadThere, EditRefusal::ReadThere),
         ];
         for (error, refusal) in refusals {
             assert_eq!(EditRefusal::from(error), refusal);
@@ -1485,37 +1763,231 @@ mod tests {
         )
     }
 
-    /// The language files of the interface, each read as it is shipped.
-    const MESSAGE_FILES: [(&str, &str); 2] = [
-        ("en", include_str!("../../../src/lib/i18n/messages/en.json")),
-        ("de", include_str!("../../../src/lib/i18n/messages/de.json")),
-    ];
+    /// The file that lists the codes the interface names, by the name of
+    /// their list: the kinds of invoice the standard allows, the VAT
+    /// categories, and the common units. The interface keeps a name for each
+    /// in every language, and its tests hold the names to this file, so that
+    /// a code the model gains or loses does not go unnoticed.
+    const NAMED_CODES_FILE: &str = "named-codes.json";
 
-    /// The text that names the codes of the VAT categories.
-    const VAT_CATEGORY_TEXT: &str = "draft.codeList.vatCategory";
+    /// The file that lists the codes the help of a field shows with the
+    /// names the system gives them in the language of the interface: the
+    /// member states of the European Union and the common currencies; every
+    /// other code is valid as well.
+    const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
 
-    /// The text names the codes of the VAT categories by hand, with what each
-    /// means. Every code the model knows has to stand in it, in every
-    /// language, so that a category the model gains does not go unnamed.
+    /// The codes the interface names, by the name of their list.
+    fn named_codes() -> [(CodeList, Vec<&'static str>); 3] {
+        [
+            (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
+            (
+                CodeList::VatCategory,
+                VatCategory::ALL
+                    .iter()
+                    .map(|category| category.code())
+                    .collect(),
+            ),
+            (CodeList::Unit, COMMON_UNIT_CODES.to_vec()),
+        ]
+    }
+
+    /// The codes the system names, by the name of their list.
+    fn system_named_codes() -> [(CodeList, Vec<&'static str>); 2] {
+        [
+            (CodeList::Country, EU_COUNTRY_CODES.to_vec()),
+            (CodeList::Currency, COMMON_CURRENCY_CODES.to_vec()),
+        ]
+    }
+
+    /// Writes codes by the name of their list, a code to a line, as the
+    /// formatter of the interface leaves them.
+    fn write_lists<const LISTS: usize>(
+        file: &str,
+        lists: [(CodeList, Vec<&'static str>); LISTS],
+    ) -> io::Result<()> {
+        let lists = lists
+            .into_iter()
+            .map(|(list, codes)| {
+                let codes = codes
+                    .iter()
+                    .map(|code| serde_json::to_string(code).map(|code| format!("    {code}")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(format!(
+                    "  {}: [\n{}\n  ]",
+                    serde_json::to_string(list_name(list))?,
+                    codes.join(",\n")
+                ))
+            })
+            .collect::<Result<Vec<_>, serde_json::Error>>()?;
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
+            format!("{{\n{}\n}}\n", lists.join(",\n")),
+        )
+    }
+
     #[test]
-    fn the_text_of_the_vat_categories_names_every_code() -> serde_json::Result<()> {
-        for (language, file) in MESSAGE_FILES {
-            let messages: serde_json::Map<String, serde_json::Value> = serde_json::from_str(file)?;
-            let text = messages
-                .get(VAT_CATEGORY_TEXT)
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default();
-            let words: Vec<&str> = text
-                .split(|character: char| !character.is_ascii_alphanumeric())
-                .collect();
-            for category in VatCategory::ALL {
-                assert!(
-                    words.contains(&category.code()),
-                    "{language}: {}",
-                    category.code()
-                );
-            }
-        }
-        Ok(())
+    fn the_codes_the_interface_names_are_written_for_it() -> io::Result<()> {
+        write_lists(NAMED_CODES_FILE, named_codes())
+    }
+
+    #[test]
+    fn the_codes_the_system_names_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(SYSTEM_NAMED_CODES_FILE, system_named_codes())
+    }
+
+    /// The file that lists every code the standard allows, by its list, as
+    /// the suggestions of a coded field offer them.
+    const ALL_CODES_FILE: &str = "all-codes.json";
+
+    #[test]
+    fn every_code_the_standard_allows_is_written_for_the_interface() -> io::Result<()> {
+        write_lists(
+            ALL_CODES_FILE,
+            [
+                (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
+                (CodeList::Currency, CURRENCY_CODES.to_vec()),
+                (CodeList::Country, COUNTRY_CODES.to_vec()),
+                (
+                    CodeList::VatCategory,
+                    VatCategory::ALL
+                        .iter()
+                        .map(|category| category.code())
+                        .collect(),
+                ),
+                (CodeList::Unit, UNIT_CODES.to_vec()),
+            ],
+        )
+    }
+
+    /// The file that lists the codes XRechnung recommends, by their list,
+    /// which the help of a field marks under that profile.
+    const XRECHNUNG_RECOMMENDED_FILE: &str = "xrechnung-recommended-codes.json";
+
+    #[test]
+    fn the_codes_xrechnung_recommends_are_written_for_the_interface() -> io::Result<()> {
+        write_lists(
+            XRECHNUNG_RECOMMENDED_FILE,
+            [(CodeList::InvoiceType, XRECHNUNG_INVOICE_TYPE_CODES.to_vec())],
+        )
+    }
+
+    /// The file the demands of the rules are written to, for the help of a
+    /// field to say whether and when its value is required.
+    const DUTIES_FILE: &str = "duties.json";
+
+    /// The file the places of the terms and groups are written to, for the
+    /// form to tell what can be added to a draft.
+    const STRUCTURE_FILE: &str = "structure.json";
+
+    #[test]
+    fn the_places_of_terms_and_groups_are_written_for_the_interface() -> io::Result<()> {
+        let structure = StructureView::of_the_standard();
+
+        // Every term and group is placed in a group the file names.
+        let named = |group: &Option<u16>| {
+            group.is_none_or(|number| structure.groups.iter().any(|group| group.number == number))
+        };
+        assert!(structure.terms.iter().all(|term| named(&term.group)));
+        assert!(structure.groups.iter().all(|group| named(&group.parent)));
+        // Both come by number, each once: the order the form shows them in.
+        assert!(
+            structure
+                .terms
+                .windows(2)
+                .all(|pair| pair[0].number < pair[1].number)
+        );
+        assert!(
+            structure
+                .groups
+                .windows(2)
+                .all(|pair| pair[0].number < pair[1].number)
+        );
+
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(STRUCTURE_FILE),
+            format!("{}\n", serde_json::to_string_pretty(&structure)?),
+        )
+    }
+
+    #[test]
+    fn a_place_the_user_added_is_shown_empty_and_named_as_added() {
+        let name = Slot {
+            term: bt::ITEM_NAME,
+            within: vec![at(bg::LINE, 0)],
+        };
+        let mut added = held(vec![entry(bt::INVOICE_NUMBER, &[], "RE-1")]);
+        added.added.insert(name);
+
+        let view = shown(&added);
+
+        let marks: Vec<(u16, bool, usize)> = view
+            .slots
+            .iter()
+            .map(|slot| (slot.number, slot.added, slot.entries.len()))
+            .collect();
+        assert_eq!(
+            marks,
+            [(bt::INVOICE_NUMBER, false, 1), (bt::ITEM_NAME, true, 0)]
+        );
+    }
+
+    #[test]
+    fn a_place_added_where_a_value_is_lacking_stays_shown_without_the_mark() {
+        let number = Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+        let lacking = Converted::Problems(vec![problem(
+            Subject::Term(bt::INVOICE_NUMBER),
+            &[],
+            ProblemKind::Missing,
+        )]);
+        let mut added = held(Vec::new());
+        added.added.insert(number);
+
+        let marks = |held: &Held| -> Vec<(u16, bool, usize)> {
+            InvoiceDraft::of(ID, held, &lacking)
+                .slots
+                .iter()
+                .map(|slot| (slot.number, slot.added, slot.problems.len()))
+                .collect()
+        };
+
+        assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, true, 1)]);
+        // Removed empty, it is not added any more and still lacks its value.
+        added.added.clear();
+        assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, false, 1)]);
+    }
+
+    #[test]
+    fn the_occurrences_that_can_be_discarded_are_named() {
+        let typed = |term: u16, within: &[Occurrence]| {
+            Entry::new(term, "x", Origin::User).in_occurrences(within.to_vec())
+        };
+        let allowance = [at(bg::LINE, 1), at(bg::LINE_ALLOWANCE, 0)];
+        let view = shown(&held(vec![
+            entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "read"),
+            typed(bt::ITEM_NAME, &[at(bg::LINE, 1)]),
+            typed(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance),
+            entry(bt::INVOICE_NOTE, &[at(bg::NOTE, 0)], "read"),
+        ]));
+
+        // The line read and the note read are not; the line typed is, and so
+        // is the allowance within it.
+        let named: Vec<Vec<Occurrence>> = view
+            .discardable
+            .into_iter()
+            .map(|within| within.into_iter().map(Occurrence::from).collect())
+            .collect();
+        assert_eq!(named, [vec![at(bg::LINE, 1)], allowance.to_vec()]);
+    }
+
+    #[test]
+    fn the_demands_of_the_rules_are_written_for_the_interface() -> io::Result<()> {
+        let duties: Vec<DutyView> = DUTIES.iter().map(DutyView::from).collect();
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(DUTIES_FILE),
+            format!("{}\n", serde_json::to_string_pretty(&duties)?),
+        )
     }
 }

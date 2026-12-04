@@ -14,13 +14,16 @@ export type Say = (key: MessageKey, values?: MessageValues) => string;
 /**
  * A key that does an action. `command` is Ctrl, or Command on macOS; `shift`
  * lets Shift be held as well, where a layout needs it to reach the key (`+`
- * on a US layout is Shift and `=`). Alt never: Ctrl and Alt is AltGr on some
- * layouts, which writes other characters.
+ * on a US layout is Shift and `=`); `withShift` demands Shift, as a second
+ * action on the key of a first does (Ctrl and Shift and O beside Ctrl and O),
+ * and a hint names it. Alt never: Ctrl and Alt is AltGr on some layouts,
+ * which writes other characters.
  */
 export interface KeyBinding {
   readonly key: string;
   readonly command?: boolean;
   readonly shift?: boolean;
+  readonly withShift?: boolean;
 }
 
 /** The button of an action: its icon, its name and what it does. */
@@ -55,18 +58,22 @@ const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
   PageDown: 'action.keyPageDown',
   Home: 'action.keyHome',
   End: 'action.keyEnd',
+  Insert: 'action.keyInsert',
 };
 
 /**
  * The keys that do an action, as a menu and a hint name them: its first
  * binding, or nothing if it has none.
  *
- * | First key              | Named (English) |
- * | ---------------------- | --------------- |
- * | Ctrl and -             | Ctrl+-          |
- * | PageDown               | Page Down       |
- * | Command and + (macOS)  | ⌘+              |
- * | none                   | nothing         |
+ * | First key                     | Named (English) |
+ * | ----------------------------- | --------------- |
+ * | Ctrl and -                    | Ctrl+-          |
+ * | PageDown                      | Page Down       |
+ * | Command and + (macOS)         | ⌘+              |
+ * | Ctrl and Shift (demanded), O  | Ctrl+Shift+O    |
+ * | Shift (demanded) and F1       | Shift+F1        |
+ * | Ctrl and + (Shift allowed)    | Ctrl++          |
+ * | none                          | nothing         |
  */
 export function keysOf(definition: ActionDefinition, say: Say, macOS: boolean): string | undefined {
   const binding = definition.keys[0];
@@ -75,12 +82,17 @@ export function keysOf(definition: ActionDefinition, say: Say, macOS: boolean): 
   }
   const name = KEY_NAMES[binding.key];
   const key = name === undefined ? binding.key : say(name);
-  return binding.command === true
-    ? say('action.keyWith', {
-        modifier: say(macOS ? 'action.keyCommand' : 'action.keyCtrl'),
-        key,
-      })
-    : key;
+  // The modifiers from the outermost on: the key is named after the last.
+  const modifiers: MessageKey[] = [
+    ...(binding.command === true
+      ? [macOS ? ('action.keyCommand' as const) : ('action.keyCtrl' as const)]
+      : []),
+    ...(binding.withShift === true ? ['action.keyShift' as const] : []),
+  ];
+  return modifiers.reduceRight(
+    (named, modifier) => say('action.keyWith', { modifier: say(modifier), key: named }),
+    key,
+  );
 }
 
 /** The hint of a button: what it does, and the keys that do it as well (`keysOf`). */
@@ -103,6 +115,10 @@ export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): 
  * | key alone                          | command, key          | no      |
  * | Shift and key                      | shift, key            | yes     |
  * | Shift and key                      | key (no shift)        | no      |
+ * | Shift and key                      | withShift, key        | yes     |
+ * | key alone                          | withShift, key        | no      |
+ * | Ctrl and Shift and key             | command, withShift    | yes     |
+ * | Ctrl and key                       | command, withShift    | no      |
  * | Alt (or AltGr) with anything       | any                   | no      |
  */
 export function actionOfKey<Action extends string>(
@@ -116,6 +132,6 @@ export function actionOfKey<Action extends string>(
   const matches = (binding: KeyBinding): boolean =>
     binding.key === pressed.key &&
     (binding.command ?? false) === command &&
-    (!pressed.shiftKey || binding.shift === true);
+    (binding.withShift === true ? pressed.shiftKey : !pressed.shiftKey || binding.shift === true);
   return (Object.keys(actions) as Action[]).find((action) => actions[action].keys.some(matches));
 }

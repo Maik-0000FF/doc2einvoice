@@ -5,6 +5,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // The one button of the interface: every button is this element, so its
   // look and its behaviour are set here and nowhere else.
+  //
+  // A button that cannot be pressed (`disabled`, or `busy` while its action
+  // runs) is disabled for the browser, which takes the focus from it and
+  // sends it to nothing. A button that holds the focus when it becomes so
+  // keeps it instead: the keys go on from where the user was.
+  //
+  // | The button             | The focus       | It is                              |
+  // | ---------------------- | --------------- | ---------------------------------- |
+  // | can be pressed         | anywhere        | enabled                            |
+  // | cannot be pressed      | elsewhere       | disabled: no stop of the Tab key   |
+  // | becomes so             | on it           | not disabled, but said to be so    |
+  // |                        |                 | (`aria-disabled`) and drawn so; it |
+  // |                        |                 | keeps the focus, a press does      |
+  // |                        |                 | nothing and submits no form        |
+  // | cannot be pressed      | leaves it       | disabled from then on              |
+  // | cannot be pressed      | the window      | as before: the button is still the |
+  // |                        | loses it        | one that holds the focus of the    |
+  // |                        |                 | page, and has it back with the     |
+  // |                        |                 | window (a dialog of the system     |
+  // |                        |                 | opened by the button itself)       |
+  // | can be pressed again   | still on it     | enabled, the focus where it was    |
   import type { Snippet } from 'svelte';
 
   import Icon from './Icon.svelte';
@@ -46,7 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     label?: string;
     /** What pressing the button does, shown as a hint where its text does not say it. */
-    hint?: string;
+    hint?: string | undefined;
     /**
      * How icon and text stand: side by side, or the icon large above the
      * text, as on a ribbon.
@@ -69,6 +90,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   let element = $state<HTMLButtonElement>();
+  // Whether the button holds the focus.
+  let focused = $state(false);
+  const unavailable = $derived(disabled || busy);
 
   /** Puts the focus on the button, as a menu does when it closes. */
   export function focus(): void {
@@ -84,7 +108,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class:control-button--busy={busy}
     class:control-button--stacked={layout === 'stacked'}
     {type}
-    disabled={disabled || busy}
+    disabled={unavailable && !focused}
+    aria-disabled={unavailable && focused ? true : undefined}
     aria-busy={busy}
     aria-label={label}
     aria-describedby={describedBy}
@@ -93,7 +118,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-expanded={menu?.open}
     aria-controls={menu?.open === true ? menu.id : undefined}
     bind:this={element}
-    {onclick}
+    onfocus={() => {
+      focused = true;
+    }}
+    onblur={() => {
+      // A window that loses the focus reports the same; the button then
+      // still is the element of the page that holds it.
+      focused = element?.ownerDocument.activeElement === element;
+    }}
+    onclick={(event: MouseEvent) => {
+      if (unavailable) {
+        event.preventDefault();
+        return;
+      }
+      onclick?.();
+    }}
   >
     {#if icon !== undefined}
       <Icon drawing={icon} />
@@ -163,9 +202,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-xs) var(--space-md);
   }
 
-  /* A button that is only an icon is as high as one with text, and square. */
+  /* A button that is only an icon is as high as one with text, and square.
+     Its drawing is smaller than its square, the room around it even. */
   .control-button--icon {
-    padding: var(--space-xs);
+    padding: calc((var(--icon-button-size) - var(--icon-button-drawing)) / 2 - var(--border-width));
+  }
+
+  .control-button--icon :global(.app-icon) {
+    width: var(--icon-button-drawing);
+    height: var(--icon-button-drawing);
   }
 
   /* On a ribbon: the icon large above the text, the text small below, no

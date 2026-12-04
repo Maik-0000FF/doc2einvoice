@@ -16,10 +16,12 @@
 //! so that reading an invoice of many lines takes time in proportion to its
 //! entries.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use rust_decimal::Decimal;
 
 use super::{Problem, ProblemKind, Subject, form};
-use crate::draft::{Draft, Entry, Occurrence};
+use crate::draft::{Draft, Entry, Occurrence, Scheme};
 use crate::terms::{
     DataType, Misplacement, group_by_number, repeatable_groups, stands_at, term_by_number,
 };
@@ -56,7 +58,9 @@ fn groups_of(term: u16) -> Vec<u16> {
     groups
 }
 
-/// Whether two entries of one business term say the same thing.
+/// What an entry of a business term says, in the one form two entries that
+/// say the same thing share: its scheme, and its number where it is one, its
+/// text otherwise.
 ///
 /// A number may be written in more than one way, and two ways of writing one
 /// number are one value. Every other kind of value has one form in a draft:
@@ -72,22 +76,44 @@ fn groups_of(term: u16) -> Vec<u16> {
 /// | not a number           | `19`           | `19.00`        | no       |
 /// | a day                  | `2026-11-21`   | `2026-11-22`   | no       |
 /// | any, schemes differ    | a text         | the same text  | no       |
-fn same_value(kind: DataType, first: &Entry, second: &Entry) -> bool {
-    if first.scheme != second.scheme {
-        return false;
+///
+/// Entries are held against this form, not against each other: a term with
+/// tens of thousands of different entries would otherwise be compared in
+/// pairs, and the time would grow with the square of their number.
+#[derive(PartialEq, Eq, Hash)]
+struct Said<'a> {
+    /// The scheme the value is formed after, whole: whatever a scheme
+    /// holds belongs to what the entry says.
+    scheme: Option<&'a Scheme>,
+    value: SaidValue<'a>,
+}
+
+/// The value an entry says: see [`Said`].
+#[derive(PartialEq, Eq, Hash)]
+enum SaidValue<'a> {
+    /// A number, without the zeros that end it: `19` and `19.00` are one.
+    Number(Decimal),
+    /// Any other value, and what stands for a number without being one.
+    Text(&'a str),
+}
+
+impl<'a> Said<'a> {
+    fn of(kind: DataType, entry: &'a Entry) -> Self {
+        let is_number = matches!(
+            kind,
+            DataType::Amount
+                | DataType::Percentage
+                | DataType::Quantity
+                | DataType::UnitPriceAmount
+        );
+        let number = is_number.then(|| form::number(&entry.text).ok()).flatten();
+        Self {
+            scheme: entry.scheme.as_ref(),
+            value: number.map_or(SaidValue::Text(&entry.text), |number| {
+                SaidValue::Number(number.normalize())
+            }),
+        }
     }
-    if first.text == second.text {
-        return true;
-    }
-    let is_number = matches!(
-        kind,
-        DataType::Amount | DataType::Percentage | DataType::Quantity | DataType::UnitPriceAmount
-    );
-    is_number
-        && matches!(
-            (form::number(&first.text), form::number(&second.text)),
-            (Ok(first), Ok(second)) if first == second
-        )
 }
 
 /// The entries of a draft, as the conversion reads them.
@@ -180,14 +206,12 @@ impl<'a> Reader<'a> {
     /// order entered.
     fn distinct(&self, term: u16, within: &[Occurrence]) -> Vec<&'a Entry> {
         let kind = term_by_number(term).map_or(DataType::Text, |term| term.data_type);
-        let mut values: Vec<&'a Entry> = Vec::new();
-        for &place in self.places(term, within) {
-            let entry = &self.entries[place];
-            if !values.iter().any(|value| same_value(kind, value, entry)) {
-                values.push(entry);
-            }
-        }
-        values
+        let mut said = HashSet::new();
+        self.places(term, within)
+            .iter()
+            .map(|&place| &self.entries[place])
+            .filter(|entry| said.insert(Said::of(kind, entry)))
+            .collect()
     }
 
     /// Every value of a term at a place, each once, in the order entered,
@@ -304,11 +328,16 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Reader, groups_of, same_value, stands};
+    use super::{Found, Reader, Said, groups_of, stands};
     use crate::conversion::{Problem, ProblemKind, Subject};
     use crate::draft::{Draft, Entry, Occurrence, Origin, Scheme};
     use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS, bg, bt};
     use crate::terms::DataType;
+
+    /// Whether two entries of one business term say the same thing.
+    fn same_value(kind: DataType, first: &Entry, second: &Entry) -> bool {
+        Said::of(kind, first) == Said::of(kind, second)
+    }
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }

@@ -55,9 +55,13 @@ const tab = (name: string): HTMLElement | undefined =>
     (each) => each.textContent.trim() === name,
   );
 
+// Lets everything that is due settle: the settings are asked of the core in
+// turn, so their answer takes more than one step to arrive.
 async function settle(): Promise<void> {
   await tick();
-  await Promise.resolve();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
   flushSync();
 }
 
@@ -151,7 +155,86 @@ describe('SettingsDialog', () => {
     await settle();
     expect(open).toBe(true);
     expect(target.textContent).toContain('disk full');
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('disk full');
     expect(settings.kept).toEqual(KEPT);
+  });
+
+  it('takes nothing and cannot be closed while the settings are being kept', async () => {
+    let answer: (kept: Settings) => void = () => undefined;
+    vi.mocked(keepSettings).mockImplementationOnce(
+      () =>
+        new Promise<Settings>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    chooseDark();
+    const panel = target.querySelector<HTMLElement>('[role="tabpanel"]');
+    expect(panel?.inert).toBe(false);
+    button(i18n.t('settings.apply'))?.click();
+    await tick();
+    flushSync();
+    expect(panel?.inert).toBe(true);
+    expect(button(i18n.t('settings.cancel'))?.disabled).toBe(true);
+
+    const dialog = target.querySelector('dialog');
+    const escape = new Event('cancel', { cancelable: true });
+    dialog?.dispatchEvent(escape);
+    flushSync();
+    expect(escape.defaultPrevented).toBe(true);
+    expect(settings.shown.appearance).toBe('dark');
+    expect(button(i18n.t('settings.close'))?.disabled).toBe(true);
+    // A browser may close it on a second Escape all the same.
+    dialog?.close();
+    flushSync();
+    expect(open).toBe(true);
+    expect(dialog?.hasAttribute('open')).toBe(true);
+
+    answer({ ...KEPT, appearance: 'dark' });
+    await settle();
+    expect(settings.kept.appearance).toBe('dark');
+    expect(panel?.inert).toBe(false);
+    expect(button(i18n.t('settings.cancel'))?.disabled).toBe(false);
+  });
+
+  it('says a failure that comes after Escape was pressed while keeping', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    vi.mocked(keepSettings).mockImplementationOnce(
+      () =>
+        new Promise<Settings>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    chooseDark();
+    button(i18n.t('settings.ok'))?.click();
+    await tick();
+    flushSync();
+    target.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
+    flushSync();
+
+    fail(new Error('disk full'));
+    await settle();
+    expect(open).toBe(true);
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('disk full');
+    expect(settings.kept).toEqual(KEPT);
+  });
+
+  it('names the page shown, and points no label at a group of controls', () => {
+    for (const name of ['settings.general', 'settings.appearance', 'settings.workspace'] as const) {
+      tab(i18n.t(name))?.click();
+      flushSync();
+      const panel = target.querySelector('[role="tabpanel"]');
+      expect(panel?.getAttribute('aria-label')).toBe(i18n.t(name));
+      for (const label of target.querySelectorAll('label')) {
+        const pointed = document.getElementById(label.htmlFor);
+        expect(pointed?.getAttribute('role'), label.textContent).not.toBe('radiogroup');
+        expect(pointed, label.textContent).not.toBeNull();
+      }
+      for (const group of target.querySelectorAll('[role="radiogroup"]')) {
+        const named = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
+        expect(named?.textContent.trim(), group.id).not.toBe('');
+        expect(named, group.id).not.toBeNull();
+      }
+    }
   });
 
   it('sets only the page shown back to its defaults', () => {

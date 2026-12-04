@@ -7,8 +7,9 @@
 //! size that is read, which differs from one kind of file to the other.
 
 use std::fs::{self, File};
-use std::io::{self, Read};
-use std::path::Path;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A file read into memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,9 +38,37 @@ pub enum FileRefusal {
 /// place (`write_whole`).
 pub const PENDING_EXTENSION: &str = "pending";
 
-/// Writes a file whole or not at all: beside its place first, then renamed
-/// into it, which replaces an old file on every system. The folder is made
-/// if missing.
+/// Counts the files this program wrote beside their place, so that no two
+/// of them have the same name.
+static PENDING_FILES: AtomicU64 = AtomicU64::new(0);
+
+/// Where a file is written before it takes its place: beside it, under a
+/// name no other write has, of this program or of another one running.
+fn pending_beside(path: &Path) -> PathBuf {
+    let count = PENDING_FILES.fetch_add(1, Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(
+        ".{}.{count}.{PENDING_EXTENSION}",
+        std::process::id()
+    ));
+    path.with_file_name(name)
+}
+
+/// Writes a file whole or not at all: beside its place first, handed to
+/// the disk there, then renamed into its place, which replaces an old file
+/// on every system. The folder is made if missing.
+///
+/// | What happens                                  | Afterwards                         |
+/// |-----------------------------------------------|------------------------------------|
+/// | all goes well                                 | the file holds the bytes, nothing stands beside it |
+/// | the folder is missing                         | it is made, then as above          |
+/// | an old file stands there                      | replaced as a whole                |
+/// | writing beside the place fails                | the error; the old file as it was, nothing beside it |
+/// | the place cannot be taken (it is a folder)    | the error; the place as it was, nothing beside it |
+/// | the folder cannot be made                     | the error; nothing written         |
+/// | two write the same file at the same time      | each beside the place under a name of its own; the file is whole, with the bytes of the one that took the place last |
+/// | the power fails before the renaming           | the old file, whole; what was written beside it may be left |
+/// | the power fails after the renaming            | the old file or the new one, whole: the bytes were on the disk before, the renaming may not be yet |
 ///
 /// # Errors
 ///
@@ -48,9 +77,38 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let pending = path.with_extension(PENDING_EXTENSION);
-    fs::write(&pending, bytes)?;
-    fs::rename(&pending, path)
+    let pending = pending_beside(path);
+    let written = write_to_disk(&pending, bytes).and_then(|()| fs::rename(&pending, path));
+    if written.is_err() {
+        // What stands beside the place is of no use to anyone; that it
+        // cannot be taken away either changes nothing about the error.
+        let _removed = fs::remove_file(&pending);
+    }
+    written
+}
+
+/// The files left beside their place in a folder, which a write that ended
+/// well or failed never leaves.
+#[cfg(test)]
+pub(crate) fn left_pending(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut left = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|ending| ending == PENDING_EXTENSION)
+        {
+            left.push(path);
+        }
+    }
+    Ok(left)
+}
+
+/// Writes a file and has the disk take its bytes before it returns.
+fn write_to_disk(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// Reads the file at the given path, up to `limit_bytes` bytes.
@@ -120,7 +178,87 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{FileBytes, FileRefusal, read};
+    use super::{FileBytes, FileRefusal, left_pending, pending_beside, read, write_whole};
+
+    #[test]
+    fn a_file_is_written_whole_and_nothing_is_left_beside_it() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("made").join("kept.json");
+
+        write_whole(&path, b"first")?;
+        write_whole(&path, b"second")?;
+
+        assert_eq!(fs::read(&path)?, b"second");
+        assert!(left_pending(&directory.path().join("made"))?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_place_that_cannot_be_taken_stays_as_it_was_with_nothing_beside_it() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("kept.json");
+        fs::create_dir(&path)?;
+        fs::write(path.join("inside"), b"old")?;
+
+        assert!(write_whole(&path, b"new").is_err());
+
+        assert_eq!(fs::read(path.join("inside"))?, b"old");
+        assert!(left_pending(directory.path())?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn no_two_writes_stand_beside_the_place_under_the_same_name() {
+        let path = Path::new("folder").join("kept.json");
+        let (first, second) = (pending_beside(&path), pending_beside(&path));
+
+        assert_ne!(first, second);
+        for pending in [first, second] {
+            assert_eq!(pending.parent(), path.parent());
+            assert!(pending.to_string_lossy().ends_with(".pending"));
+            assert!(pending.to_string_lossy().contains("kept.json."));
+        }
+    }
+
+    #[test]
+    fn writes_of_one_file_at_the_same_time_leave_it_whole() -> io::Result<()> {
+        /// How many threads write, and how often each.
+        const WRITERS: u8 = 8;
+        const ROUNDS: usize = 20;
+        /// Long enough that a write cut short would show.
+        const LENGTH: usize = 4096;
+
+        let directory = TempDir::new()?;
+        let path = directory.path().join("kept.bin");
+        std::thread::scope(|scope| {
+            for writer in 0..WRITERS {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..ROUNDS {
+                        let _written = write_whole(path, &[writer; LENGTH]);
+                    }
+                });
+            }
+        });
+
+        let kept = fs::read(&path)?;
+        assert_eq!(kept.len(), LENGTH);
+        assert!(kept.iter().all(|byte| *byte == kept[0]));
+        assert!(left_pending(directory.path())?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_writes_nothing() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let blocking = directory.path().join("file");
+        fs::write(&blocking, b"a file, no folder")?;
+
+        assert!(write_whole(&blocking.join("kept.json"), b"new").is_err());
+
+        assert_eq!(fs::read(&blocking)?, b"a file, no folder");
+        Ok(())
+    }
 
     const NAME: &str = "chosen.bin";
     /// Bytes that are no text in any encoding.

@@ -3,16 +3,14 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" module>
-  import { SvelteMap } from 'svelte/reactivity';
-
-  // Which sections the user closed or opened, by their key, while the
-  // program runs: a section keeps its state when it is drawn again, as the
-  // model keeps it.
-  const opened = new SvelteMap<string, boolean>();
-
   /** The levels a heading of a section can take: h2 to h6, the deepest kept below. */
   const LEVEL_TOP = 2;
   const LEVEL_DEEPEST = 6;
+
+  /** What finds a section among the elements around what was pressed. */
+  const SECTION = '[data-section]';
+  /** How a section that reports where the user works is marked, for states.css. */
+  const ENTERABLE = 'enterable';
 </script>
 
 <script lang="ts">
@@ -21,19 +19,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // pattern "disclosure": an arrow, the title in small capitals, a line to
   // the edge, and what it holds on the right; its content below, drawn only
   // while it is open. It starts open; what the user chose is kept by its
-  // key. The heading is a row of a list (states.css, kind `item`); its level
-  // says how deep the section stands.
+  // key (sections.svelte.ts), and can be opened from outside. The heading
+  // is a row of a list (states.css, kind `item`); its level says how deep
+  // the section stands.
+  // A section in the content of another is drawn as its part: stood in, with
+  // a line down its side.
+  // Given a help, the mark that opens it stands beside the heading, not in
+  // it: the heading holds only the row that opens and closes the section, so
+  // that it is named by its title alone. Where sections with and without a
+  // help stand below each other, those without keep the place of the mark,
+  // so that their lines end at the same place.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { Snippet } from 'svelte';
 
+  import Trash from '@lucide/svelte/icons/trash';
+
+  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import FieldHelp from './FieldHelp.svelte';
+  import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
 
   const {
     key,
     title,
     level = 3,
     aside,
+    help,
+    keepsHelpPlace = false,
+    current = false,
+    discard,
+    keepsDiscardPlace = false,
+    onenter,
     children,
   }: {
     /** What the section is remembered by; the title changes with the language. */
@@ -43,38 +60,147 @@ SPDX-License-Identifier: GPL-3.0-or-later
     level?: number;
     /** What it holds, said on the right of its heading, such as "3 values". */
     aside?: string | undefined;
+    /** What the section stands for demands, opened from a mark beside its heading. */
+    help?:
+      | {
+          /** The name of the mark, such as "Help on Seller postal address". */
+          readonly label: string;
+          readonly hint: string;
+          /** The identifier of what the section stands for, such as `BG-5`. */
+          readonly identifier: string;
+          readonly paragraphs: readonly string[];
+        }
+      | undefined;
+    /** Whether a section without a help keeps the place of the mark free. */
+    keepsHelpPlace?: boolean;
+    /**
+     * The section is the one worked in: a frame stands around it, so that
+     * it is seen where something is added. The frame stands a little beyond
+     * its edge and takes no room, so that nothing moves when another section
+     * is worked in.
+     *
+     * A section that reports where the user works (`onenter`) also shows
+     * that it can be chosen: under the pointer it stands on a quiet grey
+     * ground, the innermost such section alone. Frame and ground are grey,
+     * so that neither is taken for the focus of the keyboard or for a
+     * control that is on.
+     *
+     * | Section                                   | Drawn                    |
+     * | ----------------------------------------- | ------------------------ |
+     * | reports nothing, as in the settings       | as ever, also under the pointer |
+     * | reports, the pointer elsewhere            | as ever                  |
+     * | reports, the pointer in it                | on the grey ground       |
+     * | reports, the pointer in a section in it   | as ever: the inner one is lit |
+     * | the one worked in                         | framed                   |
+     * | the one worked in, under the pointer      | framed, on the ground    |
+     */
+    current?: boolean;
+    /**
+     * The section can be discarded whole: a button at the end of its
+     * heading does it, beside the heading and not in it, as the mark of a
+     * help stands. It is the button that removes the value of a field, so
+     * that removing looks the same wherever it stands; what it removes is
+     * the section it stands at.
+     */
+    discard?:
+      | {
+          /** The name of the button, such as "Discard Invoice line 3". */
+          readonly label: string;
+          readonly hint: string;
+          readonly disabled: boolean;
+          readonly onclick: () => void;
+        }
+      | undefined;
+    /**
+     * Whether a section without that button keeps its place free: where
+     * sections stand below each other and one of them comes to have the
+     * button or to lose it, the lines of all end at the same place, and none
+     * changes its length.
+     */
+    keepsDiscardPlace?: boolean;
+    /**
+     * The user came to the section: its heading took the focus or was
+     * clicked, or the pointer was pressed anywhere in it, also where nothing
+     * stands. A section within it reports for itself and this one does not.
+     *
+     * | Done                                      | Reported by             |
+     * | ----------------------------------------- | ----------------------- |
+     * | the heading takes the focus               | the section             |
+     * | a click on the heading, no focus given    | the section             |
+     * | a press on free ground or on a row in it  | the section             |
+     * | a press in a section within it            | that section alone      |
+     */
+    onenter?: (() => void) | undefined;
     children: Snippet;
   } = $props();
 
   const id = $props.id();
-  // Open until the user closes it. Read once: a section is drawn anew where
-  // its key changes.
-  // svelte-ignore state_referenced_locally
-  let open = $state(opened.get(key) ?? true);
+  let headElement = $state<HTMLElement>();
+  let root = $state<HTMLElement>();
+  // Open until the user closes it, and again once it is opened from outside.
+  const open = $derived(sectionOpen(key));
   const heading = $derived(`h${String(Math.min(LEVEL_DEEPEST, Math.max(LEVEL_TOP, level)))}`);
 </script>
 
-<section class="section" aria-labelledby="{id}-title">
-  <svelte:element this={heading} class="section__heading">
-    <button
-      class="control-section-toggle"
-      data-control="item"
-      type="button"
-      aria-expanded={open}
-      aria-controls={id}
-      onclick={() => {
-        open = !open;
-        opened.set(key, open);
-      }}
-    >
-      <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
-      <span class="section__title" id="{id}-title">{title}</span>
-      <span class="section__rule"></span>
-      {#if aside !== undefined}
-        <span class="section__aside">{aside}</span>
-      {/if}
-    </button>
-  </svelte:element>
+<!-- The press says where the user works; it does nothing of its own. -->
+<section
+  class="section"
+  class:section--current={current}
+  aria-labelledby="{id}-title"
+  aria-current={current ? 'true' : undefined}
+  data-section={onenter === undefined ? '' : ENTERABLE}
+  bind:this={root}
+  onpointerdown={(event) => {
+    if (event.target instanceof Element && event.target.closest(SECTION) === root) {
+      onenter?.();
+    }
+  }}
+>
+  <div class="section__head" bind:this={headElement}>
+    <svelte:element this={heading} class="section__heading">
+      <button
+        class="control-section-toggle"
+        data-control="item"
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onfocus={onenter}
+        onclick={() => {
+          setSectionOpen(key, !open);
+        }}
+      >
+        <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
+        <span class="section__title" id="{id}-title">{title}</span>
+        <span class="section__rule"></span>
+        {#if aside !== undefined}
+          <span class="section__aside">{aside}</span>
+        {/if}
+      </button>
+    </svelte:element>
+    {#if help !== undefined}
+      <FieldHelp
+        label={help.label}
+        hint={help.hint}
+        {title}
+        identifier={help.identifier}
+        paragraphs={help.paragraphs}
+        anchor={headElement}
+      />
+    {:else if keepsHelpPlace}
+      <span class="section__help-place"></span>
+    {/if}
+    {#if discard !== undefined}
+      <Button
+        icon={Trash}
+        label={discard.label}
+        hint={discard.hint}
+        disabled={discard.disabled}
+        onclick={discard.onclick}
+      />
+    {:else if keepsDiscardPlace}
+      <span class="section__discard-place"></span>
+    {/if}
+  </div>
   <div {id} class="section__content" hidden={!open}>
     {#if open}
       {@render children()}
@@ -83,20 +209,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </section>
 
 <style>
+  /* The frame of the section worked in stands beyond the edge as an outline:
+     a border would move the rows. The ground under the pointer is drawn the
+     same way, with the other states (states.css); both are rounded alike. */
   .section {
     margin-top: var(--section-gap);
+    border-radius: var(--radius-md);
+  }
+
+  .section--current {
+    outline: var(--border-width) solid var(--color-section-frame);
+    outline-offset: var(--section-current-reach);
+  }
+
+  .section__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    margin: 0;
   }
 
   .section__heading {
-    margin: 0 0 var(--space-sm);
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
     font-size: inherit;
+  }
+
+  /* As wide as the button that discards the section (Button.svelte). */
+  .section__discard-place {
+    flex: none;
+    width: var(--icon-button-size);
+  }
+
+  /* As wide as the mark of a help (FieldHelp.svelte). */
+  .section__help-place {
+    flex: none;
+    width: var(--icon-size-mark);
   }
 
   .control-section-toggle {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     height: var(--section-height);
     padding: 0 var(--space-xs);
     border-style: none;
@@ -126,13 +284,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-top: var(--border-width) solid var(--color-border);
   }
 
+  /* The room between the heading and the content belongs to the content: a
+     closed section is as high as its heading, so that its frame and its
+     ground under the pointer stand evenly around it. */
   .section__content {
     display: flex;
     flex-direction: column;
     gap: var(--settings-row-gap);
+    margin-top: var(--space-sm);
   }
 
   .section__content[hidden] {
     display: none;
+  }
+
+  /* A section within a section stands in from its edge, a line down its
+     side: it is seen that it belongs to the one around it, also while that
+     one is neither framed nor under the pointer. */
+  .section__content > :global(.section) {
+    position: relative;
+    padding-left: var(--section-indent);
+  }
+
+  /* The line is drawn on the section, not as its border: the corners of the
+     section stay round, and so do those of its frame and of its ground under
+     the pointer. */
+  .section__content > :global(.section)::before {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    border-left: var(--border-width) solid var(--color-border);
+    content: '';
   }
 </style>

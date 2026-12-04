@@ -37,6 +37,7 @@ function slot(number: number, part: Partial<DraftSlot> = {}): DraftSlot {
     settable: true,
     entries: [],
     read: null,
+    added: false,
     problems: [],
     adjustment: null,
     ...part,
@@ -48,6 +49,8 @@ const ON_1 = slot(2, { entries: [value(1)] });
 const TYPED_READ_ON_1 = slot(3, { entries: [value(null)], read: [value(1)] });
 const MISSING = slot(4, { problems: ['missing'] });
 const TYPED_ONLY = slot(5, { entries: [value(null)], read: [] });
+const ADDED = slot(6, { added: true });
+const ADDED_AND_FILLED = slot(7, { added: true, entries: [value(null)], read: [] });
 
 const CONTEXT: FilterContext = {
   visiblePage: 1,
@@ -82,6 +85,10 @@ describe('keeps', () => {
       CONTEXT,
       false,
     ],
+    ['page 1, added and empty', PAGE_1, ADDED, CONTEXT, true],
+    ['only problems, added and empty', PROBLEMS, ADDED, CONTEXT, true],
+    ['only changed, added and empty', CHANGED, ADDED, CONTEXT, true],
+    ['page 1, added and filled', PAGE_1, ADDED_AND_FILLED, CONTEXT, false],
   ])('%s', (_name, filter, place, context, kept) => {
     expect(keeps(place, filter, context)).toBe(kept);
   });

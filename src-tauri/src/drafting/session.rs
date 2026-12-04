@@ -7,7 +7,7 @@
 //! and asks for changes, so that there is one draft and one place that says
 //! where a value came from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use doc2einvoice_model::{Draft, Entry};
@@ -36,6 +36,9 @@ pub struct Held {
     /// were. It is shown beside the value of the user and brought back on
     /// request, and never made into an invoice.
     pub read: BTreeMap<Slot, Vec<Entry>>,
+    /// The places the user added to fill them. An added place is shown though
+    /// it holds nothing, and it is never made into an invoice empty.
+    pub added: BTreeSet<Slot>,
     /// The profile the invoice is written for.
     pub profile: Profile,
     /// How often the draft was changed since it was read: its values or its
@@ -54,6 +57,7 @@ impl Held {
             original: None,
             draft,
             read: BTreeMap::new(),
+            added: BTreeSet::new(),
             profile: DEFAULT_PROFILE,
             revision: FIRST_REVISION,
         }

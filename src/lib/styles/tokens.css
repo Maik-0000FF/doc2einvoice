@@ -52,6 +52,11 @@
   --color-success: #1b6e3c;
   /* Lines that part content, not controls. */
   --color-border: #cfd6df;
+  /* A section of the form (Section.svelte): the grey ground of the one the
+     pointer is in, a step darker than the ground of the window, and the grey
+     frame of the one worked in, as strong as the border of a control. */
+  --color-section-hover: #e3e6eb;
+  --color-section-frame: var(--color-control-border);
   --color-backdrop: rgb(0 0 0 / 40%);
   /* Marks the control the keyboard is on; at least 3:1 against every ground. */
   --color-focus: #1d5fd1;
@@ -82,19 +87,33 @@
   --disabled-opacity: 0.5;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  /* The corners, as the model rounds them: controls 6, a ring around a
+     control 8, dialogs, tiles and framed lists 10. */
   --radius-xs: 2px;
   --radius-sm: 0.25rem;
   --radius-md: 0.375rem;
-  --radius-lg: 0.75rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
 
   /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
      whole multiples their lines lie on whole pixels; smaller sizes are for
      beside text. The stroke keeps one width at every size. */
   /* The arrow that opens and closes a section, as small as the model draws it. */
   --icon-size-xs: 11px;
+  /* The mark that opens the help of a field (FieldHelp.svelte), 13 pixels
+     with a line of 1, as the model draws it. */
+  --icon-size-mark: 13px;
+  --icon-stroke-width-mark: 1px;
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
   --icon-size-lg: 48px;
+  /* A button that is only an icon (Button.svelte): how wide and high it is,
+     as wide as an icon of a toolbar with its padding and border, and how
+     large its drawing stands in it: smaller than its square, and of a size
+     that leaves whole pixels around it, so that it stands sharp. What keeps
+     the place of such a button is as wide. */
+  --icon-button-size: calc(var(--icon-size-md) + 2 * var(--space-xs) + 2 * var(--border-width));
+  --icon-button-drawing: 20px;
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above
@@ -105,7 +124,8 @@
   /* The bar of an area that scrolls lies over its content, below all else. */
   --layer-scroll-bar: 1;
   --layer-menu: calc(var(--layer-scroll-bar) + 1);
-  --layer-tooltip: calc(var(--layer-menu) + 1);
+  --layer-popover: calc(var(--layer-menu) + 1);
+  --layer-tooltip: calc(var(--layer-popover) + 1);
 
   /* The shadow of what lies over the content: hints and menus. */
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
@@ -125,11 +145,21 @@
   --settings-label-width: 9.375rem;
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
+  /* How far a section within a section stands in from the line down its
+     side: one step of a list within a list, as the model indents. */
+  --section-indent: var(--space-md);
+  /* The section worked in (Section.svelte): how far its frame, and the ground
+     of a section under the pointer, stand beyond its edge. */
+  --section-current-reach: var(--space-xs);
   /* A colour field (Swatches.svelte): 34 px, the colour inset by 2, the one
      chosen ringed by 2 in the accent, as the model draws it. */
   --swatch-size: 2.125rem;
   --swatch-inset: 2px;
   --swatch-ring-width: 2px;
+  /* A checkbox (Checkbox.svelte): a box of 14 pixels, its label 6 pixels
+     beside it, as the model draws it. */
+  --checkbox-size: 0.875rem;
+  --checkbox-gap: 0.375rem;
   --section-height: calc(var(--settings-row-height) + var(--space-xxs));
 
   /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
@@ -150,6 +180,9 @@
   --badge-size: 1rem;
   /* A long menu, such as the pages of a long PDF, scrolls within this height. */
   --menu-max-height: 24rem;
+  /* A row of the suggestions of a field (TextField.svelte), as high as a
+     control of the model. */
+  --suggestion-row-height: 1.75rem;
   --menu-shadow: var(--shadow-raised);
 
   /* The start page (StartPage.svelte): a rail on the left, a title, and
@@ -199,6 +232,15 @@
   --tooltip-delay-focus: 500ms;
   --tooltip-width: 22rem;
   --tooltip-shadow: var(--shadow-raised);
+
+  /* A help that opens beside a field (Overlay.svelte, kind `popover`): wider
+     than a hint, since it holds a whole explanation. */
+  --popover-width: 28rem;
+  --popover-shadow: var(--shadow-raised);
+
+  /* What the view of a PDF says about a page number that names no page: it
+     lies over the top of the pages, raised as a hint is. */
+  --pdf-note-shadow: var(--shadow-raised);
 
   /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
      in both appearances) on a muted ground, and the pause after a change of
@@ -277,6 +319,8 @@
   --color-warning: #f2cf8a;
   --color-success: #8fd3a8;
   --color-border: #3a3f4a;
+  --color-section-hover: #383e4a;
+  --color-section-frame: var(--color-control-border);
   --color-backdrop: rgb(0 0 0 / 60%);
   --color-focus: #8ab4f8;
   --color-pdf-ground: #1c1f26;

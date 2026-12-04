@@ -71,7 +71,7 @@ pub struct Occurrence {
 
 /// The scheme an identifier is formed after, such as the code of the register
 /// a register number is taken from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Scheme {
     /// The identifier of the scheme, a code of the list the business term
     /// names.

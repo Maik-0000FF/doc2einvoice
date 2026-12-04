@@ -9,6 +9,7 @@
 import defaults from '#lib/ipc/bindings/settings-defaults.json';
 import ranges from '#lib/ipc/bindings/settings-ranges.json';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import { inTurn } from '#lib/ipc/in-turn.ts';
 import { keepSettings } from '#lib/ipc/settings.ts';
 
 /**
@@ -25,9 +26,14 @@ export const DEFAULT_SETTINGS = defaults as Settings;
 export const PDF_SHARE_WHOLE: number = ranges.pdfShareWhole;
 
 let kept = $state<Settings>(DEFAULT_SETTINGS);
-// Counts what was asked of the core to keep: only the answer to the latest
-// is taken, so that an earlier one arriving last does not undo a later one.
+// Counts what was asked of the core to keep. Every answer says what the core
+// keeps now, and is taken as kept; only the answer to the latest is shown as
+// well, so that an earlier one does not undo what the user chose since.
 let keepsAsked = 0;
+// What is asked of the core is asked one after the other. Two requests
+// under way at once may reach the core in the other order, and the older
+// settings would be the ones on the disk.
+const keepInTurn = inTurn();
 let shown = $state<Settings>(DEFAULT_SETTINGS);
 
 export const settings = {
@@ -55,9 +61,10 @@ export const settings = {
   /** Keeps what is shown. Rejects if the core could not keep it. */
   async apply(): Promise<void> {
     const asked = ++keepsAsked;
-    const keptNow = await keepSettings(shown);
+    const wanted = shown;
+    const keptNow = await keepInTurn(() => keepSettings(wanted));
+    kept = keptNow;
     if (asked === keepsAsked) {
-      kept = keptNow;
       shown = keptNow;
     }
   },
@@ -69,11 +76,10 @@ export const settings = {
    */
   async keepNow(change: Partial<Settings>): Promise<void> {
     shown = { ...shown, ...change };
-    const asked = ++keepsAsked;
-    const keptNow = await keepSettings(shown);
-    if (asked === keepsAsked) {
-      kept = keptNow;
-    }
+    // What Apply asked before is not shown over this change.
+    keepsAsked += 1;
+    const wanted = shown;
+    kept = await keepInTurn(() => keepSettings(wanted));
   },
   /** Shows the kept settings again. */
   cancel(): void {

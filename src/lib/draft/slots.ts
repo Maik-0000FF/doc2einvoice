@@ -23,8 +23,11 @@ import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
 import { editRefusalMessage, pageOf } from './summary.ts';
 
-/** Where a row stands: the origin of its value, that it was removed, or that it lacks one. */
-export type RowOrigin = OriginKind | 'removed' | 'missing';
+/**
+ * Where a row stands: the origin of its value, that it was removed, that it
+ * lacks one, or that the user added it to fill it.
+ */
+export type RowOrigin = OriginKind | 'removed' | 'missing' | 'added';
 
 /** What the window shows of a draft. */
 export interface Shown {
@@ -47,15 +50,30 @@ const INDEX_SEPARATOR = '.';
 /** What stands between two pages of a row. */
 const PAGE_SEPARATOR = ', ';
 
+/**
+ * The key of the place of a term at the occurrences named: that of the place
+ * the draft shows there, or will show once it is added.
+ */
+export function placeKey(term: number, within: readonly GroupOccurrence[]): string {
+  return [String(term), ...within.map(occurrenceKey)].join(KEY_SEPARATOR);
+}
+
+function occurrenceKey(occurrence: GroupOccurrence): string {
+  return `${String(occurrence.group)}${INDEX_SEPARATOR}${String(occurrence.index)}`;
+}
+
+/**
+ * The key of an occurrence of a group that repeats, named by the
+ * occurrences around it and itself last: tells it from every other
+ * occurrence of the draft. A place has a key of its own (`placeKey`).
+ */
+export function occurrencesKey(within: readonly GroupOccurrence[]): string {
+  return within.map(occurrenceKey).join(KEY_SEPARATOR);
+}
+
 /** Tells the place apart from every other place of the draft. */
 export function keyOf(slot: DraftSlot): string {
-  return [
-    String(slot.number),
-    ...slot.within.map(
-      ({ occurrence }) =>
-        `${String(occurrence.group)}${INDEX_SEPARATOR}${String(occurrence.index)}`,
-    ),
-  ].join(KEY_SEPARATOR);
+  return placeKey(slot.number, occurrencesOf(slot));
 }
 
 /** A draft just read, shown without a problem of a change. */
@@ -129,10 +147,15 @@ export function schemeOf(slot: DraftSlot): EntryScheme | null {
  * | several values                          | none                   |
  * | none, the user removed what was read    | removed                |
  * | none, never held one                    | missing                |
+ * | none, the user added the place          | added                  |
+ * | none, added, filled and emptied again   | added                  |
  */
 export function originOf(slot: DraftSlot): RowOrigin | null {
   const [only, ...others] = slot.entries;
   if (only === undefined) {
+    if (slot.added) {
+      return 'added';
+    }
     return slot.read === null ? 'missing' : 'removed';
   }
   return others.length === 0 ? only.origin : null;

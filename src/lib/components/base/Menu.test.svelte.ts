@@ -81,6 +81,62 @@ afterEach(() => {
 });
 
 describe('Menu', () => {
+  it('gives the focus back where it stood when it was opened from outside', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    outside.focus();
+
+    menu.openMenu();
+    flushSync();
+    expect(entries()[0]).toBe(document.activeElement);
+    press('Escape');
+    expect(document.activeElement).toBe(outside);
+
+    // Opened by its button, it gives the focus to the button, as ever.
+    trigger().click();
+    flushSync();
+    press('Escape');
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('gives the focus to its button where no element held it before', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    menu.openMenu();
+    flushSync();
+    press('Escape');
+
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('keeps where the focus stood when it is opened a second time while open', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    outside.focus();
+
+    menu.openMenu();
+    flushSync();
+    menu.openMenu();
+    flushSync();
+    press('Escape');
+
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('gives the focus to its button where what held it before is gone', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    const gone = document.createElement('button');
+    document.body.append(gone);
+    gone.focus();
+
+    menu.openMenu();
+    flushSync();
+    gone.remove();
+    press('Escape');
+
+    expect(document.activeElement).toBe(trigger());
+  });
+
   it('opens on a click with the focus on the first entry', () => {
     trigger().click();
     flushSync();
@@ -219,6 +275,19 @@ describe('Menu with entries to tick', () => {
     const box = host.querySelector('[role="menuitemcheckbox"]');
     expect(box?.getAttribute('aria-checked')).toBe('false');
     expect(box?.textContent).toContain('3');
+  });
+
+  it('keeps the focus on a press on what is no entry, and lets an entry take it', () => {
+    const pressOn = (element: Element | null | undefined): boolean => {
+      const press = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+      element?.dispatchEvent(press);
+      return press.defaultPrevented;
+    };
+    const menu = host.querySelector('[role="menu"]');
+    expect(pressOn(host.querySelector('.menu__heading'))).toBe(true);
+    expect(pressOn(menu)).toBe(true);
+    expect(pressOn(host.querySelector('[role="menuitemcheckbox"]'))).toBe(false);
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
   });
 
   it('stays open when an entry is ticked', () => {

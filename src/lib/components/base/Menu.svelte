@@ -5,8 +5,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts" generics="Id">
   // The one menu of the interface: a button that opens a list of entries
   // over the content, after the ARIA pattern "menu button". What the keys do
-  // is in menu.ts; here the menu follows it, and closes as well when a click
-  // lands beside it or the window loses the focus.
+  // is in menu.ts; here the menu follows it. Where the list stands and what
+  // else closes it (a click beside it, the focus leaving) are those of every
+  // box over the content (Overlay.svelte).
   //
   // | What happens                         | The menu                          |
   // | ------------------------------------ | --------------------------------- |
@@ -14,15 +15,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click on an entry                    | does it and closes, focus back    |
   // | click on an entry to tick            | ticks it, stays open, focus stays |
   // | click on a disabled entry            | stays open                        |
+  // | press on the heading of a group, a   | stays open, the focus stays on    |
+  // | line between entries or the edge     | its entry: nothing there takes it |
   // | click beside the menu                | closes, focus stays where it went |
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
-  import { scrollArea } from './scroll-area.ts';
+  // | disabled, a click or a key           | stays closed                      |
+  // | opened from outside                  | opens, the focus on its first     |
+  // |                                      | entry; stays closed while it is   |
+  // |                                      | disabled or has no entry          |
+  // | opened from outside, then Escape or  | closes, the focus back where it   |
+  // | an entry chosen                      | stood before, if that is still    |
+  // |                                      | there, else on the button         |
+  // | opened from outside, a click beside  | closes, the focus stays where it  |
+  // | it                                   | went                              |
+  // | opened from outside while no element | Escape gives the focus to the     |
+  // | holds the focus                      | button                            |
+  // | opened from outside a second time    | what was remembered the first     |
+  // | while open                           | time stays                        |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Overlay from './Overlay.svelte';
+  import type { Closing } from './overlay.ts';
   import { itemsOf, type MenuEntry, type MenuItem, menuKey } from './menu.ts';
 
   const {
@@ -31,6 +48,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     compact = false,
     opens = compact ? 'end' : 'start',
     badge,
+    layout = 'row',
+    hint,
+    disabled = false,
     entries,
     onchoose,
   }: {
@@ -47,6 +67,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opens?: 'start' | 'end';
     /** A count at the corner of the button, such as the filters set. */
     badge?: number | undefined;
+    /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
+    layout?: 'row' | 'stacked';
+    /**
+     * What the menu is for, shown as a hint of a button with a text; for a
+     * button that shows its icon only, what its hint says in place of its
+     * name, such as the name with the keys that open it.
+     */
+    hint?: string | undefined;
+    /** The menu cannot be opened: it has nothing to choose from. */
+    disabled?: boolean;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
   } = $props();
@@ -61,6 +91,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let button = $state<{ focus: () => void }>();
 
   const items = $derived(itemsOf(entries));
+  /** What finds an entry of the menu among its elements. */
+  const ENTRY = '[data-menu-item]';
+
   /** The roles of the entries that are ticked: a box of their own, or a choice of a group. */
   const CHECK_ROLES = { box: 'menuitemcheckbox', radio: 'menuitemradio' } as const;
 
@@ -69,11 +102,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = position;
   }
 
+  // Where the focus stood when the menu was opened from outside, as by a
+  // key: it goes back there, not to the button, which may stand far from it.
+  let cameFrom: HTMLElement | undefined;
+
   function close(back: boolean): void {
     open = false;
     at = -1;
+    const origin = cameFrom;
+    cameFrom = undefined;
     if (back) {
-      button?.focus();
+      (origin?.isConnected === true ? origin : button)?.focus();
     }
   }
 
@@ -87,6 +126,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** Opens the menu with the focus on its first entry, as a context menu does. */
   export function openMenu(): void {
+    if (disabled || items.length === 0) {
+      return;
+    }
+    // Where the focus stood counts only while the menu is still closed, and
+    // only where an element held it: opened a second time the focus is in
+    // the menu itself, and the page as a whole is nowhere to go back to.
+    if (!open) {
+      const active = document.activeElement;
+      cameFrom =
+        active instanceof HTMLElement && active !== document.body && root?.contains(active) !== true
+          ? active
+          : undefined;
+    }
     show(0);
   }
 
@@ -104,11 +156,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The entry the keys are on takes the focus, once it is drawn.
   $effect(() => {
     if (open && at >= 0) {
-      list?.querySelectorAll<HTMLElement>('[data-menu-item]')[at]?.focus();
+      list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
 
   function onkeydown(event: KeyboardEvent): void {
+    if (disabled) {
+      return;
+    }
     const outcome = menuKey(event, { open, at }, items);
     switch (outcome.kind) {
       case 'none':
@@ -132,28 +187,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         choose(outcome.at);
     }
   }
-
-  function onfocusout(event: FocusEvent): void {
-    const next = event.relatedTarget;
-    if (open && !(next instanceof Node && root?.contains(next) === true)) {
-      close(false);
-    }
-  }
-
-  function onpointerdown(event: PointerEvent): void {
-    if (open && !(event.target instanceof Node && root?.contains(event.target) === true)) {
-      close(false);
-    }
-  }
-
-  function onblur(): void {
-    if (open) {
-      close(false);
-    }
-  }
 </script>
-
-<svelte:window {onpointerdown} {onblur} />
 
 {#snippet itemOf(entry: MenuItem<Id>)}
   {@const position = items.indexOf(entry)}
@@ -186,6 +220,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#if entry.count !== undefined}
       <span class="menu__keys">{entry.count}</span>
     {/if}
+    {#if entry.note !== undefined}
+      <span class="menu__keys">{entry.note}</span>
+    {/if}
     {#if entry.keys !== undefined}
       <span class="menu__keys">{entry.keys}</span>
     {/if}
@@ -194,80 +231,82 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="menu" bind:this={root} {onkeydown} {onfocusout}>
+<div class="menu" bind:this={root} {onkeydown}>
   {#if compact}
     <Button
       bind:this={button}
       {icon}
       {label}
-      hint={label}
+      hint={hint ?? label}
       {badge}
       menu={{ id: menuId, open }}
       onclick={toggle}
     />
   {:else}
-    <Button bind:this={button} {icon} {badge} menu={{ id: menuId, open }} onclick={toggle}>
+    <Button
+      bind:this={button}
+      {icon}
+      {badge}
+      {layout}
+      {hint}
+      {disabled}
+      menu={{ id: menuId, open }}
+      onclick={toggle}
+    >
       {label}
     </Button>
   {/if}
-  {#if open}
-    <ul
-      class="menu__list"
-      {@attach scrollArea('y')}
-      class:menu__list--end={opens === 'end'}
-      id={menuId}
-      role="menu"
-      aria-label={label}
-      bind:this={list}
-    >
-      {#each entries as entry, index (index)}
-        {#if entry.kind === 'separator'}
-          <li class="menu__separator" role="separator"></li>
-        {:else if entry.kind === 'heading'}
-          <li class="menu__heading" role="presentation">{entry.label}</li>
-        {:else if entry.kind === 'group'}
-          <li role="none">
-            <span class="menu__heading" id="{menuId}-group-{String(index)}">{entry.label}</span>
-            <ul class="menu__group" role="group" aria-labelledby="{menuId}-group-{String(index)}">
-              {#each entry.items as item, inner (inner)}
-                {@render itemOf(item)}
-              {/each}
-            </ul>
-          </li>
-        {:else}
-          {@render itemOf(entry)}
-        {/if}
-      {/each}
-    </ul>
-  {/if}
+  <Overlay
+    kind="menu"
+    tag="ul"
+    {open}
+    anchor={root}
+    align={opens}
+    around={root}
+    escape={false}
+    onclose={(closing: Closing) => {
+      if (open) {
+        close(closing.back);
+      }
+    }}
+    bind:element={list}
+    id={menuId}
+    role="menu"
+    aria-label={label}
+    onpointerdown={(event: PointerEvent) => {
+      // What is no entry cannot take the focus; a press on it would send
+      // the focus to nothing, which closes the menu as the focus leaving it.
+      if (!(event.target instanceof Element) || event.target.closest(ENTRY) === null) {
+        event.preventDefault();
+      }
+    }}
+  >
+    {#each entries as entry, index (index)}
+      {#if entry.kind === 'separator'}
+        <li class="menu__separator" role="separator"></li>
+      {:else if entry.kind === 'heading'}
+        <li class="menu__heading" role="presentation">{entry.label}</li>
+      {:else if entry.kind === 'group'}
+        <li role="none">
+          <span class="menu__heading" id="{menuId}-group-{String(index)}">{entry.label}</span>
+          <ul class="menu__group" role="group" aria-labelledby="{menuId}-group-{String(index)}">
+            {#each entry.items as item, inner (inner)}
+              {@render itemOf(item)}
+            {/each}
+          </ul>
+        </li>
+      {:else}
+        {@render itemOf(entry)}
+      {/if}
+    {/each}
+  </Overlay>
 </div>
 
 <style>
+  /* A box of its own line would stand higher than the button in it, and
+     higher than a button beside it in a toolbar. */
   .menu {
-    position: relative;
-    display: inline-block;
-  }
-
-  .menu__list {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: var(--layer-menu);
-    min-width: var(--menu-min-width);
-    max-height: var(--menu-max-height);
-    margin: var(--space-xxs) 0 0;
-    padding: var(--space-xs) 0;
-    list-style: none;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-    box-shadow: var(--menu-shadow);
-  }
-
-  /* A menu at the end of a row opens towards the row, not past the window. */
-  .menu__list--end {
-    right: 0;
-    left: auto;
+    display: inline-flex;
   }
 
   /* An entry at rest; under the pointer, with the focus of the keyboard and

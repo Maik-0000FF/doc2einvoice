@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Changing a draft at one place: setting a value, removing what stands
-//! there, and bringing back what was read.
+//! there, bringing back what was read, and adding a place to fill.
 //!
 //! A change names a place, a business term at the occurrences of the groups
 //! it stands in, not a single entry. The value of the user takes the place of
@@ -11,13 +11,27 @@
 //! read is set aside the first time a place is changed and kept beside the
 //! draft, to be shown and brought back, never to be made into an invoice.
 //!
+//! Removing takes a place out of the invoice and out of the form. What was
+//! read there stays set aside: the place is offered to add again, and what
+//! was read is brought back there. A value the user typed goes with the
+//! place. The text of a value is emptied in its field, by setting it.
+//!
+//! A place the user adds holds nothing: it is kept beside the draft as well,
+//! and shown empty until a value is set there or it is removed.
+//!
+//! The last occurrence of a repeatable group, such as an invoice line added
+//! by mistake, is discarded whole where nothing was read in it: no other
+//! occurrence changes its count then, and nothing found on a page is lost.
+//!
 //! Only what names no place of a draft is refused here. Whether a value is
 //! valid is decided by the conversion alone, so that a value typed and a
 //! value read are checked the same way.
 
 use std::mem;
 
-use doc2einvoice_model::{Entry, Misplacement, Occurrence, Origin, Scheme, stands_at};
+use doc2einvoice_model::{
+    Entry, Misplacement, Occurrence, Origin, Scheme, repeatable_groups, stands_at,
+};
 
 use super::session::Held;
 
@@ -60,6 +74,9 @@ pub enum Change {
     Remove,
     /// What was read there stands there again.
     Restore,
+    /// The place is shown empty, for the user to fill: a term nothing was
+    /// found for.
+    Add,
 }
 
 /// Why a change was not made.
@@ -78,6 +95,12 @@ pub enum EditError {
     NothingThere,
     /// The place was not changed, so there is nothing to bring back.
     NothingToRestore,
+    /// A later occurrence of the group holds something: discarding this one
+    /// would leave a gap in their count.
+    NotLast,
+    /// Something was read in the occurrence: what was found on a page is
+    /// removed place by place, so that it can be brought back.
+    ReadThere,
 }
 
 impl From<Misplacement> for EditError {
@@ -106,18 +129,38 @@ impl From<Misplacement> for EditError {
 /// | set, the term does not stand at the occurrences named     | refused: misplaced                             |
 /// | set, text over the limit, counted in characters           | refused: too long                              |
 /// | set, identifier or version of the scheme over the limit   | refused: too long                              |
-/// | remove where values were read                             | nothing stands there, what was read set aside  |
+/// | remove where values were read                             | nothing stands there, what was read set aside: the place goes from the form |
 /// | remove a value read at a place its term cannot stand at   | removed: removing checks no place              |
-/// | remove after set                                          | nothing stands there, what was read still set aside |
+/// | remove after set, values were read before                 | nothing stands there, what was read still set aside |
+/// | remove after set, nothing was read before                 | nothing stands there, nothing set aside        |
 /// | remove twice                                              | the same; the revision does not count          |
 /// | remove where nothing stands and nothing was read          | refused: nothing there                         |
 /// | restore after set or remove                               | what was read stands there again               |
 /// | restore after set where nothing was read                  | nothing stands there                           |
 /// | restore after setting twice                               | what was read, not the first value of the user |
 /// | restore where nothing was changed                         | refused: nothing to restore                    |
+/// | add where nothing stands and nothing is set aside         | added: shown empty                             |
+/// | add twice                                                 | the same; the revision does not count          |
+/// | add where values stand                                    | nothing changes: the place is shown already    |
+/// | add where what was read was removed (it is set aside)     | added: shown empty again, what was read still set aside, to be brought back |
+/// | add where the place is shown empty only for a value the conversion lacks | added like any empty place: removing it takes only that away, and it stays shown while the value is lacking |
+/// | add, an occurrence far beyond the last one                | added: the conversion names the gap once it is filled |
+/// | add, a number that is no term (0, 4, 9999)                | refused: unknown term                          |
+/// | add, the term does not stand at the occurrences named     | refused: misplaced                             |
+/// | set at an added place                                     | the value of the user; still added             |
+/// | remove at an added place, with a value or without         | gone: not added, the value of the user with it |
+/// | remove at a place added again, what was read brought back | what was read set aside again: none of it is lost |
+/// | restore at an added place after set                       | what was read stands there, or nothing; still added |
+/// | restore at an added place never filled, nothing read      | refused: nothing to restore                    |
 ///
-/// The revision counts only a change of what stands at the place or of what
-/// is set aside for it. A refused change changes nothing.
+/// Removing never loses what was read: it is set aside the first time the
+/// place is changed and stays there until it is brought back. A value of the
+/// user is not kept. Where nothing was read, what is set aside for a place
+/// is nothing and says nothing: it goes with the place when it is removed.
+///
+/// The revision counts only a change of what stands at the place, of what is
+/// set aside for it, or of whether it is added. A refused change changes
+/// nothing.
 ///
 /// # Errors
 ///
@@ -143,15 +186,25 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
             });
         }
         Change::Remove => {
-            if before == (Vec::new(), None) {
+            if before.entries.is_empty() && !before.added && before.read.is_none() {
                 return Err(EditError::NothingThere);
             }
             set_aside(held, slot);
+            held.added.remove(slot);
+            if held.read.get(slot).is_some_and(Vec::is_empty) {
+                held.read.remove(slot);
+            }
         }
         Change::Restore => {
             let read = held.read.remove(slot).ok_or(EditError::NothingToRestore)?;
             let _users = take_out(held, slot);
             held.draft.entries.extend(read);
+        }
+        Change::Add => {
+            stands_at(slot.term, &slot.within)?;
+            if before.entries.is_empty() {
+                held.added.insert(slot.clone());
+            }
         }
     }
     if state_at(held, slot) != before {
@@ -160,16 +213,112 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
     Ok(())
 }
 
-/// What stands at a place and what is set aside for it.
-fn state_at(held: &Held, slot: &Slot) -> (Vec<Entry>, Option<Vec<Entry>>) {
-    let entries = held
+/// Whether the occurrence of a repeatable group can be discarded: `within`
+/// names it last, after the occurrences of the groups it stands in.
+///
+/// | Occurrence named                                          | Outcome                |
+/// |-----------------------------------------------------------|------------------------|
+/// | none                                                      | refused: misplaced     |
+/// | of a group that stands once, or of no group               | refused: misplaced     |
+/// | of a group, without the occurrences of those around it    | refused: misplaced     |
+/// | nothing stands in it, nothing set aside, nothing added    | refused: nothing there |
+/// | a later occurrence of the group holds something           | refused: not the last  |
+/// | a later occurrence within another occurrence around it    | does not count         |
+/// | a value read stands in it, also in a group within it      | refused: read there    |
+/// | a value read there was removed or replaced (set aside)    | refused: read there    |
+/// | only values of the user, places added, nothing set aside  | can be discarded       |
+/// | the last one, an earlier one holds values read            | can be discarded       |
+///
+/// # Errors
+///
+/// Returns the [`EditError`] that says why it cannot.
+pub fn discardable(held: &Held, within: &[Occurrence]) -> Result<(), EditError> {
+    let Some((last, around)) = within.split_last() else {
+        return Err(EditError::Misplaced);
+    };
+    let named = within.iter().map(|occurrence| occurrence.group);
+    if !named.eq(repeatable_groups(Some(last.group))) {
+        return Err(EditError::Misplaced);
+    }
+    let later = |place: &[Occurrence]| {
+        place.starts_with(around)
+            && place
+                .get(around.len())
+                .is_some_and(|next| next.group == last.group && next.index > last.index)
+    };
+    let places = || {
+        let entries = held
+            .draft
+            .entries
+            .iter()
+            .map(|entry| entry.within.as_slice());
+        let kept = held.read.keys().chain(&held.added);
+        entries.chain(kept.map(|slot| slot.within.as_slice()))
+    };
+    if !places().any(|place| place.starts_with(within)) {
+        return Err(EditError::NothingThere);
+    }
+    if places().any(later) {
+        return Err(EditError::NotLast);
+    }
+    let read_stands = held
         .draft
         .entries
         .iter()
-        .filter(|entry| slot.holds(entry))
-        .cloned()
-        .collect();
-    (entries, held.read.get(slot).cloned())
+        .any(|entry| entry.within.starts_with(within) && entry.origin != Origin::User);
+    let read_aside = held
+        .read
+        .iter()
+        .any(|(slot, read)| slot.within.starts_with(within) && !read.is_empty());
+    if read_stands || read_aside {
+        return Err(EditError::ReadThere);
+    }
+    Ok(())
+}
+
+/// Discards the occurrence of a repeatable group that `within` names last:
+/// every value of the user in it, every place added in it, and what is set
+/// aside for its places, also in the groups within it. The table of
+/// [`discardable`] says when; a refused request changes nothing.
+///
+/// # Errors
+///
+/// Returns the [`EditError`] that says why nothing was discarded.
+pub fn discard(held: &mut Held, within: &[Occurrence]) -> Result<(), EditError> {
+    discardable(held, within)?;
+    held.draft
+        .entries
+        .retain(|entry| !entry.within.starts_with(within));
+    held.read.retain(|slot, _| !slot.within.starts_with(within));
+    held.added.retain(|slot| !slot.within.starts_with(within));
+    held.count_change();
+    Ok(())
+}
+
+/// A place as a change finds and leaves it.
+#[derive(Debug, PartialEq)]
+struct SlotState {
+    /// What stands there.
+    entries: Vec<Entry>,
+    /// What is set aside for it.
+    read: Option<Vec<Entry>>,
+    /// Whether the user added it.
+    added: bool,
+}
+
+/// What stands at a place, what is set aside for it, and whether it is added.
+fn state_at(held: &Held, slot: &Slot) -> SlotState {
+    SlotState {
+        entries: held
+            .draft
+            .entries
+            .iter()
+            .filter(|entry| slot.holds(entry))
+            .cloned()
+            .collect(),
+        read: held.read.get(slot).cloned(),
+        added: held.added.contains(slot),
+    }
 }
 
 /// Takes what stands at a place out of the draft. The other entries keep
@@ -205,26 +354,32 @@ mod tests {
         Draft, Entry, Location, Occurrence, Origin, Scheme, UNASSIGNED_TERMS, bg, bt,
     };
 
-    use super::{Change, EditError, Slot, VALUE_LIMIT, state_at};
+    use super::{Change, EditError, Slot, SlotState, VALUE_LIMIT, discard, state_at};
     use crate::drafting::session::{FIRST_REVISION, Held};
 
-    /// A place after a change: the revision of the draft, what stands there
-    /// and what is set aside for it.
+    /// A place after a change: the revision of the draft, what stands there,
+    /// what is set aside for it, and whether it is added.
     #[derive(Debug, PartialEq)]
-    struct SlotState {
+    struct Changed {
         revision: u64,
         entries: Vec<Entry>,
         read: Option<Vec<Entry>>,
+        added: bool,
     }
 
     /// Makes a change and tells what the place holds afterwards.
-    fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<SlotState, EditError> {
+    fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<Changed, EditError> {
         super::apply(held, slot, change)?;
-        let (entries, read) = state_at(held, slot);
-        Ok(SlotState {
+        let SlotState {
+            entries,
+            read,
+            added,
+        } = state_at(held, slot);
+        Ok(Changed {
             revision: held.revision,
             entries,
             read,
+            added,
         })
     }
 
@@ -267,11 +422,21 @@ mod tests {
         }
     }
 
-    fn state(revision: u64, entries: Vec<Entry>, read: Option<Vec<Entry>>) -> SlotState {
-        SlotState {
+    /// A place that is not added.
+    fn state(revision: u64, entries: Vec<Entry>, read: Option<Vec<Entry>>) -> Changed {
+        Changed {
             revision,
             entries,
             read,
+            added: false,
+        }
+    }
+
+    /// A place the user added.
+    fn added(revision: u64, entries: Vec<Entry>, read: Option<Vec<Entry>>) -> Changed {
+        Changed {
+            added: true,
+            ..state(revision, entries, read)
         }
     }
 
@@ -556,5 +721,280 @@ mod tests {
             Err(EditError::NothingToRestore)
         );
         assert_eq!(held.revision, FIRST_REVISION);
+    }
+
+    #[test]
+    fn a_place_is_added_where_nothing_stands() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        let mut held = held(Vec::new());
+
+        assert_eq!(
+            apply(&mut held, &name, Change::Add),
+            Ok(added(1, Vec::new(), None))
+        );
+        // A second time changes nothing and is not counted.
+        assert_eq!(
+            apply(&mut held, &name, Change::Add),
+            Ok(added(1, Vec::new(), None))
+        );
+        // Nothing of it is made into an invoice.
+        assert_eq!(held.draft.entries, []);
+    }
+
+    #[test]
+    fn a_place_that_holds_values_is_not_added() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let found = read(bt::INVOICE_NUMBER, &[], "RE-1");
+        let mut held = held(vec![found.clone()]);
+
+        assert_eq!(
+            apply(&mut held, &number, Change::Add),
+            Ok(state(FIRST_REVISION, vec![found], None))
+        );
+    }
+
+    #[test]
+    fn a_place_whose_value_read_was_removed_is_added_again_and_keeps_it() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let found = read(bt::INVOICE_NUMBER, &[], "RE-1");
+        let aside = Some(vec![found.clone()]);
+        let mut held = held(vec![found.clone()]);
+        let _removed = apply(&mut held, &number, Change::Remove);
+
+        // Added again, it is shown empty, what was read still set aside.
+        assert_eq!(
+            apply(&mut held, &number, Change::Add),
+            Ok(added(2, Vec::new(), aside.clone()))
+        );
+        // Removed empty, it is gone again, and what was read stays.
+        assert_eq!(
+            apply(&mut held, &number, Change::Remove),
+            Ok(state(3, Vec::new(), aside.clone()))
+        );
+        // Added and brought back, what was read stands there.
+        let _added = apply(&mut held, &number, Change::Add);
+        assert_eq!(
+            apply(&mut held, &number, Change::Restore),
+            Ok(added(5, vec![found], None))
+        );
+        // Removed then, it is set aside once more: none of it is lost.
+        assert_eq!(
+            apply(&mut held, &number, Change::Remove),
+            Ok(state(6, Vec::new(), aside.clone()))
+        );
+        // A value typed over it at the added place goes, what was read stays.
+        let _added = apply(&mut held, &number, Change::Add);
+        let _set = apply(&mut held, &number, set("RE-2"));
+        assert_eq!(
+            apply(&mut held, &number, Change::Remove),
+            Ok(state(9, Vec::new(), aside))
+        );
+    }
+
+    #[test]
+    fn removing_a_value_typed_where_nothing_was_read_leaves_nothing() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        let mut held = held(Vec::new());
+        let _set = apply(&mut held, &name, set("Item"));
+
+        assert_eq!(
+            apply(&mut held, &name, Change::Remove),
+            Ok(state(2, Vec::new(), None))
+        );
+        assert!(held.read.is_empty());
+        assert_eq!(
+            apply(&mut held, &name, Change::Remove),
+            Err(EditError::NothingThere)
+        );
+    }
+
+    #[test]
+    fn a_place_is_added_only_where_its_term_can_stand() {
+        let mut held = held(Vec::new());
+
+        for unknown in UNASSIGNED_TERMS.into_iter().chain([0, 9999]) {
+            assert_eq!(
+                apply(&mut held, &slot(unknown, &[]), Change::Add),
+                Err(EditError::UnknownTerm)
+            );
+        }
+        for misplaced in [slot(bt::ITEM_NAME, &[]), slot(bt::INVOICE_NUMBER, &[LINE])] {
+            assert_eq!(
+                apply(&mut held, &misplaced, Change::Add),
+                Err(EditError::Misplaced)
+            );
+        }
+        assert_eq!(held.revision, FIRST_REVISION);
+        assert!(held.added.is_empty());
+
+        // An occurrence far beyond the last one is taken, as for a value.
+        assert_eq!(
+            apply(
+                &mut held,
+                &slot(bt::ITEM_NAME, &[at(bg::LINE, 40)]),
+                Change::Add
+            ),
+            Ok(added(1, Vec::new(), None))
+        );
+    }
+
+    #[test]
+    fn an_added_place_stays_added_while_it_is_filled_and_restored() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        let item = users(bt::ITEM_NAME, &[LINE], "Item");
+        let mut held = held(Vec::new());
+        let _added = apply(&mut held, &name, Change::Add);
+
+        assert_eq!(
+            apply(&mut held, &name, set("Item")),
+            Ok(added(2, vec![item], Some(Vec::new())))
+        );
+        assert_eq!(
+            apply(&mut held, &name, Change::Restore),
+            Ok(added(3, Vec::new(), None))
+        );
+        assert_eq!(
+            apply(&mut held, &name, Change::Restore),
+            Err(EditError::NothingToRestore)
+        );
+    }
+
+    #[test]
+    fn an_added_place_removed_is_gone_with_its_value() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        for filled in [false, true] {
+            let mut held = held(Vec::new());
+            let _added = apply(&mut held, &name, Change::Add);
+            if filled {
+                let _set = apply(&mut held, &name, set("Item"));
+            }
+            let revision = held.revision;
+
+            assert_eq!(
+                apply(&mut held, &name, Change::Remove),
+                Ok(state(revision + 1, Vec::new(), None))
+            );
+            assert_eq!(held.draft.entries, []);
+            assert!(held.added.is_empty());
+            assert!(held.read.is_empty());
+            // Nothing is there any more to remove.
+            assert_eq!(
+                apply(&mut held, &name, Change::Remove),
+                Err(EditError::NothingThere)
+            );
+        }
+    }
+
+    /// The second invoice line, and an allowance within the first.
+    const SECOND: Occurrence = Occurrence {
+        group: bg::LINE,
+        index: 1,
+    };
+    const ALLOWANCE: Occurrence = Occurrence {
+        group: bg::LINE_ALLOWANCE,
+        index: 0,
+    };
+
+    #[test]
+    fn only_an_occurrence_of_a_repeatable_group_is_discarded() {
+        let mut held = held(vec![users(bt::ITEM_NAME, &[LINE], "Item")]);
+
+        for misplaced in [
+            Vec::new(),
+            vec![at(bg::SELLER, 0)],
+            vec![at(0, 0)],
+            vec![ALLOWANCE],
+            vec![LINE, LINE],
+        ] {
+            assert_eq!(
+                discard(&mut held, &misplaced),
+                Err(EditError::Misplaced),
+                "{misplaced:?}"
+            );
+        }
+        assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::NothingThere));
+        assert_eq!(held.revision, FIRST_REVISION);
+    }
+
+    #[test]
+    fn only_the_last_occurrence_is_discarded() {
+        let mut held = held(vec![
+            users(bt::ITEM_NAME, &[LINE], "First"),
+            users(bt::ITEM_NAME, &[SECOND], "Second"),
+        ]);
+
+        assert_eq!(discard(&mut held, &[LINE]), Err(EditError::NotLast));
+        // A place added in a later one, or one emptied there, counts as well.
+        let third = slot(bt::ITEM_NAME, &[at(bg::LINE, 2)]);
+        let _added = apply(&mut held, &third, Change::Add);
+        assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::NotLast));
+        let _removed = apply(&mut held, &third, Change::Remove);
+        assert_eq!(discard(&mut held, &[SECOND]), Ok(()));
+        assert_eq!(discard(&mut held, &[LINE]), Ok(()));
+        assert_eq!(held.draft.entries, []);
+    }
+
+    #[test]
+    fn a_later_occurrence_counts_only_within_the_same_occurrence_around_it() {
+        let mut held = held(vec![
+            users(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &[LINE, ALLOWANCE], "1"),
+            users(
+                bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
+                &[SECOND, at(bg::LINE_ALLOWANCE, 1)],
+                "2",
+            ),
+        ]);
+
+        // The allowance of the first line is its last, whatever the second holds.
+        assert_eq!(discard(&mut held, &[LINE, ALLOWANCE]), Ok(()));
+        assert_eq!(held.draft.entries.len(), 1);
+    }
+
+    #[test]
+    fn an_occurrence_something_was_read_in_is_not_discarded() {
+        let name = slot(bt::ITEM_NAME, &[SECOND]);
+        let found = read(bt::ITEM_NAME, &[SECOND], "Read");
+        let within = read(
+            bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
+            &[SECOND, at(bg::LINE_ALLOWANCE, 0)],
+            "1",
+        );
+        for entry in [found.clone(), within] {
+            let mut held = held(vec![entry]);
+            assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::ReadThere));
+            assert_eq!(held.revision, FIRST_REVISION);
+        }
+        // Nor one whose value read was replaced or removed: it is set aside.
+        for change in [set("Typed"), Change::Remove] {
+            let mut held = held(vec![found.clone()]);
+            let _changed = apply(&mut held, &name, change);
+            assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::ReadThere));
+            assert_eq!(held.read.len(), 1);
+        }
+    }
+
+    #[test]
+    fn discarding_takes_the_values_the_places_added_and_what_is_set_aside() {
+        let first = read(bt::ITEM_NAME, &[LINE], "Read");
+        let mut held = held(vec![first.clone()]);
+        let name = slot(bt::ITEM_NAME, &[SECOND]);
+        let quantity = slot(bt::INVOICED_QUANTITY, &[SECOND]);
+        let allowance = slot(
+            bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
+            &[SECOND, at(bg::LINE_ALLOWANCE, 0)],
+        );
+        let _name = apply(&mut held, &name, set("Typed"));
+        let _quantity = apply(&mut held, &quantity, Change::Add);
+        let _allowance = apply(&mut held, &allowance, set("1"));
+        let revision = held.revision;
+
+        assert_eq!(discard(&mut held, &[SECOND]), Ok(()));
+
+        // The line read before it is untouched; of the second nothing is left.
+        assert_eq!(held.draft.entries, [first]);
+        assert!(held.read.is_empty());
+        assert!(held.added.is_empty());
+        assert_eq!(held.revision, revision + 1);
+        assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::NothingThere));
     }
 }

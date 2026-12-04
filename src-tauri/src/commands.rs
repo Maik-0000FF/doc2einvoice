@@ -11,6 +11,7 @@
 //! holds for a file the program was started with: the interface asks for its
 //! check, not for its name.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -223,6 +224,39 @@ pub async fn restore_draft_value(
     change_draft(app, draft, term, within, Change::Restore).await
 }
 
+/// Adds a place to the draft named, empty, for the user to fill.
+#[tauri::command]
+pub async fn add_draft_place(
+    app: AppHandle,
+    draft: u64,
+    term: u16,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    change_draft(app, draft, term, within, Change::Add).await
+}
+
+/// Discards the occurrence of a repeatable group of the draft named: the one
+/// `within` names last, after the occurrences of the groups it stands in.
+#[tauri::command]
+pub async fn discard_draft_occurrence(
+    app: AppHandle,
+    draft: u64,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    let within: Vec<_> = within.into_iter().map(Into::into).collect();
+    off_the_event_loop(
+        move || {
+            drafting::discard_occurrence(
+                &app.state::<DraftSession>(),
+                DraftId::from_number(draft),
+                &within,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Writes the draft named for another profile.
 #[tauri::command]
 pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind) -> EditOutcome {
@@ -366,7 +400,8 @@ pub async fn settings(app: AppHandle) -> Settings {
 ///
 /// # Errors
 ///
-/// The text of the error of writing them; they are held all the same.
+/// The text of the error of writing them; those kept before stay then, held
+/// and on the disk.
 #[tauri::command]
 pub async fn keep_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
     off_the_event_loop(
@@ -480,21 +515,23 @@ pub fn answer_page<R: Runtime>(
     let app = context.app_handle().clone();
     let asked = pages::request_of(request.uri().path());
     tauri::async_runtime::spawn_blocking(move || {
-        let answer = asked.map_or_else(
-            || status(StatusCode::BAD_REQUEST),
-            |asked| {
-                let Some(original) = app.state::<DraftSession>().original(asked.draft) else {
-                    return status(StatusCode::NOT_FOUND);
-                };
-                let turns = app.state::<DrawingTurns>();
-                let _turn = turns.wait();
-                match pages::draw(&original, asked.page, asked.width) {
-                    Ok(png) => png_answer(png),
-                    Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
-                    Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
-                }
-            },
-        );
+        let answer = answer_of(|| {
+            asked.map_or_else(
+                || status(StatusCode::BAD_REQUEST),
+                |asked| {
+                    let Some(original) = app.state::<DraftSession>().original(asked.draft) else {
+                        return status(StatusCode::NOT_FOUND);
+                    };
+                    let turns = app.state::<DrawingTurns>();
+                    let _turn = turns.wait();
+                    match pages::draw(&original, asked.page, asked.width) {
+                        Ok(png) => png_answer(png),
+                        Err(DrawError::NoSuchPage) => status(StatusCode::NOT_FOUND),
+                        Err(DrawError::Failed) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                    }
+                },
+            )
+        });
         responder.respond(answer);
     });
 }
@@ -527,28 +564,30 @@ pub fn answer_preview<R: Runtime>(
     let app = context.app_handle().clone();
     let asked = preview::request_of(request.uri().path());
     tauri::async_runtime::spawn_blocking(move || {
-        let answer = asked.map_or_else(
-            || status(StatusCode::BAD_REQUEST),
-            |(entry, width)| match app.state::<RecentFiles>().path_of(entry) {
-                Some((RecentKind::Pdf, path)) => {
-                    let turns = app.state::<DrawingTurns>();
-                    let _turn = turns.wait();
-                    app.state::<Previews>().picture(&path, width).map_or_else(
-                        || status(StatusCode::NOT_FOUND),
-                        |png| {
-                            // The same address shows a new picture once the
-                            // file changed: the window must not keep the old.
-                            let mut answer = png_answer(png);
-                            answer
-                                .headers_mut()
-                                .insert(CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
-                            answer
-                        },
-                    )
-                }
-                _ => status(StatusCode::NOT_FOUND),
-            },
-        );
+        let answer = answer_of(|| {
+            asked.map_or_else(
+                || status(StatusCode::BAD_REQUEST),
+                |(entry, width)| match app.state::<RecentFiles>().path_of(entry) {
+                    Some((RecentKind::Pdf, path)) => {
+                        let turns = app.state::<DrawingTurns>();
+                        let _turn = turns.wait();
+                        app.state::<Previews>().picture(&path, width).map_or_else(
+                            || status(StatusCode::NOT_FOUND),
+                            |png| {
+                                // The same address shows a new picture once the
+                                // file changed: the window must not keep the old.
+                                let mut answer = png_answer(png);
+                                answer
+                                    .headers_mut()
+                                    .insert(CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
+                                answer
+                            },
+                        )
+                    }
+                    _ => status(StatusCode::NOT_FOUND),
+                },
+            )
+        });
         responder.respond(answer);
     });
 }
@@ -561,6 +600,19 @@ fn png_answer(png: Vec<u8>) -> Response<Vec<u8>> {
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, PNG_TYPE)
         .body(png)
+        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+/// The answer to a request for a picture, whatever becomes of the work
+/// behind it. A request that is never answered leaves the window waiting
+/// for its picture for good.
+///
+/// | The work                 | Answer                          |
+/// |--------------------------|---------------------------------|
+/// | gives an answer          | that answer                     |
+/// | stops the thread         | 500                             |
+fn answer_of(work: impl FnOnce() -> Response<Vec<u8>>) -> Response<Vec<u8>> {
+    catch_unwind(AssertUnwindSafe(work))
         .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
@@ -603,7 +655,21 @@ mod tests {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use super::{PAGE_SCHEME, StartFile, preview};
+    use tauri::http::StatusCode;
+
+    use super::{PAGE_SCHEME, StartFile, answer_of, preview, status};
+
+    #[test]
+    fn a_request_for_a_picture_is_answered_whatever_becomes_of_its_work() {
+        assert_eq!(
+            answer_of(|| status(StatusCode::NOT_FOUND)).status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            answer_of(|| std::panic::resume_unwind(Box::new(()))).status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
 
     /// The file the address schemes of the core are written to, next to the
     /// bindings: the interface builds its addresses from them, so that a

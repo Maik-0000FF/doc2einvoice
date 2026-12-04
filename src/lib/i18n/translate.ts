@@ -6,6 +6,8 @@ import termNamesEn from '#lib/ipc/bindings/terms.en.json';
 
 import descriptionsDe from './descriptions/de.json';
 import descriptionsEn from './descriptions/en.json';
+import codeNamesDe from './codes/de.json';
+import codeNamesEn from './codes/en.json';
 import type { Locale } from './locale.ts';
 import de from './messages/de.json';
 import en from './messages/en.json';
@@ -77,6 +79,29 @@ export const DESCRIPTIONS: Readonly<
   de: descriptionsDe,
 };
 
+/** A list of codes the interface names, such as the kinds of invoice. */
+export type NamedCodeList = keyof typeof codeNamesEn;
+
+/**
+ * The names of the codes the interface names, by list and code, in every
+ * language, written for this program. A language that lacks a list does not
+ * compile; that every code of a list is named in every language, and none
+ * the core does not know, is held by a test against the codes the core
+ * writes (`named-codes.json`).
+ */
+export const CODE_NAMES: Readonly<
+  Record<Locale, Readonly<Record<NamedCodeList, Readonly<Record<string, string>>>>>
+> = {
+  en: codeNamesEn,
+  de: codeNamesDe,
+};
+
+/** The name of a code of a list in the given language, if it has one. */
+export function codeName(locale: Locale, list: NamedCodeList, code: string): string | undefined {
+  const names = CODE_NAMES[locale][list];
+  return Object.hasOwn(names, code) ? names[code] : undefined;
+}
+
 /** What a business term means in the given language, if it is described yet. */
 export function termDescription(locale: Locale, identifier: string): string | undefined {
   const descriptions: Readonly<Record<string, string>> = DESCRIPTIONS[locale];
@@ -127,4 +152,69 @@ export function fill(text: string, values: MessageValues): string {
   return text.replace(PLACEHOLDER, (placeholder, name: string) =>
     Object.hasOwn(values, name) ? String(values[name]) : placeholder,
   );
+}
+
+/** A list of codes the system names: countries (ISO 3166-1) and currencies (ISO 4217). */
+export type SystemNamedCodeList = 'country' | 'currency';
+
+/** What the system calls each such list. */
+const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>> = {
+  country: 'region',
+  currency: 'currency',
+};
+
+// The namers of the system, made once for each language and list: a field
+// that suggests every country names some 250 codes at a time.
+const namers = new Map<string, Intl.DisplayNames>();
+
+/**
+ * The name of a country or a currency in the given language, as the system
+ * names it, by its code. The names may differ a little from one system to
+ * the next; a code the system does not know, or holds to be no code at all,
+ * is shown as it is.
+ *
+ * | List       | Code  | Name (German)  |
+ * | ---------- | ----- | -------------- |
+ * | `country`  | `DE`  | Deutschland    |
+ * | `country`  | `GR`  | Griechenland   |
+ * | `country`  | `XX`  | `XX`           |
+ * | `country`  | `1A`  | `1A`: Kosovo in the standard, which the system refuses as a code |
+ * | `currency` | `EUR` | Euro           |
+ * | `currency` | `XXY` | `XXY`          |
+ */
+export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: string): string {
+  const key = `${locale} ${list}`;
+  let namer = namers.get(key);
+  if (namer === undefined) {
+    namer = new Intl.DisplayNames([locale], { type: DISPLAY_TYPES[list], fallback: 'code' });
+    namers.set(key, namer);
+  }
+  try {
+    return namer.of(code) ?? code;
+  } catch (error) {
+    // A code that is not of the form of the list, as `1A`: shown as it is.
+    if (error instanceof RangeError) {
+      return code;
+    }
+    throw error;
+  }
+}
+
+/** Whether an identifier is that of a business group, such as `BG-25`. */
+export function isGroupIdentifier(identifier: string): boolean {
+  return Object.hasOwn(GROUP_NAMES.en, identifier);
+}
+
+/**
+ * Names joined as alternatives in the given language, as "a, b or c".
+ *
+ * | Names             | Joined (English)   |
+ * | ----------------- | ------------------ |
+ * | none              | empty              |
+ * | `a`               | `a`                |
+ * | `a`, `b`          | `a or b`           |
+ * | `a`, `b`, `c`     | `a, b, or c`       |
+ */
+export function either(locale: Locale, names: readonly string[]): string {
+  return new Intl.ListFormat([locale], { type: 'disjunction' }).format(names);
 }

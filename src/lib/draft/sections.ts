@@ -17,6 +17,8 @@ export interface FormSection {
   readonly key: string;
   /** The group of the section; none for the invoice itself. */
   readonly step: GroupStep | undefined;
+  /** The groups it stands in, itself last; none for the invoice itself. */
+  readonly path: readonly GroupStep[];
   /** How deep it stands: 1 for the invoice and its groups, 2 for a group in one. */
   readonly depth: number;
   readonly slots: readonly DraftSlot[];
@@ -29,6 +31,8 @@ export interface FormSection {
 
 /** The key of the root, the invoice itself. */
 const ROOT_KEY = 'invoice';
+/** What stands between the steps of a key. */
+const STEP_SEPARATOR = '/';
 
 /** The part of a key one step adds: the group, and its occurrence if it repeats. */
 function stepKey(step: GroupStep): string {
@@ -37,9 +41,18 @@ function stepKey(step: GroupStep): string {
     : `${step.groupIdentifier}#${String(step.index)}`;
 }
 
+/**
+ * The key of the section at a path: that of the invoice itself for no step.
+ * A place stands in the section whose key is that of its own path.
+ */
+export function pathKey(path: readonly GroupStep[]): string {
+  return [ROOT_KEY, ...path.map(stepKey)].join(STEP_SEPARATOR);
+}
+
 interface Building {
   readonly key: string;
   readonly step: GroupStep | undefined;
+  readonly path: readonly GroupStep[];
   readonly depth: number;
   readonly slots: DraftSlot[];
   readonly sections: Map<string, Building>;
@@ -51,6 +64,7 @@ function finish(building: Building): FormSection {
   return {
     key: building.key,
     step: building.step,
+    path: building.path,
     depth: building.depth,
     slots: building.slots,
     sections,
@@ -86,17 +100,25 @@ export function formSections(slots: readonly DraftSlot[]): FormSection[] {
   const root: Building = {
     key: ROOT_KEY,
     step: undefined,
+    path: [],
     depth: 0,
     slots: [],
     sections: new Map(),
   };
   for (const slot of slots) {
     let at = root;
-    for (const step of slot.path) {
-      const key = `${at.key}/${stepKey(step)}`;
+    for (const [index, step] of slot.path.entries()) {
+      const key = `${at.key}${STEP_SEPARATOR}${stepKey(step)}`;
       let next = at.sections.get(key);
       if (next === undefined) {
-        next = { key, step, depth: at.depth + 1, slots: [], sections: new Map() };
+        next = {
+          key,
+          step,
+          path: slot.path.slice(0, index + 1),
+          depth: at.depth + 1,
+          slots: [],
+          sections: new Map(),
+        };
         at.sections.set(key, next);
       }
       at = next;

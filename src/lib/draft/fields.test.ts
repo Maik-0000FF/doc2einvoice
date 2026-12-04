@@ -7,6 +7,7 @@ import { LOCALES } from '#lib/i18n/locale.ts';
 import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
 import type { DataTypeKind } from '#lib/ipc/bindings/DataTypeKind.ts';
 
+import { ALL_CODES } from './summary.ts';
 import { fieldForm } from './fields.ts';
 
 const NOTATION = 'de-DE';
@@ -16,6 +17,9 @@ describe('fieldForm', () => {
   it.each([
     ['amount', '496', '496,00', '1.234,5', { value: '1234.5' }],
     ['unitPriceAmount', '12.125', '12,125', '12,5', { value: '12.5' }],
+    ['unitPriceAmount', '0.1', '0,10', '0,10', { value: '0.10' }],
+    ['unitPriceAmount', '5', '5,00', '5', { value: '5' }],
+    ['unitPriceAmount', '0.0125', '0,0125', '0,0125', { value: '0.0125' }],
     ['quantity', '2', '2', '10', { value: '10' }],
     ['percentage', '19', '19', '7', { value: '7' }],
     ['date', '2026-11-21', '21.11.2026', '1.2.2026', { value: '2026-02-01' }],
@@ -31,6 +35,56 @@ describe('fieldForm', () => {
       expect(form.read(typed)).toEqual(read);
     },
   );
+
+  // The table of a code of a list (fields.ts), row by row.
+  it.each([
+    ['DE', 'DE'],
+    ['de', 'DE'],
+    ['De', 'DE'],
+    [' eur ', 'EUR'],
+    ['XX', 'XX'],
+    ['Germany', 'Germany'],
+    [' xx ', ' xx '],
+    ['', ''],
+    ['  ', '  '],
+  ])('reads the code %j of a list as %j', (typed, read) => {
+    const form = fieldForm('code', NOTATION, false, ['DE', 'FR', 'EUR']);
+
+    expect(form.read(typed)).toEqual({ value: read });
+    expect(form.show(read)).toBe(read);
+  });
+
+  it('makes the form of a list once, and that of another list apart from it', () => {
+    const countries = ['DE', 'FR'];
+    const currencies = ['EUR'];
+
+    expect(fieldForm('code', NOTATION, false, countries)).toBe(
+      fieldForm('code', 'en-GB', true, countries),
+    );
+    expect(fieldForm('code', NOTATION, false, currencies)).not.toBe(
+      fieldForm('code', NOTATION, false, countries),
+    );
+    expect(fieldForm('code', NOTATION, false, currencies).read('de')).toEqual({ value: 'de' });
+  });
+
+  it('reads a code as it is where its term has no list', () => {
+    expect(fieldForm('code', NOTATION).read('de')).toEqual({ value: 'de' });
+  });
+
+  it('reads the letters of a code alike in a language that has letters of its own', () => {
+    // Under Turkish rules a capital I has a small form of its own; a code is
+    // read without the rules of a language.
+    const form = fieldForm('code', 'tr-TR', false, ['IT', 'FI']);
+
+    expect(form.read('it')).toEqual({ value: 'IT' });
+    expect(form.read('fi')).toEqual({ value: 'FI' });
+  });
+
+  it('has no list with two codes that differ in their letters alone', () => {
+    for (const [list, codes] of Object.entries(ALL_CODES)) {
+      expect(new Set(codes.map((code) => code.toLowerCase())).size, list).toBe(codes.length);
+    }
+  });
 
   it('refuses a number it cannot read, and one it can read two ways, with an example', () => {
     const form = fieldForm('amount', NOTATION);

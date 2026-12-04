@@ -21,9 +21,10 @@ pub enum CodeList {
     /// The currencies of ISO 4217 (rule BR-CL-04): a code of three capital
     /// letters, never a name or a sign.
     Currency,
-    /// The countries of ISO 3166-1 (rule BR-CL-14): a code of two capital
-    /// letters. The model checks its form; the validation rules carry the
-    /// list.
+    /// The countries the standard allows (rule BR-CL-14): the codes of ISO
+    /// 3166-1 with two capital letters and the few codes beside them, as
+    /// `1A` for Kosovo. The model holds the list and checks a code against
+    /// it.
     Country,
     /// The VAT categories of the standard (UNTDID 5305, rule BR-CL-17 and
     /// BR-CL-18).

@@ -4,7 +4,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_LOCALE, LOCALES } from './locale.ts';
+import namedCodes from '#lib/ipc/bindings/named-codes.json';
+import allCodes from '#lib/ipc/bindings/all-codes.json';
+
 import {
+  CODE_NAMES,
+  codeName,
+  either,
+  isGroupIdentifier,
+  systemCodeName,
   DESCRIPTIONS,
   fill,
   GROUP_NAMES,
@@ -129,6 +137,79 @@ describe('termDescription', () => {
     for (const identifier of described) {
       expect(Object.hasOwn(TERM_NAMES[DEFAULT_LOCALE], identifier), identifier).toBe(true);
       expect(termDescription(locale, identifier)?.trim(), identifier).not.toBe('');
+    }
+  });
+});
+
+// The names of the codes against the codes the core writes: every code of
+// a list is named in every language, and no code is named that the core
+// does not know, so that a list the core changes does not go unnoticed.
+describe('the names of the codes', () => {
+  it.each(LOCALES)('name every code the core names, and no other (%s)', (locale) => {
+    expect(Object.keys(CODE_NAMES[locale]).sort()).toEqual(Object.keys(namedCodes).sort());
+    for (const [list, codes] of Object.entries(namedCodes)) {
+      const names: Readonly<Record<string, string>> =
+        CODE_NAMES[locale][list as keyof typeof namedCodes];
+      expect(Object.keys(names).sort(), list).toEqual([...codes].sort());
+      for (const code of codes) {
+        expect(names[code]?.trim(), `${list} ${code}`).not.toBe('');
+      }
+    }
+  });
+
+  it('gives a name only to a code of the list', () => {
+    expect(codeName('de', 'vatCategory', 'S')).toBe('Regelsatz oder ermäßigter Satz');
+    expect(codeName('de', 'vatCategory', 'X')).toBeUndefined();
+    expect(codeName('de', 'vatCategory', 'toString')).toBeUndefined();
+  });
+});
+
+// The table of systemCodeName (translate.ts), row by row.
+describe('systemCodeName', () => {
+  it.each([
+    ['country', 'DE', 'Deutschland'],
+    ['country', 'GR', 'Griechenland'],
+    ['country', 'XX', 'XX'],
+    ['country', '1A', '1A'],
+    ['currency', 'EUR', 'Euro'],
+    ['currency', 'XXY', 'XXY'],
+  ] as const)('names the %s %s as %s in German', (list, code, name) => {
+    expect(systemCodeName('de', list, code)).toBe(name);
+  });
+});
+
+// The tables of either and isGroupIdentifier (translate.ts), row by row.
+describe('either', () => {
+  it.each([
+    [[], ''],
+    [['a'], 'a'],
+    [['a', 'b'], 'a or b'],
+    [['a', 'b', 'c'], 'a, b, or c'],
+  ])('joins %j as %j in English', (names, joined) => {
+    expect(either('en', names)).toBe(joined);
+  });
+});
+
+describe('isGroupIdentifier', () => {
+  it.each([
+    ['BG-25', true],
+    ['BT-25', false],
+    ['BG-999', false],
+    ['toString', false],
+  ])('says whether %s is a group: %s', (identifier, group) => {
+    expect(isGroupIdentifier(identifier)).toBe(group);
+  });
+});
+
+// Every country and currency the standard allows is named by the system of
+// the tests, or shown as it is: none makes the naming fail.
+describe('systemCodeName with every code of the standard', () => {
+  it.each(LOCALES)('names every country and currency without failing (%s)', (locale) => {
+    for (const code of allCodes.country) {
+      expect(systemCodeName(locale, 'country', code).trim(), code).not.toBe('');
+    }
+    for (const code of allCodes.currency) {
+      expect(systemCodeName(locale, 'currency', code).trim(), code).not.toBe('');
     }
   });
 });

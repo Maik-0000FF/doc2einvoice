@@ -86,9 +86,16 @@ same_as_published() {
 }
 
 # Checks every directory found at the given depth below a root, and refuses
-# files that lie above that depth, outside any checked directory.
+# files that lie above that depth, outside any checked directory, and whatever
+# is neither a file nor a directory: a link would be compared with nothing.
 check_directories_below() {
-  local root=$1 depth=$2 directory stray
+  local root=$1 depth=$2 directory stray other
+  other=$(find "$repository/$root" ! -type f ! -type d)
+  if [ -n "$other" ]; then
+    echo "neither a file nor a directory:" >&2
+    echo "${other//"$repository"\//}" >&2
+    return 1
+  fi
   stray=$(find "$repository/$root" -maxdepth "$depth" -type f)
   if [ -n "$stray" ]; then
     echo "files outside a checked directory:" >&2

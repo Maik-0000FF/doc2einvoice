@@ -20,6 +20,7 @@
     "tauri": "tauri",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "lint": "eslint --max-warnings 0 .",
+    "lint:comments": "node tools/check-comment-width.ts",
     "lint:style": "stylelint \"src/**/*.{css,svelte}\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -28,6 +29,7 @@
     "rust:format:check": "cargo fmt --all --check",
     "rust:lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "rust:test": "cargo test --workspace --locked",
+    "bindings:clear": "node tools/check-bindings.mjs clear",
     "bindings:check": "node tools/check-bindings.mjs",
     "license:check": "reuse lint",
     "dependencies:check": "cargo deny check && npm audit --audit-level=high",
@@ -35,7 +37,7 @@
     "sources:check": "tools/verify-sources.sh",
     "notices:check": "npm run build && cargo xtask notices --all-targets",
     "conformance:regenerate": "tools/regenerate-conformance.sh",
-    "verify": "npm run format:check && npm run lint && npm run lint:style && npm run check && npm run test && npm run rust:format:check && npm run rust:lint && npm run rust:test && npm run bindings:check && npm run license:check"
+    "verify": "npm run format:check && npm run lint && npm run lint:comments && npm run lint:style && npm run check && npm run test && npm run rust:format:check && npm run rust:lint && npm run bindings:clear && npm run rust:test && npm run bindings:check && npm run license:check"
   },
   "dependencies": {
     "@lucide/svelte": "1.84.0",

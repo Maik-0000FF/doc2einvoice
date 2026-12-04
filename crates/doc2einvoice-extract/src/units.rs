@@ -111,7 +111,7 @@ pub fn code(word: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::UNIT_CODES;
+    use doc2einvoice_model::COMMON_UNIT_CODES;
 
     use super::{SYMBOLS, WORDS, code};
 
@@ -158,10 +158,19 @@ mod tests {
         }
     }
 
+    /// The units read from a page are the common units of the model, all of
+    /// them and no other: each has a name in the interface, and none is named
+    /// that nothing reads.
     #[test]
-    fn every_code_is_one_the_standard_allows() {
+    fn the_units_read_are_the_common_units() {
         for (code, _) in WORDS.iter().chain(SYMBOLS) {
-            assert!(UNIT_CODES.contains(code), "{code}");
+            assert!(COMMON_UNIT_CODES.contains(code), "{code} is no common unit");
+        }
+        for common in COMMON_UNIT_CODES {
+            assert!(
+                WORDS.iter().chain(SYMBOLS).any(|(code, _)| *code == common),
+                "{common} is read from no word"
+            );
         }
     }
 

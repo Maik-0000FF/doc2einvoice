@@ -21,7 +21,7 @@
 use roxmltree::{Document, Node};
 
 use crate::error::SchemaError;
-use crate::expression::{context_selection, normalize};
+use crate::expression::{context_selection, mixes_document_test, normalize, set_operator_word};
 use crate::functions::{self, Function};
 
 pub(crate) const SCHEMATRON_NAMESPACE: &str = "http://purl.oclc.org/dsdl/schematron";
@@ -174,6 +174,21 @@ pub(crate) fn parse(source: &str) -> Result<ParsedSchema, SchemaError> {
     })
 }
 
+/// Refuses a schema that asks for a phase or a query language the
+/// interpreter does not have.
+///
+/// | Schema                                      | Result                |
+/// |---------------------------------------------|-----------------------|
+/// | no `defaultPhase`, or `#ALL`                | accepted              |
+/// | any other `defaultPhase`                    | unsupported attribute |
+/// | `queryBinding` of XPath 2.0 or later        | accepted              |
+/// | `queryBinding="xslt"`, or any other value   | unsupported attribute |
+/// | `queryBinding=""`, `" xslt2"`, `"XSLT2"`    | unsupported attribute: the names are compared as written |
+/// | no `queryBinding`                           | missing attribute     |
+///
+/// A schema that names no query language is not taken for one of XPath 2.0:
+/// its expressions would be evaluated by rules it never asked for, and a
+/// verdict would rest on them.
 fn check_schema_attributes(root: &Node) -> Result<(), SchemaError> {
     if let Some(phase) = root
         .attribute(ATTRIBUTE_DEFAULT_PHASE)
@@ -185,17 +200,18 @@ fn check_schema_attributes(root: &Node) -> Result<(), SchemaError> {
             value: phase.to_owned(),
         });
     }
-    if let Some(binding) = root
-        .attribute(ATTRIBUTE_QUERY_BINDING)
-        .filter(|binding| !SUPPORTED_QUERY_BINDINGS.contains(binding))
-    {
-        return Err(SchemaError::UnsupportedAttribute {
+    match root.attribute(ATTRIBUTE_QUERY_BINDING) {
+        Some(binding) if SUPPORTED_QUERY_BINDINGS.contains(&binding) => Ok(()),
+        Some(binding) => Err(SchemaError::UnsupportedAttribute {
             element: ELEMENT_SCHEMA,
             attribute: ATTRIBUTE_QUERY_BINDING,
             value: binding.to_owned(),
-        });
+        }),
+        None => Err(SchemaError::MissingAttribute {
+            element: ELEMENT_SCHEMA,
+            attribute: ATTRIBUTE_QUERY_BINDING,
+        }),
     }
-    Ok(())
 }
 
 /// Reads the rules of a pattern. The variables a pattern declares are added to
@@ -233,6 +249,13 @@ fn parse_pattern(
 fn parse_rule(rule: &Node, function_names: &[String]) -> Result<ParsedRule, SchemaError> {
     refuse_abstract(rule, ELEMENT_RULE)?;
     let context = required(rule, ELEMENT_RULE, ATTRIBUTE_CONTEXT)?;
+    if set_operator_word(context).is_some() || mixes_document_test(context) {
+        return Err(SchemaError::UnsupportedAttribute {
+            element: ELEMENT_RULE,
+            attribute: ATTRIBUTE_CONTEXT,
+            value: context.to_owned(),
+        });
+    }
 
     let mut variables = Vec::new();
     let mut assertions = Vec::new();
@@ -450,7 +473,9 @@ mod tests {
     </schema>"#;
 
     fn schema_with(body: &str) -> String {
-        format!(r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron">{body}</schema>"#)
+        format!(
+            r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">{body}</schema>"#
+        )
     }
 
     fn rule_with(body: &str) -> String {
@@ -548,7 +573,11 @@ mod tests {
     // | pattern with `is-a`                         | UnsupportedAttribute  |
     // | `name` with `path`                          | UnsupportedAttribute  |
     // | `defaultPhase` other than `#ALL`            | UnsupportedAttribute  |
+    // | a context joined with `union`, `intersect` or `except` | UnsupportedAttribute |
+    // | a context with a group of the document node and other nodes | UnsupportedAttribute |
     // | `queryBinding="xslt"` (XPath 1.0)           | UnsupportedAttribute  |
+    // | `queryBinding` empty, padded, in capitals   | UnsupportedAttribute  |
+    // | no `queryBinding`                           | MissingAttribute      |
     // | `ns` with an empty prefix or an empty uri   | UnsupportedAttribute  |
     // | the same variable on the schema twice       | DuplicateVariable     |
     // | the same variable in two patterns           | DuplicateVariable     |
@@ -579,15 +608,47 @@ mod tests {
     }
 
     #[test]
+    fn a_schema_that_names_no_query_language_is_refused() {
+        let rules = r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron"/>"#;
+
+        assert!(matches!(
+            parse(rules),
+            Err(SchemaError::MissingAttribute {
+                attribute: "queryBinding",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn every_query_language_of_xpath_2_or_later_is_accepted() {
+        for binding in super::SUPPORTED_QUERY_BINDINGS {
+            let rules = format!(
+                r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="{binding}"/>"#
+            );
+
+            assert!(parse(&rules).is_ok(), "{binding}");
+        }
+    }
+
+    #[test]
     fn an_attribute_that_asks_for_more_refuses_the_file() {
         for rules in [
             schema_with(r#"<pattern abstract="true"/>"#),
             schema_with(r#"<pattern is-a="other"/>"#),
             schema_with(r#"<pattern><rule abstract="true" context="a"/></pattern>"#),
             rule_with(r#"<assert id="R" test="b"><name path="c"/></assert>"#),
+            schema_with(r#"<pattern><rule context="a union b"/></pattern>"#),
+            schema_with(r#"<pattern><rule context="(/a except /b)[c]"/></pattern>"#),
+            schema_with(r#"<pattern><rule context="(a | document-node())"/></pattern>"#),
             r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" defaultPhase="model"/>"#
                 .to_owned(),
             r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt"/>"#
+                .to_owned(),
+            r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding=""/>"#.to_owned(),
+            r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding=" xslt2"/>"#
+                .to_owned(),
+            r#"<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="XSLT2"/>"#
                 .to_owned(),
         ] {
             assert!(

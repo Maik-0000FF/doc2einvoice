@@ -37,12 +37,25 @@ reference_tool() {
 
 # Runs the reference stylesheet over every exported case of one syntax. Saxon
 # stops at a document it cannot evaluate a rule on; such a document simply has
-# no complete report afterwards, which the collecting step records.
+# no complete report afterwards, which the collecting step records. A run
+# that leaves no report at all did not get that far (Saxon is missing, or the
+# stylesheet does not compile): it is a failure, shown with what Saxon said.
 reference_run() {
   local key=$1 syntax=$2 stylesheet=$3
+  local status=0
   mkdir -p "$work/reports/$key"
   saxon-he -s:"$work/cases/$syntax" -xsl:"$stylesheet" -o:"$work/reports/$key" \
-    >/dev/null 2>"$work/$key.log" || true
+    >/dev/null 2>"$work/$key.log" || status=$?
+  if [ "$status" -ne 0 ]; then
+    # Shown whenever Saxon did not end well, so that a run that stopped
+    # for another reason than such a document is seen as well.
+    echo "the reference ended with status $status for $key:" >&2
+    cat "$work/$key.log" >&2
+  fi
+  if [ -z "$(find "$work/reports/$key" -type f -print -quit)" ]; then
+    echo "the reference wrote no report for $key" >&2
+    return 1
+  fi
   reference_tool collect "$key" "$work/reports/$key"
 }
 

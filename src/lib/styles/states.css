@@ -9,9 +9,9 @@
  * class prefix `control-`, and set nothing of this themselves
  * (stylelint.config.mjs); a block gives the ground, the frame and the ink of a
  * control at rest as `--control-ground`, `--control-border` and
- * `--control-ink` (and, for a ground
- * that stays under the pointer, `--control-hover-ground`), and reads `--control-lit` (0 or 1) where a part of it
- * answers the pointer, such as a picture that rises.
+ * `--control-ink` (and, for a ground that stays under the pointer,
+ * `--control-hover-ground`), and reads `--control-lit` (0 or 1) where a part
+ * of it answers the pointer, such as a picture that rises.
  *
  * | Kind      | Hover            | Focus (keyboard)          | On                          | Disabled         |
  * | --------- | ---------------- | ------------------------- | --------------------------- | ---------------- |
@@ -23,11 +23,13 @@
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
- * | `check`   | ground `hover`,  | the ring of base.css      | the accent, a white tick    | half opaque      |
+ * | `check`   | ground `hover`,  | a thin ring in the accent | the accent, a white tick    | half opaque      |
  * |           | accent border    |                           |                             |                  |
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
+ * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
+ * |           |                  | of base.css               | ink of the text             |                  |
  *
  * Running (`aria-busy="true"`) goes before disabled: fully opaque, the
  * pointer shows it is busy. Hover, focus and on never look the same, so a
@@ -108,7 +110,7 @@
   [aria-selected='true'],
   [aria-checked='true'],
   [aria-current='page'],
-  :active:not(:disabled)
+  :active:not(:disabled, [aria-disabled='true'])
 ) {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
@@ -155,6 +157,12 @@
   visibility: hidden;
 }
 
+/* The focus of a checkbox is a thin ring in the accent around the box, as
+   the model draws it, rather than the wide ring of base.css. */
+[data-control='check']:focus-visible {
+  outline: var(--border-width) solid var(--color-accent);
+}
+
 /* A colour chosen: a ring inside the field, around the colour, as the model
    draws it; the colour itself stays as it is. */
 [data-control='swatch'][aria-checked='true'] {
@@ -195,6 +203,15 @@
   opacity: var(--disabled-opacity);
 }
 
+/* A section the user can work in (Section.svelte, `data-section="enterable"`)
+   is no control, but shows under the pointer that it can be chosen: on a
+   quiet grey ground, the innermost such section alone. The ground reaches
+   beyond its edge as a shadow of the same colour, so that nothing moves. */
+[data-section='enterable']:hover:not(:has([data-section='enterable']:hover)) {
+  background: var(--color-section-hover);
+  box-shadow: 0 0 0 var(--section-current-reach) var(--color-section-hover);
+}
+
 /* Running goes before disabled: the control stays as it is, busy. */
 [data-control][aria-busy='true'] {
   cursor: progress;
@@ -224,4 +241,13 @@ dialog:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A mark beside a name, as the one that opens the help of a field, is quiet
+   at rest and takes the ink of the text under the pointer, with the focus
+   and while what it opens is open, as the model draws it. */
+[data-control='mark']:hover:not(:disabled),
+[data-control='mark']:focus-visible,
+[data-control='mark'][aria-expanded='true'] {
+  color: var(--color-text);
 }

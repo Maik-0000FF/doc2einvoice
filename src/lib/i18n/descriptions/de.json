@@ -11,6 +11,8 @@
   "BT-55": "Das Land der Postanschrift des Käufers.",
   "BT-72": "Der Tag, an dem geliefert oder die Leistung erbracht wurde.",
   "BT-81": "Wie die Rechnung bezahlt wird, als Code: 58 für eine SEPA-Überweisung, 59 für eine SEPA-Lastschrift, 48 für eine Zahlungskarte.",
+  "BT-84": "Das Konto, auf das der Betrag zu zahlen ist. Bei einer SEPA-Überweisung ist das die IBAN, etwa DE89370400440532013000; andere Konten können eine andere Nummer tragen.",
+  "BT-86": "Die Bank oder der andere Zahlungsdienstleister, der das Konto führt. Bei einer Überweisung ist das meist der BIC, etwa DEUTDEFF.",
   "BT-106": "Die Summe der Nettobeträge aller Positionen.",
   "BT-109": "Die Summe der Positionen, abzüglich Nachlässen und zuzüglich Zuschlägen auf die ganze Rechnung, ohne Umsatzsteuer.",
   "BT-110": "Die Umsatzsteuer der ganzen Rechnung.",

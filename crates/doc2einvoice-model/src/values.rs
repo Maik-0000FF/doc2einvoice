@@ -18,6 +18,14 @@ pub type Text = String;
 /// A calendar day, without time of day.
 pub type Date = chrono::NaiveDate;
 
+/// The first and the last year a day of an invoice lies in: the years
+/// written in four digits, as a draft and both syntaxes write them. The type
+/// of a day also holds the year 0, years before it and years of five digits,
+/// which are no year of an invoice.
+pub const FIRST_YEAR: i32 = 1;
+/// See [`FIRST_YEAR`].
+pub const LAST_YEAR: i32 = 9999;
+
 /// A reference that identifies a document or a line of one.
 pub type DocumentReference = String;
 
@@ -26,9 +34,6 @@ pub const AMOUNT_DECIMAL_PLACES: u32 = 2;
 
 /// Number of letters of an ISO 4217 alphabetic currency code.
 const CURRENCY_CODE_LENGTH: usize = 3;
-
-/// Number of letters of an ISO 3166-1 alpha-2 country code.
-const COUNTRY_CODE_LENGTH: usize = 2;
 
 /// A value that does not have the form its data type demands.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -50,6 +55,9 @@ pub enum ValueError {
     /// A currency code is none of the codes the standard allows.
     #[error("\"{0}\" is not a currency code the standard allows")]
     UnknownCurrency(String),
+    /// A country code is none of the codes the standard allows.
+    #[error("\"{0}\" is not a country code the standard allows")]
+    UnknownCountry(String),
 }
 
 /// A monetary amount, in the currency the invoice names, or in the VAT
@@ -125,11 +133,8 @@ fn is_capital_letters(code: &str, length: usize) -> bool {
     code.len() == length && code.bytes().all(|byte| byte.is_ascii_uppercase())
 }
 
-/// A code of `N` capital letters A to Z, as the ISO lists of countries use
-/// them.
-///
-/// Only the form is checked here. Whether the code is in its list is checked
-/// by the validation rules, which carry the list itself.
+/// A code of `N` capital letters A to Z, as the ISO list of currencies uses
+/// them. Only the form is checked here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LetterCode<const N: usize>(String);
 
@@ -166,6 +171,54 @@ pub const INVOICE_TYPE_CODES: [&str; 62] = [
     "385", "386", "387", "388", "389", "390", "393", "394", "395", "396", "420", "456", "457",
     "458", "471", "472", "473", "500", "501", "502", "503", "527", "532", "553", "575", "623",
     "633", "751", "780", "817", "870", "875", "876", "877", "935",
+];
+
+/// The codes of [`INVOICE_TYPE_CODES`] that are kinds of credit note: those
+/// rule BR-CL-01 allows for the type code of a `CreditNote` in the UBL
+/// syntax, in the order of the rule. The standard writes a document of one of
+/// these kinds with positive amounts; the kind says that they are credited.
+pub const CREDIT_NOTE_TYPE_CODES: [&str; 13] = [
+    "81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "502", "503", "532",
+];
+
+/// The country codes the standard allows (rule BR-CL-14): those of ISO 3166-1
+/// with two characters, `1A` for Kosovo among them, in the order of the rule.
+pub const COUNTRY_CODES: [&str; 251] = [
+    "1A", "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX",
+    "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BL", "BJ", "BM", "BN", "BO", "BQ", "BR",
+    "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK", "CL", "CM",
+    "CN", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ", "EC",
+    "EE", "EG", "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR", "GA", "GB", "GD", "GE",
+    "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS", "GT", "GU", "GW", "GY", "HK",
+    "HM", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM", "IN", "IO", "IQ", "IR", "IS", "IT", "JE",
+    "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KP", "KR", "KW", "KY", "KZ", "LA", "LB",
+    "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH",
+    "MK", "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT", "MU", "MV", "MW", "MX", "MY", "MZ",
+    "NA", "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF",
+    "PG", "PH", "PK", "PL", "PM", "PN", "PR", "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU",
+    "RW", "SA", "SB", "SC", "SD", "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR",
+    "SS", "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN",
+    "TO", "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE", "VG",
+    "VI", "VN", "VU", "WF", "WS", "XI", "YE", "YT", "ZA", "ZM", "ZW",
+];
+
+/// The member states of the European Union, by their codes of ISO 3166-1,
+/// in the order of their codes. The help of a country field lists them
+/// first, as most invoices of this program name one of them. Greece is
+/// `GR` here, as in ISO 3166-1; only its VAT identifiers begin with `EL`.
+pub const EU_COUNTRY_CODES: [&str; 27] = [
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT",
+    "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+];
+
+/// The currencies the help of a currency field lists: the ten most traded
+/// in the Triennial Central Bank Survey of the Bank for International
+/// Settlements of April 2025 (table 25.2, turnover by currency), the euro
+/// first, the others by their turnover there. Every other code of
+/// [`CURRENCY_CODES`] is valid as well; a currency is added here with its
+/// reason in the plan.
+pub const COMMON_CURRENCY_CODES: [&str; 10] = [
+    "EUR", "USD", "JPY", "GBP", "CNY", "CHF", "AUD", "CAD", "HKD", "SGD",
 ];
 
 /// The currency codes the standard allows (rule BR-CL-04): the alphabetic
@@ -223,8 +276,40 @@ impl CurrencyCode {
     }
 }
 
-/// A country, as an alpha-2 code of ISO 3166-1 (DE, FR).
-pub type CountryCode = LetterCode<COUNTRY_CODE_LENGTH>;
+/// A country, as a code of [`COUNTRY_CODES`]: an alpha-2 code of ISO 3166-1
+/// (DE, FR) or one of the few codes the standard allows beside them.
+///
+/// | Given   | Result                                   |
+/// |---------|------------------------------------------|
+/// | DE      | the code                                 |
+/// | 1A      | the code: Kosovo, which has none of ISO  |
+/// | XI      | the code: Northern Ireland               |
+/// | ZZ      | error, two capitals but no country       |
+/// | de      | error, the list writes capitals          |
+/// | DEU     | error, the code of three letters         |
+/// | (empty) | error                                    |
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountryCode(String);
+
+impl CountryCode {
+    /// Takes a country code the standard allows.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError::UnknownCountry`] for a code outside the list.
+    pub fn new(code: &str) -> Result<Self, ValueError> {
+        if !COUNTRY_CODES.contains(&code) {
+            return Err(ValueError::UnknownCountry(code.to_owned()));
+        }
+        Ok(Self(code.to_owned()))
+    }
+
+    /// The code as written.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 /// A code from a code list the model names but does not hold, such as the
 /// invoice type (UNTDID 1001) or the unit of measure (UN/ECE Recommendation
@@ -361,9 +446,25 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        Amount, COUNTRY_CODE_LENGTH, CURRENCY_CODE_LENGTH, CountryCode, CurrencyCode, ValueError,
-        VatCategory, is_capital_letters,
+        Amount, COMMON_CURRENCY_CODES, COUNTRY_CODES, CURRENCY_CODE_LENGTH, CURRENCY_CODES,
+        CountryCode, CurrencyCode, EU_COUNTRY_CODES, ValueError, VatCategory, is_capital_letters,
     };
+
+    #[test]
+    fn the_common_currencies_are_currencies_the_standard_allows() {
+        for code in COMMON_CURRENCY_CODES {
+            assert!(CURRENCY_CODES.contains(&code), "{code}");
+        }
+    }
+
+    #[test]
+    fn the_member_states_are_country_codes_in_order_each_once() {
+        for code in EU_COUNTRY_CODES {
+            assert!(COUNTRY_CODES.contains(&code), "{code}");
+            assert!(CountryCode::new(code).is_ok(), "{code}");
+        }
+        assert!(EU_COUNTRY_CODES.is_sorted_by(|before, after| before < after));
+    }
 
     fn decimal(text: &str) -> Decimal {
         Decimal::from_str(text).unwrap_or_else(|error| unreachable!("{text}: {error}"))
@@ -425,14 +526,23 @@ mod tests {
             );
         }
         assert!(CurrencyCode::new("DE").is_err());
-        assert!(CountryCode::new("DE").is_ok());
-        assert_eq!(
-            CountryCode::new("DEU"),
-            Err(ValueError::CodeForm {
-                code: "DEU".to_owned(),
-                length: COUNTRY_CODE_LENGTH
-            })
-        );
+    }
+
+    #[test]
+    fn a_country_code_is_one_of_the_list_of_the_standard() {
+        for code in COUNTRY_CODES {
+            assert_eq!(
+                CountryCode::new(code).map(|c| c.as_str().to_owned()),
+                Ok(code.to_owned())
+            );
+        }
+        for code in ["ZZ", "de", "DEU", "", "D", " DE", "1a"] {
+            assert_eq!(
+                CountryCode::new(code),
+                Err(ValueError::UnknownCountry(code.to_owned())),
+                "{code}"
+            );
+        }
     }
 
     #[test]

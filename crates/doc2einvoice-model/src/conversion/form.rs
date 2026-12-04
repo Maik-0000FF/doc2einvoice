@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 
 use super::ProblemKind;
 use crate::draft::{DATE_FORMAT, Scheme};
+use crate::values::{FIRST_YEAR, LAST_YEAR};
 
 /// The sign that starts a negative number.
 const MINUS: char = '-';
@@ -74,12 +75,6 @@ pub fn number(text: &str) -> Result<Decimal, ProblemKind> {
         _ => Err(ProblemKind::NotANumber),
     }
 }
-
-/// The first and the last year a day of an invoice lies in. A draft writes a
-/// year in four digits; the reader of dates also takes the year 0, years
-/// before it and years of five digits, which are no year of an invoice.
-const FIRST_YEAR: i32 = 1;
-const LAST_YEAR: i32 = 9999;
 
 /// The day a draft wrote.
 ///

@@ -17,8 +17,11 @@ const DEV_SERVER_PORT = 1420;
 const HMR_PORT = 1421;
 const LOOPBACK_HOST = '127.0.0.1';
 
-// Tests of the building blocks of the interface; they need a document.
-const COMPONENT_TESTS = 'src/lib/components/**/*.test.svelte.ts';
+// Tests of what holds its state in runes: the building blocks of the
+// interface, which need a document, and the state of the window. A test
+// file with this ending is found wherever it stands; one outside the folder
+// of the building blocks would otherwise never run.
+const RUNE_TESTS = 'src/**/*.test.svelte.ts';
 
 // Where the build writes down the packages in the bundle of the window. The
 // manifest states the place once, for this build and for the generator of the
@@ -70,7 +73,7 @@ export default defineConfig({
         resolve: { conditions: ['browser'] },
         test: {
           name: 'components',
-          include: [COMPONENT_TESTS],
+          include: [RUNE_TESTS],
           environment: 'jsdom',
         },
       },

@@ -11,14 +11,27 @@
 // | click on "Check XML" in the ribbon         | `check` reported                    |
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
+// | the tab "View"                             | the PDF and its side, then the      |
+// |                                            | highlighter and the frame           |
+// | a switch of the view, as its setting is    | pressed where the setting is on     |
+// | click on a switch of the view              | its action reported                 |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
 // | "Quit" chosen in the menu                  | `quit` reported                     |
+// | nothing can be added                       | "Add" disabled, with the hint that  |
+// |                                            | says so; a click opens nothing      |
+// | something can be added, "Add" clicked      | its entries, each with its note     |
+// | an entry of "Add" chosen                   | its places reported                 |
+// | Insert, another tab shown                  | the tab of "Add" chosen, its list   |
+// |                                            | open, the hint naming the key       |
+// | Insert while nothing can be added          | nothing opens, the tab stays        |
 
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Addition } from '#lib/draft/additions.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
 import AppBar from './AppBar.svelte';
@@ -29,6 +42,9 @@ const STATES: AppActionStates = {
   open: READY,
   check: READY,
   togglePdf: { available: false, running: false, pressed: false },
+  pdfRight: { available: false, running: false, pressed: false },
+  markFill: { available: false, running: false, pressed: true },
+  markFrame: { available: false, running: false, pressed: true },
   settings: READY,
   about: READY,
   quit: READY,
@@ -58,8 +74,13 @@ const ENTRIES: readonly RecentEntry[] = [
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let reported: (AppAction | number)[];
+let added: Addition[];
 
-function draw(states: AppActionStates, recent: readonly RecentEntry[] = []): void {
+function draw(
+  states: AppActionStates,
+  recent: readonly RecentEntry[] = [],
+  additions: readonly MenuEntry<Addition>[] = [],
+): void {
   component = mount(AppBar, {
     target,
     props: {
@@ -70,6 +91,10 @@ function draw(states: AppActionStates, recent: readonly RecentEntry[] = []): voi
       recent,
       onrecent: (entry: RecentEntry) => {
         reported.push(entry.id);
+      },
+      additions,
+      onadd: (places: Addition) => {
+        added.push(places);
       },
     },
   });
@@ -93,6 +118,7 @@ function pressCtrl(key: string): void {
 
 beforeEach(() => {
   reported = [];
+  added = [];
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -114,7 +140,82 @@ describe('AppBar', () => {
       'Start page',
       'Open PDF',
       'Check XML',
+      'Add',
     ]);
+  });
+
+  it('disables the menu that adds while there is nothing to add', () => {
+    draw(STATES);
+    const add = ribbonButtons()[3];
+
+    expect(add?.disabled).toBe(true);
+    add?.click();
+    flushSync();
+    expect(target.querySelectorAll('[role="menu"] [role="menuitem"]')).toHaveLength(0);
+  });
+
+  it('opens the menu that adds by its key, from another tab as well', async () => {
+    const name: Addition = [{ term: 27, identifier: 'BT-27', within: [] }];
+    draw(
+      STATES,
+      [],
+      [{ kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false }],
+    );
+    tab('View')?.click();
+    flushSync();
+    expect(tab('View')?.getAttribute('aria-selected')).toBe('true');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Insert', cancelable: true }));
+    await tick();
+    flushSync();
+
+    expect(tab('Invoice')?.getAttribute('aria-selected')).toBe('true');
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].some((each) =>
+        each.textContent.includes('Seller name'),
+      ),
+    ).toBe(true);
+    expect(
+      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
+        each.textContent.endsWith('(Ins)'),
+      ),
+    ).toBe(true);
+  });
+
+  it('opens nothing by that key while nothing can be added', async () => {
+    draw(STATES);
+    tab('View')?.click();
+    flushSync();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Insert', cancelable: true }));
+    await tick();
+    flushSync();
+
+    expect(tab('View')?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('lists what can be added, and reports the places of the entry chosen', () => {
+    const name: Addition = [{ term: 27, identifier: 'BT-27', within: [] }];
+    draw(
+      STATES,
+      [],
+      [
+        { kind: 'heading', label: 'Seller' },
+        { kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false },
+      ],
+    );
+    const add = ribbonButtons()[3];
+    expect(add?.disabled).toBe(false);
+    add?.click();
+    flushSync();
+
+    const [entry] = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+      (each) => each.textContent.includes('Seller name'),
+    );
+    expect(entry?.textContent).toContain('BT-27');
+    entry?.click();
+    flushSync();
+    expect(added).toEqual([name]);
   });
 
   it('reports the action of a button of the ribbon', () => {
@@ -136,6 +237,31 @@ describe('AppBar', () => {
     flushSync();
     expect(ribbonButtons()[0]?.disabled).toBe(false);
     expect(ribbonButtons()[0]?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows the switches of the view as their settings are, and reports them', () => {
+    const on = { available: true, running: false, pressed: true };
+    const off = { available: true, running: false, pressed: false };
+    draw({ ...STATES, togglePdf: on, pdfRight: off, markFill: on, markFrame: off });
+    tab('View')?.click();
+    flushSync();
+    const switches = ribbonButtons();
+    expect(switches.map((button) => button.textContent.trim())).toEqual([
+      'PDF',
+      'PDF on the right',
+      'Highlighter',
+      'Frame',
+    ]);
+    expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
+      'true',
+      'false',
+    ]);
+    for (const button of switches.slice(1)) {
+      button.click();
+    }
+    expect(reported).toEqual(['pdfRight', 'markFill', 'markFrame']);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {

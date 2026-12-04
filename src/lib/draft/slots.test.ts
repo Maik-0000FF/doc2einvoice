@@ -68,6 +68,7 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     settable: true,
     entries: [entry({})],
     read: null,
+    added: false,
     problems: [],
     adjustment: null,
     ...part,
@@ -82,6 +83,8 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     profile: 'en16931',
     conversion: 'incomplete',
     slots: [slot({})],
+    discardable: [],
+    kept: [],
     groupProblems: [],
     pages: [],
     pagesDrawable: true,
@@ -125,6 +128,9 @@ describe('what a row shows', () => {
       [read, derived],
     ],
     ['typed where none', { entries: [typed], read: [] }, 'RE-2', 'user', '', []],
+    ['added', { entries: [], added: true }, '', 'added', '', []],
+    ['added, emptied again', { entries: [], read: [], added: true }, '', 'added', '', []],
+    ['added and filled', { entries: [typed], read: [], added: true }, 'RE-2', 'user', '', []],
   ];
 
   it.each(table)('%s', (_, part, field, origin, pages, candidates) => {
