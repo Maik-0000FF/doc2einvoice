@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The fields of a form (Field.svelte) as another part finds them: a field is
+// marked with what its owner tells it apart by (`mark`, written as
+// `data-field`), and its control takes the focus. What shows a field from
+// outside, such as a menu that adds one or a list that leads to one, goes
+// through here, so that how a field is found is said once.
+
+/** What finds the fields within an element. */
+const FIELD = '[data-field]';
+/** What finds the control of a field. */
+const FIELD_CONTROL = 'input, select, textarea';
+
+function fieldsIn(within: Element | undefined): HTMLElement[] {
+  return [...(within?.querySelectorAll<HTMLElement>(FIELD) ?? [])];
+}
+
+/**
+ * The position of the field with a mark among the fields within an element,
+ * counted from zero; -1 where no field has it.
+ */
+export function fieldPosition(within: Element | undefined, mark: string): number {
+  return fieldsIn(within).findIndex((field) => field.dataset['field'] === mark);
+}
+
+/**
+ * Gives the control of the field with a mark the focus. Returns whether a
+ * field took it.
+ *
+ * | Fields within the element          | Done                      |
+ * | ---------------------------------- | ------------------------- |
+ * | one has the mark                   | its control focused: true |
+ * | none has it, or there is no element | nothing: false           |
+ * | the field has no control           | nothing: false            |
+ */
+export function focusMarkedField(within: Element | undefined, mark: string): boolean {
+  return focusOf(fieldsIn(within).find((field) => field.dataset['field'] === mark));
+}
+
+/**
+ * Gives the focus to the control of the field at a position, or of the last
+ * field where there are fewer: the field that took the place of one that
+ * went. Returns whether a field took it.
+ *
+ * | Position                           | Done                             |
+ * | ---------------------------------- | -------------------------------- |
+ * | of a field                         | its control focused: true        |
+ * | beyond the last field              | the control of the last: true    |
+ * | negative, or there is no field     | nothing: false                   |
+ */
+export function focusFieldAt(within: Element | undefined, position: number): boolean {
+  const fields = fieldsIn(within);
+  return focusOf(position < 0 ? undefined : (fields[position] ?? fields.at(-1)));
+}
+
+function focusOf(field: HTMLElement | undefined): boolean {
+  const control = field?.querySelector<HTMLElement>(FIELD_CONTROL);
+  control?.focus();
+  return control !== null && control !== undefined;
+}

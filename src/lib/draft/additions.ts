@@ -349,6 +349,27 @@ function furtherOf(
   });
 }
 
+/**
+ * What is added to: the section worked in last while the draft still has it,
+ * else the invoice itself. A section is named by the groups it stands in.
+ *
+ * | Section worked in last                    | Added to      |
+ * | ----------------------------------------- | ------------- |
+ * | none yet                                  | the invoice   |
+ * | one that holds a place, also in a group   | that section  |
+ * | within it                                 |               |
+ * | one whose last place was removed          | the invoice   |
+ * | one of a draft read before, not in this   | the invoice   |
+ */
+export function targetOf(
+  worksIn: readonly GroupStep[] | undefined,
+  slots: readonly DraftSlot[],
+): readonly GroupStep[] {
+  const chosen = worksIn ?? [];
+  const key = pathKey(chosen);
+  return slots.some((slot) => pathKey(slot.path.slice(0, chosen.length)) === key) ? chosen : [];
+}
+
 /** What an entry of the menu adds: its places; the first of them takes the focus. */
 export type Addition = readonly PlaceToAdd[];
 
