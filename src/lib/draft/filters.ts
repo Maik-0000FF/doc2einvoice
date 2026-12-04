@@ -70,8 +70,15 @@ function pageOf(choice: PageChoice, context: FilterContext): number | undefined 
  * | only changed                   | changed by the user                 | yes   |
  * | only changed                   | as read                             | no    |
  * | page 1 and only problems       | a problem, no page                  | no    |
+ * | any                            | added by the user, still empty      | yes   |
+ *
+ * A place the user added holds no value, no page and no problem: under a
+ * filter it would go the moment it is added, so it stays until it is filled.
  */
 export function keeps(slot: DraftSlot, filter: FormFilter, context: FilterContext): boolean {
+  if (slot.added && slot.entries.length === 0) {
+    return true;
+  }
   const page = pageOf(filter.page, context);
   if (page !== undefined && !marksOf(slot).some((mark) => mark.page === page)) {
     return false;

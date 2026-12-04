@@ -126,6 +126,9 @@ describe('what a row shows', () => {
       [read, derived],
     ],
     ['typed where none', { entries: [typed], read: [] }, 'RE-2', 'user', '', []],
+    ['added', { entries: [], added: true }, '', 'added', '', []],
+    ['added, emptied again', { entries: [], read: [], added: true }, '', 'added', '', []],
+    ['added and filled', { entries: [typed], read: [], added: true }, 'RE-2', 'user', '', []],
   ];
 
   it.each(table)('%s', (_, part, field, origin, pages, candidates) => {

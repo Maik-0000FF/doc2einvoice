@@ -17,11 +17,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { settings } from '#lib/app/settings.svelte.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
+  import type { MenuEntry } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
+  import type { Addition } from '#lib/draft/additions.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -51,7 +53,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open: () => void;
     openRecent: (id: number) => void;
     togglePdf: () => void;
+    add: (places: Addition) => Promise<void>;
   }>();
+  // What can be added to the draft shown, as the ribbon lists it. Under the
+  // start page the draft stays loaded but is not seen: nothing is listed
+  // then, so that nothing is added to a form out of sight.
+  let additions = $state<readonly MenuEntry<Addition>[]>([]);
   let checking = $state<boolean>(false);
   let reading = $state<boolean>(false);
   let pdfShown = $state(true);
@@ -242,7 +249,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#await appInfo then info}
   <!-- The bar stands at the top; only the content below it scrolls. -->
   <div class="window">
-    <AppBar {states} onaction={act} {recent} onrecent={openRecent} />
+    <AppBar
+      {states}
+      onaction={act}
+      {recent}
+      onrecent={openRecent}
+      additions={startShown ? [] : additions}
+      onadd={(places: Addition) => {
+        void draft?.add(places);
+      }}
+    />
     {#if startShown}
       <StartPage
         {states}
@@ -285,6 +301,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:pdfShown
         bind:showing={draftShowing}
         bind:openName={draftName}
+        bind:additions
         onanswered={answered}
       />
     </main>

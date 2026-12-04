@@ -52,6 +52,11 @@
   --color-success: #1b6e3c;
   /* Lines that part content, not controls. */
   --color-border: #cfd6df;
+  /* A section of the form (Section.svelte): the grey ground of the one the
+     pointer is in, a step darker than the ground of the window, and the grey
+     frame of the one worked in, as strong as the border of a control. */
+  --color-section-hover: #e3e6eb;
+  --color-section-frame: var(--color-control-border);
   --color-backdrop: rgb(0 0 0 / 40%);
   /* Marks the control the keyboard is on; at least 3:1 against every ground. */
   --color-focus: #1d5fd1;
@@ -133,6 +138,12 @@
   --settings-label-width: 9.375rem;
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
+  /* How far a section within a section stands in from the line down its
+     side: one step of a list within a list, as the model indents. */
+  --section-indent: var(--space-md);
+  /* The section worked in (Section.svelte): how far its frame, and the ground
+     of a section under the pointer, stand beyond its edge. */
+  --section-current-reach: var(--space-xs);
   /* A colour field (Swatches.svelte): 34 px, the colour inset by 2, the one
      chosen ringed by 2 in the accent, as the model draws it. */
   --swatch-size: 2.125rem;
@@ -301,6 +312,8 @@
   --color-warning: #f2cf8a;
   --color-success: #8fd3a8;
   --color-border: #3a3f4a;
+  --color-section-hover: #383e4a;
+  --color-section-frame: var(--color-control-border);
   --color-backdrop: rgb(0 0 0 / 60%);
   --color-focus: #8ab4f8;
   --color-pdf-ground: #1c1f26;

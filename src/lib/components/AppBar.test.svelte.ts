@@ -18,11 +18,17 @@
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
 // | "Quit" chosen in the menu                  | `quit` reported                     |
+// | nothing can be added                       | "Add" disabled, with the hint that  |
+// |                                            | says so; a click opens nothing      |
+// | something can be added, "Add" clicked      | its entries, each with its note     |
+// | an entry of "Add" chosen                   | its places reported                 |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Addition } from '#lib/draft/additions.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
 import AppBar from './AppBar.svelte';
@@ -65,8 +71,13 @@ const ENTRIES: readonly RecentEntry[] = [
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let reported: (AppAction | number)[];
+let added: Addition[];
 
-function draw(states: AppActionStates, recent: readonly RecentEntry[] = []): void {
+function draw(
+  states: AppActionStates,
+  recent: readonly RecentEntry[] = [],
+  additions: readonly MenuEntry<Addition>[] = [],
+): void {
   component = mount(AppBar, {
     target,
     props: {
@@ -77,6 +88,10 @@ function draw(states: AppActionStates, recent: readonly RecentEntry[] = []): voi
       recent,
       onrecent: (entry: RecentEntry) => {
         reported.push(entry.id);
+      },
+      additions,
+      onadd: (places: Addition) => {
+        added.push(places);
       },
     },
   });
@@ -100,6 +115,7 @@ function pressCtrl(key: string): void {
 
 beforeEach(() => {
   reported = [];
+  added = [];
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -121,7 +137,42 @@ describe('AppBar', () => {
       'Start page',
       'Open PDF',
       'Check XML',
+      'Add',
     ]);
+  });
+
+  it('disables the menu that adds while there is nothing to add', () => {
+    draw(STATES);
+    const add = ribbonButtons()[3];
+
+    expect(add?.disabled).toBe(true);
+    add?.click();
+    flushSync();
+    expect(target.querySelectorAll('[role="menu"] [role="menuitem"]')).toHaveLength(0);
+  });
+
+  it('lists what can be added, and reports the places of the entry chosen', () => {
+    const name: Addition = [{ term: 27, identifier: 'BT-27', within: [] }];
+    draw(
+      STATES,
+      [],
+      [
+        { kind: 'heading', label: 'Seller' },
+        { kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false },
+      ],
+    );
+    const add = ribbonButtons()[3];
+    expect(add?.disabled).toBe(false);
+    add?.click();
+    flushSync();
+
+    const [entry] = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+      (each) => each.textContent.includes('Seller name'),
+    );
+    expect(entry?.textContent).toContain('BT-27');
+    entry?.click();
+    flushSync();
+    expect(added).toEqual([name]);
   });
 
   it('reports the action of a button of the ribbon', () => {

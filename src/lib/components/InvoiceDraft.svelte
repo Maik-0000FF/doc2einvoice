@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
   // where these stand.
   import { scrollArea } from './base/scroll-area.ts';
-  import { type ComponentProps, untrack } from 'svelte';
+  import { type ComponentProps, tick, untrack } from 'svelte';
 
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
@@ -37,7 +37,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type PageChoice,
     VISIBLE_PAGE,
   } from '#lib/draft/filters.ts';
-  import { type FormSection, formSections } from '#lib/draft/sections.ts';
+  import { type Addition, additionEntries, offerOf } from '#lib/draft/additions.ts';
+  import { type FormSection, formSections, pathKey } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
     answered,
@@ -50,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     occurrencesOf,
     originOf,
     pagesOf,
+    placeKey,
     refusedAtField,
     withoutProblem,
     withoutRefusals,
@@ -88,6 +90,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+  import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
@@ -96,6 +99,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { draftRecent } from '#lib/ipc/recent-files.ts';
   import {
+    addDraftPlace,
     type DraftPlace,
     removeDraftValue,
     restoreDraftValue,
@@ -124,6 +128,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MenuEntry } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import Section from './base/Section.svelte';
+  import { openSections } from './base/sections.svelte.ts';
   import TextField from './base/TextField.svelte';
 
   let {
@@ -131,6 +136,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pdfShown = $bindable(true),
     showing = $bindable(false),
     openName = $bindable(),
+    additions = $bindable([]),
     onanswered,
   }: {
     /**
@@ -149,6 +155,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing?: boolean;
     /** The name of the PDF whose draft is shown. */
     openName?: string | undefined;
+    /**
+     * What can be added to the draft now, as the entries of a menu, under
+     * the name of the section they are added to; none where there is no
+     * draft or nothing to add. The owner shows the menu and calls `add`
+     * with the entry chosen.
+     */
+    additions?: readonly MenuEntry<Addition>[];
     /**
      * A reading ended with an answer to show: a draft, a refusal, or a file
      * of the list that is gone. A cancelled dialog is none.
@@ -211,9 +224,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The key of the field last reported as holding the focus: moving within
   // it reports nothing.
   let fieldFocused = $state<string>();
+  // The section worked in last, by the groups it stands in: that of the
+  // field or of the heading that held the focus last, none before any did.
+  // It stays when the focus leaves the form, so that the menu that adds to
+  // it, which stands outside the form, still knows it.
+  let worksIn = $state<readonly GroupStep[]>();
+  let formPane = $state<HTMLElement>();
 
   function focusField(slot: DraftSlot): void {
     const key = keyOf(slot);
+    if (slot.settable) {
+      worksIn = slot.path;
+    }
     if (key !== fieldFocused) {
       fieldFocused = key;
       focusPlace(slot, null);
@@ -300,6 +322,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldFocused = undefined;
     placeFocused = false;
     profileChosen = undefined;
+    worksIn = undefined;
   });
   const filterContext: FilterContext = $derived({
     visiblePage: pdfShown ? visiblePage : undefined,
@@ -423,6 +446,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
+  /** What finds the fields of the form, and the control of a field. */
+  const FIELD = '[data-field]';
+  const FIELD_CONTROL = 'input, select, textarea';
 
   // Where the value of a place came from, and on which pages it stands,
   // said small beside its name.
@@ -438,17 +464,104 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What a section is remembered by, opened or closed: its path within this
   // draft, so that a section closed in one draft opens again in the next.
   function sectionKey(section: FormSection): string {
-    return `${String(draftId)}/${section.key}`;
+    return keyAt(section.key);
+  }
+
+  function keyAt(key: string): string {
+    return `${String(draftId)}/${key}`;
   }
 
   // The heading of a section: the name of its group, with the number of its
   // occurrence where it repeats, counted as everywhere else.
   function sectionTitle(section: FormSection): string {
-    if (section.step === undefined) {
+    return titleOf(section.step);
+  }
+
+  function titleOf(step: GroupStep | undefined): string {
+    if (step === undefined) {
       return i18n.t('draft.section.invoice');
     }
-    const name = i18n.groupName(section.step.groupIdentifier);
-    return section.step.index === null ? name : `${name} ${occurrenceNumber(section.step.index)}`;
+    const name = i18n.groupName(step.groupIdentifier);
+    return step.index === null ? name : `${name} ${occurrenceNumber(step.index)}`;
+  }
+
+  // What is added to: the section worked in last while the draft still has
+  // it, else the invoice itself.
+  //
+  // | Section worked in last                    | Added to      | Marked        |
+  // | ----------------------------------------- | ------------- | ------------- |
+  // | none yet                                  | the invoice   | none          |
+  // | one that holds a place                    | that section  | that section  |
+  // | one whose last place was removed          | the invoice   | the invoice   |
+  // | one of the draft read before              | the invoice   | none          |
+  const addsTo = $derived.by(() => {
+    const chosen = worksIn ?? [];
+    const key = pathKey(chosen);
+    const held = draft?.slots.some((slot) => pathKey(slot.path.slice(0, chosen.length)) === key);
+    return held === true ? chosen : [];
+  });
+
+  // The section that is added to is marked, by its key, once the user chose
+  // one: a draft just read shows no frame, though the invoice is added to.
+  const addsToKey = $derived(worksIn === undefined ? undefined : pathKey(addsTo));
+
+  $effect.pre(() => {
+    additions =
+      draft === undefined
+        ? []
+        : additionEntries(offerOf(addsTo, draft.slots, draft.profile), titleOf(addsTo.at(-1)), {
+            term: (identifier) => i18n.termName(identifier),
+            group: (identifier) => i18n.groupName(identifier),
+            required: (name) => i18n.t('draft.add.required', { name }),
+          });
+  });
+
+  /**
+   * Adds the places of an entry of `additions` to the draft, in turn, and
+   * gives the field of the first the focus: its sections are opened, and it
+   * is scrolled into view as the focus does.
+   *
+   * | While the places are added                | Done                              |
+   * | ----------------------------------------- | --------------------------------- |
+   * | the draft stays the one shown             | every place, then the focus       |
+   * | another file is read                      | no further place: the entry was   |
+   * |                                           | chosen for the draft before       |
+   * | the field is a term of the invoice itself | the section of the invoice opened |
+   * | the field stands in groups                | the invoice and each group opened |
+   */
+  export async function add(places: Addition): Promise<void> {
+    const addedTo = shown?.draft.id;
+    for (const place of places) {
+      if (addedTo === undefined || shown?.draft.id !== addedTo) {
+        return;
+      }
+      await change(placeKey(place.term, place.within), () =>
+        addDraftPlace({ draft: addedTo, term: place.term, within: place.within }),
+      );
+    }
+    const [first] = places;
+    if (first === undefined || shown?.draft.id !== addedTo) {
+      return;
+    }
+    const key = placeKey(first.term, first.within);
+    const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
+    if (path === undefined) {
+      return;
+    }
+    // The invoice itself is a section as well: the path taken step by step,
+    // from no step on.
+    openSections(
+      Array.from({ length: path.length + 1 }, (_step, steps) =>
+        keyAt(pathKey(path.slice(0, steps))),
+      ),
+    );
+    await tick();
+    for (const field of formPane?.querySelectorAll<HTMLElement>(FIELD) ?? []) {
+      if (field.dataset['field'] === key) {
+        field.querySelector<HTMLElement>(FIELD_CONTROL)?.focus();
+        return;
+      }
+    }
   }
 
   // What the group of a section demands under the profile of the draft,
@@ -841,6 +954,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return i18n.t('draft.origin.removed');
       case 'missing':
         return i18n.t('draft.origin.missing');
+      case 'added':
+        return i18n.t('draft.origin.added');
       default:
         return i18n.t(ORIGIN_KEYS[origin]);
     }
@@ -932,6 +1047,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <Field
     name={slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier)}
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
+    mark={keyOf(slot)}
     meta={metaOf(slot)}
     help={helpOf(slot)}
     onpoint={() => {
@@ -960,6 +1076,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       aside={sectionAside(inner)}
       help={groupHelpOf(inner)}
       keepsHelpPlace
+      current={inner.key === addsToKey}
+      onenter={() => {
+        worksIn = inner.path;
+      }}
     >
       {@render sectionOf(inner)}
     </Section>
@@ -980,7 +1100,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
     <Button
       icon={Trash}
-      disabled={busy || slot.entries.length === 0}
+      disabled={busy || (slot.entries.length === 0 && !slot.added)}
       hint={i18n.t('draft.hint.remove')}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
@@ -1030,7 +1150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet formColumn()}
-      <div class="draft__form" {@attach scrollArea('y')}>
+      <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
         <FactList {facts} />
         {#if wholeProblem !== undefined}
           <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
@@ -1109,6 +1229,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 aside={sectionAside(section)}
                 help={groupHelpOf(section)}
                 keepsHelpPlace
+                current={section.key === addsToKey}
+                onenter={() => {
+                  worksIn = section.path;
+                }}
               >
                 {@render sectionOf(section)}
               </Section>

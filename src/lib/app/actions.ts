@@ -13,6 +13,7 @@ import Info from '@lucide/svelte/icons/info';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
+import Plus from '@lucide/svelte/icons/plus';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 
@@ -23,6 +24,7 @@ import {
   type KeyPress,
   MAC_OS,
 } from '#lib/components/base/actions.ts';
+import type { IconDrawing } from '#lib/components/base/icon.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
@@ -168,12 +170,44 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
 };
 
-/** A tab of the ribbon: its name, and its groups with their names and actions. */
+/**
+ * What the ribbon opens a list for. A menu is no action of the window: what
+ * it lists, and what choosing does, the part that knows it says. `add` adds
+ * a field or a group to the draft.
+ */
+export type RibbonMenu = 'add';
+
+/** How the button of each menu of the ribbon is drawn and named. */
+export const RIBBON_MENUS: Readonly<
+  Record<
+    RibbonMenu,
+    {
+      readonly icon: IconDrawing;
+      readonly label: MessageKey;
+      readonly hint: MessageKey;
+      /** The hint while the menu has nothing to list. */
+      readonly empty: MessageKey;
+    }
+  >
+> = {
+  add: { icon: Plus, label: 'app.add', hint: 'app.addHint', empty: 'app.addEmptyHint' },
+};
+
+/** Whether an item of the ribbon is a menu and not an action. */
+export function isRibbonMenu(item: AppAction | RibbonMenu): item is RibbonMenu {
+  return item in RIBBON_MENUS;
+}
+
+/**
+ * A tab of the ribbon: its name, and its groups with their names, their
+ * actions and, after those, their menus.
+ */
 export interface RibbonTabDefinition {
   readonly label: MessageKey;
   readonly groups: readonly {
     readonly label: MessageKey;
     readonly actions: readonly AppAction[];
+    readonly menus?: readonly RibbonMenu[];
   }[];
 }
 
@@ -181,7 +215,10 @@ export interface RibbonTabDefinition {
 export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
-    groups: [{ label: 'app.groupFile', actions: ['start', 'open', 'check'] }],
+    groups: [
+      { label: 'app.groupFile', actions: ['start', 'open', 'check'] },
+      { label: 'app.groupDraft', actions: [], menus: ['add'] },
+    ],
   },
   {
     label: 'app.tabView',

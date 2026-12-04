@@ -7,6 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // main actions in named groups on tabs. Both, and the keys of the window,
   // are taken from the one table of actions (app/actions.ts); what an action
   // does, the window says with `onaction`, and where it stands, with `states`.
+  // The ribbon also holds the menu that adds to a draft: what it lists the
+  // window says with `additions`, and what was chosen it hears with `onadd`.
   import {
     APP_ACTIONS,
     type AppAction,
@@ -14,12 +16,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     appActionOfKey,
     canStart,
     FILE_MENU,
+    isRibbonMenu,
     RECENT_ACTION,
     RECENT_MENU_COUNT,
     RIBBON,
+    RIBBON_MENUS,
+    type RibbonMenu,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
+  import type { Addition } from '#lib/draft/additions.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
@@ -33,12 +39,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onaction,
     recent,
     onrecent,
+    additions,
+    onadd,
   }: {
     states: AppActionStates;
     onaction: (action: AppAction) => void;
     /** The files opened last; the menu names the first few. */
     recent: readonly RecentEntry[];
     onrecent: (entry: RecentEntry) => void;
+    /** What can be added to the draft now, as the entries of the menu that adds. */
+    additions: readonly MenuEntry<Addition>[];
+    onadd: (places: Addition) => void;
   } = $props();
 
   /** What an entry of the menu does: an action, or opening a file again. */
@@ -104,7 +115,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const tabs = $derived(
     RIBBON.map((tab) => ({
       label: say(tab.label),
-      groups: tab.groups.map((group) => ({ label: say(group.label), items: group.actions })),
+      groups: tab.groups.map((group) => ({
+        label: say(group.label),
+        items: [...group.actions, ...(group.menus ?? [])],
+      })),
     })),
   );
 
@@ -120,6 +134,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <svelte:window {onkeydown} />
+
+{#snippet menuControl(menu: RibbonMenu)}
+  <!-- A menu with nothing to list stays where it is, and says why. -->
+  <Menu
+    label={say(RIBBON_MENUS[menu].label)}
+    icon={RIBBON_MENUS[menu].icon}
+    layout="stacked"
+    hint={say(additions.length === 0 ? RIBBON_MENUS[menu].empty : RIBBON_MENUS[menu].hint)}
+    disabled={additions.length === 0}
+    entries={additions}
+    onchoose={onadd}
+  />
+{/snippet}
+
+{#snippet item(entry: AppAction | RibbonMenu)}
+  {#if isRibbonMenu(entry)}
+    {@render menuControl(entry)}
+  {:else}
+    {@render control(entry)}
+  {/if}
+{/snippet}
 
 {#snippet control(action: AppAction)}
   {@const state = states[action]}
@@ -145,5 +180,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <!-- The file menu leads the row of the tabs, so that the toolbar below
      reaches from the left edge of the window. -->
 <header>
-  <Ribbon label={say('app.ribbon')} {tabs} item={control} lead={fileMenu} />
+  <Ribbon label={say('app.ribbon')} {tabs} {item} lead={fileMenu} />
 </header>

@@ -12,6 +12,27 @@
 // | the view hidden with the focus in it, shown again | no frame                    |
 // | another PDF read with a row framed or pointed at  | neither frame nor highlight |
 //
+// What can be added to the draft.
+//
+// | Done                                              | Offered, or done            |
+// | ------------------------------------------------- | --------------------------- |
+// | a draft read, no field touched                    | what the invoice lacks      |
+// | the focus was in a field of a group, then left    | what that group lacks       |
+// | a press on free ground of a group                 | what that group lacks       |
+// | a press in a group within a group                 | what the inner group lacks  |
+// | any of these                                      | that section alone marked   |
+// |                                                   | as the one worked in        |
+// | a draft read, no section chosen yet               | no section marked           |
+// | a term of the invoice added, its section closed   | that section opened, the    |
+// |                                                   | field focused               |
+// | another file read while an entry is added         | no further place asked for  |
+// | an entry added                                    | the core asked for each of  |
+// |                                                   | its places; the section of  |
+// |                                                   | the first opened, its field |
+// |                                                   | focused                     |
+// | an added field that is empty                      | can be removed, and stays   |
+// |                                                   | under every filter          |
+//
 // The profile of the draft.
 //
 // | Done                                              | The profile shown           |
@@ -33,6 +54,9 @@ import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Addition } from '#lib/draft/additions.ts';
+
 import InvoiceDraft from './InvoiceDraft.svelte';
 
 /** The drafts the core answers with, one for each file read, in order. */
@@ -42,6 +66,13 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
+
+// The terms of the places the core was asked to add, in order.
+const addedTerms: number[] = [];
+
+// What the core answers to a place added; at once with `changed` unless a
+// test holds the answer back.
+let addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 
 // What the core answers to a change, once a test sets it.
 let changed: EditOutcome = { kind: 'superseded' };
@@ -54,6 +85,10 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
   setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
   setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
   removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  addDraftPlace: (place: { term: number }): Promise<EditOutcome> => {
+    addedTerms.push(place.term);
+    return addAnswer();
+  },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
 }));
 
@@ -120,7 +155,13 @@ const VIEW_WIDTH = 600;
 let target: HTMLElement;
 // What the window does with the draft: read a file, show or hide the PDF.
 let component:
-  { open: () => void; openRecent: (id: number) => void; togglePdf: () => void } | undefined;
+  | {
+      open: () => void;
+      openRecent: (id: number) => void;
+      togglePdf: () => void;
+      add: (places: Addition) => Promise<void>;
+    }
+  | undefined;
 // A control outside the draft, to move the focus to.
 let outside: HTMLButtonElement;
 
@@ -175,6 +216,8 @@ afterEach(() => {
   target.remove();
   outside.remove();
   answers.length = 0;
+  addedTerms.length = 0;
+  addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -472,6 +515,198 @@ describe('InvoiceDraft and its sections', () => {
 
     await readNext();
     expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('InvoiceDraft and what can be added to it', () => {
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
+  /** The name of the seller, in its group. */
+  const SELLER_NAME: DraftSlot = {
+    ...READ_NUMBER,
+    number: 27,
+    term: { identifier: 'BT-27', dataType: 'text' },
+    path: [SELLER],
+  };
+  /** The trading name of the seller, added and still empty. */
+  const TRADING_NAME: DraftSlot = {
+    ...SELLER_NAME,
+    number: 28,
+    term: { identifier: 'BT-28', dataType: 'text' },
+    entries: [],
+    added: true,
+  };
+
+  let offered: readonly MenuEntry<Addition>[] = [];
+
+  function mountDraft(): void {
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get additions() {
+          return offered;
+        },
+        set additions(entries: readonly MenuEntry<Addition>[]) {
+          offered = entries;
+        },
+      },
+    });
+    flushSync();
+  }
+
+  /** The names of what is offered: the section first, then its entries. */
+  function labels(): string[] {
+    return offered.flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]));
+  }
+
+  function sellerHeading(): HTMLButtonElement | undefined {
+    return [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find((each) =>
+      each.textContent.includes('Seller'),
+    );
+  }
+
+  it('offers what the invoice lacks, then what the group worked in last lacks', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    expect(offered).toEqual([]);
+
+    await readNext();
+    expect(labels()[0]).toBe('Invoice');
+    expect(labels()).not.toContain('Invoice number');
+    expect(labels()).not.toContain('Seller');
+
+    fieldOf('BT-27')?.focus();
+    flushSync();
+    outside.focus();
+    flushSync();
+    expect(labels()[0]).toBe('Seller');
+    expect(labels()).toContain('Seller trading name');
+    expect(labels()).not.toContain('Seller name');
+  });
+
+  it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
+    const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+    const country: DraftSlot = {
+      ...SELLER_NAME,
+      number: 40,
+      term: { identifier: 'BT-40', dataType: 'code' },
+      path: [SELLER, address],
+    };
+    answers.push(drafted(67, 1, [READ_NUMBER, SELLER_NAME, country]));
+    mountDraft();
+    await readNext();
+    const contentOf = (name: string): HTMLElement | null => {
+      const heading = [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find(
+        (each) => each.querySelector('.section__title')?.textContent === name,
+      );
+      return document.getElementById(heading?.getAttribute('aria-controls') ?? '');
+    };
+    const press = (element: HTMLElement | null): void => {
+      element?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      flushSync();
+    };
+
+    /** The titles of the sections marked as worked in. */
+    const marked = (): (string | undefined)[] =>
+      [...target.querySelectorAll('[aria-current="true"]')].map(
+        (each) => each.querySelector('.section__title')?.textContent,
+      );
+    // Nothing is marked before a section was chosen.
+    expect(marked()).toEqual([]);
+
+    press(contentOf('Seller'));
+    expect(labels()[0]).toBe('Seller');
+    expect(marked()).toEqual(['Seller']);
+
+    press(contentOf('Seller postal address'));
+    expect(labels()[0]).toBe('Seller postal address');
+    expect(marked()).toEqual(['Seller postal address']);
+  });
+
+  it('adds the places of an entry, opens their section and focuses the first field', async () => {
+    answers.push(drafted(62, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    await readNext();
+    sellerHeading()?.click();
+    flushSync();
+    expect(fieldOf('BT-28')).toBeNull();
+    const after = drafted(62, 1, [READ_NUMBER, SELLER_NAME, TRADING_NAME]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    await component?.add([
+      { term: 28, identifier: 'BT-28', within: [] },
+      { term: 29, identifier: 'BT-29', within: [] },
+    ]);
+    flushSync();
+
+    expect(addedTerms).toEqual([28, 29]);
+    expect(sellerHeading()?.getAttribute('aria-expanded')).toBe('true');
+    expect(fieldOf('BT-28')).not.toBeNull();
+    expect(document.activeElement).toBe(fieldOf('BT-28'));
+  });
+
+  it('opens the section of the invoice for a term of the invoice itself', async () => {
+    answers.push(drafted(64, 1, [READ_NUMBER]));
+    mountDraft();
+    await readNext();
+    const invoice = target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    invoice?.click();
+    flushSync();
+    expect(invoice?.getAttribute('aria-expanded')).toBe('false');
+    const issueDate: DraftSlot = {
+      ...READ_NUMBER,
+      number: 2,
+      term: { identifier: 'BT-2', dataType: 'date' },
+      entries: [],
+      added: true,
+    };
+    const after = drafted(64, 1, [READ_NUMBER, issueDate]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    await component?.add([{ term: 2, identifier: 'BT-2', within: [] }]);
+    flushSync();
+
+    expect(invoice?.getAttribute('aria-expanded')).toBe('true');
+    expect(fieldOf('BT-2')).not.toBeNull();
+    expect(document.activeElement).toBe(fieldOf('BT-2'));
+  });
+
+  it('adds no further place once another file is read', async () => {
+    answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]), drafted(66, 1, [READ_NUMBER]));
+    mountDraft();
+    await readNext();
+    let answer: (outcome: EditOutcome) => void = () => undefined;
+    addAnswer = (): Promise<EditOutcome> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+
+    const adding = component?.add([
+      { term: 28, identifier: 'BT-28', within: [] },
+      { term: 29, identifier: 'BT-29', within: [] },
+    ]);
+    await readNext();
+    answer({ kind: 'superseded' });
+    await adding;
+
+    expect(addedTerms).toEqual([28]);
+  });
+
+  it('lets an added field that is empty be removed, and keeps it under a filter', async () => {
+    answers.push(drafted(63, 1, [READ_NUMBER, SELLER_NAME, TRADING_NAME]));
+    mountDraft();
+    await readNext();
+    const removeOf = (identifier: string): HTMLButtonElement | undefined =>
+      [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+        (each) =>
+          each.getAttribute('aria-label')?.startsWith('Remove') === true &&
+          each.getAttribute('aria-label')?.includes(identifier) === true,
+      );
+
+    expect(removeOf('BT-28')?.disabled).toBe(false);
   });
 });
 

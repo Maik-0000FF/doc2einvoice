@@ -22,6 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     name,
     identifier,
+    mark,
     meta,
     onpoint,
     onfocus,
@@ -34,6 +35,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     name: string;
     /** The identifier of what the field is for, such as `BT-27`. */
     identifier: string;
+    /**
+     * What the field is found by from outside (`data-field`), such as to
+     * give its control the focus once it is drawn.
+     */
+    mark?: string | undefined;
     /** Where the value came from, such as "read · page 1". */
     meta?: string | undefined;
     /** Reports that the pointer came to the field. */
@@ -84,6 +90,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   bind:this={root}
   class="field"
+  data-field={mark}
   onpointerenter={onpoint}
   onfocusin={onfocus}
   {onkeydown}

@@ -67,7 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     label?: string;
     /** What pressing the button does, shown as a hint where its text does not say it. */
-    hint?: string;
+    hint?: string | undefined;
     /**
      * How icon and text stand: side by side, or the icon large above the
      * text, as on a ribbon.
