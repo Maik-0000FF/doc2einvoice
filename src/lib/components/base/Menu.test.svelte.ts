@@ -98,6 +98,31 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
+  it('gives the focus to its button where no element held it before', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    menu.openMenu();
+    flushSync();
+    press('Escape');
+
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('keeps where the focus stood when it is opened a second time while open', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    outside.focus();
+
+    menu.openMenu();
+    flushSync();
+    menu.openMenu();
+    flushSync();
+    press('Escape');
+
+    expect(document.activeElement).toBe(outside);
+  });
+
   it('gives the focus to its button where what held it before is gone', () => {
     const menu = component as unknown as { openMenu: () => void };
     const gone = document.createElement('button');

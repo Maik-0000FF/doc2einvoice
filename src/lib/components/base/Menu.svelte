@@ -29,6 +29,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | there, else on the button         |
   // | opened from outside, a click beside  | closes, the focus stays where it  |
   // | it                                   | went                              |
+  // | opened from outside while no element | Escape gives the focus to the     |
+  // | holds the focus                      | button                            |
+  // | opened from outside a second time    | what was remembered the first     |
+  // | while open                           | time stays                        |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -125,9 +129,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (disabled || items.length === 0) {
       return;
     }
-    const active = document.activeElement;
-    cameFrom =
-      active instanceof HTMLElement && root?.contains(active) !== true ? active : undefined;
+    // Where the focus stood counts only while the menu is still closed, and
+    // only where an element held it: opened a second time the focus is in
+    // the menu itself, and the page as a whole is nowhere to go back to.
+    if (!open) {
+      const active = document.activeElement;
+      cameFrom =
+        active instanceof HTMLElement && active !== document.body && root?.contains(active) !== true
+          ? active
+          : undefined;
+    }
     show(0);
   }
 
