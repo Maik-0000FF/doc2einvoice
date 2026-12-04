@@ -257,8 +257,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
      side: it is seen that it belongs to the one around it, also while that
      one is neither framed nor under the pointer. */
   .section__content > :global(.section) {
+    position: relative;
     padding-left: var(--section-indent);
+  }
+
+  /* The line is drawn on the section, not as its border: the corners of the
+     section stay round, and so do those of its frame and of its ground under
+     the pointer. */
+  .section__content > :global(.section)::before {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
     border-left: var(--border-width) solid var(--color-border);
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    content: '';
   }
 </style>
