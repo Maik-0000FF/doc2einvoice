@@ -135,9 +135,9 @@ pub fn bytes(size: usize) -> u64 {
     u64::try_from(size).unwrap_or(u64::MAX)
 }
 
-/// A draft as the table shows it: every place that holds a value, was
-/// changed or added by the user, or lacks a value the conversion asks for,
-/// with what stands in the way of an invoice.
+/// A draft as the table shows it: every place that holds a value, was added
+/// by the user, or lacks a value the conversion asks for, with what stands
+/// in the way of an invoice.
 ///
 /// The core describes the whole draft after it was read and after every
 /// change: a change at one place can settle or raise a problem at another,
@@ -181,8 +181,8 @@ impl InvoiceDraft {
     /// | Place                                                    | Shown                           |
     /// |----------------------------------------------------------|---------------------------------|
     /// | holds values                                             | yes, with them                  |
-    /// | was changed by the user and holds nothing now            | yes, with what was read         |
-    /// | lacks a value the conversion asks for                    | yes, empty, with the problem    |
+    /// | the user removed what stood there, nothing else holds it | no: it is offered to add again  |
+    /// | lacks a value the conversion asks for                    | yes, empty, with the problem, and with what was read there if the user removed it |
     /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
     /// | lacked a value, the profile changed, never filled        | no                              |
@@ -230,6 +230,8 @@ impl InvoiceDraft {
             }
             Converted::Failed => ConversionKind::Failed,
         };
+        // What is set aside for a place alone does not show it.
+        slots.retain(|_, slot| !slot.entries.is_empty() || slot.added || !slot.problems.is_empty());
         let mut slots: Vec<(Slot, DraftSlot)> = slots.into_iter().collect();
         slots.sort_by_cached_key(|(slot, _)| place_of(slot.term, &slot.within));
         Self {
@@ -1353,10 +1355,10 @@ mod tests {
     }
 
     #[test]
-    fn a_place_the_user_emptied_is_shown_with_what_was_read() {
+    fn a_place_the_user_removed_is_shown_only_where_its_value_is_lacking() {
         let read = entry(bt::INVOICE_NUMBER, &[], "RE-1");
-        let mut emptied = held(Vec::new());
-        emptied.read.insert(
+        let mut removed = held(Vec::new());
+        removed.read.insert(
             Slot {
                 term: bt::INVOICE_NUMBER,
                 within: Vec::new(),
@@ -1364,8 +1366,16 @@ mod tests {
             vec![read],
         );
 
-        let view = shown(&emptied);
+        // What is set aside alone shows no place.
+        assert_eq!(shown(&removed).slots, []);
 
+        // Lacking, it is shown with what was read, to be brought back.
+        let lacking = Converted::Problems(vec![problem(
+            Subject::Term(bt::INVOICE_NUMBER),
+            &[],
+            ProblemKind::Missing,
+        )]);
+        let view = InvoiceDraft::of(ID, &removed, &lacking);
         let [slot] = view.slots.as_slice() else {
             unreachable!("one place: {:?}", view.slots)
         };
@@ -1376,6 +1386,21 @@ mod tests {
                 .map(|value| value.text.as_str())
                 .collect::<Vec<_>>()),
             Some(vec!["RE-1"])
+        );
+
+        // Added again, it is shown as well, and still holds what was read.
+        removed.added.insert(Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        });
+        let again = shown(&removed);
+        assert_eq!(
+            again
+                .slots
+                .iter()
+                .map(|slot| (slot.added, slot.read.as_ref().map(Vec::len)))
+                .collect::<Vec<_>>(),
+            [(true, Some(1))]
         );
     }
 

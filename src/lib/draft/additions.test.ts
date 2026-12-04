@@ -202,6 +202,7 @@ describe('a further occurrence', () => {
   const value = { entries: [held] };
   const further = (offer: Offer): [string, GroupOccurrence[]][] =>
     offer.further.map((each) => [each.identifier, [...(each.terms[0]?.within ?? [])]]);
+  const fills = (offer: Offer): (number | undefined)[] => offer.further.map((each) => each.fills);
 
   it('is offered after the last one that holds a value', () => {
     const slots = [slot(ITEM_NAME, [LINE_0, ITEM], value), slot(ITEM_NAME, [LINE_1, ITEM], value)];
@@ -217,13 +218,18 @@ describe('a further occurrence', () => {
     expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
   });
 
-  it('follows the highest count where the draft has a gap', () => {
-    const slots = [
-      slot(ITEM_NAME, [LINE_0, ITEM], value),
-      slot(ITEM_NAME, [step(25, 2), ITEM], value),
-    ];
+  it('fills a gap in the count before it adds behind the last, the lowest first', () => {
+    const lines = (...counts: number[]): DraftSlot[] =>
+      counts.map((count) => slot(ITEM_NAME, [step(25, count), ITEM], value));
 
-    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 3)]]]);
+    expect(further(offerOf([], lines(0, 2), 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
+    expect(further(offerOf([], lines(1, 3), 'en16931'))).toEqual([['BG-25', [at(25, 0)]]]);
+    // It is named as the one that fills the gap; one behind the last is not.
+    expect(fills(offerOf([], lines(0, 2), 'en16931'))).toEqual([1]);
+    expect(fills(offerOf([], lines(0, 1), 'en16931'))).toEqual([undefined]);
+    // The gap goes before a last occurrence that is still empty.
+    const emptyLast = [...lines(0), slot(ITEM_NAME, [step(25, 2), ITEM])];
+    expect(further(offerOf([], emptyLast, 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
   });
 
   it('is none of a group without a place: that is offered among the groups', () => {
@@ -252,6 +258,7 @@ describe('additionEntries', () => {
     group: (identifier) => `group ${identifier}`,
     required: (name) => `${name}!`,
     further: (group) => `more ${group}`,
+    missing: (group, index) => `missing ${group} #${String(index)}`,
   };
   const within = [at(25, 0)];
   const name = { term: 153, identifier: 'BT-153', within, required: true };
@@ -290,9 +297,16 @@ describe('additionEntries', () => {
     expect(kinds({ terms: [], groups: [demanding], further: [] })).toEqual(['heading', 'item']);
   });
 
-  it('names a further occurrence first, and parts it from the rest by a line', () => {
+  it('names a further occurrence first, one that fills a gap as missing, with a line after', () => {
     const entries = additionEntries(
-      { terms: [note], groups: [], further: [demanding, free] },
+      {
+        terms: [note],
+        groups: [],
+        further: [
+          { ...demanding, fills: undefined },
+          { ...free, fills: 1 },
+        ],
+      },
       'Line 1',
       NAMES,
     );
@@ -300,13 +314,12 @@ describe('additionEntries', () => {
     expect(entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label))).toEqual([
       'Line 1',
       'more group BG-29',
-      'more group BG-26',
+      'missing group BG-26 #1',
       '-',
       'term BT-127',
     ]);
-    expect(
-      additionEntries({ terms: [], groups: [], further: [demanding] }, 'x', NAMES),
-    ).toHaveLength(2);
+    const alone = { terms: [], groups: [], further: [{ ...demanding, fills: undefined }] };
+    expect(additionEntries(alone, 'x', NAMES)).toHaveLength(2);
   });
 
   it('adds a group by the places demanded in it, or offers its terms to choose from', () => {

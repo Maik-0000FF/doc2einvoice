@@ -46,10 +46,18 @@
 // | asked, cancelled                                  | nothing discarded           |
 // | asked, confirmed                                  | discarded                   |
 // | another file read while it is asked               | the question goes           |
-// | the button that removes: an added field           | says the field goes         |
-// | the button that removes: a value read             | says the value goes and the |
-// |                                                   | field stays                 |
-// | the button that removes: a demanded value         | says that first             |
+// | the button of a field that deletes                | says that it deletes the    |
+// |                                                   | field and asks first, a     |
+// |                                                   | demand before that          |
+// | that button pressed                               | asked: a demand as a        |
+// |                                                   | warning; a value read is    |
+// |                                                   | kept, or goes for good      |
+// |                                                   | where its term cannot       |
+// |                                                   | stand; an entry is lost; an |
+// |                                                   | empty field is empty        |
+// | asked about a field, confirmed                    | the core asked to remove it; |
+// |                                                   | the focus on the field at   |
+// |                                                   | its place                   |
 //
 // The profile of the draft.
 //
@@ -85,6 +93,9 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
+// The terms of the places the core was asked to remove, in order.
+const removedTerms: number[] = [];
+
 // The occurrences the core was asked to discard, each written out.
 const discarded: string[] = [];
 
@@ -105,7 +116,10 @@ let profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 vi.mock('#lib/ipc/edit-draft.ts', () => ({
   setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
   setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
-  removeDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  removeDraftValue: (place: { term: number }): Promise<EditOutcome> => {
+    removedTerms.push(place.term);
+    return Promise.resolve(changed);
+  },
   addDraftPlace: (place: { term: number }): Promise<EditOutcome> => {
     addedTerms.push(place.term);
     return addAnswer();
@@ -256,6 +270,7 @@ afterEach(() => {
   answers.length = 0;
   addedTerms.length = 0;
   discarded.length = 0;
+  removedTerms.length = 0;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -741,7 +756,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     const removeOf = (identifier: string): HTMLButtonElement | undefined =>
       [...target.querySelectorAll<HTMLButtonElement>('button')].find(
         (each) =>
-          each.getAttribute('aria-label')?.startsWith('Remove') === true &&
+          each.getAttribute('aria-label')?.startsWith('Delete field') === true &&
           each.getAttribute('aria-label')?.includes(identifier) === true,
       );
 
@@ -801,7 +816,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   /** The buttons that discard a section, by their names. */
   const discardButtons = (): HTMLButtonElement[] =>
     [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
-      (each) => each.getAttribute('aria-label')?.startsWith('Discard ') === true,
+      (each) => each.getAttribute('aria-label')?.startsWith('Delete Invoice') === true,
     );
   const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
   function press(name: string): void {
@@ -815,7 +830,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await drawWith(71, [itemName(0, 'First'), itemName(1)]);
 
     expect(discardButtons().map((each) => each.getAttribute('aria-label'))).toEqual([
-      'Discard Invoice line 2',
+      'Delete Invoice line 2',
     ]);
   });
 
@@ -824,12 +839,12 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
     discardButtons()[0]?.click();
     flushSync();
-    expect(dialog()?.textContent).toContain('Discard Invoice line 2?');
+    expect(dialog()?.textContent).toContain('Delete Invoice line 2?');
     expect(dialog()?.textContent).toContain('It holds no entries.');
     expect(discarded).toEqual([]);
 
-    press('Discard');
-    await tick();
+    press('Delete');
+    await vi.runAllTimersAsync();
     expect(dialog()).toBeNull();
     expect(discarded).toEqual(['25#1']);
   });
@@ -859,23 +874,94 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(discarded).toEqual([]);
   });
 
-  it('says at the button that removes what it does, a demand first', async () => {
+  /** The button that deletes the field of a term. */
+  const deleteOf = (identifier: string): HTMLButtonElement | undefined =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) =>
+        each.getAttribute('aria-label')?.startsWith('Delete field') === true &&
+        each.getAttribute('aria-label')?.includes(identifier) === true,
+    );
+
+  it('says at the button of a field that it deletes it, a demand first', async () => {
     const read: DraftSlot = {
       ...READ_NUMBER,
       number: 9,
       term: { identifier: 'BT-9', dataType: 'date' },
     };
-    await drawWith(76, [READ_NUMBER, read, itemName(0, 'First')]);
+    await drawWith(76, [READ_NUMBER, read]);
     const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
 
-    // A value read that no rule demands: the value goes, the field stays.
-    expect(hints.some((hint) => hint.startsWith('Takes the value out of the invoice.'))).toBe(true);
-    // An added field a rule demands: the demand, then that the field goes.
+    expect(hints).toContain('Deletes this field from the invoice. It asks first.');
     expect(
       hints.some(
-        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('with what it holds.'),
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('It asks first.'),
       ),
     ).toBe(true);
+  });
+
+  it('asks before it deletes a field, and says what becomes of a value read', async () => {
+    await drawWith(77, [READ_NUMBER, itemName(0, 'First')]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain('Delete the field “Invoice number”?');
+    expect(text).toContain('Required in EN 16931');
+    expect(text).toContain('The value read from the PDF is kept');
+    expect(text).toContain('RE-1');
+    press('Cancel');
+    expect(removedTerms).toEqual([]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(removedTerms).toEqual([1]);
+  });
+
+  it('says that a value read goes for good where its term cannot stand', async () => {
+    const misplaced: DraftSlot = { ...READ_NUMBER, settable: false };
+    await drawWith(80, [misplaced]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain('It goes for good');
+    expect(text).not.toContain('is kept');
+  });
+
+  it('says that an entry is lost, and that an empty field is empty', async () => {
+    await drawWith(78, [itemName(0, 'First'), itemName(1)]);
+    const [typed, empty] = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => each.getAttribute('aria-label')?.startsWith('Delete field') === true,
+    );
+
+    typed?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('The entry is lost with it.');
+    press('Cancel');
+
+    empty?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('The field is empty.');
+  });
+
+  it('hands the focus to the field that takes the place of the one deleted', async () => {
+    await drawWith(79, [READ_NUMBER, itemName(0, 'First')]);
+    const after = withSecondLine(79, [itemName(0, 'First')]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    // The field of the invoice number is gone; that of the item name took its place.
+    expect(target.textContent).not.toContain('Invoice number');
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
   });
 });
 
