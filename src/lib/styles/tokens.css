@@ -133,6 +133,9 @@
   --settings-label-width: 9.375rem;
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
+  /* How far a section within a section stands in from the line down its
+     side: one step of a list within a list, as the model indents. */
+  --section-indent: var(--space-md);
   /* The section worked in (Section.svelte): how far its frame, and the ground
      of a section under the pointer, stand beyond its edge. */
   --section-current-reach: var(--space-xs);

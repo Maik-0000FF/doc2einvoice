@@ -22,6 +22,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // key (sections.svelte.ts), and can be opened from outside. The heading
   // is a row of a list (states.css, kind `item`); its level says how deep
   // the section stands.
+  // A section in the content of another is drawn as its part: stood in, with
+  // a line down its side.
   // Given a help, the mark that opens it stands beside the heading, not in
   // it: the heading holds only the row that opens and closes the section, so
   // that it is named by its title alone. Where sections with and without a
@@ -247,5 +249,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .section__content[hidden] {
     display: none;
+  }
+
+  /* A section within a section stands in from its edge, a line down its
+     side: it is seen that it belongs to the one around it, also while that
+     one is neither framed nor under the pointer. */
+  .section__content > :global(.section) {
+    padding-left: var(--section-indent);
+    border-left: var(--border-width) solid var(--color-border);
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
   }
 </style>
