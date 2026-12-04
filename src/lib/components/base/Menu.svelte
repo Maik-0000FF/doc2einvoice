@@ -24,6 +24,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | opened from outside                  | opens, the focus on its first     |
   // |                                      | entry; stays closed while it is   |
   // |                                      | disabled or has no entry          |
+  // | opened from outside, then Escape or  | closes, the focus back where it   |
+  // | an entry chosen                      | stood before, if that is still    |
+  // |                                      | there, else on the button         |
+  // | opened from outside, a click beside  | closes, the focus stays where it  |
+  // | it                                   | went                              |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -93,11 +98,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = position;
   }
 
+  // Where the focus stood when the menu was opened from outside, as by a
+  // key: it goes back there, not to the button, which may stand far from it.
+  let cameFrom: HTMLElement | undefined;
+
   function close(back: boolean): void {
     open = false;
     at = -1;
+    const origin = cameFrom;
+    cameFrom = undefined;
     if (back) {
-      button?.focus();
+      (origin?.isConnected === true ? origin : button)?.focus();
     }
   }
 
@@ -111,9 +122,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** Opens the menu with the focus on its first entry, as a context menu does. */
   export function openMenu(): void {
-    if (!disabled && items.length > 0) {
-      show(0);
+    if (disabled || items.length === 0) {
+      return;
     }
+    const active = document.activeElement;
+    cameFrom =
+      active instanceof HTMLElement && root?.contains(active) !== true ? active : undefined;
+    show(0);
   }
 
   function choose(position: number): void {

@@ -128,16 +128,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // A dialog that is open has the keys to itself (Dialog.svelte opens with
   // `showModal`).
-  // The ribbon, to choose the tab of a menu a key opens, and that menu.
+  // The ribbon, to choose the tab of a menu a key opens.
   let ribbon = $state<{ chooseTab: (position: number) => void }>();
-  let addMenu = $state<{ openMenu: () => void }>();
+  // The menus of the ribbon that are drawn, by their names.
+  const ribbonMenus: Partial<Record<RibbonMenu, { openMenu: () => void }>> = $state({});
 
   // Opens a menu of the ribbon by its key: its tab is chosen first, since a
   // menu is drawn only while its tab is.
   async function openRibbonMenu(menu: RibbonMenu): Promise<void> {
     ribbon?.chooseTab(tabOfMenu(menu));
     await tick();
-    addMenu?.openMenu();
+    ribbonMenus[menu]?.openMenu();
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -161,7 +162,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet menuControl(menu: RibbonMenu)}
   <!-- A menu with nothing to list stays where it is, and says why. -->
   <Menu
-    bind:this={addMenu}
+    bind:this={ribbonMenus[menu]}
     label={say(RIBBON_MENUS[menu].button.label)}
     icon={RIBBON_MENUS[menu].button.icon}
     layout="stacked"
