@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Changing a draft at one place: setting a value, removing what stands
-//! there, and bringing back what was read.
+//! there, bringing back what was read, and adding a place to fill.
 //!
 //! A change names a place, a business term at the occurrences of the groups
 //! it stands in, not a single entry. The value of the user takes the place of
@@ -10,6 +10,9 @@
 //! replaced, and a place that held nothing is filled the same way. What was
 //! read is set aside the first time a place is changed and kept beside the
 //! draft, to be shown and brought back, never to be made into an invoice.
+//!
+//! A place the user adds holds nothing: it is kept beside the draft as well,
+//! shown empty until a value is set there, and goes when it is removed empty.
 //!
 //! Only what names no place of a draft is refused here. Whether a value is
 //! valid is decided by the conversion alone, so that a value typed and a
@@ -60,6 +63,9 @@ pub enum Change {
     Remove,
     /// What was read there stands there again.
     Restore,
+    /// The place is shown empty, for the user to fill: a term nothing was
+    /// found for.
+    Add,
 }
 
 /// Why a change was not made.
@@ -115,9 +121,26 @@ impl From<Misplacement> for EditError {
 /// | restore after set where nothing was read                  | nothing stands there                           |
 /// | restore after setting twice                               | what was read, not the first value of the user |
 /// | restore where nothing was changed                         | refused: nothing to restore                    |
+/// | add where nothing stands and nothing is set aside         | added: shown empty                             |
+/// | add twice                                                 | the same; the revision does not count          |
+/// | add where values stand or something is set aside          | nothing changes: the place is shown already    |
+/// | add where the place is shown empty only for a value the conversion lacks | added like any empty place: removing it empty takes only that away, and it stays shown while the value is lacking |
+/// | add, an occurrence far beyond the last one                | added: the conversion names the gap once it is filled |
+/// | add, a number that is no term (0, 4, 9999)                | refused: unknown term                          |
+/// | add, the term does not stand at the occurrences named     | refused: misplaced                             |
+/// | set at an added place                                     | the value of the user; set aside: nothing; still added |
+/// | remove at an added place that holds a value               | nothing stands there; still added, shown empty |
+/// | remove at an added place that holds nothing               | gone: not added, nothing set aside             |
+/// | restore at an added place after set                       | nothing stands there; still added              |
+/// | restore at an added place never filled                    | refused: nothing to restore                    |
 ///
-/// The revision counts only a change of what stands at the place or of what
-/// is set aside for it. A refused change changes nothing.
+/// Nothing was read at an added place: a place is added only where nothing
+/// stands and nothing is set aside, so what is set aside for it later is
+/// nothing. Removing it empty therefore loses no value.
+///
+/// The revision counts only a change of what stands at the place, of what is
+/// set aside for it, or of whether it is added. A refused change changes
+/// nothing.
 ///
 /// # Errors
 ///
@@ -143,15 +166,25 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
             });
         }
         Change::Remove => {
-            if before == (Vec::new(), None) {
+            if !before.entries.is_empty() {
+                set_aside(held, slot);
+            } else if before.added {
+                held.added.remove(slot);
+                held.read.remove(slot);
+            } else if before.read.is_none() {
                 return Err(EditError::NothingThere);
             }
-            set_aside(held, slot);
         }
         Change::Restore => {
             let read = held.read.remove(slot).ok_or(EditError::NothingToRestore)?;
             let _users = take_out(held, slot);
             held.draft.entries.extend(read);
+        }
+        Change::Add => {
+            stands_at(slot.term, &slot.within)?;
+            if before.entries.is_empty() && before.read.is_none() {
+                held.added.insert(slot.clone());
+            }
         }
     }
     if state_at(held, slot) != before {
@@ -160,16 +193,30 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
     Ok(())
 }
 
-/// What stands at a place and what is set aside for it.
-fn state_at(held: &Held, slot: &Slot) -> (Vec<Entry>, Option<Vec<Entry>>) {
-    let entries = held
-        .draft
-        .entries
-        .iter()
-        .filter(|entry| slot.holds(entry))
-        .cloned()
-        .collect();
-    (entries, held.read.get(slot).cloned())
+/// A place as a change finds and leaves it.
+#[derive(Debug, PartialEq)]
+struct SlotState {
+    /// What stands there.
+    entries: Vec<Entry>,
+    /// What is set aside for it.
+    read: Option<Vec<Entry>>,
+    /// Whether the user added it.
+    added: bool,
+}
+
+/// What stands at a place, what is set aside for it, and whether it is added.
+fn state_at(held: &Held, slot: &Slot) -> SlotState {
+    SlotState {
+        entries: held
+            .draft
+            .entries
+            .iter()
+            .filter(|entry| slot.holds(entry))
+            .cloned()
+            .collect(),
+        read: held.read.get(slot).cloned(),
+        added: held.added.contains(slot),
+    }
 }
 
 /// Takes what stands at a place out of the draft. The other entries keep
@@ -205,26 +252,32 @@ mod tests {
         Draft, Entry, Location, Occurrence, Origin, Scheme, UNASSIGNED_TERMS, bg, bt,
     };
 
-    use super::{Change, EditError, Slot, VALUE_LIMIT, state_at};
+    use super::{Change, EditError, Slot, SlotState, VALUE_LIMIT, state_at};
     use crate::drafting::session::{FIRST_REVISION, Held};
 
-    /// A place after a change: the revision of the draft, what stands there
-    /// and what is set aside for it.
+    /// A place after a change: the revision of the draft, what stands there,
+    /// what is set aside for it, and whether it is added.
     #[derive(Debug, PartialEq)]
-    struct SlotState {
+    struct Changed {
         revision: u64,
         entries: Vec<Entry>,
         read: Option<Vec<Entry>>,
+        added: bool,
     }
 
     /// Makes a change and tells what the place holds afterwards.
-    fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<SlotState, EditError> {
+    fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<Changed, EditError> {
         super::apply(held, slot, change)?;
-        let (entries, read) = state_at(held, slot);
-        Ok(SlotState {
+        let SlotState {
+            entries,
+            read,
+            added,
+        } = state_at(held, slot);
+        Ok(Changed {
             revision: held.revision,
             entries,
             read,
+            added,
         })
     }
 
@@ -267,11 +320,21 @@ mod tests {
         }
     }
 
-    fn state(revision: u64, entries: Vec<Entry>, read: Option<Vec<Entry>>) -> SlotState {
-        SlotState {
+    /// A place that is not added.
+    fn state(revision: u64, entries: Vec<Entry>, read: Option<Vec<Entry>>) -> Changed {
+        Changed {
             revision,
             entries,
             read,
+            added: false,
+        }
+    }
+
+    /// A place the user added.
+    fn added(revision: u64, entries: Vec<Entry>, read: Option<Vec<Entry>>) -> Changed {
+        Changed {
+            added: true,
+            ..state(revision, entries, read)
         }
     }
 
@@ -556,5 +619,123 @@ mod tests {
             Err(EditError::NothingToRestore)
         );
         assert_eq!(held.revision, FIRST_REVISION);
+    }
+
+    #[test]
+    fn a_place_is_added_where_nothing_stands() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        let mut held = held(Vec::new());
+
+        assert_eq!(
+            apply(&mut held, &name, Change::Add),
+            Ok(added(1, Vec::new(), None))
+        );
+        // A second time changes nothing and is not counted.
+        assert_eq!(
+            apply(&mut held, &name, Change::Add),
+            Ok(added(1, Vec::new(), None))
+        );
+        // Nothing of it is made into an invoice.
+        assert_eq!(held.draft.entries, []);
+    }
+
+    #[test]
+    fn a_place_that_is_shown_already_is_not_added() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let found = read(bt::INVOICE_NUMBER, &[], "RE-1");
+        let mut held = held(vec![found.clone()]);
+
+        assert_eq!(
+            apply(&mut held, &number, Change::Add),
+            Ok(state(FIRST_REVISION, vec![found.clone()], None))
+        );
+        // Neither is one whose value the user removed.
+        let _removed = apply(&mut held, &number, Change::Remove);
+        assert_eq!(
+            apply(&mut held, &number, Change::Add),
+            Ok(state(1, Vec::new(), Some(vec![found])))
+        );
+    }
+
+    #[test]
+    fn a_place_is_added_only_where_its_term_can_stand() {
+        let mut held = held(Vec::new());
+
+        for unknown in UNASSIGNED_TERMS.into_iter().chain([0, 9999]) {
+            assert_eq!(
+                apply(&mut held, &slot(unknown, &[]), Change::Add),
+                Err(EditError::UnknownTerm)
+            );
+        }
+        for misplaced in [slot(bt::ITEM_NAME, &[]), slot(bt::INVOICE_NUMBER, &[LINE])] {
+            assert_eq!(
+                apply(&mut held, &misplaced, Change::Add),
+                Err(EditError::Misplaced)
+            );
+        }
+        assert_eq!(held.revision, FIRST_REVISION);
+        assert!(held.added.is_empty());
+
+        // An occurrence far beyond the last one is taken, as for a value.
+        assert_eq!(
+            apply(
+                &mut held,
+                &slot(bt::ITEM_NAME, &[at(bg::LINE, 40)]),
+                Change::Add
+            ),
+            Ok(added(1, Vec::new(), None))
+        );
+    }
+
+    #[test]
+    fn an_added_place_stays_added_while_it_is_filled_and_emptied() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        let item = users(bt::ITEM_NAME, &[LINE], "Item");
+        let mut held = held(Vec::new());
+        let _added = apply(&mut held, &name, Change::Add);
+
+        assert_eq!(
+            apply(&mut held, &name, set("Item")),
+            Ok(added(2, vec![item], Some(Vec::new())))
+        );
+        assert_eq!(
+            apply(&mut held, &name, Change::Remove),
+            Ok(added(3, Vec::new(), Some(Vec::new())))
+        );
+        let _set = apply(&mut held, &name, set("Item"));
+        assert_eq!(
+            apply(&mut held, &name, Change::Restore),
+            Ok(added(5, Vec::new(), None))
+        );
+        assert_eq!(
+            apply(&mut held, &name, Change::Restore),
+            Err(EditError::NothingToRestore)
+        );
+    }
+
+    #[test]
+    fn an_added_place_removed_empty_is_gone() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        for filled_before in [false, true] {
+            let mut held = held(Vec::new());
+            let _added = apply(&mut held, &name, Change::Add);
+            if filled_before {
+                let _set = apply(&mut held, &name, set("Item"));
+                let _emptied = apply(&mut held, &name, Change::Remove);
+            }
+            let revision = held.revision;
+
+            assert_eq!(
+                apply(&mut held, &name, Change::Remove),
+                Ok(state(revision + 1, Vec::new(), None))
+            );
+            assert!(held.added.is_empty());
+            assert!(held.read.is_empty());
+            // Nothing is there any more to remove.
+            assert_eq!(
+                apply(&mut held, &name, Change::Remove),
+                Err(EditError::NothingThere)
+            );
+        }
     }
 }

@@ -221,6 +221,7 @@ describe('the texts of the conversion', () => {
       settable: true,
       entries: [],
       read: null,
+      added: false,
       problems: ['missing', 'blank'] as const,
       adjustment: null,
     };

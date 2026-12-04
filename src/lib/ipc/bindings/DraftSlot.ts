@@ -48,6 +48,11 @@ entries: Array<DraftEntry>,
  */
 read: Array<DraftEntry> | null, 
 /**
+ * Whether the user added the place to fill it. Such a place is shown
+ * though it holds nothing, and goes when it is removed empty.
+ */
+added: boolean, 
+/**
  * What keeps the value of the place from going into an invoice, each
  * kind once.
  */

@@ -68,6 +68,7 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     settable: true,
     entries: [entry({})],
     read: null,
+    added: false,
     problems: [],
     adjustment: null,
     ...part,

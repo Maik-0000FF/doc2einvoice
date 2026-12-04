@@ -9,6 +9,7 @@ import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
 import type { ProfileKind } from './bindings/ProfileKind.ts';
 
 // Names of the commands as registered by the application core.
+const ADD_DRAFT_PLACE_COMMAND = 'add_draft_place';
 const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
 const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
@@ -41,6 +42,11 @@ export function removeDraftValue(place: DraftPlace): Promise<EditOutcome> {
 /** Brings back what was read at a place. */
 export function restoreDraftValue(place: DraftPlace): Promise<EditOutcome> {
   return invoke<EditOutcome>(RESTORE_DRAFT_VALUE_COMMAND, { ...place });
+}
+
+/** Adds a place to the draft, empty, for the user to fill. */
+export function addDraftPlace(place: DraftPlace): Promise<EditOutcome> {
+  return invoke<EditOutcome>(ADD_DRAFT_PLACE_COMMAND, { ...place });
 }
 
 /** Writes the draft for another profile. */

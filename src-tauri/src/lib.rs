@@ -76,6 +76,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::answer_preview,
         )
         .invoke_handler(tauri::generate_handler![
+            commands::add_draft_place,
             commands::app_info,
             commands::check_invoice,
             commands::check_invoice_again,
