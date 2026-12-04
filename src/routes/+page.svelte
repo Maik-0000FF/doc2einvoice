@@ -302,6 +302,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:showing={draftShowing}
         bind:openName={draftName}
         bind:additions
+        covered={startShown}
         onanswered={answered}
       />
     </main>

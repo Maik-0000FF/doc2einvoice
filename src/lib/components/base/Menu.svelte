@@ -21,6 +21,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
   // | disabled, a click or a key           | stays closed                      |
+  // | opened from outside                  | opens, the focus on its first     |
+  // |                                      | entry; stays closed while it is   |
+  // |                                      | disabled or has no entry          |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -57,7 +60,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     badge?: number | undefined;
     /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
     layout?: 'row' | 'stacked';
-    /** What the menu is for, shown as a hint of a button with a text. */
+    /**
+     * What the menu is for, shown as a hint of a button with a text; for a
+     * button that shows its icon only, what its hint says in place of its
+     * name, such as the name with the keys that open it.
+     */
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
@@ -104,7 +111,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** Opens the menu with the focus on its first entry, as a context menu does. */
   export function openMenu(): void {
-    show(0);
+    if (!disabled && items.length > 0) {
+      show(0);
+    }
   }
 
   function choose(position: number): void {
@@ -202,7 +211,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={button}
       {icon}
       {label}
-      hint={label}
+      hint={hint ?? label}
       {badge}
       menu={{ id: menuId, open }}
       onclick={toggle}

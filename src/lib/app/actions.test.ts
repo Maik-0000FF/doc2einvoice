@@ -7,7 +7,12 @@ import type { KeyPress } from '#lib/components/base/actions.ts';
 import { VIEW_ACTIONS } from '#lib/components/base/pdf-view.ts';
 
 import {
+  FORM_ACTIONS,
   isRibbonMenu,
+  RIBBON_MENUS,
+  type RibbonMenu,
+  ribbonMenuOfKey,
+  tabOfMenu,
   APP_ACTIONS,
   type AppAction,
   type AppActionStates,
@@ -75,6 +80,23 @@ describe('appActionOfKey', () => {
   });
 });
 
+// The table of ribbonMenuOfKey (actions.ts), row by row.
+describe('ribbonMenuOfKey', () => {
+  const filled = (): boolean => true;
+  const nothing = (): boolean => false;
+
+  it.each<[string, KeyPress, () => boolean, boolean, RibbonMenu | undefined]>([
+    ['Insert opens the menu that adds', press('Insert'), filled, false, 'add'],
+    ['Insert while it has nothing', press('Insert'), nothing, false, undefined],
+    ['Insert with a dialog open', press('Insert'), filled, true, undefined],
+    ['Ctrl+Insert', press('Insert', CTRL), filled, false, undefined],
+    ['Shift+Insert', press('Insert', { shiftKey: true }), filled, false, undefined],
+    ['another key', press('Delete'), filled, false, undefined],
+  ])('%s', (_name, pressed, has, dialogOpen, menu) => {
+    expect(ribbonMenuOfKey(pressed, has, dialogOpen)).toBe(menu);
+  });
+});
+
 describe('the tables of the window', () => {
   const placed = [
     ...RIBBON.flatMap((tab) =>
@@ -93,10 +115,19 @@ describe('the tables of the window', () => {
     expect(new Set(placed)).toEqual(new Set(Object.keys(APP_ACTIONS)));
   });
 
-  it('give every key to one action only, in the window and in the view of the PDF', () => {
-    const bindings = [...Object.values(APP_ACTIONS), ...Object.values(VIEW_ACTIONS)].flatMap(
-      (action) => action.keys,
+  it('name the tab of the ribbon each menu stands on', () => {
+    expect(RIBBON[tabOfMenu('add')]?.groups.some((group) => group.items.includes('add'))).toBe(
+      true,
     );
+  });
+
+  it('give every key to one action only, in the window and in the view of the PDF', () => {
+    const bindings = [
+      ...Object.values(APP_ACTIONS),
+      ...Object.values(VIEW_ACTIONS),
+      ...Object.values(RIBBON_MENUS),
+      ...Object.values(FORM_ACTIONS),
+    ].flatMap((action) => action.keys);
     // A key with Shift demanded is another key than the same without.
     const names = bindings.map(
       (binding) => `${String(binding.command)}${String(binding.withShift)}${binding.key}`,

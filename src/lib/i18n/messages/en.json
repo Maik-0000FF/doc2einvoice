@@ -39,6 +39,7 @@
   "action.keyPageDown": "Page Down",
   "action.keyHome": "Home",
   "action.keyEnd": "End",
+  "action.keyInsert": "Ins",
   "action.keyEscape": "Esc",
   "app.menu": "File",
   "app.ribbon": "Ribbon",

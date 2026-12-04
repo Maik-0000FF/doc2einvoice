@@ -59,6 +59,14 @@
 // |                                                   | the focus on the field at   |
 // |                                                   | its place                   |
 //
+// The keys of the form.
+//
+// | Done                                              | The list of the filters     |
+// | ------------------------------------------------- | --------------------------- |
+// | Ctrl+Shift+L while the draft is covered           | stays closed, the key is    |
+// |                                                   | left to the window          |
+// | Ctrl+Shift+L while the form is seen               | opens                       |
+//
 // The profile of the draft.
 //
 // | Done                                              | The profile shown           |
@@ -372,6 +380,43 @@ describe('InvoiceDraft and its filters', () => {
   function labels(): string[] {
     return [...target.querySelectorAll('[role="group"] label')].map((label) => label.textContent);
   }
+
+  it('opens the list of its filters with Ctrl+Shift+L, unless something covers it', async () => {
+    const keyed = (): boolean => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'L',
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(event);
+      flushSync();
+      return event.defaultPrevented;
+    };
+    const open = (): boolean =>
+      target.querySelector('button[aria-haspopup="menu"]')?.getAttribute('aria-expanded') ===
+      'true';
+    let covered = $state(true);
+    answers.push(drafted(41, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get covered() {
+          return covered;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+
+    expect(keyed()).toBe(false);
+    expect(open()).toBe(false);
+
+    covered = false;
+    flushSync();
+    expect(keyed()).toBe(true);
+    expect(open()).toBe(true);
+  });
 
   it('shows only the fields with a problem, and says how many of all', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));

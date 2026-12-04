@@ -22,8 +22,11 @@
 // |                                            | says so; a click opens nothing      |
 // | something can be added, "Add" clicked      | its entries, each with its note     |
 // | an entry of "Add" chosen                   | its places reported                 |
+// | Insert, another tab shown                  | the tab of "Add" chosen, its list   |
+// |                                            | open, the hint naming the key       |
+// | Insert while nothing can be added          | nothing opens, the tab stays        |
 
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
@@ -149,6 +152,46 @@ describe('AppBar', () => {
     add?.click();
     flushSync();
     expect(target.querySelectorAll('[role="menu"] [role="menuitem"]')).toHaveLength(0);
+  });
+
+  it('opens the menu that adds by its key, from another tab as well', async () => {
+    const name: Addition = [{ term: 27, identifier: 'BT-27', within: [] }];
+    draw(
+      STATES,
+      [],
+      [{ kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false }],
+    );
+    tab('View')?.click();
+    flushSync();
+    expect(tab('View')?.getAttribute('aria-selected')).toBe('true');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Insert', cancelable: true }));
+    await tick();
+    flushSync();
+
+    expect(tab('Invoice')?.getAttribute('aria-selected')).toBe('true');
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].some((each) =>
+        each.textContent.includes('Seller name'),
+      ),
+    ).toBe(true);
+    expect(
+      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
+        each.textContent.endsWith('(Ins)'),
+      ),
+    ).toBe(true);
+  });
+
+  it('opens nothing by that key while nothing can be added', async () => {
+    draw(STATES);
+    tab('View')?.click();
+    flushSync();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Insert', cancelable: true }));
+    await tick();
+    flushSync();
+
+    expect(tab('View')?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('lists what can be added, and reports the places of the entry chosen', () => {

@@ -18,13 +18,13 @@ import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 
 import {
+  type ActionButton,
   type ActionDefinition,
   actionOfKey,
   type KeyBinding,
   type KeyPress,
   MAC_OS,
 } from '#lib/components/base/actions.ts';
-import type { IconDrawing } from '#lib/components/base/icon.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
@@ -184,21 +184,65 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
  */
 export type RibbonMenu = 'add';
 
-/** How the button of each menu of the ribbon is drawn and named. */
+/**
+ * How the button of each menu of the ribbon is drawn and named, and the keys
+ * that open it. The button is that of an action, so that its hint names the
+ * keys as the hint of an action does; `empty` is the hint while the menu has
+ * nothing to list.
+ */
 export const RIBBON_MENUS: Readonly<
   Record<
     RibbonMenu,
-    {
-      readonly icon: IconDrawing;
-      readonly label: MessageKey;
-      readonly hint: MessageKey;
-      /** The hint while the menu has nothing to list. */
-      readonly empty: MessageKey;
-    }
+    ActionDefinition & { readonly button: ActionButton; readonly empty: MessageKey }
   >
 > = {
-  add: { icon: Plus, label: 'app.add', hint: 'app.addHint', empty: 'app.addEmptyHint' },
+  add: {
+    button: { icon: Plus, label: 'app.add', hint: 'app.addHint' },
+    empty: 'app.addEmptyHint',
+    // The key that inserts a row in a table.
+    keys: [{ key: 'Insert' }],
+  },
 };
+
+/** What the form of a draft does by a key of the window. */
+export type FormAction = 'filter';
+
+/** The actions of the form of a draft that have a key: the list of its filters. */
+export const FORM_ACTIONS: Readonly<Record<FormAction, ActionDefinition>> = {
+  // Ctrl and Shift and L, as a table sets and takes its filter in a spreadsheet.
+  filter: { keys: shiftedCommandLetter('l') },
+};
+
+/**
+ * The tab of the ribbon a menu stands on, counted from zero: the tab that is
+ * chosen before the menu is opened by its key.
+ */
+export function tabOfMenu(menu: RibbonMenu): number {
+  return RIBBON.findIndex((tab) => tab.groups.some((group) => group.items.includes(menu)));
+}
+
+/**
+ * Which menu of the ribbon a key opens, or none.
+ *
+ * | Key      | Dialog open | The menu           | Opens |
+ * | -------- | ----------- | ------------------ | ----- |
+ * | Insert   | no          | has entries        | add   |
+ * | Insert   | no          | has nothing        | none  |
+ * | Insert   | yes         | any                | none  |
+ * | Ctrl+Insert, Shift+Insert | no | any         | none: copying and pasting |
+ * | any other | any        | any                | none  |
+ */
+export function ribbonMenuOfKey(
+  pressed: KeyPress,
+  filled: (menu: RibbonMenu) => boolean,
+  dialogOpen: boolean,
+): RibbonMenu | undefined {
+  if (dialogOpen) {
+    return undefined;
+  }
+  const menu = actionOfKey(RIBBON_MENUS, pressed);
+  return menu !== undefined && filled(menu) ? menu : undefined;
+}
 
 /** Whether an item of the ribbon is a menu and not an action. */
 export function isRibbonMenu(item: AppAction | RibbonMenu): item is RibbonMenu {

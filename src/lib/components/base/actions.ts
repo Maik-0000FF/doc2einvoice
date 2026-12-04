@@ -58,6 +58,7 @@ const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
   PageDown: 'action.keyPageDown',
   Home: 'action.keyHome',
   End: 'action.keyEnd',
+  Insert: 'action.keyInsert',
 };
 
 /**
