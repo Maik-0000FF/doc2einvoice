@@ -283,6 +283,7 @@ afterEach(() => {
   discarded.length = 0;
   removedTerms.length = 0;
   changed = { kind: 'superseded' };
+  settings.start(DEFAULT_SETTINGS);
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -1036,6 +1037,29 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
     expect(discarded).toEqual(['25#1']);
     expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+  });
+
+  it('hands the focus on as from the form where the outline went while it deleted', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    await drawWith(82, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const lineTwo = [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+      (each) => each.querySelector('.tree__label')?.textContent === 'Invoice line 2',
+    );
+    lineTwo?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Delete')
+      ?.click();
+    flushSync();
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    press('Delete');
+    await vi.runAllTimersAsync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('adds what the menu of a row in the outline offers to its section', async () => {

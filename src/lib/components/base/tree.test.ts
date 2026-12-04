@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
-import { treeKey, type TreeOutcome, type TreeRowInfo } from './tree.ts';
+import { rowName, treeKey, type TreeOutcome, type TreeRowInfo } from './tree.ts';
 
 const press = (key: string, modifiers: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -92,5 +92,18 @@ describe('treeKey', () => {
 
   it('does nothing in a tree without rows', () => {
     expect(treeKey(press('ArrowDown'), 0, [])).toEqual(NONE);
+  });
+});
+
+// The table of rowName (tree.ts), row by row.
+describe('rowName', () => {
+  it('names a row by its name and what its end says, if anything', () => {
+    expect(rowName({ label: 'Seller', aside: undefined, asideSaid: '2 with a problem' })).toBe(
+      'Seller',
+    );
+    expect(rowName({ label: 'Seller', aside: '2', asideSaid: undefined })).toBe('Seller, 2');
+    expect(rowName({ label: 'Seller', aside: '2', asideSaid: '2 with a problem' })).toBe(
+      'Seller, 2 with a problem',
+    );
   });
 });

@@ -44,7 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import type { MenuEntry } from './menu.ts';
-  import { treeKey, type TreeRow } from './tree.ts';
+  import { rowName, treeKey, type TreeRow } from './tree.ts';
 
   const {
     label,
@@ -124,8 +124,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusRow(at);
   }
 
-  /** What finds the menu of a row among its elements. */
-  const ROW_MENU = '.tree__menu';
+  /** What finds the open list of the menu of a row among its elements. */
+  const OPEN_MENU = '[role="menu"]';
 
   function onkeydown(event: KeyboardEvent): void {
     // A key in the menu of a row is the menu's.
@@ -166,7 +166,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     event.preventDefault();
     // One in the menu itself, a right click on an entry or the one the
     // browser sends after the key that opened it, leaves the menu open.
-    if (event.target instanceof Element && event.target.closest(ROW_MENU) !== null) {
+    if (event.target instanceof Element && event.target.closest(OPEN_MENU) !== null) {
       return;
     }
     focusRow(position);
@@ -201,7 +201,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class:tree__row--branch={row.mark === 'branch'}
       data-control="item"
       role="treeitem"
-      aria-label={row.label}
+      aria-label={rowName(row)}
       aria-level={row.depth + 1}
       aria-expanded={row.expandable ? row.open : undefined}
       aria-selected={row.key === selected}

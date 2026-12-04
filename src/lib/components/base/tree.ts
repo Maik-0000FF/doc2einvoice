@@ -27,6 +27,11 @@ export interface TreeRow<Id> extends TreeRowInfo {
   readonly hint?: string | undefined;
   /** What it holds, said small at its end, such as a count. */
   readonly aside?: string | undefined;
+  /**
+   * What the end says, for assistive technology, where the short mark alone
+   * says too little, such as a count or a sign; without it, the mark.
+   */
+  readonly asideSaid?: string | undefined;
   /** Whether what is said at its end is a warning. */
   readonly warns?: boolean | undefined;
   /**
@@ -34,6 +39,23 @@ export interface TreeRow<Id> extends TreeRowInfo {
    * stands in, so that the bars trace the way to it.
    */
   readonly mark?: 'here' | 'branch' | undefined;
+}
+
+/**
+ * The name of a row for assistive technology: its own name, and what its
+ * end says. The menu in a row is no part of it.
+ *
+ * | Row                                       | Name                          |
+ * | ----------------------------------------- | ----------------------------- |
+ * | nothing at its end, said or not           | its name                      |
+ * | a mark at its end                         | its name, the mark            |
+ * | a mark, with what it says                 | its name, what the mark says  |
+ */
+export function rowName(row: Pick<TreeRow<unknown>, 'label' | 'aside' | 'asideSaid'>): string {
+  if (row.aside === undefined) {
+    return row.label;
+  }
+  return `${row.label}, ${row.asideSaid ?? row.aside}`;
 }
 
 /** What the tree does about a key. */

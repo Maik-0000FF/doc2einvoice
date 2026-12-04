@@ -22,6 +22,8 @@ export interface DeleteQuestion {
   /** The key of the place the change is made at, or that of the whole draft. */
   readonly key: string;
   readonly send: () => Promise<EditOutcome>;
+  /** Whether it was asked from the menu of a row of the outline, to give the focus back there. */
+  readonly inOutline: boolean;
 }
 
 /** What a question says about a field: the text by its name, and whether it warns. */

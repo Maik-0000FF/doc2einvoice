@@ -6,7 +6,7 @@
 // from the sections of the form, so that it shows the same fields under the
 // same filters and counts the same problems.
 
-import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
+import { itemsOf, mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 
 import type { Addition } from './additions.ts';
@@ -127,6 +127,8 @@ export interface OutlineMenuParts {
  * |                                          | can go                              |
  * | a section nothing can be added to, and   | that nothing can be added, disabled |
  * | that cannot go                           | so every row has a menu             |
+ * | a section offered only headings or empty | as one nothing is offered at        |
+ * | groups                                   |                                     |
  * | a field                                  | restoring it and deleting it, each  |
  * |                                          | disabled where the field's own      |
  * |                                          | button is                           |
@@ -159,8 +161,11 @@ export function outlineEntries(
     (places): OutlineChoice => ({ kind: 'add', places }),
     busy,
   );
+  // Only an entry that can be chosen counts: a heading or an empty group
+  // offers nothing.
+  const offers = itemsOf(added).length > 0;
   if (!parts.discardable(target.section)) {
-    return added.length > 0
+    return offers
       ? added
       : [{ kind: 'item', id: { kind: 'add', places: [] }, label: names.nothing, disabled: true }];
   }
@@ -170,5 +175,5 @@ export function outlineEntries(
     label: names.discard,
     disabled: busy,
   };
-  return added.length === 0 ? [discard] : [...added, { kind: 'separator' }, discard];
+  return offers ? [...added, { kind: 'separator' }, discard] : [discard];
 }

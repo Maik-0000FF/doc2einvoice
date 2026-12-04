@@ -192,6 +192,25 @@ describe('outlineEntries', () => {
     expect(itemsOf(entries).every((item) => item.disabled)).toBe(true);
   });
 
+  it('counts a heading or an empty group as nothing offered', () => {
+    const empty: MenuEntry<Addition>[] = [
+      { kind: 'heading', label: 'Seller' },
+      { kind: 'group', label: 'Address', items: [] },
+    ];
+
+    expect(
+      labels(outlineEntries(sectionOf('invoice/BG-4'), parts({ additions: () => empty }))),
+    ).toEqual(['Nothing can be added here.']);
+    expect(
+      labels(
+        outlineEntries(
+          sectionOf('invoice/BG-25#1'),
+          parts({ additions: () => empty, discardable: () => true }),
+        ),
+      ),
+    ).toEqual(['Delete']);
+  });
+
   it('offers restoring and deleting a field, each where its button would', () => {
     const { section } = sectionOf('invoice');
     const disabled = (part: Partial<DraftSlot>): boolean[] =>

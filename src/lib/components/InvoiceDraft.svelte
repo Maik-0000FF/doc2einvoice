@@ -665,7 +665,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const outlineAt = $derived(fieldFocused === undefined ? undefined : fieldRowKey(fieldFocused));
 
   // The tree of the outline while it is shown, to give it the focus.
-  let outlineView = $state<{ focus: () => void }>();
+  // None while it is not drawn: a tree taken down leaves null behind.
+  let outlineView = $state<{ focus: () => void } | null>();
 
   // The rows of the outline as the tree draws them.
   //
@@ -701,6 +702,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               ? name
               : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
+          asideSaid: i18n.t('draft.outline.problem'),
           warns: true,
         };
       }
@@ -711,6 +713,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         label: title,
         hint: title,
         aside: section.problems > 0 ? String(section.problems) : undefined,
+        asideSaid: i18n.t('draft.section.problems', { count: section.problems }),
         warns: true,
         mark:
           addsToKey === undefined
@@ -836,10 +839,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
-  // that go, and the change that deletes it; and whether it was asked from
-  // the menu of a row of the outline, to give the focus back there.
+  // that go, the change that deletes it, and whether it was asked from the
+  // outline.
   let asked = $state<Question>();
-  let askedInOutline = false;
 
   // The button at the heading of a section that deletes it: only an
   // occurrence the core says can go has one, so that it is seen at once
@@ -922,7 +924,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         const name = nameOf(slot);
         return factOf(slot, demanded(slot) ? i18n.t('draft.add.required', { name }) : name);
       });
-    askedInOutline = inOutline;
     asked = {
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
@@ -935,6 +936,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       facts,
       key: WHOLE_DRAFT,
       send: () => discardDraftOccurrence(sentFor, within),
+      inOutline,
     };
   }
 
@@ -949,7 +951,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const sentFor = draft.id;
     const profile = i18n.t(PROFILE_KEYS[draft.profile]);
     const name = nameOf(slot);
-    askedInOutline = inOutline;
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
@@ -961,6 +962,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       key: keyOf(slot),
       send: () =>
         removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
+      inOutline,
     };
   }
 
@@ -982,7 +984,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (shown?.draft.id !== confirmed.draft) {
       return;
     }
-    const fromOutline = askedInOutline;
     const place = fieldPosition(formPane, confirmed.key);
     await change(confirmed.key, confirmed.send);
     await tick();
@@ -995,7 +996,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!nowhere) {
       return;
     }
-    if (fromOutline && outlineView !== undefined) {
+    if (confirmed.inOutline && outlineView !== undefined && outlineView !== null) {
       outlineView.focus();
       return;
     }
