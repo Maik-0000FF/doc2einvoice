@@ -129,3 +129,47 @@ export function shareOfKey(pressed: KeyPress, share: number, span: SplitSpan): n
       return undefined;
   }
 }
+
+/**
+ * Whether a pane fits beside what stands next to it: the width holds its
+ * least width, the gutter between them and the least width of the rest. A
+ * pane that does not fit gives way, so that the rest is never pressed below
+ * what it needs.
+ *
+ * | Width | Pane, gutter, rest (least, px) | Fits                       |
+ * | ----- | ------------------------------ | -------------------------- |
+ * | 1000  | 160, 12, 600                   | yes                        |
+ * | 772   | 160, 12, 600                   | yes: exactly               |
+ * | 771   | 160, 12, 600                   | no                         |
+ * | 0     | any                            | no: nothing is laid out yet |
+ * | any   | a width that is no number      | yes: the least widths are  |
+ * |       |                                | not known, nothing gives way |
+ */
+export function paneFits(width: number, pane: number, gutter: number, rest: number): boolean {
+  const needed = pane + gutter + rest;
+  if (Number.isNaN(needed)) {
+    return true;
+  }
+  return width > 0 && width >= needed;
+}
+
+/**
+ * A length a token gives, in pixels, given how many pixels the root font
+ * has: the least widths stand in pixels, the gutter in the unit of the
+ * fonts.
+ *
+ * | Length      | Root font | Pixels                          |
+ * | ----------- | --------- | ------------------------------- |
+ * | `240px`     | any       | 240                             |
+ * | `0.75rem`   | 16        | 12                              |
+ * | ` 360px `   | any       | 360                             |
+ * | empty, or in another unit | any | no number: not known      |
+ */
+export function pixelsOf(length: string, rootFont: number): number {
+  const text = length.trim();
+  const value = Number.parseFloat(text);
+  if (text.endsWith('rem')) {
+    return value * rootFont;
+  }
+  return text.endsWith('px') ? value : Number.NaN;
+}

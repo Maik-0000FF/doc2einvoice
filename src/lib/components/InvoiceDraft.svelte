@@ -22,7 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { type ComponentProps, tick, untrack } from 'svelte';
 
   import { FORM_ACTIONS } from '#lib/app/actions.ts';
-  import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
+  import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
@@ -45,8 +45,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     occurrencesAlong,
     offerOf,
   } from '#lib/draft/additions.ts';
+  import {
+    fieldRowKey,
+    type OutlineTarget,
+    outlineRows,
+    PROBLEM_MARK,
+  } from '#lib/draft/outline.ts';
   import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
-  import { type FormSection, formSections, pathKey } from '#lib/draft/sections.ts';
+  import { type FormSection, formSections, pathKey, standsWithin } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
     answered,
@@ -143,7 +149,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MenuEntry } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import Section from './base/Section.svelte';
-  import { openSections } from './base/sections.svelte.ts';
+  import {
+    focusSection,
+    openSections,
+    sectionOpen,
+    setSectionOpen,
+  } from './base/sections.svelte.ts';
+  import { paneFits, pixelsOf } from './base/split.ts';
+  import Tree from './base/Tree.svelte';
+  import type { TreeRow } from './base/tree.ts';
   import TextField from './base/TextField.svelte';
 
   let {
@@ -200,14 +214,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // moved, the share follows it here, and is kept once the line is set. It
   // stays while the PDF is hidden, for when it is shown again.
   const pdfRight = $derived(settings.shown.pdfSide === 'right');
-  let pdfShare = $derived(settings.shown.pdfShare / PDF_SHARE_WHOLE);
+  let pdfShare = $derived(settings.shown.pdfShare / SHARE_WHOLE);
   // The splitter measures the share of the side on its left: the PDF, or,
   // where the PDF stands right, the form.
   const firstShare = $derived(pdfRight ? 1 - pdfShare : pdfShare);
   const firstHome = $derived(
     pdfRight
-      ? 1 - DEFAULT_SETTINGS.pdfShare / PDF_SHARE_WHOLE
-      : DEFAULT_SETTINGS.pdfShare / PDF_SHARE_WHOLE,
+      ? 1 - DEFAULT_SETTINGS.pdfShare / SHARE_WHOLE
+      : DEFAULT_SETTINGS.pdfShare / SHARE_WHOLE,
   );
 
   function pdfShareOf(first: number): number {
@@ -217,9 +231,74 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function keepPdfShare(first: number): void {
     // A width that cannot be kept stays shown, and is kept with the next change.
     settings
-      .keepNow({ pdfShare: Math.round(pdfShareOf(first) * PDF_SHARE_WHOLE) })
+      .keepNow({ pdfShare: Math.round(pdfShareOf(first) * SHARE_WHOLE) })
       .catch(() => undefined);
   }
+
+  // The outline of the draft stands at an edge of the window, beside the PDF
+  // and the form; its side and its share of the width are settings, as those
+  // of the PDF are, and its share follows the line while that is moved.
+  const outlineRight = $derived(settings.shown.outlineSide === 'right');
+  let outlineShare = $derived(settings.shown.outlineShare / SHARE_WHOLE);
+  // The splitter measures the share of the side on its left: the outline,
+  // or, where the outline stands right, the rest.
+  const outlineFirstShare = $derived(outlineRight ? 1 - outlineShare : outlineShare);
+  const outlineHome = $derived(
+    outlineRight
+      ? 1 - DEFAULT_SETTINGS.outlineShare / SHARE_WHOLE
+      : DEFAULT_SETTINGS.outlineShare / SHARE_WHOLE,
+  );
+
+  function outlineShareOf(first: number): number {
+    return outlineRight ? 1 - first : first;
+  }
+
+  function keepOutlineShare(first: number): void {
+    settings
+      .keepNow({ outlineShare: Math.round(outlineShareOf(first) * SHARE_WHOLE) })
+      .catch(() => undefined);
+  }
+
+  // The outline gives way where the window is too narrow for it: the form,
+  // and the PDF beside it, keep their least widths. It comes back once there
+  // is room. The least widths are those of the tokens the grid is laid out
+  // with, read where the panes stand.
+  //
+  // | Setting | Width of the panes                          | Outline |
+  // | ------- | ------------------------------------------- | ------- |
+  // | off     | any                                         | hidden  |
+  // | on      | holds the outline, the gutters and the rest | shown   |
+  // | on      | narrower                                    | hidden  |
+  // | on      | not measured yet, or the tokens unknown     | shown   |
+  let frame = $state<HTMLElement>();
+  let outlineFits = $state(true);
+  const outlineShown = $derived(settings.shown.outlineShown && outlineFits);
+
+  function measureFrame(): void {
+    if (frame === undefined) {
+      return;
+    }
+    const style = getComputedStyle(frame);
+    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const least = (token: string): number => pixelsOf(style.getPropertyValue(token), rootFont);
+    const gutter = least(SPLIT_GUTTER);
+    const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
+    outlineFits = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
+  }
+
+  $effect(() => {
+    if (frame === undefined) {
+      return undefined;
+    }
+    // Measured here as well, so that it is measured anew when the PDF is
+    // shown or hidden: the rest needs more or less room then.
+    measureFrame();
+    const watch = new ResizeObserver(measureFrame);
+    watch.observe(frame);
+    return () => {
+      watch.disconnect();
+    };
+  });
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -497,6 +576,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
+  /** The tokens of the least widths of the panes and of the gutter between them. */
+  const OUTLINE_LEAST = '--outline-pane-min-width';
+  const PDF_LEAST = '--pdf-pane-min-width';
+  const FORM_LEAST = '--form-pane-min-width';
+  const SPLIT_GUTTER = '--split-gutter';
   /** What finds the part of the window that takes the focus when a control goes. */
   const FOCUS_TARGET = '[data-focus-target]';
   /** What finds a dialog that is closed, among the elements around one in it. */
@@ -548,6 +632,92 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The section that is added to is marked, by its key, once the user chose
   // one: a draft just read shows no frame, though the invoice is added to.
   const addsToKey = $derived(worksIn === undefined ? undefined : pathKey(addsTo));
+
+  // A section is open in the outline as it is in the form: opening or
+  // closing it in one does so in the other. A field with the focus stands in
+  // open sections, so its row is shown (`outlineAt`); the outline does not
+  // follow the form while that is only scrolled.
+  function rowOpen(section: FormSection): boolean {
+    return sectionOpen(sectionKey(section));
+  }
+
+  const outlineAt = $derived(fieldFocused === undefined ? undefined : fieldRowKey(fieldFocused));
+
+  // The rows of the outline as the tree draws them.
+  //
+  // | Row                                      | Shown                              |
+  // | ---------------------------------------- | ---------------------------------- |
+  // | a section                                | its heading as in the form         |
+  // | a section with problems in it            | their count at its end, as its     |
+  // |                                          | heading counts them                |
+  // | the section worked in                    | the bar at its side                |
+  // | a section that one stands in             | the fainter bar                    |
+  // | a field                                  | the name of its term; the name     |
+  // |                                          | with the identifier as its hint    |
+  // | a field with a problem                   | a mark at its end                  |
+  const outlineTree: TreeRow<OutlineTarget>[] = $derived(
+    outlineRows(sections ?? [], rowOpen).map((row): TreeRow<OutlineTarget> => {
+      const { target } = row;
+      const shape = {
+        id: target,
+        key: row.key,
+        depth: row.depth,
+        expandable: row.expandable,
+        open: row.open,
+      };
+      if (target.kind === 'field') {
+        const name = nameOf(target.slot);
+        return {
+          ...shape,
+          label: name,
+          hint: i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
+          aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
+          warns: true,
+        };
+      }
+      const { section } = target;
+      const title = sectionTitle(section);
+      return {
+        ...shape,
+        label: title,
+        hint: title,
+        aside: section.problems > 0 ? String(section.problems) : undefined,
+        warns: true,
+        mark:
+          addsToKey === undefined
+            ? undefined
+            : section.key === addsToKey
+              ? 'here'
+              : standsWithin(addsToKey, section.key)
+                ? 'branch'
+                : undefined,
+      };
+    }),
+  );
+
+  // What choosing a row of the outline does.
+  //
+  // | Row         | Done                                                        |
+  // | ----------- | ----------------------------------------------------------- |
+  // | a field     | shown in the form with the focus in it (`reveal`)           |
+  // | a section   | worked in from then on, so that adding goes to it and it is |
+  // |             | framed; opened in the form with the sections it stands in,  |
+  // |             | its heading focused and so scrolled into view               |
+  async function chooseInOutline(target: OutlineTarget): Promise<void> {
+    if (target.kind === 'field') {
+      await reveal(keyOf(target.slot));
+      return;
+    }
+    const { section } = target;
+    worksIn = section.path;
+    openSections(
+      section.path.length === 0
+        ? [keyAt(section.key)]
+        : section.path.map((_step, index) => keyAt(pathKey(section.path.slice(0, index + 1)))),
+    );
+    await tick();
+    focusSection(formPane, keyAt(section.key));
+  }
 
   $effect.pre(() => {
     additions =
@@ -601,6 +771,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         askToDiscard(section, within, title);
       },
     };
+  }
+
+  // The identifier of the term of a place as the standard writes it.
+  function identifierOf(slot: DraftSlot): string {
+    return slot.term === null ? String(slot.number) : slot.term.identifier;
   }
 
   // The name of the term of a place, as a question and its values say it.
@@ -1488,32 +1663,77 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
       </div>
     {/snippet}
-    <!-- The panes stand in the order they are seen, so that the keyboard
-         goes through them from left to right. -->
+    {#snippet outlineColumn()}
+      <nav class="draft__outline" aria-label={i18n.t('draft.outline')} {@attach scrollArea('y')}>
+        <Tree
+          label={i18n.t('draft.outline')}
+          rows={outlineTree}
+          selected={outlineAt}
+          shown={outlineAt}
+          ontoggle={(target: OutlineTarget, open: boolean) => {
+            if (target.kind === 'section') {
+              setSectionOpen(sectionKey(target.section), open);
+            }
+          }}
+          onchoose={(target: OutlineTarget) => {
+            void chooseInOutline(target);
+          }}
+        />
+      </nav>
+    {/snippet}
+    {#snippet outlineSplitter()}
+      <Splitter
+        bind:share={
+          () => outlineFirstShare, (first: number) => (outlineShare = outlineShareOf(first))
+        }
+        home={outlineHome}
+        label={i18n.t('draft.outline.split')}
+        onsettle={keepOutlineShare}
+      />
+    {/snippet}
+    <!-- The outline, the PDF and the form stand in the order they are seen,
+         so that the keyboard goes through them from left to right. -->
     <div
-      class="draft__panes"
-      class:draft__panes--pdf={pdfShown}
-      class:draft__panes--pdf-right={pdfShown && pdfRight}
-      style:--first-share={firstShare}
+      class="draft__frame"
+      class:draft__frame--outline={outlineShown}
+      class:draft__frame--outline-right={outlineShown && outlineRight}
+      class:draft__frame--pdf={pdfShown}
+      style:--outline-share={outlineFirstShare}
+      bind:this={frame}
     >
-      {#if pdfShown && !pdfRight}
-        {@render pdfColumn()}
-        <Splitter
-          bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
-          home={firstHome}
-          label={i18n.t('draft.pdf.split')}
-          onsettle={keepPdfShare}
-        />
+      {#if outlineShown && !outlineRight}
+        {@render outlineColumn()}
+        {@render outlineSplitter()}
       {/if}
-      {@render formColumn()}
-      {#if pdfShown && pdfRight}
-        <Splitter
-          bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
-          home={firstHome}
-          label={i18n.t('draft.pdf.split')}
-          onsettle={keepPdfShare}
-        />
-        {@render pdfColumn()}
+      <div
+        class="draft__panes"
+        class:draft__panes--pdf={pdfShown}
+        class:draft__panes--pdf-right={pdfShown && pdfRight}
+        style:--first-share={firstShare}
+      >
+        {#if pdfShown && !pdfRight}
+          {@render pdfColumn()}
+          <Splitter
+            bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
+            home={firstHome}
+            label={i18n.t('draft.pdf.split')}
+            onsettle={keepPdfShare}
+          />
+        {/if}
+        {@render formColumn()}
+        {#if pdfShown && pdfRight}
+          <Splitter
+            bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
+            home={firstHome}
+            label={i18n.t('draft.pdf.split')}
+            onsettle={keepPdfShare}
+          />
+          {@render pdfColumn()}
+        {/if}
+      </div>
+      {#if outlineShown && outlineRight}
+        {@render outlineSplitter()}
+        {@render outlineColumn()}
       {/if}
     </div>
   {/if}
@@ -1537,6 +1757,55 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: var(--draft-min-height);
   }
 
+  /* The outline at an edge of the window, the gutter, and the PDF with the
+     form: the side on the left takes its share of the width, the one on the
+     right the rest, and neither goes below its least width. The rest needs
+     the least width of the form, and that of the PDF with its gutter where
+     the PDF is shown. Without the outline the panes take the whole width. */
+  .draft__frame {
+    --outline-rest-min: var(--form-pane-min-width);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .draft__frame--pdf {
+    --outline-rest-min: calc(
+      var(--pdf-pane-min-width) + var(--split-gutter) + var(--form-pane-min-width)
+    );
+  }
+
+  .draft__frame--outline {
+    --split-min-first: var(--outline-pane-min-width);
+    --split-min-second: var(--outline-rest-min);
+
+    grid-template-columns:
+      minmax(
+        0,
+        clamp(
+          var(--split-min-first),
+          (100% - var(--split-gutter)) * var(--outline-share),
+          100% - var(--split-gutter) - var(--split-min-second)
+        )
+      )
+      var(--split-gutter)
+      minmax(0, 1fr);
+  }
+
+  .draft__frame--outline-right {
+    --split-min-first: var(--outline-rest-min);
+    --split-min-second: var(--outline-pane-min-width);
+  }
+
+  .draft__outline {
+    min-width: 0;
+    min-height: 0;
+  }
+
   /* The form alone keeps the width of the content; beside the PDF it takes
      what the PDF leaves. */
   .draft__panes {
@@ -1545,8 +1814,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     justify-content: center;
     grid-template-rows: minmax(0, 1fr);
     gap: var(--space-md);
-    flex: 1;
-    width: 100%;
+    min-width: 0;
     min-height: 0;
   }
 

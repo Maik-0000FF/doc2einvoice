@@ -145,6 +145,15 @@
   --settings-label-width: 9.375rem;
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
+  /* A tree (Tree.svelte), as the model sets one: the height of a row, how far
+     the first row stands in and each depth further, and the bars down the
+     side of the row the user is at and of the rows that lead to it. */
+  --tree-row-height: 1.625rem;
+  --tree-inset: var(--space-xxs);
+  --tree-indent: 0.875rem;
+  --tree-bar-here: 3px;
+  --tree-bar-branch: 2px;
+  --tree-bar-branch-opacity: 0.4;
   /* How far a section within a section stands in from the line down its
      side: one step of a list within a list, as the model indents. */
   --section-indent: var(--space-md);
@@ -258,6 +267,9 @@
   --split-reach: 2px;
   --pdf-pane-min-width: 240px;
   --form-pane-min-width: 360px;
+  /* The least width of the outline beside them: wide enough for a short name
+     at the third depth. */
+  --outline-pane-min-width: 160px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 30rem;

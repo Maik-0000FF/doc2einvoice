@@ -22,9 +22,10 @@ use crate::file;
 /// The name of the file the settings are kept in, in the configuration folder.
 pub const SETTINGS_FILE: &str = "settings.json";
 
-/// The whole width beside the form, in the thousandths the share of the PDF
-/// is kept in: a share is at most this.
-pub const PDF_SHARE_WHOLE: u16 = 1000;
+/// The whole of a width, in the thousandths a share of it is kept in: the
+/// share of the PDF beside the form, and that of the outline in the window.
+/// A share is at most this.
+pub const SHARE_WHOLE: u16 = 1000;
 
 /// The largest file of settings that is read; a few hundred bytes are written.
 const SETTINGS_FILE_LIMIT_BYTES: u64 = 64 * 1024;
@@ -110,6 +111,19 @@ pub enum PdfSide {
     Right,
 }
 
+/// At which edge of the window the outline of the draft stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OutlineSide {
+    /// At the left edge, before the PDF and the form: the draft is found
+    /// there first, as the contents of a document are.
+    #[default]
+    Left,
+    /// At the right edge.
+    Right,
+}
+
 /// The settings of the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -133,9 +147,18 @@ pub struct Settings {
     pub pdf_side: PdfSide,
     /// The share of the PDF in the width beside the form, in thousandths:
     /// fine enough that the line does not move when it is kept; at most
-    /// [`PDF_SHARE_WHOLE`]. The interface holds it within the bounds the
+    /// [`SHARE_WHOLE`]. The interface holds it within the bounds the
     /// window allows.
     pub pdf_share: u16,
+    /// Whether the outline of the draft is shown: its sections and fields,
+    /// to go to one of them.
+    pub outline_shown: bool,
+    /// At which edge of the window the outline stands.
+    pub outline_side: OutlineSide,
+    /// The share of the outline in the width of the draft, in thousandths;
+    /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
+    /// the window allows.
+    pub outline_share: u16,
 }
 
 impl Default for Settings {
@@ -153,16 +176,21 @@ impl Default for Settings {
             pdf_side: PdfSide::default(),
             // 40 %, so that the form keeps the larger part.
             pdf_share: 400,
+            outline_shown: true,
+            outline_side: OutlineSide::default(),
+            // 18 %: wide enough for the names of most terms, and narrow
+            // beside the page and the form.
+            outline_share: 180,
         }
     }
 }
 
 impl Settings {
     /// Whether every setting stands within its range: the types hold the
-    /// others, only the share can be larger than the whole.
+    /// others, only a share can be larger than the whole.
     #[must_use]
     pub const fn in_range(&self) -> bool {
-        self.pdf_share <= PDF_SHARE_WHOLE
+        self.pdf_share <= SHARE_WHOLE && self.outline_share <= SHARE_WHOLE
     }
 
     /// The settings a file holds, read leniently.
@@ -293,6 +321,9 @@ mod tests {
             mark_frame: MarkColor::Green,
             pdf_side: PdfSide::Right,
             pdf_share: 550,
+            outline_shown: false,
+            outline_side: OutlineSide::Right,
+            outline_share: 250,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
@@ -308,7 +339,7 @@ mod tests {
 
     #[test]
     fn the_ranges_are_written_for_the_interface() -> io::Result<()> {
-        let ranges = serde_json::json!({ "pdfShareWhole": PDF_SHARE_WHOLE });
+        let ranges = serde_json::json!({ "shareWhole": SHARE_WHOLE });
         let text = serde_json::to_string_pretty(&ranges).map_err(io::Error::other)?;
         fs::write(
             Path::new(env!("TS_RS_EXPORT_DIR")).join(RANGES_FILE),
@@ -331,7 +362,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180}"#
         );
     }
 
@@ -393,6 +424,9 @@ mod tests {
             mark_frame: MarkColor::Blue,
             pdf_side: PdfSide::Right,
             pdf_share: 600,
+            outline_shown: false,
+            outline_side: OutlineSide::Right,
+            outline_share: 300,
         };
         let written: Map<String, Value> = serde_json::from_value(serde_json::to_value(chosen)?)?;
         let defaults: Map<String, Value> =
@@ -455,7 +489,7 @@ mod tests {
         assert!(file::left_pending(&folder.path().join("config"))?.is_empty());
         // A setting outside its range is refused, and not held.
         let wide = Settings {
-            pdf_share: PDF_SHARE_WHOLE + 1,
+            pdf_share: SHARE_WHOLE + 1,
             ..Settings::default()
         };
         assert_eq!(

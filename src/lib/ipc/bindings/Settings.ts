@@ -3,6 +3,7 @@ import type { Appearance } from "./Appearance";
 import type { Language } from "./Language";
 import type { MarkColor } from "./MarkColor";
 import type { Notation } from "./Notation";
+import type { OutlineSide } from "./OutlineSide";
 import type { PdfSide } from "./PdfSide";
 
 /**
@@ -44,7 +45,22 @@ pdfSide: PdfSide,
 /**
  * The share of the PDF in the width beside the form, in thousandths:
  * fine enough that the line does not move when it is kept; at most
- * [`PDF_SHARE_WHOLE`]. The interface holds it within the bounds the
+ * [`SHARE_WHOLE`]. The interface holds it within the bounds the
  * window allows.
  */
-pdfShare: number, };
+pdfShare: number, 
+/**
+ * Whether the outline of the draft is shown: its sections and fields,
+ * to go to one of them.
+ */
+outlineShown: boolean, 
+/**
+ * At which edge of the window the outline stands.
+ */
+outlineSide: OutlineSide, 
+/**
+ * The share of the outline in the width of the draft, in thousandths;
+ * at most [`SHARE_WHOLE`]. The interface holds it within the bounds
+ * the window allows.
+ */
+outlineShare: number, };

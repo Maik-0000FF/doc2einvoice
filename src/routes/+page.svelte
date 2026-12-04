@@ -197,6 +197,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pdfRight: viewSwitchState('pdfRight'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
+    outline: viewSwitchState('outline'),
     settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
@@ -231,6 +232,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'pdfRight':
       case 'markFill':
       case 'markFrame':
+      case 'outline':
         keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':
