@@ -154,11 +154,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * went. Returns whether a row took it: none does in a tree without rows.
    */
   export function focus(): boolean {
-    if (rows[at] === undefined) {
+    const row = list?.querySelectorAll<HTMLElement>(ROW)[at];
+    if (row === undefined) {
       return false;
     }
     focusRow(at);
-    return true;
+    return document.activeElement === row;
   }
 
   // Opens the menu at a row, with the focus first on the row, so that the

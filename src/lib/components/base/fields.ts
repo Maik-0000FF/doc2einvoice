@@ -58,7 +58,8 @@ export function focusFieldAt(within: Element | undefined, position: number): boo
 
 // The control takes the focus, and the whole field is brought into view,
 // its name and what is said below it with it: the focus alone would bring
-// only the control and leave the rest cut off at the edge of the form.
+// only the control and leave the rest cut off at the edge of the form. A
+// field higher than the form shows its control first.
 function focusOf(field: HTMLElement | undefined): boolean {
   const control = field?.querySelector<HTMLElement>(FIELD_CONTROL);
   if (field === undefined || control === null || control === undefined) {
@@ -66,5 +67,6 @@ function focusOf(field: HTMLElement | undefined): boolean {
   }
   control.focus({ preventScroll: true });
   field.scrollIntoView({ block: 'nearest' });
+  control.scrollIntoView({ block: 'nearest' });
   return true;
 }

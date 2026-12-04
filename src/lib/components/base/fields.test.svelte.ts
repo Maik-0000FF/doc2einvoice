@@ -30,7 +30,7 @@ beforeEach(() => {
   scrolled = [];
   scrollBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement): void {
-    scrolled.push(this.dataset['field'] ?? '');
+    scrolled.push(this.dataset['field'] ?? this.tagName.toLowerCase());
   };
   pane = document.createElement('div');
   document.body.append(pane);
@@ -58,10 +58,12 @@ describe('fieldPosition', () => {
 });
 
 describe('focusMarkedField', () => {
-  it('focuses the control of the field with the mark, and brings the whole field into view', () => {
+  it('focuses the control of the field with the mark, and brings the field and it into view', () => {
     expect(focusMarkedField(pane, '27 4.0')).toBe(true);
     expect(focused()).toBe('27 4.0');
-    expect(scrolled).toEqual(['27 4.0']);
+    // The control after the field, so that a field higher than the form
+    // still shows it.
+    expect(scrolled).toEqual(['27 4.0', 'input']);
   });
 
   it('does nothing where no field has the mark, or there is no element', () => {
