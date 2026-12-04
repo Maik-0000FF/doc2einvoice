@@ -666,7 +666,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The tree of the outline while it is shown, to give it the focus.
   // None while it is not drawn: a tree taken down leaves null behind.
-  let outlineView = $state<{ focus: () => void } | null>();
+  let outlineView = $state<{ focus: () => boolean } | null>();
 
   // The rows of the outline as the tree draws them.
   //
@@ -979,7 +979,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | nowhere, no field is left or an occurrence  | the part of the window that    |
   // | was deleted                                 | takes it then                  |
   // | nowhere, asked from the outline while it is | the row of the outline now at  |
-  // | shown                                       | the place of the one that went |
+  // | shown with a row left                       | the place of the one that went |
+  // | nowhere, asked from the outline, which went | as asked from the form         |
+  // | or has no row left                          |                                |
   async function deleteAsked(confirmed: Question): Promise<void> {
     if (shown?.draft.id !== confirmed.draft) {
       return;
@@ -996,8 +998,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!nowhere) {
       return;
     }
-    if (confirmed.inOutline && outlineView !== undefined && outlineView !== null) {
-      outlineView.focus();
+    if (confirmed.inOutline && outlineView?.focus() === true) {
       return;
     }
     if (!focusFieldAt(formPane, place)) {

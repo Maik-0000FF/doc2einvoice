@@ -1040,15 +1040,13 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   });
 
   it('hands the focus on as from the form where the outline went while it deleted', async () => {
-    settings.start(DEFAULT_SETTINGS);
     await drawWith(82, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    const lineTwo = [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-      (each) => each.querySelector('.tree__label')?.textContent === 'Invoice line 2',
-    );
-    lineTwo?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+      .find((each) => each.getAttribute('aria-label') === 'Invoice number')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     flushSync();
     [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((each) => each.textContent.trim() === 'Delete')
+      .find((each) => each.textContent.trim() === 'Delete field')
       ?.click();
     flushSync();
 
@@ -1058,8 +1056,9 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     press('Delete');
     await vi.runAllTimersAsync();
 
-    expect(discarded).toEqual(['25#1']);
-    expect(document.activeElement).not.toBe(document.body);
+    expect(removedTerms).toEqual([1]);
+    // The field now at the place of the one deleted, as from the form.
+    expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
   });
 
   it('adds what the menu of a row in the outline offers to its section', async () => {

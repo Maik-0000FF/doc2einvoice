@@ -20,7 +20,9 @@
 // | one sent after the key that opened it     |                                   |
 // | the menu closed after a right click       | the focus on the row              |
 // | a row with a menu                         | no button for it, the menu opens  |
-// |                                           | from the row alone                |
+// |                                           | from the row alone; the row says  |
+// |                                           | it has one                        |
+// | the owner gives the focus, rows or none   | on the row: true; none: false     |
 // | a row with a menu                         | named by its own name alone       |
 
 import { flushSync, mount, unmount } from 'svelte';
@@ -210,8 +212,9 @@ describe('Tree and the menu of a row', () => {
     expect(made).toEqual([]);
   });
 
-  it('names a row by its own name, not with the name of its menu', () => {
+  it('names a row by its own name, and says that it has a menu', () => {
     expect(drawn()[1]?.getAttribute('aria-label')).toBe('Seller');
+    expect(drawn()[1]?.getAttribute('aria-haspopup')).toBe('menu');
   });
 
   it('stays open on a right click in it, as the one sent after the key', () => {
@@ -250,5 +253,25 @@ describe('Tree and the menu of a row', () => {
     flushSync();
     expect(entries()).toHaveLength(0);
     expect(document.activeElement).toBe(drawn()[1]);
+  });
+});
+
+/** Moves the focus out of the tree. */
+function outside(): void {
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
+describe('Tree and the focus its owner gives', () => {
+  it('puts it on the row the keys are on, and says where there is none', () => {
+    const tree = component as unknown as { focus: () => boolean };
+    drawn()[2]?.focus();
+    outside();
+
+    expect(tree.focus()).toBe(true);
+    expect(document.activeElement).toBe(drawn()[2]);
+
+    rows = [];
+    flushSync();
+    expect(tree.focus()).toBe(false);
   });
 });

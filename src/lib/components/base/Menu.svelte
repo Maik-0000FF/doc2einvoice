@@ -33,9 +33,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds the focus                      | button                            |
   // | opened from outside a second time    | what was remembered the first     |
   // | while open                           | time stays                        |
-  // | without a button, opened from        | stands at the end of what is      |
-  // | outside                              | around it, as the menu of a row   |
-  // |                                      | opened by a right click           |
+  //
+  // A context menu (`opensAt` given) has no button: its owner opens it from
+  // outside, at an element of its own, as a tree at the row a right click
+  // or a key asked at. It follows the table above, the button aside:
+  //
+  // | What happens                         | The context menu                  |
+  // | ------------------------------------ | --------------------------------- |
+  // | opened                               | its list below the element, as a  |
+  // |                                      | list below a button               |
+  // | closed, the focus going back         | to where it stood before, if that |
+  // |                                      | is still there, else to the       |
+  // |                                      | element, if that is still there   |
+  // | closed, neither is there any more    | nowhere: the owner hands it on    |
+  // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -54,7 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout = 'row',
     hint,
     disabled = false,
-    withButton = true,
+    opensAt,
     entries,
     onchoose,
   }: {
@@ -82,11 +93,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
     /**
-     * Whether the menu has a button of its own. One without is opened from
-     * outside only, as the context menu of a row; its name is then the name
-     * of its list.
+     * The element of the owner a context menu opens at, in place of a
+     * button of its own; its name is then the name of its list.
      */
-    withButton?: boolean;
+    opensAt?: HTMLElement | undefined;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
   } = $props();
@@ -121,8 +131,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = -1;
     const origin = cameFrom;
     cameFrom = undefined;
-    if (back) {
-      (origin?.isConnected === true ? origin : button)?.focus();
+    if (!back) {
+      return;
+    }
+    if (origin?.isConnected === true) {
+      origin.focus();
+    } else if (opensAt === undefined) {
+      button?.focus();
+    } else if (opensAt.isConnected) {
+      opensAt.focus();
     }
   }
 
@@ -241,9 +258,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="menu" bind:this={root} {onkeydown}>
-  {#if !withButton}
-    <!-- Opened from outside only: no button. -->
+<div
+  class="menu"
+  class:menu--context={opensAt !== undefined}
+  bind:this={root}
+  {onkeydown}
+  oncontextmenu={(event: MouseEvent) => {
+    if (opensAt !== undefined) {
+      event.preventDefault();
+    }
+  }}
+>
+  {#if opensAt !== undefined}
+    <!-- A context menu: opened from outside, no button. -->
   {:else if compact}
     <Button
       bind:this={button}
@@ -272,7 +299,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     kind="menu"
     tag="ul"
     {open}
-    anchor={root}
+    anchor={opensAt ?? root}
     align={opens}
     around={root}
     escape={false}
@@ -319,6 +346,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      higher than a button beside it in a toolbar. */
   .menu {
     display: inline-flex;
+  }
+
+  /* A context menu has no button: it takes no place of its own, its list
+     stands at the element of its owner. */
+  .menu--context {
+    display: contents;
   }
 
   /* An entry at rest; under the pointer, with the focus of the keyboard and
