@@ -217,13 +217,15 @@ describe('a further occurrence', () => {
     expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
   });
 
-  it('follows the highest count where the draft has a gap', () => {
-    const slots = [
-      slot(ITEM_NAME, [LINE_0, ITEM], value),
-      slot(ITEM_NAME, [step(25, 2), ITEM], value),
-    ];
+  it('fills a gap in the count before it adds behind the last, the lowest first', () => {
+    const lines = (...counts: number[]): DraftSlot[] =>
+      counts.map((count) => slot(ITEM_NAME, [step(25, count), ITEM], value));
 
-    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 3)]]]);
+    expect(further(offerOf([], lines(0, 2), 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
+    expect(further(offerOf([], lines(1, 3), 'en16931'))).toEqual([['BG-25', [at(25, 0)]]]);
+    // The gap goes before a last occurrence that is still empty.
+    const emptyLast = [...lines(0), slot(ITEM_NAME, [step(25, 2), ITEM])];
+    expect(further(offerOf([], emptyLast, 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
   });
 
   it('is none of a group without a place: that is offered among the groups', () => {

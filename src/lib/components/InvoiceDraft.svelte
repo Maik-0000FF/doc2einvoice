@@ -649,6 +649,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds a value read, or one was read there | that it is kept: the field can be |
   // |                                           | added again and the value brought |
   // |                                           | back                              |
+  // | the same, where its term cannot stand     | that it goes for good, as a       |
+  // |                                           | warning: such a field is never    |
+  // |                                           | added again                       |
   // | holds a value the user typed              | that the entry is lost            |
   // | holds nothing and nothing was read        | that it is empty                  |
   // | holds values                              | they are shown                    |
@@ -671,7 +674,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       title: i18n.t('draft.remove.title', { term: name }),
       notes: [
         ...(demanded(slot) ? [says('draft.remove.required', true)] : []),
-        ...(read ? [says('draft.remove.kept')] : []),
+        ...(read && slot.settable ? [says('draft.remove.kept')] : []),
+        ...(read && !slot.settable ? [says('draft.remove.gone', true)] : []),
         ...(typed ? [says('draft.remove.lost')] : []),
         ...(!read && !typed ? [says('draft.remove.empty')] : []),
       ],

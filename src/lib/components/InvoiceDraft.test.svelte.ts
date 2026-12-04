@@ -51,7 +51,9 @@
 // |                                                   | demand before that          |
 // | that button pressed                               | asked: a demand as a        |
 // |                                                   | warning; a value read is    |
-// |                                                   | kept; an entry is lost; an  |
+// |                                                   | kept, or goes for good      |
+// |                                                   | where its term cannot       |
+// |                                                   | stand; an entry is lost; an |
 // |                                                   | empty field is empty        |
 // | asked about a field, confirmed                    | the core asked to remove it; |
 // |                                                   | the focus on the field at   |
@@ -915,6 +917,17 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     press('Delete');
     await vi.runAllTimersAsync();
     expect(removedTerms).toEqual([1]);
+  });
+
+  it('says that a value read goes for good where its term cannot stand', async () => {
+    const misplaced: DraftSlot = { ...READ_NUMBER, settable: false };
+    await drawWith(80, [misplaced]);
+
+    deleteOf('BT-1')?.click();
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain('It goes for good');
+    expect(text).not.toContain('is kept');
   });
 
   it('says that an entry is lost, and that an empty field is empty', async () => {

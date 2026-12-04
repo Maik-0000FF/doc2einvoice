@@ -157,6 +157,7 @@
   "draft.remove.title": "Delete the field “{term}”?",
   "draft.remove.required": "Required in {profile}: without this value there is no invoice.",
   "draft.remove.kept": "The value read from the PDF is kept: “Add” brings the field back, and “Restore” brings back the value.",
+  "draft.remove.gone": "The value stands where its term cannot stand. It goes for good: such a field cannot be added again.",
   "draft.remove.lost": "The entry is lost with it.",
   "draft.remove.empty": "The field is empty.",
   "draft.placeholder": "e.g. {example}",

@@ -157,6 +157,7 @@
   "draft.remove.title": "Feld „{term}“ löschen?",
   "draft.remove.required": "Pflicht in {profile}: ohne diesen Wert entsteht keine Rechnung.",
   "draft.remove.kept": "Der aus der PDF gelesene Wert bleibt aufbewahrt: Über „Hinzufügen“ kommt das Feld zurück, „Wiederherstellen“ holt den Wert.",
+  "draft.remove.gone": "Der Wert steht an einer Stelle, an der sein Begriff nicht stehen kann. Er geht endgültig: Ein solches Feld lässt sich nicht wieder hinzufügen.",
   "draft.remove.lost": "Die Eingabe geht dabei verloren.",
   "draft.remove.empty": "Das Feld ist leer.",
   "draft.placeholder": "z. B. {example}",

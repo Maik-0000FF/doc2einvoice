@@ -262,14 +262,19 @@ function groupOffer(
 
 /**
  * A further occurrence of each group that repeats and has one, within the
- * occurrences named.
+ * occurrences named. A gap in their count is filled before another is added
+ * behind the last: the conversion names a gap, and where the fields of an
+ * occurrence were all deleted, what was read in it is brought back only in
+ * that occurrence.
  *
  * | Occurrences of the group                 | Offered at                              |
  * | ---------------------------------------- | --------------------------------------- |
  * | #0 and #1, the last holds a value        | #2                                      |
  * | #0 and #1, the last holds no value       | #1 again: it is filled before another   |
- * |                                          | is added, or their count would get a gap |
- * | #0 and #2 (a gap the draft has already)  | #3                                      |
+ * |                                          | is added                                |
+ * | #0 and #2 (a gap)                        | #1: the gap first                       |
+ * | #1 and #3 (two gaps)                     | #0: the lowest                          |
+ * | #0 and #2, the last holds no value       | #1: the gap goes before the empty one   |
  * | none                                     | nothing here: the group is offered as   |
  * |                                          | one without a place                     |
  */
@@ -284,7 +289,10 @@ function furtherOf(
       return [];
     }
     const last = Math.max(...indices.keys());
-    const index = indices.get(last) === true ? last + 1 : last;
+    const gap = Array.from({ length: last }, (_each, index) => index).find(
+      (index) => !indices.has(index),
+    );
+    const index = gap ?? (indices.get(last) === true ? last + 1 : last);
     return [groupOffer(group, [...within, { group: group.number, index }], profile)];
   });
 }
