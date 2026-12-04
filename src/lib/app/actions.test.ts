@@ -45,6 +45,7 @@ const ALL_READY: AppActionStates = {
   pdfRight: READY,
   markFill: READY,
   markFrame: READY,
+  outline: READY,
   settings: READY,
   about: READY,
   quit: READY,
@@ -142,6 +143,8 @@ describe('the switches of the view', () => {
   const right = { ...DEFAULT_SETTINGS, pdfSide: 'right' } as const;
   const marked = { ...DEFAULT_SETTINGS, markFillShown: true, markFrameShown: false };
   const framed = { ...DEFAULT_SETTINGS, markFillShown: false, markFrameShown: true };
+  const outlined = { ...DEFAULT_SETTINGS, outlineShown: true };
+  const plain = { ...DEFAULT_SETTINGS, outlineShown: false };
 
   it.each([
     ['pdfRight', left, false, { pdfSide: 'right' }],
@@ -150,15 +153,17 @@ describe('the switches of the view', () => {
     ['markFill', framed, false, { markFillShown: true }],
     ['markFrame', framed, true, { markFrameShown: false }],
     ['markFrame', marked, false, { markFrameShown: true }],
+    ['outline', outlined, true, { outlineShown: false }],
+    ['outline', plain, false, { outlineShown: true }],
   ] as const)('%s says %j is on: %s, and changes one setting', (action, shown, on, change) => {
     expect(viewSwitchOn(action, shown)).toBe(on);
     expect(viewSwitchChange(action, shown)).toEqual(change);
   });
 
   it('is off again after it was pressed, with every other setting as it was', () => {
-    const switches: readonly ViewSwitch[] = ['pdfRight', 'markFill', 'markFrame'];
+    const switches: readonly ViewSwitch[] = ['pdfRight', 'markFill', 'markFrame', 'outline'];
     for (const action of switches) {
-      for (const shown of [left, right, marked, framed]) {
+      for (const shown of [left, right, marked, framed, outlined, plain]) {
         const pressed = { ...shown, ...viewSwitchChange(action, shown) };
         expect(viewSwitchOn(action, pressed), action).toBe(!viewSwitchOn(action, shown));
         for (const other of switches.filter((each) => each !== action)) {

@@ -32,8 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Language } from '#lib/ipc/bindings/Language.ts';
   import type { MarkColor } from '#lib/ipc/bindings/MarkColor.ts';
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
-  import type { PdfSide } from '#lib/ipc/bindings/PdfSide.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import type { Side } from '#lib/ipc/bindings/Side.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
   import Button from './base/Button.svelte';
@@ -80,7 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.workspace',
       hint: 'settings.workspaceHint',
       icon: Columns2,
-      settings: ['pdfSide', 'pdfShare'],
+      settings: ['pdfSide', 'pdfShare', 'outlineShown', 'outlineSide', 'outlineShare'],
     },
   ];
 
@@ -98,9 +98,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'dark', label: 'settings.appearanceDark' },
   ];
 
-  const PDF_SIDES: readonly { value: PdfSide; label: MessageKey }[] = [
-    { value: 'left', label: 'settings.pdfLeft' },
-    { value: 'right', label: 'settings.pdfRight' },
+  /** The sides a pane can stand at, the PDF beside the form and the outline at an edge. */
+  const SIDES: readonly { value: Side; label: MessageKey }[] = [
+    { value: 'left', label: 'settings.sideLeft' },
+    { value: 'right', label: 'settings.sideRight' },
   ];
 
   /** The colours of the marks as fields, as a highlighter or as a frame. */
@@ -261,7 +262,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFillShown,
@@ -291,7 +292,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFrameShown,
@@ -318,7 +319,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {:else}
       <Section key="pdf" title={i18n.t('settings.pdfSection')}>
         <SettingsRow
-          label={i18n.t('settings.pdfSide')}
+          label={i18n.t('settings.side')}
           hint={i18n.t('settings.pdfSideHint')}
           names="group"
         >
@@ -326,11 +327,53 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Segments
               {id}
               labelledBy="{id}-label"
-              options={PDF_SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              options={SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
               bind:value={
                 () => settings.shown.pdfSide,
-                (pdfSide: PdfSide) => {
+                (pdfSide: Side) => {
                   settings.show({ pdfSide });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="outline" title={i18n.t('settings.outlineSection')}>
+        <SettingsRow
+          label={i18n.t('settings.outlineShown')}
+          hint={i18n.t('settings.outlineShownHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.show')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.outlineShown,
+                (outlineShown: boolean) => {
+                  settings.show({ outlineShown });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('settings.side')}
+          hint={i18n.t('settings.outlineSideHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={SIDES.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              bind:value={
+                () => settings.shown.outlineSide,
+                (outlineSide: Side) => {
+                  settings.show({ outlineSide });
                 }
               }
             />

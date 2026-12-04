@@ -10,6 +10,7 @@ import FileText from '@lucide/svelte/icons/file-text';
 import Highlighter from '@lucide/svelte/icons/highlighter';
 import House from '@lucide/svelte/icons/house';
 import Info from '@lucide/svelte/icons/info';
+import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
@@ -30,8 +31,8 @@ import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill` and `markFrame` are
- * switches of settings of the view: each changes the same setting the
+ * What the window can do. `pdfRight`, `markFill`, `markFrame` and `outline`
+ * are switches of settings of the view: each changes the same setting the
  * settings dialog shows, and it is kept at once.
  */
 export type AppAction =
@@ -42,12 +43,13 @@ export type AppAction =
   | 'pdfRight'
   | 'markFill'
   | 'markFrame'
+  | 'outline'
   | 'settings'
   | 'about'
   | 'quit';
 
 /** The actions that are switches of settings of the view. */
-export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame'>;
+export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame' | 'outline'>;
 
 /**
  * Whether a switch of the view is on, as the settings shown say.
@@ -57,6 +59,7 @@ export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame
  * | `pdfRight`  | the PDF stands on the right           |
  * | `markFill`  | the highlighter is shown              |
  * | `markFrame` | the frame is shown                    |
+ * | `outline`   | the outline of the draft is shown     |
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
@@ -66,6 +69,8 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
       return shown.markFillShown;
     case 'markFrame':
       return shown.markFrameShown;
+    case 'outline':
+      return shown.outlineShown;
   }
 }
 
@@ -81,6 +86,8 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  * | `markFill`  | not shown             | `markFillShown: true`    |
  * | `markFrame` | the frame shown       | `markFrameShown: false`  |
  * | `markFrame` | not shown             | `markFrameShown: true`   |
+ * | `outline`   | the outline shown     | `outlineShown: false`    |
+ * | `outline`   | not shown             | `outlineShown: true`     |
  */
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
@@ -91,6 +98,8 @@ export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<S
       return { markFillShown: !on };
     case 'markFrame':
       return { markFrameShown: !on };
+    case 'outline':
+      return { outlineShown: !on };
   }
 }
 
@@ -159,6 +168,10 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   markFrame: {
     button: { icon: SquareDashed, label: 'app.markFrame', hint: 'app.markFrameHint' },
+    keys: [],
+  },
+  outline: {
+    button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
     keys: [],
   },
   settings: {
@@ -275,6 +288,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
       { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
+      { label: 'app.groupForm', items: ['outline'] },
     ],
   },
 ];

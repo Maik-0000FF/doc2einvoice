@@ -264,6 +264,8 @@ beforeEach(() => {
   };
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
+  // Nor does it bring an element into view; the outline does so with a row.
+  HTMLElement.prototype.scrollIntoView = (): void => undefined;
   target = document.createElement('div');
   outside = document.createElement('button');
   document.body.append(target, outside);
@@ -615,6 +617,27 @@ describe('InvoiceDraft and its sections', () => {
 
     await readNext();
     expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('opens and closes a section in the outline and in the form alike', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(53, 1, [READ_NUMBER]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    const invoiceRow = (): HTMLElement | null =>
+      target.querySelector<HTMLElement>('[role="treeitem"][aria-expanded]');
+    const arrow = (): HTMLElement | null =>
+      invoiceRow()?.querySelector<HTMLElement>('.tree__arrow') ?? null;
+    expect(invoiceRow()?.getAttribute('aria-expanded')).toBe('true');
+
+    arrow()?.click();
+    flushSync();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+
+    invoiceHeading()?.click();
+    flushSync();
+    expect(invoiceRow()?.getAttribute('aria-expanded')).toBe('true');
   });
 });
 

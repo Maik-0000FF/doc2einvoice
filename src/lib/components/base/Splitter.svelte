@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a double click                                | back to `home`               |
   // | the grid narrower than the least widths allow | the PDF keeps its least      |
   // |                                               | width, as `clamp` in CSS     |
+  // | the least widths given change                 | its bounds measured anew     |
   import { onDestroy } from 'svelte';
 
   import { shareAt, shareBounds, shareOfKey, SPLIT_SETTLE_MS, type SplitSpan } from './split.ts';
@@ -31,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let {
     share = $bindable(),
     home,
+    least: given,
     label,
     onsettle,
   }: {
@@ -38,6 +40,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     share: number;
     /** The share a double click puts the line back to. */
     home: number;
+    /**
+     * The least widths of the sides in pixels, where the tokens cannot give
+     * them: a sum in CSS is handed back unworked. Without them the tokens
+     * are read.
+     */
+    least?: { readonly first: number; readonly second: number } | undefined;
     /** The name of the splitter for assistive technology. */
     label: string;
     /** Reports the share once the line is set. */
@@ -86,6 +94,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Least widths given anew, as when a pane beside is shown or hidden, do
+  // not change the size of the grid: the bounds are measured anew here.
+  $effect(() => {
+    if (given !== undefined) {
+      measureBounds();
+    }
+  });
+
   $effect(() => {
     const grid = gutter?.parentElement;
     if (grid === null || grid === undefined) {
@@ -111,8 +127,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       left: box.left,
       width: box.width - own,
       gutter: own,
-      minFirst: Number.parseFloat(style.getPropertyValue(LEAST_FIRST)) || 0,
-      minSecond: Number.parseFloat(style.getPropertyValue(LEAST_SECOND)) || 0,
+      minFirst: given?.first ?? (Number.parseFloat(style.getPropertyValue(LEAST_FIRST)) || 0),
+      minSecond: given?.second ?? (Number.parseFloat(style.getPropertyValue(LEAST_SECOND)) || 0),
     };
   }
 

@@ -20,10 +20,11 @@ import { keepSettings } from '#lib/ipc/settings.ts';
 export const DEFAULT_SETTINGS = defaults as Settings;
 
 /**
- * The whole width beside the form in the thousandths the share of the PDF is
- * kept in, as the core counts it.
+ * The whole of a width in the thousandths a share of it is kept in, as the
+ * core counts it: the share of the PDF beside the form, and that of the
+ * outline in the draft.
  */
-export const PDF_SHARE_WHOLE: number = ranges.pdfShareWhole;
+export const SHARE_WHOLE: number = ranges.shareWhole;
 
 let kept = $state<Settings>(DEFAULT_SETTINGS);
 // Counts what was asked of the core to keep. Every answer says what the core

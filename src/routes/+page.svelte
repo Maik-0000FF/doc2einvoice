@@ -62,6 +62,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let checking = $state<boolean>(false);
   let reading = $state<boolean>(false);
   let pdfShown = $state(true);
+  let outlineRoom = $state(true);
   let checkShowing = $state(false);
   let draftShowing = $state(false);
   let starting = $state(true);
@@ -197,6 +198,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pdfRight: viewSwitchState('pdfRight'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
+    // Where the window has no room for the outline, it is not shown whatever
+    // the setting says, and the switch waits until there is room.
+    outline: {
+      available: draftShowing && outlineRoom,
+      running: false,
+      pressed: outlineRoom && viewSwitchOn('outline', settings.shown),
+    },
     settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
@@ -231,6 +239,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'pdfRight':
       case 'markFill':
       case 'markFrame':
+      case 'outline':
         keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':
@@ -305,6 +314,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:this={draft}
         bind:busy={reading}
         bind:pdfShown
+        bind:outlineRoom
         bind:showing={draftShowing}
         bind:openName={draftName}
         bind:additions

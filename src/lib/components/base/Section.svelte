@@ -149,6 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   aria-labelledby="{id}-title"
   aria-current={current ? 'true' : undefined}
   data-section={onenter === undefined ? '' : ENTERABLE}
+  data-section-key={key}
   bind:this={root}
   onpointerdown={(event) => {
     if (event.target instanceof Element && event.target.closest(SECTION) === root) {
