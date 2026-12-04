@@ -6,10 +6,12 @@
 // from the sections of the form, so that it shows the same fields under the
 // same filters and counts the same problems.
 
+import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 
+import type { Addition } from './additions.ts';
 import type { FormSection } from './sections.ts';
-import { keyOf } from './slots.ts';
+import { keyOf, removable, restorable } from './slots.ts';
 
 /** What a row of the outline stands for: a section of the form, or a field. */
 export type OutlineTarget =
@@ -88,4 +90,77 @@ export function outlineRows(
       ...outlineRows(section.sections, isOpen, depth + 1),
     ];
   });
+}
+
+/** What can be done with a row of the outline, from its menu. */
+export type OutlineChoice =
+  | { readonly kind: 'add'; readonly places: Addition }
+  | { readonly kind: 'discard' }
+  | { readonly kind: 'remove' }
+  | { readonly kind: 'restore' };
+
+/** What the menu of a row is made of, beside the row itself. */
+export interface OutlineMenuParts {
+  /** What adding offers in a section, as the menu "Add" does there. */
+  readonly additions: (section: FormSection) => readonly MenuEntry<Addition>[];
+  /** Whether a section is an occurrence that can be deleted whole. */
+  readonly discardable: (section: FormSection) => boolean;
+  /** Whether nothing can be done now, as while a change is sent. */
+  readonly busy: boolean;
+  /** The names of the entries in the language shown. */
+  readonly names: { readonly discard: string; readonly remove: string; readonly restore: string };
+}
+
+/**
+ * The entries of the menu of a row of the outline.
+ *
+ * | Row                                      | Entries                             |
+ * | ---------------------------------------- | ----------------------------------- |
+ * | a section                                | what adding offers there; then,     |
+ * |                                          | after a line, deleting it where it  |
+ * |                                          | can go                              |
+ * | a section nothing can be added to, and   | none: the row has no menu           |
+ * | that cannot go                           |                                     |
+ * | a field                                  | restoring it and deleting it, each  |
+ * |                                          | disabled where the field's own      |
+ * |                                          | button is                           |
+ * | any, while busy                          | as above, every entry disabled      |
+ */
+export function outlineEntries(
+  target: OutlineTarget,
+  parts: OutlineMenuParts,
+): MenuEntry<OutlineChoice>[] {
+  const { busy, names } = parts;
+  if (target.kind === 'field') {
+    const { slot } = target;
+    return [
+      {
+        kind: 'item',
+        id: { kind: 'restore' },
+        label: names.restore,
+        disabled: busy || !restorable(slot),
+      },
+      {
+        kind: 'item',
+        id: { kind: 'remove' },
+        label: names.remove,
+        disabled: busy || !removable(slot),
+      },
+    ];
+  }
+  const added = mapEntries(
+    parts.additions(target.section),
+    (places): OutlineChoice => ({ kind: 'add', places }),
+    busy,
+  );
+  if (!parts.discardable(target.section)) {
+    return added;
+  }
+  const discard: MenuEntry<OutlineChoice> = {
+    kind: 'item',
+    id: { kind: 'discard' },
+    label: names.discard,
+    disabled: busy,
+  };
+  return added.length === 0 ? [discard] : [...added, { kind: 'separator' }, discard];
 }

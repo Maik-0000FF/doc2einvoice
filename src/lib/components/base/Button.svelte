@@ -46,6 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pressed,
     menu,
     badge,
+    tabStop = true,
     onclick,
   }: {
     /** The visible text; a button with only an icon has none and needs a `label`. */
@@ -86,6 +87,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * button; none while it is zero. Its meaning belongs into the name.
      */
     badge?: number | undefined;
+    /**
+     * Whether Tab stops at the button. One the keys reach another way is
+     * left out, as the menu of a row of a tree, which the key of the context
+     * menu opens: a stop at every row would make the tree long to Tab past.
+     */
+    tabStop?: boolean;
     onclick?: () => void;
   } = $props();
 
@@ -117,6 +124,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-haspopup={menu === undefined ? undefined : 'menu'}
     aria-expanded={menu?.open}
     aria-controls={menu?.open === true ? menu.id : undefined}
+    tabindex={tabStop ? undefined : -1}
     bind:this={element}
     onfocus={() => {
       focused = true;

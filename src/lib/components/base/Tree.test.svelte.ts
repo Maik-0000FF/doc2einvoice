@@ -11,10 +11,16 @@
 // | the row the keys are on is gone           | the Tab stop on the row now at    |
 // |                                           | its place                         |
 // | the row is gone and the tree is shorter   | the Tab stop on the last row      |
+// | a right click on a row                    | its menu opens; an entry chosen   |
+// |                                           | is reported with the row          |
+// | the key of the context menu on a row      | its menu opens                    |
+// | a key in the open menu                    | the menu's, the tree stays        |
+// | a row whose menu has no entry             | no button                         |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { MenuEntry } from './menu.ts';
 import type { TreeRow } from './tree.ts';
 import Tree from './Tree.svelte';
 
@@ -24,6 +30,16 @@ let rows = $state<TreeRow<string>[]>([]);
 let shown = $state<string>();
 // The rows scrolled into view, by their names.
 let scrolled: string[];
+// The menu of the rows, none at first; and what was chosen from it.
+let menu = $state<
+  | {
+      label: (row: TreeRow<unknown>) => string;
+      entries: (id: unknown) => readonly MenuEntry<unknown>[];
+      onchoose: (id: unknown, choice: unknown) => void;
+    }
+  | undefined
+>();
+let chosen: [string, string][];
 
 function row(label: string): TreeRow<string> {
   return { id: label, key: label, label, depth: 0, expandable: false, open: false };
@@ -38,6 +54,7 @@ function drawn(): HTMLElement[] {
 function tabStop(): string | undefined {
   return drawn()
     .find((each) => each.tabIndex === 0)
+    ?.querySelector('.tree__label')
     ?.textContent.trim();
 }
 
@@ -55,6 +72,8 @@ beforeEach(() => {
   document.body.append(target);
   rows = ['Invoice', 'Seller', 'Buyer', 'Lines'].map(row);
   shown = undefined;
+  menu = undefined;
+  chosen = [];
   component = mount(Tree, {
     target,
     props: {
@@ -64,6 +83,9 @@ beforeEach(() => {
       },
       get shown() {
         return shown;
+      },
+      get menu() {
+        return menu;
       },
       ontoggle: vi.fn(),
       onchoose: vi.fn(),
@@ -127,5 +149,57 @@ describe('Tree and the row the keys are on', () => {
     rows = rows.slice(0, 2);
     flushSync();
     expect(tabStop()).toBe('Seller');
+  });
+});
+
+describe('Tree and the menu of a row', () => {
+  beforeEach(() => {
+    menu = {
+      label: (each) => `Actions for ${each.label}`,
+      // The invoice offers nothing.
+      entries: (id) =>
+        id === 'Invoice' ? [] : [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }],
+      onchoose: (id, choice) => {
+        chosen.push([String(id), String(choice)]);
+      },
+    };
+    flushSync();
+  });
+
+  /** The entries of the open menu. */
+  function entries(): HTMLElement[] {
+    return [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  }
+
+  it('opens the menu of a row on a right click, and reports the entry with the row', () => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    drawn()[1]?.dispatchEvent(event);
+    flushSync();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(entries().map((each) => each.textContent.trim())).toEqual(['Delete']);
+    entries()[0]?.click();
+    flushSync();
+    expect(chosen).toEqual([['Seller', 'delete']]);
+  });
+
+  it('opens it with the key of the context menu, and leaves the keys in it to the menu', () => {
+    const buyer = drawn()[2];
+    buyer?.focus();
+    buyer?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+    flushSync();
+    expect(entries()).toHaveLength(1);
+
+    entries()[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    flushSync();
+    expect(tabStop()).toBe('Buyer');
+  });
+
+  it('has no button where the menu of a row has no entry', () => {
+    const buttons = drawn().map((each) => each.querySelector('button[aria-haspopup="menu"]'));
+
+    expect(buttons.map((each) => each !== null)).toEqual([false, true, true, true]);
+    expect(buttons[1]?.getAttribute('aria-label')).toBe('Actions for Seller');
+    expect(buttons[1]?.getAttribute('tabindex')).toBe('-1');
   });
 });

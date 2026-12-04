@@ -162,6 +162,33 @@ export function originOf(slot: DraftSlot): RowOrigin | null {
 }
 
 /**
+ * Whether a place can be brought back to what was read from the PDF: only
+ * where something was read there.
+ *
+ * | Place                          | Restorable |
+ * | ------------------------------ | ---------- |
+ * | a value was read there         | yes        |
+ * | nothing was read there         | no         |
+ */
+export function restorable(slot: DraftSlot): boolean {
+  return slot.read !== null;
+}
+
+/**
+ * Whether a place can be deleted from the draft: one with a value, or one
+ * the user added. An empty place that was not added is no field to delete.
+ *
+ * | Place                          | Removable |
+ * | ------------------------------ | --------- |
+ * | holds a value                  | yes       |
+ * | empty, added by the user       | yes       |
+ * | empty, not added               | no        |
+ */
+export function removable(slot: DraftSlot): boolean {
+  return slot.entries.length > 0 || slot.added;
+}
+
+/**
  * The pages, counted from one, the value of a row was found on. A value the
  * user typed was found on no page: its place is marked where the values read
  * there were found. Several values each name their own page.

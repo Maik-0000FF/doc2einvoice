@@ -104,6 +104,17 @@
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
 }
 
+/* The actions of a row that the model shows only under the pointer or with
+   the focus in the row, such as the menu at the end of a row of a tree. They
+   keep their place while hidden, so that the end of the row does not move. */
+[data-control='item'] [data-row-actions] {
+  visibility: hidden;
+}
+
+[data-control='item']:is(:hover, :focus-within) [data-row-actions] {
+  visibility: visible;
+}
+
 /* On: chosen, pressed down, the place shown. */
 [data-control='surface']:is(
   [aria-pressed='true'],

@@ -2,7 +2,7 @@
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
-<script lang="ts" generics="Id">
+<script lang="ts" generics="Id, Choice">
   // The one tree of the interface, after the ARIA pattern "tree view" and as
   // the model draws it: rows of one height, each standing in by its depth, an
   // arrow before a row that holds others, the row chosen on the soft accent
@@ -26,12 +26,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | that is gone, on the row now at   |
   // |                                        | its place, or on the last where   |
   // |                                        | the tree is shorter               |
+  // | a right click on a row, or the key of  | the menu of the row opens, the    |
+  // | the context menu or Shift+F10 on it    | focus on its first entry; back on |
+  // |                                        | the row once it closes            |
+  // | the pointer over a row, or the focus   | the button of its menu at its end |
+  // | in it                                  |                                   |
+  // | a row with no entry in its menu        | no button, no menu                |
+  // | a key in an open menu                  | the menu's own, not the tree's    |
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import { untrack } from 'svelte';
 
   import Icon from './Icon.svelte';
+  import Menu from './Menu.svelte';
+  import type { MenuEntry } from './menu.ts';
   import { treeKey, type TreeRow } from './tree.ts';
 
   const {
@@ -41,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shown,
     ontoggle,
     onchoose,
+    menu,
   }: {
     /** The name of the tree for assistive technology. */
     label: string;
@@ -51,7 +61,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shown?: string | undefined;
     ontoggle: (id: Id, open: boolean) => void;
     onchoose: (id: Id) => void;
+    /** What can be done with a row, from its menu; the tree has none without. */
+    menu?:
+      | {
+          /** The name of the menu of a row, as its button says it. */
+          readonly label: (row: TreeRow<Id>) => string;
+          readonly entries: (id: Id) => readonly MenuEntry<Choice>[];
+          readonly onchoose: (id: Id, choice: Choice) => void;
+        }
+      | undefined;
   } = $props();
+
+  // The menus of the rows, by the keys of the rows, to open them from a key
+  // or a right click.
+  const menus: Record<string, { openMenu: () => void } | undefined> = $state({});
 
   let list = $state<HTMLElement>();
   // The key of the row the keys are on: it keeps the place of the Tab key;
@@ -91,6 +114,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onkeydown(event: KeyboardEvent): void {
+    // A key in the menu of a row is the menu's.
+    if (!(event.target instanceof Element) || !event.target.matches(ROW)) {
+      return;
+    }
     const outcome = treeKey(event, at, rows);
     if (outcome.kind === 'none') {
       return;
@@ -109,7 +136,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'choose':
         onchoose(row.id);
+        return;
+      case 'menu':
+        menus[row.key]?.openMenu();
     }
+  }
+
+  // A right click opens the menu of its row, with the focus first on the
+  // row, so that it goes back there when the menu closes.
+  function openMenuAt(position: number, event: MouseEvent): void {
+    const row = rows[position];
+    if (menu === undefined || row === undefined) {
+      return;
+    }
+    event.preventDefault();
+    focusRow(position);
+    menus[row.key]?.openMenu();
   }
 
   // The row the owner names is brought into view, without the focus: when
@@ -131,6 +173,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <!-- The keys of the rows reach the tree here. -->
 <ul class="tree" role="tree" aria-label={label} bind:this={list} {onkeydown}>
   {#each rows as row, position (row.key)}
+    {@const entries = menu?.entries(row.id) ?? []}
     <!-- A click chooses the row; the keys are those of the tree around it. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <li
@@ -153,6 +196,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         standOn(position);
         onchoose(row.id);
       }}
+      oncontextmenu={(event: MouseEvent) => {
+        openMenuAt(position, event);
+      }}
     >
       {#if row.expandable}
         <!-- The arrow is a part of the row: the keys of the row open it. -->
@@ -173,6 +219,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <span class="tree__label">{row.label}</span>
       {#if row.aside !== undefined}
         <span class="tree__aside" class:tree__aside--warns={row.warns === true}>{row.aside}</span>
+      {/if}
+      {#if menu !== undefined && entries.length > 0}
+        <!-- A click in the menu is not one on the row. -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <span
+          class="tree__menu"
+          data-row-actions
+          onclick={(event) => {
+            event.stopPropagation();
+          }}
+        >
+          <Menu
+            bind:this={menus[row.key]}
+            label={menu.label(row)}
+            icon={Ellipsis}
+            compact
+            tabStop={false}
+            {entries}
+            onchoose={(choice: Choice) => {
+              menu.onchoose(row.id, choice);
+            }}
+          />
+        </span>
       {/if}
     </li>
   {/each}
@@ -250,5 +319,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .tree__aside--warns {
     color: var(--color-danger);
+  }
+
+  /* The button of the menu of a row stands at its end; it is seen as the
+     actions of every row are (states.css, `data-row-actions`). */
+  .tree__menu {
+    display: flex;
+    flex: none;
   }
 </style>

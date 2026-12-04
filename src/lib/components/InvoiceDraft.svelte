@@ -47,6 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/additions.ts';
   import {
     fieldRowKey,
+    type OutlineChoice,
+    outlineEntries,
     type OutlineTarget,
     outlineRows,
     PROBLEM_MARK,
@@ -68,6 +70,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pagesOf,
     placeKey,
     refusedAtField,
+    removable,
+    restorable,
     withoutProblem,
     withoutRefusals,
     schemeOf,
@@ -741,28 +745,89 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusSection(formPane, keyAt(section.key));
   }
 
+  // The menu of a row of the outline (`outlineEntries`), and what its
+  // entries do: what is added to a section goes there, and it is worked in
+  // from then on, as where "Add" was chosen in it; deleting asks first, as
+  // the buttons in the form do.
+  const outlineMenu = $derived({
+    label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
+    entries: (target: OutlineTarget) =>
+      outlineEntries(target, {
+        additions: (section: FormSection) => additionsAt(section.path),
+        discardable: canDiscard,
+        busy,
+        names: {
+          discard: i18n.t('draft.outline.discard'),
+          remove: i18n.t('draft.outline.remove'),
+          restore: i18n.t('draft.outline.restore'),
+        },
+      }),
+    onchoose: (target: OutlineTarget, choice: OutlineChoice) => {
+      void chooseInOutlineMenu(target, choice);
+    },
+  });
+
+  async function chooseInOutlineMenu(target: OutlineTarget, choice: OutlineChoice): Promise<void> {
+    switch (choice.kind) {
+      case 'add':
+        worksIn = target.section.path;
+        await add(choice.places);
+        return;
+      case 'discard':
+        askToDiscard(
+          target.section,
+          occurrencesAlong(target.section.path),
+          sectionTitle(target.section),
+        );
+        return;
+      case 'remove':
+        if (target.kind === 'field') {
+          askToRemove(target.slot);
+        }
+        return;
+      case 'restore':
+        if (target.kind === 'field') {
+          await changeAt(target.slot, restoreDraftValue);
+        }
+    }
+  }
+
+  // What adding offers in the group at the end of a path, the invoice itself
+  // for none: the menu "Add" for the group worked in, the menu of a row of
+  // the outline for its section.
+  function additionsAt(path: readonly GroupStep[]): MenuEntry<Addition>[] {
+    if (draft === undefined) {
+      return [];
+    }
+    return additionEntries(
+      offerOf(path, draft.slots, draft.profile, draft.kept),
+      titleOf(path.at(-1)),
+      {
+        term: (identifier) => i18n.termName(identifier),
+        group: (identifier) => i18n.groupName(identifier),
+        required: (name) => i18n.t('draft.add.required', { name }),
+        further: (group) => i18n.t('draft.add.further', { group }),
+        missing: (group, index) =>
+          i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+        kept: (name) => i18n.t('draft.add.kept', { name }),
+        requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
+      },
+    );
+  }
+
   $effect.pre(() => {
-    additions =
-      draft === undefined
-        ? []
-        : additionEntries(
-            offerOf(addsTo, draft.slots, draft.profile, draft.kept),
-            titleOf(addsTo.at(-1)),
-            {
-              term: (identifier) => i18n.termName(identifier),
-              group: (identifier) => i18n.groupName(identifier),
-              required: (name) => i18n.t('draft.add.required', { name }),
-              further: (group) => i18n.t('draft.add.further', { group }),
-              missing: (group, index) =>
-                i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
-              kept: (name) => i18n.t('draft.add.kept', { name }),
-              requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
-            },
-          );
+    additions = additionsAt(addsTo);
   });
 
   // The occurrences the core says can be discarded whole, by their keys.
   const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
+
+  // Whether a section is an occurrence the core says can be discarded whole.
+  function canDiscard(section: FormSection): boolean {
+    return (
+      section.step?.index != null && discardable.has(occurrencesKey(occurrencesAlong(section.path)))
+    );
+  }
 
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
@@ -780,10 +845,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | an occurrence something was read in            | none                  |
   // | the last occurrence, nothing read in it        | deletes it, asking first |
   function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
-    const within = occurrencesAlong(section.path);
-    if (section.step?.index == null || !discardable.has(occurrencesKey(within))) {
+    if (!canDiscard(section)) {
       return undefined;
     }
+    const within = occurrencesAlong(section.path);
     const title = sectionTitle(section);
     return {
       label: i18n.t('draft.discard.label', { section: title }),
@@ -1522,7 +1587,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <div class="draft__actions">
     <Button
       icon={RotateCcw}
-      disabled={busy || slot.read === null}
+      disabled={busy || !restorable(slot)}
       hint={i18n.t('draft.hint.restore')}
       label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
       onclick={() => {
@@ -1531,7 +1596,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
     <Button
       icon={Trash}
-      disabled={busy || (slot.entries.length === 0 && !slot.added)}
+      disabled={busy || !removable(slot)}
       hint={removeHint(slot)}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
@@ -1700,6 +1765,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           onchoose={(target: OutlineTarget) => {
             void chooseInOutline(target);
           }}
+          menu={outlineMenu}
         />
       </nav>
     {/snippet}

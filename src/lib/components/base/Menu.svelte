@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout = 'row',
     hint,
     disabled = false,
+    tabStop = true,
     entries,
     onchoose,
   }: {
@@ -77,6 +78,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
+    /** Whether Tab stops at the button, as at a Button (Button.svelte). */
+    tabStop?: boolean;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
   } = $props();
@@ -239,6 +242,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {label}
       hint={hint ?? label}
       {badge}
+      {tabStop}
       menu={{ id: menuId, open }}
       onclick={toggle}
     />

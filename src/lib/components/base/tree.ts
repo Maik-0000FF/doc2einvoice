@@ -47,7 +47,9 @@ export type TreeOutcome =
   /** The row `at` is opened or closed. */
   | { readonly kind: 'toggle'; readonly at: number; readonly open: boolean }
   /** The row `at` is chosen: the tree leads to what it stands for. */
-  | { readonly kind: 'choose'; readonly at: number };
+  | { readonly kind: 'choose'; readonly at: number }
+  /** The menu of the row `at` is opened, as a right click opens it. */
+  | { readonly kind: 'menu'; readonly at: number };
 
 /**
  * What a key does to the tree, the focus on the row `at`.
@@ -64,6 +66,7 @@ export type TreeOutcome =
  * | ArrowLeft                 | closed, or no rows within   | the row it stands in; stay    |
  * |                           |                             | where it stands in none       |
  * | Enter, Space              | any                         | chosen                        |
+ * | ContextMenu, Shift+F10    | any                         | its menu opened               |
  * | a letter or a digit       | any                         | next row starting with it,    |
  * |                           |                             | round; stay if none does      |
  * | with Ctrl, Command or Alt | any                         | none: the keys of the window  |
@@ -99,6 +102,10 @@ export function treeKey(pressed: KeyPress, at: number, rows: readonly TreeRowInf
     case 'Enter':
     case ' ':
       return { kind: 'choose', at };
+    case 'ContextMenu':
+      return { kind: 'menu', at };
+    case 'F10':
+      return pressed.shiftKey ? { kind: 'menu', at } : { kind: 'none' };
     default:
       return byLetter(pressed.key, at, rows);
   }
