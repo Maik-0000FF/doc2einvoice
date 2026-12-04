@@ -3,8 +3,12 @@
 
 // How the field of a business term shows its value and reads what is typed
 // into it, by the data type of the term: days and numbers in the notation of
-// the user, everything else as it is. The draft keeps its own form; what the
-// field cannot read without guessing, it refuses itself, with the reason.
+// the user, a code of a list in the letters its list writes it in, everything
+// else as it is. The draft keeps its own form; what the field cannot read
+// without guessing, it refuses itself, with the reason.
+//
+// Only what is typed is read here. A value found on a page is never written
+// another way: it stands in the draft as it was read.
 
 import type { Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
@@ -44,6 +48,30 @@ const AS_IT_IS: FieldForm = {
   show: (value) => value,
   read: (typed) => ({ value: typed }),
 };
+
+/**
+ * A code of a list: shown as it is, and read as its list writes it where
+ * what is typed is that code in other letters. The standard takes a code in
+ * the letters of its list only, and `de` can mean nothing but `DE`: no
+ * list has two codes that differ in their letters alone, which a test holds.
+ *
+ * | Typed                                      | Read                            |
+ * | ------------------------------------------ | ------------------------------- |
+ * | a code as its list writes it (`DE`)        | that code                       |
+ * | the code in other letters (`de`, `De`)     | the code as the list writes it  |
+ * | the code with spaces around it (` eur `)   | the code, without them          |
+ * | no code of the list (`XX`, `Germany`)      | as it is: the conversion names it |
+ * | nothing, or only spaces                    | as it is                        |
+ */
+function codeForm(codes: readonly string[]): FieldForm {
+  // The codes by their letters without case; not by the rules of a language,
+  // under which a letter of a code could turn into another.
+  const written = new Map(codes.map((code) => [code.toLowerCase(), code]));
+  return {
+    show: (value) => value,
+    read: (typed) => ({ value: written.get(typed.trim().toLowerCase()) ?? typed }),
+  };
+}
 
 function numberForm(notation: string, places: number, strict: boolean): FieldForm {
   const example = showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES);
@@ -93,13 +121,18 @@ function dayForm(notation: string): FieldForm {
  * |                                           | with more shows them all          |
  * | quantity, percentage                      | a number, its decimals as written |
  * | date                                      | a day in the short form           |
- * | code, identifier, text, reference, file   | as it is                          |
+ * | code of a list                            | as its list writes it             |
+ * | code without a list, identifier, text,    | as it is                          |
+ * | reference, file                           |                                   |
  * | none: a number that is no business term   | as it is                          |
+ *
+ * `codes` are the codes of the list of the term, where it takes codes of one.
  */
 export function fieldForm(
   dataType: DataTypeKind | undefined,
   notation: string,
   strict = false,
+  codes?: readonly string[],
 ): FieldForm {
   switch (dataType) {
     case 'amount':
@@ -111,6 +144,7 @@ export function fieldForm(
     case 'date':
       return dayForm(notation);
     case 'code':
+      return codes === undefined ? AS_IT_IS : codeForm(codes);
     case 'identifier':
     case 'text':
     case 'documentReference':
