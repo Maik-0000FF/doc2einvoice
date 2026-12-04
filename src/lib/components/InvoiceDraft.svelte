@@ -225,10 +225,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // it reports nothing.
   let fieldFocused = $state<string>();
   // The section worked in last, by the groups it stands in: that of the
-  // field or of the heading that held the focus last, the invoice itself
-  // before any did. It stays when the focus leaves the form, so that the
-  // menu that adds to it, which stands outside the form, still knows it.
-  let worksIn = $state<readonly GroupStep[]>([]);
+  // field or of the heading that held the focus last, none before any did.
+  // It stays when the focus leaves the form, so that the menu that adds to
+  // it, which stands outside the form, still knows it.
+  let worksIn = $state<readonly GroupStep[]>();
   let formPane = $state<HTMLElement>();
 
   function focusField(slot: DraftSlot): void {
@@ -322,7 +322,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldFocused = undefined;
     placeFocused = false;
     profileChosen = undefined;
-    worksIn = [];
+    worksIn = undefined;
   });
   const filterContext: FilterContext = $derived({
     visiblePage: pdfShown ? visiblePage : undefined,
@@ -488,20 +488,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What is added to: the section worked in last while the draft still has
   // it, else the invoice itself.
   //
-  // | Section worked in last                    | Added to      |
-  // | ----------------------------------------- | ------------- |
-  // | none yet                                  | the invoice   |
-  // | one that holds a place                    | that section  |
-  // | one whose last place was removed          | the invoice   |
-  // | one of the draft read before              | the invoice   |
+  // | Section worked in last                    | Added to      | Marked        |
+  // | ----------------------------------------- | ------------- | ------------- |
+  // | none yet                                  | the invoice   | none          |
+  // | one that holds a place                    | that section  | that section  |
+  // | one whose last place was removed          | the invoice   | the invoice   |
+  // | one of the draft read before              | the invoice   | none          |
   const addsTo = $derived.by(() => {
-    const key = pathKey(worksIn);
-    const held = draft?.slots.some((slot) => pathKey(slot.path.slice(0, worksIn.length)) === key);
-    return held === true ? worksIn : [];
+    const chosen = worksIn ?? [];
+    const key = pathKey(chosen);
+    const held = draft?.slots.some((slot) => pathKey(slot.path.slice(0, chosen.length)) === key);
+    return held === true ? chosen : [];
   });
 
-  // The section that is added to is marked, by its key.
-  const addsToKey = $derived(pathKey(addsTo));
+  // The section that is added to is marked, by its key, once the user chose
+  // one: a draft just read shows no frame, though the invoice is added to.
+  const addsToKey = $derived(worksIn === undefined ? undefined : pathKey(addsTo));
 
   $effect.pre(() => {
     additions =

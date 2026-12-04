@@ -22,6 +22,7 @@
 // | a press in a group within a group                 | what the inner group lacks  |
 // | any of these                                      | that section alone marked   |
 // |                                                   | as the one worked in        |
+// | a draft read, no section chosen yet               | no section marked           |
 // | a term of the invoice added, its section closed   | that section opened, the    |
 // |                                                   | field focused               |
 // | another file read while an entry is added         | no further place asked for  |
@@ -609,7 +610,8 @@ describe('InvoiceDraft and what can be added to it', () => {
       [...target.querySelectorAll('[aria-current="true"]')].map(
         (each) => each.querySelector('.section__title')?.textContent,
       );
-    expect(marked()).toEqual(['Invoice']);
+    // Nothing is marked before a section was chosen.
+    expect(marked()).toEqual([]);
 
     press(contentOf('Seller'));
     expect(labels()[0]).toBe('Seller');

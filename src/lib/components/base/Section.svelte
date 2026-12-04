@@ -75,14 +75,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * is worked in.
      *
      * A section that reports where the user works (`onenter`) also shows
-     * that it can be chosen: under the pointer it stands on the ground of
-     * what is selected, the innermost such section alone.
+     * that it can be chosen: under the pointer it stands on a quiet grey
+     * ground, the innermost such section alone. Frame and ground are grey,
+     * so that neither is taken for the focus of the keyboard or for a
+     * control that is on.
      *
      * | Section                                   | Drawn                    |
      * | ----------------------------------------- | ------------------------ |
      * | reports nothing, as in the settings       | as ever, also under the pointer |
      * | reports, the pointer elsewhere            | as ever                  |
-     * | reports, the pointer in it                | on the selected ground   |
+     * | reports, the pointer in it                | on the grey ground       |
      * | reports, the pointer in a section in it   | as ever: the inner one is lit |
      * | the one worked in                         | framed                   |
      * | the one worked in, under the pointer      | framed, on the ground    |
@@ -177,7 +179,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .section--current {
-    outline: var(--border-width) solid var(--color-accent);
+    outline: var(--border-width) solid var(--color-section-frame);
     outline-offset: var(--section-current-reach);
   }
 
