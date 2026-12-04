@@ -1416,13 +1416,6 @@ mod tests {
             }]
         );
 
-        // Lacking, it is shown with what was read, to be brought back.
-        let lacking = Converted::Problems(vec![problem(
-            Subject::Term(bt::INVOICE_NUMBER),
-            &[],
-            ProblemKind::Missing,
-        )]);
-        let view = InvoiceDraft::of(ID, &removed, &lacking);
         // Nor is a place named whose term cannot stand there: it is never
         // added again, so what was read there does not come back.
         let mut misplaced = held(Vec::new());
@@ -1435,6 +1428,13 @@ mod tests {
         );
         assert_eq!(shown(&misplaced).kept, []);
 
+        // Lacking, it is shown with what was read, to be brought back.
+        let lacking = Converted::Problems(vec![problem(
+            Subject::Term(bt::INVOICE_NUMBER),
+            &[],
+            ProblemKind::Missing,
+        )]);
+        let view = InvoiceDraft::of(ID, &removed, &lacking);
         // Shown, it is not named as kept: what was read is brought back there.
         assert_eq!(view.kept, []);
         let [slot] = view.slots.as_slice() else {
