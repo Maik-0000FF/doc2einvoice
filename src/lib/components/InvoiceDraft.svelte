@@ -530,6 +530,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             group: (identifier) => i18n.groupName(identifier),
             required: (name) => i18n.t('draft.add.required', { name }),
             further: (group) => i18n.t('draft.add.further', { group }),
+            missing: (group, index) =>
+              i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
           });
   });
 

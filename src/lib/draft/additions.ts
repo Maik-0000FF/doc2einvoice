@@ -54,6 +54,16 @@ export interface GroupOffer {
   readonly terms: readonly TermOffer[];
 }
 
+/** A further occurrence of a group that has one, as a section offers it. */
+export interface FurtherOffer extends GroupOffer {
+  /**
+   * The count of the occurrence where it fills a gap, counted from zero:
+   * the menu then names it as the one missing, not as a further one. None
+   * where it follows the last.
+   */
+  readonly fills: number | undefined;
+}
+
 /** What a section offers to add. */
 export interface Offer {
   readonly terms: readonly TermOffer[];
@@ -63,7 +73,7 @@ export interface Offer {
    * group of the section itself, where the section is an occurrence, then of
    * the groups within it.
    */
-  readonly further: readonly GroupOffer[];
+  readonly further: readonly FurtherOffer[];
 }
 
 /** The occurrences a path names: those of its groups that repeat. */
@@ -282,18 +292,22 @@ function furtherOf(
   counted: HeldAt['counted'],
   within: readonly GroupOccurrence[],
   profile: ProfileKind,
-): GroupOffer[] {
+): FurtherOffer[] {
   return STRUCTURE.groups.flatMap((group) => {
     const indices = counted.get(group.number);
     if (indices === undefined) {
       return [];
     }
     const last = Math.max(...indices.keys());
-    const gap = Array.from({ length: last }, (_each, index) => index).find(
-      (index) => !indices.has(index),
-    );
-    const index = gap ?? (indices.get(last) === true ? last + 1 : last);
-    return [groupOffer(group, [...within, { group: group.number, index }], profile)];
+    // The first count below the last that no occurrence has: the search ends
+    // there, however high the last one is.
+    let gap = 0;
+    while (gap < last && indices.has(gap)) {
+      gap += 1;
+    }
+    const fills = gap < last ? gap : undefined;
+    const index = fills ?? (indices.get(last) === true ? last + 1 : last);
+    return [{ ...groupOffer(group, [...within, { group: group.number, index }], profile), fills }];
   });
 }
 
@@ -308,6 +322,8 @@ export interface AdditionNames {
   readonly required: (name: string) => string;
   /** The name of a group, said as a further one of it. */
   readonly further: (group: string) => string;
+  /** The name of a group, said as the one missing at a count from zero. */
+  readonly missing: (group: string, index: number) => string;
 }
 
 /**
@@ -324,6 +340,7 @@ export interface AdditionNames {
  * | a group with places demanded       | one entry: choosing it adds those places        |
  * | a group with none demanded         | its name over its terms, each an entry of its own |
  * | a further occurrence of a group    | first, named as a further one; with places demanded one entry, else its terms |
+ * | one that fills a gap in the count  | named as the one missing, with its count        |
  * | further occurrences and more       | a line after them                               |
  */
 export function additionEntries(
@@ -350,7 +367,13 @@ export function additionEntries(
       : { kind: 'group', label, items: group.terms.map(termItem) };
   // The parts that have entries, a line between each two.
   const parts = [
-    offer.further.map((group) => groupEntry(group, names.further(names.group(group.identifier)))),
+    offer.further.map((group) => {
+      const name = names.group(group.identifier);
+      return groupEntry(
+        group,
+        group.fills === undefined ? names.further(name) : names.missing(name, group.fills),
+      );
+    }),
     offer.terms.map(termItem),
     offer.groups.map((group) => groupEntry(group, names.group(group.identifier))),
   ].filter((part) => part.length > 0);

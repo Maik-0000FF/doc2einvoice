@@ -147,6 +147,7 @@
   "draft.origin.added": "hinzugefügt",
   "draft.add.required": "{name} (Pflicht)",
   "draft.add.further": "Weitere: {group}",
+  "draft.add.missing": "Fehlende: {group} {number}",
   "draft.discard.label": "Löschen: {section}",
   "draft.discard.hint": "Löscht {section} mit allem darin. Vorher wird gefragt.",
   "draft.discard.title": "{section} löschen?",
