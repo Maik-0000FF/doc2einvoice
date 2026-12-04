@@ -103,7 +103,24 @@ describe('Section', () => {
     expect(heading()?.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('reports that the user came to it, by the focus or by a click', () => {
+  it('says that it is the one worked in, and only then', () => {
+    draw('fifth');
+    expect(target.querySelector('[aria-current]')).toBeNull();
+    remove();
+
+    target = document.createElement('div');
+    document.body.append(target);
+    component = mount(Section, {
+      target,
+      props: { key: 'fifth', title: 'Theme', children: ROWS, current: true },
+    });
+    flushSync();
+    expect(target.querySelector('section')?.getAttribute('aria-current')).toBe('true');
+    // It reports nothing, so it does not show that it can be chosen.
+    expect(target.querySelector('[data-section="enterable"]')).toBeNull();
+  });
+
+  it('reports that the user came to it, by the focus or by a press anywhere in it', () => {
     let focused = 0;
     target = document.createElement('div');
     document.body.append(target);
@@ -120,11 +137,14 @@ describe('Section', () => {
     });
     flushSync();
 
+    expect(target.querySelector('[data-section="enterable"]')).not.toBeNull();
     heading()?.focus();
     expect(focused).toBe(1);
-    // A click alone gives no focus here, as in some browsers.
-    heading()?.click();
+    // A press alone gives no focus here, as in some browsers.
+    heading()?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(focused).toBe(2);
+    rows()?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(focused).toBe(3);
   });
 });
 

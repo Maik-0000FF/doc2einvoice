@@ -6,6 +6,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** The levels a heading of a section can take: h2 to h6, the deepest kept below. */
   const LEVEL_TOP = 2;
   const LEVEL_DEEPEST = 6;
+
+  /** What finds a section among the elements around what was pressed. */
+  const SECTION = '[data-section]';
+  /** How a section that reports where the user works is marked, for states.css. */
+  const ENTERABLE = 'enterable';
 </script>
 
 <script lang="ts">
@@ -37,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aside,
     help,
     keepsHelpPlace = false,
+    current = false,
     onenter,
     children,
   }: {
@@ -61,9 +67,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** Whether a section without a help keeps the place of the mark free. */
     keepsHelpPlace?: boolean;
     /**
+     * The section is the one worked in: a frame stands around it, so that
+     * it is seen where something is added. The frame stands a little beyond
+     * its edge and takes no room, so that nothing moves when another section
+     * is worked in.
+     *
+     * A section that reports where the user works (`onenter`) also shows
+     * that it can be chosen: under the pointer it stands on the ground of
+     * what is selected, the innermost such section alone.
+     *
+     * | Section                                   | Drawn                    |
+     * | ----------------------------------------- | ------------------------ |
+     * | reports nothing, as in the settings       | as ever, also under the pointer |
+     * | reports, the pointer elsewhere            | as ever                  |
+     * | reports, the pointer in it                | on the selected ground   |
+     * | reports, the pointer in a section in it   | as ever: the inner one is lit |
+     * | the one worked in                         | framed                   |
+     * | the one worked in, under the pointer      | framed, on the ground    |
+     */
+    current?: boolean;
+    /**
      * The user came to the section: its heading took the focus or was
-     * clicked. Both are reported, since a click gives a button the focus in
-     * some browsers only.
+     * clicked, or the pointer was pressed anywhere in it, also where nothing
+     * stands. A section within it reports for itself and this one does not.
+     *
+     * | Done                                      | Reported by             |
+     * | ----------------------------------------- | ----------------------- |
+     * | the heading takes the focus               | the section             |
+     * | a click on the heading, no focus given    | the section             |
+     * | a press on free ground or on a row in it  | the section             |
+     * | a press in a section within it            | that section alone      |
      */
     onenter?: (() => void) | undefined;
     children: Snippet;
@@ -71,12 +104,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const id = $props.id();
   let headElement = $state<HTMLElement>();
+  let root = $state<HTMLElement>();
   // Open until the user closes it, and again once it is opened from outside.
   const open = $derived(sectionOpen(key));
   const heading = $derived(`h${String(Math.min(LEVEL_DEEPEST, Math.max(LEVEL_TOP, level)))}`);
 </script>
 
-<section class="section" aria-labelledby="{id}-title">
+<!-- The press says where the user works; it does nothing of its own. -->
+<section
+  class="section"
+  class:section--current={current}
+  aria-labelledby="{id}-title"
+  aria-current={current ? 'true' : undefined}
+  data-section={onenter === undefined ? '' : ENTERABLE}
+  bind:this={root}
+  onpointerdown={(event) => {
+    if (event.target instanceof Element && event.target.closest(SECTION) === root) {
+      onenter?.();
+    }
+  }}
+>
   <div class="section__head" bind:this={headElement}>
     <svelte:element this={heading} class="section__heading">
       <button
@@ -88,7 +135,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onfocus={onenter}
         onclick={() => {
           setSectionOpen(key, !open);
-          onenter?.();
         }}
       >
         <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
@@ -120,15 +166,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </section>
 
 <style>
+  /* The frame of the section worked in stands beyond the edge as an outline:
+     a border would move the rows. The ground under the pointer is drawn the
+     same way, with the other states (states.css); both are rounded alike. */
   .section {
     margin-top: var(--section-gap);
+    border-radius: var(--radius-md);
+  }
+
+  .section--current {
+    outline: var(--border-width) solid var(--color-accent);
+    outline-offset: var(--section-current-reach);
   }
 
   .section__head {
     display: flex;
     align-items: center;
     gap: var(--space-xs);
-    margin: 0 0 var(--space-sm);
+    margin: 0;
   }
 
   .section__heading {
@@ -180,10 +235,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-top: var(--border-width) solid var(--color-border);
   }
 
+  /* The room between the heading and the content belongs to the content: a
+     closed section is as high as its heading, so that its frame and its
+     ground under the pointer stand evenly around it. */
   .section__content {
     display: flex;
     flex-direction: column;
     gap: var(--settings-row-gap);
+    margin-top: var(--space-sm);
   }
 
   .section__content[hidden] {

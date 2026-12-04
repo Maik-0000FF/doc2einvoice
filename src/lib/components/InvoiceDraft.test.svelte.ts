@@ -18,6 +18,10 @@
 // | ------------------------------------------------- | --------------------------- |
 // | a draft read, no field touched                    | what the invoice lacks      |
 // | the focus was in a field of a group, then left    | what that group lacks       |
+// | a press on free ground of a group                 | what that group lacks       |
+// | a press in a group within a group                 | what the inner group lacks  |
+// | any of these                                      | that section alone marked   |
+// |                                                   | as the one worked in        |
 // | a term of the invoice added, its section closed   | that section opened, the    |
 // |                                                   | field focused               |
 // | another file read while an entry is added         | no further place asked for  |
@@ -576,6 +580,44 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(labels()[0]).toBe('Seller');
     expect(labels()).toContain('Seller trading name');
     expect(labels()).not.toContain('Seller name');
+  });
+
+  it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
+    const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+    const country: DraftSlot = {
+      ...SELLER_NAME,
+      number: 40,
+      term: { identifier: 'BT-40', dataType: 'code' },
+      path: [SELLER, address],
+    };
+    answers.push(drafted(67, 1, [READ_NUMBER, SELLER_NAME, country]));
+    mountDraft();
+    await readNext();
+    const contentOf = (name: string): HTMLElement | null => {
+      const heading = [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find(
+        (each) => each.querySelector('.section__title')?.textContent === name,
+      );
+      return document.getElementById(heading?.getAttribute('aria-controls') ?? '');
+    };
+    const press = (element: HTMLElement | null): void => {
+      element?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      flushSync();
+    };
+
+    /** The titles of the sections marked as worked in. */
+    const marked = (): (string | undefined)[] =>
+      [...target.querySelectorAll('[aria-current="true"]')].map(
+        (each) => each.querySelector('.section__title')?.textContent,
+      );
+    expect(marked()).toEqual(['Invoice']);
+
+    press(contentOf('Seller'));
+    expect(labels()[0]).toBe('Seller');
+    expect(marked()).toEqual(['Seller']);
+
+    press(contentOf('Seller postal address'));
+    expect(labels()[0]).toBe('Seller postal address');
+    expect(marked()).toEqual(['Seller postal address']);
   });
 
   it('adds the places of an entry, opens their section and focuses the first field', async () => {

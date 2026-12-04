@@ -500,6 +500,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return held === true ? worksIn : [];
   });
 
+  // The section that is added to is marked, by its key.
+  const addsToKey = $derived(pathKey(addsTo));
+
   $effect.pre(() => {
     additions =
       draft === undefined
@@ -1071,6 +1074,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       aside={sectionAside(inner)}
       help={groupHelpOf(inner)}
       keepsHelpPlace
+      current={inner.key === addsToKey}
       onenter={() => {
         worksIn = inner.path;
       }}
@@ -1223,6 +1227,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 aside={sectionAside(section)}
                 help={groupHelpOf(section)}
                 keepsHelpPlace
+                current={section.key === addsToKey}
                 onenter={() => {
                   worksIn = section.path;
                 }}

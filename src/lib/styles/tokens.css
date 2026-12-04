@@ -133,6 +133,9 @@
   --settings-label-width: 9.375rem;
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
+  /* The section worked in (Section.svelte): how far its frame, and the ground
+     of a section under the pointer, stand beyond its edge. */
+  --section-current-reach: var(--space-xs);
   /* A colour field (Swatches.svelte): 34 px, the colour inset by 2, the one
      chosen ringed by 2 in the accent, as the model draws it. */
   --swatch-size: 2.125rem;

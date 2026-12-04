@@ -203,6 +203,16 @@
   opacity: var(--disabled-opacity);
 }
 
+/* A section the user can work in (Section.svelte, `data-section="enterable"`)
+   is no control, but shows under the pointer that it can be chosen: on the
+   ground of what is selected, the innermost such section alone. The ground
+   reaches beyond its edge as a shadow of the same colour, so that nothing
+   moves. */
+[data-section='enterable']:hover:not(:has([data-section='enterable']:hover)) {
+  background: var(--color-selected);
+  box-shadow: 0 0 0 var(--section-current-reach) var(--color-selected);
+}
+
 /* Running goes before disabled: the control stays as it is, busy. */
 [data-control][aria-busy='true'] {
   cursor: progress;
