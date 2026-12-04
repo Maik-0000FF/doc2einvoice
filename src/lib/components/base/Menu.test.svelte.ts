@@ -13,6 +13,8 @@
 // | clicks beside the menu                | closed                                 |
 // | moves the focus out of the menu       | closed                                 |
 // | ticks an entry to tick                | chosen, stays open                     |
+// | its entries fewer while open          | the keys on the last that is left      |
+// | its entries none while open           | closed, focus back on the button       |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -374,5 +376,60 @@ describe('Menu as a context menu', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(items()).toHaveLength(4);
+  });
+});
+
+describe('Menu whose entries change while it is open', () => {
+  let shown = $state<readonly MenuEntry<Id>[]>(ENTRIES);
+  let place: HTMLElement;
+  let changing: ReturnType<typeof mount> | undefined;
+
+  beforeEach(() => {
+    shown = ENTRIES;
+    place = document.createElement('div');
+    document.body.append(place);
+    changing = mount(Menu, {
+      target: place,
+      props: {
+        label: 'Changing',
+        get entries() {
+          return shown;
+        },
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (changing !== undefined) {
+      void unmount(changing);
+    }
+    place.remove();
+  });
+
+  const button = (): HTMLButtonElement | null => place.querySelector('button');
+  const items = (): HTMLElement[] => [...place.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  it('keeps the keys on the last entry where fewer are left', () => {
+    button()?.click();
+    flushSync();
+    press('End');
+    expect(document.activeElement?.textContent).toContain('Quit');
+
+    shown = ENTRIES.slice(0, 2);
+    flushSync();
+    expect(items()).toHaveLength(2);
+    expect(document.activeElement).toBe(items()[1]);
+  });
+
+  it('closes where none is left, with the focus back on its button', () => {
+    button()?.click();
+    flushSync();
+
+    shown = [];
+    flushSync();
+    expect(items()).toHaveLength(0);
+    expect(document.activeElement).toBe(button());
   });
 });

@@ -31,13 +31,16 @@
 // |                                           | at its place                      |
 // | a right press and click on the row of     | stays open, the focus in it       |
 // | the open menu                             |                                   |
-// | a right click on a row offering nothing   | left to the window, no menu, the  |
-// |                                           | focus stays                       |
+// | a right click or Shift+F10 on a row       | left to the window, no menu, the  |
+// | offering nothing                          | focus stays; the row says no menu |
+// | a click beside the open menu              | closed, the focus where it went   |
+// | the tree loses its menu while it is open  | taken down, the focus on the row  |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MenuEntry } from './menu.ts';
+import { asksForMenu, MAIN_BUTTON, SECONDARY_BUTTON } from './pointer.ts';
 import type { TreeRow } from './tree.ts';
 import Tree from './Tree.svelte';
 
@@ -51,6 +54,7 @@ let scrolled: string[];
 let menu = $state<
   | {
       label: (row: TreeRow<unknown>) => string;
+      offers?: (id: unknown) => boolean;
       entries: (id: unknown) => readonly MenuEntry<unknown>[];
       onchoose: (id: unknown, choice: unknown) => void;
     }
@@ -276,11 +280,10 @@ describe('Tree and the menu as the rows change', () => {
     menu = {
       label: (each) => `Actions for ${each.label}`,
       // The invoice offers nothing.
+      offers: (id) => id !== 'Invoice',
       entries: (id) => {
         made.push(String(id));
-        return id === 'Invoice'
-          ? []
-          : [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }];
+        return [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }];
       },
       onchoose: (id, choice) => {
         chosen.push([String(id), String(choice)]);
@@ -354,18 +357,63 @@ describe('Tree and the menu as the rows change', () => {
       new PointerEvent('pointerdown', { button: 2, bubbles: true, cancelable: true }),
     );
     flushSync();
+    // The press does not move the focus out of the menu either.
+    const down = new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true });
+    seller?.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
     rightClick(seller);
     expect(menuItems()).toHaveLength(1);
     expect(document.activeElement).toBe(entry);
     expect(left).toBe(false);
   });
 
-  it('leaves a right click on a row offering nothing to the window', () => {
+  it('leaves a right click or Shift+F10 on a row offering nothing to the window', () => {
     drawn()[2]?.focus();
     const event = rightClick(drawn()[0]);
 
     expect(event.defaultPrevented).toBe(false);
     expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement).toBe(drawn()[2]);
+    expect(drawn()[0]?.hasAttribute('aria-haspopup')).toBe(false);
+    expect(drawn()[1]?.getAttribute('aria-haspopup')).toBe('menu');
+
+    const invoice = drawn()[0];
+    invoice?.focus();
+    const key = new KeyboardEvent('keydown', {
+      key: 'F10',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    invoice?.dispatchEvent(key);
+    flushSync();
+    expect(key.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
+  });
+
+  it('leaves the focus where a click beside the menu put it, also nowhere', async () => {
+    rightClick(drawn()[1]);
+    const beside = document.createElement('div');
+    document.body.append(beside);
+
+    // A press on what takes no focus leaves it nowhere, as in a window.
+    beside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    flushSync();
+    await settle();
+    expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement).toBe(document.body);
+    beside.remove();
+  });
+
+  it('gives the focus to the row when the tree loses its menu while it is open', async () => {
+    rightClick(drawn()[2]);
+    expect(menuItems()).toHaveLength(1);
+
+    menu = undefined;
+    flushSync();
+    await settle();
+    expect(target.querySelector('.menu')).toBeNull();
     expect(document.activeElement).toBe(drawn()[2]);
   });
 });
@@ -382,5 +430,18 @@ describe('Tree and the focus its owner gives', () => {
     rows = [];
     flushSync();
     expect(tree.focus()).toBe(false);
+  });
+});
+
+// The table of asksForMenu (pointer.ts), row by row.
+describe('asksForMenu', () => {
+  it.each<[string, number, boolean, boolean, boolean]>([
+    ['the secondary button', SECONDARY_BUTTON, false, false, true],
+    ['the main button with Ctrl on macOS', MAIN_BUTTON, true, true, true],
+    ['the main button with Ctrl elsewhere', MAIN_BUTTON, true, false, false],
+    ['the main button alone', MAIN_BUTTON, false, true, false],
+    ['another button', 1, false, false, false],
+  ])('%s', (_name, button, ctrlKey, mac, asks) => {
+    expect(asksForMenu({ button, ctrlKey }, mac)).toBe(asks);
   });
 });

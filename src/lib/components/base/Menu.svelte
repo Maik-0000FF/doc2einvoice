@@ -33,6 +33,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds the focus                      | button                            |
   // | opened from outside a second time    | what was remembered the first     |
   // | while open                           | time stays                        |
+  // | its entries fewer while open         | the keys on the last where the    |
+  // |                                      | one they were on is gone          |
+  // | its entries none while open          | closes, the focus back            |
   //
   // A context menu (`opensAt` given) has no button: its owner opens it from
   // outside, at an element of its own, as a tree at the row a right click
@@ -49,6 +52,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | closed, hands it on               |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
+  import { untrack } from 'svelte';
 
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
@@ -101,7 +105,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opensAt?: HTMLElement | undefined;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
-    /** Told when the menu closes, whatever closed it, once the focus is handed back. */
+    /**
+     * Told once the menu closed, whatever closed it: after the focus went
+     * back where it goes back, and after an entry chosen was done.
+     */
     onclose?: (() => void) | undefined;
   } = $props();
 
@@ -130,7 +137,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // key: it goes back there, not to the button, which may stand far from it.
   let cameFrom: HTMLElement | undefined;
 
-  function close(back: boolean): void {
+  function close(back: boolean, told = true): void {
     open = false;
     at = -1;
     const origin = cameFrom;
@@ -138,7 +145,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (back) {
       giveBack(origin);
     }
-    onclose?.();
+    if (told) {
+      onclose?.();
+    }
   }
 
   // The focus back where it stood before, else on the button, or for a
@@ -185,10 +194,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     if (item.check === undefined) {
-      close(true);
+      close(true, false);
+      onchoose(item.id);
+      onclose?.();
+      return;
     }
     onchoose(item.id);
   }
+
+  // Entries that change while the menu is open: the keys stay on the last
+  // where fewer are left, and a menu left without one closes.
+  $effect.pre(() => {
+    if (!open) {
+      return;
+    }
+    const count = items.length;
+    untrack(() => {
+      if (count === 0) {
+        close(true);
+      } else if (at >= count) {
+        at = count - 1;
+      }
+    });
+  });
 
   // The entry the keys are on takes the focus, once it is drawn.
   $effect(() => {

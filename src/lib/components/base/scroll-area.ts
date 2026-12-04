@@ -28,6 +28,7 @@ import type { Attachment } from 'svelte/attachments';
 import { millisecondsOf } from '#lib/styles/time.ts';
 
 import { scrolledBy, thumbOn } from './scroll-bar.ts';
+import { MAIN_BUTTON } from './pointer.ts';
 
 /** The ways an area scrolls: down, across, or both. */
 export type ScrollAxes = 'y' | 'x' | 'both';
@@ -193,7 +194,7 @@ export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
     const ends: (() => void)[] = bars.map((bar) => {
       const y = bar.axis === 'y';
       const onpointerdown = (event: PointerEvent): void => {
-        if (event.button !== 0) {
+        if (event.button !== MAIN_BUTTON) {
           return;
         }
         event.preventDefault();

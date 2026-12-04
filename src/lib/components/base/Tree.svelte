@@ -32,33 +32,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menu of a row. The tree has one, drawn only while it is open, at
   // the row it was asked at; the tree keeps the key of that row alone and
   // reads the row afresh, so that its entries and what is chosen are those
-  // of the row as it stands now.
+  // of the row as it stands now. Where the focus goes when the menu closes
+  // is the menu's to say (Menu.svelte); the tree hands it on only where the
+  // menu was taken away under it.
   //
-  // | What happens                           | The menu                          |
-  // | -------------------------------------- | --------------------------------- |
-  // | a right click on a row, or the key of  | opens below the row, its entries  |
-  // | the context menu or Shift+F10 on it    | made now, the focus on the first  |
-  // | the same, the row offers no entry      | does not open; the right click is |
-  // |                                        | left to the window, the focus     |
-  // |                                        | stays where it is                 |
-  // | a right click on its row while open    | stays open, nothing flickers      |
-  // | a right click on another row while     | opens at that row                 |
-  // | open                                   |                                   |
-  // | a key or a right click in it           | its own (Menu.svelte)             |
-  // | it closes                              | taken down; the focus back on the |
-  // |                                        | row, or where it stood before     |
-  // | the drafts changes while it is open    | entries and choice of the row as  |
-  // |                                        | it stands now                     |
-  // | its row goes while it is open          | closes; the focus on the row now  |
-  // |                                        | at its place                      |
-  // | a row of a tree with a menu            | says so to assistive technology   |
+  // | What happens                           | The menu                 | The focus           |
+  // | -------------------------------------- | ------------------------ | ------------------- |
+  // | a right click, Ctrl+click on macOS,    | opens below the row, its | on its first entry  |
+  // | the key of the context menu or         | entries made now         |                     |
+  // | Shift+F10 on a row                     |                          |                     |
+  // | the same on a row that offers nothing  | does not open; the click | stays               |
+  // |                                        | or key is the window's   |                     |
+  // | the same on its row while it is open   | stays open               | stays in it: the    |
+  // |                                        |                          | press does not move |
+  // |                                        |                          | it                  |
+  // | the same on another row while open     | opens at that row        | on its first entry  |
+  // | Escape, or an entry chosen             | closes, taken down       | back on the row     |
+  // | a click beside it, the focus leaving   | closes, taken down       | stays where it went |
+  // | it, the window losing the focus        |                          |                     |
+  // | its entries fewer or none while open   | as Menu.svelte says      | as Menu.svelte says |
+  // | the draft changes while it is open     | entries and choice of    | stays               |
+  // |                                        | the row as it stands now |                     |
+  // | its row goes while it is open          | taken down               | on the row now at   |
+  // |                                        |                          | its place           |
+  // | the tree has no menu any more while it | taken down               | on the row now at   |
+  // | is open                                |                          | its place           |
+  // | a row that offers something            | it says so to assistive  |                     |
+  // |                                        | technology               |                     |
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { flushSync, tick, untrack } from 'svelte';
 
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
-  import { itemsOf, type MenuEntry } from './menu.ts';
+  import type { MenuEntry } from './menu.ts';
+  import { MAC_OS } from './actions.ts';
+  import { asksForMenu } from './pointer.ts';
   import { rowName, treeKey, type TreeRow } from './tree.ts';
 
   const {
@@ -79,14 +88,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shown?: string | undefined;
     ontoggle: (id: Id, open: boolean) => void;
     onchoose: (id: Id) => void;
-    /**
-     * What can be done with a row, from its menu, which every row then has;
-     * the tree has none without.
-     */
+    /** What can be done with a row, from its menu; the tree has none without. */
     menu?:
       | {
           /** The name of the menu of a row, for assistive technology. */
           readonly label: (row: TreeRow<Id>) => string;
+          /**
+           * Whether a row offers anything, asked before its entries are
+           * made; every row does where this is not given.
+           */
+          readonly offers?: (id: Id) => boolean;
           readonly entries: (id: Id) => readonly MenuEntry<Choice>[];
           readonly onchoose: (id: Id, choice: Choice) => void;
         }
@@ -94,22 +105,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   // The menu while it is open, the key of its row, and the elements of the
-  // rows by their keys, to open the menu below one.
+  // rows by their keys, to open the menu below one; a row taken down leaves
+  // null behind.
   let menuView = $state<{ openMenu: () => void }>();
   let menuKey = $state<string>();
-  const rowElements: Record<string, HTMLElement | undefined> = $state({});
+  const rowElements: Record<string, HTMLElement | null | undefined> = $state({});
   const menuRow = $derived(
     menuKey === undefined ? undefined : rows.find((row) => row.key === menuKey),
   );
+  const menuAt = $derived(menuRow === undefined ? undefined : rowElements[menuRow.key]);
+
+  function offers(row: TreeRow<Id>): boolean {
+    return menu !== undefined && (menu.offers?.(row.id) ?? true);
+  }
 
   let list = $state<HTMLElement>();
   // The key of the row the keys are on: it keeps the place of the Tab key;
   // and where it stood, for when that row is gone.
   let onKey = $state<string>();
   let onPosition = 0;
-
-  /** The button of the pointer a right click is made with. */
-  const RIGHT_BUTTON = 2;
 
   /** What finds a row of the tree among its elements. */
   const ROW = '[role="treeitem"]';
@@ -154,11 +168,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return true;
   }
 
-  // Opens the menu at a row, with the focus first on the row, so that it
-  // goes back there when the menu closes. Returns whether it opened.
+  // Opens the menu at a row, with the focus first on the row, so that the
+  // menu gives it back there. Returns whether the row has a menu: where it
+  // offers nothing, the click or the key is left to the window.
   function openMenuAt(position: number): boolean {
     const row = rows[position];
-    if (menu === undefined || row === undefined || itemsOf(menu.entries(row.id)).length === 0) {
+    if (row === undefined || !offers(row)) {
       return false;
     }
     if (menuKey === row.key) {
@@ -174,16 +189,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return true;
   }
 
-  // The menu closed: it is taken down once what was chosen in it is done,
-  // unless it opened at another row meanwhile. Where the focus went
-  // nowhere, as when the row it stood on went, it goes to the row now at
-  // its place.
-  async function menuClosed(): Promise<void> {
-    const closed = menuKey;
-    await tick();
-    if (menuKey !== closed) {
-      return;
-    }
+  // The menu was taken away under the focus, its row gone or the menu of
+  // the tree: the focus goes to the row now at its place, where it went
+  // nowhere.
+  async function menuTakenAway(): Promise<void> {
     menuKey = undefined;
     await tick();
     const active = document.activeElement;
@@ -192,11 +201,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // The row of the open menu went: the menu closes with it.
   $effect.pre(() => {
-    if (menuKey !== undefined && menuRow === undefined) {
+    if (menuKey !== undefined && (menu === undefined || menuAt === undefined || menuAt === null)) {
       untrack(() => {
-        void menuClosed();
+        void menuTakenAway();
       });
     }
   });
@@ -204,6 +212,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function onkeydown(event: KeyboardEvent): void {
     const outcome = treeKey(event, at, rows);
     if (outcome.kind === 'none') {
+      return;
+    }
+    if (outcome.kind === 'menu') {
+      if (openMenuAt(outcome.at)) {
+        event.preventDefault();
+      }
       return;
     }
     event.preventDefault();
@@ -220,9 +234,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'choose':
         onchoose(row.id);
-        return;
-      case 'menu':
-        openMenuAt(outcome.at);
     }
   }
 
@@ -268,13 +279,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
         standOn(position);
         onchoose(row.id);
       }}
-      aria-haspopup={menu === undefined ? undefined : 'menu'}
+      aria-haspopup={offers(row) ? 'menu' : undefined}
       bind:this={rowElements[row.key]}
       onpointerdown={(event: PointerEvent) => {
-        // A right press on the row of the open menu is no press beside it:
-        // the menu stays, and the right click that follows keeps it.
-        if (event.button === RIGHT_BUTTON && menuKey === row.key) {
+        // A press for the menu on the row of the open menu is no press
+        // beside it: the menu stays, and the click that follows keeps it.
+        if (menuKey === row.key && asksForMenu(event, MAC_OS)) {
           event.stopPropagation();
+        }
+      }}
+      onmousedown={(event: MouseEvent) => {
+        // Nor does it take the focus out of the menu.
+        if (menuKey === row.key && asksForMenu(event, MAC_OS)) {
+          event.preventDefault();
         }
       }}
       oncontextmenu={(event: MouseEvent) => {
@@ -306,17 +323,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </li>
   {/each}
 </ul>
-{#if menu !== undefined && menuRow !== undefined}
+{#if menu !== undefined && menuRow !== undefined && menuAt !== undefined && menuAt !== null}
   <Menu
     bind:this={menuView}
     label={menu.label(menuRow)}
-    opensAt={rowElements[menuRow.key]}
+    opensAt={menuAt}
     entries={menu.entries(menuRow.id)}
     onchoose={(choice: Choice) => {
       menu.onchoose(menuRow.id, choice);
     }}
     onclose={() => {
-      void menuClosed();
+      menuKey = undefined;
     }}
   />
 {/if}

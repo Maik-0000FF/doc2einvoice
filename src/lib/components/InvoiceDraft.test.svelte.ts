@@ -1078,6 +1078,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
     settings.show({ outlineShown: false });
     flushSync();
+    expect(target.querySelector('[role="tree"]')).toBeNull();
     press('Delete');
     await vi.runAllTimersAsync();
 

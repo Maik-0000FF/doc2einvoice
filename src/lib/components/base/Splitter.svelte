@@ -27,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the least widths given change                 | its bounds measured anew     |
   import { onDestroy } from 'svelte';
 
+  import { MAIN_BUTTON } from './pointer.ts';
   import { shareAt, shareBounds, shareOfKey, SPLIT_SETTLE_MS, type SplitSpan } from './split.ts';
 
   let {
@@ -148,7 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onpointerdown(event: PointerEvent): void {
-    if (event.button !== 0) {
+    if (event.button !== MAIN_BUTTON) {
       return;
     }
     before = share;

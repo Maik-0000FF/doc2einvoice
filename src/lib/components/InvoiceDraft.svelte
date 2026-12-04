@@ -1959,12 +1959,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* The space below the last section holds the frame of the section worked
+     in, which stands beyond its edge: the area would cut it off there. */
   .draft__form {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
     padding-inline: var(--form-inset);
+    padding-block-end: var(--form-inset);
     min-width: 0;
     min-height: 0;
   }
