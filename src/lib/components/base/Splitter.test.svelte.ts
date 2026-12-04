@@ -16,6 +16,7 @@
 import { flushSync, mount, unmount, untrack } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
+import { MAIN_BUTTON } from './pointer.ts';
 import { SPLIT_SETTLE_MS } from './split.ts';
 import Splitter from './Splitter.svelte';
 
@@ -76,7 +77,13 @@ function press(key: string): void {
 
 function pointer(type: string, clientX: number): void {
   separator().dispatchEvent(
-    new PointerEvent(type, { clientX, button: 0, pointerId: 1, bubbles: true, cancelable: true }),
+    new PointerEvent(type, {
+      clientX,
+      button: MAIN_BUTTON,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+    }),
   );
   flushSync();
 }

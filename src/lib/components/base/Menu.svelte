@@ -33,8 +33,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds the focus                      | button                            |
   // | opened from outside a second time    | what was remembered the first     |
   // | while open                           | time stays                        |
-  // | its entries fewer while open         | the keys on the last where the    |
-  // |                                      | one they were on is gone          |
+  // | its entries change while open        | the focus on the entry the keys   |
+  // |                                      | are on, drawn anew; on the last   |
+  // |                                      | where fewer are left              |
   // | its entries none while open          | closes, the focus back            |
   //
   // A context menu (`opensAt` given) has no button: its owner opens it from
@@ -50,6 +51,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | element, if that is still there   |
   // | closed, neither is there any more    | nowhere: the owner, told that it  |
   // |                                      | closed, hands it on               |
+  // | the window loses the focus           | closes, the focus back as after   |
+  // |                                      | Escape, so that coming back to    |
+  // |                                      | the window lands there            |
+  // | asked whether it holds the focus     | whether an element in it does     |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
   import { untrack } from 'svelte';
@@ -218,12 +223,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     });
   });
 
-  // The entry the keys are on takes the focus, once it is drawn.
+  // The entry the keys are on takes the focus, once it is drawn, and again
+  // when the entries are drawn anew.
   $effect(() => {
-    if (open && at >= 0) {
+    if (open && at >= 0 && items.length > 0) {
       list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
+
+  /** Whether an element of the menu holds the focus, as its open list. */
+  export function holdsFocus(): boolean {
+    return root?.contains(document.activeElement) === true;
+  }
 
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {
@@ -343,7 +354,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     escape={false}
     onclose={(closing: Closing) => {
       if (open) {
-        close(closing.back);
+        // A context menu stands in no place of its own to come back to: the
+        // window coming back lands where its menu was asked at.
+        close(closing.back || (opensAt !== undefined && closing.why === 'blur'));
       }
     }}
     bind:element={list}

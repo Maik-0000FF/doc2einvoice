@@ -30,7 +30,8 @@ export function fieldPosition(within: Element | undefined, mark: string): number
  *
  * | Fields within the element          | Done                      |
  * | ---------------------------------- | ------------------------- |
- * | one has the mark                   | its control focused: true |
+ * | one has the mark                   | its control focused, the  |
+ * |                                    | field in view: true       |
  * | none has it, or there is no element | nothing: false           |
  * | the field has no control           | nothing: false            |
  */
@@ -45,7 +46,8 @@ export function focusMarkedField(within: Element | undefined, mark: string): boo
  *
  * | Position                           | Done                             |
  * | ---------------------------------- | -------------------------------- |
- * | of a field                         | its control focused: true        |
+ * | of a field                         | its control focused, the field   |
+ * |                                    | in view: true                    |
  * | beyond the last field              | the control of the last: true    |
  * | negative, or there is no field     | nothing: false                   |
  */
@@ -54,8 +56,15 @@ export function focusFieldAt(within: Element | undefined, position: number): boo
   return focusOf(position < 0 ? undefined : (fields[position] ?? fields.at(-1)));
 }
 
+// The control takes the focus, and the whole field is brought into view,
+// its name and what is said below it with it: the focus alone would bring
+// only the control and leave the rest cut off at the edge of the form.
 function focusOf(field: HTMLElement | undefined): boolean {
   const control = field?.querySelector<HTMLElement>(FIELD_CONTROL);
-  control?.focus();
-  return control !== null && control !== undefined;
+  if (field === undefined || control === null || control === undefined) {
+    return false;
+  }
+  control.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'nearest' });
+  return true;
 }

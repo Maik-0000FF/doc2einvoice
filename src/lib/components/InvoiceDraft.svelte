@@ -1774,6 +1774,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <Tree
           bind:this={outlineView}
           label={i18n.t('draft.outline')}
+          onleave={() => {
+            formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
+          }}
           rows={outlineTree}
           selected={outlineAt}
           shown={outlineAt}
@@ -1960,7 +1963,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The space below the last section holds the frame of the section worked
-     in, which stands beyond its edge: the area would cut it off there. */
+     in, which stands beyond its edge: the area would cut it off there. A
+     field brought into view keeps the same space to the edges. */
   .draft__form {
     display: flex;
     flex-direction: column;
@@ -1968,6 +1972,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-md);
     padding-inline: var(--form-inset);
     padding-block-end: var(--form-inset);
+    scroll-padding-block: var(--form-inset);
     min-width: 0;
     min-height: 0;
   }

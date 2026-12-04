@@ -25,16 +25,17 @@
 // | the owner gives the focus, rows or none   | on the row: true; none: false     |
 // | a row with a menu                         | named by its own name alone       |
 // | the menu closed                           | taken down: no entry made after   |
-// | the row changes while the menu is open    | the choice goes with the row as   |
-// |                                           | it stands now                     |
+// | the rows change while the menu is open    | closed, the focus on its row      |
 // | the row goes while the menu is open       | closed, the focus on the row now  |
 // |                                           | at its place                      |
-// | a right press and click on the row of     | stays open, the focus in it       |
-// | the open menu                             |                                   |
-// | a right click or Shift+F10 on a row       | left to the window, no menu, the  |
-// | offering nothing                          | focus stays; the row says no menu |
+// | no row is left to take the focus          | the owner told                    |
+// | the tree loses its menu while it is open  | closed, the focus on the row      |
+// | another right click on the row of the     | closed and opened anew, the focus |
+// | open menu                                 | on its first entry                |
+// | the window loses the focus                | closed, the focus on the row      |
 // | a click beside the open menu              | closed, the focus where it went   |
-// | the tree loses its menu while it is open  | taken down, the focus on the row  |
+// | a right click or Shift+F10 on a row       | left to the window, no menu, the  |
+// | offering nothing                          | focus stays                       |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,7 +55,6 @@ let scrolled: string[];
 let menu = $state<
   | {
       label: (row: TreeRow<unknown>) => string;
-      offers?: (id: unknown) => boolean;
       entries: (id: unknown) => readonly MenuEntry<unknown>[];
       onchoose: (id: unknown, choice: unknown) => void;
     }
@@ -274,16 +274,17 @@ function outside(): void {
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
-describe('Tree and the menu as the rows change', () => {
+describe('Tree and how its menu opens and closes', () => {
   beforeEach(() => {
     made = [];
     menu = {
       label: (each) => `Actions for ${each.label}`,
       // The invoice offers nothing.
-      offers: (id) => id !== 'Invoice',
       entries: (id) => {
         made.push(String(id));
-        return [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }];
+        return id === 'Invoice'
+          ? []
+          : [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }];
       },
       onchoose: (id, choice) => {
         chosen.push([String(id), String(choice)]);
@@ -321,19 +322,21 @@ describe('Tree and the menu as the rows change', () => {
     // Nothing of the menu stays in the document.
     expect(target.querySelector('.menu')).toBeNull();
     expect(made).toHaveLength(before);
+    expect(document.activeElement).toBe(drawn()[1]);
   });
 
-  it('chooses for the row as it stands now', async () => {
+  it('closes when the rows change, with the focus on its row', async () => {
     rightClick(drawn()[1]);
-    rows = rows.map((each) => (each.key === 'Seller' ? { ...each, id: 'Seller, changed' } : each));
+    rows = rows.map((each) => ({ ...each }));
     flushSync();
-
-    menuItems()[0]?.click();
     await settle();
-    expect(chosen).toEqual([['Seller, changed', 'delete']]);
+
+    expect(menuItems()).toHaveLength(0);
+    expect(chosen).toEqual([]);
+    expect(document.activeElement).toBe(drawn()[1]);
   });
 
-  it('closes when its row goes, and gives the focus to the row now at its place', async () => {
+  it('closes when its row goes, with the focus on the row now at its place', async () => {
     rightClick(drawn()[2]);
     expect(menuItems()).toHaveLength(1);
 
@@ -344,51 +347,66 @@ describe('Tree and the menu as the rows change', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Lines');
   });
 
-  it('stays open on a right press and click on its own row', () => {
-    const seller = drawn()[1];
-    rightClick(seller);
-    const entry = menuItems()[0];
-    let left = false;
-    seller?.addEventListener('focus', () => {
-      left = true;
+  it('tells the owner where no row is left to take the focus', async () => {
+    const left = vi.fn();
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    component = mount(Tree, {
+      target,
+      props: {
+        label: 'Outline',
+        get rows() {
+          return rows;
+        },
+        get menu() {
+          return menu;
+        },
+        ontoggle: vi.fn(),
+        onchoose: vi.fn(),
+        onleave: left,
+      },
     });
-
-    seller?.dispatchEvent(
-      new PointerEvent('pointerdown', { button: 2, bubbles: true, cancelable: true }),
-    );
     flushSync();
-    // The press does not move the focus out of the menu either.
-    const down = new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true });
-    seller?.dispatchEvent(down);
-    expect(down.defaultPrevented).toBe(true);
-    rightClick(seller);
-    expect(menuItems()).toHaveLength(1);
-    expect(document.activeElement).toBe(entry);
-    expect(left).toBe(false);
+    rightClick(drawn()[1]);
+
+    rows = [];
+    flushSync();
+    await settle();
+    expect(left).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves a right click or Shift+F10 on a row offering nothing to the window', () => {
-    drawn()[2]?.focus();
-    const event = rightClick(drawn()[0]);
-
-    expect(event.defaultPrevented).toBe(false);
-    expect(menuItems()).toHaveLength(0);
-    expect(document.activeElement).toBe(drawn()[2]);
-    expect(drawn()[0]?.hasAttribute('aria-haspopup')).toBe(false);
-    expect(drawn()[1]?.getAttribute('aria-haspopup')).toBe('menu');
-
-    const invoice = drawn()[0];
-    invoice?.focus();
-    const key = new KeyboardEvent('keydown', {
-      key: 'F10',
-      shiftKey: true,
-      bubbles: true,
-      cancelable: true,
-    });
-    invoice?.dispatchEvent(key);
+  it('closes when the tree loses its menu, with the focus on the row', async () => {
+    rightClick(drawn()[2]);
+    menu = undefined;
     flushSync();
-    expect(key.defaultPrevented).toBe(false);
+    await settle();
+
+    expect(target.querySelector('.menu')).toBeNull();
+    expect(document.activeElement).toBe(drawn()[2]);
+  });
+
+  it('opens anew at its own row on another right click, the focus on its first entry', () => {
+    const seller = drawn()[1];
+    rightClick(seller);
+    // A press for the menu is a press beside the open one: it closes.
+    seller?.dispatchEvent(
+      new PointerEvent('pointerdown', { button: SECONDARY_BUTTON, bubbles: true }),
+    );
+    flushSync();
+    rightClick(seller);
+
+    expect(menuItems()).toHaveLength(1);
+    expect(document.activeElement).toBe(menuItems()[0]);
+  });
+
+  it('gives the focus back to the row when the window loses it', () => {
+    rightClick(drawn()[1]);
+    window.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+
     expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement).toBe(drawn()[1]);
   });
 
   it('leaves the focus where a click beside the menu put it, also nowhere', async () => {
@@ -406,15 +424,26 @@ describe('Tree and the menu as the rows change', () => {
     beside.remove();
   });
 
-  it('gives the focus to the row when the tree loses its menu while it is open', async () => {
-    rightClick(drawn()[2]);
-    expect(menuItems()).toHaveLength(1);
+  it('leaves a right click or Shift+F10 on a row offering nothing to the window', () => {
+    drawn()[2]?.focus();
+    const event = rightClick(drawn()[0]);
 
-    menu = undefined;
-    flushSync();
-    await settle();
-    expect(target.querySelector('.menu')).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
     expect(document.activeElement).toBe(drawn()[2]);
+
+    const invoice = drawn()[0];
+    invoice?.focus();
+    const key = new KeyboardEvent('keydown', {
+      key: 'F10',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    invoice?.dispatchEvent(key);
+    flushSync();
+    expect(key.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
   });
 });
 
