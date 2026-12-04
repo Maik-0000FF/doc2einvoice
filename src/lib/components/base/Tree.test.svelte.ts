@@ -18,8 +18,9 @@
 // | the rows drawn, no menu opened            | no entry made                     |
 // | a right click in the open menu, or the    | the menu stays open               |
 // | one sent after the key that opened it     |                                   |
-// | the menu closed after the button opened   | the focus on the row              |
-// | it                                        |                                   |
+// | the menu closed after a right click       | the focus on the row              |
+// | a row with a menu                         | no button for it, the menu opens  |
+// |                                           | from the row alone                |
 // | a row with a menu                         | named by its own name alone       |
 
 import { flushSync, mount, unmount } from 'svelte';
@@ -204,12 +205,8 @@ describe('Tree and the menu of a row', () => {
     expect(tabStop()).toBe('Buyer');
   });
 
-  it('gives every row a button out of the Tab order, and makes no entry before it opens', () => {
-    const buttons = drawn().map((each) => each.querySelector('button[aria-haspopup="menu"]'));
-
-    expect(buttons.every((each) => each !== null)).toBe(true);
-    expect(buttons[1]?.getAttribute('aria-label')).toBe('Actions for Seller');
-    expect(buttons[1]?.getAttribute('tabindex')).toBe('-1');
+  it('gives a row no button for its menu, and makes no entry before it opens', () => {
+    expect(target.querySelectorAll('button')).toHaveLength(0);
     expect(made).toEqual([]);
   });
 
@@ -239,10 +236,13 @@ describe('Tree and the menu of a row', () => {
     expect(left).toBe(false);
   });
 
-  it('gives the focus back to the row once a menu its button opened closes', () => {
-    drawn()[1]?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click();
+  it('gives the focus back to the row once a menu a right click opened closes', () => {
+    drawn()[1]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     flushSync();
     expect(entries()).toHaveLength(1);
+    expect(target.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe(
+      'Actions for Seller',
+    );
 
     entries()[0]?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),

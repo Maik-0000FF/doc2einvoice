@@ -33,8 +33,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds the focus                      | button                            |
   // | opened from outside a second time    | what was remembered the first     |
   // | while open                           | time stays                        |
-  // | closed with the focus going back,    | the focus to where the owner says |
-  // | the owner says where (`onback`)      | in place of the button            |
+  // | without a button, opened from        | stands at the end of what is      |
+  // | outside                              | around it, as the menu of a row   |
+  // |                                      | opened by a right click           |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -53,10 +54,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout = 'row',
     hint,
     disabled = false,
-    tabStop = true,
+    withButton = true,
     entries,
     onchoose,
-    onback,
   }: {
     /** The text of the button, or its name and hint where it shows the icon only. */
     label: string;
@@ -81,16 +81,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
-    /** Whether Tab stops at the button, as at a Button (Button.svelte). */
-    tabStop?: boolean;
+    /**
+     * Whether the menu has a button of its own. One without is opened from
+     * outside only, as the context menu of a row; its name is then the name
+     * of its list.
+     */
+    withButton?: boolean;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
-    /**
-     * Gives the focus back where the menu closes and it did not come from
-     * elsewhere, in place of the button: to the row of a tree the menu
-     * stands in, whose keys the button does not hear.
-     */
-    onback?: (() => void) | undefined;
   } = $props();
 
   const menuId = $props.id();
@@ -123,15 +121,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = -1;
     const origin = cameFrom;
     cameFrom = undefined;
-    if (!back) {
-      return;
-    }
-    if (origin?.isConnected === true) {
-      origin.focus();
-    } else if (onback === undefined) {
-      button?.focus();
-    } else {
-      onback();
+    if (back) {
+      (origin?.isConnected === true ? origin : button)?.focus();
     }
   }
 
@@ -251,14 +242,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="menu" bind:this={root} {onkeydown}>
-  {#if compact}
+  {#if !withButton}
+    <!-- Opened from outside only: no button. -->
+  {:else if compact}
     <Button
       bind:this={button}
       {icon}
       {label}
       hint={hint ?? label}
       {badge}
-      {tabStop}
       menu={{ id: menuId, open }}
       onclick={toggle}
     />

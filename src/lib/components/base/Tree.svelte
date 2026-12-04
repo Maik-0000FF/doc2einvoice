@@ -28,9 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | the tree is shorter               |
   // | a right click on a row, or the key of  | the menu of the row opens, the    |
   // | the context menu or Shift+F10 on it    | focus on its first entry          |
-  // | the pointer over a row, or the focus   | the button of its menu at its end |
-  // | in it                                  |                                   |
-  // | the menu closes, opened any way        | the focus back on the row         |
+  // | the menu closes                        | the focus back on the row         |
   // | a key in an open menu                  | the menu's own, not the tree's    |
   // | a right click in an open menu, or the  | nothing: the menu stays open      |
   // | one the browser sends after the key    |                                   |
@@ -41,7 +39,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the rows are drawn.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import { untrack } from 'svelte';
 
   import Icon from './Icon.svelte';
@@ -73,7 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     menu?:
       | {
-          /** The name of the menu of a row, as its button says it. */
+          /** The name of the menu of a row, for assistive technology. */
           readonly label: (row: TreeRow<Id>) => string;
           readonly entries: (id: Id) => readonly MenuEntry<Choice>[];
           readonly onchoose: (id: Id, choice: Choice) => void;
@@ -247,7 +244,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <span
           class="tree__menu"
-          data-row-actions
           onclick={(event) => {
             event.stopPropagation();
           }}
@@ -255,15 +251,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <Menu
             bind:this={menus[row.key]}
             label={menu.label(row)}
-            icon={Ellipsis}
-            compact
-            tabStop={false}
+            withButton={false}
+            opens="end"
             entries={menu.entries(row.id)}
             onchoose={(choice: Choice) => {
               menu.onchoose(row.id, choice);
-            }}
-            onback={() => {
-              focusRow(position);
             }}
           />
         </span>
@@ -346,8 +338,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-danger);
   }
 
-  /* The button of the menu of a row stands at its end; it is seen as the
-     actions of every row are (states.css, `data-row-actions`). */
+  /* The menu of a row opens at its end. */
   .tree__menu {
     display: flex;
     flex: none;
