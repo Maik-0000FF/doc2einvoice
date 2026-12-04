@@ -193,6 +193,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     conversion: 'incomplete',
     slots,
     discardable: [],
+    kept: [],
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,

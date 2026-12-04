@@ -4,6 +4,7 @@ import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
 import type { GroupOccurrence } from "./GroupOccurrence";
 import type { GroupProblem } from "./GroupProblem";
+import type { KeptPlace } from "./KeptPlace";
 import type { ProfileKind } from "./ProfileKind";
 
 /**
@@ -48,6 +49,13 @@ slots: Array<DraftSlot>,
  * one of its group, with nothing read in it.
  */
 discardable: Array<Array<GroupOccurrence>>, 
+/**
+ * The places that are not shown and still hold what was read there: the
+ * user removed them. Added again, such a place brings back what was
+ * read, so the interface names it where it offers the place. A place
+ * its term cannot stand at is not among them: it is never added again.
+ */
+kept: Array<KeptPlace>, 
 /**
  * What stands in the way and concerns a group, not one place: a group
  * the invoice lacks, or a gap in the count of its occurrences.

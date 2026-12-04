@@ -49,6 +49,17 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
   };
 }
 
+/** A value a place holds; only that it is there counts. */
+const HELD: DraftEntry = {
+  number: 1,
+  term: null,
+  within: [],
+  text: 'x',
+  scheme: null,
+  origin: 'user',
+  location: null,
+};
+
 const numbers = (offer: Offer): number[] => offer.terms.map((term) => term.term);
 const groups = (offer: Offer): string[] => offer.groups.map((group) => group.identifier);
 
@@ -104,6 +115,7 @@ describe('offerOf', () => {
       identifier: 'BT-126',
       within: [at(25, 1)],
       required: true,
+      kept: false,
     });
     expect(numbers(offerOf([LINE_0], slots, 'en16931'))).not.toContain(LINE_IDENTIFIER);
     // The item of the second line has a place, that of the first has none.
@@ -189,17 +201,7 @@ describe('what a profile demands with a group', () => {
 
 // The rows of offerOf on further occurrences, and the table of furtherOf.
 describe('a further occurrence', () => {
-  /** A value a place holds; only that it is there counts. */
-  const held: DraftEntry = {
-    number: 1,
-    term: null,
-    within: [],
-    text: 'x',
-    scheme: null,
-    origin: 'user',
-    location: null,
-  };
-  const value = { entries: [held] };
+  const value = { entries: [HELD] };
   const further = (offer: Offer): [string, GroupOccurrence[]][] =>
     offer.further.map((each) => [each.identifier, [...(each.terms[0]?.within ?? [])]]);
   const fills = (offer: Offer): (number | undefined)[] => offer.further.map((each) => each.fills);
@@ -251,6 +253,62 @@ describe('a further occurrence', () => {
   });
 });
 
+// The row of offerOf on places kept, and that of additionEntries.
+describe('a place whose value read is kept', () => {
+  const NAMES: AdditionNames = {
+    term: (identifier) => identifier,
+    group: (identifier) => identifier,
+    required: (name) => `${name}!`,
+    further: (group) => `more ${group}`,
+    missing: (group, index) => `missing ${group} #${String(index)}`,
+    kept: (name) => `${name} [kept]`,
+    requiredKept: (name) => `${name} [demanded, kept]`,
+  };
+  const labels = (offer: Offer): string[] =>
+    additionEntries(offer, 'x', NAMES).flatMap((entry) =>
+      entry.kind === 'separator' ? [] : [entry.label],
+    );
+
+  it('names its term as keeping it, at its own occurrence only', () => {
+    const kept = [{ number: LINE_IDENTIFIER, within: [at(25, 1)] }];
+    const slots = [slot(ITEM_NAME, [LINE_0, ITEM]), slot(ITEM_NAME, [LINE_1, ITEM])];
+    const marks = (line: GroupStep): boolean | undefined =>
+      offerOf([line], slots, 'en16931', kept).terms.find((term) => term.term === LINE_IDENTIFIER)
+        ?.kept;
+
+    expect(marks(LINE_1)).toBe(true);
+    expect(marks(LINE_0)).toBe(false);
+    // A rule demands the identifier of a line: both marks stand as one.
+    expect(labels(offerOf([LINE_1], slots, 'en16931', kept))).toContain('BT-126 [demanded, kept]');
+    // The note of a line is demanded by no rule: the one mark alone.
+    const note = [{ number: 127, within: [at(25, 1)] }];
+    expect(labels(offerOf([LINE_1], slots, 'en16931', note))).toContain('BT-127 [kept]');
+  });
+
+  it('names the group it stands in, where that has no place, also from a group within', () => {
+    // The country of the seller stands in BG-5, within BG-4.
+    const kept = [{ number: SELLER_COUNTRY, within: [] }];
+
+    const invoice = offerOf([], [], 'en16931', kept);
+    expect(group(invoice, 'BG-4').kept).toBe(true);
+    expect(group(invoice, 'BG-7').kept).toBe(false);
+    expect(labels(invoice)).toContain('BG-4 [kept]');
+    expect(group(offerOf([SELLER], [], 'en16931', kept), 'BG-5').kept).toBe(true);
+  });
+
+  it('names the occurrence that fills a gap, where the place was kept in it', () => {
+    const kept = [{ number: ITEM_NAME, within: [at(25, 1)] }];
+    const value = { entries: [HELD] };
+    const slots = [
+      slot(ITEM_NAME, [LINE_0, ITEM], value),
+      slot(ITEM_NAME, [step(25, 2), ITEM], value),
+    ];
+
+    expect(labels(offerOf([], slots, 'en16931', kept))).toContain('missing BG-25 #1 [kept]');
+    expect(offerOf([], slots, 'en16931').further[0]?.kept).toBe(false);
+  });
+});
+
 // The table of additionEntries (additions.ts), row by row.
 describe('additionEntries', () => {
   const NAMES: AdditionNames = {
@@ -259,16 +317,19 @@ describe('additionEntries', () => {
     required: (name) => `${name}!`,
     further: (group) => `more ${group}`,
     missing: (group, index) => `missing ${group} #${String(index)}`,
+    kept: (name) => `${name} [kept]`,
+    requiredKept: (name) => `${name} [demanded, kept]`,
   };
   const within = [at(25, 0)];
-  const name = { term: 153, identifier: 'BT-153', within, required: true };
-  const note = { term: 127, identifier: 'BT-127', within, required: false };
+  const name = { term: 153, identifier: 'BT-153', within, required: true, kept: false };
+  const note = { term: 127, identifier: 'BT-127', within, required: false, kept: false };
   const demanding: GroupOffer = {
     identifier: 'BG-29',
     demanded: [{ term: 146, identifier: 'BT-146', within }],
     terms: [],
+    kept: false,
   };
-  const free: GroupOffer = { identifier: 'BG-26', demanded: [], terms: [note] };
+  const free: GroupOffer = { identifier: 'BG-26', demanded: [], terms: [note], kept: false };
 
   it('is empty where nothing is offered', () => {
     expect(additionEntries({ terms: [], groups: [], further: [] }, 'Line 1', NAMES)).toEqual([]);

@@ -150,6 +150,8 @@
   "draft.add.required": "{name} (Pflicht)",
   "draft.add.further": "Weitere: {group}",
   "draft.add.missing": "Fehlende: {group} {number}",
+  "draft.add.kept": "{name} (gelesener Wert)",
+  "draft.add.requiredKept": "{name} (Pflicht, gelesener Wert)",
   "draft.discard.label": "Löschen: {section}",
   "draft.discard.hint": "Löscht {section} mit allem darin. Vorher wird gefragt.",
   "draft.discard.title": "{section} löschen?",

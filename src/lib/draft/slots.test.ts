@@ -84,6 +84,7 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     conversion: 'incomplete',
     slots: [slot({})],
     discardable: [],
+    kept: [],
     groupProblems: [],
     pages: [],
     pagesDrawable: true,

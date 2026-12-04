@@ -12,6 +12,7 @@ import type { MenuEntry, MenuItem } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { KeptPlace } from '#lib/ipc/bindings/KeptPlace.ts';
 import type { PlacedGroup } from '#lib/ipc/bindings/PlacedGroup.ts';
 import type { PlacedTerm } from '#lib/ipc/bindings/PlacedTerm.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
@@ -39,6 +40,11 @@ export interface PlaceToAdd {
 export interface TermOffer extends PlaceToAdd {
   /** Whether a rule of the profile demands it in every such group. */
   readonly required: boolean;
+  /**
+   * Whether what was read at the place is kept: the user removed it, and
+   * added again it brings back what was read.
+   */
+  readonly kept: boolean;
 }
 
 /** A group within a section that has no place yet. */
@@ -52,6 +58,8 @@ export interface GroupOffer {
   readonly demanded: readonly PlaceToAdd[];
   /** Every term of the group itself, to choose the first from where nothing is demanded. */
   readonly terms: readonly TermOffer[];
+  /** Whether what was read at a place within it, at these occurrences, is kept. */
+  readonly kept: boolean;
 }
 
 /** A further occurrence of a group that has one, as a section offers it. */
@@ -162,6 +170,7 @@ function demandedWith(group: PlacedGroup, profile: ProfileKind): PlacedTerm[] {
  * | the invoice             | a place in BG-25 #0                | not BG-25: a further line is added at the lines |
  * | the invoice             | no place in BG-13                  | BG-13 with no place demanded: its terms to choose from |
  * | any                     | a place where its term cannot stand | counts for nothing: it has no section of its own |
+ * | any                     | a place removed, what was read kept | its term, and the group it stands in where that has no place, named as keeping it |
  * | the invoice             | places in BG-25 #0 and #1          | a further BG-25 (the table of `furtherOf`) |
  * | BG-25 #0                | places in BG-25 #0 and #1          | a further BG-25 as well: one of its own group |
  * | BG-25 #0                | a place in BG-27 #0 of that line   | a further BG-27 in that line         |
@@ -170,7 +179,9 @@ export function offerOf(
   path: readonly GroupStep[],
   slots: readonly DraftSlot[],
   profile: ProfileKind,
+  kept: readonly KeptPlace[] = [],
 ): Offer {
+  const drawn: Drawn = { profile, kept };
   const group = path.at(-1)?.group ?? null;
   const within = occurrencesAlong(path);
   const { placed, begun, counted } = heldAt(path, slots);
@@ -179,24 +190,24 @@ export function offerOf(
   return {
     terms: STRUCTURE.terms
       .filter((term) => term.group === group && !placed.has(term.number))
-      .map((term) => termOffer(term, within, profile)),
+      .map((term) => termOffer(term, within, drawn)),
     groups: STRUCTURE.groups
       .filter((inner) => inner.parent === group && !begun.has(inner.number))
       .map((inner) =>
         groupOffer(
           inner,
           inner.repeatable ? [...within, { group: inner.number, index: FIRST_OCCURRENCE }] : within,
-          profile,
+          drawn,
         ),
       ),
     further: [
       // The section is an occurrence itself: a further one of its own group.
       ...(last === undefined || last.index === null
         ? []
-        : furtherOf(heldAt(around, slots).counted, occurrencesAlong(around), profile).filter(
+        : furtherOf(heldAt(around, slots).counted, occurrencesAlong(around), drawn).filter(
             (offer) => offer.identifier === last.groupIdentifier,
           )),
-      ...furtherOf(counted, within, profile),
+      ...furtherOf(counted, within, drawn),
     ],
   };
 }
@@ -238,16 +249,32 @@ function heldAt(path: readonly GroupStep[], slots: readonly DraftSlot[]): HeldAt
   return { placed, begun, counted };
 }
 
-function termOffer(
-  term: PlacedTerm,
-  within: readonly GroupOccurrence[],
-  profile: ProfileKind,
-): TermOffer {
+/** What an offer depends on beside the places shown: the profile, and the places kept. */
+interface Drawn {
+  readonly profile: ProfileKind;
+  readonly kept: readonly KeptPlace[];
+}
+
+/** Whether the occurrences of a place begin with those named. */
+function standsWithin(place: KeptPlace, within: readonly GroupOccurrence[]): boolean {
+  return within.every((occurrence, index) => {
+    const named = place.within[index];
+    return named?.group === occurrence.group && named.index === occurrence.index;
+  });
+}
+
+function termOffer(term: PlacedTerm, within: readonly GroupOccurrence[], drawn: Drawn): TermOffer {
   return {
     term: term.number,
     identifier: term.identifier,
     within,
-    required: demandedThere(term.identifier, profile),
+    required: demandedThere(term.identifier, drawn.profile),
+    kept: drawn.kept.some(
+      (place) =>
+        place.number === term.number &&
+        place.within.length === within.length &&
+        standsWithin(place, within),
+    ),
   };
 }
 
@@ -255,18 +282,29 @@ function termOffer(
 function groupOffer(
   group: PlacedGroup,
   within: readonly GroupOccurrence[],
-  profile: ProfileKind,
+  drawn: Drawn,
 ): GroupOffer {
+  // The terms of the group and of every group within it, at any depth: a
+  // place kept in one of them, at these occurrences, is kept in the group.
+  const inside = new Set(
+    STRUCTURE.terms
+      .filter((term) => {
+        const own = term.group === null ? undefined : groupOf(term.group);
+        return own !== undefined && chainOf(own).includes(group.identifier);
+      })
+      .map((term) => term.number),
+  );
   return {
     identifier: group.identifier,
-    demanded: demandedWith(group, profile).map((term) => ({
+    demanded: demandedWith(group, drawn.profile).map((term) => ({
       term: term.number,
       identifier: term.identifier,
       within,
     })),
     terms: STRUCTURE.terms
       .filter((term) => term.group === group.number)
-      .map((term) => termOffer(term, within, profile)),
+      .map((term) => termOffer(term, within, drawn)),
+    kept: drawn.kept.some((place) => inside.has(place.number) && standsWithin(place, within)),
   };
 }
 
@@ -291,7 +329,7 @@ function groupOffer(
 function furtherOf(
   counted: HeldAt['counted'],
   within: readonly GroupOccurrence[],
-  profile: ProfileKind,
+  drawn: Drawn,
 ): FurtherOffer[] {
   return STRUCTURE.groups.flatMap((group) => {
     const indices = counted.get(group.number);
@@ -307,7 +345,7 @@ function furtherOf(
     }
     const fills = gap < last ? gap : undefined;
     const index = fills ?? (indices.get(last) === true ? last + 1 : last);
-    return [{ ...groupOffer(group, [...within, { group: group.number, index }], profile), fills }];
+    return [{ ...groupOffer(group, [...within, { group: group.number, index }], drawn), fills }];
   });
 }
 
@@ -324,6 +362,10 @@ export interface AdditionNames {
   readonly further: (group: string) => string;
   /** The name of a group, said as the one missing at a count from zero. */
   readonly missing: (group: string, index: number) => string;
+  /** The name of an entry, marked as bringing back what was read. */
+  readonly kept: (name: string) => string;
+  /** The name of a term a rule demands and that brings back what was read: both marks as one. */
+  readonly requiredKept: (name: string) => string;
 }
 
 /**
@@ -341,6 +383,10 @@ export interface AdditionNames {
  * | a group with none demanded         | its name over its terms, each an entry of its own |
  * | a further occurrence of a group    | first, named as a further one; with places demanded one entry, else its terms |
  * | one that fills a gap in the count  | named as the one missing, with its count        |
+ * | a term or a group that keeps what  | its name marked                                 |
+ * | was read                           |                                                 |
+ * | a term a rule demands that keeps   | its name with both marks as one                 |
+ * | what was read                      |                                                 |
  * | further occurrences and more       | a line after them                               |
  */
 export function additionEntries(
@@ -351,20 +397,26 @@ export function additionEntries(
   if (offer.terms.length === 0 && offer.groups.length === 0 && offer.further.length === 0) {
     return [];
   }
+  const marked = (name: string, kept: boolean): string => (kept ? names.kept(name) : name);
   const termItem = (term: TermOffer): MenuItem<Addition> => {
     const name = names.term(term.identifier);
     return {
       kind: 'item',
       id: [term],
-      label: term.required ? names.required(name) : name,
+      label:
+        term.required && term.kept
+          ? names.requiredKept(name)
+          : marked(term.required ? names.required(name) : name, term.kept),
       note: term.identifier,
       disabled: false,
     };
   };
-  const groupEntry = (group: GroupOffer, label: string): MenuEntry<Addition> =>
-    group.demanded.length > 0
+  const groupEntry = (group: GroupOffer, name: string): MenuEntry<Addition> => {
+    const label = marked(name, group.kept);
+    return group.demanded.length > 0
       ? { kind: 'item', id: group.demanded, label, note: group.identifier, disabled: false }
       : { kind: 'group', label, items: group.terms.map(termItem) };
+  };
   // The parts that have entries, a line between each two.
   const parts = [
     offer.further.map((group) => {

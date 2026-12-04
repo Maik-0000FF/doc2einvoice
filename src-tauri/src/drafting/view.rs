@@ -166,6 +166,11 @@ pub struct InvoiceDraft {
     /// each named by the occurrences around it and itself last: the last
     /// one of its group, with nothing read in it.
     pub discardable: Vec<Vec<GroupOccurrence>>,
+    /// The places that are not shown and still hold what was read there: the
+    /// user removed them. Added again, such a place brings back what was
+    /// read, so the interface names it where it offers the place. A place
+    /// its term cannot stand at is not among them: it is never added again.
+    pub kept: Vec<KeptPlace>,
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
     pub group_problems: Vec<GroupProblem>,
@@ -181,7 +186,7 @@ impl InvoiceDraft {
     /// | Place                                                    | Shown                           |
     /// |----------------------------------------------------------|---------------------------------|
     /// | holds values                                             | yes, with them                  |
-    /// | the user removed what stood there, nothing else holds it | no: it is offered to add again  |
+    /// | the user removed what stood there, nothing else holds it | no: it is offered to add again, and named among the places kept where something was read there |
     /// | lacks a value the conversion asks for                    | yes, empty, with the problem, and with what was read there if the user removed it |
     /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
@@ -232,6 +237,26 @@ impl InvoiceDraft {
         };
         // What is set aside for a place alone does not show it.
         slots.retain(|_, slot| !slot.entries.is_empty() || slot.added || !slot.problems.is_empty());
+        let kept = held
+            .read
+            .iter()
+            // Where its term cannot stand, a place is never added again: what
+            // was read there does not come back, and it is not named.
+            .filter(|(slot, read)| {
+                !read.is_empty()
+                    && !slots.contains_key(slot)
+                    && stands_at(slot.term, &slot.within).is_ok()
+            })
+            .map(|(slot, _)| KeptPlace {
+                number: slot.term,
+                within: slot
+                    .within
+                    .iter()
+                    .copied()
+                    .map(GroupOccurrence::from)
+                    .collect(),
+            })
+            .collect();
         let mut slots: Vec<(Slot, DraftSlot)> = slots.into_iter().collect();
         slots.sort_by_cached_key(|(slot, _)| place_of(slot.term, &slot.within));
         Self {
@@ -242,6 +267,7 @@ impl InvoiceDraft {
             conversion,
             slots: slots.into_iter().map(|(_, slot)| slot).collect(),
             discardable: discardable_in(held),
+            kept,
             group_problems,
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
@@ -860,6 +886,19 @@ pub struct PlacedTerm {
     pub group: Option<u16>,
 }
 
+/// A place that is not shown and holds what was read there, by the number of
+/// its term and the occurrences of its groups, as a change names a place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KeptPlace {
+    /// The number of the business term, 27 for BT-27.
+    pub number: u16,
+    /// The occurrences of the repeatable groups the place lies in, outermost
+    /// first.
+    pub within: Vec<GroupOccurrence>,
+}
+
 /// One occurrence of a repeated business group, such as the second invoice
 /// line, as the interface is given it and names it back in a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1120,7 +1159,7 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
         DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
-        GroupStep, InvoiceDraft, KnownTerm, OriginKind, PageLocation, ProblemKindView,
+        GroupStep, InvoiceDraft, KeptPlace, KnownTerm, OriginKind, PageLocation, ProblemKindView,
         StructureView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
@@ -1366,8 +1405,28 @@ mod tests {
             vec![read],
         );
 
-        // What is set aside alone shows no place.
-        assert_eq!(shown(&removed).slots, []);
+        // What is set aside alone shows no place; the place is named as kept.
+        let hidden = shown(&removed);
+        assert_eq!(hidden.slots, []);
+        assert_eq!(
+            hidden.kept,
+            [KeptPlace {
+                number: bt::INVOICE_NUMBER,
+                within: Vec::new(),
+            }]
+        );
+
+        // Nor is a place named whose term cannot stand there: it is never
+        // added again, so what was read there does not come back.
+        let mut misplaced = held(Vec::new());
+        misplaced.read.insert(
+            Slot {
+                term: bt::INVOICE_NUMBER,
+                within: vec![at(bg::LINE, 0)],
+            },
+            vec![entry(bt::INVOICE_NUMBER, &[at(bg::LINE, 0)], "RE-1")],
+        );
+        assert_eq!(shown(&misplaced).kept, []);
 
         // Lacking, it is shown with what was read, to be brought back.
         let lacking = Converted::Problems(vec![problem(
@@ -1376,6 +1435,8 @@ mod tests {
             ProblemKind::Missing,
         )]);
         let view = InvoiceDraft::of(ID, &removed, &lacking);
+        // Shown, it is not named as kept: what was read is brought back there.
+        assert_eq!(view.kept, []);
         let [slot] = view.slots.as_slice() else {
             unreachable!("one place: {:?}", view.slots)
         };
@@ -1394,6 +1455,7 @@ mod tests {
             within: Vec::new(),
         });
         let again = shown(&removed);
+        assert_eq!(again.kept, []);
         assert_eq!(
             again
                 .slots

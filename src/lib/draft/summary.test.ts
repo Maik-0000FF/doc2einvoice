@@ -210,6 +210,7 @@ describe('the texts of the conversion', () => {
       conversion: 'complete',
       slots: [],
       discardable: [],
+      kept: [],
       groupProblems: [],
       pages: [],
       pagesDrawable: true,
@@ -237,6 +238,7 @@ describe('the texts of the conversion', () => {
         conversion: 'incomplete',
         slots: [{ ...slot, problems: [...slot.problems] }],
         discardable: [],
+        kept: [],
         groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
       }),
     ).toEqual({ name: 'draft.conversion.incomplete', values: { count: 3 } });
