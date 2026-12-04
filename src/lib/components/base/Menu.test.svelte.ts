@@ -81,6 +81,62 @@ afterEach(() => {
 });
 
 describe('Menu', () => {
+  it('gives the focus back where it stood when it was opened from outside', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    outside.focus();
+
+    menu.openMenu();
+    flushSync();
+    expect(entries()[0]).toBe(document.activeElement);
+    press('Escape');
+    expect(document.activeElement).toBe(outside);
+
+    // Opened by its button, it gives the focus to the button, as ever.
+    trigger().click();
+    flushSync();
+    press('Escape');
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('gives the focus to its button where no element held it before', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    menu.openMenu();
+    flushSync();
+    press('Escape');
+
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('keeps where the focus stood when it is opened a second time while open', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    outside.focus();
+
+    menu.openMenu();
+    flushSync();
+    menu.openMenu();
+    flushSync();
+    press('Escape');
+
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('gives the focus to its button where what held it before is gone', () => {
+    const menu = component as unknown as { openMenu: () => void };
+    const gone = document.createElement('button');
+    document.body.append(gone);
+    gone.focus();
+
+    menu.openMenu();
+    flushSync();
+    gone.remove();
+    press('Escape');
+
+    expect(document.activeElement).toBe(trigger());
+  });
+
   it('opens on a click with the focus on the first entry', () => {
     trigger().click();
     flushSync();

@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from './base/scroll-area.ts';
   import { type ComponentProps, tick, untrack } from 'svelte';
 
+  import { FORM_ACTIONS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
@@ -124,7 +125,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './base/Button.svelte';
   import Dialog from './base/Dialog.svelte';
   import FactList from './base/FactList.svelte';
-  import { keysOf, MAC_OS } from './base/actions.ts';
+  import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
   import { whenFocusLeft } from './base/focus.ts';
   import type { Fact } from './base/facts.ts';
@@ -146,6 +147,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing = $bindable(false),
     openName = $bindable(),
     additions = $bindable([]),
+    covered = false,
     onanswered,
   }: {
     /**
@@ -171,6 +173,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * with the entry chosen.
      */
     additions?: readonly MenuEntry<Addition>[];
+    /**
+     * Something stands over the draft, such as the start page: the draft is
+     * not seen, and the keys of its form rest.
+     */
+    covered?: boolean;
     /**
      * A reading ended with an answer to show: a draft, a refusal, or a file
      * of the list that is gone. A cancelled dialog is none.
@@ -438,6 +445,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
   ]);
 
+  // The list of the filters, to open it by its key.
+  let filterMenu = $state<{ openMenu: () => void }>();
+
+  // The name of the filter button, and its hint with the keys that open it.
+  const filterHint = $derived.by(() => {
+    const hint = i18n.t('draft.filter.button');
+    const keys = keysOf(FORM_ACTIONS.filter, (key, values) => i18n.t(key, values), MAC_OS);
+    return keys === undefined ? hint : i18n.t('action.hintWithKeys', { hint, keys });
+  });
+
+  // What a key of the window does in the form.
+  //
+  // | Key           | The form                                | Done               |
+  // | ------------- | --------------------------------------- | ------------------ |
+  // | Ctrl+Shift+L  | shows fields                            | the filters opened |
+  // | Ctrl+Shift+L  | no draft, or one nothing was found in   | nothing            |
+  // | Ctrl+Shift+L  | covered, as by the start page           | nothing            |
+  // | Ctrl+Shift+L  | a dialog is open                        | nothing            |
+  // | any other     | any                                     | nothing            |
+  function onkeydown(event: KeyboardEvent): void {
+    if (covered || document.querySelector(OPEN_DIALOG) !== null) {
+      return;
+    }
+    if (actionOfKey(FORM_ACTIONS, event) === 'filter' && filterMenu !== undefined) {
+      event.preventDefault();
+      filterMenu.openMenu();
+    }
+  }
+
   function chooseFilter(choice: FilterChoice): void {
     if (typeof choice !== 'string') {
       filter = { ...filter, page: choice };
@@ -463,6 +499,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const FOCUS_TARGET = '[data-focus-target]';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
+  /** What finds a dialog that is open: it has the keys to itself. */
+  const OPEN_DIALOG = 'dialog[open]';
   /** What stands between two values of one field, where they are listed. */
   const VALUES_TOGETHER = ', ';
 
@@ -1374,6 +1412,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/snippet}
 </Dialog>
 
+<svelte:window {onkeydown} />
+
 <section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
   {#if gone}
     <!-- The draft is named only where there is one to keep. -->
@@ -1432,7 +1472,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {:else}
           <div class="draft__filters">
             <Menu
+              bind:this={filterMenu}
               label={i18n.t('draft.filter.button')}
+              hint={filterHint}
               icon={Funnel}
               compact
               opens="start"

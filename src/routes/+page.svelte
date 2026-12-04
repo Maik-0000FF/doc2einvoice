@@ -185,7 +185,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
-    togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
+    // Under the start page the draft is not seen: its PDF is neither shown
+    // nor hidden there, by the button or by its key.
+    togglePdf: {
+      available: draftShowing && !startShown,
+      running: false,
+      pressed: draftShowing && pdfShown,
+    },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
     pdfRight: viewSwitchState('pdfRight'),
@@ -302,6 +308,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:showing={draftShowing}
         bind:openName={draftName}
         bind:additions
+        covered={startShown}
         onanswered={answered}
       />
     </main>

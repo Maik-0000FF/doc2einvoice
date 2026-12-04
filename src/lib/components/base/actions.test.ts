@@ -15,6 +15,8 @@ const ACTIONS = {
   plain: { button: BUTTON, keys: [{ key: 'PageDown' }] },
   command: { button: BUTTON, keys: [{ key: '-', command: true }] },
   shifted: { keys: [{ key: '+', command: true, shift: true }] },
+  second: { button: BUTTON, keys: [{ key: 'O', command: true, withShift: true }] },
+  shiftOnly: { button: BUTTON, keys: [{ key: 'F2', withShift: true }] },
   silent: { button: BUTTON, keys: [] },
 } as const satisfies Record<string, ActionDefinition>;
 
@@ -38,6 +40,11 @@ describe('actionOfKey', () => {
     [press('-', true, true), undefined],
     [press('-', true, false, true), undefined],
     [press('ArrowDown'), undefined],
+    [press('O', true, true), 'second'],
+    [press('O', true), undefined],
+    [press('O', false, true), undefined],
+    [press('F2', false, true), 'shiftOnly'],
+    [press('F2'), undefined],
   ])('%j does %s', (key, action) => {
     expect(actionOfKey(ACTIONS, key)).toBe(action);
   });
@@ -55,6 +62,22 @@ describe('hintOf', () => {
   it('names Ctrl, or Command on macOS', () => {
     expect(hintOf(ACTIONS.command, say, false)).toContain('action.keyCtrl');
     expect(hintOf(ACTIONS.command, say, true)).toContain('action.keyCommand');
+  });
+
+  it('names Shift where a key demands it, after Ctrl', () => {
+    const plain: Say = (key, values) =>
+      key === 'action.keyWith'
+        ? `${String(values?.['modifier'])}+${String(values?.['key'])}`
+        : key === 'action.hintWithKeys'
+          ? String(values?.['keys'])
+          : key;
+
+    expect(hintOf(ACTIONS.second, plain, false)).toBe('action.keyCtrl+action.keyShift+O');
+    expect(hintOf(ACTIONS.shiftOnly, plain, false)).toBe('action.keyShift+F2');
+    // Shift that is only allowed is not named.
+    expect(hintOf({ button: BUTTON, keys: ACTIONS.shifted.keys }, plain, false)).toBe(
+      'action.keyCtrl++',
+    );
   });
 
   it('gives the hint alone to an action without keys', () => {

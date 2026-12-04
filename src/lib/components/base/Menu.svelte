@@ -21,6 +21,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the window loses the focus           | closes                            |
   // | the focus leaves the menu            | closes                            |
   // | disabled, a click or a key           | stays closed                      |
+  // | opened from outside                  | opens, the focus on its first     |
+  // |                                      | entry; stays closed while it is   |
+  // |                                      | disabled or has no entry          |
+  // | opened from outside, then Escape or  | closes, the focus back where it   |
+  // | an entry chosen                      | stood before, if that is still    |
+  // |                                      | there, else on the button         |
+  // | opened from outside, a click beside  | closes, the focus stays where it  |
+  // | it                                   | went                              |
+  // | opened from outside while no element | Escape gives the focus to the     |
+  // | holds the focus                      | button                            |
+  // | opened from outside a second time    | what was remembered the first     |
+  // | while open                           | time stays                        |
   import Check from '@lucide/svelte/icons/check';
 
   import type { IconDrawing } from './icon.ts';
@@ -57,7 +69,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     badge?: number | undefined;
     /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
     layout?: 'row' | 'stacked';
-    /** What the menu is for, shown as a hint of a button with a text. */
+    /**
+     * What the menu is for, shown as a hint of a button with a text; for a
+     * button that shows its icon only, what its hint says in place of its
+     * name, such as the name with the keys that open it.
+     */
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
@@ -86,11 +102,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = position;
   }
 
+  // Where the focus stood when the menu was opened from outside, as by a
+  // key: it goes back there, not to the button, which may stand far from it.
+  let cameFrom: HTMLElement | undefined;
+
   function close(back: boolean): void {
     open = false;
     at = -1;
+    const origin = cameFrom;
+    cameFrom = undefined;
     if (back) {
-      button?.focus();
+      (origin?.isConnected === true ? origin : button)?.focus();
     }
   }
 
@@ -104,6 +126,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** Opens the menu with the focus on its first entry, as a context menu does. */
   export function openMenu(): void {
+    if (disabled || items.length === 0) {
+      return;
+    }
+    // Where the focus stood counts only while the menu is still closed, and
+    // only where an element held it: opened a second time the focus is in
+    // the menu itself, and the page as a whole is nowhere to go back to.
+    if (!open) {
+      const active = document.activeElement;
+      cameFrom =
+        active instanceof HTMLElement && active !== document.body && root?.contains(active) !== true
+          ? active
+          : undefined;
+    }
     show(0);
   }
 
@@ -202,7 +237,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={button}
       {icon}
       {label}
-      hint={label}
+      hint={hint ?? label}
       {badge}
       menu={{ id: menuId, open }}
       onclick={toggle}

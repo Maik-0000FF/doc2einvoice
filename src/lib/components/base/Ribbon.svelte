@@ -15,6 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click on a tab                    | that tab chosen, its toolbar shown    |
   // | arrow keys on a tab               | the next tab chosen and focused       |
   // | Tab from the chosen tab           | into the toolbar of that tab          |
+  // | a tab chosen from outside         | that tab chosen, the focus where it is |
   import type { Snippet } from 'svelte';
 
   import { tabKey } from './tabs.ts';
@@ -49,6 +50,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let tabList = $state<HTMLElement>();
 
   const tab = $derived(tabs[chosen]);
+
+  /**
+   * Chooses the tab at a position, counted from zero, as a click on it does:
+   * what stands on it is drawn then, such as a menu a key is to open.
+   */
+  export function chooseTab(position: number): void {
+    if (position >= 0 && position < tabs.length) {
+      choose(position, false);
+    }
+  }
 
   function choose(position: number, focus: boolean): void {
     chosen = position;
