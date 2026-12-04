@@ -7,9 +7,9 @@ import type { GroupProblem } from "./GroupProblem";
 import type { ProfileKind } from "./ProfileKind";
 
 /**
- * A draft as the table shows it: every place that holds a value, was
- * changed or added by the user, or lacks a value the conversion asks for,
- * with what stands in the way of an invoice.
+ * A draft as the table shows it: every place that holds a value, was added
+ * by the user, or lacks a value the conversion asks for, with what stands
+ * in the way of an invoice.
  *
  * The core describes the whole draft after it was read and after every
  * change: a change at one place can settle or raise a problem at another,

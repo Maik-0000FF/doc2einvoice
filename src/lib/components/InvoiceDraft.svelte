@@ -459,6 +459,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What finds the fields of the form, and the control of a field. */
   const FIELD = '[data-field]';
   const FIELD_CONTROL = 'input, select, textarea';
+  /** What finds the part of the window that takes the focus when a control goes. */
+  const FOCUS_TARGET = '[data-focus-target]';
+  /** What finds a dialog that is closed, among the elements around one in it. */
+  const CLOSED_DIALOG = 'dialog:not([open])';
   /** What stands between two values of one field, where they are listed. */
   const VALUES_TOGETHER = ', ';
 
@@ -532,25 +536,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The occurrences the core says can be discarded whole, by their keys.
   const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
 
-  // What is asked before an occurrence is discarded: the draft it stands in,
-  // its name, and the values that go with it.
+  // What is asked before something is deleted from the draft, a field or an
+  // occurrence: the draft it stands in, what is said about it, the values
+  // that go, and the change that deletes it.
   let asked = $state<{
     readonly draft: number;
-    readonly within: readonly GroupOccurrence[];
     readonly title: string;
+    readonly notes: readonly { readonly text: string; readonly warns: boolean }[];
     readonly facts: Fact[];
+    /** The key of the place the change is made at, or that of the whole draft. */
+    readonly key: string;
+    readonly send: () => Promise<EditOutcome>;
   }>();
 
-  // The button at the heading of a section that discards it: only an
+  // The button at the heading of a section that deletes it: only an
   // occurrence the core says can go has one, so that it is seen at once
-  // which can, and what the button removes is the section it stands at.
+  // which can, and what the button deletes is the section it stands at.
   //
   // | Section                                        | Button at its heading |
   // | ---------------------------------------------- | --------------------- |
   // | the invoice, or a group that stands once       | none                  |
   // | an occurrence that is not the last of its group | none                 |
   // | an occurrence something was read in            | none                  |
-  // | the last occurrence, nothing read in it        | discards it, asking first |
+  // | the last occurrence, nothing read in it        | deletes it, asking first |
   function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
     const within = occurrencesAlong(section.path);
     if (section.step?.index == null || !discardable.has(occurrencesKey(within))) {
@@ -567,18 +575,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // Asks whether an occurrence is to be discarded, and shows what goes with
+  // The name of the term of a place, as a question and its values say it.
+  function nameOf(slot: DraftSlot): string {
+    return slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier);
+  }
+
+  // Whether a rule of the profile of the draft demands the value of a place.
+  function demanded(slot: DraftSlot): boolean {
+    return (
+      draft !== undefined &&
+      slot.term !== null &&
+      demandedThere(slot.term.identifier, draft.profile)
+    );
+  }
+
+  // The values of a place as a question shows them, under the name of its term.
+  function factOf(slot: DraftSlot, name: string): Fact {
+    return {
+      term: name,
+      value: slot.entries.map((entry) => formOf(slot).show(entry.text)).join(VALUES_TOGETHER),
+    };
+  }
+
+  // Asks whether an occurrence is to be deleted, and shows what goes with
   // it. It is asked every time, also of an empty one: nothing of it was read
   // from the PDF, so nothing brings it back.
   //
-  // | The occurrence, and the answer          | Done                             |
-  // | --------------------------------------- | -------------------------------- |
-  // | only empty fields                       | asked, told that it holds nothing |
-  // | fields with values, also in groups in it | asked, each value shown, the    |
-  // |                                         | name of a demanded one marked    |
-  // | confirmed                               | discarded                        |
-  // | cancelled or closed                     | nothing                          |
-  // | another file read while it is asked     | the question goes, nothing done  |
+  // | The occurrence                           | Said                             |
+  // | ---------------------------------------- | -------------------------------- |
+  // | only empty fields                        | that it holds nothing            |
+  // | fields with values, also in groups in it | each value, the name of a        |
+  // |                                          | demanded one marked              |
   function askToDiscard(
     section: FormSection,
     within: readonly GroupOccurrence[],
@@ -587,32 +614,109 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (draft === undefined) {
       return;
     }
-    const { profile } = draft;
+    const sentFor = draft.id;
     const steps = section.path.length;
     const facts = draft.slots
       .filter(
         (slot) => slot.entries.length > 0 && pathKey(slot.path.slice(0, steps)) === section.key,
       )
-      .map((slot): Fact => {
-        const name = slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier);
-        return {
-          term:
-            slot.term !== null && demandedThere(slot.term.identifier, profile)
-              ? i18n.t('draft.add.required', { name })
-              : name,
-          value: slot.entries.map((entry) => formOf(slot).show(entry.text)).join(VALUES_TOGETHER),
-        };
+      .map((slot) => {
+        const name = nameOf(slot);
+        return factOf(slot, demanded(slot) ? i18n.t('draft.add.required', { name }) : name);
       });
-    asked = { draft: draft.id, within, title, facts };
+    asked = {
+      draft: sentFor,
+      title: i18n.t('draft.discard.title', { section: title }),
+      notes: [
+        {
+          text: i18n.t(facts.length === 0 ? 'draft.discard.empty' : 'draft.discard.text'),
+          warns: false,
+        },
+      ],
+      facts,
+      key: WHOLE_DRAFT,
+      send: () => discardDraftOccurrence(sentFor, within),
+    };
   }
 
-  // Discards what was asked about, in the draft it was asked for.
-  function discardAsked(): void {
+  // Asks whether a field is to be deleted, and says what that means. The
+  // button deletes the field, every time and nothing less: the text of a
+  // value is emptied in the field itself.
+  //
+  // | The field                                 | Said                              |
+  // | ----------------------------------------- | --------------------------------- |
+  // | a rule of the profile demands its value   | that first, as a warning          |
+  // | holds a value read, or one was read there | that it is kept: the field can be |
+  // |                                           | added again and the value brought |
+  // |                                           | back                              |
+  // | holds a value the user typed              | that the entry is lost            |
+  // | holds nothing and nothing was read        | that it is empty                  |
+  // | holds values                              | they are shown                    |
+  function askToRemove(slot: DraftSlot): void {
+    if (draft === undefined) {
+      return;
+    }
+    const sentFor = draft.id;
+    const profile = i18n.t(PROFILE_KEYS[draft.profile]);
+    const name = nameOf(slot);
+    const typed = slot.entries.some((entry) => entry.origin === 'user');
+    const read =
+      slot.entries.some((entry) => entry.origin !== 'user') || (slot.read ?? []).length > 0;
+    const says = (key: MessageKey, warns = false): { text: string; warns: boolean } => ({
+      text: i18n.t(key, { profile }),
+      warns,
+    });
+    asked = {
+      draft: sentFor,
+      title: i18n.t('draft.remove.title', { term: name }),
+      notes: [
+        ...(demanded(slot) ? [says('draft.remove.required', true)] : []),
+        ...(read ? [says('draft.remove.kept')] : []),
+        ...(typed ? [says('draft.remove.lost')] : []),
+        ...(!read && !typed ? [says('draft.remove.empty')] : []),
+      ],
+      facts: slot.entries.length === 0 ? [] : [factOf(slot, name)],
+      key: keyOf(slot),
+      send: () =>
+        removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
+    };
+  }
+
+  // Deletes what was asked about, in the draft it was asked for, and hands
+  // the focus on: the button that asked may be gone with what it deleted.
+  //
+  // | After the answer, the focus is              | It goes to                     |
+  // | ------------------------------------------- | ------------------------------ |
+  // | on an element that is still there           | nowhere else                   |
+  // | on an element that is gone, or left in the  | as from nowhere                |
+  // | question that is closed                     |                                |
+  // | nowhere, a field was deleted                | the field now at its place, or |
+  // |                                             | the one before the end         |
+  // | nowhere, no field is left or an occurrence  | the part of the window that    |
+  // | was deleted                                 | takes it then                  |
+  async function deleteAsked(): Promise<void> {
     const confirmed = asked;
     asked = undefined;
-    if (confirmed !== undefined && shown?.draft.id === confirmed.draft) {
-      void change(WHOLE_DRAFT, () => discardDraftOccurrence(confirmed.draft, confirmed.within));
+    if (confirmed === undefined || shown?.draft.id !== confirmed.draft) {
+      return;
     }
+    const fields = (): HTMLElement[] => [...(formPane?.querySelectorAll<HTMLElement>(FIELD) ?? [])];
+    const place = fields().findIndex((field) => field.dataset['field'] === confirmed.key);
+    await change(confirmed.key, confirmed.send);
+    await tick();
+    const active = document.activeElement;
+    const nowhere =
+      active === null ||
+      active === document.body ||
+      !active.isConnected ||
+      active.closest(CLOSED_DIALOG) !== null;
+    if (!nowhere) {
+      return;
+    }
+    const left = fields();
+    const next = place < 0 ? undefined : (left[place] ?? left.at(-1));
+    const control = next?.querySelector<HTMLElement>(FIELD_CONTROL);
+    (control ?? formPane?.closest<HTMLElement>(FOCUS_TARGET))?.focus();
   }
 
   /**
@@ -1044,22 +1148,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : i18n.t('draft.candidate.onPage', { value, origin, page });
   }
 
-  // What removing does, said at the button, so that it is known before the
-  // click: a field the user added goes, with what was typed into it; a value
-  // read goes from the invoice and its field stays, to bring it back. Where a
-  // rule of the profile demands the value, the hint says so first: it is
-  // what should stay.
-  //
-  // | Field                                      | Hint                           |
-  // | ------------------------------------------ | ------------------------------ |
-  // | added by the user                          | the field goes with its value  |
-  // | any other                                  | the value goes, the field stays |
-  // | a term a rule demands there                | that first, then one of these  |
+  // What the button of a field that deletes does, said at it: it deletes the
+  // field and asks first. Where a rule of the profile demands the value, the
+  // hint says so first: it is what should stay.
   function removeHint(slot: DraftSlot): string {
-    const does = i18n.t(slot.added ? 'draft.hint.removeAdded' : 'draft.hint.remove');
-    return draft !== undefined &&
-      slot.term !== null &&
-      demandedThere(slot.term.identifier, draft.profile)
+    const does = i18n.t('draft.hint.remove');
+    return draft !== undefined && demanded(slot)
       ? i18n.t('draft.hint.removeRequired', {
           profile: i18n.t(PROFILE_KEYS[draft.profile]),
           does,
@@ -1228,14 +1322,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint={removeHint(slot)}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
-        void changeAt(slot, removeDraftValue);
+        askToRemove(slot);
       }}
     />
   </div>
 {/snippet}
 
-<!-- Asked before an occurrence is discarded. Closing it any other way than
-     by the button that discards leaves the draft as it is. -->
+<!-- Asked before a field or an occurrence is deleted. Closing it any other
+     way than by the button that deletes leaves the draft as it is. -->
 <Dialog
   bind:open={
     () => asked !== undefined,
@@ -1245,13 +1339,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }
   }
-  title={i18n.t('draft.discard.title', { section: asked?.title ?? '' })}
+  title={asked?.title ?? ''}
   closeLabel={i18n.t('draft.discard.cancel')}
 >
-  {#if asked?.facts.length === 0}
-    <Note tone="text">{i18n.t('draft.discard.empty')}</Note>
-  {:else}
-    <Note tone="text">{i18n.t('draft.discard.text')}</Note>
+  <!-- The notes keep the order they are said in. -->
+  {#each asked?.notes ?? [] as note, index (index)}
+    <Note tone={note.warns ? 'warning' : 'text'}>{note.text}</Note>
+  {/each}
+  {#if (asked?.facts.length ?? 0) > 0}
     <FactList facts={asked?.facts ?? []} />
   {/if}
   {#snippet actions()}
@@ -1262,7 +1357,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     >
       {i18n.t('draft.discard.cancel')}
     </Button>
-    <Button emphasis="primary" onclick={discardAsked}>
+    <Button
+      emphasis="primary"
+      onclick={() => {
+        void deleteAsked();
+      }}
+    >
       {i18n.t('draft.discard.confirm')}
     </Button>
   {/snippet}

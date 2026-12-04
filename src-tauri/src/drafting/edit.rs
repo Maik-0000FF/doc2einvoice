@@ -11,9 +11,13 @@
 //! read is set aside the first time a place is changed and kept beside the
 //! draft, to be shown and brought back, never to be made into an invoice.
 //!
+//! Removing takes a place out of the invoice and out of the form. What was
+//! read there stays set aside: the place is offered to add again, and what
+//! was read is brought back there. A value the user typed goes with the
+//! place. The text of a value is emptied in its field, by setting it.
+//!
 //! A place the user adds holds nothing: it is kept beside the draft as well,
-//! shown empty until a value is set there, and goes when it is removed, with
-//! the value the user set there.
+//! and shown empty until a value is set there or it is removed.
 //!
 //! The last occurrence of a repeatable group, such as an invoice line added
 //! by mistake, is discarded whole where nothing was read in it: no other
@@ -125,9 +129,10 @@ impl From<Misplacement> for EditError {
 /// | set, the term does not stand at the occurrences named     | refused: misplaced                             |
 /// | set, text over the limit, counted in characters           | refused: too long                              |
 /// | set, identifier or version of the scheme over the limit   | refused: too long                              |
-/// | remove where values were read                             | nothing stands there, what was read set aside  |
+/// | remove where values were read                             | nothing stands there, what was read set aside: the place goes from the form |
 /// | remove a value read at a place its term cannot stand at   | removed: removing checks no place              |
-/// | remove after set                                          | nothing stands there, what was read still set aside |
+/// | remove after set, values were read before                 | nothing stands there, what was read still set aside |
+/// | remove after set, nothing was read before                 | nothing stands there, nothing set aside        |
 /// | remove twice                                              | the same; the revision does not count          |
 /// | remove where nothing stands and nothing was read          | refused: nothing there                         |
 /// | restore after set or remove                               | what was read stands there again               |
@@ -136,22 +141,22 @@ impl From<Misplacement> for EditError {
 /// | restore where nothing was changed                         | refused: nothing to restore                    |
 /// | add where nothing stands and nothing is set aside         | added: shown empty                             |
 /// | add twice                                                 | the same; the revision does not count          |
-/// | add where values stand or something is set aside          | nothing changes: the place is shown already    |
-/// | add where the place is shown empty only for a value the conversion lacks | added like any empty place: removing it empty takes only that away, and it stays shown while the value is lacking |
+/// | add where values stand                                    | nothing changes: the place is shown already    |
+/// | add where what was read was removed (it is set aside)     | added: shown empty again, what was read still set aside, to be brought back |
+/// | add where the place is shown empty only for a value the conversion lacks | added like any empty place: removing it takes only that away, and it stays shown while the value is lacking |
 /// | add, an occurrence far beyond the last one                | added: the conversion names the gap once it is filled |
 /// | add, a number that is no term (0, 4, 9999)                | refused: unknown term                          |
 /// | add, the term does not stand at the occurrences named     | refused: misplaced                             |
-/// | set at an added place                                     | the value of the user; set aside: nothing; still added |
-/// | remove at an added place that holds a value               | gone, the value with it: not added, nothing set aside |
-/// | remove at an added place that holds nothing               | gone: not added, nothing set aside             |
-/// | restore at an added place after set                       | nothing stands there; still added              |
-/// | restore at an added place never filled                    | refused: nothing to restore                    |
+/// | set at an added place                                     | the value of the user; still added             |
+/// | remove at an added place, with a value or without         | gone: not added, the value of the user with it |
+/// | remove at a place added again, what was read brought back | what was read set aside again: none of it is lost |
+/// | restore at an added place after set                       | what was read stands there, or nothing; still added |
+/// | restore at an added place never filled, nothing read      | refused: nothing to restore                    |
 ///
-/// Nothing was read at an added place: a place is added only where nothing
-/// stands and nothing is set aside, so what is set aside for it later is
-/// nothing. Removing it therefore loses no value that was read; the value
-/// the user set there goes with the place, which is what removing a place
-/// the user added means.
+/// Removing never loses what was read: it is set aside the first time the
+/// place is changed and stays there until it is brought back. A value of the
+/// user is not kept. Where nothing was read, what is set aside for a place
+/// is nothing and says nothing: it goes with the place when it is removed.
 ///
 /// The revision counts only a change of what stands at the place, of what is
 /// set aside for it, or of whether it is added. A refused change changes
@@ -181,14 +186,13 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
             });
         }
         Change::Remove => {
-            if before.added {
-                let _users = take_out(held, slot);
-                held.added.remove(slot);
-                held.read.remove(slot);
-            } else if !before.entries.is_empty() {
-                set_aside(held, slot);
-            } else if before.read.is_none() {
+            if before.entries.is_empty() && !before.added && before.read.is_none() {
                 return Err(EditError::NothingThere);
+            }
+            set_aside(held, slot);
+            held.added.remove(slot);
+            if held.read.get(slot).is_some_and(Vec::is_empty) {
+                held.read.remove(slot);
             }
         }
         Change::Restore => {
@@ -198,7 +202,7 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
         }
         Change::Add => {
             stands_at(slot.term, &slot.within)?;
-            if before.entries.is_empty() && before.read.is_none() {
+            if before.entries.is_empty() {
                 held.added.insert(slot.clone());
             }
         }
@@ -738,20 +742,69 @@ mod tests {
     }
 
     #[test]
-    fn a_place_that_is_shown_already_is_not_added() {
+    fn a_place_that_holds_values_is_not_added() {
         let number = slot(bt::INVOICE_NUMBER, &[]);
         let found = read(bt::INVOICE_NUMBER, &[], "RE-1");
         let mut held = held(vec![found.clone()]);
 
         assert_eq!(
             apply(&mut held, &number, Change::Add),
-            Ok(state(FIRST_REVISION, vec![found.clone()], None))
+            Ok(state(FIRST_REVISION, vec![found], None))
         );
-        // Neither is one whose value the user removed.
+    }
+
+    #[test]
+    fn a_place_whose_value_read_was_removed_is_added_again_and_keeps_it() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let found = read(bt::INVOICE_NUMBER, &[], "RE-1");
+        let aside = Some(vec![found.clone()]);
+        let mut held = held(vec![found.clone()]);
         let _removed = apply(&mut held, &number, Change::Remove);
+
+        // Added again, it is shown empty, what was read still set aside.
         assert_eq!(
             apply(&mut held, &number, Change::Add),
-            Ok(state(1, Vec::new(), Some(vec![found])))
+            Ok(added(2, Vec::new(), aside.clone()))
+        );
+        // Removed empty, it is gone again, and what was read stays.
+        assert_eq!(
+            apply(&mut held, &number, Change::Remove),
+            Ok(state(3, Vec::new(), aside.clone()))
+        );
+        // Added and brought back, what was read stands there.
+        let _added = apply(&mut held, &number, Change::Add);
+        assert_eq!(
+            apply(&mut held, &number, Change::Restore),
+            Ok(added(5, vec![found], None))
+        );
+        // Removed then, it is set aside once more: none of it is lost.
+        assert_eq!(
+            apply(&mut held, &number, Change::Remove),
+            Ok(state(6, Vec::new(), aside.clone()))
+        );
+        // A value typed over it at the added place goes, what was read stays.
+        let _added = apply(&mut held, &number, Change::Add);
+        let _set = apply(&mut held, &number, set("RE-2"));
+        assert_eq!(
+            apply(&mut held, &number, Change::Remove),
+            Ok(state(9, Vec::new(), aside))
+        );
+    }
+
+    #[test]
+    fn removing_a_value_typed_where_nothing_was_read_leaves_nothing() {
+        let name = slot(bt::ITEM_NAME, &[LINE]);
+        let mut held = held(Vec::new());
+        let _set = apply(&mut held, &name, set("Item"));
+
+        assert_eq!(
+            apply(&mut held, &name, Change::Remove),
+            Ok(state(2, Vec::new(), None))
+        );
+        assert!(held.read.is_empty());
+        assert_eq!(
+            apply(&mut held, &name, Change::Remove),
+            Err(EditError::NothingThere)
         );
     }
 
