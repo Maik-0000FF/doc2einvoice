@@ -565,14 +565,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additions =
       draft === undefined
         ? []
-        : additionEntries(offerOf(addsTo, draft.slots, draft.profile), titleOf(addsTo.at(-1)), {
-            term: (identifier) => i18n.termName(identifier),
-            group: (identifier) => i18n.groupName(identifier),
-            required: (name) => i18n.t('draft.add.required', { name }),
-            further: (group) => i18n.t('draft.add.further', { group }),
-            missing: (group, index) =>
-              i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
-          });
+        : additionEntries(
+            offerOf(addsTo, draft.slots, draft.profile, draft.kept),
+            titleOf(addsTo.at(-1)),
+            {
+              term: (identifier) => i18n.termName(identifier),
+              group: (identifier) => i18n.groupName(identifier),
+              required: (name) => i18n.t('draft.add.required', { name }),
+              further: (group) => i18n.t('draft.add.further', { group }),
+              missing: (group, index) =>
+                i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+              kept: (name) => i18n.t('draft.add.kept', { name }),
+            },
+          );
   });
 
   // The occurrences the core says can be discarded whole, by their keys.
