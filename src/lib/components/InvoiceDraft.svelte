@@ -87,6 +87,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     systemNamedListOf,
     PROBLEM_KEYS,
     problemTone,
+    ALL_CODES,
+    codeListOf,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts } from '#lib/i18n/format.ts';
@@ -1133,7 +1135,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // How the field of a place shows its value and reads what is typed: days
   // and numbers in the notation of the user.
   function formOf(slot: DraftSlot): FieldForm {
-    return fieldForm(slot.term?.dataType, i18n.notation, i18n.notationChosen);
+    const list = slot.term === null ? undefined : codeListOf(slot.term.identifier);
+    return fieldForm(
+      slot.term?.dataType,
+      i18n.notation,
+      i18n.notationChosen,
+      list === undefined ? undefined : ALL_CODES[list],
+    );
   }
 
   // The notation numbers and days are shown and read in. Once it changes,
