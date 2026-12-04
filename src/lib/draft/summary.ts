@@ -143,6 +143,10 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.nothingThere' };
     case 'nothingToRestore':
       return { name: 'draft.edit.refusal.nothingToRestore' };
+    case 'notLast':
+      return { name: 'draft.edit.refusal.notLast' };
+    case 'readThere':
+      return { name: 'draft.edit.refusal.readThere' };
     case 'internal':
       return { name: 'draft.edit.refusal.internal' };
   }

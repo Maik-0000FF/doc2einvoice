@@ -22,6 +22,7 @@ pub mod view;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
+use doc2einvoice_model::Occurrence;
 use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
@@ -77,6 +78,27 @@ pub fn change_value(
     let changed = session.change(id, |held| {
         edit::apply(held, slot, change).map(|()| held.clone())
     });
+    answered(id, changed)
+}
+
+/// Discards the occurrence of a repeatable group of the draft named, if that
+/// draft is held, and describes the whole draft afterwards. The answers are
+/// those of a change at a place.
+#[must_use]
+pub fn discard_occurrence(
+    session: &DraftSession,
+    id: DraftId,
+    within: &[Occurrence],
+) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        edit::discard(held, within).map(|()| held.clone())
+    });
+    answered(id, changed)
+}
+
+/// What a change of the draft answers: the draft as it is now, why the change
+/// was refused, or that the draft is not held any more.
+fn answered(id: DraftId, changed: Option<Result<Held, edit::EditError>>) -> EditOutcome {
     match changed {
         Some(Ok(held)) => EditOutcome::Changed {
             draft: described(id, &held),

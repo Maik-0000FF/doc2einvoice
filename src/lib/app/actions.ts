@@ -14,6 +14,7 @@ import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
 import Plus from '@lucide/svelte/icons/plus';
+import Trash from '@lucide/svelte/icons/trash';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 
@@ -32,12 +33,15 @@ import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 /**
  * What the window can do. `pdfRight`, `markFill` and `markFrame` are
  * switches of settings of the view: each changes the same setting the
- * settings dialog shows, and it is kept at once.
+ * settings dialog shows, and it is kept at once. `discard` discards the
+ * last occurrence of the group worked in, such as an invoice line added by
+ * mistake.
  */
 export type AppAction =
   | 'start'
   | 'open'
   | 'check'
+  | 'discard'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
@@ -138,6 +142,10 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     button: { icon: FileCheck, label: 'app.check', hint: 'app.checkHint' },
     keys: [],
   },
+  discard: {
+    button: { icon: Trash, label: 'app.discard', hint: 'app.discardHint' },
+    keys: [],
+  },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
     keys: [],
@@ -199,15 +207,14 @@ export function isRibbonMenu(item: AppAction | RibbonMenu): item is RibbonMenu {
 }
 
 /**
- * A tab of the ribbon: its name, and its groups with their names, their
- * actions and, after those, their menus.
+ * A tab of the ribbon: its name, and its groups with their names and their
+ * items, actions and menus in the order they stand in.
  */
 export interface RibbonTabDefinition {
   readonly label: MessageKey;
   readonly groups: readonly {
     readonly label: MessageKey;
-    readonly actions: readonly AppAction[];
-    readonly menus?: readonly RibbonMenu[];
+    readonly items: readonly (AppAction | RibbonMenu)[];
   }[];
 }
 
@@ -216,15 +223,15 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
     groups: [
-      { label: 'app.groupFile', actions: ['start', 'open', 'check'] },
-      { label: 'app.groupDraft', actions: [], menus: ['add'] },
+      { label: 'app.groupFile', items: ['start', 'open', 'check'] },
+      { label: 'app.groupDraft', items: ['add', 'discard'] },
     ],
   },
   {
     label: 'app.tabView',
     groups: [
-      { label: 'app.groupPdf', actions: ['togglePdf', 'pdfRight'] },
-      { label: 'app.groupMarks', actions: ['markFill', 'markFrame'] },
+      { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
+      { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
     ],
   },
 ];

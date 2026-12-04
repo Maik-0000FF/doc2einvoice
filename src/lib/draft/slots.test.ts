@@ -83,6 +83,7 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     profile: 'en16931',
     conversion: 'incomplete',
     slots: [slot({})],
+    discardable: [],
     groupProblems: [],
     pages: [],
     pagesDrawable: true,

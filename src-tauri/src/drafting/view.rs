@@ -10,7 +10,7 @@
 //! The places come in the order they are shown in: which group stands in
 //! which is known here, and the interface only draws.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, DataType, Entry, GROUPS, Location, Occurrence, Origin,
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::conversion::Converted;
-use super::edit::{EditError, Slot};
+use super::edit::{EditError, Slot, discardable};
 use super::session::{DraftId, Held};
 use crate::checking::outcome::ProfileKind;
 use crate::file::FileRefusal;
@@ -162,6 +162,10 @@ pub struct InvoiceDraft {
     pub conversion: ConversionKind,
     /// The places, in the order they are shown in.
     pub slots: Vec<DraftSlot>,
+    /// The occurrences of repeatable groups that can be discarded whole,
+    /// each named by the occurrences around it and itself last: the last
+    /// one of its group, with nothing read in it.
+    pub discardable: Vec<Vec<GroupOccurrence>>,
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
     pub group_problems: Vec<GroupProblem>,
@@ -235,11 +239,29 @@ impl InvoiceDraft {
             profile: held.profile.into(),
             conversion,
             slots: slots.into_iter().map(|(_, slot)| slot).collect(),
+            discardable: discardable_in(held),
             group_problems,
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
         }
     }
+}
+
+/// The occurrences of the draft that can be discarded, in the order of their
+/// groups and counts. Whether one can, the change itself decides
+/// ([`discardable`]): the interface offers what the core would do.
+fn discardable_in(held: &Held) -> Vec<Vec<GroupOccurrence>> {
+    let entries = held.draft.entries.iter().map(|entry| &entry.within);
+    let kept = held.read.keys().chain(&held.added).map(|slot| &slot.within);
+    let named: BTreeSet<&[Occurrence]> = entries
+        .chain(kept)
+        .flat_map(|within| (1..=within.len()).map(|length| &within[..length]))
+        .collect();
+    named
+        .into_iter()
+        .filter(|within| discardable(held, within).is_ok())
+        .map(|within| within.iter().copied().map(GroupOccurrence::from).collect())
+        .collect()
 }
 
 /// The place of a term at the occurrences named, made empty the first time
@@ -572,6 +594,11 @@ pub enum EditRefusal {
     NothingThere,
     /// The place was not changed, so there is nothing to bring back.
     NothingToRestore,
+    /// A later occurrence of the group holds something: only the last one
+    /// is discarded.
+    NotLast,
+    /// Something was read in the occurrence: it is not discarded whole.
+    ReadThere,
     /// The change failed for a reason that lies in the program: the work
     /// ended without an answer.
     Internal,
@@ -585,6 +612,8 @@ impl From<EditError> for EditRefusal {
             EditError::TooLong { limit } => Self::TooLong { limit },
             EditError::NothingThere => Self::NothingThere,
             EditError::NothingToRestore => Self::NothingToRestore,
+            EditError::NotLast => Self::NotLast,
+            EditError::ReadThere => Self::ReadThere,
         }
     }
 }
@@ -1509,6 +1538,8 @@ mod tests {
             ),
             (EditError::NothingThere, EditRefusal::NothingThere),
             (EditError::NothingToRestore, EditRefusal::NothingToRestore),
+            (EditError::NotLast, EditRefusal::NotLast),
+            (EditError::ReadThere, EditRefusal::ReadThere),
         ];
         for (error, refusal) in refusals {
             assert_eq!(EditRefusal::from(error), refusal);
@@ -1838,6 +1869,29 @@ mod tests {
         // Removed empty, it is not added any more and still lacks its value.
         added.added.clear();
         assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, false, 1)]);
+    }
+
+    #[test]
+    fn the_occurrences_that_can_be_discarded_are_named() {
+        let typed = |term: u16, within: &[Occurrence]| {
+            Entry::new(term, "x", Origin::User).in_occurrences(within.to_vec())
+        };
+        let allowance = [at(bg::LINE, 1), at(bg::LINE_ALLOWANCE, 0)];
+        let view = shown(&held(vec![
+            entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "read"),
+            typed(bt::ITEM_NAME, &[at(bg::LINE, 1)]),
+            typed(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance),
+            entry(bt::INVOICE_NOTE, &[at(bg::NOTE, 0)], "read"),
+        ]));
+
+        // The line read and the note read are not; the line typed is, and so
+        // is the allowance within it.
+        let named: Vec<Vec<Occurrence>> = view
+            .discardable
+            .into_iter()
+            .map(|within| within.into_iter().map(Occurrence::from).collect())
+            .collect();
+        assert_eq!(named, [vec![at(bg::LINE, 1)], allowance.to_vec()]);
     }
 
     #[test]

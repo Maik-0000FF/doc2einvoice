@@ -54,7 +54,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     openRecent: (id: number) => void;
     togglePdf: () => void;
     add: (places: Addition) => Promise<void>;
+    discard: () => void;
   }>();
+  // Whether the section worked in is an occurrence that can be discarded.
+  let discardable = $state(false);
   // What can be added to the draft shown, as the ribbon lists it. Under the
   // start page the draft stays loaded but is not seen: nothing is listed
   // then, so that nothing is added to a form out of sight.
@@ -185,6 +188,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
+    // Under the start page the draft is not seen: nothing of it is discarded
+    // there, as nothing is added to it.
+    discard: { available: draftShowing && !startShown && discardable, running: false },
     togglePdf: { available: draftShowing, running: false, pressed: draftShowing && pdfShown },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
@@ -218,6 +224,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'check':
         check?.open();
+        return;
+      case 'discard':
+        draft?.discard();
         return;
       case 'togglePdf':
         draft?.togglePdf();
@@ -302,6 +311,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:showing={draftShowing}
         bind:openName={draftName}
         bind:additions
+        bind:discardable
         onanswered={answered}
       />
     </main>

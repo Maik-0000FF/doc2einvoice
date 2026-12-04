@@ -11,12 +11,28 @@ import type { DutyLine } from './duties.ts';
 import {
   CONDITION_KEYS,
   conditionOf,
+  demandedThere,
   DUTIES,
   dutiesOf,
   dutyLines,
   dutyTexts,
   groupRequired,
 } from './duties.ts';
+
+// The table of demandedThere (duties.ts), row by row.
+describe('demandedThere', () => {
+  it.each([
+    ['BT-1', 'en16931', true],
+    ['BT-1', 'xrechnung', true],
+    ['BT-126', 'en16931', true],
+    ['BT-10', 'en16931', false],
+    ['BT-10', 'xrechnung', true],
+    ['BT-29', 'en16931', false],
+    ['BT-9', 'xrechnung', false],
+  ] as const)('%s under %s: %s', (term, profile, demanded) => {
+    expect(demandedThere(term, profile)).toBe(demanded);
+  });
+});
 
 // The table of dutiesOf (duties.ts), row by row.
 describe('dutiesOf', () => {

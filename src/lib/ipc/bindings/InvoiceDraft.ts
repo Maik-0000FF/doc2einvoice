@@ -2,6 +2,7 @@
 import type { ConversionKind } from "./ConversionKind";
 import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
+import type { GroupOccurrence } from "./GroupOccurrence";
 import type { GroupProblem } from "./GroupProblem";
 import type { ProfileKind } from "./ProfileKind";
 
@@ -41,6 +42,12 @@ conversion: ConversionKind,
  * The places, in the order they are shown in.
  */
 slots: Array<DraftSlot>, 
+/**
+ * The occurrences of repeatable groups that can be discarded whole,
+ * each named by the occurrences around it and itself last: the last
+ * one of its group, with nothing read in it.
+ */
+discardable: Array<Array<GroupOccurrence>>, 
 /**
  * What stands in the way and concerns a group, not one place: a group
  * the invoice lacks, or a gap in the count of its occurrences.

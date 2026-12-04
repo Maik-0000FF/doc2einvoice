@@ -33,6 +33,24 @@
 // | an added field that is empty                      | can be removed, and stays   |
 // |                                                   | under every filter          |
 //
+// Discarding the occurrence worked in.
+//
+// | Done                                              | Offered, or done            |
+// | ------------------------------------------------- | --------------------------- |
+// | no section chosen, or one that cannot go          | not offered, nothing done   |
+// | the last line chosen, its fields empty            | offered; discarded at once  |
+// | the item of that line chosen (a group within)     | the line is discarded       |
+// | the last line holds a value                       | asked first, the value and  |
+// |                                                   | its name shown, a demanded  |
+// |                                                   | one marked                  |
+// | asked, cancelled                                  | nothing discarded           |
+// | asked, confirmed                                  | discarded                   |
+// | a field a rule demands                            | its button to remove says so |
+// | below the last line                               | a button that adds a        |
+// |                                                   | further line: what every    |
+// |                                                   | line needs, at the next     |
+// |                                                   | count                       |
+//
 // The profile of the draft.
 //
 // | Done                                              | The profile shown           |
@@ -67,6 +85,9 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
+// The occurrences the core was asked to discard, each written out.
+const discarded: string[] = [];
+
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
 
@@ -90,6 +111,13 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     return addAnswer();
   },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  discardDraftOccurrence: (
+    _draft: number,
+    within: readonly { group: number; index: number }[],
+  ): Promise<EditOutcome> => {
+    discarded.push(within.map((each) => `${String(each.group)}#${String(each.index)}`).join(' '));
+    return Promise.resolve(changed);
+  },
 }));
 
 // A file of the list is read from the same answers.
@@ -142,6 +170,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     profile: 'en16931',
     conversion: 'incomplete',
     slots,
+    discardable: [],
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
@@ -160,6 +189,7 @@ let component:
       openRecent: (id: number) => void;
       togglePdf: () => void;
       add: (places: Addition) => Promise<void>;
+      discard: () => void;
     }
   | undefined;
 // A control outside the draft, to move the focus to.
@@ -201,6 +231,15 @@ beforeEach(() => {
       }
     },
   );
+  // Nor does it open a dialog as a browser does; opening and closing set and
+  // take the attribute, and closing is reported.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
   target = document.createElement('div');
@@ -217,6 +256,7 @@ afterEach(() => {
   outside.remove();
   answers.length = 0;
   addedTerms.length = 0;
+  discarded.length = 0;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -707,6 +747,145 @@ describe('InvoiceDraft and what can be added to it', () => {
       );
 
     expect(removeOf('BT-28')?.disabled).toBe(false);
+  });
+});
+
+describe('InvoiceDraft and the occurrence that is discarded', () => {
+  const line = (index: number) => ({ group: 25, groupIdentifier: 'BG-25', index });
+  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null };
+  const within = (index: number) => [
+    { occurrence: { group: 25, index }, groupIdentifier: 'BG-25' },
+  ];
+  /** The name of the item of a line, typed or still empty. */
+  function itemName(index: number, text?: string): DraftSlot {
+    return {
+      ...READ_NUMBER,
+      number: 153,
+      term: { identifier: 'BT-153', dataType: 'text' },
+      within: within(index),
+      path: [line(index), ITEM],
+      entries:
+        text === undefined
+          ? []
+          : [
+              {
+                number: 153,
+                term: { identifier: 'BT-153', dataType: 'text' },
+                within: within(index),
+                text,
+                scheme: null,
+                origin: 'user',
+                location: null,
+              },
+            ],
+      read: text === undefined ? null : [],
+      added: true,
+    };
+  }
+
+  let offered = false;
+
+  async function drawWith(id: number, slots: DraftSlot[]): Promise<void> {
+    const outcome = drafted(id, 1, slots);
+    if (outcome.kind === 'drafted') {
+      outcome.draft.discardable = [[{ group: 25, index: 1 }]];
+      // The core answers a change with the same draft, a revision on.
+      changed = { kind: 'changed', draft: { ...outcome.draft, revision: 1 } };
+    }
+    answers.push(outcome);
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get discardable() {
+          return offered;
+        },
+        set discardable(can: boolean) {
+          offered = can;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+  }
+
+  /** Works in the section whose heading has the title. */
+  function workIn(title: string): void {
+    [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')]
+      .filter((each) => each.querySelector('.section__title')?.textContent === title)
+      .at(-1)
+      ?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    flushSync();
+  }
+
+  const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
+  function press(name: string): void {
+    [...(dialog()?.querySelectorAll('button') ?? [])]
+      .find((each) => each.textContent.trim() === name)
+      ?.click();
+    flushSync();
+  }
+
+  it('offers nothing before a section that can go is worked in', async () => {
+    await drawWith(71, [itemName(0, 'First'), itemName(1)]);
+    expect(offered).toBe(false);
+    component?.discard();
+    expect(discarded).toEqual([]);
+
+    workIn('Invoice line 1');
+    expect(offered).toBe(false);
+  });
+
+  it('discards an empty occurrence at once, also from a group within it', async () => {
+    await drawWith(72, [itemName(0, 'First'), itemName(1)]);
+    workIn('Item information');
+    expect(offered).toBe(true);
+
+    component?.discard();
+    await tick();
+
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual(['25#1']);
+  });
+
+  it('asks before it discards an occurrence that holds a value', async () => {
+    await drawWith(73, [itemName(0, 'First'), itemName(1, 'Typed')]);
+    workIn('Invoice line 2');
+
+    component?.discard();
+    flushSync();
+    expect(dialog()?.textContent).toContain('Discard Invoice line 2?');
+    expect(dialog()?.textContent).toContain('Item name (required)');
+    expect(dialog()?.textContent).toContain('Typed');
+    press('Cancel');
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual([]);
+
+    component?.discard();
+    flushSync();
+    press('Discard');
+    await tick();
+    expect(discarded).toEqual(['25#1']);
+  });
+
+  it('adds a further occurrence from the button below the last one', async () => {
+    await drawWith(75, [itemName(0, 'First'), itemName(1, 'Second')]);
+    const further = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => each.textContent.trim() === 'Another: Invoice line',
+    );
+    expect(further).toHaveLength(1);
+
+    further[0]?.click();
+    await vi.runAllTimersAsync();
+
+    // What every line needs under EN 16931, in the order of the standard.
+    expect(addedTerms).toEqual([126, 129, 130, 131, 146, 151, 153]);
+  });
+
+  it('says at the button to remove that a rule demands the value', async () => {
+    await drawWith(74, [READ_NUMBER, itemName(0, 'First')]);
+    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
+
+    expect(hints.some((hint) => hint.startsWith('Required in EN 16931'))).toBe(true);
   });
 });
 

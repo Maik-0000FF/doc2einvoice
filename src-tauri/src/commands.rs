@@ -235,6 +235,28 @@ pub async fn add_draft_place(
     change_draft(app, draft, term, within, Change::Add).await
 }
 
+/// Discards the occurrence of a repeatable group of the draft named: the one
+/// `within` names last, after the occurrences of the groups it stands in.
+#[tauri::command]
+pub async fn discard_draft_occurrence(
+    app: AppHandle,
+    draft: u64,
+    within: Vec<GroupOccurrence>,
+) -> EditOutcome {
+    let within: Vec<_> = within.into_iter().map(Into::into).collect();
+    off_the_event_loop(
+        move || {
+            drafting::discard_occurrence(
+                &app.state::<DraftSession>(),
+                DraftId::from_number(draft),
+                &within,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
 /// Writes the draft named for another profile.
 #[tauri::command]
 pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind) -> EditOutcome {
