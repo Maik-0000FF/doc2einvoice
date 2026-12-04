@@ -99,14 +99,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'dark', label: 'settings.appearanceDark' },
   ];
 
-  const PDF_SIDES: readonly { value: PdfSide; label: MessageKey }[] = [
-    { value: 'left', label: 'settings.pdfLeft' },
-    { value: 'right', label: 'settings.pdfRight' },
-  ];
-
-  const OUTLINE_SIDES: readonly { value: OutlineSide; label: MessageKey }[] = [
-    { value: 'left', label: 'settings.outlineLeft' },
-    { value: 'right', label: 'settings.outlineRight' },
+  /** The sides a pane can stand at, the PDF beside the form and the outline at an edge. */
+  const SIDES: readonly { value: PdfSide & OutlineSide; label: MessageKey }[] = [
+    { value: 'left', label: 'settings.sideLeft' },
+    { value: 'right', label: 'settings.sideRight' },
   ];
 
   /** The colours of the marks as fields, as a highlighter or as a frame. */
@@ -267,7 +263,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFillShown,
@@ -297,7 +293,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFrameShown,
@@ -332,7 +328,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Segments
               {id}
               labelledBy="{id}-label"
-              options={PDF_SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              options={SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
               bind:value={
                 () => settings.shown.pdfSide,
                 (pdfSide: PdfSide) => {
@@ -351,7 +347,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.outlineShown,
@@ -371,7 +367,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Segments
               {id}
               labelledBy="{id}-label"
-              options={OUTLINE_SIDES.map((each) => ({
+              options={SIDES.map((each) => ({
                 value: each.value,
                 label: i18n.t(each.label),
               }))}

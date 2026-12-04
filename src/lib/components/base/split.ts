@@ -141,16 +141,17 @@ export function shareOfKey(pressed: KeyPress, share: number, span: SplitSpan): n
  * | 1000  | 160, 12, 600                   | yes                        |
  * | 772   | 160, 12, 600                   | yes: exactly               |
  * | 771   | 160, 12, 600                   | no                         |
- * | 0     | any                            | no: nothing is laid out yet |
+ * | 0     | any                            | yes: nothing is laid out   |
+ * |       |                                | yet, nothing gives way     |
  * | any   | a width that is no number      | yes: the least widths are  |
  * |       |                                | not known, nothing gives way |
  */
 export function paneFits(width: number, pane: number, gutter: number, rest: number): boolean {
   const needed = pane + gutter + rest;
-  if (Number.isNaN(needed)) {
+  if (width === 0 || Number.isNaN(needed)) {
     return true;
   }
-  return width > 0 && width >= needed;
+  return width >= needed;
 }
 
 /**

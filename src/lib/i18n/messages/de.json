@@ -330,15 +330,13 @@
   "settings.pdfSection": "PDF",
   "settings.pdfSide": "Lage",
   "settings.pdfSideHint": "Wo die PDF neben dem Formular steht. Ihre Breite wird gemerkt, wenn die Linie dazwischen verschoben wird.",
-  "settings.pdfLeft": "Links",
-  "settings.pdfRight": "Rechts",
+  "settings.sideLeft": "Links",
+  "settings.sideRight": "Rechts",
   "settings.outlineSection": "Gliederung",
   "settings.outlineShown": "Gliederung",
   "settings.outlineShownHint": "Die Abschnitte und Felder des Entwurfs als Liste, um zu einem davon zu gehen.",
   "settings.outlineSide": "Position",
-  "settings.outlineSideHint": "An welchem Rand des Fensters die Gliederung steht. Ihre Breite bleibt, wie die Linie daneben verschoben wird.",
-  "settings.outlineLeft": "Links",
-  "settings.outlineRight": "Rechts",
+  "settings.outlineSideHint": "An welchem Rand des Fensters die Gliederung steht. Ihre Breite wird gemerkt, wenn die Linie daneben verschoben wird.",
   "draft.section.invoice": "Rechnung",
   "draft.outline": "Gliederung des Entwurfs",
   "draft.outline.split": "Breite der Gliederung",
@@ -359,5 +357,5 @@
   "draft.filter.hiddenProblems": "Von den Filtern ausgeblendete Felder mit Problem: {count}",
   "draft.filter.showAllPages": "Alle Seiten zeigen",
   "draft.filter.none": "Kein Feld passt zu den Filtern.",
-  "settings.markShown": "Anzeigen"
+  "settings.show": "Anzeigen"
 }

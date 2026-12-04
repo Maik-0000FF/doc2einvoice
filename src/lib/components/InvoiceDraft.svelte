@@ -163,6 +163,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let {
     busy = $bindable(false),
     pdfShown = $bindable(true),
+    outlineRoom = $bindable(true),
     showing = $bindable(false),
     openName = $bindable(),
     additions = $bindable([]),
@@ -178,6 +179,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     busy?: boolean;
     /** The pages are shown beside the form until the user hides them. */
     pdfShown?: boolean;
+    /**
+     * The window has room for the outline beside the form and the PDF; where
+     * it has none, the outline gives way whatever the setting says.
+     */
+    outlineRoom?: boolean;
     /**
      * A draft is shown, so there is a PDF to show beside it. A refusal or a
      * failure alone is no draft: its note stands, and nothing else.
@@ -270,9 +276,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | on      | holds the outline, the gutters and the rest | shown   |
   // | on      | narrower                                    | hidden  |
   // | on      | not measured yet, or the tokens unknown     | shown   |
+  //
+  // The least width of the rest is handed to the grid in pixels as well:
+  // the splitter reads it from there, and it cannot read a sum in CSS.
   let frame = $state<HTMLElement>();
-  let outlineFits = $state(true);
-  const outlineShown = $derived(settings.shown.outlineShown && outlineFits);
+  let outlineRestLeast = $state<number>();
+  const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
 
   function measureFrame(): void {
     if (frame === undefined) {
@@ -283,7 +292,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const least = (token: string): number => pixelsOf(style.getPropertyValue(token), rootFont);
     const gutter = least(SPLIT_GUTTER);
     const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
-    outlineFits = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
+    outlineRoom = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
+    outlineRestLeast = Number.isNaN(rest) ? undefined : rest;
   }
 
   $effect(() => {
@@ -670,7 +680,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return {
           ...shape,
           label: name,
-          hint: i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
+          // A place without a term is named by its number alone.
+          hint:
+            target.slot.term === null
+              ? name
+              : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
           warns: true,
         };
@@ -1699,6 +1713,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class:draft__frame--outline-right={outlineShown && outlineRight}
       class:draft__frame--pdf={pdfShown}
       style:--outline-share={outlineFirstShare}
+      style:--outline-rest-min={outlineRestLeast === undefined
+        ? undefined
+        : `${String(outlineRestLeast)}px`}
       bind:this={frame}
     >
       {#if outlineShown && !outlineRight}
@@ -1761,7 +1778,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      form: the side on the left takes its share of the width, the one on the
      right the rest, and neither goes below its least width. The rest needs
      the least width of the form, and that of the PDF with its gutter where
-     the PDF is shown. Without the outline the panes take the whole width. */
+     the PDF is shown; the script sets it in pixels once it is measured, for
+     the splitter, and the sum here stands until then. Without the outline
+     the panes take the whole width. */
   .draft__frame {
     --outline-rest-min: var(--form-pane-min-width);
 

@@ -22,10 +22,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | last, at first on the first       |
   // | the owner names a row to show          | it is scrolled into view; the     |
   // |                                        | focus stays where it is           |
-  // | the rows change                        | the focus stays on its row, or    |
-  // |                                        | on the last where that is gone    |
+  // | the rows change                        | the focus stays on its row; where |
+  // |                                        | that is gone, on the row now at   |
+  // |                                        | its place, or on the last where   |
+  // |                                        | the tree is shorter               |
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+
+  import { untrack } from 'svelte';
 
   import Icon from './Icon.svelte';
   import { treeKey, type TreeRow } from './tree.ts';
@@ -50,22 +54,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   let list = $state<HTMLElement>();
-  // The key of the row the keys are on: it keeps the place of the Tab key.
+  // The key of the row the keys are on: it keeps the place of the Tab key;
+  // and where it stood, for when that row is gone.
   let onKey = $state<string>();
+  let onPosition = 0;
 
   /** What finds a row of the tree among its elements. */
   const ROW = '[role="treeitem"]';
 
-  // The position of the row the keys are on; the first where it is gone.
-  const at = $derived(
-    Math.max(
-      0,
-      rows.findIndex((row) => row.key === onKey),
-    ),
-  );
+  // The position of the row the keys are on; where it is gone, the row now
+  // at its place, or the last.
+  const at = $derived.by(() => {
+    const found = rows.findIndex((row) => row.key === onKey);
+    return found >= 0 ? found : Math.max(0, Math.min(onPosition, rows.length - 1));
+  });
+
+  function standOn(position: number): void {
+    onKey = rows[position]?.key;
+    onPosition = position;
+  }
 
   function focusRow(position: number): void {
-    onKey = rows[position]?.key;
+    standOn(position);
     list?.querySelectorAll<HTMLElement>(ROW)[position]?.focus();
   }
 
@@ -91,15 +101,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // The row the owner names is brought into view, without the focus.
+  // The row the owner names is brought into view, without the focus: when
+  // the owner names another, not each time the rows are drawn anew, as on
+  // every change of a value.
   $effect(() => {
     if (shown === undefined) {
       return;
     }
-    const position = rows.findIndex((row) => row.key === shown);
-    if (position >= 0) {
-      list?.querySelectorAll<HTMLElement>(ROW)[position]?.scrollIntoView({ block: 'nearest' });
-    }
+    untrack(() => {
+      const position = rows.findIndex((row) => row.key === shown);
+      if (position >= 0) {
+        list?.querySelectorAll<HTMLElement>(ROW)[position]?.scrollIntoView({ block: 'nearest' });
+      }
+    });
   });
 </script>
 
@@ -122,10 +136,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       title={row.hint}
       style:--tree-depth={row.depth}
       onfocus={() => {
-        onKey = row.key;
+        standOn(position);
       }}
       onclick={() => {
-        onKey = row.key;
+        standOn(position);
         onchoose(row.id);
       }}
     >
@@ -136,7 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           class="tree__arrow"
           onclick={(event) => {
             event.stopPropagation();
-            onKey = row.key;
+            standOn(position);
             ontoggle(row.id, !row.open);
           }}
         >

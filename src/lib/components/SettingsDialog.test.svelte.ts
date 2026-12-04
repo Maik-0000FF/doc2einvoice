@@ -275,8 +275,8 @@ describe('SettingsDialog', () => {
         .join(' '),
     );
     expect(names).toEqual([
-      `${i18n.t('settings.markFill')} ${i18n.t('settings.markShown')}`,
-      `${i18n.t('settings.markFrame')} ${i18n.t('settings.markShown')}`,
+      `${i18n.t('settings.markFill')} ${i18n.t('settings.show')}`,
+      `${i18n.t('settings.markFrame')} ${i18n.t('settings.show')}`,
     ]);
   });
 });

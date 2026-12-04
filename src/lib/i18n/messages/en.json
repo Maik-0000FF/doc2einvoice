@@ -330,15 +330,13 @@
   "settings.pdfSection": "PDF",
   "settings.pdfSide": "Position",
   "settings.pdfSideHint": "Where the PDF stands beside the form. Its width is kept as the line between them is moved.",
-  "settings.pdfLeft": "Left",
-  "settings.pdfRight": "Right",
+  "settings.sideLeft": "Left",
+  "settings.sideRight": "Right",
   "settings.outlineSection": "Outline",
   "settings.outlineShown": "Outline",
   "settings.outlineShownHint": "The sections and fields of the draft as a list, to go to one of them.",
   "settings.outlineSide": "Position",
   "settings.outlineSideHint": "At which edge of the window the outline stands. Its width is kept as the line beside it is moved.",
-  "settings.outlineLeft": "Left",
-  "settings.outlineRight": "Right",
   "draft.section.invoice": "Invoice",
   "draft.outline": "Outline of the draft",
   "draft.outline.split": "Width of the outline",
@@ -359,5 +357,5 @@
   "draft.filter.hiddenProblems": "Fields with a problem hidden by the filters: {count}",
   "draft.filter.showAllPages": "Show all pages",
   "draft.filter.none": "No field matches the filters.",
-  "settings.markShown": "Show"
+  "settings.show": "Show"
 }
