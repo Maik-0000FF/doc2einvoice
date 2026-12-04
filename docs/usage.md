@@ -74,8 +74,8 @@ Each field shows:
 
 - the name of its business term and the identifier of the standard, such as
   `BT-1`,
-- where its value came from: read, calculated, entered, added, or missing, and
-  the page it was found on,
+- where its value came from: read, calculated, entered, added, removed or
+  missing, and the page it was found on,
 - a mark that opens its help: what belongs into the field, an example, the
   codes it takes, and whether a rule of the profile demands it,
 - what keeps its value from going into an invoice, if anything does.
@@ -160,11 +160,11 @@ The hint of a button names its key.
 
 ## Settings
 
-| Page       | Sets                                                                   |
-| ---------- | ---------------------------------------------------------------------- |
-| General    | the language, English or German, and how numbers and dates are written |
-| Appearance | a light or a dark theme, or that of the system                         |
-| Workspace  | where the PDF stands beside the form, and the marks on it              |
+| Page       | Sets                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| General    | the language, English, German or that of the system, and how numbers and dates are written |
+| Appearance | a light or a dark theme, or that of the system                                             |
+| Workspace  | where the PDF stands beside the form, and the marks on it                                  |
 
 ## What is checked
 
