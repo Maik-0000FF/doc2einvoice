@@ -118,6 +118,11 @@ function commandLetter(letter: string): readonly KeyBinding[] {
   ];
 }
 
+/** A letter with Ctrl and Shift, or Command and Shift on macOS, in both cases as well. */
+function shiftedCommandLetter(letter: string): readonly KeyBinding[] {
+  return commandLetter(letter).map((binding) => ({ ...binding, withShift: true }));
+}
+
 /**
  * Quitting has no key of its own on macOS: the menu of the application the
  * framework puts there already quits with Command and Q, and catches the key
@@ -136,11 +141,13 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   check: {
     button: { icon: FileCheck, label: 'app.check', hint: 'app.checkHint' },
-    keys: [],
+    // The second way of opening a file, on the key of the first with Shift.
+    keys: shiftedCommandLetter('o'),
   },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
-    keys: [],
+    // Ctrl and B, as the panel at the side is shown and hidden in editors.
+    keys: commandLetter('b'),
   },
   pdfRight: {
     button: { icon: PanelRight, label: 'app.pdfRight', hint: 'app.pdfRightHint' },
@@ -291,7 +298,10 @@ export function canStart(state: AppActionState): boolean {
  * | Ctrl+O        | yes         | any                      | none   |
  * | Ctrl+O        | no          | running                  | none   |
  * | Ctrl+o (Caps) | no          | available, not running   | open   |
- * | Ctrl+Shift+O  | no          | any                      | none   |
+ * | Ctrl+Shift+O  | no          | available, not running   | check  |
+ * | Ctrl+Shift+o (Caps) | no    | available, not running   | check  |
+ * | Ctrl+B        | no          | a draft is shown         | togglePdf |
+ * | Ctrl+B        | no          | no draft                 | none   |
  * | Ctrl+Alt+O    | no          | any                      | none   |
  * | Ctrl+Q        | no          | available (not macOS)    | quit   |
  * | Ctrl+Q        | yes         | any                      | none   |

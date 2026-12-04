@@ -30,6 +30,7 @@ const press = (key: string, modifiers: Partial<KeyPress> = {}): KeyPress => ({
 });
 
 const CTRL = { ctrlKey: true };
+const CTRL_SHIFT = { ctrlKey: true, shiftKey: true };
 const READY = { available: true, running: false };
 const ALL_READY: AppActionStates = {
   start: READY,
@@ -44,6 +45,10 @@ const ALL_READY: AppActionStates = {
   quit: READY,
 };
 const READING: AppActionStates = { ...ALL_READY, open: { available: true, running: true } };
+const NO_DRAFT: AppActionStates = {
+  ...ALL_READY,
+  togglePdf: { available: false, running: false },
+};
 
 describe('appActionOfKey', () => {
   it.each<[string, KeyPress, AppActionStates, boolean, AppAction | undefined]>([
@@ -55,7 +60,12 @@ describe('appActionOfKey', () => {
     ['Ctrl+, with a dialog open', press(',', CTRL), ALL_READY, true, undefined],
     ['Ctrl+O with a dialog open', press('o', CTRL), ALL_READY, true, undefined],
     ['Ctrl+O while reading', press('o', CTRL), READING, false, undefined],
-    ['Ctrl+Shift+O', press('O', { ctrlKey: true, shiftKey: true }), ALL_READY, false, undefined],
+    ['Ctrl+Shift+O checks', press('O', CTRL_SHIFT), ALL_READY, false, 'check'],
+    ['Ctrl+Shift+o with Caps Lock on checks', press('o', CTRL_SHIFT), ALL_READY, false, 'check'],
+    ['Ctrl+Shift+O with a dialog open', press('O', CTRL_SHIFT), ALL_READY, true, undefined],
+    ['Ctrl+B shows or hides the PDF', press('b', CTRL), ALL_READY, false, 'togglePdf'],
+    ['Ctrl+B without a draft', press('b', CTRL), NO_DRAFT, false, undefined],
+    ['Ctrl+Shift+B', press('B', CTRL_SHIFT), ALL_READY, false, undefined],
     ['Ctrl+Alt+O', press('o', { ctrlKey: true, altKey: true }), ALL_READY, false, undefined],
     ['O alone', press('o'), ALL_READY, false, undefined],
     ['Ctrl+Q quits', press('q', CTRL), ALL_READY, false, 'quit'],
@@ -87,7 +97,10 @@ describe('the tables of the window', () => {
     const bindings = [...Object.values(APP_ACTIONS), ...Object.values(VIEW_ACTIONS)].flatMap(
       (action) => action.keys,
     );
-    const names = bindings.map((binding) => `${String(binding.command)}${binding.key}`);
+    // A key with Shift demanded is another key than the same without.
+    const names = bindings.map(
+      (binding) => `${String(binding.command)}${String(binding.withShift)}${binding.key}`,
+    );
     expect(new Set(names).size).toBe(names.length);
   });
 });

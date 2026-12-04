@@ -34,6 +34,7 @@
   "action.keyWith": "{modifier}+{key}",
   "action.keyCtrl": "Strg",
   "action.keyCommand": "⌘",
+  "action.keyShift": "Umschalt",
   "action.keyPageUp": "Bild auf",
   "action.keyPageDown": "Bild ab",
   "action.keyHome": "Pos1",

@@ -34,6 +34,7 @@
   "action.keyWith": "{modifier}+{key}",
   "action.keyCtrl": "Ctrl",
   "action.keyCommand": "⌘",
+  "action.keyShift": "Shift",
   "action.keyPageUp": "Page Up",
   "action.keyPageDown": "Page Down",
   "action.keyHome": "Home",
