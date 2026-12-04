@@ -151,6 +151,7 @@
   "draft.add.further": "Another: {group}",
   "draft.add.missing": "Missing: {group} {number}",
   "draft.add.kept": "{name} (value read)",
+  "draft.add.requiredKept": "{name} (required, value read)",
   "draft.discard.label": "Delete {section}",
   "draft.discard.hint": "Deletes {section} with everything in it. It asks first.",
   "draft.discard.title": "Delete {section}?",

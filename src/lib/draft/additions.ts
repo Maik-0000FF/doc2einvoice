@@ -364,6 +364,8 @@ export interface AdditionNames {
   readonly missing: (group: string, index: number) => string;
   /** The name of an entry, marked as bringing back what was read. */
   readonly kept: (name: string) => string;
+  /** The name of a term a rule demands and that brings back what was read: both marks as one. */
+  readonly requiredKept: (name: string) => string;
 }
 
 /**
@@ -381,8 +383,10 @@ export interface AdditionNames {
  * | a group with none demanded         | its name over its terms, each an entry of its own |
  * | a further occurrence of a group    | first, named as a further one; with places demanded one entry, else its terms |
  * | one that fills a gap in the count  | named as the one missing, with its count        |
- * | a term or a group that keeps what  | its name marked, after the mark of a demand     |
+ * | a term or a group that keeps what  | its name marked                                 |
  * | was read                           |                                                 |
+ * | a term a rule demands that keeps   | its name with both marks as one                 |
+ * | what was read                      |                                                 |
  * | further occurrences and more       | a line after them                               |
  */
 export function additionEntries(
@@ -399,7 +403,10 @@ export function additionEntries(
     return {
       kind: 'item',
       id: [term],
-      label: marked(term.required ? names.required(name) : name, term.kept),
+      label:
+        term.required && term.kept
+          ? names.requiredKept(name)
+          : marked(term.required ? names.required(name) : name, term.kept),
       note: term.identifier,
       disabled: false,
     };

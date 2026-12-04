@@ -168,7 +168,8 @@ pub struct InvoiceDraft {
     pub discardable: Vec<Vec<GroupOccurrence>>,
     /// The places that are not shown and still hold what was read there: the
     /// user removed them. Added again, such a place brings back what was
-    /// read, so the interface names it where it offers the place.
+    /// read, so the interface names it where it offers the place. A place
+    /// its term cannot stand at is not among them: it is never added again.
     pub kept: Vec<KeptPlace>,
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
@@ -239,7 +240,13 @@ impl InvoiceDraft {
         let kept = held
             .read
             .iter()
-            .filter(|(slot, read)| !read.is_empty() && !slots.contains_key(slot))
+            // Where its term cannot stand, a place is never added again: what
+            // was read there does not come back, and it is not named.
+            .filter(|(slot, read)| {
+                !read.is_empty()
+                    && !slots.contains_key(slot)
+                    && stands_at(slot.term, &slot.within).is_ok()
+            })
             .map(|(slot, _)| KeptPlace {
                 number: slot.term,
                 within: slot
@@ -1416,6 +1423,18 @@ mod tests {
             ProblemKind::Missing,
         )]);
         let view = InvoiceDraft::of(ID, &removed, &lacking);
+        // Nor is a place named whose term cannot stand there: it is never
+        // added again, so what was read there does not come back.
+        let mut misplaced = held(Vec::new());
+        misplaced.read.insert(
+            Slot {
+                term: bt::INVOICE_NUMBER,
+                within: vec![at(bg::LINE, 0)],
+            },
+            vec![entry(bt::INVOICE_NUMBER, &[at(bg::LINE, 0)], "RE-1")],
+        );
+        assert_eq!(shown(&misplaced).kept, []);
+
         // Shown, it is not named as kept: what was read is brought back there.
         assert_eq!(view.kept, []);
         let [slot] = view.slots.as_slice() else {

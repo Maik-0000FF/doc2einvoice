@@ -52,7 +52,8 @@ discardable: Array<Array<GroupOccurrence>>,
 /**
  * The places that are not shown and still hold what was read there: the
  * user removed them. Added again, such a place brings back what was
- * read, so the interface names it where it offers the place.
+ * read, so the interface names it where it offers the place. A place
+ * its term cannot stand at is not among them: it is never added again.
  */
 kept: Array<KeptPlace>, 
 /**

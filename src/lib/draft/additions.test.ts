@@ -262,6 +262,7 @@ describe('a place whose value read is kept', () => {
     further: (group) => `more ${group}`,
     missing: (group, index) => `missing ${group} #${String(index)}`,
     kept: (name) => `${name} [kept]`,
+    requiredKept: (name) => `${name} [demanded, kept]`,
   };
   const labels = (offer: Offer): string[] =>
     additionEntries(offer, 'x', NAMES).flatMap((entry) =>
@@ -277,7 +278,11 @@ describe('a place whose value read is kept', () => {
 
     expect(marks(LINE_1)).toBe(true);
     expect(marks(LINE_0)).toBe(false);
-    expect(labels(offerOf([LINE_1], slots, 'en16931', kept))).toContain('BT-126! [kept]');
+    // A rule demands the identifier of a line: both marks stand as one.
+    expect(labels(offerOf([LINE_1], slots, 'en16931', kept))).toContain('BT-126 [demanded, kept]');
+    // The note of a line is demanded by no rule: the one mark alone.
+    const note = [{ number: 127, within: [at(25, 1)] }];
+    expect(labels(offerOf([LINE_1], slots, 'en16931', note))).toContain('BT-127 [kept]');
   });
 
   it('names the group it stands in, where that has no place, also from a group within', () => {
@@ -313,6 +318,7 @@ describe('additionEntries', () => {
     further: (group) => `more ${group}`,
     missing: (group, index) => `missing ${group} #${String(index)}`,
     kept: (name) => `${name} [kept]`,
+    requiredKept: (name) => `${name} [demanded, kept]`,
   };
   const within = [at(25, 0)];
   const name = { term: 153, identifier: 'BT-153', within, required: true, kept: false };
