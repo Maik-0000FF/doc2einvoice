@@ -1200,6 +1200,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       keepsHelpPlace
       current={inner.key === addsToKey}
       discard={discardOf(inner)}
+      keepsDiscardPlace
       onenter={() => {
         worksIn = inner.path;
       }}
@@ -1388,6 +1389,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 keepsHelpPlace
                 current={section.key === addsToKey}
                 discard={discardOf(section)}
+                keepsDiscardPlace
                 onenter={() => {
                   worksIn = section.path;
                 }}

@@ -49,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     keepsHelpPlace = false,
     current = false,
     discard,
+    keepsDiscardPlace = false,
     onenter,
     children,
   }: {
@@ -110,6 +111,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
           readonly onclick: () => void;
         }
       | undefined;
+    /**
+     * Whether a section without that button keeps its place free: where
+     * sections stand below each other and one of them comes to have the
+     * button or to lose it, the lines of all end at the same place, and none
+     * changes its length.
+     */
+    keepsDiscardPlace?: boolean;
     /**
      * The user came to the section: its heading took the focus or was
      * clicked, or the pointer was pressed anywhere in it, also where nothing
@@ -189,6 +197,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         disabled={discard.disabled}
         onclick={discard.onclick}
       />
+    {:else if keepsDiscardPlace}
+      <span class="section__discard-place"></span>
     {/if}
   </div>
   <div {id} class="section__content" hidden={!open}>
@@ -225,6 +235,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 0;
     margin: 0;
     font-size: inherit;
+  }
+
+  /* As wide as the button that discards the section (Button.svelte). */
+  .section__discard-place {
+    flex: none;
+    width: var(--icon-button-size);
   }
 
   /* As wide as the mark of a help (FieldHelp.svelte). */

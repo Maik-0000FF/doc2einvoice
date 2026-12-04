@@ -322,7 +322,8 @@ pub struct DraftSlot {
     /// told by these.
     pub read: Option<Vec<DraftEntry>>,
     /// Whether the user added the place to fill it. Such a place is shown
-    /// though it holds nothing, and goes when it is removed empty.
+    /// though it holds nothing, and goes when it is removed, with the value
+    /// set there.
     pub added: bool,
     /// What keeps the value of the place from going into an invoice, each
     /// kind once.
