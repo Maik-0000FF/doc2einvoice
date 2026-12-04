@@ -15,6 +15,7 @@ import {
   type Offer,
   offerOf,
   STRUCTURE,
+  targetOf,
 } from './additions.ts';
 
 const INVOICE_NUMBER = 1;
@@ -306,6 +307,26 @@ describe('a place whose value read is kept', () => {
 
     expect(labels(offerOf([], slots, 'en16931', kept))).toContain('missing BG-25 #1 [kept]');
     expect(offerOf([], slots, 'en16931').further[0]?.kept).toBe(false);
+  });
+});
+
+// The table of targetOf (additions.ts), row by row.
+describe('targetOf', () => {
+  const slots = [slot(INVOICE_NUMBER, []), slot(ITEM_NAME, [LINE_0, ITEM])];
+
+  it.each([
+    ['none yet', undefined, []],
+    ['one that holds a place', [LINE_0, ITEM], [LINE_0, ITEM]],
+    ['one that holds a place in a group within it', [LINE_0], [LINE_0]],
+    ['one whose last place was removed', [SELLER], []],
+    ['an occurrence the draft does not have', [LINE_1], []],
+    ['the invoice itself', [], []],
+  ] as const)('%s', (_name, worksIn, target) => {
+    expect(targetOf(worksIn, slots)).toEqual(target);
+  });
+
+  it('is the invoice in a draft without a place', () => {
+    expect(targetOf([SELLER], [])).toEqual([]);
   });
 });
 

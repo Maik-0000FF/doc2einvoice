@@ -41,9 +41,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     type Addition,
     additionEntries,
+    targetOf,
     occurrencesAlong,
     offerOf,
   } from '#lib/draft/additions.ts';
+  import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
   import { type FormSection, formSections, pathKey } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
@@ -125,7 +127,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
-  import Dialog from './base/Dialog.svelte';
+  import DeleteQuestion from './DeleteQuestion.svelte';
   import FactList from './base/FactList.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
@@ -136,6 +138,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
+  import { fieldPosition, focusFieldAt, focusMarkedField } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { MenuEntry } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
@@ -494,9 +497,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
-  /** What finds the fields of the form, and the control of a field. */
-  const FIELD = '[data-field]';
-  const FIELD_CONTROL = 'input, select, textarea';
   /** What finds the part of the window that takes the focus when a control goes. */
   const FOCUS_TARGET = '[data-focus-target]';
   /** What finds a dialog that is closed, among the elements around one in it. */
@@ -542,20 +542,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // What is added to: the section worked in last while the draft still has
-  // it, else the invoice itself.
-  //
-  // | Section worked in last                    | Added to      | Marked        |
-  // | ----------------------------------------- | ------------- | ------------- |
-  // | none yet                                  | the invoice   | none          |
-  // | one that holds a place                    | that section  | that section  |
-  // | one whose last place was removed          | the invoice   | the invoice   |
-  // | one of the draft read before              | the invoice   | none          |
-  const addsTo = $derived.by(() => {
-    const chosen = worksIn ?? [];
-    const key = pathKey(chosen);
-    const held = draft?.slots.some((slot) => pathKey(slot.path.slice(0, chosen.length)) === key);
-    return held === true ? chosen : [];
-  });
+  // it, else the invoice itself (`targetOf`).
+  const addsTo = $derived(targetOf(worksIn, draft?.slots ?? []));
 
   // The section that is added to is marked, by its key, once the user chose
   // one: a draft just read shows no frame, though the invoice is added to.
@@ -587,15 +575,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
   // that go, and the change that deletes it.
-  let asked = $state<{
-    readonly draft: number;
-    readonly title: string;
-    readonly notes: readonly { readonly text: string; readonly warns: boolean }[];
-    readonly facts: Fact[];
-    /** The key of the place the change is made at, or that of the whole draft. */
-    readonly key: string;
-    readonly send: () => Promise<EditOutcome>;
-  }>();
+  let asked = $state<Question>();
 
   // The button at the heading of a section that deletes it: only an
   // occurrence the core says can go has one, so that it is seen at once
@@ -687,22 +667,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // Asks whether a field is to be deleted, and says what that means. The
-  // button deletes the field, every time and nothing less: the text of a
-  // value is emptied in the field itself.
-  //
-  // | The field                                 | Said                              |
-  // | ----------------------------------------- | --------------------------------- |
-  // | a rule of the profile demands its value   | that first, as a warning          |
-  // | holds a value read, or one was read there | that it is kept: the field can be |
-  // |                                           | added again and the value brought |
-  // |                                           | back                              |
-  // | the same, where its term cannot stand     | that it goes for good, as a       |
-  // |                                           | warning: such a field is never    |
-  // |                                           | added again                       |
-  // | holds a value the user typed              | that the entry is lost            |
-  // | holds nothing and nothing was read        | that it is empty                  |
-  // | holds values                              | they are shown                    |
+  // Asks whether a field is to be deleted, and says what that means
+  // (`removalNotes`), with its values. The button deletes the field, every
+  // time and nothing less: the text of a value is emptied in the field
+  // itself.
   function askToRemove(slot: DraftSlot): void {
     if (draft === undefined) {
       return;
@@ -710,23 +678,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const sentFor = draft.id;
     const profile = i18n.t(PROFILE_KEYS[draft.profile]);
     const name = nameOf(slot);
-    const typed = slot.entries.some((entry) => entry.origin === 'user');
-    const read =
-      slot.entries.some((entry) => entry.origin !== 'user') || (slot.read ?? []).length > 0;
-    const says = (key: MessageKey, warns = false): { text: string; warns: boolean } => ({
-      text: i18n.t(key, { profile }),
-      warns,
-    });
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
-      notes: [
-        ...(demanded(slot) ? [says('draft.remove.required', true)] : []),
-        ...(read && slot.settable ? [says('draft.remove.kept')] : []),
-        ...(read && !slot.settable ? [says('draft.remove.gone', true)] : []),
-        ...(typed ? [says('draft.remove.lost')] : []),
-        ...(!read && !typed ? [says('draft.remove.empty')] : []),
-      ],
+      notes: removalNotes(slot, demanded(slot)).map((note) => ({
+        text: i18n.t(note.key, { profile }),
+        warns: note.warns,
+      })),
       facts: slot.entries.length === 0 ? [] : [factOf(slot, name)],
       key: keyOf(slot),
       send: () =>
@@ -746,14 +704,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | the one before the end         |
   // | nowhere, no field is left or an occurrence  | the part of the window that    |
   // | was deleted                                 | takes it then                  |
-  async function deleteAsked(): Promise<void> {
-    const confirmed = asked;
-    asked = undefined;
-    if (confirmed === undefined || shown?.draft.id !== confirmed.draft) {
+  async function deleteAsked(confirmed: Question): Promise<void> {
+    if (shown?.draft.id !== confirmed.draft) {
       return;
     }
-    const fields = (): HTMLElement[] => [...(formPane?.querySelectorAll<HTMLElement>(FIELD) ?? [])];
-    const place = fields().findIndex((field) => field.dataset['field'] === confirmed.key);
+    const place = fieldPosition(formPane, confirmed.key);
     await change(confirmed.key, confirmed.send);
     await tick();
     const active = document.activeElement;
@@ -765,24 +720,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!nowhere) {
       return;
     }
-    const left = fields();
-    const next = place < 0 ? undefined : (left[place] ?? left.at(-1));
-    const control = next?.querySelector<HTMLElement>(FIELD_CONTROL);
-    (control ?? formPane?.closest<HTMLElement>(FOCUS_TARGET))?.focus();
+    if (!focusFieldAt(formPane, place)) {
+      formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
+    }
+  }
+
+  // Shows the field of a place and gives it the focus: its sections are
+  // opened, the invoice itself among them, and the field is scrolled into
+  // view as the focus does. Returns whether the draft shows such a field.
+  //
+  // | The place                                 | Done                              |
+  // | ----------------------------------------- | --------------------------------- |
+  // | a term of the invoice itself              | the section of the invoice opened |
+  // | stands in groups                          | the invoice and each group opened |
+  // | no field of the draft                     | nothing: false                    |
+  async function reveal(key: string): Promise<boolean> {
+    const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
+    if (path === undefined) {
+      return false;
+    }
+    // The invoice itself is a section as well: the path taken step by step,
+    // from no step on.
+    openSections(
+      Array.from({ length: path.length + 1 }, (_step, steps) =>
+        keyAt(pathKey(path.slice(0, steps))),
+      ),
+    );
+    await tick();
+    return focusMarkedField(formPane, key);
   }
 
   /**
    * Adds the places of an entry of `additions` to the draft, in turn, and
-   * gives the field of the first the focus: its sections are opened, and it
-   * is scrolled into view as the focus does.
+   * shows the field of the first with the focus in it (`reveal`).
    *
    * | While the places are added                | Done                              |
    * | ----------------------------------------- | --------------------------------- |
    * | the draft stays the one shown             | every place, then the focus       |
    * | another file is read                      | no further place: the entry was   |
    * |                                           | chosen for the draft before       |
-   * | the field is a term of the invoice itself | the section of the invoice opened |
-   * | the field stands in groups                | the invoice and each group opened |
    */
   export async function add(places: Addition): Promise<void> {
     const addedTo = shown?.draft.id;
@@ -798,25 +774,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (first === undefined || shown?.draft.id !== addedTo) {
       return;
     }
-    const key = placeKey(first.term, first.within);
-    const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
-    if (path === undefined) {
-      return;
-    }
-    // The invoice itself is a section as well: the path taken step by step,
-    // from no step on.
-    openSections(
-      Array.from({ length: path.length + 1 }, (_step, steps) =>
-        keyAt(pathKey(path.slice(0, steps))),
-      ),
-    );
-    await tick();
-    for (const field of formPane?.querySelectorAll<HTMLElement>(FIELD) ?? []) {
-      if (field.dataset['field'] === key) {
-        field.querySelector<HTMLElement>(FIELD_CONTROL)?.focus();
-        return;
-      }
-    }
+    await reveal(placeKey(first.term, first.within));
   }
 
   // What the group of a section demands under the profile of the draft,
@@ -1386,45 +1344,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
-<!-- Asked before a field or an occurrence is deleted. Closing it any other
-     way than by the button that deletes leaves the draft as it is. -->
-<Dialog
-  bind:open={
-    () => asked !== undefined,
-    (open) => {
-      if (!open) {
-        asked = undefined;
-      }
-    }
-  }
-  title={asked?.title ?? ''}
-  closeLabel={i18n.t('draft.discard.cancel')}
->
-  <!-- The notes keep the order they are said in. -->
-  {#each asked?.notes ?? [] as note, index (index)}
-    <Note tone={note.warns ? 'warning' : 'text'}>{note.text}</Note>
-  {/each}
-  {#if (asked?.facts.length ?? 0) > 0}
-    <FactList facts={asked?.facts ?? []} />
-  {/if}
-  {#snippet actions()}
-    <Button
-      onclick={() => {
-        asked = undefined;
-      }}
-    >
-      {i18n.t('draft.discard.cancel')}
-    </Button>
-    <Button
-      emphasis="primary"
-      onclick={() => {
-        void deleteAsked();
-      }}
-    >
-      {i18n.t('draft.discard.confirm')}
-    </Button>
-  {/snippet}
-</Dialog>
+<DeleteQuestion
+  bind:asked
+  ondelete={(confirmed: Question) => {
+    void deleteAsked(confirmed);
+  }}
+/>
 
 <svelte:window {onkeydown} />
 
