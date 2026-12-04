@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
@@ -186,12 +187,71 @@ describe('what a profile demands with a group', () => {
   });
 });
 
+// The rows of offerOf on further occurrences, and the table of furtherOf.
+describe('a further occurrence', () => {
+  /** A value a place holds; only that it is there counts. */
+  const held: DraftEntry = {
+    number: 1,
+    term: null,
+    within: [],
+    text: 'x',
+    scheme: null,
+    origin: 'user',
+    location: null,
+  };
+  const value = { entries: [held] };
+  const further = (offer: Offer): [string, GroupOccurrence[]][] =>
+    offer.further.map((each) => [each.identifier, [...(each.terms[0]?.within ?? [])]]);
+
+  it('is offered after the last one that holds a value', () => {
+    const slots = [slot(ITEM_NAME, [LINE_0, ITEM], value), slot(ITEM_NAME, [LINE_1, ITEM], value)];
+
+    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 2)]]]);
+    // A line offers a further one of its own group as well.
+    expect(further(offerOf([LINE_0], slots, 'en16931'))).toEqual([['BG-25', [at(25, 2)]]]);
+  });
+
+  it('is the last one again while that holds no value', () => {
+    const slots = [slot(ITEM_NAME, [LINE_0, ITEM], value), slot(ITEM_NAME, [LINE_1, ITEM])];
+
+    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
+  });
+
+  it('follows the highest count where the draft has a gap', () => {
+    const slots = [
+      slot(ITEM_NAME, [LINE_0, ITEM], value),
+      slot(ITEM_NAME, [step(25, 2), ITEM], value),
+    ];
+
+    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 3)]]]);
+  });
+
+  it('is none of a group without a place: that is offered among the groups', () => {
+    const offer = offerOf([], [slot(INVOICE_NUMBER, [], value)], 'en16931');
+
+    expect(offer.further).toEqual([]);
+    expect(groups(offer)).toContain('BG-25');
+  });
+
+  it('is counted within the occurrence around it', () => {
+    const allowance = (line: GroupStep, index: number): DraftSlot =>
+      slot(136, [line, step(27, index)], value);
+    const slots = [allowance(LINE_0, 0), allowance(LINE_1, 0), allowance(LINE_1, 1)];
+
+    expect(further(offerOf([LINE_0], slots, 'en16931'))).toEqual([
+      ['BG-25', [at(25, 2)]],
+      ['BG-27', [at(25, 0), at(27, 1)]],
+    ]);
+  });
+});
+
 // The table of additionEntries (additions.ts), row by row.
 describe('additionEntries', () => {
   const NAMES: AdditionNames = {
     term: (identifier) => `term ${identifier}`,
     group: (identifier) => `group ${identifier}`,
     required: (name) => `${name}!`,
+    further: (group) => `more ${group}`,
   };
   const within = [at(25, 0)];
   const name = { term: 153, identifier: 'BT-153', within, required: true };
@@ -204,11 +264,13 @@ describe('additionEntries', () => {
   const free: GroupOffer = { identifier: 'BG-26', demanded: [], terms: [note] };
 
   it('is empty where nothing is offered', () => {
-    expect(additionEntries({ terms: [], groups: [] }, 'Line 1', NAMES)).toEqual([]);
+    expect(additionEntries({ terms: [], groups: [], further: [] }, 'Line 1', NAMES)).toEqual([]);
   });
 
   it('names the section, then each term with its identifier, a demanded one marked', () => {
-    expect(additionEntries({ terms: [name, note], groups: [] }, 'Line 1', NAMES)).toEqual([
+    expect(
+      additionEntries({ terms: [name, note], groups: [], further: [] }, 'Line 1', NAMES),
+    ).toEqual([
       { kind: 'heading', label: 'Line 1' },
       { kind: 'item', id: [name], label: 'term BT-153!', note: 'BT-153', disabled: false },
       { kind: 'item', id: [note], label: 'term BT-127', note: 'BT-127', disabled: false },
@@ -219,18 +281,37 @@ describe('additionEntries', () => {
     const kinds = (offer: Offer): string[] =>
       additionEntries(offer, 'Line 1', NAMES).map((entry) => entry.kind);
 
-    expect(kinds({ terms: [note], groups: [demanding] })).toEqual([
+    expect(kinds({ terms: [note], groups: [demanding], further: [] })).toEqual([
       'heading',
       'item',
       'separator',
       'item',
     ]);
-    expect(kinds({ terms: [], groups: [demanding] })).toEqual(['heading', 'item']);
+    expect(kinds({ terms: [], groups: [demanding], further: [] })).toEqual(['heading', 'item']);
+  });
+
+  it('names a further occurrence first, and parts it from the rest by a line', () => {
+    const entries = additionEntries(
+      { terms: [note], groups: [], further: [demanding, free] },
+      'Line 1',
+      NAMES,
+    );
+
+    expect(entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label))).toEqual([
+      'Line 1',
+      'more group BG-29',
+      'more group BG-26',
+      '-',
+      'term BT-127',
+    ]);
+    expect(
+      additionEntries({ terms: [], groups: [], further: [demanding] }, 'x', NAMES),
+    ).toHaveLength(2);
   });
 
   it('adds a group by the places demanded in it, or offers its terms to choose from', () => {
     const [, withDemand, withChoice] = additionEntries(
-      { terms: [], groups: [demanding, free] },
+      { terms: [], groups: [demanding, free], further: [] },
       'Line 1',
       NAMES,
     );

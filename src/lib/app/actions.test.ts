@@ -7,6 +7,7 @@ import type { KeyPress } from '#lib/components/base/actions.ts';
 import { VIEW_ACTIONS } from '#lib/components/base/pdf-view.ts';
 
 import {
+  isRibbonMenu,
   APP_ACTIONS,
   type AppAction,
   type AppActionStates,
@@ -66,7 +67,11 @@ describe('appActionOfKey', () => {
 
 describe('the tables of the window', () => {
   const placed = [
-    ...RIBBON.flatMap((tab) => tab.groups.flatMap((group) => group.actions)),
+    ...RIBBON.flatMap((tab) =>
+      tab.groups.flatMap((group) =>
+        group.items.flatMap((item) => (isRibbonMenu(item) ? [] : [item])),
+      ),
+    ),
     ...FILE_MENU.filter((entry) => entry !== 'separator' && entry !== 'recent'),
   ];
 

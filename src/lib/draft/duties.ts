@@ -10,6 +10,24 @@ import duties from '#lib/ipc/bindings/duties.json';
 import type { DutyView } from '#lib/ipc/bindings/DutyView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 
+/**
+ * Whether a rule of a profile demands a business term wherever its group is:
+ * in every invoice, or in every one of a group. A demand under a condition
+ * does not count, nor one another term meets as well.
+ *
+ * | Term      | Profile     | Demanded there                               |
+ * | --------- | ----------- | -------------------------------------------- |
+ * | `BT-1`    | either      | yes: in every invoice                        |
+ * | `BT-126`  | either      | yes: in every invoice line                   |
+ * | `BT-10`   | EN 16931    | no                                           |
+ * | `BT-10`   | XRechnung   | yes                                          |
+ * | `BT-29`   | either      | no: BT-30 or BT-31 meets the rule as well    |
+ * | `BT-9`    | either      | no: no rule, or only under a condition       |
+ */
+export function demandedThere(term: string, profile: ProfileKind): boolean {
+  return dutiesOf(term, profile).some((duty) => duty.need !== 'when' && duty.or.length === 0);
+}
+
 /** Every demand of the rules, as the core writes them. */
 export const DUTIES: readonly DutyView[] = duties as DutyView[];
 

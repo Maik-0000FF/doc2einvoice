@@ -83,6 +83,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::check_recent,
             commands::check_start_file,
             commands::close_window,
+            commands::discard_draft_occurrence,
             commands::draft_invoice,
             commands::draft_recent,
             commands::forget_all_recent,

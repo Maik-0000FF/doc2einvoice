@@ -10,6 +10,7 @@ import type { ProfileKind } from './bindings/ProfileKind.ts';
 
 // Names of the commands as registered by the application core.
 const ADD_DRAFT_PLACE_COMMAND = 'add_draft_place';
+const DISCARD_DRAFT_OCCURRENCE_COMMAND = 'discard_draft_occurrence';
 const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
 const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
@@ -47,6 +48,18 @@ export function restoreDraftValue(place: DraftPlace): Promise<EditOutcome> {
 /** Adds a place to the draft, empty, for the user to fill. */
 export function addDraftPlace(place: DraftPlace): Promise<EditOutcome> {
   return invoke<EditOutcome>(ADD_DRAFT_PLACE_COMMAND, { ...place });
+}
+
+/**
+ * Discards the occurrence of a repeatable group that `within` names last,
+ * after the occurrences of the groups it stands in: an invoice line added by
+ * mistake, with everything in it.
+ */
+export function discardDraftOccurrence(
+  draft: number,
+  within: readonly GroupOccurrence[],
+): Promise<EditOutcome> {
+  return invoke<EditOutcome>(DISCARD_DRAFT_OCCURRENCE_COMMAND, { draft, within });
 }
 
 /** Writes the draft for another profile. */

@@ -103,6 +103,44 @@ describe('Section', () => {
     expect(heading()?.getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('keeps the place of the button that discards it, where it has none', () => {
+    const drawn = (props: Record<string, unknown>): void => {
+      target = document.createElement('div');
+      document.body.append(target);
+      component = mount(Section, {
+        target,
+        props: { key: 'sixth', title: 'Theme', children: ROWS, ...props },
+      });
+      flushSync();
+    };
+    const place = (): Element | null => target.querySelector('.section__discard-place');
+    const button = (): Element | null => target.querySelector('button[aria-label="Discard Theme"]');
+
+    drawn({});
+    expect(place()).toBeNull();
+    remove();
+
+    drawn({ keepsDiscardPlace: true });
+    expect(place()).not.toBeNull();
+    remove();
+
+    let pressed = 0;
+    drawn({
+      keepsDiscardPlace: true,
+      discard: {
+        label: 'Discard Theme',
+        hint: 'Discards it.',
+        disabled: false,
+        onclick: () => {
+          pressed += 1;
+        },
+      },
+    });
+    expect(place()).toBeNull();
+    (button() as HTMLButtonElement | null)?.click();
+    expect(pressed).toBe(1);
+  });
+
   it('says that it is the one worked in, and only then', () => {
     draw('fifth');
     expect(target.querySelector('[aria-current]')).toBeNull();

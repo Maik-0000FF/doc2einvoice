@@ -202,9 +202,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-xs) var(--space-md);
   }
 
-  /* A button that is only an icon is as high as one with text, and square. */
+  /* A button that is only an icon is as high as one with text, and square.
+     Its drawing is smaller than its square, the room around it even. */
   .control-button--icon {
-    padding: var(--space-xs);
+    padding: calc((var(--icon-button-size) - var(--icon-button-drawing)) / 2 - var(--border-width));
+  }
+
+  .control-button--icon :global(.app-icon) {
+    width: var(--icon-button-drawing);
+    height: var(--icon-button-drawing);
   }
 
   /* On a ribbon: the icon large above the text, the text small below, no

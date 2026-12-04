@@ -209,6 +209,7 @@ describe('the texts of the conversion', () => {
       profile: 'en16931',
       conversion: 'complete',
       slots: [],
+      discardable: [],
       groupProblems: [],
       pages: [],
       pagesDrawable: true,
@@ -235,6 +236,7 @@ describe('the texts of the conversion', () => {
         ...base,
         conversion: 'incomplete',
         slots: [{ ...slot, problems: [...slot.problems] }],
+        discardable: [],
         groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
       }),
     ).toEqual({ name: 'draft.conversion.incomplete', values: { count: 3 } });

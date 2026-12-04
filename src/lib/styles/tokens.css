@@ -107,6 +107,13 @@
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
   --icon-size-lg: 48px;
+  /* A button that is only an icon (Button.svelte): how wide and high it is,
+     as wide as an icon of a toolbar with its padding and border, and how
+     large its drawing stands in it: smaller than its square, and of a size
+     that leaves whole pixels around it, so that it stands sharp. What keeps
+     the place of such a button is as wide. */
+  --icon-button-size: calc(var(--icon-size-md) + 2 * var(--space-xs) + 2 * var(--border-width));
+  --icon-button-drawing: 20px;
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above

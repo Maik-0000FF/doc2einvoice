@@ -23,7 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { DEFAULT_SETTINGS, PDF_SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
-  import { dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
+  import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import {
     ALL_PAGES,
@@ -37,7 +37,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type PageChoice,
     VISIBLE_PAGE,
   } from '#lib/draft/filters.ts';
-  import { type Addition, additionEntries, offerOf } from '#lib/draft/additions.ts';
+  import {
+    type Addition,
+    additionEntries,
+    occurrencesAlong,
+    offerOf,
+  } from '#lib/draft/additions.ts';
   import { type FormSection, formSections, pathKey } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
@@ -50,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takeOverOf,
     occurrencesOf,
     originOf,
+    occurrencesKey,
     pagesOf,
     placeKey,
     refusedAtField,
@@ -89,6 +95,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
+  import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
@@ -100,6 +107,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { draftRecent } from '#lib/ipc/recent-files.ts';
   import {
     addDraftPlace,
+    discardDraftOccurrence,
     type DraftPlace,
     removeDraftValue,
     restoreDraftValue,
@@ -114,6 +122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
+  import Dialog from './base/Dialog.svelte';
   import FactList from './base/FactList.svelte';
   import { keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
@@ -323,6 +332,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeFocused = false;
     profileChosen = undefined;
     worksIn = undefined;
+    asked = undefined;
   });
   const filterContext: FilterContext = $derived({
     visiblePage: pdfShown ? visiblePage : undefined,
@@ -449,6 +459,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What finds the fields of the form, and the control of a field. */
   const FIELD = '[data-field]';
   const FIELD_CONTROL = 'input, select, textarea';
+  /** What stands between two values of one field, where they are listed. */
+  const VALUES_TOGETHER = ', ';
 
   // Where the value of a place came from, and on which pages it stands,
   // said small beside its name.
@@ -513,8 +525,95 @@ SPDX-License-Identifier: GPL-3.0-or-later
             term: (identifier) => i18n.termName(identifier),
             group: (identifier) => i18n.groupName(identifier),
             required: (name) => i18n.t('draft.add.required', { name }),
+            further: (group) => i18n.t('draft.add.further', { group }),
           });
   });
+
+  // The occurrences the core says can be discarded whole, by their keys.
+  const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
+
+  // What is asked before an occurrence is discarded: the draft it stands in,
+  // its name, and the values that go with it.
+  let asked = $state<{
+    readonly draft: number;
+    readonly within: readonly GroupOccurrence[];
+    readonly title: string;
+    readonly facts: Fact[];
+  }>();
+
+  // The button at the heading of a section that discards it: only an
+  // occurrence the core says can go has one, so that it is seen at once
+  // which can, and what the button removes is the section it stands at.
+  //
+  // | Section                                        | Button at its heading |
+  // | ---------------------------------------------- | --------------------- |
+  // | the invoice, or a group that stands once       | none                  |
+  // | an occurrence that is not the last of its group | none                 |
+  // | an occurrence something was read in            | none                  |
+  // | the last occurrence, nothing read in it        | discards it, asking first |
+  function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
+    const within = occurrencesAlong(section.path);
+    if (section.step?.index == null || !discardable.has(occurrencesKey(within))) {
+      return undefined;
+    }
+    const title = sectionTitle(section);
+    return {
+      label: i18n.t('draft.discard.label', { section: title }),
+      hint: i18n.t('draft.discard.hint', { section: title }),
+      disabled: busy,
+      onclick: () => {
+        askToDiscard(section, within, title);
+      },
+    };
+  }
+
+  // Asks whether an occurrence is to be discarded, and shows what goes with
+  // it. It is asked every time, also of an empty one: nothing of it was read
+  // from the PDF, so nothing brings it back.
+  //
+  // | The occurrence, and the answer          | Done                             |
+  // | --------------------------------------- | -------------------------------- |
+  // | only empty fields                       | asked, told that it holds nothing |
+  // | fields with values, also in groups in it | asked, each value shown, the    |
+  // |                                         | name of a demanded one marked    |
+  // | confirmed                               | discarded                        |
+  // | cancelled or closed                     | nothing                          |
+  // | another file read while it is asked     | the question goes, nothing done  |
+  function askToDiscard(
+    section: FormSection,
+    within: readonly GroupOccurrence[],
+    title: string,
+  ): void {
+    if (draft === undefined) {
+      return;
+    }
+    const { profile } = draft;
+    const steps = section.path.length;
+    const facts = draft.slots
+      .filter(
+        (slot) => slot.entries.length > 0 && pathKey(slot.path.slice(0, steps)) === section.key,
+      )
+      .map((slot): Fact => {
+        const name = slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier);
+        return {
+          term:
+            slot.term !== null && demandedThere(slot.term.identifier, profile)
+              ? i18n.t('draft.add.required', { name })
+              : name,
+          value: slot.entries.map((entry) => formOf(slot).show(entry.text)).join(VALUES_TOGETHER),
+        };
+      });
+    asked = { draft: draft.id, within, title, facts };
+  }
+
+  // Discards what was asked about, in the draft it was asked for.
+  function discardAsked(): void {
+    const confirmed = asked;
+    asked = undefined;
+    if (confirmed !== undefined && shown?.draft.id === confirmed.draft) {
+      void change(WHOLE_DRAFT, () => discardDraftOccurrence(confirmed.draft, confirmed.within));
+    }
+  }
 
   /**
    * Adds the places of an entry of `additions` to the draft, in turn, and
@@ -945,6 +1044,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : i18n.t('draft.candidate.onPage', { value, origin, page });
   }
 
+  // What removing does, said at the button, so that it is known before the
+  // click: a field the user added goes, with what was typed into it; a value
+  // read goes from the invoice and its field stays, to bring it back. Where a
+  // rule of the profile demands the value, the hint says so first: it is
+  // what should stay.
+  //
+  // | Field                                      | Hint                           |
+  // | ------------------------------------------ | ------------------------------ |
+  // | added by the user                          | the field goes with its value  |
+  // | any other                                  | the value goes, the field stays |
+  // | a term a rule demands there                | that first, then one of these  |
+  function removeHint(slot: DraftSlot): string {
+    const does = i18n.t(slot.added ? 'draft.hint.removeAdded' : 'draft.hint.remove');
+    return draft !== undefined &&
+      slot.term !== null &&
+      demandedThere(slot.term.identifier, draft.profile)
+      ? i18n.t('draft.hint.removeRequired', {
+          profile: i18n.t(PROFILE_KEYS[draft.profile]),
+          does,
+        })
+      : does;
+  }
+
   function originText(slot: DraftSlot): string {
     const origin = originOf(slot);
     switch (origin) {
@@ -1077,6 +1199,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       help={groupHelpOf(inner)}
       keepsHelpPlace
       current={inner.key === addsToKey}
+      discard={discardOf(inner)}
+      keepsDiscardPlace
       onenter={() => {
         worksIn = inner.path;
       }}
@@ -1101,7 +1225,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Button
       icon={Trash}
       disabled={busy || (slot.entries.length === 0 && !slot.added)}
-      hint={i18n.t('draft.hint.remove')}
+      hint={removeHint(slot)}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
         void changeAt(slot, removeDraftValue);
@@ -1109,6 +1233,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
   </div>
 {/snippet}
+
+<!-- Asked before an occurrence is discarded. Closing it any other way than
+     by the button that discards leaves the draft as it is. -->
+<Dialog
+  bind:open={
+    () => asked !== undefined,
+    (open) => {
+      if (!open) {
+        asked = undefined;
+      }
+    }
+  }
+  title={i18n.t('draft.discard.title', { section: asked?.title ?? '' })}
+  closeLabel={i18n.t('draft.discard.cancel')}
+>
+  {#if asked?.facts.length === 0}
+    <Note tone="text">{i18n.t('draft.discard.empty')}</Note>
+  {:else}
+    <Note tone="text">{i18n.t('draft.discard.text')}</Note>
+    <FactList facts={asked?.facts ?? []} />
+  {/if}
+  {#snippet actions()}
+    <Button
+      onclick={() => {
+        asked = undefined;
+      }}
+    >
+      {i18n.t('draft.discard.cancel')}
+    </Button>
+    <Button emphasis="primary" onclick={discardAsked}>
+      {i18n.t('draft.discard.confirm')}
+    </Button>
+  {/snippet}
+</Dialog>
 
 <section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
   {#if gone}
@@ -1230,6 +1388,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 help={groupHelpOf(section)}
                 keepsHelpPlace
                 current={section.key === addsToKey}
+                discard={discardOf(section)}
+                keepsDiscardPlace
                 onenter={() => {
                   worksIn = section.path;
                 }}

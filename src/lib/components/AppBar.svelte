@@ -117,7 +117,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: say(tab.label),
       groups: tab.groups.map((group) => ({
         label: say(group.label),
-        items: [...group.actions, ...(group.menus ?? [])],
+        items: group.items,
       })),
     })),
   );

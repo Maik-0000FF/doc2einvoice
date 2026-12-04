@@ -33,6 +33,24 @@
 // | an added field that is empty                      | can be removed, and stays   |
 // |                                                   | under every filter          |
 //
+// Discarding an occurrence, and what removing says.
+//
+// | Done                                              | Offered, or done            |
+// | ------------------------------------------------- | --------------------------- |
+// | an occurrence the core says can go                | a button at its heading     |
+// | every other section                               | none                        |
+// | that button pressed, the fields empty             | asked, told it holds nothing |
+// | that button pressed, a field holds a value        | asked, the value and its    |
+// |                                                   | name shown, a demanded one  |
+// |                                                   | marked                      |
+// | asked, cancelled                                  | nothing discarded           |
+// | asked, confirmed                                  | discarded                   |
+// | another file read while it is asked               | the question goes           |
+// | the button that removes: an added field           | says the field goes         |
+// | the button that removes: a value read             | says the value goes and the |
+// |                                                   | field stays                 |
+// | the button that removes: a demanded value         | says that first             |
+//
 // The profile of the draft.
 //
 // | Done                                              | The profile shown           |
@@ -67,6 +85,9 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
+// The occurrences the core was asked to discard, each written out.
+const discarded: string[] = [];
+
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
 
@@ -90,6 +111,13 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     return addAnswer();
   },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  discardDraftOccurrence: (
+    _draft: number,
+    within: readonly { group: number; index: number }[],
+  ): Promise<EditOutcome> => {
+    discarded.push(within.map((each) => `${String(each.group)}#${String(each.index)}`).join(' '));
+    return Promise.resolve(changed);
+  },
 }));
 
 // A file of the list is read from the same answers.
@@ -142,6 +170,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     profile: 'en16931',
     conversion: 'incomplete',
     slots,
+    discardable: [],
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
@@ -201,6 +230,15 @@ beforeEach(() => {
       }
     },
   );
+  // Nor does it open a dialog as a browser does; opening and closing set and
+  // take the attribute, and closing is reported.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
   target = document.createElement('div');
@@ -217,6 +255,7 @@ afterEach(() => {
   outside.remove();
   answers.length = 0;
   addedTerms.length = 0;
+  discarded.length = 0;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -707,6 +746,136 @@ describe('InvoiceDraft and what can be added to it', () => {
       );
 
     expect(removeOf('BT-28')?.disabled).toBe(false);
+  });
+});
+
+describe('InvoiceDraft and the occurrence that is discarded', () => {
+  const line = (index: number) => ({ group: 25, groupIdentifier: 'BG-25', index });
+  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null };
+  const within = (index: number) => [
+    { occurrence: { group: 25, index }, groupIdentifier: 'BG-25' },
+  ];
+  /** The name of the item of a line, typed or still empty. */
+  function itemName(index: number, text?: string): DraftSlot {
+    return {
+      ...READ_NUMBER,
+      number: 153,
+      term: { identifier: 'BT-153', dataType: 'text' },
+      within: within(index),
+      path: [line(index), ITEM],
+      entries:
+        text === undefined
+          ? []
+          : [
+              {
+                number: 153,
+                term: { identifier: 'BT-153', dataType: 'text' },
+                within: within(index),
+                text,
+                scheme: null,
+                origin: 'user',
+                location: null,
+              },
+            ],
+      read: text === undefined ? null : [],
+      added: true,
+    };
+  }
+
+  /** A draft whose second line the core says can be discarded. */
+  function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
+    const outcome = drafted(id, 1, slots);
+    if (outcome.kind === 'drafted') {
+      outcome.draft.discardable = [[{ group: 25, index: 1 }]];
+    }
+    return outcome;
+  }
+
+  async function drawWith(id: number, slots: DraftSlot[]): Promise<void> {
+    answers.push(withSecondLine(id, slots));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+  }
+
+  /** The buttons that discard a section, by their names. */
+  const discardButtons = (): HTMLButtonElement[] =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => each.getAttribute('aria-label')?.startsWith('Discard ') === true,
+    );
+  const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
+  function press(name: string): void {
+    [...(dialog()?.querySelectorAll('button') ?? [])]
+      .find((each) => each.textContent.trim() === name)
+      ?.click();
+    flushSync();
+  }
+
+  it('offers it at the heading of the occurrence that can go, and nowhere else', async () => {
+    await drawWith(71, [itemName(0, 'First'), itemName(1)]);
+
+    expect(discardButtons().map((each) => each.getAttribute('aria-label'))).toEqual([
+      'Discard Invoice line 2',
+    ]);
+  });
+
+  it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
+    await drawWith(72, [itemName(0, 'First'), itemName(1)]);
+
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('Discard Invoice line 2?');
+    expect(dialog()?.textContent).toContain('It holds no entries.');
+    expect(discarded).toEqual([]);
+
+    press('Discard');
+    await tick();
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual(['25#1']);
+  });
+
+  it('shows the values that go, and discards nothing where it is cancelled', async () => {
+    await drawWith(73, [itemName(0, 'First'), itemName(1, 'Typed')]);
+
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain('Item name (required)');
+    expect(dialog()?.textContent).toContain('Typed');
+    press('Cancel');
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual([]);
+  });
+
+  it('drops the question once another file is read', async () => {
+    await drawWith(74, [itemName(0, 'First'), itemName(1)]);
+    answers.push(drafted(75, 1, [READ_NUMBER]));
+
+    discardButtons()[0]?.click();
+    flushSync();
+    expect(dialog()).not.toBeNull();
+    await readNext();
+
+    expect(dialog()).toBeNull();
+    expect(discarded).toEqual([]);
+  });
+
+  it('says at the button that removes what it does, a demand first', async () => {
+    const read: DraftSlot = {
+      ...READ_NUMBER,
+      number: 9,
+      term: { identifier: 'BT-9', dataType: 'date' },
+    };
+    await drawWith(76, [READ_NUMBER, read, itemName(0, 'First')]);
+    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
+
+    // A value read that no rule demands: the value goes, the field stays.
+    expect(hints.some((hint) => hint.startsWith('Takes the value out of the invoice.'))).toBe(true);
+    // An added field a rule demands: the demand, then that the field goes.
+    expect(
+      hints.some(
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('with what it holds.'),
+      ),
+    ).toBe(true);
   });
 });
 
