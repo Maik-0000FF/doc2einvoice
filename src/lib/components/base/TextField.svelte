@@ -64,6 +64,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | taken from the page while it waits        | the late answer leaves it alone           |
   // | no `taken` given                          | no mark, nothing said, nothing selected   |
   //
+  // Given `nextField`, Enter also moves on to the next field. Where to is
+  // named at Enter, as the form stands then:
+  //
+  // | What happens                              | The focus                                 |
+  // | ----------------------------------------- | ----------------------------------------- |
+  // | Enter, the owner took the value, the      | on the next field, nothing selected       |
+  // | focus still in the field                  |                                           |
+  // | Enter, the owner refused it               | stays, to correct it                      |
+  // | Enter, nothing typed, or the value as     | on the next field at once, nothing        |
+  // | shown                                     | reported                                  |
+  // | Enter on a text that cannot be read       | stays                                     |
+  // | Enter on the text it waits for already    | on the next field once that is taken      |
+  // | the focus taken elsewhere before the      | stays where it went                       |
+  // | answer                                    |                                           |
+  // | leaving the field, or a suggestion taken  | moves on nowhere                          |
+  // | Escape after Enter while it waits         | moves on nowhere                          |
+  //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
   // "listbox"): it suggests the codes of a list while the user types, in a
   // box over the content (Overlay.svelte), as the model suggests them. What
@@ -115,6 +132,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oncommit,
     suggestions,
     taken,
+    nextField,
   }: {
     value: string;
     /**
@@ -162,6 +180,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * "Taken"; given it, the field shows what became of a value at its end.
      */
     taken?: string | undefined;
+    /**
+     * Given, Enter moves on to the next field once the value is taken, as
+     * programs for entering data do: called at Enter, it names where to,
+     * and what it returns moves the focus there (`nextFieldOf`, fields.ts).
+     */
+    nextField?: (() => () => boolean) | undefined;
   } & (
     | {
         /** Lets a visible label name the field (`<label for>`). */
@@ -199,7 +223,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The report the field waits for: its number, the text it sent, and
   // whether the field was typed in since. None while it waits for nothing.
-  let waiting = $state<{ readonly report: number; readonly text: string; typedOn: boolean }>();
+  let waiting = $state<{
+    readonly report: number;
+    readonly text: string;
+    typedOn: boolean;
+    // Where Enter moves on to once the value is taken, if it was pressed.
+    moveOn: (() => boolean) | undefined;
+  }>();
   let reports = 0;
   // The field is gone from the page: a late answer leaves it alone.
   let gone = false;
@@ -232,8 +262,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return !gone && !typed;
   }
 
-  async function commit(by: ReportedBy): Promise<void> {
-    if (!typed || text === waiting?.text) {
+  // Moves the focus on where Enter named it, while the focus is still in
+  // the field: where the user went elsewhere meanwhile, it stays there.
+  function moveOnFrom(moveOn: (() => boolean) | undefined): boolean {
+    return moveOn !== undefined && document.activeElement === input && moveOn();
+  }
+
+  async function commit(by: ReportedBy, moveOn?: () => boolean): Promise<void> {
+    if (!typed) {
+      moveOnFrom(moveOn);
+      return;
+    }
+    if (text === waiting?.text) {
+      if (moveOn !== undefined) {
+        waiting.moveOn = moveOn;
+      }
       return;
     }
     // What is sent stays sent: while the field waits, the value shown is
@@ -241,6 +284,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (waiting === undefined && text === shownValue) {
       typed = false;
       onrevert?.('unchanged');
+      moveOnFrom(moveOn);
       return;
     }
     const result = read(text);
@@ -251,7 +295,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     reports += 1;
     const report = reports;
-    waiting = { report, text, typedOn: false };
+    waiting = { report, text, typedOn: false, moveOn };
     markView?.hide();
     let took = false;
     try {
@@ -269,14 +313,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     showValue();
-    if (!took || answered.typedOn || taken === undefined) {
+    if (!took || answered.typedOn) {
       return;
     }
-    markView?.showTaken();
-    announce(taken);
-    // Selected once the value is shown as the owner shows it.
+    if (taken !== undefined) {
+      markView?.showTaken();
+      announce(taken);
+    }
+    // Moved on where Enter asked for it; else selected once the value is
+    // shown as the owner shows it.
+    if (moveOnFrom(answered.moveOn)) {
+      return;
+    }
     const field = input;
-    if (by === 'enter' && field !== undefined && document.activeElement === field) {
+    if (
+      by === 'enter' &&
+      taken !== undefined &&
+      field !== undefined &&
+      document.activeElement === field
+    ) {
       await tick();
       if (settledSinceShown()) {
         field.select();
@@ -398,7 +453,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       if (event.key === 'Enter') {
         event.preventDefault();
-        void commit('enter');
+        // Where it moves on to is named now, as the form stands at Enter.
+        void commit('enter', nextField?.());
       } else if (event.key === 'Escape') {
         event.preventDefault();
         // Only what is typed and not sent is given up: while the field
@@ -410,10 +466,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         if (waiting === undefined) {
           showValue();
           onrevert?.('escape');
-        } else if (waiting.typedOn) {
-          text = waiting.text;
-          waiting.typedOn = false;
-          onrevert?.('escape');
+        } else if (waiting.typedOn || waiting.moveOn !== undefined) {
+          // Escape also keeps Enter from moving on once the answer is in.
+          if (waiting.typedOn) {
+            text = waiting.text;
+            waiting.typedOn = false;
+            onrevert?.('escape');
+          }
+          waiting.moveOn = undefined;
         }
       }
     }}

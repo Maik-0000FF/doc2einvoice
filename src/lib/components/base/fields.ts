@@ -70,3 +70,34 @@ function focusOf(field: HTMLElement | undefined): boolean {
   control.scrollIntoView({ block: 'nearest' });
   return true;
 }
+
+/**
+ * Names now where the focus goes on from the field with a mark, and returns
+ * what moves it there later: to the first field after it, in the order of
+ * the form, whose control takes the focus. The fields after it are named
+ * now, as they stand when Enter is pressed; when it moves, the first of them
+ * still there and not disabled takes the focus, so that a field that left
+ * the form meanwhile, as one a filter hides once it is fixed, is passed
+ * over. Returns whether a field took the focus.
+ *
+ * | Fields after the one marked, at the moment it moves | Done                  |
+ * | --------------------------------------------------- | --------------------- |
+ * | the next one there, its control enabled             | its control focused,  |
+ * |                                                     | in view: true         |
+ * | the next one gone or disabled, a later one there    | that one: true        |
+ * | none named, or none of them left                    | nothing: false        |
+ * | the field marked not in the form when named         | nothing: false        |
+ */
+export function nextFieldOf(within: Element | undefined, mark: string): () => boolean {
+  const marks = fieldsIn(within).map((field) => field.dataset['field'] ?? '');
+  const position = marks.indexOf(mark);
+  const after = position < 0 ? [] : marks.slice(position + 1);
+  return () =>
+    after.some((next) => {
+      const field = fieldsIn(within).find((each) => each.dataset['field'] === next);
+      const control = field?.querySelector(FIELD_CONTROL);
+      return (
+        control !== null && control !== undefined && !control.matches(':disabled') && focusOf(field)
+      );
+    });
+}

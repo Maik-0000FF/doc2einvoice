@@ -149,7 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
-  import { fieldPosition, focusFieldAt, focusMarkedField } from './base/fields.ts';
+  import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { MenuEntry } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
@@ -1601,6 +1601,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       oncommit={(text: string) =>
         changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
       taken={i18n.t('draft.field.taken')}
+      nextField={settings.shown.enterKey === 'moveOn'
+        ? () => nextFieldOf(formPane, keyOf(slot))
+        : undefined}
     />
   {/key}
 {/snippet}
