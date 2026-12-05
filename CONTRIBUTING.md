@@ -16,7 +16,9 @@ A security problem is not reported in an issue; see [SECURITY.md](SECURITY.md).
 Requirements: Node.js, a Rust toolchain (the version is pinned in
 `rust-toolchain.toml`) and the
 [Tauri prerequisites](https://tauri.app/start/prerequisites/) of your platform.
-With Nix, `nix develop` provides all of them on Linux.
+With Nix, `nix develop` provides all of them on Linux, the browsers of the
+tests in a real browser included. Without Nix, Playwright installs its browsers
+once with `npx playwright install`.
 
 ```sh
 npm install

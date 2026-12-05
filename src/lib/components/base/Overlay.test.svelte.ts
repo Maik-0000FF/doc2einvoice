@@ -89,6 +89,24 @@ describe('closeOnLeave', () => {
     expect(closings).toEqual([]);
   });
 
+  it('closes as the focus going beside where it went on to an element in the same turn', async () => {
+    watch(true);
+    inside.blur();
+    beside.focus();
+    await Promise.resolve();
+    expect(closings).toEqual(['focus-left']);
+    expect(backs).toEqual([false]);
+  });
+
+  it('takes a leave for no element as the window losing the focus where it has none', async () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    watch(true);
+    inside.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    await Promise.resolve();
+    hasFocus.mockRestore();
+    expect(closings).toEqual(['blur']);
+  });
+
   it('closes nothing after the stop, also for a leave in the same turn', async () => {
     watch(true);
     inside.blur();

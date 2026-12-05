@@ -6,7 +6,11 @@
 // Playwright can drive only the browsers of its own version, and otherwise
 // fails with a message that names a missing executable; a `nix flake update`
 // brings such a difference about. Only the tests in a real browser load this,
-// so that the other commands of Vite run on whatever the shell brings.
+// so that the other commands of Vite run on whatever browsers the shell
+// brings. Which engines the tests run in is checked when the configuration
+// loads (vite.config.ts), for every command: the browsers of the tests are
+// made from that list, and a wrong name there is a mistake in the repository,
+// not in the machine it runs on.
 
 import process from 'node:process';
 

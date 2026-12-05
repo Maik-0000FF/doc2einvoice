@@ -24,6 +24,9 @@
 // | closed                                    | nothing of it left in the page    |
 // | the focus goes to nothing while it is     | closed, the focus on the row      |
 // | open                                      |                                   |
+// | the focus goes to an element beside it    | closed, the focus stays there     |
+// | the focus goes to nothing and on to an    | closed, the focus stays there     |
+// | element beside it in the same turn        |                                   |
 //
 // The window losing the focus cannot be brought about here: a headless
 // browser has no window of its own to lose it. What the menu sees of it is
@@ -122,6 +125,14 @@ afterEach(() => {
   }
   target.remove();
 });
+
+/** A button beside the tree, to send the focus to. */
+function besideButton(): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.textContent = 'Beside';
+  target.append(button);
+  return button;
+}
 
 describe('the menu of a row', () => {
   it('opens at a right click with the focus on its first entry', async () => {
@@ -230,5 +241,26 @@ describe('the menu of a row', () => {
     await settled();
     expect(openMenu()).toBeNull();
     expect(focused()).toBe('Seller');
+  });
+
+  it('leaves the focus on an element beside it that took it', async () => {
+    const beside = besideButton();
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    beside.focus();
+    await settled();
+    expect(openMenu()).toBeNull();
+    expect(document.activeElement).toBe(beside);
+  });
+
+  it('leaves the focus on an element beside it that took it after nothing had it', async () => {
+    const beside = besideButton();
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    (document.activeElement as HTMLElement).blur();
+    beside.focus();
+    await settled();
+    expect(openMenu()).toBeNull();
+    expect(document.activeElement).toBe(beside);
   });
 });
