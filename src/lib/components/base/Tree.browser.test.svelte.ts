@@ -49,6 +49,9 @@
 // | went elsewhere before                     |                                   |
 // | the last row with the focus goes, none    | the owner is told                 |
 // | left                                      |                                   |
+// | the focus left a row for nothing, and the | the focus stays on nothing, the   |
+// | row goes later                            | owner is not told                 |
+// | a click on the arrow of a row             | the row takes the focus           |
 //
 // The window losing the focus cannot be brought about here: a headless
 // browser has no window of its own to lose it. The event of the window is
@@ -104,7 +107,7 @@ function openMenu(): HTMLElement | null {
 /** The name of the element that holds the focus, as a row or an entry says it. */
 function focused(): string | undefined {
   const active = document.activeElement;
-  if (!(active instanceof HTMLElement)) {
+  if (!(active instanceof HTMLElement) || active === document.body) {
     return undefined;
   }
   return (active.querySelector('.tree__label, .menu__label') ?? active).textContent.trim();
@@ -403,6 +406,27 @@ describe('the tree', () => {
     rows = [row('Invoice'), row('Buyer')];
     await settled();
     expect(document.activeElement).toBe(beside);
+  });
+
+  it('takes no focus back where it left a row for nothing before the row went', async () => {
+    rowNamed('Seller').focus();
+    (document.activeElement as HTMLElement).blur();
+    rows = [row('Invoice'), row('Buyer')];
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+    expect(left).toBe(0);
+  });
+
+  it('gives the focus to the row whose arrow is clicked', async () => {
+    rows = [{ ...row('Invoice'), expandable: true }, row('Seller')];
+    await settled();
+    const arrow = rowNamed('Invoice').querySelector<HTMLElement>('.tree__arrow');
+    if (arrow === null) {
+      throw new Error('No arrow');
+    }
+    await userEvent.click(arrow);
+    await settled();
+    expect(document.activeElement).toBe(rowNamed('Invoice'));
   });
 
   it('tells the owner where the last row with the focus went', async () => {

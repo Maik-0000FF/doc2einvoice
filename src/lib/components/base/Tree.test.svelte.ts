@@ -5,7 +5,6 @@
 //
 // | What happens                              | Expected                          |
 // | ----------------------------------------- | --------------------------------- |
-// | named                                     |                                   |
 // | the row the keys are on is gone           | the Tab stop on the row now at    |
 // |                                           | its place                         |
 // | the row is gone and the tree is shorter   | the Tab stop on the last row      |

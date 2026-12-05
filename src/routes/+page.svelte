@@ -200,10 +200,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     markFrame: viewSwitchState('markFrame'),
     // Where the window has no room for the outline, it is not shown whatever
     // the setting says. The switch still says and sets the setting, as the
-    // settings do, and its hint says why the outline cannot be seen.
+    // settings do, and while it is on, its hint says why the outline cannot
+    // be seen.
     outline: {
       ...viewSwitchState('outline'),
-      note: outlineRoom ? undefined : 'app.outlineNoRoom',
+      note:
+        outlineRoom || !viewSwitchOn('outline', settings.shown) ? undefined : 'app.outlineNoRoom',
     },
     settings: { available: true, running: false },
     about: { available: true, running: false },

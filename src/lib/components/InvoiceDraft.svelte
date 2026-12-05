@@ -676,23 +676,48 @@ SPDX-License-Identifier: GPL-3.0-or-later
     formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
   }
 
-  // The outline gives the focus away before it goes, whatever makes it go:
-  // the window too narrow, its switch or the settings. Once it is taken from
-  // the page, the focus would be on nothing.
+  // The outline keeps or gives away the focus before it is taken from the
+  // page, whatever takes it: the window too narrow, its switch or the
+  // settings, or its moving to the other side, where it is drawn anew.
+  // Once it is gone, the focus would be on nothing.
   //
-  // | The outline goes, the focus       | The focus                       |
+  // | The outline, the focus in it      | The focus                       |
   // | --------------------------------- | ------------------------------- |
-  // | on a row of it or in its menu     | to the part of the window that  |
+  // | goes                              | to the part of the window that  |
   // |                                   | takes it when a control goes    |
-  // | elsewhere                         | stays                           |
+  // | moves to the other side           | back in the outline drawn anew, |
+  // |                                   | on the row the keys are on      |
+  // | goes or moves, the focus          | stays                           |
+  // | elsewhere                         |                                 |
+  let outlineRefocus = false;
+
   $effect.pre(() => {
-    if (outlineShown) {
-      return;
-    }
+    const now = { shown: outlineShown, right: outlineRight };
     untrack(() => {
-      if (outlineNav?.contains(document.activeElement) === true) {
+      if (outlineNav?.contains(document.activeElement) !== true) {
+        return;
+      }
+      if (now.shown) {
+        outlineRefocus = true;
+      } else {
         focusWindowPart();
       }
+    });
+  });
+
+  $effect(() => {
+    const moved = { shown: outlineShown, right: outlineRight };
+    untrack(() => {
+      if (!outlineRefocus || !moved.shown) {
+        return;
+      }
+      outlineRefocus = false;
+      // The tree drawn anew is bound to its place once the turn is done.
+      void tick().then(() => {
+        if (outlineView?.focus() !== true) {
+          focusWindowPart();
+        }
+      });
     });
   });
 

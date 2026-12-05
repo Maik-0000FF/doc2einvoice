@@ -31,7 +31,7 @@
   "about.disclaimer.responsibility": "Für die Prüfung jeder Rechnung vor ihrer Verwendung oder ihrem Versand sind allein Sie verantwortlich.",
   "about.disclaimer.liability": "Soweit gesetzlich zulässig, haftet der Autor nicht für Schäden, die aus der Nutzung dieser Software entstehen. Die vollständigen Bedingungen stehen in den Abschnitten 15 bis 17 der Lizenz.",
   "action.hintWithKeys": "{hint} ({keys})",
-  "action.hintWithNote": "{hint}. {note}",
+  "action.hintWithNote": "{note} {hint}",
   "action.keyWith": "{modifier}+{key}",
   "action.keyCtrl": "Strg",
   "action.keyCommand": "⌘",

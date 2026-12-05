@@ -112,7 +112,7 @@ export interface AppActionState {
   /** For a switch: whether it is on. */
   readonly pressed?: boolean | undefined;
   /**
-   * Why what it does cannot be seen right now, said after its hint, as for
+   * Why what it does cannot be seen right now, said before its hint, as for
    * a switch whose setting is on while the window has no room for what it
    * shows.
    */

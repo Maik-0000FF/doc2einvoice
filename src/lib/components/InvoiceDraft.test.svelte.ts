@@ -1054,6 +1054,19 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(document.activeElement).toBe(target);
   });
 
+  it('keeps the focus in the outline when it moves to the other side', async () => {
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(86, [READ_NUMBER, itemName(0, 'First')]);
+    target.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
+
+    settings.show({ outlineSide: 'right' });
+    flushSync();
+    await tick();
+    flushSync();
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+  });
+
   it('leaves the focus where it is when the outline goes without holding it', async () => {
     target.dataset['focusTarget'] = '';
     target.tabIndex = -1;

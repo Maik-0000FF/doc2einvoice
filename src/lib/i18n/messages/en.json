@@ -31,7 +31,7 @@
   "about.disclaimer.responsibility": "You alone are responsible for checking every invoice before you use or send it.",
   "about.disclaimer.liability": "To the maximum extent permitted by law, the author is not liable for any damage arising from the use of this software. The full terms are in sections 15 to 17 of the licence.",
   "action.hintWithKeys": "{hint} ({keys})",
-  "action.hintWithNote": "{hint}. {note}",
+  "action.hintWithNote": "{note} {hint}",
   "action.keyWith": "{modifier}+{key}",
   "action.keyCtrl": "Ctrl",
   "action.keyCommand": "⌘",

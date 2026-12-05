@@ -18,8 +18,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | moves the rows under the pointer  |
   // | click on a row                         | the row takes the focus and is    |
   // |                                        | chosen                            |
-  // | click on the arrow of a row            | the row opens or closes, and is   |
-  // |                                        | not chosen                        |
+  // | click on the arrow of a row            | the row takes the focus, opens or |
+  // |                                        | closes, and is not chosen         |
   // | a key (tree.ts)                        | the focus moves, a row opens,     |
   // |                                        | closes or is chosen               |
   // | Tab into the tree                      | the focus on the row it was on    |
@@ -37,7 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | last); the owner is told where no |
   // |                                        | row is left                       |
   // | the row with the focus goes, the focus | the focus stays where it is       |
-  // | gone to another element before         |                                   |
+  // | gone elsewhere or to nothing before    |                                   |
   // | the owner gives the tree the focus     | on the row the keys are on: true; |
   // |                                        | without a row, nowhere: false     |
   //
@@ -225,32 +225,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What finds a row of the tree among its elements. */
   const ROW = '[role="treeitem"]';
 
-  // The key of the row that holds the focus. It is kept while the focus
-  // leaves for no element, as when its row is taken from the page, and
-  // dropped where the focus goes to an element outside the tree.
-  let focusedKey: string | undefined;
+  // The rows as last drawn, and the key of the row that held the focus right
+  // before the rows were drawn anew. It is read from the page then, not from
+  // the events of the focus, which the engines send differently when an
+  // element with the focus is taken away.
+  let drawnRows: readonly TreeRow<Id>[] = [];
+  let heldKey: string | undefined;
 
-  function focusLeft(event: FocusEvent): void {
-    const next = event.relatedTarget;
-    if (next !== null && !(next instanceof Node && list?.contains(next) === true)) {
-      focusedKey = undefined;
-    }
-  }
+  $effect.pre(() => {
+    const now = rows;
+    untrack(() => {
+      if (now === drawnRows) {
+        return;
+      }
+      const active = document.activeElement;
+      const drawn = [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])];
+      const position = active instanceof HTMLElement ? drawn.indexOf(active) : -1;
+      heldKey = position >= 0 ? drawnRows[position]?.key : undefined;
+    });
+  });
 
-  // The row with the focus went: once the rows are drawn, the focus goes to
+  // The row with the focus went with the rows drawn anew: the focus goes to
   // the row now at its place, or the owner hands it on where no row is
-  // left. Told by the key after each drawing, not by the events of the
-  // focus, which the engines send differently when an element with the
-  // focus is taken away; and only where the focus is on no element then,
-  // so that it is never taken from where it went meanwhile.
+  // left; and only where the focus is on no element then, so that it is
+  // never taken from where it went meanwhile.
   $effect(() => {
     const now = rows;
     untrack(() => {
-      const key = focusedKey;
+      const key = heldKey;
+      heldKey = undefined;
+      drawnRows = now;
       if (key === undefined || now.some((row) => row.key === key)) {
         return;
       }
-      focusedKey = undefined;
       const active = document.activeElement;
       if ((active === null || active === document.body) && !focus()) {
         onleave?.();
@@ -422,7 +429,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <!-- The keys of the rows reach the tree here. -->
-<ul class="tree" role="tree" aria-label={label} bind:this={list} {onkeydown} onfocusout={focusLeft}>
+<ul class="tree" role="tree" aria-label={label} bind:this={list} {onkeydown}>
   {#each rows as row, position (row.key)}
     <!-- A click chooses the row; the keys are those of the tree around it. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -442,7 +449,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       style:--tree-depth={row.depth}
       onfocus={() => {
         standOn(position);
-        focusedKey = row.key;
       }}
       onmousedown={(event: MouseEvent) => {
         // The focus moves with the click instead: where it left a field at
@@ -474,7 +480,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             if (asksForRowMenu(event)) {
               return;
             }
-            standOn(position);
+            // The press took no focus (see the row), so the click gives it.
+            (event.currentTarget as HTMLElement).closest<HTMLElement>(ROW)?.focus();
             ontoggle(row.id, !row.open);
           }}
         >
