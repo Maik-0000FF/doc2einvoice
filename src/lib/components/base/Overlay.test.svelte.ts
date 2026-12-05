@@ -70,52 +70,6 @@ describe('closeOnLeave', () => {
     expect(closings).toEqual(['blur']);
   });
 
-  it('takes the focus going to no element as the window losing it, after the turn', async () => {
-    watch(true);
-    inside.blur();
-    expect(closings).toEqual([]);
-    await Promise.resolve();
-    expect(closings).toEqual(['blur']);
-    expect(backs).toEqual([false]);
-  });
-
-  it('stays open where the focus is back inside after the turn, as after a redraw', async () => {
-    const other = document.createElement('button');
-    around.append(other);
-    watch(true);
-    inside.blur();
-    other.focus();
-    await Promise.resolve();
-    expect(closings).toEqual([]);
-  });
-
-  it('closes as the focus going beside where it went on to an element in the same turn', async () => {
-    watch(true);
-    inside.blur();
-    beside.focus();
-    await Promise.resolve();
-    expect(closings).toEqual(['focus-left']);
-    expect(backs).toEqual([false]);
-  });
-
-  it('takes a leave for no element as the window losing the focus where it has none', async () => {
-    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    watch(true);
-    inside.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
-    await Promise.resolve();
-    hasFocus.mockRestore();
-    expect(closings).toEqual(['blur']);
-  });
-
-  it('closes nothing after the stop, also for a leave in the same turn', async () => {
-    watch(true);
-    inside.blur();
-    stop();
-    stop = () => undefined;
-    await Promise.resolve();
-    expect(closings).toEqual([]);
-  });
-
   it('closes when the focus goes beside', () => {
     watch(true);
     beside.focus();

@@ -32,10 +32,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menu of a row. The tree has one, at the row it was asked at. Its
   // entries are made for that row anew whenever what they are made from
   // changes, so that it never offers what the row offered before. It stays
-  // open while the tree is drawn anew around it, and closes where the owner
-  // gives another revision, which says that a key may name another row.
-  // Where the focus goes when it closes is the menu's to say (Menu.svelte);
-  // the tree hands it on only where the row of the menu went.
+  // open while the tree is drawn anew around it and while its entries only
+  // become available or not, as while a change is sent. It closes where
+  // its entries are named or ordered otherwise, so that no other entry
+  // comes to stand where the focus is, and where the owner gives another
+  // revision, which says that a key may name another row. Where the focus
+  // goes when it closes is the menu's to say (Menu.svelte); the tree hands
+  // it on only where the row of the menu went.
   //
   // | What happens                          | The menu                 | The focus             |
   // | ------------------------------------- | ------------------------ | --------------------- |
@@ -50,13 +53,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | arrow                                 |                          | not opened or closed  |
   // | a touch                               | none: a press as any     |                       |
   // | Escape, an entry chosen               | closes                   | back on the row       |
-  // | the window losing the focus, or the   | closes                   | back on the row       |
-  // | focus going to no element             |                          |                       |
+  // | the window losing the focus           | closes                   | back on the row       |
   // | a click beside it, the focus leaving  | closes                   | stays where it went   |
-  // | it for an element                     |                          |                       |
+  // | it                                    |                          |                       |
   // | the rows or the menu drawn anew, its  | stays open, with the     | on the entry it was   |
-  // | row still there                       | entries made anew        | on, or the last       |
-  // | the entries of its row none           | closes                   | back on the row       |
+  // | row still there                       | entries made anew        | on                    |
+  // | its entries available or not anew,    | stays open               | on the entry it was   |
+  // | named and ordered as before           |                          | on                    |
+  // | its entries named or ordered          | closes                   | back on the row       |
+  // | otherwise, more or fewer, or none     |                          |                       |
   // | the menu taken away                   | closes                   | back on the row       |
   // | the revision of the rows changed      | closes                   | back on the element   |
   // |                                       |                          | of its row            |
@@ -118,7 +123,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The menu at the row it was opened at: the key and the element of that
   // row, the row and the menu as they were then, which name it once the
-  // owner took them away, and the revision of the rows it was opened at.
+  // owner took them away, the revision of the rows it was opened at, and
+  // the names of its entries in their order then.
   // It is taken from the page only once it closed, a turn later: a menu
   // taken down while open would lose the focus it holds in the middle of
   // being taken down. Closed, it keeps neither the row nor the draft.
@@ -129,8 +135,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     readonly row: TreeRow<Id>;
     readonly menu: NonNullable<typeof menu>;
     readonly revision: unknown;
+    readonly names: string;
   }>();
   let menuOpen = $state(false);
+  // Counts the openings of the menu, so that what its closing leaves for
+  // later is done only for the last.
+  let openings = 0;
+
+  /** The names of the entries a menu offers, in their order, as one value. */
+  function namesOf(entries: readonly MenuEntry<Choice>[]): string {
+    return JSON.stringify(itemsOf(entries).map((item) => item.label));
+  }
 
   // The row of the open menu as it is drawn now; none where it went, or
   // where its key may name another row since the revision changed.
@@ -141,11 +156,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   // The entries of the open menu, made for its row as it is now: none
-  // where the row or the menu went, which closes it, and none while it is
-  // closed, so that no row's entries are made before they are asked for.
-  const menuEntries: readonly MenuEntry<Choice>[] = $derived(
-    menuOpen && menuRow !== undefined && menu !== undefined ? menu.entries(menuRow.id) : [],
-  );
+  // where the row or the menu went or the entries are named or ordered
+  // otherwise, which closes it, and none while it is closed, so that no
+  // row's entries are made before they are asked for.
+  const menuEntries: readonly MenuEntry<Choice>[] = $derived.by(() => {
+    if (!menuOpen || menuRow === undefined || menu === undefined) {
+      return [];
+    }
+    const entries = menu.entries(menuRow.id);
+    return namesOf(entries) === menuAt?.names ? entries : [];
+  });
 
   let list = $state<HTMLElement>();
   // The key of the row the keys are on: it keeps the place of the Tab key;
@@ -206,31 +226,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (menu === undefined || row === undefined || element === undefined) {
       return false;
     }
-    if (itemsOf(menu.entries(row.id)).length === 0) {
+    const entries = menu.entries(row.id);
+    if (itemsOf(entries).length === 0) {
       return false;
     }
     focusRow(position);
     // The menu is drawn at the row at once, so that it opens in the same
     // turn as the click or the key.
     flushSync(() => {
-      menuAt = { key: row.key, element, row, menu, revision: menu.revision };
+      menuAt = {
+        key: row.key,
+        element,
+        row,
+        menu,
+        revision: menu.revision,
+        names: namesOf(entries),
+      };
       menuOpen = true;
     });
+    openings += 1;
     menuView?.openMenu();
     return true;
   }
 
   // The menu closed. It is taken from the page a turn later, unless it
-  // opened again by then, and then nothing else is done either. Where its
-  // row went, the focus it gave back had nowhere to go: it goes to the row
-  // the keys are on, which is the row now at its place, or the owner hands
-  // it on where no row is left. A row only named anew by a change of the
-  // revision is still there and took the focus back itself.
+  // opened again by then, and then nothing else is done either: what is
+  // left for later is done only for the last opening. Where its row went,
+  // the focus it gave back had nowhere to go: it goes to the row the keys
+  // are on, which is the row now at its place, or the owner hands it on
+  // where no row is left. A row only named anew by a change of the revision
+  // is still there and took the focus back itself.
   function menuClosed(): void {
     const key = menuAt?.key;
+    const opening = openings;
     menuOpen = false;
     void tick().then(() => {
-      if (menuOpen) {
+      if (opening !== openings) {
         return;
       }
       menuAt = undefined;

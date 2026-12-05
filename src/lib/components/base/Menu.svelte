@@ -51,8 +51,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | element, if that is still there   |
   // | closed, neither is there any more    | nowhere: the owner, told that it  |
   // |                                      | closed, hands it on               |
-  // | the window loses the focus, or the   | closes, the focus back as after   |
-  // | focus goes to no element             | Escape, so that coming back to    |
+  // | the window loses the focus           | closes, the focus back as after   |
+  // |                                      | Escape, so that coming back to    |
   // |                                      | the window lands there            |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';

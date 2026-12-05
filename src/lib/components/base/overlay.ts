@@ -98,14 +98,6 @@ export interface Closing {
  * focus also takes it from `around`), so `close` leaves a closed overlay as
  * it is. Returns what stops the watching.
  *
- * The focus leaving `around` for no element named is one of several
- * things: the window losing it, which is seen as that first and only then
- * as the window's own event; the focus sent to nothing; the element with
- * the focus taken from the page, as when its list is drawn anew; or the
- * focus sent on to another element in the same turn. Which one is told
- * once the current turn is done, by where the focus stands then; so the
- * overlay is also never closed while the page is being drawn.
- *
  * | What happens                                   | Closing                     |
  * | ---------------------------------------------- | --------------------------- |
  * | pointer pressed beside `around`                | beside, focus not back      |
@@ -113,14 +105,6 @@ export interface Closing {
  * | the window loses the focus                     | blur, focus not back        |
  * | the focus goes to an element beside `around`   | focus-left, focus not back  |
  * | the focus moves inside `around`                | none                        |
- * | the focus leaves for no element named; after   |                             |
- * | the turn:                                      |                             |
- * |   the window has no focus                      | blur, focus not back        |
- * |   the focus is inside `around` again, as     | none                        |
- * |   after its element was drawn anew             |                             |
- * |   the focus is on no element                   | blur, focus not back        |
- * |   the focus is on an element beside `around`   | focus-left, focus not back  |
- * |   the watching was stopped                     | none                        |
  * | Escape inside, `escape` set, not yet taken     | escape, focus back; the key goes no further |
  * | Escape inside, already taken by a handler      | none                        |
  * | Escape inside, `escape` not set                | none: the owner reads keys itself |
@@ -145,26 +129,9 @@ export function closeOnLeave(
   const onblur = (): void => {
     close({ why: 'blur', back: false });
   };
-  let stopped = false;
-  // Where the focus stands once the turn of a leave for no element named
-  // is done, by the rows "after the turn" of the table above.
-  const settle = (): void => {
-    const document = around.ownerDocument;
-    const active = document.activeElement;
-    if (stopped) {
-      return;
-    }
-    if (!document.hasFocus() || active === null || active === document.body) {
-      close({ why: 'blur', back: false });
-    } else if (!around.contains(active)) {
-      close({ why: 'focus-left', back: false });
-    }
-  };
   const onfocusout = (event: FocusEvent): void => {
     const next = event.relatedTarget;
-    if (next === null) {
-      queueMicrotask(settle);
-    } else if (!(next instanceof Node && around.contains(next))) {
+    if (!(next instanceof Node && around.contains(next))) {
       close({ why: 'focus-left', back: false });
     }
   };
@@ -181,7 +148,6 @@ export function closeOnLeave(
   around.addEventListener('focusout', onfocusout);
   around.addEventListener('keydown', onkeydown);
   return () => {
-    stopped = true;
     view.removeEventListener('pointerdown', onpointerdown);
     view.removeEventListener('blur', onblur);
     around.removeEventListener('focusout', onfocusout);

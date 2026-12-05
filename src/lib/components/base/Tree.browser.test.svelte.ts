@@ -16,23 +16,21 @@
 // | revision the same                         | entry                             |
 // | the structure changes: the revision       | closed, the focus on the row that |
 // | differs, the row still there              | has the key                       |
-// | the entries of its row grow while open    | the new ones shown, still open    |
-// | the entries shrink, the entry with the    | still open, the focus on the last |
-// | focus gone                                | entry                             |
+// | its entries become unavailable, named and | stays open, the focus on the same |
+// | ordered as before                         | entry                             |
+// | an entry comes before the one with the    | closed, the focus on the row: no  |
+// | focus                                     | other entry comes under it        |
+// | the entry with the focus goes             | closed, the focus on the row      |
 // | the row of the menu goes while it is open | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | closed                                    | nothing of it left in the page    |
-// | the focus goes to nothing while it is     | closed, the focus on the row      |
-// | open                                      |                                   |
 // | the focus goes to an element beside it    | closed, the focus stays there     |
 // | the focus goes to nothing and on to an    | closed, the focus stays there     |
-// | element beside it in the same turn        |                                   |
+// | element beside it                         |                                   |
 //
 // The window losing the focus cannot be brought about here: a headless
-// browser has no window of its own to lose it. What the menu sees of it is
-// the focus leaving its entry for nothing, which an entry losing the focus
-// by `blur()` shows in the same way; the event of the window itself is sent
-// in the tests of the components (Tree.test.svelte.ts).
+// browser has no window of its own to lose it. The event of the window is
+// sent in the tests of the components (Tree.test.svelte.ts).
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -45,8 +43,10 @@ import Tree from './Tree.svelte';
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let rows = $state<TreeRow<string>[]>([]);
-// The entries every row offers; what was chosen, with its row.
+// The entries every row offers, and whether they are unavailable; what was
+// chosen, with its row.
 let offered = $state<string[]>([]);
+let unavailable = $state(false);
 let chosen: [string, string][];
 // What the rows stand for; another value says that a key may name another row.
 let revision = $state(0);
@@ -91,6 +91,7 @@ beforeEach(() => {
   document.body.append(target);
   rows = ['Invoice', 'Seller', 'Buyer'].map((label) => row(label));
   offered = ['Add', 'Delete'];
+  unavailable = false;
   chosen = [];
   revision = 0;
   component = mount(Tree, {
@@ -103,7 +104,7 @@ beforeEach(() => {
       menu: {
         label: (each: TreeRow<unknown>) => `Actions for ${each.label}`,
         entries: (): MenuEntry<unknown>[] =>
-          offered.map((label) => ({ kind: 'item', id: label, label, disabled: false })),
+          offered.map((label) => ({ kind: 'item', id: label, label, disabled: unavailable })),
         onchoose: (id: unknown, choice: unknown) => {
           chosen.push([String(id), String(choice)]);
         },
@@ -190,16 +191,37 @@ describe('the menu of a row', () => {
     expect(focused()).toBe('Seller');
   });
 
-  it('stays open when the entry with the focus goes, the focus on the last', async () => {
+  it('stays open while its entries only become unavailable', async () => {
     await userEvent.click(rowNamed('Seller'), { button: 'right' });
     await settled();
     await userEvent.keyboard('{ArrowDown}');
+    unavailable = true;
+    await settled();
+    expect(openMenu()?.getAttribute('aria-label')).toBe('Actions for Seller');
     expect(focused()).toBe('Delete');
+  });
+
+  it('closes when an entry comes before the one with the focus', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{ArrowDown}');
+    offered = ['Add', 'Restore', 'Delete'];
+    await settled();
+    await settled();
+    expect(openMenu()).toBeNull();
+    expect(chosen).toEqual([]);
+    expect(focused()).toBe('Seller');
+  });
+
+  it('closes when the entry with the focus goes', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{ArrowDown}');
     offered = ['Add'];
     await settled();
     await settled();
-    expect(openMenu()?.getAttribute('aria-label')).toBe('Actions for Seller');
-    expect(focused()).toBe('Add');
+    expect(openMenu()).toBeNull();
+    expect(focused()).toBe('Seller');
   });
 
   it('leaves nothing of itself in the page once closed', async () => {
@@ -211,17 +233,6 @@ describe('the menu of a row', () => {
     expect(document.querySelector('.menu')).toBeNull();
   });
 
-  it('shows what its row offers now when that changes', async () => {
-    await userEvent.click(rowNamed('Seller'), { button: 'right' });
-    await settled();
-    offered = ['Add', 'Restore', 'Delete'];
-    await settled();
-    const labels = [...(openMenu()?.querySelectorAll('.menu__label') ?? [])].map((each) =>
-      each.textContent.trim(),
-    );
-    expect(labels).toEqual(['Add', 'Restore', 'Delete']);
-  });
-
   it('closes when its row goes, the focus on the row now at its place', async () => {
     await userEvent.click(rowNamed('Seller'), { button: 'right' });
     await settled();
@@ -230,17 +241,6 @@ describe('the menu of a row', () => {
     await settled();
     expect(openMenu()).toBeNull();
     expect(focused()).toBe('Buyer');
-  });
-
-  it('gives the focus back to its row when the focus goes to nothing', async () => {
-    await userEvent.click(rowNamed('Seller'), { button: 'right' });
-    await settled();
-    const entry = document.activeElement;
-    expect(entry).toBeInstanceOf(HTMLElement);
-    (entry as HTMLElement).blur();
-    await settled();
-    expect(openMenu()).toBeNull();
-    expect(focused()).toBe('Seller');
   });
 
   it('leaves the focus on an element beside it that took it', async () => {
