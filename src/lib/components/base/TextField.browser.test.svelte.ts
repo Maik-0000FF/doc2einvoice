@@ -15,19 +15,27 @@
 // | typed on while it waits, the owner took   | no mark                           |
 // | the first text                            |                                   |
 // | typed on while it waits                   | the circle stays until the answer |
-// | typed back to the text reported while it  | no tick, nothing selected         |
+// | typed back to the text reported while it  | a tick, as after Escape           |
 // | waits, the owner took it                  |                                   |
 // | taken from the page while it waits        | the late answer throws nothing    |
-// | Escape while it waits, the owner took it  | no tick, nothing said; the value  |
-// | late                                      | the owner holds then              |
-// | Escape while it waits, the same text      | reported again                    |
-// | typed and sent again                      |                                   |
+// | Escape while it waits                     | the text sent shown again, the    |
+// |                                           | circle stays; its answer ticks    |
+// |                                           | and is said                       |
+// | Escape while it waits, then Enter         | nothing reported again            |
+// | Escape while it waits, nothing typed      | nothing reported as given up      |
+// | since                                     |                                   |
+// | Escape while it waits, typed since        | reported as given up once         |
+// | the old value typed back while it waits,  | the field ends at the old value,  |
+// | the first refused, the second taken       | ticked                            |
+// | the same, the first taken, the second     | the field shows what the owner    |
+// | refused                                   | holds, no tick                    |
+// | the old value typed back while it waits   | reported as a new report; the     |
+// | and confirmed                             | first answer ends no waiting, the |
+// |                                           | field ends at the old value       |
 // | the time of the tick over                 | no mark                           |
 // | Enter twice on the text it waits for      | reported once                     |
 // | typed back to the text sent, the owner    | the value shown: leaving reports  |
 // | refused it                                | nothing again                     |
-// | the same text sent again after Escape,    | still waiting: the circle stays   |
-// | the answer to the first arriving          |                                   |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -50,6 +58,8 @@ let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let value = $state(START);
 let reported: string[];
+// How the typing was given up, as the field reports it.
+let reverted: string[];
 // The answers the owner gives, in the order of the reports, let arrive by
 // the case; `arrive` lets the last one arrive.
 let answers: ((took: boolean) => void)[];
@@ -58,11 +68,17 @@ function arrive(took: boolean): void {
 }
 
 beforeEach(() => {
+  // What an earlier case said is not read as said in this one.
+  const said = document.querySelector(`.${ANNOUNCER_CLASS}`);
+  if (said !== null) {
+    said.textContent = '';
+  }
   target = document.createElement('div');
   target.style.setProperty(TAKEN_TIME_TOKEN, TAKEN_TIME);
   document.body.append(target);
   value = START;
   reported = [];
+  reverted = [];
   answers = [];
   component = mount(TextField, {
     target,
@@ -72,6 +88,9 @@ beforeEach(() => {
       },
       label: 'Invoice number',
       taken: TAKEN,
+      onrevert: (how: string) => {
+        reverted.push(how);
+      },
       oncommit: (text: string) => {
         reported.push(text);
         return new Promise<boolean>((resolve) => {
@@ -189,15 +208,14 @@ describe('TextField and what became of a value', () => {
     arrive(true);
   });
 
-  it('shows no tick where the text was typed back to what was reported', async () => {
+  it('ticks where the text was typed back to what was reported, as after Escape', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('3{Backspace}');
     arrive(true);
     await settled();
     await settled();
-    expect(mark()).toBeUndefined();
-    expect(field().selectionStart).toBe(field().selectionEnd);
+    expect(mark()).toBe('taken');
   });
 
   it('lets a late answer leave a field taken from the page alone', async () => {
@@ -213,31 +231,40 @@ describe('TextField and what became of a value', () => {
     expect(target.querySelector('input')).toBeNull();
   });
 
-  it('stays quiet at a late answer to a value given up with Escape', async () => {
-    const said = document.querySelector(`.${ANNOUNCER_CLASS}`);
-    if (said !== null) {
-      said.textContent = '';
-    }
+  it('shows the text sent again at Escape while it waits, and ticks at its answer', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('3{Escape}');
+    await settled();
+    expect(field().value).toBe(NEW);
+    expect(mark()).toBe('sending');
     arrive(true);
     await settled();
     await settled();
-    expect(mark()).toBeUndefined();
-    // The owner took it after all: the field shows what the owner holds.
-    expect(field().value).toBe(NEW);
-    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? '').toBe('');
+    expect(mark()).toBe('taken');
+    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
 
-  it('sends the same text again after Escape gave it up', async () => {
+  it('reports nothing as given up at Escape while it waits and nothing was typed', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}{Escape}');
+    await settled();
+    expect(reverted).toEqual([]);
+    await userEvent.keyboard('3{Escape}');
+    await settled();
+    expect(reverted).toEqual(['escape']);
+    arrive(true);
+  });
+
+  it('reports nothing again at Enter after Escape while it waits', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}');
-    await typeNew();
+    await userEvent.keyboard('3{Escape}');
+    await settled();
+    expect(field().value).toBe(NEW);
     await userEvent.keyboard('{Enter}');
     await settled();
-    expect(reported).toEqual([NEW, NEW]);
+    expect(reported).toEqual([NEW]);
     arrive(true);
   });
 
@@ -262,20 +289,50 @@ describe('TextField and what became of a value', () => {
     expect(reported).toEqual([NEW]);
   });
 
-  it('keeps waiting for the text sent again after Escape when the first answer arrives', async () => {
+  it('reports the old value typed back while it waits as a new report, and ends at it', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}');
-    await typeNew();
-    await userEvent.keyboard('{Enter}');
+    await userEvent.clear(field());
+    await userEvent.keyboard(`${START}{Enter}`);
+    expect(reported).toEqual([NEW, START]);
+    expect(answers).toHaveLength(2);
     answers[0]?.(true);
     await settled();
     await settled();
     expect(mark()).toBe('sending');
-    arrive(true);
+    answers[1]?.(true);
     await settled();
     await settled();
+    expect(field().value).toBe(START);
     expect(mark()).toBe('taken');
+  });
+
+  it('ends at the old value typed back where the first was refused and it was taken', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.clear(field());
+    await userEvent.keyboard(`${START}{Enter}`);
+    expect(answers).toHaveLength(2);
+    answers[0]?.(false);
+    answers[1]?.(true);
+    await settled();
+    await settled();
+    expect(field().value).toBe(START);
+    expect(mark()).toBe('taken');
+  });
+
+  it('shows what the owner holds where the first was taken and the old value refused', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.clear(field());
+    await userEvent.keyboard(`${START}{Enter}`);
+    expect(answers).toHaveLength(2);
+    answers[0]?.(true);
+    answers[1]?.(false);
+    await settled();
+    await settled();
+    expect(field().value).toBe(NEW);
+    expect(mark()).toBeUndefined();
   });
 
   it('takes the tick away once its time is over', async () => {

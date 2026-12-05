@@ -12,24 +12,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What is typed is reported when the field is left or Enter is pressed, and
   // once the owner has answered, the field shows what the owner holds then:
   // the text if the owner took it over, the old value if not. Escape brings
-  // the value of the owner back and reports only that the typing was given up.
+  // the value of the owner back, or while the field waits the text it sent,
+  // and reports only that the typing was given up.
   //
   // What the user is typing is never overwritten: a value the owner sets
   // meanwhile is shown once the field is left alone.
   //
   // The field waits for one report at a time: the one sent last, until it is
-  // answered or given up. An answer to any other report is left alone. Given
-  // what to say of a value taken (`taken`), the field shows at its end what
-  // became of that report (FieldMark.svelte), in a place it keeps for that,
-  // so that nothing moves when the mark comes or goes. The field stays open
-  // to the keys meanwhile: typing on is never refused.
+  // answered or a later report takes its place. An answer to any other
+  // report is left alone. What is sent stays sent: Escape gives up only what
+  // is typed and not sent yet. Given what to say of a value taken (`taken`),
+  // the field shows at its end what became of that report (FieldMark.svelte),
+  // in a place it keeps for that, so that nothing moves when the mark comes
+  // or goes. The field stays open to the keys meanwhile: typing on is never
+  // refused.
   //
   // | What happens                              | The field                                 |
   // | ----------------------------------------- | ----------------------------------------- |
   // | Enter or leaving, a text that reads as a  | reported; it waits for it, the circle at  |
   // | value other than the one shown            | its end                                   |
   // | Enter or leaving, the text as the value   | nothing reported; the value shown, no     |
-  // | shows it                                  | mark                                      |
+  // | shows it, nothing waited for              | mark                                      |
+  // | Enter or leaving, the value shown typed   | reported as a new report: what is sent    |
+  // | back while it waits for another           | stays sent, and this undoes it            |
   // | Enter or leaving, the text it waits for   | nothing reported again                    |
   // | already                                   |                                           |
   // | the answer to what it waits for, taken,   | the value as the owner shows it, a tick   |
@@ -41,16 +46,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | taken                                     | the owner says why at its place           |
   // | the answer, typed on since, the text now  | the text typed stays, waiting ends, no    |
   // | another                                   | mark                                      |
-  // | the answer, typed on since and back to    | the value shown, waiting ends, no tick    |
-  // | the text sent                             |                                           |
+  // | typed on while it waits and back to the   | as if nothing was typed since: the answer |
+  // | text sent                                 | ticks as after Escape                     |
   // | typed while it waits                      | the circle stays until the answer; a tick |
   // |                                           | shown goes                                |
-  // | Escape                                    | waiting ends, the mark goes, the value of |
-  // |                                           | the owner shown; a later answer to what   |
-  // |                                           | it waited for is left alone               |
-  // | the same text sent again after Escape     | reported again; only its own answer       |
-  // |                                           | counts                                    |
-  // | an answer to a report given up            | left alone                                |
+  // | the owner never answers                   | the circle stays: a core that hangs is a  |
+  // |                                           | fault of its own, not the field's to mend |
+  // | Escape, nothing waited for                | the value of the owner shown, what was    |
+  // |                                           | typed given up                            |
+  // | Escape while it waits                     | the text sent shown again, still waiting: |
+  // |                                           | only what is typed and not sent is given  |
+  // |                                           | up, and the answer is shown as any answer |
+  // | Escape while it waits, nothing typed      | nothing happens, nothing reported as      |
+  // | since                                     | given up                                  |
+  // | an answer to a report a later one took    | left alone                                |
+  // | the place of                              |                                           |
   // | taken from the page while it waits        | the late answer leaves it alone           |
   // | no `taken` given                          | no mark, nothing said, nothing selected   |
   //
@@ -74,7 +84,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a press on the row that says to type on,  | nothing: the focus stays in the field,    |
   // | or on the edge of the list                | what is typed stays and is not reported   |
   // | Escape while open                         | closes; what is typed stays               |
-  // | Escape while closed                       | the value of the owner comes back         |
+  // | Escape while closed                       | the value of the owner comes back, or     |
+  // |                                           | the text sent while it waits; the list    |
+  // |                                           | stays closed                              |
   // | the field is left                         | closes; what is typed is reported         |
   // | more match than are shown                 | the last row says to type on to narrow it |
   // | always, while open                        | the field names the list and the one marked |
@@ -135,7 +147,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrefuse?: (reason: Reason) => void;
     /**
      * Reports that the user gave up what was typed, and how: Escape, or the
-     * shown value typed again and left or confirmed.
+     * shown value typed again and left or confirmed. Escape while the field
+     * waits shows the text sent, not the value of the owner: what is sent
+     * stays sent.
      */
     onrevert?: (how: RevertedBy) => void;
     /**
@@ -222,7 +236,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!typed || text === waiting?.text) {
       return;
     }
-    if (text === shownValue) {
+    // What is sent stays sent: while the field waits, the value shown is
+    // about to give way to the text sent, so typing it back is a change.
+    if (waiting === undefined && text === shownValue) {
       typed = false;
       onrevert?.('unchanged');
       return;
@@ -362,8 +378,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oninput={(event) => {
       text = event.currentTarget.value;
       typed = true;
+      // Only what stands in the field counts: typed back to the text sent,
+      // it is as if nothing was typed since, as after Escape.
       if (waiting !== undefined) {
-        waiting.typedOn = true;
+        waiting.typedOn = text !== waiting.text;
       }
       markView?.hide();
       listOpen = suggestions !== undefined;
@@ -383,12 +401,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void commit('enter');
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        // What was sent is given up as well: its late answer stays quiet,
-        // and the same text can be sent again.
-        waiting = undefined;
+        // Only what is typed and not sent is given up: while the field
+        // waits, it shows the text sent again, and its answer is shown as
+        // any answer is. The list closes first: the text set back would
+        // otherwise open it with what matches that text.
+        closeList();
         markView?.hide();
-        showValue();
-        onrevert?.('escape');
+        if (waiting === undefined) {
+          showValue();
+          onrevert?.('escape');
+        } else if (waiting.typedOn) {
+          text = waiting.text;
+          waiting.typedOn = false;
+          onrevert?.('escape');
+        }
       }
     }}
   />
