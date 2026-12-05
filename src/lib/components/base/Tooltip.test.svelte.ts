@@ -292,7 +292,7 @@ describe('Tooltip at a text field', () => {
         value: 'RE-1',
         label: 'Invoice number',
         hint: HINT,
-        oncommit: () => Promise.resolve(),
+        oncommit: () => Promise.resolve(false),
       },
     });
     const drawn = parts('input');

@@ -7,6 +7,7 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
 import { isFieldRefusal } from './fields.ts';
@@ -26,6 +27,7 @@ import {
   type Shown,
   shownOf,
   takeOverOf,
+  takes,
   WHOLE_DRAFT,
   withoutProblem,
   withoutRefusals,
@@ -93,6 +95,32 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     ...part,
   };
 }
+
+// The table of takes (slots.ts), row by row.
+describe('takes', () => {
+  const shown = shownOf(draft({ revision: 2 }));
+  const changed = (part: Partial<InvoiceDraft>): EditOutcome => ({
+    kind: 'changed',
+    draft: draft(part),
+  });
+
+  it('takes a change for the draft shown, as new as it or newer', () => {
+    expect(takes(shown, DRAFT, changed({ revision: 3 }))).toBe(true);
+    expect(takes(shown, DRAFT, changed({ revision: 2 }))).toBe(true);
+  });
+
+  it('takes no change older than what is shown', () => {
+    expect(takes(shown, DRAFT, changed({ revision: 1 }))).toBe(false);
+  });
+
+  it('takes no change for another draft', () => {
+    expect(takes(shown, OTHER_DRAFT, changed({ id: OTHER_DRAFT, revision: 3 }))).toBe(false);
+  });
+
+  it('takes no refusal and nothing superseded', () => {
+    expect(takes(shown, DRAFT, { kind: 'superseded' })).toBe(false);
+  });
+});
 
 describe('keyOf and occurrencesOf', () => {
   it('tell every place apart and name its occurrences as the draft does', () => {

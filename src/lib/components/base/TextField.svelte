@@ -15,8 +15,44 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the value of the owner back and reports only that the typing was given up.
   //
   // What the user is typing is never overwritten: a value the owner sets
-  // meanwhile is shown once the field is left alone, and the end of a report
-  // resets the field only while it still holds the text that was reported.
+  // meanwhile is shown once the field is left alone.
+  //
+  // The field waits for one report at a time: the one sent last, until it is
+  // answered or given up. An answer to any other report is left alone. Given
+  // what to say of a value taken (`taken`), the field shows at its end what
+  // became of that report (FieldMark.svelte), in a place it keeps for that,
+  // so that nothing moves when the mark comes or goes. The field stays open
+  // to the keys meanwhile: typing on is never refused.
+  //
+  // | What happens                              | The field                                 |
+  // | ----------------------------------------- | ----------------------------------------- |
+  // | Enter or leaving, a text that reads as a  | reported; it waits for it, the circle at  |
+  // | value other than the one shown            | its end                                   |
+  // | Enter or leaving, the text as the value   | nothing reported; the value shown, no     |
+  // | shows it                                  | mark                                      |
+  // | Enter or leaving, the text it waits for   | nothing reported again                    |
+  // | already                                   |                                           |
+  // | the answer to what it waits for, taken,   | the value as the owner shows it, a tick   |
+  // | not typed in since                        | for a moment, the text said to assistive  |
+  // |                                           | technology                                |
+  // | the same, reported by Enter, the focus    | as above, and the text selected once the  |
+  // | still in it                               | value is shown, to be typed over          |
+  // | the answer to what it waits for, not      | the value of the owner shown, no mark;    |
+  // | taken                                     | the owner says why at its place           |
+  // | the answer, typed on since, the text now  | the text typed stays, waiting ends, no    |
+  // | another                                   | mark                                      |
+  // | the answer, typed on since and back to    | the value shown, waiting ends, no tick    |
+  // | the text sent                             |                                           |
+  // | typed while it waits                      | the circle stays until the answer; a tick |
+  // |                                           | shown goes                                |
+  // | Escape                                    | waiting ends, the mark goes, the value of |
+  // |                                           | the owner shown; a later answer to what   |
+  // |                                           | it waited for is left alone               |
+  // | the same text sent again after Escape     | reported again; only its own answer       |
+  // |                                           | counts                                    |
+  // | an answer to a report given up            | left alone                                |
+  // | taken from the page while it waits        | the late answer leaves it alone           |
+  // | no `taken` given                          | no mark, nothing said, nothing selected   |
   //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
   // "listbox"): it suggests the codes of a list while the user types, in a
@@ -46,6 +82,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                           | would lie over the list                   |
   import { tick } from 'svelte';
 
+  import { announce } from './announce.ts';
+  import { FIELD_MARK_SIZE } from './field-mark.ts';
+  import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
   import Tooltip from './Tooltip.svelte';
@@ -63,6 +102,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrevert,
     oncommit,
     suggestions,
+    taken,
   }: {
     value: string;
     /**
@@ -98,8 +138,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * shown value typed again and left or confirmed.
      */
     onrevert?: (how: RevertedBy) => void;
-    /** Reports a value; the field waits until the owner has answered. */
-    oncommit: (value: string) => Promise<void>;
+    /**
+     * Reports a value; the field waits until the owner has answered, and
+     * learns from the answer whether the owner took it.
+     */
+    oncommit: (value: string) => Promise<boolean>;
+    /**
+     * What is said to assistive technology once the owner took a value, as
+     * "Taken"; given it, the field shows what became of a value at its end.
+     */
+    taken?: string | undefined;
   } & (
     | {
         /** Lets a visible label name the field (`<label for>`). */
@@ -132,8 +180,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let text = $state(show(value));
   // The user typed since the field last showed the value of the owner.
   let typed = $state(false);
-  // The text reported last, until the owner has answered it.
-  let pending: string | undefined;
+  /** How a value came to be reported: Enter, leaving the field, or a suggestion taken. */
+  type ReportedBy = 'enter' | 'leave' | 'suggestion';
+
+  // The report the field waits for: its number, the text it sent, and
+  // whether the field was typed in since. None while it waits for nothing.
+  let waiting = $state<{ readonly report: number; readonly text: string; typedOn: boolean }>();
+  let reports = 0;
+  // The field is gone from the page: a late answer leaves it alone.
+  let gone = false;
+  let markView = $state<{ showTaken: () => void; hide: () => void }>();
+
+  $effect(() => () => {
+    gone = true;
+  });
 
   $effect(() => {
     if (!typed) {
@@ -146,8 +206,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     typed = false;
   }
 
-  async function commit(): Promise<void> {
-    if (!typed || text === pending) {
+  // The report the field waits for, where it is still this one and the
+  // field still on the page; read anew after each wait.
+  function waitingFor(report: number): typeof waiting {
+    return !gone && waiting?.report === report ? waiting : undefined;
+  }
+
+  // Whether the field is still on the page and not typed in since it last
+  // showed the value of the owner; read anew after each wait.
+  function settledSinceShown(): boolean {
+    return !gone && !typed;
+  }
+
+  async function commit(by: ReportedBy): Promise<void> {
+    if (!typed || text === waiting?.text) {
       return;
     }
     if (text === shownValue) {
@@ -161,19 +233,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrefuse?.(result.refused);
       return;
     }
-    const reported = text;
-    pending = reported;
+    reports += 1;
+    const report = reports;
+    waiting = { report, text, typedOn: false };
+    markView?.hide();
+    let took = false;
     try {
-      await oncommit(result.value);
+      took = await oncommit(result.value);
     } catch {
       // The owner says why at its own place; the field shows its value.
     }
     await tick();
-    if (pending === reported) {
-      pending = undefined;
+    const answered = waitingFor(report);
+    if (answered === undefined) {
+      return;
     }
-    if (text === reported) {
-      showValue();
+    waiting = undefined;
+    if (text !== answered.text) {
+      return;
+    }
+    showValue();
+    if (!took || answered.typedOn || taken === undefined) {
+      return;
+    }
+    markView?.showTaken();
+    announce(taken);
+    // Selected once the value is shown as the owner shows it.
+    const field = input;
+    if (by === 'enter' && field !== undefined && document.activeElement === field) {
+      await tick();
+      if (settledSinceShown()) {
+        field.select();
+      }
     }
   }
 
@@ -191,7 +282,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     text = code;
     typed = true;
     closeList();
-    void commit();
+    void commit('suggestion');
   }
 
   // The marked row stays in view of the list, which scrolls past a dozen
@@ -251,6 +342,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <input
     bind:this={input}
     class="control-text-field"
+    class:control-text-field--marked={taken !== undefined}
+    style:--field-mark-size={taken === undefined
+      ? undefined
+      : `var(--icon-size-${FIELD_MARK_SIZE})`}
     data-control="field"
     type="text"
     {id}
@@ -267,12 +362,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oninput={(event) => {
       text = event.currentTarget.value;
       typed = true;
+      if (waiting !== undefined) {
+        waiting.typedOn = true;
+      }
+      markView?.hide();
       listOpen = suggestions !== undefined;
       marked = -1;
     }}
     onblur={() => {
       closeList();
-      void commit();
+      void commit('leave');
     }}
     onkeydown={(event) => {
       if (listKey(event)) {
@@ -281,14 +380,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       if (event.key === 'Enter') {
         event.preventDefault();
-        void commit();
+        void commit('enter');
       } else if (event.key === 'Escape') {
         event.preventDefault();
+        // What was sent is given up as well: its late answer stays quiet,
+        // and the same text can be sent again.
+        waiting = undefined;
+        markView?.hide();
         showValue();
         onrevert?.('escape');
       }
     }}
   />
+  {#if taken !== undefined}
+    <FieldMark bind:this={markView} sending={waiting !== undefined} />
+  {/if}
 {/snippet}
 
 <span class="text-field" bind:this={around}>
@@ -351,6 +457,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .text-field {
+    position: relative;
     display: block;
   }
 
@@ -398,6 +505,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-style: solid;
     border-radius: var(--radius-md);
     font: inherit;
+  }
+
+  .control-text-field--marked {
+    padding-inline-end: calc(var(--space-sm) + var(--field-mark-size) + var(--space-xs));
   }
 
   .control-text-field::placeholder {

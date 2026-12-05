@@ -467,7 +467,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         oncommit={(value: string) => {
           refused = false;
           goTo(Number(value));
-          return Promise.resolve();
+          return Promise.resolve(true);
         }}
       />
     </span>

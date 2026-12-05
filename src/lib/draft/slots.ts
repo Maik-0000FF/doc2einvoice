@@ -207,6 +207,25 @@ export function pagesOf(slot: DraftSlot): string {
 }
 
 /**
+ * Whether an answer of the core puts a change into what is shown: a change
+ * made, for the draft still shown, and not older than what is shown.
+ *
+ * | Answer                                   | Shown            | Takes |
+ * | ---------------------------------------- | ---------------- | ----- |
+ * | changed, the same draft, as new or newer | that draft       | yes   |
+ * | changed, the same draft, older           | a later revision | no    |
+ * | changed, for another draft               | another draft    | no    |
+ * | refused or superseded                    | any              | no    |
+ */
+export function takes(shown: Shown, sentFor: number, outcome: EditOutcome): boolean {
+  return (
+    sentFor === shown.draft.id &&
+    outcome.kind === 'changed' &&
+    outcome.draft.revision >= shown.draft.revision
+  );
+}
+
+/**
  * What is shown after the core answered a change. `key` names the place the
  * change was made at, or the whole draft; `sentFor` the draft it was sent for.
  *
@@ -224,7 +243,7 @@ export function answered(shown: Shown, key: string, sentFor: number, outcome: Ed
   }
   switch (outcome.kind) {
     case 'changed': {
-      if (outcome.draft.revision < shown.draft.revision) {
+      if (!takes(shown, sentFor, outcome)) {
         return shown;
       }
       const problems = new Map(shown.problems);

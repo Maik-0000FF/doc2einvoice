@@ -351,6 +351,7 @@
   "draft.section.problems": "{count} with a problem",
   "draft.field.meta": "{origin} · page {pages}",
   "draft.field.notSettable": "This value stands outside the groups its term belongs to. It can only be removed.",
+  "draft.field.taken": "Value applied.",
   "draft.filter.button": "Filter the fields",
   "draft.filter.page": "Page",
   "draft.filter.allPages": "All pages",

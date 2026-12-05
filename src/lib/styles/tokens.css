@@ -233,6 +233,12 @@
      its fields do not run into the gutter or the edge of the window. */
   --form-inset: 1.5rem;
 
+  /* A field that sends a value shows so at its end (FieldMark.svelte): a
+     turning circle while it waits, a tick once its owner took the value,
+     for as long as a glance needs. */
+  --field-sending-turn: 800ms;
+  --field-taken-time: 1500ms;
+
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
      second, the pause desktop systems commonly wait before a tooltip. The
      same pause on focus keeps tabbing through a table from flashing a hint

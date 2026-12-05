@@ -40,7 +40,7 @@ function setup(
       suggestions: { entries, label: LABEL, more: MORE },
       oncommit: (text: string) => {
         reported.push(text);
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
       onrevert: (how: string) => {
         reverted.push(how);
