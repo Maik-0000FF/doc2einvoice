@@ -31,6 +31,10 @@
 // | the row goes while the menu is open       | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | no row is left to take the focus          | the owner told                    |
+// | the entry chosen takes the row of the     | closed, the focus on the row now  |
+// | menu                                      | at its place                      |
+// | the menu closed and opened again before   | stays drawn and open              |
+// | it was taken from the page                |                                   |
 // | the revision of the rows changes while    | closed, the focus on its row      |
 // | the menu is open                          |                                   |
 // | the tree loses its menu while it is open  | closed, the focus on the row      |
@@ -402,6 +406,38 @@ describe('Tree and how its menu opens and closes', () => {
 
     expect(target.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(drawn()[2]);
+  });
+
+  it('hands the focus to the row now at its place where the entry chosen took its row', async () => {
+    if (menu !== undefined) {
+      menu = {
+        ...menu,
+        onchoose: (id) => {
+          rows = rows.filter((each) => each.id !== id);
+        },
+      };
+    }
+    flushSync();
+    rightClick(drawn()[2]);
+    menuItems()[0]?.click();
+    flushSync();
+    await settle();
+
+    expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Lines');
+  });
+
+  it('stays drawn and open where it opened again before it was taken from the page', async () => {
+    rightClick(drawn()[1]);
+    menuItems()[0]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    rightClick(drawn()[2]);
+    await settle();
+
+    expect(menuItems()).toHaveLength(1);
+    expect(document.activeElement).toBe(menuItems()[0]);
   });
 
   it('opens anew at its own row on another right click, the focus on its first entry', () => {

@@ -35,16 +35,16 @@ const BROWSER_TESTS = 'src/**/*.browser.test.svelte.ts';
 type Engine = BrowserInstanceOption['browser'];
 
 // The manifest names the engines Playwright brings and those the tests run
-// in. They are checked here alone; the Nix shell installs the browsers of
-// the list as it is.
+// in. They are checked here alone; the Nix shell and `npm run
+// browsers:install` install the browsers of the list as it is.
 //
-// | Known                | Engines              | Result                      |
-// | -------------------- | -------------------- | --------------------------- |
-// | chromium, webkit     | webkit, chromium     | both engines                |
-// | chromium, webkit     | webkit               | WebKit only                 |
-// | chromium, webkit     | none                 | fails: no engine            |
-// | chromium, webkit     | webkit, safari       | fails, names both lists     |
-// | chromium, webkit     | webkit, webkit       | fails, names both lists     |
+// | Known                     | Engines          | Result                  |
+// | ------------------------- | ---------------- | ----------------------- |
+// | chromium, firefox, webkit | webkit, chromium | both engines            |
+// | chromium, firefox, webkit | webkit           | WebKit only             |
+// | chromium, firefox, webkit | none             | fails: no engine        |
+// | chromium, firefox, webkit | webkit, safari   | fails, names both lists |
+// | chromium, firefox, webkit | webkit, webkit   | fails, names both lists |
 function browserEngines(known: readonly string[], names: readonly string[]): Engine[] {
   const unknown = names.filter((name) => !known.includes(name));
   if (names.length === 0 || unknown.length > 0 || new Set(names).size !== names.length) {

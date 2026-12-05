@@ -31,11 +31,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // The menu of a row. The tree has one, at the row it was asked at. Its
   // entries are made for that row anew whenever what they are made from
-  // changes, so that it never offers what the row offered before, and it
-  // stays open while the tree is drawn anew around it, as it is whenever a
-  // value or a check changes. Where the focus goes when it closes is the
-  // menu's to say (Menu.svelte); the tree hands it on only where the row of
-  // the menu went.
+  // changes, so that it never offers what the row offered before. It stays
+  // open while the tree is drawn anew around it, and closes where the owner
+  // gives another revision, which says that a key may name another row.
+  // Where the focus goes when it closes is the menu's to say (Menu.svelte);
+  // the tree hands it on only where the row of the menu went.
   //
   // | What happens                          | The menu                 | The focus             |
   // | ------------------------------------- | ------------------------ | --------------------- |
@@ -221,19 +221,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The menu closed. It is taken from the page a turn later, unless it
-  // opened again by then. Where its row went, the focus it gave back had
-  // nowhere to go: it goes to the row the keys are on, which is the row now
-  // at its place, or the owner hands it on where no row is left. A row only
-  // named anew by a change of the revision is still there and took the
-  // focus back itself.
+  // opened again by then, and then nothing else is done either. Where its
+  // row went, the focus it gave back had nowhere to go: it goes to the row
+  // the keys are on, which is the row now at its place, or the owner hands
+  // it on where no row is left. A row only named anew by a change of the
+  // revision is still there and took the focus back itself.
   function menuClosed(): void {
     const key = menuAt?.key;
-    const gone = key !== undefined && !rows.some((row) => row.key === key);
     menuOpen = false;
     void tick().then(() => {
-      if (!menuOpen) {
-        menuAt = undefined;
+      if (menuOpen) {
+        return;
       }
+      menuAt = undefined;
+      // Whether the row went is told now, after what an entry chosen did.
+      const gone = key !== undefined && !rows.some((row) => row.key === key);
       const active = document.activeElement;
       if (gone && (active === null || active === document.body) && !focus()) {
         onleave?.();

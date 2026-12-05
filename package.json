@@ -35,6 +35,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run --project logic --project components",
     "test:browser": "vitest run --project browser",
+    "browsers:install": "node tools/install-browsers.ts",
     "rust:format": "cargo fmt --all",
     "rust:format:check": "cargo fmt --all --check",
     "rust:lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
