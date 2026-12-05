@@ -59,6 +59,11 @@ function arrive(took: boolean): void {
 }
 
 beforeEach(() => {
+  // What an earlier case said is not read as said in this one.
+  const said = document.querySelector(`.${ANNOUNCER_CLASS}`);
+  if (said !== null) {
+    said.textContent = '';
+  }
   target = document.createElement('div');
   target.style.setProperty(TAKEN_TIME_TOKEN, TAKEN_TIME);
   document.body.append(target);
