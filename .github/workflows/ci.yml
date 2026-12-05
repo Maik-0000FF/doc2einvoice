@@ -120,7 +120,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo "version=$(node -p "require('./package.json').devDependencies.playwright")"
+            echo "version=$(node -p "require('playwright/package.json').version")"
             echo "tag=$(node -p "require('./package.json').config.browserEngines.join('-')")"
           } >>"$GITHUB_OUTPUT"
       - if: runner.os == 'Linux'

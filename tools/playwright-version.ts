@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Stops the tests in a real browser before they start where the browsers of
-// the Nix shell do not belong to the Playwright pinned in package.json.
+// the Nix shell do not belong to the Playwright installed from package.json.
 // Playwright can drive only the browsers of its own version, and otherwise
 // fails with a message that names a missing executable; a `nix flake update`
 // brings such a difference about. Only the tests in a real browser load this,
@@ -14,27 +14,30 @@
 
 import process from 'node:process';
 
+import playwright from 'playwright/package.json' with { type: 'json' };
+
 import manifest from '../package.json' with { type: 'json' };
 
 /**
  * What is wrong between the version of the browsers of the shell and the
- * version pinned, if anything.
+ * version of the Playwright installed, if anything.
  *
- * | Shell names        | Pinned   | Result                          |
- * | ------------------ | -------- | ------------------------------- |
- * | nothing (no shell) | 1.60.0   | nothing: the browsers are those |
- * |                    |          | Playwright installed itself     |
- * | 1.60.0             | 1.60.0   | nothing                         |
- * | 1.61.0             | 1.60.0   | names both versions             |
- * | an empty text      | 1.60.0   | names both versions             |
+ * | Shell names        | Installed | Result                         |
+ * | ------------------ | --------- | ------------------------------ |
+ * | nothing (no shell) | 1.60.0    | nothing: the browsers are      |
+ * |                    |           | those Playwright installed     |
+ * |                    |           | itself                         |
+ * | 1.60.0             | 1.60.0    | nothing                        |
+ * | 1.61.0             | 1.60.0    | names both versions            |
+ * | an empty text      | 1.60.0    | names both versions            |
  */
-export function versionMismatch(shell: string | undefined, pinned: string): string | undefined {
-  if (shell === undefined || shell === pinned) {
+export function versionMismatch(shell: string | undefined, installed: string): string | undefined {
+  if (shell === undefined || shell === installed) {
     return undefined;
   }
   return (
     `The browsers of the Nix shell belong to Playwright ${JSON.stringify(shell)}, ` +
-    `package.json pins ${pinned}. Pin the same version in both places.`
+    `the Playwright installed is ${installed}. Pin the same version in package.json.`
   );
 }
 
@@ -42,7 +45,7 @@ export function versionMismatch(shell: string | undefined, pinned: string): stri
 export default function setup(): void {
   const mismatch = versionMismatch(
     process.env[manifest.config.playwrightVersionVariable],
-    manifest.devDependencies.playwright,
+    playwright.version,
   );
   if (mismatch !== undefined) {
     throw new Error(mismatch);

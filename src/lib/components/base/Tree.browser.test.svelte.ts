@@ -14,6 +14,9 @@
 // |                                           | the focus on the row              |
 // | a value changes: the rows drawn anew, the | stays open, the focus on the same |
 // | revision the same                         | entry                             |
+// | the rows drawn anew                       | the entry with the focus sees no  |
+// |                                           | focus event: nothing is read out  |
+// |                                           | anew                              |
 // | the structure changes: the revision       | closed, the focus on the row that |
 // | differs, the row still there              | has the key                       |
 // | its entries become unavailable, named and | stays open, the focus on the same |
@@ -188,6 +191,23 @@ describe('the menu of a row', () => {
     await settled();
     expect(openMenu()?.getAttribute('aria-label')).toBe('Actions for Seller');
     expect(focused()).toBe('Delete');
+  });
+
+  it('moves no focus while the rows are drawn anew', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    let moves = 0;
+    const count = (): void => {
+      moves += 1;
+    };
+    document.addEventListener('focusin', count);
+    rows = [row('Invoice', '2'), row('Seller', '1'), row('Buyer')];
+    await settled();
+    rows = [row('Invoice', '3'), row('Seller', '1'), row('Buyer')];
+    await settled();
+    document.removeEventListener('focusin', count);
+    expect(moves).toBe(0);
+    expect(focused()).toBe('Add');
   });
 
   it('closes when the structure changes, the focus on the row with its key', async () => {

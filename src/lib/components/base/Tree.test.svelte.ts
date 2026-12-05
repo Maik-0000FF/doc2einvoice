@@ -67,7 +67,7 @@ let menu = $state<
       label: (row: TreeRow<unknown>) => string;
       entries: (id: unknown) => readonly MenuEntry<unknown>[];
       onchoose: (id: unknown, choice: unknown) => void;
-      revision?: string | number | undefined;
+      revision: string | number | undefined;
     }
   | undefined
 >();
@@ -190,6 +190,7 @@ describe('Tree and the menu of a row', () => {
   beforeEach(() => {
     made = [];
     menu = {
+      revision: undefined,
       label: (each) => `Actions for ${each.label}`,
       entries: (id) => {
         made.push(String(id));
@@ -289,6 +290,7 @@ describe('Tree and how its menu opens and closes', () => {
   beforeEach(() => {
     made = [];
     menu = {
+      revision: undefined,
       label: (each) => `Actions for ${each.label}`,
       // The invoice offers nothing.
       entries: (id) => {

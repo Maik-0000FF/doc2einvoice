@@ -29,5 +29,7 @@ const installed = spawnSync(
 );
 if (installed.error !== undefined) {
   console.error(`Playwright could not be started: ${installed.error.message}`);
+} else if (installed.signal !== null) {
+  console.error(`Playwright was stopped by ${installed.signal}.`);
 }
 process.exitCode = installed.status ?? 1;

@@ -119,9 +119,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
            * after a change of what they count. The open menu closes then,
            * so that it never acts on a row that took the key of its own. A
            * number or a text, compared as it is: an object made anew on each
-           * drawing would close the menu each time.
+           * drawing would close the menu each time. It must be given, so
+           * that an owner decides when a key may name another row; nothing
+           * there says that no key ever does.
            */
-          readonly revision?: string | number | undefined;
+          readonly revision: string | number | undefined;
         }
       | undefined;
     /** Told where the tree had the focus to hand on and no row is left to take it. */
@@ -294,7 +296,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the focus it gave back had nowhere to go: it goes to the row the keys
   // are on, which is the row now at its place, or the owner hands it on
   // where no row is left. A row only named anew by a change of the revision
-  // is still there and took the focus back itself.
+  // is still there and took the focus back itself. Whether the row went is
+  // told a turn after the menu closed, and not later: a row an entry takes
+  // away only once the core answered, the focus is on that row then, and
+  // where it goes when that row leaves is the tree's as for any row with
+  // the focus, not the menu's.
   function menuClosed(): void {
     const key = menuAt?.key;
     const opening = openings;
