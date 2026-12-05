@@ -23,12 +23,18 @@
 // | Escape while it waits, the same text      | reported again                    |
 // | typed and sent again                      |                                   |
 // | the time of the tick over                 | no mark                           |
+// | Enter twice on the text it waits for      | reported once                     |
+// | typed back to the text sent, the owner    | the value shown: leaving reports  |
+// | refused it                                | nothing again                     |
+// | the same text sent again after Escape,    | still waiting: the circle stays   |
+// | the answer to the first arriving          |                                   |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
 import { ANNOUNCER_CLASS } from './announce.ts';
+import { FIELD_MARK_ATTRIBUTE, TAKEN_TIME_TOKEN } from './field-mark.ts';
 import TextField from './TextField.svelte';
 
 const TAKEN = 'Value applied.';
@@ -44,15 +50,20 @@ let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let value = $state(START);
 let reported: string[];
-// The answer the owner gives, let arrive by the case.
-let arrive: (took: boolean) => void;
+// The answers the owner gives, in the order of the reports, let arrive by
+// the case; `arrive` lets the last one arrive.
+let answers: ((took: boolean) => void)[];
+function arrive(took: boolean): void {
+  answers.at(-1)?.(took);
+}
 
 beforeEach(() => {
   target = document.createElement('div');
-  target.style.setProperty('--field-taken-time', TAKEN_TIME);
+  target.style.setProperty(TAKEN_TIME_TOKEN, TAKEN_TIME);
   document.body.append(target);
   value = START;
   reported = [];
+  answers = [];
   component = mount(TextField, {
     target,
     props: {
@@ -64,12 +75,12 @@ beforeEach(() => {
       oncommit: (text: string) => {
         reported.push(text);
         return new Promise<boolean>((resolve) => {
-          arrive = (took) => {
+          answers.push((took) => {
             if (took) {
               value = text;
             }
             resolve(took);
-          };
+          });
         });
       },
     },
@@ -94,8 +105,10 @@ function field(): HTMLInputElement {
 }
 
 function mark(): string | undefined {
-  const shown = target.querySelector('.text-field__mark');
-  return shown?.className.match(/text-field__mark--(\w+)/)?.[1];
+  return (
+    target.querySelector(`[${FIELD_MARK_ATTRIBUTE}]`)?.getAttribute(FIELD_MARK_ATTRIBUTE) ??
+    undefined
+  );
 }
 
 /** Waits for the turn the browser draws in, and for what Svelte does after it. */
@@ -226,6 +239,43 @@ describe('TextField and what became of a value', () => {
     await settled();
     expect(reported).toEqual([NEW, NEW]);
     arrive(true);
+  });
+
+  it('reports once at Enter twice on the text it waits for', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}{Enter}');
+    await settled();
+    expect(reported).toEqual([NEW]);
+    arrive(true);
+  });
+
+  it('shows the value where typed back to the text sent and refused, and reports nothing on leaving', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('3{Backspace}');
+    arrive(false);
+    await settled();
+    await settled();
+    expect(field().value).toBe(START);
+    field().blur();
+    await settled();
+    expect(reported).toEqual([NEW]);
+  });
+
+  it('keeps waiting for the text sent again after Escape when the first answer arrives', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    answers[0]?.(true);
+    await settled();
+    await settled();
+    expect(mark()).toBe('sending');
+    arrive(true);
+    await settled();
+    await settled();
+    expect(mark()).toBe('taken');
   });
 
   it('takes the tick away once its time is over', async () => {

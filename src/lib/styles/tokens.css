@@ -233,10 +233,9 @@
      its fields do not run into the gutter or the edge of the window. */
   --form-inset: 1.5rem;
 
-  /* A field that sends a value shows so at its end (TextField.svelte): a
+  /* A field that sends a value shows so at its end (FieldMark.svelte): a
      turning circle while it waits, a tick once its owner took the value,
      for as long as a glance needs. */
-  --field-mark-size: var(--icon-size-sm);
   --field-sending-turn: 800ms;
   --field-taken-time: 1500ms;
 

@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { type Snippet, untrack } from 'svelte';
 
   import { settings } from '#lib/app/settings.svelte.ts';
+  import { prepareAnnouncer } from '#lib/components/base/announce.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { showMarks } from '#lib/styles/marks.ts';
@@ -25,6 +26,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // dialog changes them.
   untrack(() => {
     settings.start(data.settings);
+  });
+
+  // The region that says things to assistive technology is there before
+  // the first thing is said in it.
+  $effect(() => {
+    prepareAnnouncer();
   });
 
   // What the settings show, while they are tried out as well.

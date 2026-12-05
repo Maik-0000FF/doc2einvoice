@@ -9,8 +9,12 @@
 //
 // | What happens                           | The region                         |
 // | -------------------------------------- | ---------------------------------- |
-// | the first text is said                 | made once, at the end of the page, |
-// |                                        | unseen, and given the text         |
+// | the window starts (`prepareAnnouncer`) | made once, at the end of the page, |
+// |                                        | unseen and empty, so that readers  |
+// |                                        | know it before its first text: a   |
+// |                                        | region they meet with its text     |
+// |                                        | already in it, they do not read    |
+// | a text said before that                | the region made then               |
 // | a text is said                         | emptied, then given it on the next |
 // |                                        | frame, so that the same text twice |
 // |                                        | is read twice                      |
@@ -31,6 +35,13 @@ function regionOf(document: Document): HTMLElement {
     document.body.append(region);
   }
   return region;
+}
+
+/** Makes the region, as the window starts, before anything is said in it. */
+export function prepareAnnouncer(): void {
+  if (typeof document !== 'undefined') {
+    regionOf(document);
+  }
 }
 
 /** Says a text to assistive technology, politely. */
