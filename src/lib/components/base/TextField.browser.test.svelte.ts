@@ -22,6 +22,10 @@
 // |                                           | circle stays; its answer ticks    |
 // |                                           | and is said                       |
 // | Escape while it waits, then Enter         | nothing reported again            |
+// | the old value typed back while it waits,  | the field ends at the old value,  |
+// | the first refused, the second taken       | ticked                            |
+// | the same, the first taken, the second     | the field shows what the owner    |
+// | refused                                   | holds, no tick                    |
 // | the old value typed back while it waits   | reported as a new report; the     |
 // | and confirmed                             | first answer ends no waiting, the |
 // |                                           | field ends at the old value       |
@@ -237,6 +241,7 @@ describe('TextField and what became of a value', () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('3{Escape}');
+    await settled();
     expect(field().value).toBe(NEW);
     await userEvent.keyboard('{Enter}');
     await settled();
@@ -281,6 +286,34 @@ describe('TextField and what became of a value', () => {
     await settled();
     expect(field().value).toBe(START);
     expect(mark()).toBe('taken');
+  });
+
+  it('ends at the old value typed back where the first was refused and it was taken', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.clear(field());
+    await userEvent.keyboard(`${START}{Enter}`);
+    expect(answers).toHaveLength(2);
+    answers[0]?.(false);
+    answers[1]?.(true);
+    await settled();
+    await settled();
+    expect(field().value).toBe(START);
+    expect(mark()).toBe('taken');
+  });
+
+  it('shows what the owner holds where the first was taken and the old value refused', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.clear(field());
+    await userEvent.keyboard(`${START}{Enter}`);
+    expect(answers).toHaveLength(2);
+    answers[0]?.(true);
+    answers[1]?.(false);
+    await settled();
+    await settled();
+    expect(field().value).toBe(NEW);
+    expect(mark()).toBeUndefined();
   });
 
   it('takes the tick away once its time is over', async () => {

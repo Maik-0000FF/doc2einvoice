@@ -49,6 +49,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the text sent                             |                                           |
   // | typed while it waits                      | the circle stays until the answer; a tick |
   // |                                           | shown goes                                |
+  // | the owner never answers                   | the circle stays: a core that hangs is a  |
+  // |                                           | fault of its own, not the field's to mend |
   // | Escape, nothing waited for                | the value of the owner shown, what was    |
   // |                                           | typed given up                            |
   // | Escape while it waits                     | the text sent shown again, still waiting: |
@@ -142,7 +144,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrefuse?: (reason: Reason) => void;
     /**
      * Reports that the user gave up what was typed, and how: Escape, or the
-     * shown value typed again and left or confirmed.
+     * shown value typed again and left or confirmed. Escape while the field
+     * waits shows the text sent, not the value of the owner: what is sent
+     * stays sent.
      */
     onrevert?: (how: RevertedBy) => void;
     /**
