@@ -16,7 +16,8 @@
     "browserEngines": [
       "webkit",
       "chromium"
-    ]
+    ],
+    "playwrightVersionVariable": "NIX_PLAYWRIGHT_VERSION"
   },
   "imports": {
     "#lib/*": "./src/lib/*"

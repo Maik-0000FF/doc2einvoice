@@ -37,6 +37,9 @@
         system:
         let
           pkgs = import nixpkgs { inherit system; };
+          # The manifest of the interface, which names the engines of the
+          # tests in a real browser and how the shell tells their version.
+          manifest = lib.importJSON ./package.json;
           inherit (pkgs) lib;
 
           # Libraries the WebView links at build time and loads at run time.
@@ -87,7 +90,7 @@
           # tests in a real browser and names a difference, which a
           # `nix flake update` brings about. vite.config.ts checks the list
           # of engines when it loads; the shell takes it as it is.
-          inherit ((lib.importJSON ./package.json).config) browserEngines;
+          inherit (manifest.config) browserEngines;
           withEngine = engine: lib.elem engine browserEngines;
           playwrightBrowsers = pkgs.playwright-driver.browsers.override {
             withChromium = withEngine "chromium";
@@ -126,7 +129,7 @@
             PLAYWRIGHT_BROWSERS_PATH = "${playwrightBrowsers}";
             PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
             PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
-            NIX_PLAYWRIGHT_VERSION = pkgs.playwright-driver.version;
+            ${manifest.config.playwrightVersionVariable} = pkgs.playwright-driver.version;
 
             shellHook = ''
               export XDG_DATA_DIRS="${gsettingsSchemaDirs}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"

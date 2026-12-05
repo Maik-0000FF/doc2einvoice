@@ -107,10 +107,13 @@ jobs:
       - uses: ./.github/actions/prepare-rust-build
       - run: npm ci
       - run: npm run test
-      # The tests in a real browser run on Linux only: the engines are the
-      # same builds of Playwright on every platform, and the browsers are
-      # downloaded once per version and kept in the cache afterwards. The
-      # system libraries they need are installed on every run.
+      # The tests in a real browser run on Linux only, to keep the CI short:
+      # each platform would download its own browsers and, on Linux, install
+      # their system libraries. They are no test of the WebView of each
+      # platform either way: the WebKit of Playwright is a build of its own
+      # on each platform, and on Windows the application runs on WebView2.
+      # The browsers are kept in the cache per version; the system libraries
+      # are installed on every run.
       - name: Name the cache of the browsers
         if: runner.os == 'Linux'
         id: browsers

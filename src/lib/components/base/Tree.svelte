@@ -249,6 +249,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return document.activeElement === row;
   }
 
+  // Whether a click asks for the menu of its row, as Ctrl+click does on
+  // macOS: it neither chooses the row nor opens or closes it then, and the
+  // menu opens from the context menu event that follows.
+  function asksForRowMenu(event: MouseEvent): boolean {
+    return asksForMenu(event, MAC_OS);
+  }
+
   // Opens the menu at a row, with the focus first on the row, so that the
   // menu gives it back there. Returns whether it opened: where the row's
   // entries are none, the click or the key is left to the window.
@@ -373,8 +380,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         standOn(position);
       }}
       onclick={(event: MouseEvent) => {
-        // Ctrl+click on macOS asks for the menu, not for the row.
-        if (asksForMenu(event, MAC_OS)) {
+        if (asksForRowMenu(event)) {
           return;
         }
         standOn(position);
@@ -394,8 +400,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           class="tree__arrow"
           onclick={(event: MouseEvent) => {
             event.stopPropagation();
-            // Ctrl+click on macOS asks for the menu, not to open the row.
-            if (asksForMenu(event, MAC_OS)) {
+            if (asksForRowMenu(event)) {
               return;
             }
             standOn(position);

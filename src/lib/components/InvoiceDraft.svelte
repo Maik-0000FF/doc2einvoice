@@ -759,8 +759,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // rows count occurrences by their place, and an occurrence exchanged for
   // another at the same place looks like a changed value; so every change
   // of the draft may make a key name another row, and an open menu closes
-  // with it. It stays open while the outline is drawn anew for anything
-  // else, as while the PDF scrolls or a check finishes.
+  // with it, also where the answer to a change made before it opened comes
+  // late: closing it then is meant. It stays open while the outline is
+  // drawn anew for anything else, as while the PDF scrolls or a check
+  // finishes.
   const outlineRevision = $derived(
     draft === undefined ? undefined : JSON.stringify([draft.id, draft.revision]),
   );

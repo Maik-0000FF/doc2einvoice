@@ -423,7 +423,7 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
     await settle();
 
-    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(target.querySelector('.menu')).toBeNull();
     expect(document.activeElement).toBe(drawn()[2]);
   });
 

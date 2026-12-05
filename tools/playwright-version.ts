@@ -41,7 +41,7 @@ export function versionMismatch(shell: string | undefined, pinned: string): stri
 /** Run by Vitest once before the tests in a real browser. */
 export default function setup(): void {
   const mismatch = versionMismatch(
-    process.env['NIX_PLAYWRIGHT_VERSION'],
+    process.env[manifest.config.playwrightVersionVariable],
     manifest.devDependencies.playwright,
   );
   if (mismatch !== undefined) {
