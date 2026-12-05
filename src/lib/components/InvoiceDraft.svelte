@@ -77,6 +77,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     schemeOf,
     type Shown,
     shownOf,
+    takes,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
   import {
@@ -1258,11 +1259,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const sentFor = shown.draft.id;
     let update: (current: Shown) => Shown;
-    let took = false;
+    let took: (current: Shown) => boolean = () => false;
     try {
       const outcome = await sendInTurn(() => send(sentFor));
       update = (current) => answered(current, key, sentFor, outcome);
-      took = outcome.kind === 'changed';
+      took = (current) => takes(current, sentFor, outcome);
     } catch (error) {
       update = (current) => failed(current, key, sentFor, error);
     }
@@ -1271,7 +1272,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return false;
     }
     shown = update(current);
-    return took && current.draft.id === sentFor;
+    return took(current);
   }
 
   function changeAt(

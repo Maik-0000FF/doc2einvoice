@@ -25,8 +25,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | What happens                              | The field                                 |
   // | ----------------------------------------- | ----------------------------------------- |
-  // | a value reported                          | a turning circle at its end, said busy,   |
-  // |                                           | until the owner answers                   |
+  // | a value reported                          | a turning circle at its end, the field    |
+  // |                                           | said busy, until the owner answers        |
   // | the owner took it                         | the value as the owner shows it, a tick   |
   // |                                           | at its end for a moment, the text said to |
   // |                                           | assistive technology                      |
@@ -36,7 +36,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | by a suggestion taken                     |                                           |
   // | the owner did not take it                 | no mark; the owner says why at its place  |
   // | Enter, the text as the value shows it     | nothing reported, no mark                 |
-  // | typed on while it waits                   | the mark goes; no tick for the old text   |
+  // | typed on while it waits, even back to the | the circle stays until the answer; then   |
+  // | same text                                 | no tick, the text typed stays             |
+  // | taken from the page while it waits        | the late answer leaves it alone           |
   // | Escape                                    | the mark goes                             |
   // | no `taken` given                          | no mark, nothing said, nothing selected   |
   //
@@ -181,10 +183,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What the end of the field shows of the value reported last, if anything.
   let mark = $state<'sending' | 'taken'>();
   let markTimer: ReturnType<typeof setTimeout> | undefined;
+  // Counts what is typed and what is reported, so that an answer knows
+  // whether the field was typed in since its report and whether a later
+  // report came after it; and whether the field is gone from the page, so
+  // that a late answer leaves it alone.
+  let edits = 0;
+  let reports = 0;
+  let gone = false;
+
+  // Whether the field is still on the page and not typed in since the count
+  // given, read anew after each wait.
+  function untouchedSince(count: number): boolean {
+    return !gone && edits === count;
+  }
 
   function markAs(next: 'sending' | 'taken' | undefined): void {
     clearTimeout(markTimer);
     markTimer = undefined;
+    if (gone) {
+      return;
+    }
     mark = taken === undefined ? undefined : next;
     if (mark === 'taken' && input !== undefined) {
       const time = millisecondsOf(getComputedStyle(input).getPropertyValue(TAKEN_TIME));
@@ -195,6 +213,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   $effect(() => () => {
+    gone = true;
     clearTimeout(markTimer);
   });
 
@@ -225,6 +244,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const reported = text;
+    const editsThen = edits;
+    reports += 1;
+    const report = reports;
     pending = reported;
     markAs('sending');
     let took = false;
@@ -234,12 +256,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       // The owner says why at its own place; the field shows its value.
     }
     await tick();
+    if (gone) {
+      return;
+    }
     if (pending === reported) {
       pending = undefined;
     }
-    // Typed on meanwhile: what was reported is no longer what the field
-    // holds, and it says nothing of it.
-    if (text !== reported) {
+    // A later report holds the mark now, and says what became of it.
+    if (report !== reports) {
+      return;
+    }
+    // Typed in meanwhile, even back to the same text: what was reported is
+    // no longer what the user is at, and the field says nothing of it.
+    if (edits !== editsThen) {
+      markAs(undefined);
       return;
     }
     showValue();
@@ -254,7 +284,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       const field = input;
       if (by === 'enter' && field !== undefined && document.activeElement === field) {
         await tick();
-        field.select();
+        if (untouchedSince(editsThen)) {
+          field.select();
+        }
       }
     }
   }
@@ -344,14 +376,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-activedescendant={shownList && marked >= 0 ? `${listId}-${String(marked)}` : undefined}
     aria-label={id === undefined ? label : undefined}
     aria-describedby={describedBy}
-    aria-busy={mark === 'sending' ? true : undefined}
     {placeholder}
     value={text}
     {disabled}
     oninput={(event) => {
       text = event.currentTarget.value;
       typed = true;
-      markAs(undefined);
+      edits += 1;
+      // The tick of a value taken goes; a value still being sent keeps its
+      // circle until its answer is in.
+      if (mark === 'taken') {
+        markAs(undefined);
+      }
       listOpen = suggestions !== undefined;
       marked = -1;
     }}
@@ -382,7 +418,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 
-<span class="text-field" bind:this={around}>
+<span class="text-field" bind:this={around} aria-busy={mark === 'sending' ? true : undefined}>
   {#if hint === undefined}
     {@render control(undefined)}
   {:else}
@@ -452,7 +488,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .text-field__mark {
     position: absolute;
     top: 50%;
-    right: var(--space-sm);
+    inset-inline-end: var(--space-sm);
     display: flex;
     color: var(--color-text-muted);
     pointer-events: none;

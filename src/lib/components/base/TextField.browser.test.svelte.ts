@@ -15,6 +15,10 @@
 // | Enter, the text as the value shows it     | nothing reported, no mark         |
 // | typed on while it waits, the owner took   | no mark                           |
 // | the first text                            |                                   |
+// | typed on while it waits                   | the circle stays until the answer |
+// | typed back to the text reported while it  | no tick, nothing selected         |
+// | waits, the owner took it                  |                                   |
+// | taken from the page while it waits        | the late answer throws nothing    |
 // | the time of the tick over                 | no mark                           |
 
 import { flushSync, mount, unmount } from 'svelte';
@@ -106,7 +110,7 @@ describe('TextField and what became of a value', () => {
     await userEvent.keyboard('{Enter}');
     await settled();
     expect(mark()).toBe('sending');
-    expect(field().getAttribute('aria-busy')).toBe('true');
+    expect(target.querySelector('.text-field')?.getAttribute('aria-busy')).toBe('true');
     arrive(true);
   });
 
@@ -117,7 +121,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    expect(field().getAttribute('aria-busy')).toBeNull();
+    expect(target.querySelector('.text-field')?.getAttribute('aria-busy')).toBeNull();
     expect([field().selectionStart, field().selectionEnd]).toEqual([0, NEW.length]);
     expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
@@ -157,6 +161,39 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBeUndefined();
+  });
+
+  it('keeps turning while typed on until the answer is in', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('3');
+    await settled();
+    expect(mark()).toBe('sending');
+    arrive(true);
+  });
+
+  it('shows no tick where the text was typed back to what was reported', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('3{Backspace}');
+    arrive(true);
+    await settled();
+    await settled();
+    expect(mark()).toBeUndefined();
+    expect(field().selectionStart).toBe(field().selectionEnd);
+  });
+
+  it('lets a late answer leave a field taken from the page alone', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    if (component !== undefined) {
+      void unmount(component);
+      component = undefined;
+    }
+    arrive(true);
+    await settled();
+    await settled();
+    expect(target.querySelector('input')).toBeNull();
   });
 
   it('takes the tick away once its time is over', async () => {

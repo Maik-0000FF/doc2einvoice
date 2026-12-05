@@ -218,13 +218,32 @@ export function pagesOf(slot: DraftSlot): string {
  * | refused                                             | the draft unchanged, the place with the reason |
  * | superseded                                          | unchanged: the draft is being replaced      |
  */
+/**
+ * Whether an answer of the core puts a change into what is shown: a change
+ * made, for the draft still shown, and not older than what is shown.
+ *
+ * | Answer                                | Shown                  | Takes |
+ * | ------------------------------------- | ---------------------- | ----- |
+ * | changed, the same draft, newer        | that draft             | yes   |
+ * | changed, the same draft, older        | a later revision       | no    |
+ * | changed, for another draft            | another draft          | no    |
+ * | refused or superseded                 | any                    | no    |
+ */
+export function takes(shown: Shown, sentFor: number, outcome: EditOutcome): boolean {
+  return (
+    sentFor === shown.draft.id &&
+    outcome.kind === 'changed' &&
+    outcome.draft.revision >= shown.draft.revision
+  );
+}
+
 export function answered(shown: Shown, key: string, sentFor: number, outcome: EditOutcome): Shown {
   if (sentFor !== shown.draft.id) {
     return shown;
   }
   switch (outcome.kind) {
     case 'changed': {
-      if (outcome.draft.revision < shown.draft.revision) {
+      if (!takes(shown, sentFor, outcome)) {
         return shown;
       }
       const problems = new Map(shown.problems);
