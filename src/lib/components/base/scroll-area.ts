@@ -67,6 +67,37 @@ function pixels(style: CSSStyleDeclaration, property: string): number {
 
 const px = (value: number): string => `${String(value)}px`;
 
+/**
+ * Brings an element into view within the area that scrolls around it, and
+ * moves nothing else: `scrollIntoView` would scroll every area around it as
+ * well, as the whole draft in a low window, and take another element out of
+ * view that way.
+ *
+ * | The element                               | The area                    |
+ * | ----------------------------------------- | --------------------------- |
+ * | in view within its area                   | stays                       |
+ * | above the view of its area                | scrolls up until its top    |
+ * |                                           | is in view                  |
+ * | below the view of its area                | scrolls down until its      |
+ * |                                           | bottom is in view           |
+ * | in no area that scrolls                   | nothing scrolls             |
+ */
+export function scrollIntoArea(element: HTMLElement): void {
+  const area = element.parentElement?.closest<HTMLElement>(`[${SCROLL_AREA_ATTRIBUTE}]`);
+  if (area === null || area === undefined) {
+    return;
+  }
+  const box = element.getBoundingClientRect();
+  const view = area.getBoundingClientRect();
+  const top = view.top + area.clientTop;
+  const bottom = top + area.clientHeight;
+  if (box.top < top) {
+    area.scrollTop -= top - box.top;
+  } else if (box.bottom > bottom) {
+    area.scrollTop += box.bottom - bottom;
+  }
+}
+
 /** Makes an element an area that scrolls along the given axes, with bars of its own. */
 export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
   return (area) => {

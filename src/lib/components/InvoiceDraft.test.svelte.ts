@@ -1039,6 +1039,34 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
   });
 
+  it('gives the focus away before the outline goes while a row of it holds it', async () => {
+    // The part of the window that takes the focus once a control goes, as
+    // the page marks it.
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(84, [READ_NUMBER, itemName(0, 'First')]);
+    target.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    expect(document.activeElement).toBe(target);
+  });
+
+  it('leaves the focus where it is when the outline goes without holding it', async () => {
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(85, [READ_NUMBER, itemName(0, 'First')]);
+    const field = target.querySelector<HTMLElement>('[data-field] input');
+    field?.focus();
+    expect(document.activeElement).toBe(field);
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(document.activeElement).toBe(field);
+  });
+
   it('hands the focus on as from the form where the outline went while it deleted', async () => {
     await drawWith(82, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]

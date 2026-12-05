@@ -188,7 +188,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <Button
     layout="stacked"
     icon={APP_ACTIONS[action].button?.icon}
-    hint={hintOf(APP_ACTIONS[action], say, MAC_OS)}
+    hint={state.note === undefined
+      ? hintOf(APP_ACTIONS[action], say, MAC_OS)
+      : say('action.hintWithNote', {
+          hint: hintOf(APP_ACTIONS[action], say, MAC_OS),
+          note: say(state.note),
+        })}
     disabled={!state.available}
     busy={state.running}
     pressed={state.pressed}

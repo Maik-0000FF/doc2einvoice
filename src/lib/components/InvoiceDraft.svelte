@@ -667,6 +667,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The tree of the outline while it is shown, to give it the focus.
   // None while it is not drawn: a tree taken down leaves null behind.
   let outlineView = $state<{ focus: () => boolean } | null>();
+  // The column of the outline while it is drawn, to tell whether it holds
+  // the focus.
+  let outlineNav = $state<HTMLElement | null>();
+
+  /** Gives the focus to the part of the window that takes it when a control goes. */
+  function focusWindowPart(): void {
+    formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
+  }
+
+  // The outline gives the focus away before it goes, whatever makes it go:
+  // the window too narrow, its switch or the settings. Once it is taken from
+  // the page, the focus would be on nothing.
+  //
+  // | The outline goes, the focus       | The focus                       |
+  // | --------------------------------- | ------------------------------- |
+  // | on a row of it or in its menu     | to the part of the window that  |
+  // |                                   | takes it when a control goes    |
+  // | elsewhere                         | stays                           |
+  $effect.pre(() => {
+    if (outlineShown) {
+      return;
+    }
+    untrack(() => {
+      if (outlineNav?.contains(document.activeElement) === true) {
+        focusWindowPart();
+      }
+    });
+  });
 
   // The rows of the outline as the tree draws them.
   //
@@ -1015,7 +1043,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     if (!focusFieldAt(formPane, place)) {
-      formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
+      focusWindowPart();
     }
   }
 
@@ -1783,13 +1811,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet outlineColumn()}
-      <nav class="draft__outline" aria-label={i18n.t('draft.outline')} {@attach scrollArea('y')}>
+      <nav
+        class="draft__outline"
+        aria-label={i18n.t('draft.outline')}
+        bind:this={outlineNav}
+        {@attach scrollArea('y')}
+      >
         <Tree
           bind:this={outlineView}
           label={i18n.t('draft.outline')}
-          onleave={() => {
-            formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
-          }}
+          onleave={focusWindowPart}
           rows={outlineTree}
           selected={outlineAt}
           shown={outlineAt}
