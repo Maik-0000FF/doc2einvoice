@@ -1248,28 +1248,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Changes are sent in turn, so their answers arrive in order; the draft of
   // a lower revision is still not shown over a higher one, as a second guard.
   // `key` names the place the change is made at, or the whole draft.
-  async function change(key: string, send: (draft: number) => Promise<EditOutcome>): Promise<void> {
+  // Returns whether the core took the change for the draft still shown.
+  async function change(
+    key: string,
+    send: (draft: number) => Promise<EditOutcome>,
+  ): Promise<boolean> {
     if (shown === undefined) {
-      return;
+      return false;
     }
     const sentFor = shown.draft.id;
     let update: (current: Shown) => Shown;
+    let took = false;
     try {
       const outcome = await sendInTurn(() => send(sentFor));
       update = (current) => answered(current, key, sentFor, outcome);
+      took = outcome.kind === 'changed';
     } catch (error) {
       update = (current) => failed(current, key, sentFor, error);
     }
     const current = shownNow();
-    if (current !== undefined) {
-      shown = update(current);
+    if (current === undefined) {
+      return false;
     }
+    shown = update(current);
+    return took && current.draft.id === sentFor;
   }
 
   function changeAt(
     slot: DraftSlot,
     send: (place: DraftPlace) => Promise<EditOutcome>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     return change(keyOf(slot), (draftId) =>
       send({ draft: draftId, term: slot.number, within: occurrencesOf(slot) }),
     );
@@ -1591,6 +1599,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       disabled={busy || !slot.settable}
       oncommit={(text: string) =>
         changeAt(slot, (place) => setDraftValue(place, text, schemeOf(slot)))}
+      taken={i18n.t('draft.field.taken')}
     />
   {/key}
 {/snippet}

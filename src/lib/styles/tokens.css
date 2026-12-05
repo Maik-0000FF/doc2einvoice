@@ -237,6 +237,13 @@
      second, the pause desktop systems commonly wait before a tooltip. The
      same pause on focus keeps tabbing through a table from flashing a hint
      at every field. */
+  /* A field that sends a value shows so at its end (TextField.svelte): a
+     turning circle while it waits, a tick once its owner took the value,
+     for as long as a glance needs. */
+  --field-mark-size: var(--icon-size-sm);
+  --field-sending-turn: 800ms;
+  --field-taken-time: 1500ms;
+
   --tooltip-delay-hover: 500ms;
   --tooltip-delay-focus: 500ms;
   --tooltip-width: 22rem;
