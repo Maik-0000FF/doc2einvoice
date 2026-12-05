@@ -18,6 +18,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | moves the rows under the pointer  |
   // | click on a row                         | the row takes the focus and is    |
   // |                                        | chosen                            |
+  // | click on a row the focus leaving a     | nothing chosen; the focus on the  |
+  // | field takes away                       | row now at its place              |
+  // | a press with another button            | the focus moves as the browser    |
+  // |                                        | moves it                          |
   // | click on the arrow of a row            | the row takes the focus, opens or |
   // |                                        | closes, and is not chosen         |
   // | a key (tree.ts)                        | the focus moves, a row opens,     |
@@ -90,7 +94,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from './Menu.svelte';
   import { itemsOf, type MenuEntry } from './menu.ts';
   import { MAC_OS } from './actions.ts';
-  import { asksForMenu } from './pointer.ts';
+  import { asksForMenu, MAIN_BUTTON } from './pointer.ts';
   import { scrollIntoArea } from './scroll-area.ts';
   import { rowName, treeKey, type TreeRow } from './tree.ts';
 
@@ -294,16 +298,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Gives the focus to the row the keys are on, as after what it stood on
-   * went. Returns whether a row took it: none does in a tree without rows.
+   * Gives the focus to the row of the key given, where there is one, else
+   * to the row the keys are on, as after what it stood on went. Returns
+   * whether a row took it: none does in a tree without rows.
    */
-  export function focus(): boolean {
-    const row = list?.querySelectorAll<HTMLElement>(ROW)[at];
+  export function focus(key?: string): boolean {
+    const named = key === undefined ? -1 : rows.findIndex((row) => row.key === key);
+    const position = named >= 0 ? named : at;
+    const row = list?.querySelectorAll<HTMLElement>(ROW)[position];
     if (row === undefined) {
       return false;
     }
-    focusRow(at);
+    focusRow(position);
     return document.activeElement === row;
+  }
+
+  /** The key of the row that holds the focus, if one does. */
+  export function keyWithFocus(): string | undefined {
+    const active = document.activeElement;
+    const drawn = [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])];
+    const position = active instanceof HTMLElement ? drawn.indexOf(active) : -1;
+    return position >= 0 ? rows[position]?.key : undefined;
   }
 
   // Whether a click asks for the menu of its row, as Ctrl+click does on
@@ -453,14 +468,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onmousedown={(event: MouseEvent) => {
         // The focus moves with the click instead: where it left a field at
         // the press, what the field does then could move the rows under the
-        // pointer, and the click would land on another row or on none.
-        event.preventDefault();
+        // pointer, and the click would land on another row or on none. Only
+        // for the main button: the others click nothing.
+        if (event.button === MAIN_BUTTON) {
+          event.preventDefault();
+        }
       }}
       onclick={(event: MouseEvent) => {
         if (asksForRowMenu(event)) {
           return;
         }
-        (event.currentTarget as HTMLElement).focus();
+        const element = event.currentTarget as HTMLElement;
+        // The keys stand on the row clicked first, so that where it goes,
+        // the row now at its place is the one that takes the focus.
+        standOn(position);
+        element.focus();
+        // The focus leaving a field can take the row clicked away: then
+        // nothing is chosen, and the focus goes as for any row that went.
+        if (!element.isConnected) {
+          if (!focus()) {
+            onleave?.();
+          }
+          return;
+        }
         onchoose(row.id);
       }}
       aria-haspopup={menu === undefined ? undefined : 'menu'}

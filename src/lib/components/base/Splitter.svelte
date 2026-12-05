@@ -59,6 +59,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const PERCENT = 100;
 
   let gutter = $state<HTMLElement>();
+
+  /** Whether the line holds the focus, as for its owner before it goes. */
+  export function hasFocus(): boolean {
+    return gutter !== undefined && document.activeElement === gutter;
+  }
+
+  /** Gives the focus to the line. */
+  export function focus(): void {
+    gutter?.focus();
+  }
   let dragging = $state(false);
   // Where the drag began, to go back to on Escape.
   let before = share;

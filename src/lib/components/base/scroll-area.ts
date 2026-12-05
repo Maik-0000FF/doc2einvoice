@@ -102,7 +102,7 @@ export function scrollIntoArea(element: HTMLElement): void {
   const top = view.top + area.clientTop;
   const kept =
     area.getAttribute(SCROLL_AREA_ATTRIBUTE) === 'both'
-      ? pixels(getComputedStyle(area), 'padding-block-end')
+      ? pixels(getComputedStyle(area), SIZE_TOKEN)
       : 0;
   const bottom = top + area.clientHeight - kept;
   if (box.top < top) {

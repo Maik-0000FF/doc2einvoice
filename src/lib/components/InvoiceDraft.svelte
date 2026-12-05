@@ -666,10 +666,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The tree of the outline while it is shown, to give it the focus.
   // None while it is not drawn: a tree taken down leaves null behind.
-  let outlineView = $state<{ focus: () => boolean } | null>();
+  let outlineView = $state<{
+    focus: (key?: string) => boolean;
+    keyWithFocus: () => string | undefined;
+  } | null>();
   // The column of the outline while it is drawn, to tell whether it holds
   // the focus.
   let outlineNav = $state<HTMLElement | null>();
+  // The splitter of the outline while it is drawn, which stands beside it.
+  let outlineSplit = $state<{ hasFocus: () => boolean; focus: () => void } | null>();
 
   /** Gives the focus to the part of the window that takes it when a control goes. */
   function focusWindowPart(): void {
@@ -678,27 +683,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The outline keeps or gives away the focus before it is taken from the
   // page, whatever takes it: the window too narrow, its switch or the
-  // settings, or its moving to the other side, where it is drawn anew.
-  // Once it is gone, the focus would be on nothing.
+  // settings, or its moving to the other side, where it is drawn anew with
+  // its splitter. Once it is gone, the focus would be on nothing.
   //
-  // | The outline, the focus in it      | The focus                       |
-  // | --------------------------------- | ------------------------------- |
-  // | goes                              | to the part of the window that  |
-  // |                                   | takes it when a control goes    |
-  // | moves to the other side           | back in the outline drawn anew, |
-  // |                                   | on the row the keys are on      |
-  // | goes or moves, the focus          | stays                           |
-  // | elsewhere                         |                                 |
-  let outlineRefocus = false;
+  // | The outline, the focus in it        | The focus                       |
+  // | ----------------------------------- | ------------------------------- |
+  // | goes, the focus on a row, in its    | to the part of the window that  |
+  // | menu or on its splitter             | takes it when a control goes    |
+  // | moves to the other side, the focus  | on the same row drawn anew      |
+  // | on a row                            |                                 |
+  // | moves, the focus in its menu        | on the row the keys are on      |
+  // | moves, the focus on its splitter    | on the splitter drawn anew      |
+  // | goes or moves, the focus elsewhere  | stays                           |
+  let outlineRefocus: { readonly row: string | undefined; readonly splitter: boolean } | undefined;
 
   $effect.pre(() => {
     const now = { shown: outlineShown, right: outlineRight };
     untrack(() => {
-      if (outlineNav?.contains(document.activeElement) !== true) {
+      const onSplitter = outlineSplit?.hasFocus() === true;
+      if (!onSplitter && outlineNav?.contains(document.activeElement) !== true) {
         return;
       }
       if (now.shown) {
-        outlineRefocus = true;
+        outlineRefocus = { row: outlineView?.keyWithFocus(), splitter: onSplitter };
       } else {
         focusWindowPart();
       }
@@ -708,13 +715,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   $effect(() => {
     const moved = { shown: outlineShown, right: outlineRight };
     untrack(() => {
-      if (!outlineRefocus || !moved.shown) {
+      const refocus = outlineRefocus;
+      outlineRefocus = undefined;
+      if (refocus === undefined || !moved.shown) {
         return;
       }
-      outlineRefocus = false;
-      // The tree drawn anew is bound to its place once the turn is done.
+      // The tree and the splitter drawn anew are bound to their places once
+      // the turn is done.
       void tick().then(() => {
-        if (outlineView?.focus() !== true) {
+        if (refocus.splitter) {
+          outlineSplit?.focus();
+        } else if (outlineView?.focus(refocus.row) !== true) {
           focusWindowPart();
         }
       });
@@ -1863,6 +1874,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {/snippet}
     {#snippet outlineSplitter()}
       <Splitter
+        bind:this={outlineSplit}
         bind:share={
           () => outlineFirstShare, (first: number) => (outlineShare = outlineShareOf(first))
         }

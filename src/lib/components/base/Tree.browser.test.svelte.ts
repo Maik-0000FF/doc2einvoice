@@ -52,6 +52,10 @@
 // | the focus left a row for nothing, and the | the focus stays on nothing, the   |
 // | row goes later                            | owner is not told                 |
 // | a click on the arrow of a row             | the row takes the focus           |
+// | a click on a row the field leaving the    | nothing chosen, the focus on the  |
+// | focus takes away                          | row now at its place              |
+// | a right click on a row offering nothing   | the row takes the focus as the    |
+// |                                           | browser gives it                  |
 //
 // The window losing the focus cannot be brought about here: a headless
 // browser has no window of its own to lose it. The event of the window is
@@ -415,6 +419,30 @@ describe('the tree', () => {
     await settled();
     expect(document.activeElement).toBe(document.body);
     expect(left).toBe(0);
+  });
+
+  it('chooses nothing where the field leaving the focus takes the row clicked away', async () => {
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.addEventListener('blur', () => {
+      rows = rows.filter((each) => each.key !== 'Buyer');
+      flushSync();
+    });
+    field.focus();
+    await userEvent.click(rowNamed('Buyer'));
+    await settled();
+    field.remove();
+    expect(picked).toEqual([]);
+    expect(focused()).toBe('Seller');
+  });
+
+  it('lets a right click give the focus to a row that offers nothing', async () => {
+    offered = [];
+    await settled();
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    expect(openMenu()).toBeNull();
+    expect(document.activeElement).toBe(rowNamed('Seller'));
   });
 
   it('gives the focus to the row whose arrow is clicked', async () => {
