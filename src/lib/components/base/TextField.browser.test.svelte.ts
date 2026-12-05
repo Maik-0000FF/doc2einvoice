@@ -231,7 +231,9 @@ describe('TextField and what became of a value', () => {
   it('reports nothing again at Enter after Escape while it waits', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}{Enter}');
+    await userEvent.keyboard('3{Escape}');
+    expect(field().value).toBe(NEW);
+    await userEvent.keyboard('{Enter}');
     await settled();
     expect(reported).toEqual([NEW]);
     arrive(true);
@@ -264,6 +266,7 @@ describe('TextField and what became of a value', () => {
     await userEvent.clear(field());
     await userEvent.keyboard(`${START}{Enter}`);
     expect(reported).toEqual([NEW, START]);
+    expect(answers).toHaveLength(2);
     answers[0]?.(true);
     await settled();
     await settled();

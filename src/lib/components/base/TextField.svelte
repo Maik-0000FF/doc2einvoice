@@ -79,7 +79,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a press on the row that says to type on,  | nothing: the focus stays in the field,    |
   // | or on the edge of the list                | what is typed stays and is not reported   |
   // | Escape while open                         | closes; what is typed stays               |
-  // | Escape while closed                       | the value of the owner comes back         |
+  // | Escape while closed                       | the value of the owner comes back, or     |
+  // |                                           | the text sent while it waits; the list    |
+  // |                                           | stays closed                              |
   // | the field is left                         | closes; what is typed is reported         |
   // | more match than are shown                 | the last row says to type on to narrow it |
   // | always, while open                        | the field names the list and the one marked |
@@ -392,7 +394,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         event.preventDefault();
         // Only what is typed and not sent is given up: while the field
         // waits, it shows the text sent again, and its answer is shown as
-        // any answer is.
+        // any answer is. The list closes first: the text set back would
+        // otherwise open it with what matches that text.
+        closeList();
         markView?.hide();
         if (waiting === undefined) {
           showValue();
