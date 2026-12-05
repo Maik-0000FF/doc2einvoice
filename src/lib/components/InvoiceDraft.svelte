@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from './base/scroll-area.ts';
   import { type ComponentProps, tick, untrack } from 'svelte';
 
-  import { FORM_ACTIONS } from '#lib/app/actions.ts';
+  import { FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
@@ -754,12 +754,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menu of a row of the outline (`outlineEntries`), and what its
   // entries do: what is added to a section goes there, and it is worked in
   // from then on, as where "Add" was chosen in it; deleting asks first, as
-  // the buttons in the form do.
+  // the buttons in the form do. The row names the section, so what adding
+  // offers stands under the name of what its entries do. The keys of the
+  // rows count occurrences by their place, and an occurrence exchanged for
+  // another at the same place looks like a changed value; so every change
+  // of the draft may make a key name another row, and an open menu closes
+  // with it, also where the answer to a change made before it opened comes
+  // late: closing it then is meant. It stays open while the outline is
+  // drawn anew for anything else, as while the PDF scrolls or a check
+  // finishes.
+  const outlineRevision = $derived(
+    draft === undefined ? undefined : JSON.stringify([draft.id, draft.revision]),
+  );
   const outlineMenu = $derived({
+    revision: outlineRevision,
     label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
     entries: (target: OutlineTarget) =>
       outlineEntries(target, {
-        additions: (section: FormSection) => additionsAt(section.path),
+        additions: (section: FormSection) =>
+          additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label)),
         discardable: canDiscard,
         busy,
         names: {
@@ -802,25 +815,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What adding offers in the group at the end of a path, the invoice itself
   // for none: the menu "Add" for the group worked in, the menu of a row of
-  // the outline for its section.
-  function additionsAt(path: readonly GroupStep[]): MenuEntry<Addition>[] {
+  // the outline for its section. It stands under the name of the group, or
+  // under the heading given where the group is named already, as by its row.
+  function additionsAt(
+    path: readonly GroupStep[],
+    heading = titleOf(path.at(-1)),
+  ): MenuEntry<Addition>[] {
     if (draft === undefined) {
       return [];
     }
-    return additionEntries(
-      offerOf(path, draft.slots, draft.profile, draft.kept),
-      titleOf(path.at(-1)),
-      {
-        term: (identifier) => i18n.termName(identifier),
-        group: (identifier) => i18n.groupName(identifier),
-        required: (name) => i18n.t('draft.add.required', { name }),
-        further: (group) => i18n.t('draft.add.further', { group }),
-        missing: (group, index) =>
-          i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
-        kept: (name) => i18n.t('draft.add.kept', { name }),
-        requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
-      },
-    );
+    return additionEntries(offerOf(path, draft.slots, draft.profile, draft.kept), heading, {
+      term: (identifier) => i18n.termName(identifier),
+      group: (identifier) => i18n.groupName(identifier),
+      required: (name) => i18n.t('draft.add.required', { name }),
+      further: (group) => i18n.t('draft.add.further', { group }),
+      missing: (group, index) =>
+        i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+      kept: (name) => i18n.t('draft.add.kept', { name }),
+      requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
+    });
   }
 
   $effect.pre(() => {

@@ -107,6 +107,31 @@ jobs:
       - uses: ./.github/actions/prepare-rust-build
       - run: npm ci
       - run: npm run test
+      # The tests in a real browser run on Linux only, to keep the CI short:
+      # each platform would download its own browsers and, on Linux, install
+      # their system libraries. They are no test of the WebView of each
+      # platform either way: the WebKit of Playwright is a build of its own
+      # on each platform, and on Windows the application runs on WebView2.
+      # The browsers are kept in the cache per version; the system libraries
+      # are installed on every run.
+      - name: Name the cache of the browsers
+        if: runner.os == 'Linux'
+        id: browsers
+        shell: bash
+        run: |
+          {
+            echo "version=$(node -p "require('playwright/package.json').version")"
+            echo "tag=$(node -p "require('./package.json').config.browserEngines.join('-')")"
+          } >>"$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.os }}-${{ steps.browsers.outputs.version }}-${{ steps.browsers.outputs.tag }}
+      - if: runner.os == 'Linux'
+        run: npm run browsers:install -- --with-deps
+      - if: runner.os == 'Linux'
+        run: npm run test:browser
       # The application embeds the built frontend, so it is built before Rust.
       - run: npm run build
       # The Rust tests write the bindings. Where they are taken away first, a

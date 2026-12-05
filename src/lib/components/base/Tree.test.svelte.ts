@@ -24,11 +24,24 @@
 // |                                           | it has one                        |
 // | the owner gives the focus, rows or none   | on the row: true; none: false     |
 // | a row with a menu                         | named by its own name alone       |
-// | the menu closed                           | taken down: no entry made after   |
-// | the rows change while the menu is open    | closed, the focus on its row      |
+// | the menu closed                           | taken from the page, no entry     |
+// |                                           | made after                        |
+// | the rows drawn anew while the menu is     | stays open, the focus on its      |
+// | open, its row still there                 | entry                             |
+// | what its entries do made anew as objects  | stays open                        |
+// | of the same form                          |                                   |
 // | the row goes while the menu is open       | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | no row is left to take the focus          | the owner told                    |
+// | the entry chosen takes the row of the     | closed, the focus on the row now  |
+// | menu                                      | at its place                      |
+// | its entries none by the time it is drawn  | not taken as open and taken from  |
+// |                                           | the page, the click left to the   |
+// |                                           | window, no entry made after       |
+// | the menu closed and opened again before   | stays drawn and open              |
+// | it was taken from the page                |                                   |
+// | the revision of the rows changes while    | closed, the focus on its row      |
+// | the menu is open                          |                                   |
 // | the tree loses its menu while it is open  | closed, the focus on the row      |
 // | another right click on the row of the     | closed and opened anew, the focus |
 // | open menu                                 | on its first entry                |
@@ -57,6 +70,7 @@ let menu = $state<
       label: (row: TreeRow<unknown>) => string;
       entries: (id: unknown) => readonly MenuEntry<unknown>[];
       onchoose: (id: unknown, choice: unknown) => void;
+      revision: string | number | undefined;
     }
   | undefined
 >();
@@ -179,6 +193,7 @@ describe('Tree and the menu of a row', () => {
   beforeEach(() => {
     made = [];
     menu = {
+      revision: undefined,
       label: (each) => `Actions for ${each.label}`,
       entries: (id) => {
         made.push(String(id));
@@ -278,6 +293,7 @@ describe('Tree and how its menu opens and closes', () => {
   beforeEach(() => {
     made = [];
     menu = {
+      revision: undefined,
       label: (each) => `Actions for ${each.label}`,
       // The invoice offers nothing.
       entries: (id) => {
@@ -309,7 +325,7 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
   }
 
-  it('is taken down once closed, and makes no entry after', async () => {
+  it('is taken from the page once closed, and makes no entry after', async () => {
     rightClick(drawn()[1]);
     menuItems()[0]?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
@@ -319,21 +335,37 @@ describe('Tree and how its menu opens and closes', () => {
 
     rows = rows.map((each) => ({ ...each }));
     flushSync();
-    // Nothing of the menu stays in the document.
     expect(target.querySelector('.menu')).toBeNull();
     expect(made).toHaveLength(before);
     expect(document.activeElement).toBe(drawn()[1]);
   });
 
-  it('closes when the rows change, with the focus on its row', async () => {
+  it('stays open where what its entries do is made anew as objects of the same form', async () => {
+    if (menu !== undefined) {
+      menu = {
+        ...menu,
+        entries: () => [{ kind: 'item', id: { kind: 'delete' }, label: 'Delete', disabled: false }],
+      };
+    }
+    flushSync();
     rightClick(drawn()[1]);
     rows = rows.map((each) => ({ ...each }));
     flushSync();
     await settle();
 
-    expect(menuItems()).toHaveLength(0);
+    expect(menuItems()).toHaveLength(1);
+    expect(document.activeElement).toBe(menuItems()[0]);
+  });
+
+  it('stays open while the rows are drawn anew and its row is still there', async () => {
+    rightClick(drawn()[1]);
+    rows = rows.map((each) => ({ ...each }));
+    flushSync();
+    await settle();
+
+    expect(menuItems()).toHaveLength(1);
     expect(chosen).toEqual([]);
-    expect(document.activeElement).toBe(drawn()[1]);
+    expect(document.activeElement).toBe(menuItems()[0]);
   });
 
   it('closes when its row goes, with the focus on the row now at its place', async () => {
@@ -376,6 +408,20 @@ describe('Tree and how its menu opens and closes', () => {
     expect(left).toHaveBeenCalledTimes(1);
   });
 
+  it('closes when the revision of the rows changes, so that it acts on no other row', async () => {
+    rightClick(drawn()[2]);
+    expect(menuItems()).toHaveLength(1);
+    if (menu !== undefined) {
+      menu = { ...menu, revision: 1 };
+    }
+    flushSync();
+    await settle();
+
+    expect(menuItems()).toHaveLength(0);
+    expect(chosen).toEqual([]);
+    expect(document.activeElement).toBe(drawn()[2]);
+  });
+
   it('closes when the tree loses its menu, with the focus on the row', async () => {
     rightClick(drawn()[2]);
     menu = undefined;
@@ -384,6 +430,65 @@ describe('Tree and how its menu opens and closes', () => {
 
     expect(target.querySelector('.menu')).toBeNull();
     expect(document.activeElement).toBe(drawn()[2]);
+  });
+
+  it('hands the focus to the row now at its place where the entry chosen took its row', async () => {
+    if (menu !== undefined) {
+      menu = {
+        ...menu,
+        onchoose: (id) => {
+          rows = rows.filter((each) => each.id !== id);
+        },
+      };
+    }
+    flushSync();
+    rightClick(drawn()[2]);
+    menuItems()[0]?.click();
+    flushSync();
+    await settle();
+
+    expect(menuItems()).toHaveLength(0);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Lines');
+  });
+
+  it('stays drawn and open where it opened again before it was taken from the page', async () => {
+    rightClick(drawn()[1]);
+    menuItems()[0]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    flushSync();
+    rightClick(drawn()[2]);
+    await settle();
+
+    expect(menuItems()).toHaveLength(1);
+    expect(document.activeElement).toBe(menuItems()[0]);
+  });
+
+  it('is not taken as open where its entries are none by the time it is drawn', async () => {
+    let asked = 0;
+    if (menu !== undefined) {
+      menu = {
+        ...menu,
+        entries: (id) => {
+          made.push(String(id));
+          asked += 1;
+          return asked === 1
+            ? [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }]
+            : [];
+        },
+      };
+    }
+    flushSync();
+    const event = rightClick(drawn()[1]);
+    await settle();
+    const before = made.length;
+
+    rows = rows.map((each) => ({ ...each }));
+    flushSync();
+    expect(event.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
+    expect(target.querySelector('.menu')).toBeNull();
+    expect(made).toHaveLength(before);
   });
 
   it('opens anew at its own row on another right click, the focus on its first entry', () => {

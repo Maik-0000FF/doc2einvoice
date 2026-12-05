@@ -1086,12 +1086,13 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(document.activeElement).toBe(target);
   });
 
-  it('adds what the menu of a row in the outline offers to its section', async () => {
+  it('adds what the menu of a row in the outline offers to its section, under "Add"', async () => {
     await drawWith(79, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     [...target.querySelectorAll('[role="treeitem"]')]
       .find((each) => each.querySelector('.tree__label')?.textContent === 'Invoice line 1')
       ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     flushSync();
+    expect(target.querySelector('[role="menu"] .menu__heading')?.textContent).toBe('Add');
     const offered = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
       (each) => each.getAttribute('aria-disabled') !== 'true',
     );

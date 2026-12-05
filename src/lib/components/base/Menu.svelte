@@ -54,7 +54,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the window loses the focus           | closes, the focus back as after   |
   // |                                      | Escape, so that coming back to    |
   // |                                      | the window lands there            |
-  // | asked whether it holds the focus     | whether an element in it does     |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
   import { untrack } from 'svelte';
@@ -175,10 +174,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Opens the menu with the focus on its first entry, as a context menu does. */
-  export function openMenu(): void {
+  /**
+   * Opens the menu with the focus on its first entry, as a context menu does.
+   * Returns whether it opened: not while it is disabled or has no entry.
+   */
+  export function openMenu(): boolean {
     if (disabled || items.length === 0) {
-      return;
+      return false;
     }
     // Where the focus stood counts only while the menu is still closed, and
     // only where an element held it: opened a second time the focus is in
@@ -191,6 +193,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           : undefined;
     }
     show(0);
+    return true;
   }
 
   function choose(position: number): void {
@@ -230,11 +233,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
-
-  /** Whether an element of the menu holds the focus, as its open list. */
-  export function holdsFocus(): boolean {
-    return root?.contains(document.activeElement) === true;
-  }
 
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {

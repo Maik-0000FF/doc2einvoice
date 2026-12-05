@@ -37,6 +37,9 @@
         system:
         let
           pkgs = import nixpkgs { inherit system; };
+          # The manifest of the interface, which names the engines of the
+          # tests in a real browser and how the shell tells their version.
+          manifest = lib.importJSON ./package.json;
           inherit (pkgs) lib;
 
           # Libraries the WebView links at build time and loads at run time.
@@ -78,6 +81,24 @@
               ICD.library_path = "${pkgs.mesa}/lib/libEGL_mesa.so.0";
             }
           );
+
+          # The browsers the tests in a real browser run in, as package.json
+          # names them in `config.browserEngines`. Playwright cannot start the
+          # browsers it downloads itself on NixOS, so they come from here. They
+          # must be the ones the version of `playwright` in package.json
+          # expects; tools/browser-setup.ts compares the two before the
+          # tests in a real browser and names a difference, which a
+          # `nix flake update` brings about. vite.config.ts checks the list
+          # of engines when it loads; the shell takes it as it is.
+          inherit (manifest.config) browserEngines;
+          withEngine = engine: lib.elem engine browserEngines;
+          playwrightBrowsers = pkgs.playwright-driver.browsers.override {
+            withChromium = withEngine "chromium";
+            withChromiumHeadlessShell = withEngine "chromium";
+            withFirefox = withEngine "firefox";
+            withWebkit = withEngine "webkit";
+            withFfmpeg = false;
+          };
         in
         {
           default = pkgs.mkShell {
@@ -104,6 +125,11 @@
             __EGL_VENDOR_LIBRARY_FILENAMES = "${eglVendorFile}";
             LIBGL_DRIVERS_PATH = "${pkgs.mesa}/lib/dri";
             GBM_BACKENDS_PATH = "${pkgs.mesa}/lib/gbm";
+
+            PLAYWRIGHT_BROWSERS_PATH = "${playwrightBrowsers}";
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+            PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
+            ${manifest.config.playwrightVersionVariable} = pkgs.playwright-driver.version;
 
             shellHook = ''
               export XDG_DATA_DIRS="${gsettingsSchemaDirs}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
