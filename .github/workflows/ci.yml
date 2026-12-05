@@ -107,6 +107,33 @@ jobs:
       - uses: ./.github/actions/prepare-rust-build
       - run: npm ci
       - run: npm run test
+      # The tests in a real browser run on Linux only: the engines are the
+      # same builds of Playwright on every platform, and the browsers are
+      # downloaded once per version and kept in the cache afterwards. The
+      # system libraries they need are installed on every run.
+      - name: Name the browsers of the tests
+        if: runner.os == 'Linux'
+        id: browsers
+        shell: bash
+        run: |
+          {
+            echo "version=$(node -p "require('./package.json').devDependencies.playwright")"
+            echo "engines=$(node -p "require('./package.json').config.browserEngines.join(' ')")"
+            echo "tag=$(node -p "require('./package.json').config.browserEngines.join('-')")"
+          } >>"$GITHUB_OUTPUT"
+      - if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.browsers.outputs.version }}-${{ steps.browsers.outputs.tag }}
+      - if: runner.os == 'Linux'
+        env:
+          ENGINES: ${{ steps.browsers.outputs.engines }}
+        run: |
+          read -ra engines <<<"$ENGINES"
+          npx playwright install --with-deps "${engines[@]}"
+      - if: runner.os == 'Linux'
+        run: npm run test:browser
       # The application embeds the built frontend, so it is built before Rust.
       - run: npm run build
       # The Rust tests write the bindings. Where they are taken away first, a

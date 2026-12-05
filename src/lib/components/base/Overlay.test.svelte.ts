@@ -70,6 +70,13 @@ describe('closeOnLeave', () => {
     expect(closings).toEqual(['blur']);
   });
 
+  it('takes the focus going to no element as the window losing it', () => {
+    watch(true);
+    inside.blur();
+    expect(closings).toEqual(['blur']);
+    expect(backs).toEqual([false]);
+  });
+
   it('closes when the focus goes beside', () => {
     watch(true);
     beside.focus();

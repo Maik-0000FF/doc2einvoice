@@ -754,12 +754,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menu of a row of the outline (`outlineEntries`), and what its
   // entries do: what is added to a section goes there, and it is worked in
   // from then on, as where "Add" was chosen in it; deleting asks first, as
-  // the buttons in the form do.
+  // the buttons in the form do. The row names the section, so what adding
+  // offers stands under the name of what its entries do.
   const outlineMenu = $derived({
     label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
     entries: (target: OutlineTarget) =>
       outlineEntries(target, {
-        additions: (section: FormSection) => additionsAt(section.path),
+        additions: (section: FormSection) => additionsAt(section.path, i18n.t('app.add')),
         discardable: canDiscard,
         busy,
         names: {
@@ -802,25 +803,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What adding offers in the group at the end of a path, the invoice itself
   // for none: the menu "Add" for the group worked in, the menu of a row of
-  // the outline for its section.
-  function additionsAt(path: readonly GroupStep[]): MenuEntry<Addition>[] {
+  // the outline for its section. It stands under the name of the group, or
+  // under the heading given where the group is named already, as by its row.
+  function additionsAt(
+    path: readonly GroupStep[],
+    heading = titleOf(path.at(-1)),
+  ): MenuEntry<Addition>[] {
     if (draft === undefined) {
       return [];
     }
-    return additionEntries(
-      offerOf(path, draft.slots, draft.profile, draft.kept),
-      titleOf(path.at(-1)),
-      {
-        term: (identifier) => i18n.termName(identifier),
-        group: (identifier) => i18n.groupName(identifier),
-        required: (name) => i18n.t('draft.add.required', { name }),
-        further: (group) => i18n.t('draft.add.further', { group }),
-        missing: (group, index) =>
-          i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
-        kept: (name) => i18n.t('draft.add.kept', { name }),
-        requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
-      },
-    );
+    return additionEntries(offerOf(path, draft.slots, draft.profile, draft.kept), heading, {
+      term: (identifier) => i18n.termName(identifier),
+      group: (identifier) => i18n.groupName(identifier),
+      required: (name) => i18n.t('draft.add.required', { name }),
+      further: (group) => i18n.t('draft.add.further', { group }),
+      missing: (group, index) =>
+        i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+      kept: (name) => i18n.t('draft.add.kept', { name }),
+      requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
+    });
   }
 
   $effect.pre(() => {

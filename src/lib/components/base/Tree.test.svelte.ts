@@ -24,8 +24,10 @@
 // |                                           | it has one                        |
 // | the owner gives the focus, rows or none   | on the row: true; none: false     |
 // | a row with a menu                         | named by its own name alone       |
-// | the menu closed                           | taken down: no entry made after   |
-// | the rows change while the menu is open    | closed, the focus on its row      |
+// | the menu closed                           | nothing of it shown, no entry     |
+// |                                           | made after                        |
+// | the rows drawn anew while the menu is     | stays open, the focus on its      |
+// | open, its row still there                 | entry                             |
 // | the row goes while the menu is open       | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | no row is left to take the focus          | the owner told                    |
@@ -309,7 +311,7 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
   }
 
-  it('is taken down once closed, and makes no entry after', async () => {
+  it('shows nothing of itself once closed, and makes no entry after', async () => {
     rightClick(drawn()[1]);
     menuItems()[0]?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
@@ -319,21 +321,20 @@ describe('Tree and how its menu opens and closes', () => {
 
     rows = rows.map((each) => ({ ...each }));
     flushSync();
-    // Nothing of the menu stays in the document.
-    expect(target.querySelector('.menu')).toBeNull();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
     expect(made).toHaveLength(before);
     expect(document.activeElement).toBe(drawn()[1]);
   });
 
-  it('closes when the rows change, with the focus on its row', async () => {
+  it('stays open while the rows are drawn anew and its row is still there', async () => {
     rightClick(drawn()[1]);
     rows = rows.map((each) => ({ ...each }));
     flushSync();
     await settle();
 
-    expect(menuItems()).toHaveLength(0);
+    expect(menuItems()).toHaveLength(1);
     expect(chosen).toEqual([]);
-    expect(document.activeElement).toBe(drawn()[1]);
+    expect(document.activeElement).toBe(menuItems()[0]);
   });
 
   it('closes when its row goes, with the focus on the row now at its place', async () => {
@@ -382,7 +383,7 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
     await settle();
 
-    expect(target.querySelector('.menu')).toBeNull();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(drawn()[2]);
   });
 

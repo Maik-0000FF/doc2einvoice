@@ -98,11 +98,17 @@ export interface Closing {
  * focus also takes it from `around`), so `close` leaves a closed overlay as
  * it is. Returns what stops the watching.
  *
+ * The window losing the focus is seen first as the focus leaving `around`
+ * for no element, and only then as the window's own event. The focus going
+ * to no element is therefore taken as the window losing it, whatever comes
+ * after.
+ *
  * | What happens                                   | Closing                     |
  * | ---------------------------------------------- | --------------------------- |
  * | pointer pressed beside `around`                | beside, focus not back      |
  * | pointer pressed inside `around`                | none                        |
  * | the window loses the focus                     | blur, focus not back        |
+ * | the focus leaves `around` for no element       | blur, focus not back        |
  * | the focus goes to an element beside `around`   | focus-left, focus not back  |
  * | the focus moves inside `around`                | none                        |
  * | Escape inside, `escape` set, not yet taken     | escape, focus back; the key goes no further |
@@ -131,7 +137,9 @@ export function closeOnLeave(
   };
   const onfocusout = (event: FocusEvent): void => {
     const next = event.relatedTarget;
-    if (!(next instanceof Node && around.contains(next))) {
+    if (next === null) {
+      close({ why: 'blur', back: false });
+    } else if (!(next instanceof Node && around.contains(next))) {
       close({ why: 'focus-left', back: false });
     }
   };

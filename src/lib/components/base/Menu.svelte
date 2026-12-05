@@ -51,10 +51,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | element, if that is still there   |
   // | closed, neither is there any more    | nowhere: the owner, told that it  |
   // |                                      | closed, hands it on               |
-  // | the window loses the focus           | closes, the focus back as after   |
-  // |                                      | Escape, so that coming back to    |
+  // | the window loses the focus, or the   | closes, the focus back as after   |
+  // | focus goes to no element             | Escape, so that coming back to    |
   // |                                      | the window lands there            |
-  // | asked whether it holds the focus     | whether an element in it does     |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
   import { untrack } from 'svelte';
@@ -230,11 +229,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
-
-  /** Whether an element of the menu holds the focus, as its open list. */
-  export function holdsFocus(): boolean {
-    return root?.contains(document.activeElement) === true;
-  }
 
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {
