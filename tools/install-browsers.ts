@@ -22,6 +22,13 @@ const PLAYWRIGHT_CLI = path.join(
   'cli.js',
 );
 
+// The Nix shell brings the browsers itself, where Playwright could not write
+// them anyway.
+if (process.env[manifest.config.playwrightVersionVariable] !== undefined) {
+  console.log('The Nix shell brings the browsers of the tests already; nothing to install.');
+  process.exit(0);
+}
+
 const installed = spawnSync(
   process.execPath,
   [PLAYWRIGHT_CLI, 'install', ...process.argv.slice(2), ...manifest.config.browserEngines],

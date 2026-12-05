@@ -61,9 +61,9 @@ const BROWSER_ENGINES = browserEngines(
   manifest.config.browserEngines,
 );
 
-// Compares the browsers of the Nix shell with the Playwright pinned, before
-// the tests in a real browser and only then.
-const PLAYWRIGHT_VERSION_CHECK = 'tools/playwright-version.ts';
+// Checks that the browsers of the tests can run them, before the tests in a
+// real browser and only then.
+const BROWSER_SETUP = 'tools/browser-setup.ts';
 
 // Where the build writes down the packages in the bundle of the window. The
 // manifest states the place once, for this build and for the generator of the
@@ -125,7 +125,7 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: [BROWSER_TESTS],
-          globalSetup: [PLAYWRIGHT_VERSION_CHECK],
+          globalSetup: [BROWSER_SETUP],
           browser: {
             enabled: true,
             provider: playwright(),

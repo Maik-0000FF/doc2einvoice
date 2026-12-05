@@ -174,10 +174,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Opens the menu with the focus on its first entry, as a context menu does. */
-  export function openMenu(): void {
+  /**
+   * Opens the menu with the focus on its first entry, as a context menu does.
+   * Returns whether it opened: not while it is disabled or has no entry.
+   */
+  export function openMenu(): boolean {
     if (disabled || items.length === 0) {
-      return;
+      return false;
     }
     // Where the focus stood counts only while the menu is still closed, and
     // only where an element held it: opened a second time the focus is in
@@ -190,6 +193,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           : undefined;
     }
     show(0);
+    return true;
   }
 
   function choose(position: number): void {

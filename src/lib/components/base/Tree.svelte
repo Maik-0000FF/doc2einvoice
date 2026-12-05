@@ -137,7 +137,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // It is taken from the page only once it closed, a turn later: a menu
   // taken down while open would lose the focus it holds in the middle of
   // being taken down. Closed, it keeps neither the row nor the draft.
-  let menuView = $state<{ openMenu: () => void }>();
+  let menuView = $state<{ openMenu: () => boolean }>();
   let menuAt = $state<{
     readonly key: string;
     readonly element: HTMLElement;
@@ -152,10 +152,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let openings = 0;
 
   // The shape of the entries of a menu, as one value: each entry with its
-  // name and what it does, each heading and group with its name, in their
-  // order. Whether an entry is available is no part of it. What an entry
-  // does is taken by its form in JSON: an owner may make it anew, as an
-  // object of its own, each time the entries are made.
+  // name, what it does and whether it is a choice to tick, each heading and
+  // group with its name, in their order. Whether an entry is available or
+  // ticked is no part of it: ticking keeps a menu open. What an entry does
+  // is taken by its form in JSON: an owner may make it anew, as an object
+  // of its own, each time the entries are made.
   //
   // | Entries made anew                          | Shape   |
   // | ------------------------------------------ | ------- |
@@ -165,11 +166,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | thing                                      |         |
   // | an entry more, fewer, or in another order  | differs |
   // | a heading or a group named otherwise       | differs |
+  // | an entry that becomes a choice to tick     | differs |
   function shapeOf(entries: readonly MenuEntry<Choice>[]): string {
     const shape = (entry: MenuEntry<Choice>): unknown[] => {
       switch (entry.kind) {
         case 'item':
-          return [entry.kind, entry.label, entry.id];
+          return [entry.kind, entry.label, entry.id, entry.check];
         case 'separator':
           return [entry.kind];
         case 'heading':
@@ -286,7 +288,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       menuOpen = true;
     });
     openings += 1;
-    menuView?.openMenu();
+    // The entries are made again for the menu as it is drawn; where they are
+    // none by then, it does not open, and the tree does not take it as open.
+    if (menuView?.openMenu() !== true) {
+      menuOpen = false;
+      return false;
+    }
     return true;
   }
 

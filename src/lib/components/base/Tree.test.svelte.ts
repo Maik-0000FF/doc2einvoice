@@ -35,6 +35,8 @@
 // | no row is left to take the focus          | the owner told                    |
 // | the entry chosen takes the row of the     | closed, the focus on the row now  |
 // | menu                                      | at its place                      |
+// | its entries none by the time it is drawn  | not taken as open, the click left |
+// |                                           | to the window, no entry made after|
 // | the menu closed and opened again before   | stays drawn and open              |
 // | it was taken from the page                |                                   |
 // | the revision of the rows changes while    | closed, the focus on its row      |
@@ -459,6 +461,32 @@ describe('Tree and how its menu opens and closes', () => {
 
     expect(menuItems()).toHaveLength(1);
     expect(document.activeElement).toBe(menuItems()[0]);
+  });
+
+  it('is not taken as open where its entries are none by the time it is drawn', async () => {
+    let asked = 0;
+    if (menu !== undefined) {
+      menu = {
+        ...menu,
+        entries: (id) => {
+          made.push(String(id));
+          asked += 1;
+          return asked === 1
+            ? [{ kind: 'item', id: 'delete', label: 'Delete', disabled: false }]
+            : [];
+        },
+      };
+    }
+    flushSync();
+    const event = rightClick(drawn()[1]);
+    await settle();
+    const before = made.length;
+
+    rows = rows.map((each) => ({ ...each }));
+    flushSync();
+    expect(event.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
+    expect(made).toHaveLength(before);
   });
 
   it('opens anew at its own row on another right click, the focus on its first entry', () => {

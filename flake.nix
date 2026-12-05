@@ -86,7 +86,7 @@
           # names them in `config.browserEngines`. Playwright cannot start the
           # browsers it downloads itself on NixOS, so they come from here. They
           # must be the ones the version of `playwright` in package.json
-          # expects; tools/playwright-version.ts compares the two before the
+          # expects; tools/browser-setup.ts compares the two before the
           # tests in a real browser and names a difference, which a
           # `nix flake update` brings about. vite.config.ts checks the list
           # of engines when it loads; the shell takes it as it is.

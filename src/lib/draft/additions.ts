@@ -390,16 +390,17 @@ export interface AdditionNames {
 }
 
 /**
- * The entries of the menu that adds to a section, under the name of that
- * section.
+ * The entries of the menu that adds to a section, under a heading: the name
+ * of the section, or what the entries do where the section is named
+ * already, as by its row in the outline.
  *
  * | Offer                              | Entries                                         |
  * | ---------------------------------- | ----------------------------------------------- |
  * | nothing                            | none: there is nothing to open                  |
- * | terms                              | the name of the section, then each term by its name, its identifier beside it |
+ * | terms                              | the heading, then each term by its name, its identifier beside it |
  * | a term a rule demands              | its name marked                                 |
  * | terms and groups                   | a line between them                             |
- * | groups only                        | the name of the section, then the groups        |
+ * | groups only                        | the heading, then the groups                    |
  * | a group with places demanded       | one entry: choosing it adds those places        |
  * | a group with none demanded         | its name over its terms, each an entry of its own |
  * | a further occurrence of a group    | first, named as a further one; with places demanded one entry, else its terms |
@@ -412,7 +413,7 @@ export interface AdditionNames {
  */
 export function additionEntries(
   offer: Offer,
-  section: string,
+  heading: string,
   names: AdditionNames,
 ): MenuEntry<Addition>[] {
   if (offer.terms.length === 0 && offer.groups.length === 0 && offer.further.length === 0) {
@@ -451,7 +452,7 @@ export function additionEntries(
     offer.groups.map((group) => groupEntry(group, names.group(group.identifier))),
   ].filter((part) => part.length > 0);
   return [
-    { kind: 'heading', label: section },
+    { kind: 'heading', label: heading },
     ...parts.flatMap((part, index) =>
       index === 0 ? part : [{ kind: 'separator' } as const, ...part],
     ),
