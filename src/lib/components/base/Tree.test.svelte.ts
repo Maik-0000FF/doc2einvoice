@@ -67,7 +67,7 @@ let menu = $state<
       label: (row: TreeRow<unknown>) => string;
       entries: (id: unknown) => readonly MenuEntry<unknown>[];
       onchoose: (id: unknown, choice: unknown) => void;
-      revision?: unknown;
+      revision?: string | number | undefined;
     }
   | undefined
 >();

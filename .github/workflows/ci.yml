@@ -124,9 +124,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.browsers.outputs.version }}-${{ steps.browsers.outputs.tag }}
+          key: playwright-${{ matrix.os }}-${{ steps.browsers.outputs.version }}-${{ steps.browsers.outputs.tag }}
       - if: runner.os == 'Linux'
-        run: npm run browsers:install
+        run: npm run browsers:install -- --with-deps
       - if: runner.os == 'Linux'
         run: npm run test:browser
       # The application embeds the built frontend, so it is built before Rust.

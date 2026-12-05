@@ -105,15 +105,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       | {
           /** The name of the menu of a row, for assistive technology. */
           readonly label: (row: TreeRow<Id>) => string;
+          /**
+           * The entries of the menu of a row. What an entry does (its id)
+           * must be plain data that JSON can write, without functions, maps,
+           * sets, big integers or cycles: the tree tells by its form in JSON
+           * whether the entries kept their shape (`shapeOf`).
+           */
           readonly entries: (id: Id) => readonly MenuEntry<Choice>[];
           readonly onchoose: (id: Id, choice: Choice) => void;
           /**
            * What the rows stand for, as a value that changes whenever a key
            * may come to name another row, as keys counted by their place do
            * after a change of what they count. The open menu closes then,
-           * so that it never acts on a row that took the key of its own.
+           * so that it never acts on a row that took the key of its own. A
+           * number or a text, compared as it is: an object made anew on each
+           * drawing would close the menu each time.
            */
-          readonly revision?: unknown;
+          readonly revision?: string | number | undefined;
         }
       | undefined;
     /** Told where the tree had the focus to hand on and no row is left to take it. */
@@ -133,7 +141,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     readonly element: HTMLElement;
     readonly row: TreeRow<Id>;
     readonly menu: NonNullable<typeof menu>;
-    readonly revision: unknown;
+    readonly revision: string | number | undefined;
     readonly shape: string;
   }>();
   let menuOpen = $state(false);

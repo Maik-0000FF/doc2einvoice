@@ -18,7 +18,9 @@ Requirements: Node.js, a Rust toolchain (the version is pinned in
 [Tauri prerequisites](https://tauri.app/start/prerequisites/) of your platform.
 With Nix, `nix develop` provides all of them on Linux, the browsers of the
 tests in a real browser included. Without Nix, `npm run browsers:install`
-installs them once, with the system libraries they need on Linux.
+installs them once. On Debian and Ubuntu, `npm run browsers:install --
+--with-deps` also installs the system libraries they need; elsewhere on
+Linux, those come from the package manager of the distribution.
 
 ```sh
 npm install
