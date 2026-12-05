@@ -695,6 +695,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | moves, the focus in its menu        | on the row the keys are on      |
   // | moves, the focus on its splitter    | on the splitter drawn anew      |
   // | goes or moves, the focus elsewhere  | stays                           |
+  // | moves, the focus gone elsewhere     | stays                           |
+  // | meanwhile                           |                                 |
   let outlineRefocus: { readonly row: string | undefined; readonly splitter: boolean } | undefined;
 
   $effect.pre(() => {
@@ -723,6 +725,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       // The tree and the splitter drawn anew are bound to their places once
       // the turn is done.
       void tick().then(() => {
+        const active = document.activeElement;
+        if (active !== null && active !== document.body) {
+          return;
+        }
         if (refocus.splitter) {
           outlineSplit?.focus();
         } else if (outlineView?.focus(refocus.row) !== true) {
