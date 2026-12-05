@@ -13,19 +13,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | What happens                           | The tree                          |
   // | -------------------------------------- | --------------------------------- |
-  // | click on a row                         | the row is chosen                 |
-  // | click on the arrow of a row            | the row opens or closes, and is   |
-  // |                                        | not chosen                        |
+  // | a press on a row                       | the focus stays where it is, so   |
+  // |                                        | that nothing its leaving does     |
+  // |                                        | moves the rows under the pointer  |
+  // | click on a row                         | the row takes the focus and is    |
+  // |                                        | chosen                            |
+  // | click on a row a field leaving the     | the row is chosen: what the field |
+  // | focus then takes away                  | does is drawn only after the      |
+  // |                                        | click                             |
+  // | a press with another button, or        | the focus moves as the browser    |
+  // | Ctrl+click on macOS                    | moves it                          |
+  // | click on the arrow of a row            | the row takes the focus, opens or |
+  // |                                        | closes, and is not chosen         |
   // | a key (tree.ts)                        | the focus moves, a row opens,     |
   // |                                        | closes or is chosen               |
   // | Tab into the tree                      | the focus on the row it was on    |
   // |                                        | last, at first on the first       |
-  // | the owner names a row to show          | it is scrolled into view; the     |
-  // |                                        | focus stays where it is           |
-  // | the rows change                        | the focus stays on its row; where |
-  // |                                        | that is gone, on the row now at   |
-  // |                                        | its place, or on the last where   |
-  // |                                        | the tree is shorter               |
+  // | the owner names a row to show          | it is scrolled into view within   |
+  // |                                        | the area that scrolls around the  |
+  // |                                        | tree, and nothing else scrolls;   |
+  // |                                        | the focus stays where it is       |
+  // | the rows change                        | the Tab stop stays on its row;    |
+  // |                                        | where that is gone, on the row    |
+  // |                                        | now at its place, or on the last  |
+  // |                                        | where the tree is shorter         |
+  // | the row with the focus goes, the focus | the focus on the row now at its   |
+  // | on no element then                     | place (the same position, or the  |
+  // |                                        | last); the owner is told where no |
+  // |                                        | row is left                       |
+  // | the row with the focus goes, the focus | the focus stays where it is       |
+  // | gone elsewhere or to nothing before    |                                   |
   // | the owner gives the tree the focus     | on the row the keys are on: true; |
   // |                                        | without a row, nowhere: false     |
   //
@@ -78,7 +95,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from './Menu.svelte';
   import { itemsOf, type MenuEntry } from './menu.ts';
   import { MAC_OS } from './actions.ts';
-  import { asksForMenu } from './pointer.ts';
+  import { asksForMenu, MAIN_BUTTON } from './pointer.ts';
+  import { scrollIntoArea } from './scroll-area.ts';
   import { rowName, treeKey, type TreeRow } from './tree.ts';
 
   const {
@@ -212,6 +230,46 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What finds a row of the tree among its elements. */
   const ROW = '[role="treeitem"]';
 
+  // The rows as last drawn, and the key of the row that held the focus right
+  // before the rows were drawn anew. It is read from the page then, not from
+  // the events of the focus, which the engines send differently when an
+  // element with the focus is taken away.
+  let drawnRows: readonly TreeRow<Id>[] = [];
+  let heldKey: string | undefined;
+
+  $effect.pre(() => {
+    const now = rows;
+    untrack(() => {
+      if (now === drawnRows) {
+        return;
+      }
+      const active = document.activeElement;
+      const drawn = [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])];
+      const position = active instanceof HTMLElement ? drawn.indexOf(active) : -1;
+      heldKey = position >= 0 ? drawnRows[position]?.key : undefined;
+    });
+  });
+
+  // The row with the focus went with the rows drawn anew: the focus goes to
+  // the row now at its place, or the owner hands it on where no row is
+  // left; and only where the focus is on no element then, so that it is
+  // never taken from where it went meanwhile.
+  $effect(() => {
+    const now = rows;
+    untrack(() => {
+      const key = heldKey;
+      heldKey = undefined;
+      drawnRows = now;
+      if (key === undefined || now.some((row) => row.key === key)) {
+        return;
+      }
+      const active = document.activeElement;
+      if ((active === null || active === document.body) && !focus()) {
+        onleave?.();
+      }
+    });
+  });
+
   // The position of the row the keys are on; where it is gone, the row now
   // at its place, or the last.
   const at = $derived.by(() => {
@@ -241,16 +299,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Gives the focus to the row the keys are on, as after what it stood on
-   * went. Returns whether a row took it: none does in a tree without rows.
+   * Gives the focus to the row of the key given, where there is one, else
+   * to the row the keys are on, as after what it stood on went. Returns
+   * whether a row took it: none does in a tree without rows.
    */
-  export function focus(): boolean {
-    const row = list?.querySelectorAll<HTMLElement>(ROW)[at];
+  export function focus(key?: string): boolean {
+    const named = key === undefined ? -1 : rows.findIndex((row) => row.key === key);
+    const position = named >= 0 ? named : at;
+    const row = list?.querySelectorAll<HTMLElement>(ROW)[position];
     if (row === undefined) {
       return false;
     }
-    focusRow(at);
+    focusRow(position);
     return document.activeElement === row;
+  }
+
+  /** The key of the row that holds the focus, if one does. */
+  export function keyWithFocus(): string | undefined {
+    const active = document.activeElement;
+    const drawn = [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])];
+    const position = active instanceof HTMLElement ? drawn.indexOf(active) : -1;
+    return position >= 0 ? drawnRows[position]?.key : undefined;
   }
 
   // Whether a click asks for the menu of its row, as Ctrl+click does on
@@ -366,7 +435,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     untrack(() => {
       const position = rows.findIndex((row) => row.key === shown);
       if (position >= 0) {
-        list?.querySelectorAll<HTMLElement>(ROW)[position]?.scrollIntoView({ block: 'nearest' });
+        const element = list?.querySelectorAll<HTMLElement>(ROW)[position];
+        if (element !== undefined) {
+          scrollIntoArea(element);
+        }
       }
     });
   });
@@ -394,11 +466,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onfocus={() => {
         standOn(position);
       }}
+      onmousedown={(event: MouseEvent) => {
+        // The focus moves with the click instead: where it left a field at
+        // the press, what the field does then could move the rows under the
+        // pointer, and the click would land on another row or on none. Only
+        // for a press that clicks: the other buttons and Ctrl+click on macOS
+        // ask for the menu, which gives the row the focus itself.
+        if (event.button === MAIN_BUTTON && !asksForRowMenu(event)) {
+          event.preventDefault();
+        }
+      }}
       onclick={(event: MouseEvent) => {
         if (asksForRowMenu(event)) {
           return;
         }
-        standOn(position);
+        (event.currentTarget as HTMLElement).focus();
         onchoose(row.id);
       }}
       aria-haspopup={menu === undefined ? undefined : 'menu'}
@@ -418,7 +500,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             if (asksForRowMenu(event)) {
               return;
             }
-            standOn(position);
+            // The press took no focus (see the row), so the click gives it.
+            (event.currentTarget as HTMLElement).closest<HTMLElement>(ROW)?.focus();
             ontoggle(row.id, !row.open);
           }}
         >

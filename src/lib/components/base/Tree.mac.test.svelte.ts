@@ -9,6 +9,9 @@
 // | Ctrl+click on the arrow of a row   | the row neither opened nor closed |
 // |                                    | nor chosen                        |
 // | a click on the arrow of a row      | the row opened                    |
+// | a press with Ctrl on a row         | left to the browser: the focus    |
+// |                                    | moves as it moves it              |
+// | a press without Ctrl on a row      | kept from moving the focus        |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,5 +80,19 @@ describe('Tree on macOS', () => {
   it('opens the row at a click on its arrow', () => {
     clickArrow(false);
     expect(toggled).toEqual([['Seller', true]]);
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])('with Ctrl %s, keeps a press on a row from moving the focus: %s', (ctrlKey, kept) => {
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: MAIN_BUTTON,
+      ctrlKey,
+    });
+    target.querySelector('[role="treeitem"]')?.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(kept);
   });
 });

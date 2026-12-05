@@ -111,6 +111,12 @@ export interface AppActionState {
   readonly running: boolean;
   /** For a switch: whether it is on. */
   readonly pressed?: boolean | undefined;
+  /**
+   * Why what it does cannot be seen right now, said before its hint, as for
+   * a switch whose setting is on while the window has no room for what it
+   * shows.
+   */
+  readonly note?: MessageKey | undefined;
 }
 
 /** The state of every action. */

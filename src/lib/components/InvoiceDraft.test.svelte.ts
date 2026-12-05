@@ -326,6 +326,11 @@ const TOTAL: DraftSlot = {
   entries: [],
 };
 
+/** The splitter beside the outline, by its name. */
+function outlineSplitter(): HTMLElement | null {
+  return target.querySelector<HTMLElement>('[role="separator"][aria-label="Width of the outline"]');
+}
+
 describe('InvoiceDraft and where the PDF stands', () => {
   afterEach(() => {
     settings.start(DEFAULT_SETTINGS);
@@ -1037,6 +1042,77 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
     expect(discarded).toEqual(['25#1']);
     expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+  });
+
+  it('gives the focus away before the outline goes while a row of it holds it', async () => {
+    // The part of the window that takes the focus once a control goes, as
+    // the page marks it.
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(84, [READ_NUMBER, itemName(0, 'First')]);
+    target.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    expect(document.activeElement).toBe(target);
+  });
+
+  it('keeps the focus in the outline when it moves to the other side', async () => {
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(86, [READ_NUMBER, itemName(0, 'First')]);
+    const rows = [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const second = rows[1];
+    second?.focus();
+    const name = second?.getAttribute('aria-label');
+    expect(name).toBeTruthy();
+
+    settings.show({ outlineSide: 'right' });
+    flushSync();
+    await tick();
+    flushSync();
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(name);
+  });
+
+  it('keeps the focus on the splitter of the outline when it moves to the other side', async () => {
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(87, [READ_NUMBER, itemName(0, 'First')]);
+    outlineSplitter()?.focus();
+    expect(document.activeElement).toBe(outlineSplitter());
+
+    settings.show({ outlineSide: 'right' });
+    flushSync();
+    await tick();
+    flushSync();
+    expect(document.activeElement).toBe(outlineSplitter());
+  });
+
+  it('gives the focus away before the outline goes while its splitter holds it', async () => {
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(88, [READ_NUMBER, itemName(0, 'First')]);
+    outlineSplitter()?.focus();
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(document.activeElement).toBe(target);
+  });
+
+  it('leaves the focus where it is when the outline goes without holding it', async () => {
+    target.dataset['focusTarget'] = '';
+    target.tabIndex = -1;
+    await drawWith(85, [READ_NUMBER, itemName(0, 'First')]);
+    const field = target.querySelector<HTMLElement>('[data-field] input');
+    field?.focus();
+    expect(document.activeElement).toBe(field);
+
+    settings.show({ outlineShown: false });
+    flushSync();
+    expect(document.activeElement).toBe(field);
   });
 
   it('hands the focus on as from the form where the outline went while it deleted', async () => {

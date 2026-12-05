@@ -16,6 +16,8 @@
 // |                                            | outline                             |
 // | a switch of the view, as its setting is    | pressed where the setting is on     |
 // | click on a switch of the view              | its action reported                 |
+// | a switch with a note, as the outline       | usable, pressed as its setting is,  |
+// | without room                               | its hint led by the note            |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
 // | "Quit" chosen in the menu                  | `quit` reported                     |
@@ -239,6 +241,23 @@ describe('AppBar', () => {
     flushSync();
     expect(ribbonButtons()[0]?.disabled).toBe(false);
     expect(ribbonButtons()[0]?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps a switch with a note usable, and leads its hint with the note', () => {
+    draw({
+      ...STATES,
+      outline: { available: true, running: false, pressed: true, note: 'app.outlineNoRoom' },
+    });
+    tab('View')?.click();
+    flushSync();
+    const outline = ribbonButtons().find((button) => button.textContent.trim() === 'Outline');
+    expect(outline?.disabled).toBe(false);
+    expect(outline?.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
+        each.textContent.startsWith('The window is too narrow to show the outline'),
+      ),
+    ).toBe(true);
   });
 
   it('shows the switches of the view as their settings are, and reports them', () => {

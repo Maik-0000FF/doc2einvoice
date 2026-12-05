@@ -5,9 +5,6 @@
 //
 // | What happens                              | Expected                          |
 // | ----------------------------------------- | --------------------------------- |
-// | the owner names a row to show             | it is scrolled into view          |
-// | the rows are drawn anew, the same row     | nothing is scrolled               |
-// | named                                     |                                   |
 // | the row the keys are on is gone           | the Tab stop on the row now at    |
 // |                                           | its place                         |
 // | the row is gone and the tree is shorter   | the Tab stop on the last row      |
@@ -61,9 +58,6 @@ import Tree from './Tree.svelte';
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let rows = $state<TreeRow<string>[]>([]);
-let shown = $state<string>();
-// The rows scrolled into view, by their names.
-let scrolled: string[];
 // The menu of the rows, none at first; and what was chosen from it.
 let menu = $state<
   | {
@@ -95,20 +89,10 @@ function tabStop(): string | undefined {
     ?.textContent.trim();
 }
 
-// What the elements bring into view with before the test, given back after
-// it: the test environment draws nothing and has none of its own.
-let scrollBefore: PropertyDescriptor | undefined;
-
 beforeEach(() => {
-  scrolled = [];
-  scrollBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
-  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement): void {
-    scrolled.push(this.textContent.trim());
-  };
   target = document.createElement('div');
   document.body.append(target);
   rows = ['Invoice', 'Seller', 'Buyer', 'Lines'].map(row);
-  shown = undefined;
   menu = undefined;
   chosen = [];
   component = mount(Tree, {
@@ -117,9 +101,6 @@ beforeEach(() => {
       label: 'Outline',
       get rows() {
         return rows;
-      },
-      get shown() {
-        return shown;
       },
       get menu() {
         return menu;
@@ -137,23 +118,6 @@ afterEach(() => {
     component = undefined;
   }
   target.remove();
-  if (scrollBefore === undefined) {
-    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
-  } else {
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollBefore);
-  }
-});
-
-describe('Tree and the row it shows', () => {
-  it('scrolls the row named into view, and not again when the rows are drawn anew', () => {
-    shown = 'Buyer';
-    flushSync();
-    expect(scrolled).toEqual(['Buyer']);
-
-    rows = rows.map((each) => ({ ...each }));
-    flushSync();
-    expect(scrolled).toEqual(['Buyer']);
-  });
 });
 
 describe('Tree and the row the keys are on', () => {
