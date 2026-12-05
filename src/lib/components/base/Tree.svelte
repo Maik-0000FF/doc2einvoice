@@ -58,6 +58,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | row still there                       | entries made anew        | on, or the last       |
   // | the entries of its row none           | closes                   | back on the row       |
   // | the menu taken away                   | closes                   | back on the row       |
+  // | the revision of the rows changed      | closes                   | back on the element   |
+  // |                                       |                          | of its row            |
   // | its row gone                          | closes                   | on the row now at its |
   // |                                       |                          | place; the owner is   |
   // |                                       |                          | told where no row is  |
@@ -101,6 +103,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
           readonly label: (row: TreeRow<Id>) => string;
           readonly entries: (id: Id) => readonly MenuEntry<Choice>[];
           readonly onchoose: (id: Id, choice: Choice) => void;
+          /**
+           * What the rows stand for, as a value that changes whenever a key
+           * may come to name another row, as keys counted by their place do
+           * after a change of what they count. The open menu closes then,
+           * so that it never acts on a row that took the key of its own.
+           */
+          readonly revision?: unknown;
         }
       | undefined;
     /** Told where the tree had the focus to hand on and no row is left to take it. */
@@ -108,22 +117,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   // The menu at the row it was opened at last: the key and the element of
-  // that row, and the row and the menu as they were then, which name it
-  // once the owner took them away. It stays drawn once opened, closed in
-  // between: a menu taken down while open would lose the focus it holds
-  // in the middle of being taken down.
+  // that row, the row and the menu as they were then, which name it once
+  // the owner took them away, and the revision of the rows it was opened
+  // at. It stays drawn once opened, closed in between: a menu taken down
+  // while open would lose the focus it holds in the middle of being taken
+  // down.
   let menuView = $state<{ openMenu: () => void }>();
   let menuAt = $state<{
     readonly key: string;
     readonly element: HTMLElement;
     readonly row: TreeRow<Id>;
     readonly menu: NonNullable<typeof menu>;
+    readonly revision: unknown;
   }>();
   let menuOpen = $state(false);
 
-  // The row of the open menu as it is drawn now; none where it went.
+  // The row of the open menu as it is drawn now; none where it went, or
+  // where its key may name another row since the revision changed.
   const menuRow = $derived(
-    menuAt === undefined ? undefined : rows.find((row) => row.key === menuAt?.key),
+    menuAt === undefined || menu?.revision !== menuAt.revision
+      ? undefined
+      : rows.find((row) => row.key === menuAt?.key),
   );
 
   // The entries of the open menu, made for its row as it is now: none
@@ -199,7 +213,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // The menu is drawn at the row at once, so that it opens in the same
     // turn as the click or the key.
     flushSync(() => {
-      menuAt = { key: row.key, element, row, menu };
+      menuAt = { key: row.key, element, row, menu, revision: menu.revision };
       menuOpen = true;
     });
     menuView?.openMenu();

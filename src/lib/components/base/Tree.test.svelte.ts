@@ -31,6 +31,8 @@
 // | the row goes while the menu is open       | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | no row is left to take the focus          | the owner told                    |
+// | the revision of the rows changes while    | closed, the focus on its row      |
+// | the menu is open                          |                                   |
 // | the tree loses its menu while it is open  | closed, the focus on the row      |
 // | another right click on the row of the     | closed and opened anew, the focus |
 // | open menu                                 | on its first entry                |
@@ -59,6 +61,7 @@ let menu = $state<
       label: (row: TreeRow<unknown>) => string;
       entries: (id: unknown) => readonly MenuEntry<unknown>[];
       onchoose: (id: unknown, choice: unknown) => void;
+      revision?: unknown;
     }
   | undefined
 >();
@@ -375,6 +378,20 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
     await settle();
     expect(left).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes when the revision of the rows changes, so that it acts on no other row', async () => {
+    rightClick(drawn()[2]);
+    expect(menuItems()).toHaveLength(1);
+    if (menu !== undefined) {
+      menu = { ...menu, revision: 1 };
+    }
+    flushSync();
+    await settle();
+
+    expect(menuItems()).toHaveLength(0);
+    expect(chosen).toEqual([]);
+    expect(document.activeElement).toBe(drawn()[2]);
   });
 
   it('closes when the tree loses its menu, with the focus on the row', async () => {

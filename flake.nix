@@ -83,9 +83,24 @@
           # names them in `config.browserEngines`. Playwright cannot start the
           # browsers it downloads itself on NixOS, so they come from here. They
           # must be the ones the version of `playwright` in package.json
-          # expects; vite.config.ts compares the two and names a difference,
-          # which a `nix flake update` brings about.
-          browserEngines = (lib.importJSON ./package.json).config.browserEngines;
+          # expects; tools/playwright-version.ts compares the two before the
+          # tests in a real browser and names a difference, which a
+          # `nix flake update` brings about. A name this shell does not know
+          # stops it, instead of leaving that engine without a browser.
+          knownEngines = [
+            "chromium"
+            "firefox"
+            "webkit"
+          ];
+          browserEngines =
+            let
+              named = (lib.importJSON ./package.json).config.browserEngines;
+              unknown = lib.subtractLists knownEngines named;
+            in
+            if unknown == [ ] then
+              named
+            else
+              throw "config.browserEngines in package.json names engines this shell does not know: ${lib.concatStringsSep ", " unknown}";
           withEngine = engine: lib.elem engine browserEngines;
           playwrightBrowsers = pkgs.playwright-driver.browsers.override {
             withChromium = withEngine "chromium";

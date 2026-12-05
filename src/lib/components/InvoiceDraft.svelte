@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from './base/scroll-area.ts';
   import { type ComponentProps, tick, untrack } from 'svelte';
 
-  import { FORM_ACTIONS } from '#lib/app/actions.ts';
+  import { FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
@@ -755,12 +755,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // entries do: what is added to a section goes there, and it is worked in
   // from then on, as where "Add" was chosen in it; deleting asks first, as
   // the buttons in the form do. The row names the section, so what adding
-  // offers stands under the name of what its entries do.
+  // offers stands under the name of what its entries do. The keys of the
+  // rows count occurrences by their place, so the draft and its revision
+  // say when a key may name another row: an open menu closes then.
   const outlineMenu = $derived({
+    revision: draft === undefined ? undefined : `${String(draft.id)}:${String(draft.revision)}`,
     label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
     entries: (target: OutlineTarget) =>
       outlineEntries(target, {
-        additions: (section: FormSection) => additionsAt(section.path, i18n.t('app.add')),
+        additions: (section: FormSection) =>
+          additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label)),
         discardable: canDiscard,
         busy,
         names: {

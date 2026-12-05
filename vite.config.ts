@@ -55,21 +55,9 @@ function browserEngines(names: readonly string[]): Engine[] {
 }
 const BROWSER_ENGINES = browserEngines(manifest.config.browserEngines);
 
-// The development shell brings the browsers and names the version of
-// Playwright they belong to. Playwright from package.json can drive only the
-// browsers of its own version, and otherwise fails with a message that names
-// a missing executable. A difference is named here instead.
-const nixPlaywrightVersion = process.env['NIX_PLAYWRIGHT_VERSION'];
-if (
-  nixPlaywrightVersion !== undefined &&
-  nixPlaywrightVersion !== manifest.devDependencies.playwright
-) {
-  throw new Error(
-    `The browsers of the Nix shell belong to Playwright ${nixPlaywrightVersion}, ` +
-      `package.json pins ${manifest.devDependencies.playwright}. ` +
-      'Pin the same version in both places.',
-  );
-}
+// Compares the browsers of the Nix shell with the Playwright pinned, before
+// the tests in a real browser and only then.
+const PLAYWRIGHT_VERSION_CHECK = 'tools/playwright-version.ts';
 
 // Where the build writes down the packages in the bundle of the window. The
 // manifest states the place once, for this build and for the generator of the
@@ -131,6 +119,7 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: [BROWSER_TESTS],
+          globalSetup: [PLAYWRIGHT_VERSION_CHECK],
           browser: {
             enabled: true,
             provider: playwright(),
