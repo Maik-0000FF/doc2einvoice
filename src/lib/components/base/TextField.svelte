@@ -25,8 +25,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | What happens                              | The field                                 |
   // | ----------------------------------------- | ----------------------------------------- |
-  // | a value reported                          | a turning circle at its end, the field    |
-  // |                                           | said busy, until the owner answers        |
+  // | a value reported                          | a turning circle at its end until the     |
+  // |                                           | owner answers                             |
   // | the owner took it                         | the value as the owner shows it, a tick   |
   // |                                           | at its end for a moment, the text said to |
   // |                                           | assistive technology                      |
@@ -39,7 +39,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | typed on while it waits, even back to the | the circle stays until the answer; then   |
   // | same text                                 | no tick, the text typed stays             |
   // | taken from the page while it waits        | the late answer leaves it alone           |
-  // | Escape                                    | the mark goes                             |
+  // | Escape, also while it waits               | the mark goes; a late answer stays quiet, |
+  // |                                           | and the same text can be sent again       |
   // | no `taken` given                          | no mark, nothing said, nothing selected   |
   //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
@@ -405,6 +406,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void commit('enter');
       } else if (event.key === 'Escape') {
         event.preventDefault();
+        // What was sent is given up as well: its late answer stays quiet,
+        // and the same text can be sent again.
+        edits += 1;
+        pending = undefined;
         markAs(undefined);
         showValue();
         onrevert?.('escape');
@@ -418,7 +423,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 
-<span class="text-field" bind:this={around} aria-busy={mark === 'sending' ? true : undefined}>
+<span class="text-field" bind:this={around}>
   {#if hint === undefined}
     {@render control(undefined)}
   {:else}

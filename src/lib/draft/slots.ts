@@ -207,18 +207,6 @@ export function pagesOf(slot: DraftSlot): string {
 }
 
 /**
- * What is shown after the core answered a change. `key` names the place the
- * change was made at, or the whole draft; `sentFor` the draft it was sent for.
- *
- * | Answer                                              | Shown afterwards                            |
- * | --------------------------------------------------- | ------------------------------------------- |
- * | changed, revision not below the one shown           | the draft of the answer; the place without a problem |
- * | changed, revision below the one shown               | unchanged: a later answer is shown already  |
- * | any, while another draft is shown                   | unchanged                                   |
- * | refused                                             | the draft unchanged, the place with the reason |
- * | superseded                                          | unchanged: the draft is being replaced      |
- */
-/**
  * Whether an answer of the core puts a change into what is shown: a change
  * made, for the draft still shown, and not older than what is shown.
  *
@@ -237,6 +225,18 @@ export function takes(shown: Shown, sentFor: number, outcome: EditOutcome): bool
   );
 }
 
+/**
+ * What is shown after the core answered a change. `key` names the place the
+ * change was made at, or the whole draft; `sentFor` the draft it was sent for.
+ *
+ * | Answer                                              | Shown afterwards                            |
+ * | --------------------------------------------------- | ------------------------------------------- |
+ * | changed, revision not below the one shown           | the draft of the answer; the place without a problem |
+ * | changed, revision below the one shown               | unchanged: a later answer is shown already  |
+ * | any, while another draft is shown                   | unchanged                                   |
+ * | refused                                             | the draft unchanged, the place with the reason |
+ * | superseded                                          | unchanged: the draft is being replaced      |
+ */
 export function answered(shown: Shown, key: string, sentFor: number, outcome: EditOutcome): Shown {
   if (sentFor !== shown.draft.id) {
     return shown;

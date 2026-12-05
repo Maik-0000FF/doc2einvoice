@@ -6,8 +6,7 @@
 //
 // | What happens                              | Expected                          |
 // | ----------------------------------------- | --------------------------------- |
-// | Enter, the owner not answered yet         | a turning circle, the field said  |
-// |                                           | busy                              |
+// | Enter, the owner not answered yet         | a turning circle                  |
 // | Enter, the owner took it                  | a tick, the text selected, the    |
 // |                                           | text of taken said                |
 // | the field left, the owner took it         | a tick, nothing selected          |
@@ -19,6 +18,10 @@
 // | typed back to the text reported while it  | no tick, nothing selected         |
 // | waits, the owner took it                  |                                   |
 // | taken from the page while it waits        | the late answer throws nothing    |
+// | Escape while it waits, the owner took it  | no tick, nothing said; the value  |
+// | late                                      | the owner holds then              |
+// | Escape while it waits, the same text      | reported again                    |
+// | typed and sent again                      |                                   |
 // | the time of the tick over                 | no mark                           |
 
 import { flushSync, mount, unmount } from 'svelte';
@@ -31,8 +34,11 @@ import TextField from './TextField.svelte';
 const TAKEN = 'Value applied.';
 const START = 'RE-1';
 const NEW = 'RE-2';
-/** How long the tick stays in these tests, set as the style sets it. */
-const TAKEN_TIME = '60ms';
+/** How long the tick stays in these tests, set as the style sets it: long
+ * enough for a slow runner to see it, and to wait out in the case that
+ * waits for it to go. */
+const TAKEN_TIME_MS = 400;
+const TAKEN_TIME = `${String(TAKEN_TIME_MS)}ms`;
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -105,12 +111,11 @@ async function typeNew(): Promise<void> {
 }
 
 describe('TextField and what became of a value', () => {
-  it('turns while the owner has not answered, and says the field busy', async () => {
+  it('turns while the owner has not answered', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
     await settled();
     expect(mark()).toBe('sending');
-    expect(target.querySelector('.text-field')?.getAttribute('aria-busy')).toBe('true');
     arrive(true);
   });
 
@@ -121,7 +126,6 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    expect(target.querySelector('.text-field')?.getAttribute('aria-busy')).toBeNull();
     expect([field().selectionStart, field().selectionEnd]).toEqual([0, NEW.length]);
     expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
@@ -196,6 +200,34 @@ describe('TextField and what became of a value', () => {
     expect(target.querySelector('input')).toBeNull();
   });
 
+  it('stays quiet at a late answer to a value given up with Escape', async () => {
+    const said = document.querySelector(`.${ANNOUNCER_CLASS}`);
+    if (said !== null) {
+      said.textContent = '';
+    }
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    arrive(true);
+    await settled();
+    await settled();
+    expect(mark()).toBeUndefined();
+    // The owner took it after all: the field shows what the owner holds.
+    expect(field().value).toBe(NEW);
+    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? '').toBe('');
+  });
+
+  it('sends the same text again after Escape gave it up', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(reported).toEqual([NEW, NEW]);
+    arrive(true);
+  });
+
   it('takes the tick away once its time is over', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
@@ -203,7 +235,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    await new Promise((done) => setTimeout(done, 2 * Number.parseInt(TAKEN_TIME, 10)));
+    await new Promise((done) => setTimeout(done, 2 * TAKEN_TIME_MS));
     flushSync();
     expect(mark()).toBeUndefined();
   });
