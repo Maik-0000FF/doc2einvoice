@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { Side } from '#lib/ipc/bindings/Side.ts';
+  import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
   import Button from './base/Button.svelte';
@@ -80,7 +81,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.workspace',
       hint: 'settings.workspaceHint',
       icon: Columns2,
-      settings: ['pdfSide', 'pdfShare', 'outlineShown', 'outlineSide', 'outlineShare'],
+      settings: ['pdfSide', 'pdfShare', 'outlineShown', 'outlineSide', 'outlineShare', 'enterKey'],
     },
   ];
 
@@ -102,6 +103,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const SIDES: readonly { value: Side; label: MessageKey }[] = [
     { value: 'left', label: 'settings.sideLeft' },
     { value: 'right', label: 'settings.sideRight' },
+  ];
+
+  /** What Enter does in a field of the form. */
+  const ENTER_KEYS: readonly { value: EnterKey; label: MessageKey }[] = [
+    { value: 'take', label: 'settings.enterTake' },
+    { value: 'moveOn', label: 'settings.enterMoveOn' },
   ];
 
   /** The colours of the marks as fields, as a highlighter or as a frame. */
@@ -374,6 +381,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 () => settings.shown.outlineSide,
                 (outlineSide: Side) => {
                   settings.show({ outlineSide });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="input" title={i18n.t('settings.inputSection')}>
+        <SettingsRow
+          label={i18n.t('settings.enterKey')}
+          hint={i18n.t('settings.enterKeyHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={ENTER_KEYS.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              bind:value={
+                () => settings.shown.enterKey,
+                (enterKey: EnterKey) => {
+                  settings.show({ enterKey });
                 }
               }
             />

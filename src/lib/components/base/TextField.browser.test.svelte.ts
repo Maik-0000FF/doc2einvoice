@@ -66,6 +66,11 @@ let answers: ((took: boolean) => void)[];
 function arrive(took: boolean): void {
   answers.at(-1)?.(took);
 }
+// Whether Enter moves on, and the control it moves on to; and whether what
+// is typed can be read.
+let movesOn = $state(false);
+let next: HTMLButtonElement;
+let readable = $state(true);
 
 beforeEach(() => {
   // What an earlier case said is not read as said in this one.
@@ -80,6 +85,10 @@ beforeEach(() => {
   reported = [];
   reverted = [];
   answers = [];
+  movesOn = false;
+  readable = true;
+  next = document.createElement('button');
+  next.textContent = 'Next';
   component = mount(TextField, {
     target,
     props: {
@@ -88,6 +97,15 @@ beforeEach(() => {
       },
       label: 'Invoice number',
       taken: TAKEN,
+      get nextField() {
+        return movesOn
+          ? () => () => {
+              next.focus();
+              return true;
+            }
+          : undefined;
+      },
+      read: (typed: string) => (readable ? { value: typed } : { refused: 'unreadable' }),
       onrevert: (how: string) => {
         reverted.push(how);
       },
@@ -104,6 +122,7 @@ beforeEach(() => {
       },
     },
   });
+  target.append(next);
   flushSync();
 });
 
@@ -345,5 +364,112 @@ describe('TextField and what became of a value', () => {
     await new Promise((done) => setTimeout(done, 2 * TAKEN_TIME_MS));
     flushSync();
     expect(mark()).toBeUndefined();
+  });
+});
+
+// Enter moving on to the next field, where the owner asks for it.
+//
+// | What happens                              | Expected                          |
+// | ----------------------------------------- | --------------------------------- |
+// | Enter, the owner took the value           | the focus on the next field       |
+// | Enter, the owner refused it               | the focus stays                   |
+// | Enter on a field not typed in             | the focus on the next field at    |
+// |                                           | once, nothing reported            |
+// | Enter on the value as shown, typed back   | the same                          |
+// | Enter on a text that cannot be read       | the focus stays                   |
+// | Enter, the focus taken elsewhere before   | the focus stays where it went     |
+// | the answer                                |                                   |
+// | leaving the field                         | no move                           |
+// | Escape after Enter while it waits         | no move once the answer is in     |
+// | Enter twice on the text it waits for      | moved on once the answer is in    |
+describe('TextField and Enter moving on', () => {
+  beforeEach(() => {
+    movesOn = true;
+    flushSync();
+  });
+
+  it('moves on once the owner took the value', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(field());
+    arrive(true);
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(next);
+    expect(mark()).toBe('taken');
+  });
+
+  it('stays where the owner refused the value', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    arrive(false);
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('moves on at once from a field not typed in, reporting nothing', async () => {
+    await userEvent.click(field());
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(next);
+    expect(reported).toEqual([]);
+  });
+
+  it('moves on at once from the value as shown, typed back', async () => {
+    await userEvent.click(field());
+    await userEvent.keyboard('{End}x{Backspace}{Enter}');
+    expect(document.activeElement).toBe(next);
+    expect(reported).toEqual([]);
+  });
+
+  it('stays at a text that cannot be read', async () => {
+    readable = false;
+    flushSync();
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.activeElement).toBe(field());
+    expect(reported).toEqual([]);
+  });
+
+  it('leaves the focus where it went before the answer', async () => {
+    const beside = document.createElement('input');
+    target.append(beside);
+    await typeNew();
+    await userEvent.keyboard('{Enter}');
+    beside.focus();
+    arrive(true);
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(beside);
+  });
+
+  it('does not move on when the field is left', async () => {
+    await typeNew();
+    field().blur();
+    arrive(true);
+    await settled();
+    await settled();
+    expect(document.activeElement).not.toBe(next);
+  });
+
+  it('does not move on once Escape came after Enter', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}{Escape}');
+    arrive(true);
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('moves on once the answer is in where Enter came twice on the text it waits for', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}{Enter}');
+    expect(reported).toEqual([NEW]);
+    expect(document.activeElement).toBe(field());
+    arrive(true);
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(next);
   });
 });
