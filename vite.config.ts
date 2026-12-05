@@ -8,6 +8,7 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import type { BrowserInstanceOption } from 'vitest/node';
 
 import manifest from './package.json' with { type: 'json' };
 import { bundledPackages } from './tools/bundled-packages.ts';
@@ -31,29 +32,33 @@ const RUNE_TESTS = 'src/**/*.test.svelte.ts';
 // manifest names the engines once, for this file, the Nix shell and the CI,
 // which install them.
 const BROWSER_TESTS = 'src/**/*.browser.test.svelte.ts';
-const PLAYWRIGHT_ENGINES = ['chromium', 'firefox', 'webkit'] as const;
-type Engine = (typeof PLAYWRIGHT_ENGINES)[number];
+type Engine = BrowserInstanceOption['browser'];
 
-// | browserEngines in the manifest | Result                      |
-// |--------------------------------|-----------------------------|
-// | ["webkit", "chromium"]         | both engines                |
-// | ["webkit"]                     | WebKit only                 |
-// | []                             | fails: no engine            |
-// | ["webkit", "safari"]           | fails, names "safari"       |
-// | ["webkit", "webkit"]           | fails, names "webkit" twice |
-function browserEngines(names: readonly string[]): Engine[] {
-  const isEngine = (name: string): name is Engine =>
-    (PLAYWRIGHT_ENGINES as readonly string[]).includes(name);
-  const unknown = names.filter((name) => !isEngine(name));
+// The manifest names the engines Playwright brings and those the tests run
+// in. The Nix shell checks them by the same rules (flake.nix).
+//
+// | Known                | Engines              | Result                      |
+// | -------------------- | -------------------- | --------------------------- |
+// | chromium, webkit     | webkit, chromium     | both engines                |
+// | chromium, webkit     | webkit               | WebKit only                 |
+// | chromium, webkit     | none                 | fails: no engine            |
+// | chromium, webkit     | webkit, safari       | fails, names both lists     |
+// | chromium, webkit     | webkit, webkit       | fails, names both lists     |
+function browserEngines(known: readonly string[], names: readonly string[]): Engine[] {
+  const unknown = names.filter((name) => !known.includes(name));
   if (names.length === 0 || unknown.length > 0 || new Set(names).size !== names.length) {
     throw new Error(
       `config.browserEngines in package.json must name each of ` +
-        `${PLAYWRIGHT_ENGINES.join(', ')} at most once and at least one: ${JSON.stringify(names)}`,
+        `${JSON.stringify(known)} at most once and at least one: ${JSON.stringify(names)}`,
     );
   }
-  return names.filter(isEngine);
+  // The known names are those of Playwright, as its type names them.
+  return names as Engine[];
 }
-const BROWSER_ENGINES = browserEngines(manifest.config.browserEngines);
+const BROWSER_ENGINES = browserEngines(
+  manifest.config.playwrightEngines,
+  manifest.config.browserEngines,
+);
 
 // Compares the browsers of the Nix shell with the Playwright pinned, before
 // the tests in a real browser and only then.

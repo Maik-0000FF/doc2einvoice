@@ -63,6 +63,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldText,
     keyOf,
     marksOf,
+    occurrenceLayout,
     takeOverOf,
     occurrencesOf,
     originOf,
@@ -756,10 +757,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // from then on, as where "Add" was chosen in it; deleting asks first, as
   // the buttons in the form do. The row names the section, so what adding
   // offers stands under the name of what its entries do. The keys of the
-  // rows count occurrences by their place, so the draft and its revision
-  // say when a key may name another row: an open menu closes then.
+  // rows count occurrences by their place, so the draft and its occurrences
+  // say when a key may name another row: an open menu closes then, and
+  // stays open while a value changes.
+  const outlineRevision = $derived(
+    draft === undefined ? undefined : JSON.stringify([draft.id, occurrenceLayout(draft.slots)]),
+  );
   const outlineMenu = $derived({
-    revision: draft === undefined ? undefined : `${String(draft.id)}:${String(draft.revision)}`,
+    revision: outlineRevision,
     label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
     entries: (target: OutlineTarget) =>
       outlineEntries(target, {

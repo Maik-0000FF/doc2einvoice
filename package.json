@@ -8,6 +8,11 @@
   "config": {
     "noticesDirectory": "src-tauri/gen/notices",
     "bundledPackagesList": "bundled-packages.json",
+    "playwrightEngines": [
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
     "browserEngines": [
       "webkit",
       "chromium"

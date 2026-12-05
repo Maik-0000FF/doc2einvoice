@@ -98,17 +98,23 @@ export interface Closing {
  * focus also takes it from `around`), so `close` leaves a closed overlay as
  * it is. Returns what stops the watching.
  *
- * The window losing the focus is seen first as the focus leaving `around`
- * for no element, and only then as the window's own event. The focus going
- * to no element is therefore taken as the window losing it, whatever comes
- * after.
+ * The focus leaving `around` for no element is one of three things: the
+ * window losing it, which is seen as that first and only then as the
+ * window's own event; the focus sent to nothing; or the element with the
+ * focus taken from the page, as when its list is drawn anew. Which one is
+ * decided once the current turn is done: where the focus is back inside
+ * `around` by then, nothing closes, and the overlay is never closed while
+ * the page is being drawn.
  *
  * | What happens                                   | Closing                     |
  * | ---------------------------------------------- | --------------------------- |
  * | pointer pressed beside `around`                | beside, focus not back      |
  * | pointer pressed inside `around`                | none                        |
  * | the window loses the focus                     | blur, focus not back        |
- * | the focus leaves `around` for no element       | blur, focus not back        |
+ * | the focus leaves `around` for no element, and  | blur, focus not back, after |
+ * | is not back inside after the turn              | the turn                    |
+ * | the element with the focus taken from the      | none                        |
+ * | page, the focus back inside after the turn     |                             |
  * | the focus goes to an element beside `around`   | focus-left, focus not back  |
  * | the focus moves inside `around`                | none                        |
  * | Escape inside, `escape` set, not yet taken     | escape, focus back; the key goes no further |
@@ -135,13 +141,24 @@ export function closeOnLeave(
   const onblur = (): void => {
     close({ why: 'blur', back: false });
   };
+  let stopped = false;
   const onfocusout = (event: FocusEvent): void => {
     const next = event.relatedTarget;
-    if (next === null) {
-      close({ why: 'blur', back: false });
-    } else if (!(next instanceof Node && around.contains(next))) {
-      close({ why: 'focus-left', back: false });
+    if (next instanceof Node && around.contains(next)) {
+      return;
     }
+    if (next !== null) {
+      close({ why: 'focus-left', back: false });
+      return;
+    }
+    queueMicrotask(() => {
+      const document = around.ownerDocument;
+      const active = document.activeElement;
+      const back = document.hasFocus() && active !== null && around.contains(active);
+      if (!stopped && !back) {
+        close({ why: 'blur', back: false });
+      }
+    });
   };
   const onkeydown = (event: KeyboardEvent): void => {
     const plain = !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey);
@@ -156,6 +173,7 @@ export function closeOnLeave(
   around.addEventListener('focusout', onfocusout);
   around.addEventListener('keydown', onkeydown);
   return () => {
+    stopped = true;
     view.removeEventListener('pointerdown', onpointerdown);
     view.removeEventListener('blur', onblur);
     around.removeEventListener('focusout', onfocusout);

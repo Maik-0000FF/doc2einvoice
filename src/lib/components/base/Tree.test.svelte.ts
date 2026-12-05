@@ -24,7 +24,7 @@
 // |                                           | it has one                        |
 // | the owner gives the focus, rows or none   | on the row: true; none: false     |
 // | a row with a menu                         | named by its own name alone       |
-// | the menu closed                           | nothing of it shown, no entry     |
+// | the menu closed                           | taken from the page, no entry     |
 // |                                           | made after                        |
 // | the rows drawn anew while the menu is     | stays open, the focus on its      |
 // | open, its row still there                 | entry                             |
@@ -314,7 +314,7 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
   }
 
-  it('shows nothing of itself once closed, and makes no entry after', async () => {
+  it('is taken from the page once closed, and makes no entry after', async () => {
     rightClick(drawn()[1]);
     menuItems()[0]?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
@@ -324,7 +324,7 @@ describe('Tree and how its menu opens and closes', () => {
 
     rows = rows.map((each) => ({ ...each }));
     flushSync();
-    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(target.querySelector('.menu')).toBeNull();
     expect(made).toHaveLength(before);
     expect(document.activeElement).toBe(drawn()[1]);
   });

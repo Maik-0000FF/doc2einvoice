@@ -12,11 +12,16 @@
 // | Escape in the open menu                   | closed, the focus on the row      |
 // | an entry chosen                           | reported with the row, closed,    |
 // |                                           | the focus on the row              |
-// | the rows drawn anew while it is open, the | stays open, the focus on the same |
-// | row of the menu still there               | entry                             |
-// | the entries of its row change while open  | the new ones shown, still open    |
+// | a value changes: the rows drawn anew, the | stays open, the focus on the same |
+// | revision the same                         | entry                             |
+// | the structure changes: the revision       | closed, the focus on the row that |
+// | differs, the row still there              | has the key                       |
+// | the entries of its row grow while open    | the new ones shown, still open    |
+// | the entries shrink, the entry with the    | still open, the focus on the last |
+// | focus gone                                | entry                             |
 // | the row of the menu goes while it is open | closed, the focus on the row now  |
 // |                                           | at its place                      |
+// | closed                                    | nothing of it left in the page    |
 // | the focus goes to nothing while it is     | closed, the focus on the row      |
 // | open                                      |                                   |
 //
@@ -40,6 +45,8 @@ let rows = $state<TreeRow<string>[]>([]);
 // The entries every row offers; what was chosen, with its row.
 let offered = $state<string[]>([]);
 let chosen: [string, string][];
+// What the rows stand for; another value says that a key may name another row.
+let revision = $state(0);
 
 function row(label: string, aside?: string): TreeRow<string> {
   return { id: label, key: label, label, depth: 0, expandable: false, open: false, aside };
@@ -82,6 +89,7 @@ beforeEach(() => {
   rows = ['Invoice', 'Seller', 'Buyer'].map((label) => row(label));
   offered = ['Add', 'Delete'];
   chosen = [];
+  revision = 0;
   component = mount(Tree, {
     target,
     props: {
@@ -95,6 +103,9 @@ beforeEach(() => {
           offered.map((label) => ({ kind: 'item', id: label, label, disabled: false })),
         onchoose: (id: unknown, choice: unknown) => {
           chosen.push([String(id), String(choice)]);
+        },
+        get revision() {
+          return revision;
         },
       },
       ontoggle: () => undefined,
@@ -155,6 +166,38 @@ describe('the menu of a row', () => {
     await settled();
     expect(openMenu()?.getAttribute('aria-label')).toBe('Actions for Seller');
     expect(focused()).toBe('Delete');
+  });
+
+  it('closes when the structure changes, the focus on the row with its key', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    revision = 1;
+    await settled();
+    await settled();
+    expect(openMenu()).toBeNull();
+    expect(chosen).toEqual([]);
+    expect(focused()).toBe('Seller');
+  });
+
+  it('stays open when the entry with the focus goes, the focus on the last', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focused()).toBe('Delete');
+    offered = ['Add'];
+    await settled();
+    await settled();
+    expect(openMenu()?.getAttribute('aria-label')).toBe('Actions for Seller');
+    expect(focused()).toBe('Add');
+  });
+
+  it('leaves nothing of itself in the page once closed', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    await settled();
+    expect(document.querySelector('.menu')).toBeNull();
   });
 
   it('shows what its row offers now when that changes', async () => {

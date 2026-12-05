@@ -70,11 +70,32 @@ describe('closeOnLeave', () => {
     expect(closings).toEqual(['blur']);
   });
 
-  it('takes the focus going to no element as the window losing it', () => {
+  it('takes the focus going to no element as the window losing it, after the turn', async () => {
     watch(true);
     inside.blur();
+    expect(closings).toEqual([]);
+    await Promise.resolve();
     expect(closings).toEqual(['blur']);
     expect(backs).toEqual([false]);
+  });
+
+  it('stays open where the focus is back inside after the turn, as after a redraw', async () => {
+    const other = document.createElement('button');
+    around.append(other);
+    watch(true);
+    inside.blur();
+    other.focus();
+    await Promise.resolve();
+    expect(closings).toEqual([]);
+  });
+
+  it('closes nothing after the stop, also for a leave in the same turn', async () => {
+    watch(true);
+    inside.blur();
+    stop();
+    stop = () => undefined;
+    await Promise.resolve();
+    expect(closings).toEqual([]);
   });
 
   it('closes when the focus goes beside', () => {

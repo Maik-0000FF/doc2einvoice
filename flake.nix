@@ -85,22 +85,21 @@
           # must be the ones the version of `playwright` in package.json
           # expects; tools/playwright-version.ts compares the two before the
           # tests in a real browser and names a difference, which a
-          # `nix flake update` brings about. A name this shell does not know
-          # stops it, instead of leaving that engine without a browser.
-          knownEngines = [
-            "chromium"
-            "firefox"
-            "webkit"
-          ];
+          # `nix flake update` brings about. The engines are checked by the
+          # rules vite.config.ts checks them by: at least one, each once, each
+          # one Playwright knows; otherwise the shell stops instead of leaving
+          # an engine without a browser.
           browserEngines =
             let
-              named = (lib.importJSON ./package.json).config.browserEngines;
-              unknown = lib.subtractLists knownEngines named;
+              inherit (lib.importJSON ./package.json) config;
+              inherit (config) playwrightEngines;
+              named = config.browserEngines;
+              unknown = lib.subtractLists playwrightEngines named;
             in
-            if unknown == [ ] then
+            if named != [ ] && unknown == [ ] && lib.unique named == named then
               named
             else
-              throw "config.browserEngines in package.json names engines this shell does not know: ${lib.concatStringsSep ", " unknown}";
+              throw "config.browserEngines in package.json must name each of ${lib.concatStringsSep ", " playwrightEngines} at most once and at least one: ${lib.concatStringsSep ", " named}";
           withEngine = engine: lib.elem engine browserEngines;
           playwrightBrowsers = pkgs.playwright-driver.browsers.override {
             withChromium = withEngine "chromium";

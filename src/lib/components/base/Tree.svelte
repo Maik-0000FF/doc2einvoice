@@ -116,12 +116,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onleave?: (() => void) | undefined;
   } = $props();
 
-  // The menu at the row it was opened at last: the key and the element of
-  // that row, the row and the menu as they were then, which name it once
-  // the owner took them away, and the revision of the rows it was opened
-  // at. It stays drawn once opened, closed in between: a menu taken down
-  // while open would lose the focus it holds in the middle of being taken
-  // down.
+  // The menu at the row it was opened at: the key and the element of that
+  // row, the row and the menu as they were then, which name it once the
+  // owner took them away, and the revision of the rows it was opened at.
+  // It is taken from the page only once it closed, a turn later: a menu
+  // taken down while open would lose the focus it holds in the middle of
+  // being taken down. Closed, it keeps neither the row nor the draft.
   let menuView = $state<{ openMenu: () => void }>();
   let menuAt = $state<{
     readonly key: string;
@@ -220,19 +220,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return true;
   }
 
-  // The menu closed. Where its row went, the focus it gave back had nowhere
-  // to go: once the menu is taken from the page, it goes to the row the
-  // keys are on, which is the row now at its place, or the owner hands it
-  // on where no row is left.
+  // The menu closed. It is taken from the page a turn later, unless it
+  // opened again by then. Where its row went, the focus it gave back had
+  // nowhere to go: it goes to the row the keys are on, which is the row now
+  // at its place, or the owner hands it on where no row is left. A row only
+  // named anew by a change of the revision is still there and took the
+  // focus back itself.
   function menuClosed(): void {
-    const gone = menuRow === undefined;
+    const key = menuAt?.key;
+    const gone = key !== undefined && !rows.some((row) => row.key === key);
     menuOpen = false;
-    if (!gone) {
-      return;
-    }
     void tick().then(() => {
+      if (!menuOpen) {
+        menuAt = undefined;
+      }
       const active = document.activeElement;
-      if ((active === null || active === document.body) && !focus()) {
+      if (gone && (active === null || active === document.body) && !focus()) {
         onleave?.();
       }
     });

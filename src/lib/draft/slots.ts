@@ -71,6 +71,32 @@ export function occurrencesKey(within: readonly GroupOccurrence[]): string {
   return within.map(occurrenceKey).join(KEY_SEPARATOR);
 }
 
+/** What stands between the occurrences in the layout of a draft. */
+const LAYOUT_SEPARATOR = '\n';
+
+/**
+ * The occurrences of a draft, as one text. The keys of places and sections
+ * count occurrences by their place, so a key may come to name another one
+ * exactly where this text changes.
+ *
+ * | Change of the draft                            | Layout  |
+ * | ---------------------------------------------- | ------- |
+ * | a value set, changed or cleared                | same    |
+ * | a field added or deleted within an occurrence, | same    |
+ * | or of the invoice itself, which is none        |         |
+ * | the places listed in another order             | same    |
+ * | an occurrence added                            | differs |
+ * | an occurrence deleted, those after it counted  | differs |
+ * | anew                                           |         |
+ * | no places                                      | empty   |
+ */
+export function occurrenceLayout(slots: readonly DraftSlot[]): string {
+  const keys = new Set(
+    slots.map((slot) => occurrencesKey(occurrencesOf(slot))).filter((key) => key !== ''),
+  );
+  return [...keys].sort().join(LAYOUT_SEPARATOR);
+}
+
 /** Tells the place apart from every other place of the draft. */
 export function keyOf(slot: DraftSlot): string {
   return placeKey(slot.number, occurrencesOf(slot));
