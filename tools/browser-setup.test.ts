@@ -37,17 +37,24 @@ describe('browsersNotStarting', () => {
     expect(await browsersNotStarting(ENGINES, only('webkit', 'chromium'))).toBeUndefined();
   });
 
-  it('names the browser that does not start with its reason, then the advice', async () => {
-    const said = await browsersNotStarting(ENGINES, only('chromium'));
-    expect(said).toContain(`webkit: ${REASON}`);
-    expect(said).not.toContain('chromium:');
-    expect(said).toContain('npm run browsers:install -- --with-deps');
+  it('gives the advice first, then the browser that does not start with its reason', async () => {
+    const lines = (await browsersNotStarting(ENGINES, only('chromium')))?.split('\n') ?? [];
+    expect(lines[1]).toContain('npm run browsers:install -- --with-deps');
+    expect(lines.slice(2)).toEqual(['webkit:', `    ${REASON}`]);
   });
 
-  it('names every browser that does not start, each with its reason', async () => {
+  it('stands every line of a reason in, below the name of its browser', async () => {
+    const lines =
+      (await browsersNotStarting(['webkit'], () => Promise.resolve('first\nsecond')))?.split(
+        '\n',
+      ) ?? [];
+    expect(lines.slice(2)).toEqual(['webkit:', '    first', '    second']);
+  });
+
+  it('names every browser that does not start', async () => {
     const said = await browsersNotStarting(ENGINES, only());
-    expect(said).toContain(`webkit: ${REASON}`);
-    expect(said).toContain(`chromium: ${REASON}`);
+    expect(said).toContain('webkit:');
+    expect(said).toContain('chromium:');
   });
 
   it('finds nothing wrong without engines', async () => {

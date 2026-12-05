@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Stops the tests in a real browser before they start where their browsers
-// cannot run them, with a message that says what to do, instead of the one
-// Playwright gives, which names a missing executable. Two things are told
+// cannot run them, with a message that says what to do and, below it, what
+// Playwright gives as the reason, in full. Two things are told
 // apart: the browsers of the Nix shell belonging to another Playwright than
 // the one installed from package.json, which a `nix flake update` brings
 // about; and a browser that does not start, as on a machine without the
@@ -47,24 +47,31 @@ export function versionMismatch(shell: string | undefined, installed: string): s
   );
 }
 
-/** How long a browser may take to start before it counts as not starting. */
+/**
+ * How long a browser may take to start before it counts as not starting,
+ * and to close before it is left.
+ */
 const LAUNCH_TIMEOUT_MS = 30_000;
 
 /** What to do where a browser does not start, after the reasons Playwright gives. */
 const ADVICE =
   'Without the Nix shell, `npm run browsers:install` installs the browsers; on Debian ' +
   'and Ubuntu, `npm run browsers:install -- --with-deps` also installs the system ' +
-  'libraries they need. In the Nix shell, the reason above says what is wrong.';
+  'libraries they need. In the Nix shell, the reason below says what is wrong.';
+
+/** What each line of the reason of an engine stands in by, below its name. */
+const REASON_INDENT = '    ';
 
 /**
- * Which browsers of the engines do not start, if any, each with the reason
- * Playwright gives, and what to do.
+ * Which browsers of the engines do not start, if any: what to do first, so
+ * that it stands in view, then each engine with the reason Playwright gives,
+ * in full and stood in, as it may run over many lines.
  *
  * | Engines            | Start                | Result                         |
  * | ------------------ | -------------------- | ------------------------------ |
  * | webkit, chromium   | both                 | nothing                        |
- * | webkit, chromium   | chromium             | names webkit with its reason,  |
- * |                    |                      | then the advice                |
+ * | webkit, chromium   | chromium             | the advice, then webkit with   |
+ * |                    |                      | its reason stood in            |
  * | webkit, chromium   | none                 | names both, each with its      |
  * |                    |                      | reason                         |
  * | none               | none                 | nothing                        |
@@ -76,12 +83,16 @@ export async function browsersNotStarting(
   const reasons = await Promise.all(engines.map(start));
   const failing = engines.flatMap((engine, index) => {
     const reason = reasons[index];
-    return reason === undefined ? [] : [`${engine}: ${reason}`];
+    if (reason === undefined) {
+      return [];
+    }
+    const lines = reason.split('\n').map((line) => `${REASON_INDENT}${line}`);
+    return [`${engine}:`, ...lines];
   });
   if (failing.length === 0) {
     return undefined;
   }
-  return ['The browsers of the tests do not start.', ...failing, ADVICE].join('\n');
+  return ['The browsers of the tests do not start.', ADVICE, ...failing].join('\n');
 }
 
 /** Whether a value is a browser of Playwright, which can be started. */
@@ -97,7 +108,8 @@ function isBrowserType(value: unknown): value is BrowserType {
 /**
  * Starts the browser of an engine as the tests start it, headless, and
  * closes it again. Returns why it did not start, or nothing where it did; a
- * browser that started and fails to close counts as started.
+ * browser that started and fails to close, or does not close in time,
+ * counts as started.
  */
 async function startBrowser(engine: string): Promise<string | undefined> {
   const browser: unknown = (browsers as Readonly<Record<string, unknown>>)[engine];
@@ -110,10 +122,18 @@ async function startBrowser(engine: string): Promise<string | undefined> {
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+  // It started, which is what is asked; closing it is no part of that, and
+  // neither a failure nor a hang of it holds the tests up.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((done) => {
+    timer = setTimeout(done, LAUNCH_TIMEOUT_MS);
+  });
   try {
-    await started.close();
+    await Promise.race([started.close(), late]);
   } catch {
-    // It started, which is what is asked; closing it is no part of that.
+    // As above: the browser started.
+  } finally {
+    clearTimeout(timer);
   }
   return undefined;
 }
