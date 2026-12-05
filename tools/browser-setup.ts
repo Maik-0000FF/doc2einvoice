@@ -6,28 +6,23 @@
 // Playwright gives, which names a missing executable. Two things are told
 // apart: the browsers of the Nix shell belonging to another Playwright than
 // the one installed from package.json, which a `nix flake update` brings
-// about; and the browsers not being installed at all, as on a machine
-// without the Nix shell before `npm run browsers:install`. Only the tests in
+// about; and a browser that does not start, as on a machine without the
+// Nix shell before `npm run browsers:install`. Each engine is started once
+// as the tests start it, headless, so that it is the browser they use that
+// is tried, whichever parts of it are installed. Only the tests in
 // a real browser load this, so that the other commands of Vite run on
 // whatever browsers the machine has. Which engines the tests run in is
 // checked when the configuration loads (vite.config.ts), for every command:
 // the browsers of the tests are made from that list, and a wrong name there
 // is a mistake in the repository, not in the machine it runs on.
 
-import { existsSync } from 'node:fs';
 import process from 'node:process';
 
-import { chromium, firefox, webkit } from 'playwright';
+import * as browsers from 'playwright';
+import type { BrowserType } from 'playwright';
 import playwright from 'playwright/package.json' with { type: 'json' };
 
 import manifest from '../package.json' with { type: 'json' };
-
-/** The browsers of Playwright, by the names the manifest gives the engines. */
-const BROWSERS: Readonly<Record<string, { executablePath: () => string }>> = {
-  chromium,
-  firefox,
-  webkit,
-};
 
 /**
  * What is wrong between the version of the browsers of the shell and the
@@ -53,9 +48,9 @@ export function versionMismatch(shell: string | undefined, installed: string): s
 }
 
 /**
- * What is missing of the browsers of the engines, if anything.
+ * Which browsers of the engines do not start, if any, and what to do.
  *
- * | Engines            | Installed          | Result                         |
+ * | Engines            | Start              | Result                         |
  * | ------------------ | ------------------ | ------------------------------ |
  * | webkit, chromium   | both               | nothing                        |
  * | webkit, chromium   | chromium           | names webkit and how to        |
@@ -63,31 +58,51 @@ export function versionMismatch(shell: string | undefined, installed: string): s
  * | webkit, chromium   | none               | names both                     |
  * | none               | none               | nothing                        |
  */
-export function missingBrowsers(
+export async function browsersNotStarting(
   engines: readonly string[],
-  installed: (engine: string) => boolean,
-): string | undefined {
-  const missing = engines.filter((engine) => !installed(engine));
-  if (missing.length === 0) {
+  starts: (engine: string) => Promise<boolean>,
+): Promise<string | undefined> {
+  const started = await Promise.all(engines.map(starts));
+  const failing = engines.filter((_engine, index) => started[index] !== true);
+  if (failing.length === 0) {
     return undefined;
   }
   return (
-    `The browsers of the tests are not installed: ${missing.join(', ')}. ` +
+    `The browsers of the tests do not start: ${failing.join(', ')}. ` +
     'Install them with `npm run browsers:install`, or work in the Nix shell, which brings them.'
   );
 }
 
-/** Whether the browser of an engine is where Playwright looks for it. */
-function browserInstalled(engine: string): boolean {
-  const browser = BROWSERS[engine];
-  return browser !== undefined && existsSync(browser.executablePath());
+/** Whether a value is a browser of Playwright, which can be started. */
+function isBrowserType(value: unknown): value is BrowserType {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'launch' in value &&
+    typeof value.launch === 'function'
+  );
+}
+
+/** Whether the browser of an engine starts as the tests start it. */
+async function browserStarts(engine: string): Promise<boolean> {
+  const browser: unknown = (browsers as Readonly<Record<string, unknown>>)[engine];
+  if (!isBrowserType(browser)) {
+    return false;
+  }
+  try {
+    const started = await browser.launch({ headless: true });
+    await started.close();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Run by Vitest once before the tests in a real browser. */
-export default function setup(): void {
+export default async function setup(): Promise<void> {
   const wrong =
     versionMismatch(process.env[manifest.config.playwrightVersionVariable], playwright.version) ??
-    missingBrowsers(manifest.config.browserEngines, browserInstalled);
+    (await browsersNotStarting(manifest.config.browserEngines, browserStarts));
   if (wrong !== undefined) {
     throw new Error(wrong);
   }

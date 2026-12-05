@@ -89,16 +89,33 @@
           # expects; tools/browser-setup.ts compares the two before the
           # tests in a real browser and names a difference, which a
           # `nix flake update` brings about. vite.config.ts checks the list
-          # of engines when it loads; the shell takes it as it is.
+          # of engines when it loads.
           inherit (manifest.config) browserEngines;
-          withEngine = engine: lib.elem engine browserEngines;
-          playwrightBrowsers = pkgs.playwright-driver.browsers.override {
-            withChromium = withEngine "chromium";
-            withChromiumHeadlessShell = withEngine "chromium";
-            withFirefox = withEngine "firefox";
-            withWebkit = withEngine "webkit";
-            withFfmpeg = false;
+          # Which switches of the browsers of nixpkgs bring each engine. A
+          # name of package.json this does not know stops the shell, instead
+          # of leaving its engine without a browser.
+          engineSwitches = {
+            chromium = [
+              "withChromium"
+              "withChromiumHeadlessShell"
+            ];
+            firefox = [ "withFirefox" ];
+            webkit = [ "withWebkit" ];
           };
+          unknownEngines = lib.filter (engine: !(engineSwitches ? ${engine})) browserEngines;
+          switchesOn = lib.concatMap (engine: engineSwitches.${engine}) browserEngines;
+          playwrightBrowsers =
+            if unknownEngines != [ ] then
+              throw "config.browserEngines in package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}"
+            else
+              pkgs.playwright-driver.browsers.override (
+                lib.genAttrs (lib.concatLists (lib.attrValues engineSwitches)) (
+                  switch: lib.elem switch switchesOn
+                )
+                // {
+                  withFfmpeg = false;
+                }
+              );
         in
         {
           default = pkgs.mkShell {

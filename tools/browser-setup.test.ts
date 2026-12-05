@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The tables of versionMismatch and missingBrowsers (browser-setup.ts), row by row.
+// The tables of versionMismatch and browsersNotStarting (browser-setup.ts), row by row.
 
 import { describe, expect, it } from 'vitest';
 
-import { missingBrowsers, versionMismatch } from './browser-setup.ts';
+import { browsersNotStarting, versionMismatch } from './browser-setup.ts';
 
 const INSTALLED = '1.60.0';
 
@@ -25,29 +25,29 @@ describe('versionMismatch', () => {
   });
 });
 
-describe('missingBrowsers', () => {
+describe('browsersNotStarting', () => {
   const ENGINES = ['webkit', 'chromium'];
   const only =
-    (...installed: string[]) =>
-    (engine: string): boolean =>
-      installed.includes(engine);
+    (...starting: string[]) =>
+    (engine: string): Promise<boolean> =>
+      Promise.resolve(starting.includes(engine));
 
-  it('finds nothing missing where every browser is installed', () => {
-    expect(missingBrowsers(ENGINES, only('webkit', 'chromium'))).toBeUndefined();
+  it('finds nothing wrong where every browser starts', async () => {
+    expect(await browsersNotStarting(ENGINES, only('webkit', 'chromium'))).toBeUndefined();
   });
 
-  it('names the browser missing and how to install it', () => {
-    const said = missingBrowsers(ENGINES, only('chromium'));
+  it('names the browser that does not start and how to install it', async () => {
+    const said = await browsersNotStarting(ENGINES, only('chromium'));
     expect(said).toContain('webkit');
     expect(said).not.toContain('chromium');
     expect(said).toContain('npm run browsers:install');
   });
 
-  it('names every browser missing', () => {
-    expect(missingBrowsers(ENGINES, only())).toContain('webkit, chromium');
+  it('names every browser that does not start', async () => {
+    expect(await browsersNotStarting(ENGINES, only())).toContain('webkit, chromium');
   });
 
-  it('finds nothing missing without engines', () => {
-    expect(missingBrowsers([], only())).toBeUndefined();
+  it('finds nothing wrong without engines', async () => {
+    expect(await browsersNotStarting([], only())).toBeUndefined();
   });
 });
