@@ -28,6 +28,8 @@
 // |                                           | made after                        |
 // | the rows drawn anew while the menu is     | stays open, the focus on its      |
 // | open, its row still there                 | entry                             |
+// | what its entries do made anew as objects  | stays open                        |
+// | of the same form                          |                                   |
 // | the row goes while the menu is open       | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | no row is left to take the focus          | the owner told                    |
@@ -331,6 +333,23 @@ describe('Tree and how its menu opens and closes', () => {
     expect(target.querySelector('.menu')).toBeNull();
     expect(made).toHaveLength(before);
     expect(document.activeElement).toBe(drawn()[1]);
+  });
+
+  it('stays open where what its entries do is made anew as objects of the same form', async () => {
+    if (menu !== undefined) {
+      menu = {
+        ...menu,
+        entries: () => [{ kind: 'item', id: { kind: 'delete' }, label: 'Delete', disabled: false }],
+      };
+    }
+    flushSync();
+    rightClick(drawn()[1]);
+    rows = rows.map((each) => ({ ...each }));
+    flushSync();
+    await settle();
+
+    expect(menuItems()).toHaveLength(1);
+    expect(document.activeElement).toBe(menuItems()[0]);
   });
 
   it('stays open while the rows are drawn anew and its row is still there', async () => {

@@ -34,7 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // changes, so that it never offers what the row offered before. It stays
   // open while the tree is drawn anew around it and while its entries only
   // become available or not, as while a change is sent. It closes where
-  // its entries are named or ordered otherwise, so that no other entry
+  // its entries take another shape (`shapeOf`), so that no other entry
   // comes to stand where the focus is, and where the owner gives another
   // revision, which says that a key may name another row. Where the focus
   // goes when it closes is the menu's to say (Menu.svelte); the tree hands
@@ -59,9 +59,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the rows or the menu drawn anew, its  | stays open, with the     | on the entry it was   |
   // | row still there                       | entries made anew        | on                    |
   // | its entries available or not anew,    | stays open               | on the entry it was   |
-  // | named and ordered as before           |                          | on                    |
-  // | its entries named or ordered          | closes                   | back on the row       |
-  // | otherwise, more or fewer, or none     |                          |                       |
+  // | of the same shape                     |                          | on                    |
+  // | its entries of another shape, or none | closes                   | back on the row       |
   // | the menu taken away                   | closes                   | back on the row       |
   // | the revision of the rows changed      | closes                   | back on the element   |
   // |                                       |                          | of its row            |
@@ -124,7 +123,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menu at the row it was opened at: the key and the element of that
   // row, the row and the menu as they were then, which name it once the
   // owner took them away, the revision of the rows it was opened at, and
-  // the names of its entries in their order then.
+  // the shape of its entries then.
   // It is taken from the page only once it closed, a turn later: a menu
   // taken down while open would lose the focus it holds in the middle of
   // being taken down. Closed, it keeps neither the row nor the draft.
@@ -135,16 +134,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     readonly row: TreeRow<Id>;
     readonly menu: NonNullable<typeof menu>;
     readonly revision: unknown;
-    readonly names: string;
+    readonly shape: string;
   }>();
   let menuOpen = $state(false);
   // Counts the openings of the menu, so that what its closing leaves for
   // later is done only for the last.
   let openings = 0;
 
-  /** The names of the entries a menu offers, in their order, as one value. */
-  function namesOf(entries: readonly MenuEntry<Choice>[]): string {
-    return JSON.stringify(itemsOf(entries).map((item) => item.label));
+  // The shape of the entries of a menu, as one value: each entry with its
+  // name and what it does, each heading and group with its name, in their
+  // order. Whether an entry is available is no part of it. What an entry
+  // does is taken by its form in JSON: an owner may make it anew, as an
+  // object of its own, each time the entries are made.
+  //
+  // | Entries made anew                          | Shape   |
+  // | ------------------------------------------ | ------- |
+  // | the same, another object for what they do  | same    |
+  // | the same, some now unavailable             | same    |
+  // | an entry named the same that does another  | differs |
+  // | thing                                      |         |
+  // | an entry more, fewer, or in another order  | differs |
+  // | a heading or a group named otherwise       | differs |
+  function shapeOf(entries: readonly MenuEntry<Choice>[]): string {
+    const shape = (entry: MenuEntry<Choice>): unknown[] => {
+      switch (entry.kind) {
+        case 'item':
+          return [entry.kind, entry.label, entry.id];
+        case 'separator':
+          return [entry.kind];
+        case 'heading':
+          return [entry.kind, entry.label];
+        case 'group':
+          return [entry.kind, entry.label, entry.items.map(shape)];
+      }
+    };
+    return JSON.stringify(entries.map(shape));
   }
 
   // The row of the open menu as it is drawn now; none where it went, or
@@ -156,15 +180,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   // The entries of the open menu, made for its row as it is now: none
-  // where the row or the menu went or the entries are named or ordered
-  // otherwise, which closes it, and none while it is closed, so that no
+  // where the row or the menu went or the entries took another shape,
+  // which closes it, and none while it is closed, so that no
   // row's entries are made before they are asked for.
   const menuEntries: readonly MenuEntry<Choice>[] = $derived.by(() => {
     if (!menuOpen || menuRow === undefined || menu === undefined) {
       return [];
     }
     const entries = menu.entries(menuRow.id);
-    return namesOf(entries) === menuAt?.names ? entries : [];
+    return shapeOf(entries) === menuAt?.shape ? entries : [];
   });
 
   let list = $state<HTMLElement>();
@@ -240,7 +264,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         row,
         menu,
         revision: menu.revision,
-        names: namesOf(entries),
+        shape: shapeOf(entries),
       };
       menuOpen = true;
     });

@@ -21,6 +21,8 @@
 // | an entry comes before the one with the    | closed, the focus on the row: no  |
 // | focus                                     | other entry comes under it        |
 // | the entry with the focus goes             | closed, the focus on the row      |
+// | an entry named the same comes to do       | closed, nothing chosen            |
+// | another thing                             |                                   |
 // | the row of the menu goes while it is open | closed, the focus on the row now  |
 // |                                           | at its place                      |
 // | closed                                    | nothing of it left in the page    |
@@ -47,6 +49,8 @@ let rows = $state<TreeRow<string>[]>([]);
 // chosen, with its row.
 let offered = $state<string[]>([]);
 let unavailable = $state(false);
+// What tells what the entries do apart from what they did before.
+let doing = $state('');
 let chosen: [string, string][];
 // What the rows stand for; another value says that a key may name another row.
 let revision = $state(0);
@@ -92,6 +96,7 @@ beforeEach(() => {
   rows = ['Invoice', 'Seller', 'Buyer'].map((label) => row(label));
   offered = ['Add', 'Delete'];
   unavailable = false;
+  doing = '';
   chosen = [];
   revision = 0;
   component = mount(Tree, {
@@ -104,7 +109,12 @@ beforeEach(() => {
       menu: {
         label: (each: TreeRow<unknown>) => `Actions for ${each.label}`,
         entries: (): MenuEntry<unknown>[] =>
-          offered.map((label) => ({ kind: 'item', id: label, label, disabled: unavailable })),
+          offered.map((label) => ({
+            kind: 'item',
+            id: `${label}${doing}`,
+            label,
+            disabled: unavailable,
+          })),
         onchoose: (id: unknown, choice: unknown) => {
           chosen.push([String(id), String(choice)]);
         },
@@ -208,6 +218,19 @@ describe('the menu of a row', () => {
     offered = ['Add', 'Restore', 'Delete'];
     await settled();
     await settled();
+    expect(openMenu()).toBeNull();
+    expect(chosen).toEqual([]);
+    expect(focused()).toBe('Seller');
+  });
+
+  it('closes when an entry named the same comes to do another thing', async () => {
+    await userEvent.click(rowNamed('Seller'), { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{ArrowDown}');
+    doing = ' anew';
+    await settled();
+    await settled();
+    await userEvent.keyboard('{Enter}');
     expect(openMenu()).toBeNull();
     expect(chosen).toEqual([]);
     expect(focused()).toBe('Seller');

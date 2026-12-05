@@ -7,7 +7,7 @@ import process from 'node:process';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { playwright } from '@vitest/browser-playwright';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import type { BrowserInstanceOption } from 'vitest/node';
 
 import manifest from './package.json' with { type: 'json' };
@@ -116,7 +116,7 @@ export default defineConfig({
         test: {
           name: 'components',
           include: [RUNE_TESTS],
-          exclude: [BROWSER_TESTS],
+          exclude: [...configDefaults.exclude, BROWSER_TESTS],
           environment: 'jsdom',
         },
       },
