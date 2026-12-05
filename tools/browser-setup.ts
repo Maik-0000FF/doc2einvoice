@@ -47,30 +47,41 @@ export function versionMismatch(shell: string | undefined, installed: string): s
   );
 }
 
+/** How long a browser may take to start before it counts as not starting. */
+const LAUNCH_TIMEOUT_MS = 30_000;
+
+/** What to do where a browser does not start, after the reasons Playwright gives. */
+const ADVICE =
+  'Without the Nix shell, `npm run browsers:install` installs the browsers; on Debian ' +
+  'and Ubuntu, `npm run browsers:install -- --with-deps` also installs the system ' +
+  'libraries they need. In the Nix shell, the reason above says what is wrong.';
+
 /**
- * Which browsers of the engines do not start, if any, and what to do.
+ * Which browsers of the engines do not start, if any, each with the reason
+ * Playwright gives, and what to do.
  *
- * | Engines            | Start              | Result                         |
- * | ------------------ | ------------------ | ------------------------------ |
- * | webkit, chromium   | both               | nothing                        |
- * | webkit, chromium   | chromium           | names webkit and how to        |
- * |                    |                    | install it                     |
- * | webkit, chromium   | none               | names both                     |
- * | none               | none               | nothing                        |
+ * | Engines            | Start                | Result                         |
+ * | ------------------ | -------------------- | ------------------------------ |
+ * | webkit, chromium   | both                 | nothing                        |
+ * | webkit, chromium   | chromium             | names webkit with its reason,  |
+ * |                    |                      | then the advice                |
+ * | webkit, chromium   | none                 | names both, each with its      |
+ * |                    |                      | reason                         |
+ * | none               | none                 | nothing                        |
  */
 export async function browsersNotStarting(
   engines: readonly string[],
-  starts: (engine: string) => Promise<boolean>,
+  start: (engine: string) => Promise<string | undefined>,
 ): Promise<string | undefined> {
-  const started = await Promise.all(engines.map(starts));
-  const failing = engines.filter((_engine, index) => started[index] !== true);
+  const reasons = await Promise.all(engines.map(start));
+  const failing = engines.flatMap((engine, index) => {
+    const reason = reasons[index];
+    return reason === undefined ? [] : [`${engine}: ${reason}`];
+  });
   if (failing.length === 0) {
     return undefined;
   }
-  return (
-    `The browsers of the tests do not start: ${failing.join(', ')}. ` +
-    'Install them with `npm run browsers:install`, or work in the Nix shell, which brings them.'
-  );
+  return ['The browsers of the tests do not start.', ...failing, ADVICE].join('\n');
 }
 
 /** Whether a value is a browser of Playwright, which can be started. */
@@ -83,26 +94,35 @@ function isBrowserType(value: unknown): value is BrowserType {
   );
 }
 
-/** Whether the browser of an engine starts as the tests start it. */
-async function browserStarts(engine: string): Promise<boolean> {
+/**
+ * Starts the browser of an engine as the tests start it, headless, and
+ * closes it again. Returns why it did not start, or nothing where it did; a
+ * browser that started and fails to close counts as started.
+ */
+async function startBrowser(engine: string): Promise<string | undefined> {
   const browser: unknown = (browsers as Readonly<Record<string, unknown>>)[engine];
   if (!isBrowserType(browser)) {
-    return false;
+    return 'Playwright knows no browser of this name.';
+  }
+  let started: Awaited<ReturnType<BrowserType['launch']>>;
+  try {
+    started = await browser.launch({ headless: true, timeout: LAUNCH_TIMEOUT_MS });
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
   }
   try {
-    const started = await browser.launch({ headless: true });
     await started.close();
-    return true;
   } catch {
-    return false;
+    // It started, which is what is asked; closing it is no part of that.
   }
+  return undefined;
 }
 
 /** Run by Vitest once before the tests in a real browser. */
 export default async function setup(): Promise<void> {
   const wrong =
     versionMismatch(process.env[manifest.config.playwrightVersionVariable], playwright.version) ??
-    (await browsersNotStarting(manifest.config.browserEngines, browserStarts));
+    (await browsersNotStarting(manifest.config.browserEngines, startBrowser));
   if (wrong !== undefined) {
     throw new Error(wrong);
   }

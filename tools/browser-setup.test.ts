@@ -27,24 +27,27 @@ describe('versionMismatch', () => {
 
 describe('browsersNotStarting', () => {
   const ENGINES = ['webkit', 'chromium'];
+  const REASON = 'Executable does not exist';
   const only =
     (...starting: string[]) =>
-    (engine: string): Promise<boolean> =>
-      Promise.resolve(starting.includes(engine));
+    (engine: string): Promise<string | undefined> =>
+      Promise.resolve(starting.includes(engine) ? undefined : REASON);
 
   it('finds nothing wrong where every browser starts', async () => {
     expect(await browsersNotStarting(ENGINES, only('webkit', 'chromium'))).toBeUndefined();
   });
 
-  it('names the browser that does not start and how to install it', async () => {
+  it('names the browser that does not start with its reason, then the advice', async () => {
     const said = await browsersNotStarting(ENGINES, only('chromium'));
-    expect(said).toContain('webkit');
-    expect(said).not.toContain('chromium');
-    expect(said).toContain('npm run browsers:install');
+    expect(said).toContain(`webkit: ${REASON}`);
+    expect(said).not.toContain('chromium:');
+    expect(said).toContain('npm run browsers:install -- --with-deps');
   });
 
-  it('names every browser that does not start', async () => {
-    expect(await browsersNotStarting(ENGINES, only())).toContain('webkit, chromium');
+  it('names every browser that does not start, each with its reason', async () => {
+    const said = await browsersNotStarting(ENGINES, only());
+    expect(said).toContain(`webkit: ${REASON}`);
+    expect(said).toContain(`chromium: ${REASON}`);
   });
 
   it('finds nothing wrong without engines', async () => {

@@ -102,11 +102,15 @@
             firefox = [ "withFirefox" ];
             webkit = [ "withWebkit" ];
           };
-          unknownEngines = lib.filter (engine: !(engineSwitches ? ${engine})) browserEngines;
+          # Every engine package.json knows of must have its switches here, the
+          # ones the tests run in among them.
+          unknownEngines = lib.filter (engine: !(engineSwitches ? ${engine})) (
+            lib.unique (manifest.config.playwrightEngines ++ browserEngines)
+          );
           switchesOn = lib.concatMap (engine: engineSwitches.${engine}) browserEngines;
           playwrightBrowsers =
             if unknownEngines != [ ] then
-              throw "config.browserEngines in package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}"
+              throw "package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}"
             else
               pkgs.playwright-driver.browsers.override (
                 lib.genAttrs (lib.concatLists (lib.attrValues engineSwitches)) (
