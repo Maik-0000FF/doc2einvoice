@@ -63,7 +63,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     fieldText,
     keyOf,
     marksOf,
-    occurrenceLayout,
     takeOverOf,
     occurrencesOf,
     originOf,
@@ -757,11 +756,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // from then on, as where "Add" was chosen in it; deleting asks first, as
   // the buttons in the form do. The row names the section, so what adding
   // offers stands under the name of what its entries do. The keys of the
-  // rows count occurrences by their place, so the draft and its occurrences
-  // say when a key may name another row: an open menu closes then, and
-  // stays open while a value changes.
+  // rows count occurrences by their place, and an occurrence exchanged for
+  // another at the same place looks like a changed value; so every change
+  // of the draft may make a key name another row, and an open menu closes
+  // with it. It stays open while the outline is drawn anew for anything
+  // else, as while the PDF scrolls or a check finishes.
   const outlineRevision = $derived(
-    draft === undefined ? undefined : JSON.stringify([draft.id, occurrenceLayout(draft.slots)]),
+    draft === undefined ? undefined : JSON.stringify([draft.id, draft.revision]),
   );
   const outlineMenu = $derived({
     revision: outlineRevision,

@@ -35,7 +35,8 @@ const BROWSER_TESTS = 'src/**/*.browser.test.svelte.ts';
 type Engine = BrowserInstanceOption['browser'];
 
 // The manifest names the engines Playwright brings and those the tests run
-// in. The Nix shell checks them by the same rules (flake.nix).
+// in. They are checked here alone; the Nix shell installs the browsers of
+// the list as it is.
 //
 // | Known                | Engines              | Result                      |
 // | -------------------- | -------------------- | --------------------------- |

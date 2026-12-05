@@ -17,7 +17,6 @@ import {
   fieldText,
   keyOf,
   marksOf,
-  occurrenceLayout,
   occurrencesOf,
   originOf,
   pagesOf,
@@ -94,49 +93,6 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     ...part,
   };
 }
-
-// The table of occurrenceLayout (slots.ts), row by row.
-describe('occurrenceLayout', () => {
-  const ITEM_PRICE = 146;
-  const lines = [
-    slot({}),
-    slot({ number: ITEM_NAME, within: [line(0)] }),
-    slot({ number: ITEM_NAME, within: [line(1)] }),
-  ];
-  const layout = occurrenceLayout(lines);
-
-  it('stays the same when a value changes', () => {
-    const changed = lines.map((each) => ({ ...each, entries: [entry({ text: 'other' })] }));
-    expect(occurrenceLayout(changed)).toBe(layout);
-    expect(occurrenceLayout(lines.map((each) => ({ ...each, entries: [] })))).toBe(layout);
-  });
-
-  it('stays the same when a field comes or goes within an occurrence', () => {
-    expect(occurrenceLayout([...lines, slot({ number: ITEM_PRICE, within: [line(1)] })])).toBe(
-      layout,
-    );
-    // The invoice itself is no occurrence: its last field going changes nothing.
-    expect(occurrenceLayout(lines.slice(1))).toBe(layout);
-  });
-
-  it('stays the same when the places are listed in another order', () => {
-    expect(occurrenceLayout([...lines].reverse())).toBe(layout);
-  });
-
-  it('differs when an occurrence comes', () => {
-    expect(occurrenceLayout([...lines, slot({ number: ITEM_NAME, within: [line(2)] })])).not.toBe(
-      layout,
-    );
-  });
-
-  it('differs when an occurrence goes and those after it are counted anew', () => {
-    expect(occurrenceLayout(lines.slice(0, 2))).not.toBe(layout);
-  });
-
-  it('is empty without places', () => {
-    expect(occurrenceLayout([])).toBe('');
-  });
-});
 
 describe('keyOf and occurrencesOf', () => {
   it('tell every place apart and name its occurrences as the draft does', () => {
