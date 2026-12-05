@@ -289,9 +289,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     });
     openings += 1;
     // The entries are made again for the menu as it is drawn; where they are
-    // none by then, it does not open, and the tree does not take it as open.
+    // none by then, it does not open, and the tree does not take it as open
+    // and takes it from the page again.
     if (menuView?.openMenu() !== true) {
       menuOpen = false;
+      menuAt = undefined;
       return false;
     }
     return true;

@@ -35,8 +35,9 @@
 // | no row is left to take the focus          | the owner told                    |
 // | the entry chosen takes the row of the     | closed, the focus on the row now  |
 // | menu                                      | at its place                      |
-// | its entries none by the time it is drawn  | not taken as open, the click left |
-// |                                           | to the window, no entry made after|
+// | its entries none by the time it is drawn  | not taken as open and taken from  |
+// |                                           | the page, the click left to the   |
+// |                                           | window, no entry made after       |
 // | the menu closed and opened again before   | stays drawn and open              |
 // | it was taken from the page                |                                   |
 // | the revision of the rows changes while    | closed, the focus on its row      |
@@ -486,6 +487,7 @@ describe('Tree and how its menu opens and closes', () => {
     flushSync();
     expect(event.defaultPrevented).toBe(false);
     expect(menuItems()).toHaveLength(0);
+    expect(target.querySelector('.menu')).toBeNull();
     expect(made).toHaveLength(before);
   });
 
