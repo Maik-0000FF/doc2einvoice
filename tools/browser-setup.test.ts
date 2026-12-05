@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { browsersNotStarting, versionMismatch } from './browser-setup.ts';
+import { ADVICE, browsersNotStarting, REASON_INDENT, versionMismatch } from './browser-setup.ts';
 
 const INSTALLED = '1.60.0';
 
@@ -39,8 +39,8 @@ describe('browsersNotStarting', () => {
 
   it('gives the advice first, then the browser that does not start with its reason', async () => {
     const lines = (await browsersNotStarting(ENGINES, only('chromium')))?.split('\n') ?? [];
-    expect(lines[1]).toContain('npm run browsers:install -- --with-deps');
-    expect(lines.slice(2)).toEqual(['webkit:', `    ${REASON}`]);
+    expect(lines[1]).toBe(ADVICE);
+    expect(lines.slice(2)).toEqual(['webkit:', `${REASON_INDENT}${REASON}`]);
   });
 
   it('stands every line of a reason in, below the name of its browser', async () => {
@@ -48,7 +48,7 @@ describe('browsersNotStarting', () => {
       (await browsersNotStarting(['webkit'], () => Promise.resolve('first\nsecond')))?.split(
         '\n',
       ) ?? [];
-    expect(lines.slice(2)).toEqual(['webkit:', '    first', '    second']);
+    expect(lines.slice(2)).toEqual(['webkit:', `${REASON_INDENT}first`, `${REASON_INDENT}second`]);
   });
 
   it('names every browser that does not start', async () => {

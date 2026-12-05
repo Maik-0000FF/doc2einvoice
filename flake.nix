@@ -110,7 +110,7 @@
           switchesOn = lib.concatMap (engine: engineSwitches.${engine}) browserEngines;
           playwrightBrowsers =
             if unknownEngines != [ ] then
-              throw "package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}"
+              throw "package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}. Take them out of config.playwrightEngines, or give them their switches in engineSwitches."
             else
               pkgs.playwright-driver.browsers.override (
                 lib.genAttrs (lib.concatLists (lib.attrValues engineSwitches)) (

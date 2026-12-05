@@ -54,13 +54,13 @@ export function versionMismatch(shell: string | undefined, installed: string): s
 const LAUNCH_TIMEOUT_MS = 30_000;
 
 /** What to do where a browser does not start, after the reasons Playwright gives. */
-const ADVICE =
+export const ADVICE =
   'Without the Nix shell, `npm run browsers:install` installs the browsers; on Debian ' +
   'and Ubuntu, `npm run browsers:install -- --with-deps` also installs the system ' +
   'libraries they need. In the Nix shell, the reason below says what is wrong.';
 
 /** What each line of the reason of an engine stands in by, below its name. */
-const REASON_INDENT = '    ';
+export const REASON_INDENT = '    ';
 
 /**
  * Which browsers of the engines do not start, if any: what to do first, so
@@ -117,13 +117,19 @@ async function startBrowser(engine: string): Promise<string | undefined> {
     return 'Playwright knows no browser of this name.';
   }
   let started: Awaited<ReturnType<BrowserType['launch']>>;
+  // Headless, as the provider in vite.config.ts starts the browsers, which
+  // gives them no other option; where it comes to give one, this has to
+  // follow it.
   try {
     started = await browser.launch({ headless: true, timeout: LAUNCH_TIMEOUT_MS });
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
   // It started, which is what is asked; closing it is no part of that, and
-  // neither a failure nor a hang of it holds the tests up.
+  // neither a failure nor a hang of it holds the tests up. A browser that
+  // does not close in time is left as it is: Playwright takes the browsers
+  // it started down when the process ends, and such a hang is rare enough
+  // not to be worth more.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<void>((done) => {
     timer = setTimeout(done, LAUNCH_TIMEOUT_MS);
