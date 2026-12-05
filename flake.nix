@@ -89,16 +89,37 @@
           # expects; tools/browser-setup.ts compares the two before the
           # tests in a real browser and names a difference, which a
           # `nix flake update` brings about. vite.config.ts checks the list
-          # of engines when it loads; the shell takes it as it is.
+          # of engines when it loads.
           inherit (manifest.config) browserEngines;
-          withEngine = engine: lib.elem engine browserEngines;
-          playwrightBrowsers = pkgs.playwright-driver.browsers.override {
-            withChromium = withEngine "chromium";
-            withChromiumHeadlessShell = withEngine "chromium";
-            withFirefox = withEngine "firefox";
-            withWebkit = withEngine "webkit";
-            withFfmpeg = false;
+          # Which switches of the browsers of nixpkgs bring each engine. A
+          # name of package.json this does not know stops the shell, instead
+          # of leaving its engine without a browser.
+          engineSwitches = {
+            chromium = [
+              "withChromium"
+              "withChromiumHeadlessShell"
+            ];
+            firefox = [ "withFirefox" ];
+            webkit = [ "withWebkit" ];
           };
+          # Every engine package.json knows of must have its switches here, the
+          # ones the tests run in among them.
+          unknownEngines = lib.filter (engine: !(engineSwitches ? ${engine})) (
+            lib.unique (manifest.config.playwrightEngines ++ browserEngines)
+          );
+          switchesOn = lib.concatMap (engine: engineSwitches.${engine}) browserEngines;
+          playwrightBrowsers =
+            if unknownEngines != [ ] then
+              throw "package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}. Take them out of config.playwrightEngines, or give them their switches in engineSwitches."
+            else
+              pkgs.playwright-driver.browsers.override (
+                lib.genAttrs (lib.concatLists (lib.attrValues engineSwitches)) (
+                  switch: lib.elem switch switchesOn
+                )
+                // {
+                  withFfmpeg = false;
+                }
+              );
         in
         {
           default = pkgs.mkShell {
