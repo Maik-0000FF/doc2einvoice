@@ -18,16 +18,17 @@
 // | typed back to the text reported while it  | no tick, nothing selected         |
 // | waits, the owner took it                  |                                   |
 // | taken from the page while it waits        | the late answer throws nothing    |
-// | Escape while it waits, the owner took it  | no tick, nothing said; the value  |
-// | late                                      | the owner holds then              |
-// | Escape while it waits, the same text      | reported again                    |
-// | typed and sent again                      |                                   |
+// | Escape while it waits                     | the text sent shown again, the    |
+// |                                           | circle stays; its answer ticks    |
+// |                                           | and is said                       |
+// | Escape while it waits, then Enter         | nothing reported again            |
+// | the old value typed back while it waits   | reported as a new report; the     |
+// | and confirmed                             | first answer ends no waiting, the |
+// |                                           | field ends at the old value       |
 // | the time of the tick over                 | no mark                           |
 // | Enter twice on the text it waits for      | reported once                     |
 // | typed back to the text sent, the owner    | the value shown: leaving reports  |
 // | refused it                                | nothing again                     |
-// | the same text sent again after Escape,    | still waiting: the circle stays   |
-// | the answer to the first arriving          |                                   |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -213,31 +214,26 @@ describe('TextField and what became of a value', () => {
     expect(target.querySelector('input')).toBeNull();
   });
 
-  it('stays quiet at a late answer to a value given up with Escape', async () => {
-    const said = document.querySelector(`.${ANNOUNCER_CLASS}`);
-    if (said !== null) {
-      said.textContent = '';
-    }
+  it('shows the text sent again at Escape while it waits, and ticks at its answer', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('3{Escape}');
+    await settled();
+    expect(field().value).toBe(NEW);
+    expect(mark()).toBe('sending');
     arrive(true);
     await settled();
     await settled();
-    expect(mark()).toBeUndefined();
-    // The owner took it after all: the field shows what the owner holds.
-    expect(field().value).toBe(NEW);
-    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? '').toBe('');
+    expect(mark()).toBe('taken');
+    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
 
-  it('sends the same text again after Escape gave it up', async () => {
+  it('reports nothing again at Enter after Escape while it waits', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}');
-    await typeNew();
-    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}{Enter}');
     await settled();
-    expect(reported).toEqual([NEW, NEW]);
+    expect(reported).toEqual([NEW]);
     arrive(true);
   });
 
@@ -262,19 +258,20 @@ describe('TextField and what became of a value', () => {
     expect(reported).toEqual([NEW]);
   });
 
-  it('keeps waiting for the text sent again after Escape when the first answer arrives', async () => {
+  it('reports the old value typed back while it waits as a new report, and ends at it', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('{Escape}');
-    await typeNew();
-    await userEvent.keyboard('{Enter}');
+    await userEvent.clear(field());
+    await userEvent.keyboard(`${START}{Enter}`);
+    expect(reported).toEqual([NEW, START]);
     answers[0]?.(true);
     await settled();
     await settled();
     expect(mark()).toBe('sending');
-    arrive(true);
+    answers[1]?.(true);
     await settled();
     await settled();
+    expect(field().value).toBe(START);
     expect(mark()).toBe('taken');
   });
 
