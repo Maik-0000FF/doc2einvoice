@@ -15,13 +15,16 @@
 // | typed on while it waits, the owner took   | no mark                           |
 // | the first text                            |                                   |
 // | typed on while it waits                   | the circle stays until the answer |
-// | typed back to the text reported while it  | no tick, nothing selected         |
+// | typed back to the text reported while it  | a tick, as after Escape           |
 // | waits, the owner took it                  |                                   |
 // | taken from the page while it waits        | the late answer throws nothing    |
 // | Escape while it waits                     | the text sent shown again, the    |
 // |                                           | circle stays; its answer ticks    |
 // |                                           | and is said                       |
 // | Escape while it waits, then Enter         | nothing reported again            |
+// | Escape while it waits, nothing typed      | nothing reported as given up      |
+// | since                                     |                                   |
+// | Escape while it waits, typed since        | reported as given up once         |
 // | the old value typed back while it waits,  | the field ends at the old value,  |
 // | the first refused, the second taken       | ticked                            |
 // | the same, the first taken, the second     | the field shows what the owner    |
@@ -55,6 +58,8 @@ let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let value = $state(START);
 let reported: string[];
+// How the typing was given up, as the field reports it.
+let reverted: string[];
 // The answers the owner gives, in the order of the reports, let arrive by
 // the case; `arrive` lets the last one arrive.
 let answers: ((took: boolean) => void)[];
@@ -73,6 +78,7 @@ beforeEach(() => {
   document.body.append(target);
   value = START;
   reported = [];
+  reverted = [];
   answers = [];
   component = mount(TextField, {
     target,
@@ -82,6 +88,9 @@ beforeEach(() => {
       },
       label: 'Invoice number',
       taken: TAKEN,
+      onrevert: (how: string) => {
+        reverted.push(how);
+      },
       oncommit: (text: string) => {
         reported.push(text);
         return new Promise<boolean>((resolve) => {
@@ -199,15 +208,14 @@ describe('TextField and what became of a value', () => {
     arrive(true);
   });
 
-  it('shows no tick where the text was typed back to what was reported', async () => {
+  it('ticks where the text was typed back to what was reported, as after Escape', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('3{Backspace}');
     arrive(true);
     await settled();
     await settled();
-    expect(mark()).toBeUndefined();
-    expect(field().selectionStart).toBe(field().selectionEnd);
+    expect(mark()).toBe('taken');
   });
 
   it('lets a late answer leave a field taken from the page alone', async () => {
@@ -235,6 +243,17 @@ describe('TextField and what became of a value', () => {
     await settled();
     expect(mark()).toBe('taken');
     expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
+  });
+
+  it('reports nothing as given up at Escape while it waits and nothing was typed', async () => {
+    await typeNew();
+    await userEvent.keyboard('{Enter}{Escape}');
+    await settled();
+    expect(reverted).toEqual([]);
+    await userEvent.keyboard('3{Escape}');
+    await settled();
+    expect(reverted).toEqual(['escape']);
+    arrive(true);
   });
 
   it('reports nothing again at Enter after Escape while it waits', async () => {

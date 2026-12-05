@@ -12,7 +12,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What is typed is reported when the field is left or Enter is pressed, and
   // once the owner has answered, the field shows what the owner holds then:
   // the text if the owner took it over, the old value if not. Escape brings
-  // the value of the owner back and reports only that the typing was given up.
+  // the value of the owner back, or while the field waits the text it sent,
+  // and reports only that the typing was given up.
   //
   // What the user is typing is never overwritten: a value the owner sets
   // meanwhile is shown once the field is left alone.
@@ -45,8 +46,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | taken                                     | the owner says why at its place           |
   // | the answer, typed on since, the text now  | the text typed stays, waiting ends, no    |
   // | another                                   | mark                                      |
-  // | the answer, typed on since and back to    | the value shown, waiting ends, no tick    |
-  // | the text sent                             |                                           |
+  // | typed on while it waits and back to the   | as if nothing was typed since: the answer |
+  // | text sent                                 | ticks as after Escape                     |
   // | typed while it waits                      | the circle stays until the answer; a tick |
   // |                                           | shown goes                                |
   // | the owner never answers                   | the circle stays: a core that hangs is a  |
@@ -56,6 +57,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Escape while it waits                     | the text sent shown again, still waiting: |
   // |                                           | only what is typed and not sent is given  |
   // |                                           | up, and the answer is shown as any answer |
+  // | Escape while it waits, nothing typed      | nothing happens, nothing reported as      |
+  // | since                                     | given up                                  |
   // | an answer to a report a later one took    | left alone                                |
   // | the place of                              |                                           |
   // | taken from the page while it waits        | the late answer leaves it alone           |
@@ -375,8 +378,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oninput={(event) => {
       text = event.currentTarget.value;
       typed = true;
+      // Only what stands in the field counts: typed back to the text sent,
+      // it is as if nothing was typed since, as after Escape.
       if (waiting !== undefined) {
-        waiting.typedOn = true;
+        waiting.typedOn = text !== waiting.text;
       }
       markView?.hide();
       listOpen = suggestions !== undefined;
@@ -404,11 +409,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
         markView?.hide();
         if (waiting === undefined) {
           showValue();
-        } else {
+          onrevert?.('escape');
+        } else if (waiting.typedOn) {
           text = waiting.text;
           waiting.typedOn = false;
+          onrevert?.('escape');
         }
-        onrevert?.('escape');
       }
     }}
   />
