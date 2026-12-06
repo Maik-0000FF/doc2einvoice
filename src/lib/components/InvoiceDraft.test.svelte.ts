@@ -996,6 +996,73 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(removedTerms).toEqual([1]);
   });
 
+  it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {
+    await drawWith(96, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const search = (): HTMLInputElement | null =>
+      target.querySelector<HTMLInputElement>('input[role="searchbox"]');
+    const labels = (): string[] =>
+      [...target.querySelectorAll('[role="treeitem"] .tree__label')].map((each) =>
+        each.textContent.trim(),
+      );
+    const whole = labels();
+    const field = search();
+    if (field === null) {
+      throw new Error('no search field');
+    }
+
+    field.value = i18n.termName('BT-1').toUpperCase();
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(labels()).toContain(i18n.termName('BT-1'));
+    expect(labels()).not.toContain(i18n.termName('BT-153'));
+    expect(labels().length).toBeLessThan(whole.length);
+    expect(target.querySelector('[role="tree"] mark')?.textContent).toBe(i18n.termName('BT-1'));
+    expect(target.textContent).toContain(i18n.t('draft.outline.found', { count: 1 }));
+
+    field.value = 'no such name';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(labels()).toEqual([]);
+    expect(target.textContent).toContain(i18n.t('draft.outline.foundNone'));
+
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    expect(field.value).toBe('');
+    expect(labels()).toEqual(whole);
+  });
+
+  it('closes and opens every section in the form and the outline from the head', async () => {
+    await drawWith(97, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const headings = (): (string | null)[] =>
+      [...target.querySelectorAll('h3 > [aria-expanded]')].map((each) =>
+        each.getAttribute('aria-expanded'),
+      );
+    const press = (name: string): void => {
+      target.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click();
+      flushSync();
+    };
+
+    press(i18n.t('draft.outline.collapseAll'));
+    expect(headings().length).toBeGreaterThan(1);
+    expect(headings().every((open) => open === 'false')).toBe(true);
+    expect(target.querySelectorAll('[role="treeitem"][aria-expanded="true"]')).toHaveLength(0);
+
+    press(i18n.t('draft.outline.expandAll'));
+    expect(headings().every((open) => open === 'true')).toBe(true);
+  });
+
+  it('switches the filter for problems of the form from the head of the outline', async () => {
+    await drawWith(98, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const problems = (): HTMLButtonElement | null =>
+      target.querySelector<HTMLButtonElement>(
+        `button[aria-label="${i18n.t('draft.filter.problems')}"]`,
+      );
+    expect(problems()?.getAttribute('aria-pressed')).toBe('false');
+    problems()?.click();
+    flushSync();
+    expect(problems()?.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('deletes a field and an occurrence from the menus of their rows in the outline', async () => {
     await drawWith(78, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     /** Opens the menu of the row of the outline named, and chooses an entry. */

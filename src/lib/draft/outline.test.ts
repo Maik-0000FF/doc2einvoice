@@ -10,12 +10,15 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 
 import type { Addition } from './additions.ts';
 import {
+  everySection,
   fieldRowKey,
+  findIn,
   type OutlineChoice,
   outlineEntries,
   type OutlineMenuParts,
   outlineRows,
   type OutlineTarget,
+  searchedRows,
   sectionRowKey,
 } from './outline.ts';
 import { type FormSection, formSections } from './sections.ts';
@@ -114,6 +117,90 @@ describe('outlineRows', () => {
     expect(rows.find((each) => each.key === fieldRowKey('1'))?.expandable).toBe(false);
     // A section the filters left no field in has nothing to open.
     expect(outlineRows(formSections([]), everyOpen)[0]?.expandable).toBe(false);
+  });
+});
+
+// The table of findIn (outline.ts), row by row.
+describe('findIn', () => {
+  it('finds a query without regard to case or the space around it', () => {
+    expect(findIn('Seller name', 'name')).toEqual({ start: 7, end: 11 });
+    expect(findIn('Seller name', 'NAME')).toEqual({ start: 7, end: 11 });
+    expect(findIn('Seller name', '  name ')).toEqual({ start: 7, end: 11 });
+    expect(findIn('Seller name', 'ler na')).toEqual({ start: 3, end: 9 });
+    expect(findIn('name, name', 'name')).toEqual({ start: 0, end: 4 });
+    expect(findIn('BT-1', 'bt-1')).toEqual({ start: 0, end: 4 });
+  });
+
+  it('finds nothing without a query, or where the letters differ', () => {
+    expect(findIn('Seller name', 'buyer')).toBeUndefined();
+    expect(findIn('Seller name', '')).toBeUndefined();
+    expect(findIn('Seller name', '   ')).toBeUndefined();
+    expect(findIn('Straße', 'strasse')).toBeUndefined();
+  });
+
+  it('gives the places of the text where a letter is longer in small letters', () => {
+    expect(findIn('İl', 'l')).toEqual({ start: 1, end: 2 });
+  });
+});
+
+// The table of searchedRows (outline.ts), row by row.
+describe('searchedRows', () => {
+  /** The rows a search leaves, written out, by the identifiers or keys that match. */
+  const searched = (...wanted: string[]): string[] =>
+    searchedRows(SECTIONS, (target) =>
+      target.kind === 'field'
+        ? wanted.includes(target.slot.term?.identifier ?? '')
+        : wanted.includes(target.section.key),
+    ).map((row) => `${'  '.repeat(row.depth)}${row.key}`);
+
+  it('leaves no row where nothing matches', () => {
+    expect(searched()).toEqual([]);
+  });
+
+  it('shows a field under the sections it stands in, closed or not', () => {
+    expect(searched('BT-40')).toEqual([
+      sectionRowKey('invoice/BG-4'),
+      `  ${sectionRowKey('invoice/BG-4/BG-5')}`,
+      `    ${fieldRowKey('40')}`,
+    ]);
+  });
+
+  it('shows a section that matches without its content', () => {
+    expect(searched('invoice/BG-4')).toEqual([sectionRowKey('invoice/BG-4')]);
+    expect(searched('invoice/BG-4', 'BT-27')).toEqual([
+      sectionRowKey('invoice/BG-4'),
+      `  ${fieldRowKey('27')}`,
+    ]);
+  });
+
+  it('shows each section once, its fields in their order', () => {
+    expect(searched('BT-126')).toEqual([
+      sectionRowKey('invoice/BG-25#0'),
+      `  ${fieldRowKey('126 25.0')}`,
+      sectionRowKey('invoice/BG-25#1'),
+      `  ${fieldRowKey('126 25.1')}`,
+    ]);
+  });
+
+  it('shows the sections open, and none can be closed', () => {
+    const rows = searchedRows(SECTIONS, (target) => target.kind === 'field');
+    expect(
+      rows
+        .filter((row) => row.target.kind === 'section')
+        .every((row) => row.open && !row.expandable),
+    ).toBe(true);
+  });
+});
+
+describe('everySection', () => {
+  it('lists the sections within others as well', () => {
+    expect(everySection(SECTIONS).map((section) => section.key)).toEqual([
+      'invoice',
+      'invoice/BG-4',
+      'invoice/BG-4/BG-5',
+      'invoice/BG-25#0',
+      'invoice/BG-25#1',
+    ]);
   });
 });
 

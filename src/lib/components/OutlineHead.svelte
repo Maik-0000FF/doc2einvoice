@@ -1,0 +1,120 @@
+<!--
+SPDX-FileCopyrightText: Maik-0000FF
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script lang="ts">
+  // The narrow head above the outline, as common outlines have one: a field
+  // that searches the outline while the user types, buttons that open and
+  // close every section, and the filter for problems. The filter is the one
+  // of the form, so that both never differ; the search acts in the outline
+  // only. Opening and closing act in the form as well: both share which
+  // sections are open.
+  //
+  // Where the outline is narrow, the buttons go below the field.
+  //
+  // | Done                                  | Done to                         |
+  // | ------------------------------------- | ------------------------------- |
+  // | typed into the field                  | the query, the outline narrows  |
+  // | Escape in the field                   | the query emptied               |
+  // | arrow down in the field               | the outline takes the focus     |
+  // | "Expand all", "Collapse all"          | every section, form and outline |
+  // | the filter for problems               | the filter of the form switched |
+  import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+
+  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+
+  import Button from './base/Button.svelte';
+  import SearchField from './base/SearchField.svelte';
+
+  let {
+    query = $bindable(''),
+    found,
+    problems,
+    onproblems,
+    onexpand,
+    oncollapse,
+    ondown,
+  }: {
+    /** What the outline is searched for. */
+    query?: string;
+    /** How many rows the search found; none while there is no query. */
+    found?: number | undefined;
+    /** Whether the filter for problems is on, in the form and the outline. */
+    problems: boolean;
+    onproblems: () => void;
+    onexpand: () => void;
+    oncollapse: () => void;
+    /** The arrow down in the field: the outline is to take the focus. */
+    ondown: () => void;
+  } = $props();
+
+  const aside = $derived(
+    found === undefined
+      ? undefined
+      : found === 0
+        ? i18n.t('draft.outline.foundNone')
+        : i18n.t('draft.outline.found', { count: found }),
+  );
+</script>
+
+<div class="outline-head">
+  <div class="outline-head__search">
+    <SearchField
+      bind:value={query}
+      label={i18n.t('draft.outline.search')}
+      {aside}
+      onkeydown={(event: KeyboardEvent) => {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          ondown();
+        }
+      }}
+    />
+  </div>
+  <div class="outline-head__buttons">
+    <Button
+      icon={ChevronsUpDown}
+      label={i18n.t('draft.outline.expandAll')}
+      hint={i18n.t('draft.outline.expandAllHint')}
+      onclick={onexpand}
+    />
+    <Button
+      icon={ChevronsDownUp}
+      label={i18n.t('draft.outline.collapseAll')}
+      hint={i18n.t('draft.outline.collapseAllHint')}
+      onclick={oncollapse}
+    />
+    <Button
+      icon={TriangleAlert}
+      label={i18n.t('draft.filter.problems')}
+      hint={i18n.t('draft.outline.problemsHint')}
+      pressed={problems}
+      onclick={onproblems}
+    />
+  </div>
+</div>
+
+<style>
+  /* The field takes the room the buttons leave, at least its least width;
+     below that, the buttons go to the next line. */
+  .outline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-xs);
+  }
+
+  .outline-head__search {
+    flex: 1 1 var(--outline-search-least);
+    min-width: 0;
+  }
+
+  .outline-head__buttons {
+    display: flex;
+    flex: none;
+    gap: var(--space-xxs);
+  }
+</style>

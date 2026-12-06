@@ -409,6 +409,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     event.preventDefault();
+    if (outcome.kind === 'open') {
+      for (const index of outcome.at) {
+        const closed = rows[index];
+        if (closed !== undefined) {
+          ontoggle(closed.id, true);
+        }
+      }
+      return;
+    }
     const row = outcome.kind === 'stay' ? undefined : rows[outcome.at];
     if (row === undefined) {
       return;
@@ -510,7 +519,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {:else}
         <span class="tree__arrow"></span>
       {/if}
-      <span class="tree__label">{row.label}</span>
+      <span class="tree__label">
+        {#if row.found === undefined}
+          {row.label}
+        {:else}
+          {row.label.slice(0, row.found.start)}<mark class="tree__found">
+            {row.label.slice(row.found.start, row.found.end)}
+          </mark>{row.label.slice(row.found.end)}
+        {/if}
+      </span>
       {#if row.aside !== undefined}
         <span class="tree__aside" class:tree__aside--warns={row.warns === true}>{row.aside}</span>
       {/if}
@@ -590,6 +607,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* A name longer than the row is cut short; the hint says it in full. */
+  /* What a search found in a name: on the ground of the highlighter, as a
+     viewer marks what it found, the ink left as it is. */
+  .tree__found {
+    background: var(--color-search-found);
+    color: inherit;
+  }
+
   .tree__label {
     flex: 1;
     min-width: 0;

@@ -412,7 +412,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet control(describedBy: string | undefined)}
   <input
     bind:this={input}
-    class="control-text-field"
+    class="control-text-field field-box"
     class:control-text-field--marked={taken !== undefined}
     style:--field-mark-size={taken === undefined
       ? undefined
@@ -578,26 +578,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-size: var(--font-size-sm);
   }
 
-  /* A field at rest; focus and disabled come from states.css (kind
-     `field`). */
-  .control-text-field {
-    --control-ground: var(--color-control-fill);
-    --control-border: var(--color-control-border);
-
-    box-sizing: border-box;
-    width: 100%;
-    padding: var(--space-xs) var(--space-sm);
-    border-width: var(--border-width);
-    border-style: solid;
-    border-radius: var(--radius-md);
-    font: inherit;
-  }
-
+  /* A field at rest is a box of base.css (`field-box`); focus and disabled
+     come from states.css (kind `field`). With a mark, the text keeps clear
+     of it. */
   .control-text-field--marked {
     padding-inline-end: calc(var(--space-sm) + var(--field-mark-size) + var(--space-xs));
-  }
-
-  .control-text-field::placeholder {
-    color: var(--color-text-muted);
   }
 </style>
