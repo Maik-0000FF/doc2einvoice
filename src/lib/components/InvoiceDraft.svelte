@@ -437,8 +437,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // filters of the form, the page the view of the PDF rests on (for the
   // filter that follows it), the places pointed at and edited, whose keys
   // would mark the places of the same name in the next draft, and a profile
-  // chosen for the draft before.
+  // chosen for the draft before, and the schemes chosen at places that held
+  // no value yet.
   let filter = $state<FormFilter>(NO_FILTER);
+  // The scheme chosen for a place that holds no value yet, by its key, until
+  // it is sent with the first value typed there. Where a value stands,
+  // choosing a scheme sends it at once and keeps nothing here, so that the
+  // scheme the core holds is the one shown and sent from then on.
+  const schemesChosen = new SvelteMap<string, EntryScheme>();
   let visiblePage = $state<number>();
   let stateOf = untrack(() => draftId);
   $effect.pre(() => {
@@ -455,6 +461,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     profileChosen = undefined;
     worksIn = undefined;
     asked = undefined;
+    schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
     visiblePage: pdfShown ? visiblePage : undefined,
@@ -1313,11 +1320,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return took(current);
   }
 
-  // The scheme chosen for a place that holds no value yet, by its key: it
-  // is sent with the first value typed. Where a value stands, choosing a
-  // scheme sends it at once with that value.
-  const schemesChosen = new SvelteMap<string, EntryScheme>();
-
   /** The scheme sent with a value typed at a place: the one chosen, else the one it holds. */
   function schemeFor(slot: DraftSlot): EntryScheme | null {
     return schemesChosen.get(keyOf(slot)) ?? schemeOf(slot);
@@ -1348,17 +1350,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ];
   }
 
+  // | The place                    | Choosing a scheme                        |
+  // | ---------------------------- | ---------------------------------------- |
+  // | holds one value              | sends it at once with that value; kept   |
+  // |                              | nowhere else                             |
+  // | holds none, or several       | kept for the first value typed           |
+  // | "Choose scheme" chosen       | as above, without a scheme               |
   function chooseScheme(slot: DraftSlot, code: string): void {
     const scheme: EntryScheme | null = code === '' ? null : { identifier: code, version: null };
-    if (scheme === null) {
-      schemesChosen.delete(keyOf(slot));
-    } else {
-      schemesChosen.set(keyOf(slot), scheme);
-    }
+    const key = keyOf(slot);
     const [only, ...others] = slot.entries;
     if (only !== undefined && others.length === 0) {
+      schemesChosen.delete(key);
       void changeAt(slot, (place) => setDraftValue(place, only.text, scheme));
+    } else if (scheme === null) {
+      schemesChosen.delete(key);
+    } else {
+      schemesChosen.set(key, scheme);
     }
+  }
+
+  /** Sends a value typed at a place with its scheme; a scheme kept for it goes once sent. */
+  async function commitValue(slot: DraftSlot, text: string): Promise<boolean> {
+    const key = keyOf(slot);
+    const scheme = schemeFor(slot);
+    const took = await changeAt(slot, (place) => setDraftValue(place, text, scheme));
+    if (took && schemesChosen.get(key) === scheme) {
+      schemesChosen.delete(key);
+    }
+    return took;
   }
 
   function changeAt(
@@ -1707,8 +1727,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint={hintOf(slot)}
       suggestions={suggestionsFor(slot)}
       disabled={busy || !slot.settable}
-      oncommit={(text: string) =>
-        changeAt(slot, (place) => setDraftValue(place, text, schemeFor(slot)))}
+      oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
         ? () => nextFieldOf(formPane, keyOf(slot))
@@ -2134,7 +2153,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --split-min-second: var(--outline-pane-min-width);
   }
 
-  /* The head stays, the tree below it scrolls. */
   /* A value that names a scheme: the choice of the scheme before the text,
      as the scheme says what kind of value follows. */
   .draft__schemed {
@@ -2154,6 +2172,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 0;
   }
 
+  /* The head stays, the tree below it scrolls. */
   .draft__outline {
     display: flex;
     flex-direction: column;

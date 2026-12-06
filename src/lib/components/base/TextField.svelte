@@ -115,6 +115,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
+  import { FIELD_VALUE_ATTRIBUTE } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
@@ -421,6 +422,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? undefined
       : `var(--icon-size-${FIELD_MARK_SIZE})`}
     data-control="field"
+    {...{ [FIELD_VALUE_ATTRIBUTE]: '' }}
     type="text"
     {id}
     role={suggestions === undefined ? undefined : 'combobox'}

@@ -1248,11 +1248,11 @@ mod tests {
         // The seller's city is demanded by XRechnung alone (BR-DE-3).
         assert!(lacking(&held, bt::INVOICE_NUMBER));
         assert!(!lacking(&held, bt::SELLER_NAME));
-        assert!(!lacking(&held, 37));
+        assert!(!lacking(&held, bt::SELLER_CITY));
         held.write_for(Profile::XRechnung);
-        assert!(lacking(&held, 37));
+        assert!(lacking(&held, bt::SELLER_CITY));
         held.write_for(Profile::En16931);
-        assert!(!lacking(&held, 37));
+        assert!(!lacking(&held, bt::SELLER_CITY));
     }
 
     fn held(entries: Vec<Entry>) -> Held {

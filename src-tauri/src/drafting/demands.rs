@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use doc2einvoice_model::{
-    Entry, Occurrence, group_by_number, group_chain, stands_at, term_by_number,
+    Entry, Occurrence, bt, group_by_number, group_chain, stands_at, term_by_number,
 };
 use doc2einvoice_validation::{Duty, Need, Profile, Subject, duties_under};
 
@@ -20,7 +20,7 @@ use super::edit::Slot;
 /// Of the values a rule is met by, the one shown where none is given, before
 /// the order of the rule: the seller's VAT identifier (BT-31), which most
 /// invoices carry, rather than the seller's identifier or tax number.
-const PREFERRED: &[u16] = &[31];
+const PREFERRED: &[u16] = &[bt::SELLER_VAT_IDENTIFIER];
 
 /// An occurrence of a group in the draft: its number, and the occurrences of
 /// the repeatable groups it stands in, itself among them where it repeats.
@@ -186,7 +186,7 @@ fn present_groups(entries: &[Entry], duties: &[&Duty]) -> BTreeSet<Present> {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{Entry, Occurrence, Origin, bt};
+    use doc2einvoice_model::{Entry, Occurrence, Origin, bg, bt};
     use doc2einvoice_validation::Profile;
 
     use super::{Slot, demanded_places};
@@ -201,7 +201,10 @@ mod tests {
     }
 
     fn line(index: usize) -> Vec<Occurrence> {
-        vec![Occurrence { group: 25, index }]
+        vec![Occurrence {
+            group: bg::LINE,
+            index,
+        }]
     }
 
     fn value(term: u16, within: Vec<Occurrence>) -> Entry {
@@ -211,26 +214,51 @@ mod tests {
     #[test]
     fn an_empty_draft_lacks_what_every_invoice_needs() {
         let places = of_invoice(&demanded_places(&[], Profile::En16931));
-        for term in [1, 2, 3, 5, 24, 27, 44, 106, 109, 112, 115] {
+        for term in [
+            bt::INVOICE_NUMBER,
+            bt::INVOICE_ISSUE_DATE,
+            bt::INVOICE_TYPE_CODE,
+            bt::INVOICE_CURRENCY_CODE,
+            bt::SPECIFICATION_IDENTIFIER,
+            bt::SELLER_NAME,
+            bt::BUYER_NAME,
+            bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
+            bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT,
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            bt::AMOUNT_DUE_FOR_PAYMENT,
+        ] {
             assert!(places.contains(&term), "BT-{term}");
         }
         // The seller's and the buyer's address are always there: their
         // country is demanded in them.
-        assert!(places.contains(&40));
-        assert!(places.contains(&55));
+        assert!(places.contains(&bt::SELLER_COUNTRY_CODE));
+        assert!(places.contains(&bt::BUYER_COUNTRY_CODE));
         // What only XRechnung demands is not demanded under EN 16931.
-        assert!(!places.contains(&37));
-        assert!(!places.contains(&10));
+        assert!(!places.contains(&bt::SELLER_CITY));
+        assert!(!places.contains(&bt::BUYER_REFERENCE));
     }
 
     #[test]
     fn xrechnung_demands_its_own_as_well() {
         let places = of_invoice(&demanded_places(&[], Profile::XRechnung));
-        for term in [37, 38, 41, 42, 43, 52, 53, 10, 34, 49, 27, 40] {
+        for term in [
+            bt::SELLER_CITY,
+            bt::SELLER_POST_CODE,
+            bt::SELLER_CONTACT_POINT,
+            bt::SELLER_CONTACT_TELEPHONE_NUMBER,
+            bt::SELLER_CONTACT_EMAIL_ADDRESS,
+            bt::BUYER_CITY,
+            bt::BUYER_POST_CODE,
+            bt::BUYER_REFERENCE,
+            bt::SELLER_ELECTRONIC_ADDRESS,
+            bt::BUYER_ELECTRONIC_ADDRESS,
+            bt::SELLER_NAME,
+            bt::SELLER_COUNTRY_CODE,
+        ] {
             assert!(places.contains(&term), "BT-{term}");
         }
         // Its payment instructions are always there, and their means demanded.
-        assert!(places.contains(&81));
+        assert!(places.contains(&bt::PAYMENT_MEANS_TYPE_CODE));
     }
 
     #[test]
@@ -243,14 +271,14 @@ mod tests {
     #[test]
     fn of_several_values_one_is_shown_and_the_vat_identifier_first() {
         let places = of_invoice(&demanded_places(&[], Profile::En16931));
-        assert!(places.contains(&31));
-        assert!(!places.contains(&29));
-        assert!(!places.contains(&30));
+        assert!(places.contains(&bt::SELLER_VAT_IDENTIFIER));
+        assert!(!places.contains(&bt::SELLER_IDENTIFIER));
+        assert!(!places.contains(&bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER));
         // Once one of them is given, none is demanded.
-        let given = [value(29, Vec::new())];
+        let given = [value(bt::SELLER_IDENTIFIER, Vec::new())];
         let places = of_invoice(&demanded_places(&given, Profile::En16931));
-        assert!(!places.contains(&31));
-        assert!(!places.contains(&29));
+        assert!(!places.contains(&bt::SELLER_VAT_IDENTIFIER));
+        assert!(!places.contains(&bt::SELLER_IDENTIFIER));
     }
 
     #[test]
@@ -264,7 +292,14 @@ mod tests {
                 .map(|place| place.term)
                 .collect()
         };
-        for term in [126, 129, 130, 131, 146, 151] {
+        for term in [
+            bt::INVOICE_LINE_IDENTIFIER,
+            bt::INVOICED_QUANTITY,
+            bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE,
+            bt::INVOICE_LINE_NET_AMOUNT,
+            bt::ITEM_NET_PRICE,
+            bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+        ] {
             assert!(at(line(0)).contains(&term), "BT-{term}");
         }
         assert!(!at(line(0)).contains(&bt::ITEM_NAME));
@@ -283,11 +318,11 @@ mod tests {
         // under a condition; BR-CO-26 demands one of three in every invoice.
         // Given the seller's identifier, only the condition would demand BT-31.
         let entries = [
-            value(29, Vec::new()),
+            value(bt::SELLER_IDENTIFIER, Vec::new()),
             value(bt::ITEM_NAME, line(0)),
-            value(151, line(0)),
+            value(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, line(0)),
         ];
         let places = of_invoice(&demanded_places(&entries, Profile::En16931));
-        assert!(!places.contains(&31));
+        assert!(!places.contains(&bt::SELLER_VAT_IDENTIFIER));
     }
 }

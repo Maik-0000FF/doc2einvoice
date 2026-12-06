@@ -12,6 +12,23 @@ const FIELD = '[data-field]';
 /** What finds the control of a field. */
 const FIELD_CONTROL = 'input, select, textarea';
 
+/**
+ * What marks the control a field takes its value in (TextField.svelte). A
+ * field may hold another control before it, such as the choice of a scheme;
+ * the focus goes to the value all the same.
+ */
+export const FIELD_VALUE_ATTRIBUTE = 'data-field-value';
+const FIELD_VALUE = `[${FIELD_VALUE_ATTRIBUTE}]`;
+
+/** The control of a field that takes the focus: that of its value, else its first. */
+function controlOf(field: HTMLElement | undefined): HTMLElement | undefined {
+  return (
+    field?.querySelector<HTMLElement>(FIELD_VALUE) ??
+    field?.querySelector<HTMLElement>(FIELD_CONTROL) ??
+    undefined
+  );
+}
+
 function fieldsIn(within: Element | undefined): HTMLElement[] {
   return [...(within?.querySelectorAll<HTMLElement>(FIELD) ?? [])];
 }
@@ -61,8 +78,8 @@ export function focusFieldAt(within: Element | undefined, position: number): boo
 // only the control and leave the rest cut off at the edge of the form. A
 // field higher than the form shows its control first.
 function focusOf(field: HTMLElement | undefined): boolean {
-  const control = field?.querySelector<HTMLElement>(FIELD_CONTROL);
-  if (field === undefined || control === null || control === undefined) {
+  const control = controlOf(field);
+  if (field === undefined || control === undefined) {
     return false;
   }
   control.focus({ preventScroll: true });
@@ -95,9 +112,7 @@ export function nextFieldOf(within: Element | undefined, mark: string): () => bo
   return () =>
     after.some((next) => {
       const field = fieldsIn(within).find((each) => each.dataset['field'] === next);
-      const control = field?.querySelector(FIELD_CONTROL);
-      return (
-        control !== null && control !== undefined && !control.matches(':disabled') && focusOf(field)
-      );
+      const control = controlOf(field);
+      return control !== undefined && !control.matches(':disabled') && focusOf(field);
     });
 }

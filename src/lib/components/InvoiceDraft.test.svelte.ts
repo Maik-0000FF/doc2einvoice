@@ -752,6 +752,43 @@ describe('InvoiceDraft and the scheme of a value', () => {
     expect(sentValues).toEqual([{ term: 49, text: '991-12345-67', scheme: '0204' }]);
   });
 
+  it('keeps no scheme chosen once it is sent with a value', async () => {
+    await drawWith({
+      ...ADDRESS,
+      entries: [
+        {
+          ...READ_NUMBER.entries[0],
+          number: 49,
+          term: ADDRESS.term,
+          text: 'bills@example.org',
+          scheme: null,
+        },
+      ],
+      problems: ['schemeMissing'],
+    } as DraftSlot);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    await choose(choice, 'EM');
+    // The core answered with the draft as before: the scheme it holds is shown.
+    expect(schemeChoice()?.value).toBe('');
+  });
+
+  it('starts the next draft without the schemes chosen in the one before', async () => {
+    answers.push(drafted(100, 1, [ADDRESS]));
+    await drawWith(ADDRESS);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    await choose(choice, '0204');
+    expect(schemeChoice()?.value).toBe('0204');
+
+    await readNext();
+    expect(schemeChoice()?.value).toBe('');
+  });
+
   it('offers no choice of a scheme beside a value that names none', async () => {
     await drawWith(READ_NUMBER);
     expect(
