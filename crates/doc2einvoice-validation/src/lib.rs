@@ -51,7 +51,7 @@ pub use duties::{
     CATEGORY_FAMILIES, CATEGORY_SCOPES, Condition, DUTIES, Duty, NOT_DUTIES, Need, Subject,
     XRECHNUNG_INVOICE_TYPE_CODES, category_of, condition_of, duties_under,
 };
-pub use embedded::EmbeddedFile;
+pub use embedded::{EmbeddedFile, sha256_hex};
 pub use error::{RuleSetError, ValidationError, XmlSchemaError};
 pub use nesting::MAX_NESTING_DEPTH;
 pub use profile::{

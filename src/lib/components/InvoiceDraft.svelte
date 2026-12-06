@@ -110,12 +110,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     problemTone,
     ALL_CODES,
     codeListOf,
+    SAVE_FAILURE_TEXT,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+  import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
@@ -127,7 +129,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
-  import { draftInvoice } from '#lib/ipc/draft-invoice.ts';
+  import { draftInvoice, saveDraft } from '#lib/ipc/draft-invoice.ts';
+  import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { draftRecent } from '#lib/ipc/recent-files.ts';
   import {
@@ -182,6 +185,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     outlineRoom = $bindable(true),
     showing = $bindable(false),
     openName = $bindable(),
+    unsaved = $bindable(false),
     standard = $bindable(),
     status = $bindable(),
     additions = $bindable([]),
@@ -207,8 +211,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * failure alone is no draft: its note stands, and nothing else.
      */
     showing?: boolean;
-    /** The name of the PDF whose draft is shown. */
+    /**
+     * The name of the file whose draft is shown: the draft file it was saved
+     * to or opened from, else the PDF it was read from.
+     */
     openName?: string | undefined;
+    /** The draft shown has changes that are not saved. */
+    unsaved?: boolean;
     /**
      * The invoice standard the draft is written to, as the user chose it
      * last, while the core has not answered yet as well; none without a
@@ -245,6 +254,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let failure = $state<string>();
   // Set if a file of the list was asked for that is no longer there.
   let gone = $state(false);
+  // Why the draft was not saved the last time; none once it is.
+  let saveFailure = $state<SaveFailure>();
   // Where the PDF stands beside the form, and its share of the width, as the
   // settings hold them; the share in thousandths there. While the line is
   // moved, the share follows it here, and is kept once the line is set. It
@@ -1352,7 +1363,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   $effect.pre(() => {
     showing = draft !== undefined;
-    openName = draft?.fileName;
+    openName = draft?.savedName ?? draft?.fileName;
+    unsaved = draft?.unsaved ?? false;
     standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
   });
 
@@ -1370,13 +1382,64 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await tick();
   }
 
-  /** Whether the user changed the draft since it was read: closing it loses that. */
+  /**
+   * Whether the draft has changes that are not saved: since it was saved or
+   * opened, or, if it never was, since it was read. Closing it loses them.
+   */
   export function changed(): boolean {
-    return (draft?.revision ?? 0) > 0;
+    return draft?.unsaved ?? false;
+  }
+
+  /**
+   * Saves the draft shown, with what is typed and not sent yet: to its draft
+   * file, or to one the user chooses where it has none or `choose` asks
+   * for another. Saving waits for the changes sent before it.
+   *
+   * | Answer       | Shown                                                |
+   * | ------------ | ---------------------------------------------------- |
+   * | saved        | the draft as saved, nothing unsaved, unless a later  |
+   * |              | change was answered meanwhile                        |
+   * | cancelled    | nothing changes                                      |
+   * | superseded   | nothing changes: a later reading decides             |
+   * | failed       | a note why; the draft stays as it was, unsaved       |
+   */
+  export async function save(choose: boolean): Promise<void> {
+    if (shown === undefined || busy) {
+      return;
+    }
+    await settle();
+    const current = shownNow();
+    if (current === undefined) {
+      return;
+    }
+    const sentFor = current.draft.id;
+    let outcome: SaveOutcome;
+    try {
+      outcome = await sendInTurn(() => saveDraft(sentFor, choose));
+    } catch {
+      saveFailure = 'internal';
+      return;
+    }
+    switch (outcome.kind) {
+      case 'saved': {
+        saveFailure = undefined;
+        const now = shownNow();
+        if (now?.draft.id === sentFor && now.draft.revision <= outcome.draft.revision) {
+          shown = { ...now, draft: outcome.draft };
+        }
+        return;
+      }
+      case 'failed':
+        saveFailure = outcome.reason;
+        return;
+      case 'cancelled':
+      case 'superseded':
+    }
   }
 
   /** Closes the draft: nothing is shown any more, as before the first file. */
   export function close(): void {
+    saveFailure = undefined;
     shown = undefined;
     refusal = undefined;
     failure = undefined;
@@ -1452,6 +1515,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'drafted':
         shown = shownOf(outcome.draft);
         refusal = undefined;
+        saveFailure = undefined;
         break;
       case 'refused':
         shown = undefined;
@@ -2019,6 +2083,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <!-- The draft is named only where there is one to keep. -->
     <Note tone="warning" size="body" role="status">
       {i18n.t(draft === undefined ? 'draft.gone' : 'draft.goneKept')}
+    </Note>
+  {/if}
+  {#if saveFailure !== undefined}
+    <Note tone="danger" size="body" long role="alert">
+      {i18n.t(SAVE_FAILURE_TEXT[saveFailure])}
     </Note>
   {/if}
   {#if failure !== undefined}

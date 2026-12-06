@@ -31,7 +31,8 @@ pub const RECENT_FILE: &str = "recent.json";
 /// kilobytes; anything much larger was not written by this program.
 const RECENT_FILE_LIMIT_BYTES: u64 = 64 * 1024;
 
-/// What was done with a file: read as a PDF into a draft, or checked as XML.
+/// What was done with a file: read as a PDF into a draft, saved or opened as
+/// a draft file, or checked as XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -40,6 +41,8 @@ pub enum RecentKind {
     Pdf,
     /// An e-invoice in XML that was checked.
     Xml,
+    /// A draft file that was saved or opened.
+    Draft,
 }
 
 /// An entry as the interface sees it: names, and the path written short.

@@ -3,8 +3,9 @@
 #
 # REUSE metadata. Every source file of this project carries its own SPDX header;
 # this file covers the files that cannot (JSON has no comment syntax, lock files
-# and bindings are generated, icons are binary) and states the terms of the
-# third-party files that are kept unchanged. See https://reuse.software/.
+# and bindings are generated, icons and the draft files of the tests are
+# binary) and states the terms of the third-party files that are kept
+# unchanged. See https://reuse.software/.
 
 version = 1
 
@@ -23,6 +24,7 @@ path = [
   "src/lib/i18n/codes/**",
   "src/lib/ipc/bindings/**",
   "tests/conformance/expected/**",
+  "src-tauri/tests/drafts/**",
   "vendor/patches/**",
 ]
 precedence = "aggregate"

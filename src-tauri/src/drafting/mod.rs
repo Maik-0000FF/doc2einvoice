@@ -17,11 +17,13 @@ pub mod demands;
 pub mod document;
 pub mod edit;
 pub mod pages;
+pub mod saved;
 pub mod session;
 pub mod view;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
 
 use doc2einvoice_model::Occurrence;
 use doc2einvoice_pdf::PageLayout;
@@ -29,8 +31,12 @@ use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, Slot};
 use self::pages::Original;
+use self::saved::{OpenRefusal, Saved};
 use self::session::{DraftId, DraftSession, Held};
-use self::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft};
+use self::view::{
+    DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft, SaveFailure, SaveOutcome,
+};
+use crate::file;
 
 /// Reads the PDF at the given path and makes it the draft that is held.
 /// Without a path, the dialog returned something that is no file in the
@@ -145,9 +151,29 @@ fn guarded<Value>(work: impl FnOnce() -> Value) -> Result<Value, DraftRefusal> {
     catch_unwind(AssertUnwindSafe(work)).map_err(|_| DraftRefusal::Internal)
 }
 
-/// What is held and what is shown of the PDF at the given path.
+/// What is held and what is shown of the file at the given path: a PDF,
+/// read; or a draft file, taken up as it was saved.
+///
+/// | File                                    | Result                         |
+/// |-----------------------------------------|--------------------------------|
+/// | a PDF                                   | its draft, as the reader finds |
+/// | a draft file                            | the draft it holds, the PDF in |
+/// |                                         | it opened for its pages alone  |
+/// | a draft file of a later format          | refused: newer                 |
+/// | a damaged draft file                    | refused: damaged               |
+/// | anything else, or too large             | refused, as a PDF would be     |
 fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusal> {
-    let document = document::load(path)?;
+    let largest = document::largest_bytes();
+    let read = file::read(path, saved::largest_file(largest))?;
+    if saved::looks_like(&read.bytes) {
+        return reopened(id, path, &read.bytes);
+    }
+    if read.bytes.len() as u64 > largest {
+        return Err(DraftRefusal::TooLarge {
+            limit_bytes: largest,
+        });
+    }
+    let document = document::of_bytes(read.file_name, read.bytes)?;
     let (layouts, draft) = guarded(|| {
         let layouts: Vec<PageLayout> = document.pages.iter().map(PageLayout::of).collect();
         let draft = doc2einvoice_extract::extract(&layouts);
@@ -159,13 +185,127 @@ fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusa
         .zip(&layouts)
         .map(|(page, layout)| DraftPage::of(page, layout))
         .collect();
-    let read = Held::read_from(document.file_name, pages, draft);
+    let read = Held::read_from(
+        document.file_name,
+        Arc::clone(&document.bytes),
+        pages,
+        draft,
+    );
     let held = match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => read.with_original(original),
         None => read,
     };
     let view = described(id, &held);
     Ok((held, view))
+}
+
+/// The draft a draft file holds, held as it was saved: nothing of it is read
+/// from the PDF anew, whose pages alone are read, to show and draw them.
+fn reopened(id: DraftId, path: &Path, bytes: &[u8]) -> Result<(Held, InvoiceDraft), DraftRefusal> {
+    let saved = saved::read(bytes, document::largest_bytes()).map_err(|refusal| match refusal {
+        OpenRefusal::NotADraft => DraftRefusal::NotAPdf,
+        OpenRefusal::Newer { format } => DraftRefusal::NewerDraftFile { format },
+        OpenRefusal::Damaged => DraftRefusal::DamagedDraftFile,
+        OpenRefusal::TooLarge => DraftRefusal::TooLarge {
+            limit_bytes: document::largest_bytes(),
+        },
+    })?;
+    let Saved {
+        file_name,
+        pdf,
+        draft,
+        read,
+        added,
+        profile,
+    } = saved;
+    let document = document::of_bytes(file_name, pdf)?;
+    let on_a_page = |entry: &doc2einvoice_model::Entry| {
+        entry
+            .location
+            .is_none_or(|location| location.page < document.pages.len())
+    };
+    if !draft
+        .entries
+        .iter()
+        .chain(read.values().flatten())
+        .all(on_a_page)
+    {
+        return Err(DraftRefusal::DamagedDraftFile);
+    }
+    let layouts = guarded(|| {
+        document
+            .pages
+            .iter()
+            .map(PageLayout::of)
+            .collect::<Vec<_>>()
+    })?;
+    let pages = document
+        .pages
+        .iter()
+        .zip(&layouts)
+        .map(|(page, layout)| DraftPage::of(page, layout))
+        .collect();
+    let mut held = Held::read_from(
+        document.file_name,
+        Arc::clone(&document.bytes),
+        pages,
+        draft,
+    );
+    held.read = read;
+    held.added = added;
+    held.profile = profile;
+    held.saved_as = Some(path.to_path_buf());
+    let held = match Original::of(path.to_path_buf(), document.bytes) {
+        Some(original) => held.with_original(original),
+        None => held,
+    };
+    let view = described(id, &held);
+    Ok((held, view))
+}
+
+/// Saves the draft named to the draft file at `path`, written whole, and
+/// describes it as it is now.
+///
+/// | Draft                                  | Result                        |
+/// |----------------------------------------|-------------------------------|
+/// | held, the file written                 | saved: nothing unsaved, the   |
+/// |                                        | file noted as where it is     |
+/// |                                        | saved                         |
+/// | changed while it was written           | saved as it was when asked;   |
+/// |                                        | the change stays unsaved      |
+/// | not held any more                      | superseded; nothing written   |
+/// | its pages not drawable                 | saved all the same: the PDF   |
+/// |                                        | is kept apart from the pages  |
+/// | the file not written                   | failed: unwritable; the file  |
+/// |                                        | before is as it was           |
+#[must_use]
+pub fn save_draft(session: &DraftSession, id: DraftId, path: &Path) -> SaveOutcome {
+    let Some(held) = session.change(id, |held| held.clone()) else {
+        return SaveOutcome::Superseded;
+    };
+    let saved = Saved {
+        file_name: held.file_name.clone(),
+        pdf: held.source.to_vec(),
+        draft: held.draft.clone(),
+        read: held.read.clone(),
+        added: held.added.clone(),
+        profile: held.profile,
+    };
+    let written = saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes));
+    if written.is_err() {
+        return SaveOutcome::Failed {
+            reason: SaveFailure::Unwritable,
+        };
+    }
+    session
+        .change(id, |now| {
+            now.saved_as = Some(path.to_path_buf());
+            now.saved_revision = held.revision;
+            described(id, now)
+        })
+        .map_or(SaveOutcome::Superseded, |draft| SaveOutcome::Saved {
+            draft,
+        })
 }
 
 // The files of the tests are written by the module that writes those the
@@ -218,8 +358,11 @@ mod tests {
     use super::edit::{Change, Slot};
     use super::session::{DraftId, DraftSession};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
-    use super::view::{DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes};
-    use super::{change_profile, change_value, draft_file, guarded};
+    use super::view::{
+        DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes, SaveFailure,
+        SaveOutcome,
+    };
+    use super::{change_profile, change_value, draft_file, guarded, save_draft};
     use crate::checking::outcome::ProfileKind;
 
     #[test]
@@ -480,6 +623,178 @@ mod tests {
             }
         );
         assert_eq!(held_numbers(&session), None);
+        Ok(())
+    }
+
+    /// Whether the draft an answer shows has unsaved changes, and the draft
+    /// file it names.
+    fn saved_state(outcome: &SaveOutcome) -> Option<(bool, Option<String>)> {
+        match outcome {
+            SaveOutcome::Saved { draft } => Some((draft.unsaved, draft.saved_name.clone())),
+            SaveOutcome::Cancelled | SaveOutcome::Superseded | SaveOutcome::Failed { .. } => None,
+        }
+    }
+
+    #[test]
+    fn a_saved_draft_is_opened_again_as_it_was_left() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let number = Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+        let _changed = change_value(&session, id, &number, set("RE-2"));
+        let _profile = change_profile(&session, id, Profile::XRechnung);
+        assert_eq!(session.held().map(|held| held.unsaved()), Some(true));
+
+        let outcome = save_draft(&session, id, &saved);
+        assert_eq!(
+            saved_state(&outcome),
+            Some((false, Some("invoice.d2e".to_owned())))
+        );
+
+        // The PDF is gone: the draft file holds all it needs.
+        fs::remove_file(&pdf)?;
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&saved)) else {
+            unreachable!("the draft file was just written")
+        };
+        assert!(!draft.unsaved);
+        assert_eq!(draft.saved_name.as_deref(), Some("invoice.d2e"));
+        assert_eq!(draft.profile, ProfileKind::XRechnung);
+        assert!(draft.pages_drawable);
+        assert_eq!(
+            held_numbers(&session),
+            Some(("invoice.pdf".to_owned(), vec!["RE-2".to_owned()]))
+        );
+        // What was read before the change is kept, so that it can be restored.
+        let reopened = DraftId::from_number(draft.id);
+        let _restored = change_value(&session, reopened, &number, Change::Restore);
+        assert_eq!(
+            held_numbers(&session),
+            Some(("invoice.pdf".to_owned(), vec!["RE-1".to_owned()]))
+        );
+        assert_eq!(session.held().map(|held| held.unsaved()), Some(true));
+        Ok(())
+    }
+
+    #[test]
+    fn a_change_after_saving_is_unsaved_again() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        assert_eq!(session.held().map(|held| held.unsaved()), Some(false));
+        let _saved = save_draft(&session, id, &directory.path().join("invoice.d2e"));
+        let number = Slot {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+        };
+        let changed = change_value(&session, id, &number, set("RE-2"));
+        assert!(matches!(changed, EditOutcome::Changed { draft } if draft.unsaved));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_that_cannot_be_written_stays_unsaved() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _changed = change_profile(&session, id, Profile::XRechnung);
+        // A folder stands where the file is to go: it is not written over.
+        let nowhere = directory.path().join("invoice.d2e");
+        fs::create_dir(&nowhere)?;
+        assert_eq!(
+            save_draft(&session, id, &nowhere),
+            SaveOutcome::Failed {
+                reason: SaveFailure::Unwritable
+            }
+        );
+        assert_eq!(session.held().map(|held| held.unsaved()), Some(true));
+        let _later = drafted_id(&session, &pdf);
+        assert_eq!(
+            save_draft(&session, id, &directory.path().join("other.d2e")),
+            SaveOutcome::Superseded
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_draft_file_is_refused_as_such() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &saved);
+        let mut bytes = fs::read(&saved)?;
+        let half = bytes.len() / 2;
+        bytes.truncate(half);
+        fs::write(&saved, bytes)?;
+        assert!(matches!(
+            draft_file(&session, Some(&saved)),
+            DraftOutcome::Refused {
+                refusal: DraftRefusal::DamagedDraftFile | DraftRefusal::NotAPdf
+            }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_whose_pages_cannot_be_drawn_is_saved_all_the_same() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _undrawable = session.change(id, |held| held.original = None);
+        assert!(matches!(
+            save_draft(&session, id, &saved),
+            SaveOutcome::Saved { .. }
+        ));
+        assert!(matches!(
+            draft_file(&session, Some(&saved)),
+            DraftOutcome::Drafted { .. }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_file_with_a_value_on_a_page_the_pdf_lacks_is_refused_as_damaged() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = pdf_of(&[&invoice_page("RE-1")]);
+        let mut entry = doc2einvoice_model::Entry::new(
+            bt::INVOICE_NUMBER,
+            "RE-1",
+            doc2einvoice_model::Origin::Rule,
+        );
+        entry.location = Some(doc2einvoice_model::Location {
+            page: 1,
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+        });
+        let bytes = super::saved::write(&super::saved::Saved {
+            file_name: "invoice.pdf".to_owned(),
+            pdf,
+            draft: doc2einvoice_model::Draft {
+                entries: vec![entry],
+            },
+            read: std::collections::BTreeMap::new(),
+            added: std::collections::BTreeSet::new(),
+            profile: Profile::En16931,
+        })?;
+        let path = written(&directory, "invoice.d2e", &bytes)?;
+        assert_eq!(
+            draft_file(&DraftSession::default(), Some(&path)),
+            DraftOutcome::Refused {
+                refusal: DraftRefusal::DamagedDraftFile
+            }
+        );
         Ok(())
     }
 }

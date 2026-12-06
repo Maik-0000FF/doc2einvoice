@@ -214,6 +214,8 @@ describe('the texts of the conversion', () => {
       groupProblems: [],
       pages: [],
       pagesDrawable: true,
+      unsaved: false,
+      savedName: null,
     };
     const slot = {
       number: 1,

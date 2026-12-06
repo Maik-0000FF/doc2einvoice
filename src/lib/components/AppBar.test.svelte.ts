@@ -44,6 +44,8 @@ const STATES: AppActionStates = {
   start: READY,
   open: READY,
   check: READY,
+  save: READY,
+  saveAs: READY,
   togglePdf: { available: false, running: false, pressed: false },
   pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
@@ -112,6 +114,11 @@ function ribbonButtons(): HTMLButtonElement[] {
   return [...target.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button')];
 }
 
+/** The button of the ribbon named so. */
+function ribbonButton(name: string): HTMLButtonElement | undefined {
+  return ribbonButtons().find((button) => button.textContent.trim() === name);
+}
+
 function tab(name: string): HTMLElement | undefined {
   return [...target.querySelectorAll<HTMLElement>('[role="tab"]')].find(
     (element) => element.textContent.trim() === name,
@@ -146,6 +153,8 @@ describe('AppBar', () => {
     expect(ribbonButtons().map((button) => button.textContent.trim())).toEqual([
       'Start page',
       'Open PDF',
+      'Save',
+      'Save as',
       'Check XML',
       'EN 16931',
       'XRechnung',
@@ -155,7 +164,7 @@ describe('AppBar', () => {
 
   it('disables the menu that adds while there is nothing to add', () => {
     draw(STATES);
-    const add = ribbonButtons()[5];
+    const add = ribbonButton('Add');
 
     expect(add?.disabled).toBe(true);
     add?.click();
@@ -213,7 +222,7 @@ describe('AppBar', () => {
         { kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false },
       ],
     );
-    const add = ribbonButtons()[5];
+    const add = ribbonButton('Add');
     expect(add?.disabled).toBe(false);
     add?.click();
     flushSync();
@@ -229,7 +238,7 @@ describe('AppBar', () => {
 
   it('reports the action of a button of the ribbon', () => {
     draw(STATES);
-    ribbonButtons()[2]?.click();
+    ribbonButton('Check XML')?.click();
     expect(reported).toEqual(['check']);
   });
 
@@ -309,12 +318,13 @@ describe('AppBar', () => {
     flushSync();
     const entries = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const names = entries.map((entry) => entry.textContent.trim());
-    // Start page, Open, Check, Close, then the files opened last.
-    expect(names.slice(4, 6)).toEqual(['march.pdf', 'gone.xml']);
-    expect(entries[5]?.getAttribute('aria-disabled')).toBe('true');
+    // Start page, Open, Save, Save as, Check, Close, then the files opened
+    // last.
+    expect(names.slice(6, 8)).toEqual(['march.pdf', 'gone.xml']);
+    expect(entries[7]?.getAttribute('aria-disabled')).toBe('true');
     const heading = target.querySelector('.menu__heading');
     expect(heading?.textContent.trim()).toBe('Opened recently');
-    entries[4]?.click();
+    entries[6]?.click();
     flushSync();
     expect(reported).toEqual([4]);
   });

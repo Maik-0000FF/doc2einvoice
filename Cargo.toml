@@ -73,6 +73,10 @@ ts-rs = "11"
 # patched copies under vendor/ (see vendor/PATCHES.md), and those copies belong
 # to precisely these versions.
 xee-xpath = "=0.1.5"
+# Writes and reads the draft file (.d2e), a ZIP archive whose entries are
+# stored as they are: a PDF is compressed already, and the draft is small.
+# No method of compression or encryption is taken in.
+zip = { version = "9.9.0", default-features = false }
 # The parser of the XPath engine, at the version the engine itself uses: its
 # syntax tree is read to see what the rule files search for.
 xee-xpath-ast = "=0.1.4"

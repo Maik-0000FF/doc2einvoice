@@ -19,4 +19,8 @@ limit: number, } | { "reason": "tooMuchText",
 /**
  * The largest number of characters that is read.
  */
-limit: number, } | { "reason": "noText" } | { "reason": "readerFailed" } | { "reason": "internal" };
+limit: number, } | { "reason": "noText" } | { "reason": "readerFailed" } | { "reason": "newerDraftFile", 
+/**
+ * The version of the format the file states.
+ */
+format: number, } | { "reason": "damagedDraftFile" } | { "reason": "internal" };

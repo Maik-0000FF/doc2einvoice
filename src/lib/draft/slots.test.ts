@@ -97,6 +97,8 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     groupProblems: [],
     pages: [],
     pagesDrawable: true,
+    unsaved: false,
+    savedName: null,
     ...part,
   };
 }
