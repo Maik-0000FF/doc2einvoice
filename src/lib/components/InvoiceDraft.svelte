@@ -1270,8 +1270,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * |                                           | it                             |
    * | of a group the draft has a section of     | that section, its heading with |
    * |                                           | the focus                      |
-   * | of a group without a section, as one that | the nearest section it stands  |
-   * | is lacking                                | in, else the invoice           |
+   * | of a group without a section, as one that | the innermost section of an    |
+   * | is lacking                                | occurrence it names, else the  |
+   * |                                           | invoice (`sectionOfProblem`)   |
    * | of a group whose section a filter hides   | the same, the filters set back |
    */
   export async function showProblem(target: ProblemTarget): Promise<void> {
@@ -1294,35 +1295,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // The section a problem of a group stands at: that of the group, where the
-  // draft has one, else that of the occurrence it stands in, else the
-  // invoice itself.
+  // The section a problem of a group stands at.
+  //
+  // | The draft has                             | Section                      |
+  // | ----------------------------------------- | ---------------------------- |
+  // | a section of the group at its occurrences | that one                     |
+  // | none, but one of an occurrence it names,  | the innermost of those: a    |
+  // | as where a gap names the one missing      | gap in a line leads to the   |
+  // |                                           | line                         |
+  // | none of those                             | the invoice itself           |
   function sectionOfProblem(problem: GroupProblem): FormSection | undefined {
     const all = everySection(formSections(draft?.slots ?? []));
     const named = problem.within.map((place) => place.occurrence);
-    // The occurrence the problem stands in, where it names one.
-    const last = named.at(-1);
     const occurrences = (section: FormSection) =>
       section.path.flatMap((step) =>
         step.index === null ? [] : [{ group: step.group, index: step.index }],
       );
     const same = (section: FormSection, wanted: readonly { group: number; index: number }[]) =>
       JSON.stringify(occurrences(section)) === JSON.stringify(wanted);
-    return (
-      all.find(
-        (section) =>
-          section.step?.groupIdentifier === problem.groupIdentifier && same(section, named),
-      ) ??
-      (last === undefined
-        ? undefined
-        : all.find(
-            (section) =>
-              section.step?.group === last.group &&
-              section.step.index === last.index &&
-              same(section, named),
-          )) ??
-      all[0]
+    const own = all.find(
+      (section) =>
+        section.step?.groupIdentifier === problem.groupIdentifier && same(section, named),
     );
+    if (own !== undefined) {
+      return own;
+    }
+    for (let length = named.length; length > 0; length -= 1) {
+      const prefix = named.slice(0, length);
+      const last = prefix[length - 1];
+      const found = all.find(
+        (section) =>
+          section.step?.group === last?.group &&
+          section.step?.index === last?.index &&
+          same(section, prefix),
+      );
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return all[0];
   }
 
   // Opens a section and the sections around it, works in it, and gives its

@@ -1365,6 +1365,43 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(problems()?.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('leads a gap in a group of a line to that line', async () => {
+    const read = drafted(99, 1, [
+      READ_NUMBER,
+      itemName(0, 'A'),
+      itemName(1, 'B'),
+      itemName(2, 'C'),
+    ]);
+    if (read.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...read.draft,
+        groupProblems: [
+          {
+            groupIdentifier: 'BG-27',
+            within: [
+              { occurrence: { group: 25, index: 2 }, groupIdentifier: 'BG-25' },
+              { occurrence: { group: 27, index: 1 }, groupIdentifier: 'BG-27' },
+            ],
+            kind: 'gap',
+          },
+        ],
+      },
+    });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem({ kind: 'group', index: 0 });
+    flushSync();
+    const section = document.activeElement?.closest<HTMLElement>('[data-section-key]');
+    expect(section?.dataset['sectionKey']?.endsWith('BG-25#2')).toBe(true);
+  });
+
   it('deletes a field and an occurrence from the menus of their rows in the outline', async () => {
     await drawWith(78, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     /** Opens the menu of the row of the outline named, and chooses an entry. */

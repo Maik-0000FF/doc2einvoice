@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -82,7 +83,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       status.missing > 0 ? i18n.t('app.problemsMissing', { count: status.missing }) : '',
       status.errors > 0 ? i18n.t('app.problemsWrong', { count: status.errors }) : '',
     ];
-    return parts.filter((part) => part !== '').join(' · ');
+    return joinParts(parts.filter((part) => part !== ''));
   }
 
   // What the status bar says of the draft shown.
