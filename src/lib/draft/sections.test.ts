@@ -7,7 +7,13 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 
-import { type FormSection, formSections, pathKey, standsWithin } from './sections.ts';
+import {
+  type FormSection,
+  formSections,
+  pathKey,
+  sectionsAlong,
+  standsWithin,
+} from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
   return { group, groupIdentifier: `BG-${String(group)}`, index };
@@ -124,5 +130,20 @@ describe('standsWithin', () => {
     ['invoice/BG-4', 'invoice/BG-4/BG-5', false],
   ])('%s within %s: %s', (inner, outer, within) => {
     expect(standsWithin(inner, outer)).toBe(within);
+  });
+});
+
+// The table of sectionsAlong (sections.ts), row by row.
+describe('sectionsAlong', () => {
+  const seller = { group: 4, groupIdentifier: 'BG-4', index: null };
+  const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+
+  it('opens the invoice for its own places', () => {
+    expect(sectionsAlong([])).toEqual(['invoice']);
+  });
+
+  it('opens each group on the way, not the invoice beside them', () => {
+    expect(sectionsAlong([seller])).toEqual(['invoice/BG-4']);
+    expect(sectionsAlong([seller, address])).toEqual(['invoice/BG-4', 'invoice/BG-4/BG-5']);
   });
 });
