@@ -208,8 +208,8 @@ pub struct Backups {
     clock: Mutex<Clock>,
     /// A backup left behind whose draft was recovered while backups were
     /// switched off: kept until that draft is saved or closed, as its only
-    /// copy.
-    kept_left: Mutex<Option<String>>,
+    /// copy, and its lock held meanwhile, so that no other program offers it.
+    kept_left: Mutex<Option<(String, Option<File>)>>,
 }
 
 impl Backups {
@@ -320,10 +320,14 @@ impl Backups {
             return outcome;
         }
         if !switched_on {
+            let lock = self
+                .folder()
+                .ok()
+                .and_then(|folder| take_lock(&folder.join(file_name(id, LOCK_EXTENSION))).ok());
             *self
                 .kept_left
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(id.to_owned());
+                .unwrap_or_else(PoisonError::into_inner) = Some((id.to_owned(), lock));
         } else if self.write_now(session) {
             self.discard(id);
         }
@@ -354,8 +358,13 @@ impl Backups {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        if let Some(id) = kept {
-            self.discard(&id);
+        // Its lock is let go first: a file held open cannot be removed on
+        // every system. It is this program's to remove, so it is not looked
+        // for among those left by programs that ended.
+        if let (Some((id, lock)), Ok(folder)) = (kept, self.folder()) {
+            drop(lock);
+            remove_backup(folder, &id);
+            let _removed = fs::remove_file(folder.join(file_name(&id, LOCK_EXTENSION)));
         }
     }
 
@@ -757,9 +766,13 @@ mod tests {
         let backups = Backups::open(Some(folder.path().join("backups")));
         let outcome = backups.recover(&session, &id, false);
         assert!(matches!(outcome, DraftOutcome::Drafted { .. }));
-        assert_eq!(backups.left().len(), 1);
+        let backup = folder.path().join("backups").join(format!("{id}.d2e"));
+        assert!(backup.exists());
+        // Another program started meanwhile does not offer it: it is held.
+        let other = Backups::open(Some(folder.path().join("backups")));
+        assert_eq!(other.left(), Vec::new());
         backups.draft_saved();
-        assert_eq!(backups.left(), Vec::new());
+        assert!(!backup.exists());
         Ok(())
     }
 
