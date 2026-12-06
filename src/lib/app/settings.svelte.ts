@@ -26,6 +26,15 @@ export const DEFAULT_SETTINGS = defaults as Settings;
  */
 export const SHARE_WHOLE: number = ranges.shareWhole;
 
+/**
+ * The least size of the settings window in CSS pixels, as the core holds it:
+ * also the size it starts at.
+ */
+export const SETTINGS_LEAST = {
+  width: ranges.settingsLeastWidth,
+  height: ranges.settingsLeastHeight,
+} as const;
+
 let kept = $state<Settings>(DEFAULT_SETTINGS);
 // Counts what was asked of the core to keep. Every answer says what the core
 // keeps now, and is taken as kept; only the answer to the latest is shown as
@@ -80,6 +89,19 @@ export const settings = {
     // What Apply asked before is not shown over this change.
     keepsAsked += 1;
     const wanted = shown;
+    kept = await keepInTurn(() => keepSettings(wanted));
+  },
+  /**
+   * Keeps a change made while others are being tried out, such as the
+   * settings window dragged larger: kept beside the kept settings alone, and
+   * shown beside those tried out, which stay tried out. Rejects if the core
+   * could not keep it; it stays shown then, and is kept by Apply or OK.
+   */
+  async keepBeside(change: Partial<Settings>): Promise<void> {
+    shown = { ...shown, ...change };
+    // What Apply asked before is not shown over this change.
+    keepsAsked += 1;
+    const wanted = { ...kept, ...change };
     kept = await keepInTurn(() => keepSettings(wanted));
   },
   /** Shows the kept settings again. */

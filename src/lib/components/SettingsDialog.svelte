@@ -7,7 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // page on the right, and below them Cancel, Apply and OK, with a button
   // that sets the page shown back to its defaults. A change shows at once
   // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
-  // settings again (settings.svelte.ts).
+  // settings again (settings.svelte.ts). Its size is dragged at its edges and
+  // kept at once, beside the settings tried out.
   //
   // | While the settings are being kept     | The dialog                        |
   // | ------------------------------------- | --------------------------------- |
@@ -23,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
-  import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { DEFAULT_SETTINGS, SETTINGS_LEAST, settings } from '#lib/app/settings.svelte.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
@@ -39,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Button from './base/Button.svelte';
   import Dialog from './base/Dialog.svelte';
+  import type { DialogSize } from './base/dialog-size.ts';
   import type { IconDrawing } from './base/icon.ts';
   import Note from './base/Note.svelte';
   import PageList from './base/PageList.svelte';
@@ -195,6 +197,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   title={i18n.t('settings.title')}
   closeLabel={i18n.t('settings.close')}
   oncancel={cancel}
+  size={{ width: settings.shown.settingsWidth, height: settings.shown.settingsHeight }}
+  least={SETTINGS_LEAST}
+  onresize={({ width, height }: DialogSize) => {
+    // A size that cannot be kept stays shown, and is kept by Apply or OK.
+    settings.keepBeside({ settingsWidth: width, settingsHeight: height }).catch(() => undefined);
+  }}
 >
   <PageList
     label={i18n.t('settings.pages')}
@@ -450,6 +458,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .settings__page {
     flex: 1;
     min-width: 0;
-    padding: var(--space-md) var(--space-lg);
+    padding: var(--space-md) var(--space-lg) var(--space-lg);
   }
 </style>

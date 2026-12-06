@@ -21,6 +21,11 @@
 // | two kept at once, the core      | the later    | the earlier: what |
 // | keeps the earlier and refuses   |              | the core holds    |
 // | the later                       |              |                   |
+// | kept beside a change tried out  | both         | the one kept      |
+// | (the settings window dragged)   |              | beside alone; the |
+// |                                 |              | other stays tried |
+// |                                 |              | out, Cancel drops |
+// |                                 |              | it alone          |
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -118,6 +123,21 @@ describe('settings', () => {
     expect(settings.kept.pdfShare).toBe(300);
     expect(settings.shown.pdfShare).toBe(500);
     expect(settings.changed).toBe(true);
+  });
+
+  it('keeps a change beside one tried out, and leaves that tried out', async () => {
+    settings.show({ appearance: 'dark' });
+    await settings.keepBeside({ settingsWidth: 1000 });
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({
+      ...DEFAULT_SETTINGS,
+      settingsWidth: 1000,
+    });
+    expect(settings.shown).toEqual({ ...DARK, settingsWidth: 1000 });
+    expect(settings.kept).toEqual({ ...DEFAULT_SETTINGS, settingsWidth: 1000 });
+    expect(settings.changed).toBe(true);
+
+    settings.cancel();
+    expect(settings.shown).toEqual({ ...DEFAULT_SETTINGS, settingsWidth: 1000 });
   });
 
   it('asks the core again after a request it refused', async () => {

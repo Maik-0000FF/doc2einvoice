@@ -11,5 +11,7 @@
   "outlineShown": true,
   "outlineSide": "left",
   "outlineShare": 180,
-  "enterKey": "take"
+  "enterKey": "take",
+  "settingsWidth": 880,
+  "settingsHeight": 576
 }
