@@ -70,6 +70,12 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(commands::StartFile::new(file))
         .manage(drafting::session::DraftSession::default())
         .manage(drafting::pages::DrawingTurns::default())
+        .manage(commands::CloseAllowed::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                commands::on_close_requested(window, api);
+            }
+        })
         .register_asynchronous_uri_scheme_protocol(commands::PAGE_SCHEME, commands::answer_page)
         .register_asynchronous_uri_scheme_protocol(
             preview::PREVIEW_SCHEME,
@@ -83,6 +89,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::check_recent,
             commands::check_start_file,
             commands::close_window,
+            commands::close_window_anyway,
             commands::set_window_title,
             commands::discard_draft_occurrence,
             commands::draft_invoice,
@@ -132,7 +139,21 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
 
     // The status the event loop names is not looked at: how the run ended is
     // what the watch saw.
-    let _status = app.run_return(|_, _| {});
+    // Command and Q on macOS ends the program without closing the window
+    // first: it is asked about as closing the window is, while the window is
+    // there to ask. An end the program asks for itself, with a code, is not;
+    // nor one after the last window is gone, which nothing could answer.
+    let _status = app.run_return(|app, event| {
+        if let tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+            && !app.webview_windows().is_empty()
+            && commands::keeps_open(app)
+        {
+            api.prevent_exit();
+        }
+    });
+
     Ok(if watch.web_view_lost() {
         Ending::WebViewLost
     } else {

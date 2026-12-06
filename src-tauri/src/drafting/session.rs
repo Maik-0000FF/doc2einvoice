@@ -198,6 +198,13 @@ impl DraftSession {
         latest
     }
 
+    /// Whether a draft is held: closing the window may lose what was
+    /// entered into it.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        self.state().held.is_some()
+    }
+
     /// The draft that is held, if one is.
     #[must_use]
     pub fn held(&self) -> Option<Held> {

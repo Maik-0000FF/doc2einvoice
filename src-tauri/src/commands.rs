@@ -14,10 +14,14 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
-use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder, WebviewWindow};
+use tauri::{
+    AppHandle, CloseRequestApi, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder,
+    WebviewWindow, Window,
+};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -184,12 +188,58 @@ pub fn library_notices() -> Option<&'static str> {
     notices::embedded()
 }
 
+/// What the window is told when it is to be closed while a draft is held:
+/// it asks whether to save the draft first, and closes by
+/// [`close_window_anyway`] if it is to.
+pub const CLOSE_ASKED_EVENT: &str = "close-asked";
+
+/// Whether the window may close without asking: set once the user answered
+/// the question, or the draft had nothing to lose.
+#[derive(Debug, Default)]
+pub struct CloseAllowed(AtomicBool);
+
+/// Whether the window, or the program, is to stay open while it asks about
+/// the draft it holds. The window is told to ask.
+///
+/// | Draft held | Closing allowed | Asked to close by          | Done            |
+/// | ---------- | --------------- | -------------------------- | --------------- |
+/// | no         | any             | any                        | closed          |
+/// | yes        | yes             | any                        | closed          |
+/// | yes        | no              | the frame, Ctrl+Q, the     | kept open; the  |
+/// |            |                 | system ending the session, | window asks     |
+/// |            |                 | Command and Q on macOS     |                 |
+///
+/// Whether the draft has changes is the window's to say: what is typed in a
+/// field and not sent yet is known only there.
+#[must_use]
+pub fn keeps_open<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let held = app.state::<DraftSession>().holds();
+    let allowed = app.state::<CloseAllowed>().0.load(Ordering::SeqCst);
+    if asks_first(held, allowed) {
+        let _told = app.emit(CLOSE_ASKED_EVENT, ());
+        return true;
+    }
+    false
+}
+
+/// Whether closing waits for the question about the draft: only where a
+/// draft is held and the question was not answered yet.
+const fn asks_first(held: bool, allowed: bool) -> bool {
+    held && !allowed
+}
+
+/// Keeps the window open where it is to ask first ([`keeps_open`]).
+pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
+    if keeps_open(window.app_handle()) {
+        api.prevent_close();
+    }
+}
+
 /// Closes the window that asks, the same way the close button of its frame
-/// does: a question before closing, once there is one, is asked on that one
-/// way (`WindowEvent::CloseRequested`) for both. Not for Command and Q on
-/// macOS: the menu of the application the framework puts there ends the
-/// program (`RunEvent::ExitRequested`) without closing the window first, so
-/// such a question has to be asked there as well.
+/// does: a question before closing is asked on that one way
+/// (`WindowEvent::CloseRequested`) for both. Command and Q on macOS ends the
+/// program (`RunEvent::ExitRequested`) without closing the window first,
+/// and is asked about there.
 ///
 /// # Errors
 ///
@@ -200,6 +250,26 @@ pub fn library_notices() -> Option<&'static str> {
     reason = "the framework hands a command its window only by value"
 )]
 pub fn close_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
+}
+
+/// Closes the window without asking again: the user answered the question
+/// about the draft, or it had nothing to lose.
+///
+/// # Errors
+///
+/// The text of the framework, if the window cannot be closed.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window only by value"
+)]
+pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
+    window
+        .app_handle()
+        .state::<CloseAllowed>()
+        .0
+        .store(true, Ordering::SeqCst);
     window.close().map_err(|error| error.to_string())
 }
 
@@ -795,7 +865,9 @@ mod tests {
 
     use tauri::http::StatusCode;
 
-    use super::{PAGE_SCHEME, StartFile, answer_of, preview, status, with_draft_extension};
+    use super::{
+        PAGE_SCHEME, StartFile, answer_of, asks_first, preview, status, with_draft_extension,
+    };
 
     #[test]
     fn a_request_for_a_picture_is_answered_whatever_becomes_of_its_work() {
@@ -846,5 +918,14 @@ mod tests {
         assert_eq!(named("a"), PathBuf::from("a.d2e"));
         assert_eq!(named("a.v2"), PathBuf::from("a.v2.d2e"));
         assert_eq!(named("a.pdf"), PathBuf::from("a.pdf.d2e"));
+    }
+
+    // The table of keeps_open, row by row.
+    #[test]
+    fn closing_waits_for_the_question_only_while_a_draft_is_held_and_unanswered() {
+        assert!(!asks_first(false, false));
+        assert!(!asks_first(false, true));
+        assert!(!asks_first(true, true));
+        assert!(asks_first(true, false));
     }
 }

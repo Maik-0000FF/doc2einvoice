@@ -38,7 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import { closeWindow } from '#lib/ipc/close-window.ts';
+  import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
   import { setWindowTitle } from '#lib/ipc/window-title.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
@@ -70,7 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     chooseStandard: (profile: ProfileKind) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
-    save: (choose: boolean) => Promise<void>;
+    save: (choose: boolean) => Promise<boolean>;
     changed: () => boolean;
     close: () => void;
     add: (places: Addition) => Promise<void>;
@@ -202,7 +202,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function openRecent(entry: RecentEntry): void {
     if (entry.kind === 'pdf' || entry.kind === 'draft') {
-      draft?.openRecent(entry.id);
+      void unlessLost(() => {
+        draft?.openRecent(entry.id);
+      });
     } else {
       check?.openRecent(entry.id);
     }
@@ -295,27 +297,70 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
-  // The name of the draft whose closing is asked about; none while nothing is.
+  // The name of the draft whose changes are asked about; none while nothing is.
   let closeAsked = $state<string>();
+  // What is done once the question is answered by saving or by not saving.
+  let afterQuestion: (() => void) | undefined;
 
-  // | Open                          | Closing                                |
+  // Does what would let go of the draft held: closing it, opening another
+  // file in its place, or closing the window.
+  //
+  // | Draft                         | Done                                   |
   // | ----------------------------- | -------------------------------------- |
-  // | a draft with changes that are | asked first: what was entered goes     |
-  // | not saved                     |                                        |
-  // | a draft with text typed in a  | the text sent first, then asked as     |
-  // | field and not sent yet        | above                                  |
-  // | a draft as it was read, saved | at once: the files hold it all         |
-  // | or opened, unchanged since    |                                        |
-  // | a check                       | at once                                |
-  async function closeDocument(): Promise<void> {
+  // | with changes that are not     | asked first: save, don't save, or      |
+  // | saved                         | cancel (CloseQuestion)                 |
+  // | with text typed in a field    | the text sent first, then asked as     |
+  // | and not sent yet              | above                                  |
+  // | as it was read, saved or      | at once: the files hold it all         |
+  // | opened, unchanged since       |                                        |
+  // | none, or a check open         | at once                                |
+  async function unlessLost(then: () => void): Promise<void> {
     if (draftShowing) {
       await draft?.settle();
     }
     if (draftShowing && draft?.changed() === true) {
+      afterQuestion = then;
       closeAsked = draftName;
       return;
     }
-    closeOpen();
+    then();
+  }
+
+  // Saves the draft as asked, and goes on only once it is saved: a save
+  // cancelled or failed leaves the draft open, its changes kept.
+  async function saveThenGoOn(): Promise<void> {
+    const goOn = afterQuestion;
+    afterQuestion = undefined;
+    if ((await draft?.save(false)) === true) {
+      goOn?.();
+    }
+  }
+
+  function discardThenGoOn(): void {
+    const goOn = afterQuestion;
+    afterQuestion = undefined;
+    goOn?.();
+  }
+
+  // The core keeps the window open while a draft is held and says so: the
+  // frame, the system ending the session and quitting all come here.
+  $effect(() => {
+    const stopped = onCloseAsked(() => {
+      void unlessLost(() => {
+        closeWindowAnyway().catch((error: unknown) => {
+          closeFailure = String(error);
+        });
+      });
+    });
+    return () => {
+      void stopped.then((stop) => {
+        stop();
+      });
+    };
+  });
+
+  function closeDocument(): void {
+    void unlessLost(closeOpen);
   }
 
   function closeOpen(): void {
@@ -332,7 +377,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         startAsked = true;
         return;
       case 'open':
-        draft?.open();
+        void unlessLost(() => {
+          draft?.open();
+        });
         return;
       case 'check':
         check?.open();
@@ -347,7 +394,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         draft?.togglePdf();
         return;
       case 'close':
-        void closeDocument();
+        closeDocument();
         return;
       case 'standardEn16931':
         draft?.chooseStandard('en16931');
@@ -395,9 +442,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ondocument={() => {
         startAsked = false;
       }}
-      onclosedocument={() => {
-        void closeDocument();
-      }}
+      onclosedocument={closeDocument}
       onadd={(places: Addition) => {
         void draft?.add(places);
       }}
@@ -476,7 +521,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
   <SettingsDialog bind:open={settingsOpen} />
-  <CloseQuestion bind:asked={closeAsked} onclose={closeOpen} />
+  <CloseQuestion
+    bind:asked={closeAsked}
+    onsave={() => {
+      void saveThenGoOn();
+    }}
+    ondiscard={discardThenGoOn}
+  />
 {:catch error}
   <main class="shell">
     <Note tone="danger" size="body" role="alert">{String(error)}</Note>

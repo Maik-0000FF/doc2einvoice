@@ -1395,15 +1395,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | cancelled    | nothing changes                                      |
    * | superseded   | nothing changes: a later reading decides             |
    * | failed       | a note why; the draft stays as it was, unsaved       |
+   *
+   * Returns whether the draft was saved.
    */
-  export async function save(choose: boolean): Promise<void> {
+  export async function save(choose: boolean): Promise<boolean> {
     if (shown === undefined || busy) {
-      return;
+      return false;
     }
     await settle();
     const current = shownNow();
     if (current === undefined) {
-      return;
+      return false;
     }
     const sentFor = current.draft.id;
     let outcome: SaveOutcome;
@@ -1411,7 +1413,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       outcome = await sendInTurn(() => saveDraft(sentFor, choose));
     } catch {
       saveFailure = 'internal';
-      return;
+      return false;
     }
     switch (outcome.kind) {
       case 'saved': {
@@ -1420,13 +1422,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         if (now?.draft.id === sentFor && now.draft.revision <= outcome.draft.revision) {
           shown = { ...now, draft: outcome.draft };
         }
-        return;
+        return true;
       }
       case 'failed':
         saveFailure = outcome.reason;
-        return;
+        return false;
       case 'cancelled':
       case 'superseded':
+        return false;
     }
   }
 

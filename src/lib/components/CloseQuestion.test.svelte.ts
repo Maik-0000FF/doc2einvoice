@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The question before a changed draft is closed, row by row of its table
+// The question before a draft with changes not saved is let go, row by row
+// of its table
 // (CloseQuestion.svelte).
 
 import { flushSync, mount, unmount } from 'svelte';
@@ -16,7 +17,8 @@ const NAME = 'invoice-2026-12.pdf';
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let asked = $state<string>();
-let closed: number;
+// What was answered, in order.
+let answered: string[];
 
 const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
 const press = (name: string): void => {
@@ -35,7 +37,7 @@ beforeEach(() => {
     this.dispatchEvent(new Event('close'));
   };
   asked = undefined;
-  closed = 0;
+  answered = [];
   target = document.createElement('div');
   document.body.append(target);
   component = mount(CloseQuestion, {
@@ -47,8 +49,11 @@ beforeEach(() => {
       set asked(next: string | undefined) {
         asked = next;
       },
-      onclose: () => {
-        closed += 1;
+      onsave: () => {
+        answered.push('save');
+      },
+      ondiscard: () => {
+        answered.push('discard');
       },
     },
   });
@@ -71,19 +76,50 @@ describe('CloseQuestion', () => {
     expect(dialog()?.textContent).toContain(i18n.t('app.closeDraft.title', { name: NAME }));
   });
 
-  it('closes the draft by the button that closes it, and is gone', () => {
+  it('saves by Save, and is gone', () => {
     asked = NAME;
     flushSync();
-    press(i18n.t('app.closeDraft.confirm'));
-    expect(closed).toBe(1);
+    press(i18n.t('app.closeDraft.save'));
+    expect(answered).toEqual(['save']);
     expect(asked).toBeUndefined();
   });
 
-  it('leaves the draft open on Cancel', () => {
+  it('saves by Enter while the focus rests on the question itself', () => {
+    asked = NAME;
+    flushSync();
+    dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    flushSync();
+    expect(answered).toEqual(['save']);
+  });
+
+  it("goes on without saving by Don't save", () => {
+    asked = NAME;
+    flushSync();
+    press(i18n.t('app.closeDraft.discard'));
+    expect(answered).toEqual(['discard']);
+    expect(asked).toBeUndefined();
+  });
+
+  it("sets Don't save apart on the left, then Cancel before Save, on every system", () => {
+    asked = NAME;
+    flushSync();
+    const start = document.querySelector('dialog[open] .dialog__actions-start');
+    expect(start?.textContent.trim()).toBe(i18n.t('app.closeDraft.discard'));
+    const names = [
+      ...document.querySelectorAll<HTMLButtonElement>('dialog[open] .dialog__actions button'),
+    ].map((each) => each.textContent.trim());
+    expect(names).toEqual([
+      i18n.t('app.closeDraft.discard'),
+      i18n.t('app.closeDraft.cancel'),
+      i18n.t('app.closeDraft.save'),
+    ]);
+  });
+
+  it('does nothing on Cancel', () => {
     asked = NAME;
     flushSync();
     press(i18n.t('app.closeDraft.cancel'));
-    expect(closed).toBe(0);
+    expect(answered).toEqual([]);
     expect(asked).toBeUndefined();
   });
 });
