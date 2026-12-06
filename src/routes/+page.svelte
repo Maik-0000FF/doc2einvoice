@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
+  import { LeaveGuard } from '#lib/app/leave.ts';
   import { setWindowTitle } from '#lib/ipc/window-title.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
@@ -299,48 +300,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The name of the draft whose changes are asked about; none while nothing is.
   let closeAsked = $state<string>();
-  // What is done once the question is answered by saving or by not saving.
-  let afterQuestion: (() => void) | undefined;
-
-  // Does what would let go of the draft held: closing it, opening another
-  // file in its place, or closing the window.
-  //
-  // | Draft                         | Done                                   |
-  // | ----------------------------- | -------------------------------------- |
-  // | with changes that are not     | asked first: save, don't save, or      |
-  // | saved                         | cancel (CloseQuestion)                 |
-  // | with text typed in a field    | the text sent first, then asked as     |
-  // | and not sent yet              | above                                  |
-  // | as it was read, saved or      | at once: the files hold it all         |
-  // | opened, unchanged since       |                                        |
-  // | none, or a check open         | at once                                |
-  async function unlessLost(then: () => void): Promise<void> {
+  // What would let go of the draft held waits for the question about its
+  // changes (leave.ts): closing it, opening another file in its place, or
+  // closing the window. Only a draft has changes; a check open alone has none.
+  async function settleDraft(): Promise<void> {
     if (draftShowing) {
       await draft?.settle();
     }
-    if (draftShowing && draft?.changed() === true) {
-      afterQuestion = then;
+  }
+
+  function draftChanged(): boolean {
+    return draftShowing && draft?.changed() === true;
+  }
+
+  const leaving = new LeaveGuard({
+    settle: settleDraft,
+    changed: draftChanged,
+    ask: () => {
       closeAsked = draftName;
-      return;
-    }
-    then();
-  }
-
-  // Saves the draft as asked, and goes on only once it is saved: a save
-  // cancelled or failed leaves the draft open, its changes kept.
-  async function saveThenGoOn(): Promise<void> {
-    const goOn = afterQuestion;
-    afterQuestion = undefined;
-    if ((await draft?.save(false)) === true) {
-      goOn?.();
-    }
-  }
-
-  function discardThenGoOn(): void {
-    const goOn = afterQuestion;
-    afterQuestion = undefined;
-    goOn?.();
-  }
+    },
+    save: async () => (await draft?.save(false)) === true,
+  });
+  const unlessLost = (then: () => void): Promise<void> => leaving.unlessLost(then);
 
   // The core keeps the window open while a draft is held and says so: the
   // frame, the system ending the session and quitting all come here.
@@ -524,9 +505,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <CloseQuestion
     bind:asked={closeAsked}
     onsave={() => {
-      void saveThenGoOn();
+      void leaving.save();
     }}
-    ondiscard={discardThenGoOn}
+    ondiscard={() => {
+      leaving.discard();
+    }}
+    oncancel={() => {
+      leaving.cancel();
+    }}
   />
 {:catch error}
   <main class="shell">

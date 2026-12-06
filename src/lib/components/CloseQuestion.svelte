@@ -5,9 +5,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // The question before a draft with changes that are not saved is closed,
   // whether by its tab, by opening another file, or by quitting. Its buttons
-  // stand in one order on every system: "Don't save" apart on the left, away
-  // from the two that lose nothing, then "Cancel" before "Save", as the
-  // guidelines of GNOME and of Apple set them.
+  // stand in one order on every system: "Cancel" before "Save", as the
+  // guidelines of GNOME set a cancelling button before the one that does the
+  // work, and "Don't save" apart on the left, away from the two that lose
+  // nothing, as the earlier guidelines of Apple set it.
   //
   // | Done                                   | The question, and its owner     |
   // | -------------------------------------- | ------------------------------- |
@@ -16,7 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                        | on only once the draft is saved |
   // | "Don't save"                           | gone; the owner goes on, the    |
   // |                                        | changes lost                    |
-  // | "Cancel", Escape, the ×                | gone; nothing else happens      |
+  // | "Cancel", Escape, the ×                | gone; the owner does nothing    |
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
   import Button from './base/Button.svelte';
@@ -27,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = $bindable(),
     onsave,
     ondiscard,
+    oncancel,
   }: {
     /** The name of the draft asked about; none while nothing is asked. */
     asked?: string | undefined;
@@ -34,6 +36,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onsave: () => void;
     /** The user said to go on without saving. */
     ondiscard: () => void;
+    /** The user cancelled: by its button, Escape or the ×. */
+    oncancel: () => void;
   } = $props();
 
   /** Closes the question, then does what was chosen. */
@@ -47,8 +51,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   bind:open={
     () => asked !== undefined,
     (open) => {
-      if (!open) {
+      if (!open && asked !== undefined) {
         asked = undefined;
+        oncancel();
       }
     }
   }
@@ -71,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#snippet actions()}
     <Button
       onclick={() => {
-        asked = undefined;
+        answer(oncancel);
       }}
     >
       {i18n.t('app.closeDraft.cancel')}

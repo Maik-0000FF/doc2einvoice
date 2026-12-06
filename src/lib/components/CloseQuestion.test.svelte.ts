@@ -55,6 +55,9 @@ beforeEach(() => {
       ondiscard: () => {
         answered.push('discard');
       },
+      oncancel: () => {
+        answered.push('cancel');
+      },
     },
   });
   flushSync();
@@ -115,11 +118,11 @@ describe('CloseQuestion', () => {
     ]);
   });
 
-  it('does nothing on Cancel', () => {
+  it('reports Cancel, and nothing else', () => {
     asked = NAME;
     flushSync();
     press(i18n.t('app.closeDraft.cancel'));
-    expect(answered).toEqual([]);
+    expect(answered).toEqual(['cancel']);
     expect(asked).toBeUndefined();
   });
 });
