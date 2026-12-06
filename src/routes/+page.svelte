@@ -20,7 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
-  import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
+  import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
@@ -420,10 +420,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <!-- The state of the draft seen: its problems as a menu that leads to
          each, or, where there are none, what becomes of it. -->
     {#if draftShowing && !startShown && draftStatus !== undefined}
-      <StatusBar
-        label={i18n.t('app.statusBar')}
-        tone={draftStatus.errors > 0 ? 'danger' : draftStatus.missing > 0 ? 'warning' : 'success'}
-      >
+      <StatusBar label={i18n.t('app.statusBar')} tone={statusTone(draftStatus)}>
         {#if draftStatus.problems.length > 0}
           <Menu
             label={problemCounts(draftStatus)}

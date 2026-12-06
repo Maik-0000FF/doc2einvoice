@@ -1257,6 +1257,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
               .length,
             errors: problemsOf(draft).filter((each) => problemTone(each.problem) === 'danger')
               .length,
+            conversion: draft.conversion,
           };
   });
 

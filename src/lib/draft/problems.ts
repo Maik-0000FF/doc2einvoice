@@ -9,6 +9,7 @@
 import type { MenuEntry } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
@@ -33,6 +34,29 @@ export interface DraftStatus {
   /** How many of them are values still lacking, and how many are wrong. */
   readonly missing: number;
   readonly errors: number;
+  /** Whether the draft becomes an invoice, does not, or could not be checked. */
+  readonly conversion: ConversionKind;
+}
+
+/** The tone of the status bar of a draft. */
+export type StatusTone = 'success' | 'warning' | 'danger';
+
+/**
+ * The tone the status bar takes for a draft.
+ *
+ * | Draft                                       | Tone    |
+ * | ------------------------------------------- | ------- |
+ * | could not be checked                        | danger  |
+ * | a value that is wrong                       | danger  |
+ * | values lacking, none wrong                  | warning |
+ * | no invoice yet, nothing listed              | warning |
+ * | becomes an invoice                          | success |
+ */
+export function statusTone(status: DraftStatus): StatusTone {
+  if (status.conversion === 'failed' || status.errors > 0) {
+    return 'danger';
+  }
+  return status.conversion === 'complete' && status.missing === 0 ? 'success' : 'warning';
 }
 
 /** One problem of a draft, with what it concerns. */
