@@ -451,7 +451,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--space-sm);
+    gap: var(--button-gap);
     margin-top: var(--space-lg);
   }
 </style>

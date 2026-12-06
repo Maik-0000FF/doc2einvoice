@@ -2145,6 +2145,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-xs);
+    gap: var(--icon-button-gap);
   }
 </style>

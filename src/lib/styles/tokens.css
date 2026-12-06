@@ -113,9 +113,12 @@
      that leaves whole pixels around it, so that it stands sharp. What keeps
      the place of such a button is as wide. */
   --icon-button-size: calc(var(--icon-size-md) + 2 * var(--space-xs) + 2 * var(--border-width));
-  /* The room between buttons of an icon alone side by side, and between
-     them and a field beside them, in the head of the outline. */
+  /* The room between buttons side by side, the same wherever they stand: a
+     small one between buttons of an icon, alone or above their name (the
+     toolbars, the ribbon, the buttons beside a field, the head of the
+     outline), and a wider one between buttons with text, as below a dialog. */
   --icon-button-gap: var(--space-xs);
+  --button-gap: var(--space-sm);
   --icon-button-drawing: 20px;
   --icon-stroke-width: 2px;
 
