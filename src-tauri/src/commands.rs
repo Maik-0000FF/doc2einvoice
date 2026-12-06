@@ -31,7 +31,7 @@ use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::drafting;
-use crate::drafting::backup::{BackupEntry, Backups, Due};
+use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
@@ -271,57 +271,12 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 }
 
 /// Looks at the draft held and backs it up, or removes its backup, as it is
-/// due ([`backup::Clock`](crate::drafting::backup::Clock)). Called every
+/// due ([`Backups::tick`]). Called every
 /// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
-///
-/// The draft is read under the lock of the clock: a backup stopped meanwhile
-/// ([`Backups::stop`]) is never written after it.
 pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
-    let backups = app.state::<Backups>();
     let switched_on = app.state::<SettingsStore>().settings().auto_backup;
-    let Ok(mut clock) = backups.clock.lock() else {
-        return;
-    };
-    let latest = app.state::<DraftSession>().latest_held();
-    let now = Instant::now();
-    let seen = latest
-        .as_ref()
-        .map(|(id, held)| (*id, held.revision, held.unsaved()));
-    match clock.look(seen, switched_on, now) {
-        Due::Write => {
-            if let Some((_, held)) = &latest
-                && backups
-                    .write(&drafting::saved_of(held), held.saved_as.as_deref())
-                    .is_ok()
-            {
-                clock.written(now);
-            }
-        }
-        Due::Remove => backups.remove_own(),
-        Due::Keep => {}
-    }
-}
-
-/// Backs up the draft held at once, whatever the clock says: a draft just
-/// recovered has no other copy than the backup it came from. Returns whether
-/// it was written.
-fn back_up_now<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let backups = app.state::<Backups>();
-    let Ok(mut clock) = backups.clock.lock() else {
-        return false;
-    };
-    let Some((id, held)) = app.state::<DraftSession>().latest_held() else {
-        return false;
-    };
-    let now = Instant::now();
-    let _due = clock.look(Some((id, held.revision, true)), true, now);
-    let written = backups
-        .write(&drafting::saved_of(&held), held.saved_as.as_deref())
-        .is_ok();
-    if written {
-        clock.written(now);
-    }
-    written
+    app.state::<Backups>()
+        .tick(&app.state::<DraftSession>(), switched_on);
 }
 
 /// The backups left by programs that ended without removing them, the
@@ -336,24 +291,14 @@ pub fn backups_left(app: AppHandle) -> Vec<BackupEntry> {
     app.state::<Backups>().left()
 }
 
-/// Takes up the draft a backup left behind holds, backs it up at once as
-/// this program's own, and only then removes the backup left behind. A backup that is
-/// gone, or held by a running program, is answered as gone.
+/// Takes up the draft a backup left behind holds ([`Backups::recover`]).
 #[tauri::command]
 pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
     off_the_event_loop(
         move || {
-            let backups = app.state::<Backups>();
-            let Some((path, saved_as)) = backups.found(&id) else {
-                return DraftOutcome::Gone;
-            };
-            let outcome = drafting::recover_file(&app.state::<DraftSession>(), &path, saved_as);
-            // The backup left behind goes only once this program holds a
-            // backup of its own: until then, it is the only copy.
-            if matches!(outcome, DraftOutcome::Drafted { .. }) && back_up_now(&app) {
-                backups.discard(&id);
-            }
-            outcome
+            let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+            app.state::<Backups>()
+                .recover(&app.state::<DraftSession>(), &id, switched_on)
         },
         DRAFT_LOST,
     )
@@ -539,6 +484,7 @@ pub async fn save_draft(
             let outcome = drafting::save_draft(&session, id, &path);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
+                app.state::<Backups>().draft_saved();
             }
             outcome
         },
