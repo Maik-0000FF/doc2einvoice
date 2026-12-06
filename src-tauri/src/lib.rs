@@ -70,7 +70,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(commands::StartFile::new(file))
         .manage(drafting::session::DraftSession::default())
         .manage(drafting::pages::DrawingTurns::default())
-        .manage(commands::CloseAllowed::default())
+        .manage(commands::CloseGuard::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 commands::on_close_requested(window, api);
@@ -90,6 +90,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::check_start_file,
             commands::close_window,
             commands::close_window_anyway,
+            commands::close_asked_heard,
             commands::set_window_title,
             commands::discard_draft_occurrence,
             commands::draft_invoice,

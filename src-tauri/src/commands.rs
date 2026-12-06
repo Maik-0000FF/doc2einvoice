@@ -15,6 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
@@ -193,39 +194,66 @@ pub fn library_notices() -> Option<&'static str> {
 /// [`close_window_anyway`] if it is to.
 pub const CLOSE_ASKED_EVENT: &str = "close-asked";
 
-/// Whether the window may close without asking: set once the user answered
-/// the question, or the draft had nothing to lose.
+/// How long after the window was told to ask, without saying it heard, a
+/// second request to close closes it without asking: a window that does not
+/// answer, as one whose interface hangs, can still be closed. Long enough for
+/// a second click on the ×, short enough that a later one asks again.
+const UNHEARD_CLOSE_WITHIN: Duration = Duration::from_secs(5);
+
+/// What decides whether the window may close without asking.
 #[derive(Debug, Default)]
-pub struct CloseAllowed(AtomicBool);
+pub struct CloseGuard {
+    /// Set once the user answered the question, or the draft had nothing to
+    /// lose.
+    allowed: AtomicBool,
+    /// When the window was told to ask and has not said yet that it heard;
+    /// none once it did.
+    unheard_since: Mutex<Option<Instant>>,
+}
 
 /// Whether the window, or the program, is to stay open while it asks about
 /// the draft it holds. The window is told to ask.
-///
-/// | Draft held | Closing allowed | Asked to close by          | Done            |
-/// | ---------- | --------------- | -------------------------- | --------------- |
-/// | no         | any             | any                        | closed          |
-/// | yes        | yes             | any                        | closed          |
-/// | yes        | no              | the frame, Ctrl+Q, the     | kept open; the  |
-/// |            |                 | system ending the session, | window asks     |
-/// |            |                 | Command and Q on macOS     |                 |
 ///
 /// Whether the draft has changes is the window's to say: what is typed in a
 /// field and not sent yet is known only there.
 #[must_use]
 pub fn keeps_open<R: Runtime>(app: &AppHandle<R>) -> bool {
     let held = app.state::<DraftSession>().holds();
-    let allowed = app.state::<CloseAllowed>().0.load(Ordering::SeqCst);
-    if asks_first(held, allowed) {
+    let guard = app.state::<CloseGuard>();
+    let allowed = guard.allowed.load(Ordering::SeqCst);
+    let now = Instant::now();
+    let Ok(mut unheard) = guard.unheard_since.lock() else {
+        return false;
+    };
+    let asks = asks_first(held, allowed, *unheard, now);
+    if asks {
+        *unheard = Some(now);
         let _told = app.emit(CLOSE_ASKED_EVENT, ());
-        return true;
     }
-    false
+    asks
 }
 
-/// Whether closing waits for the question about the draft: only where a
-/// draft is held and the question was not answered yet.
-const fn asks_first(held: bool, allowed: bool) -> bool {
-    held && !allowed
+/// Whether closing waits for the question about the draft.
+///
+/// | Draft held | Answered | Told to ask before, unheard | Closing          |
+/// | ---------- | -------- | --------------------------- | ---------------- |
+/// | no         | any      | any                         | at once          |
+/// | yes        | yes      | any                         | at once          |
+/// | yes        | no       | no, or heard                | waits; the       |
+/// |            |          |                             | window asks      |
+/// | yes        | no       | up to 5 s ago               | at once: the     |
+/// |            |          |                             | window does not  |
+/// |            |          |                             | answer           |
+/// | yes        | no       | longer ago                  | waits; asked     |
+/// |            |          |                             | again            |
+///
+/// The frame, Ctrl+Q, the system ending the session and Command and Q on
+/// macOS all ask the same way.
+fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: Instant) -> bool {
+    if !held || allowed {
+        return false;
+    }
+    unheard_since.is_none_or(|told| now.duration_since(told) > UNHEARD_CLOSE_WITHIN)
 }
 
 /// Keeps the window open where it is to ask first ([`keeps_open`]).
@@ -253,6 +281,24 @@ pub fn close_window(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|error| error.to_string())
 }
 
+/// The window heard that it is to ask about the draft: a second request to
+/// close asks again rather than closing at once.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window only by value"
+)]
+pub fn close_asked_heard(window: WebviewWindow) {
+    if let Ok(mut unheard) = window
+        .app_handle()
+        .state::<CloseGuard>()
+        .unheard_since
+        .lock()
+    {
+        *unheard = None;
+    }
+}
+
 /// Closes the window without asking again: the user answered the question
 /// about the draft, or it had nothing to lose.
 ///
@@ -267,8 +313,8 @@ pub fn close_window(window: WebviewWindow) -> Result<(), String> {
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
     window
         .app_handle()
-        .state::<CloseAllowed>()
-        .0
+        .state::<CloseGuard>()
+        .allowed
         .store(true, Ordering::SeqCst);
     window.close().map_err(|error| error.to_string())
 }
@@ -862,6 +908,7 @@ mod tests {
     use std::fs;
     use std::io;
     use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
 
@@ -920,12 +967,16 @@ mod tests {
         assert_eq!(named("a.pdf"), PathBuf::from("a.pdf.d2e"));
     }
 
-    // The table of keeps_open, row by row.
+    // The table of asks_first, row by row.
     #[test]
-    fn closing_waits_for_the_question_only_while_a_draft_is_held_and_unanswered() {
-        assert!(!asks_first(false, false));
-        assert!(!asks_first(false, true));
-        assert!(!asks_first(true, true));
-        assert!(asks_first(true, false));
+    fn closing_waits_for_the_question_unless_the_window_does_not_answer() {
+        let now = Instant::now();
+        let ago = |seconds: u64| now.checked_sub(Duration::from_secs(seconds));
+        assert!(!asks_first(false, false, None, now));
+        assert!(!asks_first(true, true, None, now));
+        assert!(asks_first(true, false, None, now));
+        assert!(!asks_first(true, false, ago(1), now));
+        assert!(!asks_first(true, false, ago(5), now));
+        assert!(asks_first(true, false, ago(6), now));
     }
 }

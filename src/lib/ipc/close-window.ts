@@ -7,6 +7,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 // Names of the commands as registered by the application core.
 const CLOSE_WINDOW_COMMAND = 'close_window';
 const CLOSE_WINDOW_ANYWAY_COMMAND = 'close_window_anyway';
+const CLOSE_ASKED_HEARD_COMMAND = 'close_asked_heard';
 // Name of the event the core sends when the window is to be closed while a
 // draft is held.
 const CLOSE_ASKED_EVENT = 'close-asked';
@@ -27,8 +28,13 @@ export function closeWindowAnyway(): Promise<void> {
 /**
  * Calls `asked` whenever the window is to be closed while a draft is held:
  * by its frame, by the system ending the session, or by quitting. The
- * window stays open until `closeWindowAnyway` is called.
+ * window stays open until `closeWindowAnyway` is called. The core is told
+ * at once that the window heard: only a window that does not answer is
+ * closed by a second request without asking.
  */
 export function onCloseAsked(asked: () => void): Promise<UnlistenFn> {
-  return listen(CLOSE_ASKED_EVENT, asked);
+  return listen(CLOSE_ASKED_EVENT, () => {
+    invoke<undefined>(CLOSE_ASKED_HEARD_COMMAND).catch(() => undefined);
+    asked();
+  });
 }
