@@ -46,12 +46,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     offerOf,
   } from '#lib/draft/additions.ts';
   import {
+    everySection,
     fieldRowKey,
+    findIn,
     type OutlineChoice,
     outlineEntries,
     type OutlineTarget,
     outlineRows,
     PROBLEM_MARK,
+    searchedRows,
   } from '#lib/draft/outline.ts';
   import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
   import { type FormSection, formSections, pathKey, standsWithin } from '#lib/draft/sections.ts';
@@ -162,6 +165,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './base/sections.svelte.ts';
   import { paneFits, pixelsOf } from './base/split.ts';
   import Tree from './base/Tree.svelte';
+  import OutlineHead from './OutlineHead.svelte';
   import type { TreeRow } from './base/tree.ts';
   import TextField from './base/TextField.svelte';
 
@@ -665,6 +669,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const outlineAt = $derived(fieldFocused === undefined ? undefined : fieldRowKey(fieldFocused));
 
+  // What the outline is searched for (OutlineHead.svelte). The search acts in
+  // the outline only: the form keeps showing what its filters leave.
+  let outlineQuery = $state('');
+  const outlineSearched = $derived(outlineQuery.trim() !== '');
+
+  // Whether a row matches the search: a section by its title, a field by the
+  // name of its term or by its identifier, as its hint shows both.
+  function outlineMatches(target: OutlineTarget): boolean {
+    if (target.kind === 'section') {
+      return findIn(sectionTitle(target.section), outlineQuery) !== undefined;
+    }
+    return (
+      findIn(nameOf(target.slot), outlineQuery) !== undefined ||
+      findIn(identifierOf(target.slot), outlineQuery) !== undefined
+    );
+  }
+
+  /** Opens or closes every section, in the outline and the form alike. */
+  function setEverySectionOpen(open: boolean): void {
+    for (const section of everySection(sections ?? [])) {
+      setSectionOpen(sectionKey(section), open);
+    }
+  }
+
   // The tree of the outline while it is shown, to give it the focus.
   // None while it is not drawn: a tree taken down leaves null behind.
   let outlineView = $state<{
@@ -753,7 +781,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a field of a place without a term        | its number, also as its hint       |
   // | a field with a problem                   | a mark at its end                  |
   const outlineTree: TreeRow<OutlineTarget>[] = $derived(
-    outlineRows(sections ?? [], rowOpen).map((row): TreeRow<OutlineTarget> => {
+    (outlineSearched
+      ? searchedRows(sections ?? [], outlineMatches)
+      : outlineRows(sections ?? [], rowOpen)
+    ).map((row): TreeRow<OutlineTarget> => {
       const { target } = row;
       const shape = {
         id: target,
@@ -772,6 +803,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             target.slot.term === null
               ? name
               : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
+          found: outlineSearched ? findIn(name, outlineQuery) : undefined,
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
           asideSaid: i18n.t('draft.outline.problem'),
           warns: true,
@@ -783,6 +815,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ...shape,
         label: title,
         hint: title,
+        found: outlineSearched ? findIn(title, outlineQuery) : undefined,
         aside: section.problems > 0 ? String(section.problems) : undefined,
         asideSaid: i18n.t('draft.section.problems', { count: section.problems }),
         warns: true,
@@ -1866,29 +1899,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet outlineColumn()}
-      <nav
-        class="draft__outline"
-        aria-label={i18n.t('draft.outline')}
-        bind:this={outlineNav}
-        {@attach scrollArea('y')}
-      >
-        <Tree
-          bind:this={outlineView}
-          label={i18n.t('draft.outline')}
-          onleave={focusWindowPart}
-          rows={outlineTree}
-          selected={outlineAt}
-          shown={outlineAt}
-          ontoggle={(target: OutlineTarget, open: boolean) => {
-            if (target.kind === 'section') {
-              setSectionOpen(sectionKey(target.section), open);
-            }
+      <nav class="draft__outline" aria-label={i18n.t('draft.outline')} bind:this={outlineNav}>
+        <OutlineHead
+          bind:query={outlineQuery}
+          found={outlineSearched
+            ? outlineTree.filter((row) => outlineMatches(row.id)).length
+            : undefined}
+          problems={filter.problems}
+          onproblems={() => {
+            chooseFilter('problems');
           }}
-          onchoose={(target: OutlineTarget) => {
-            void chooseInOutline(target);
+          anyOpen={everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section)))}
+          onfold={setEverySectionOpen}
+          ondown={() => {
+            outlineView?.focus();
           }}
-          menu={outlineMenu}
         />
+        <div class="draft__outline-tree" {@attach scrollArea('y')}>
+          <Tree
+            bind:this={outlineView}
+            label={i18n.t('draft.outline')}
+            onleave={focusWindowPart}
+            rows={outlineTree}
+            selected={outlineAt}
+            shown={outlineAt}
+            ontoggle={(target: OutlineTarget, open: boolean) => {
+              if (target.kind === 'section') {
+                setSectionOpen(sectionKey(target.section), open);
+              }
+            }}
+            onchoose={(target: OutlineTarget) => {
+              void chooseInOutline(target);
+            }}
+            menu={outlineMenu}
+          />
+        </div>
       </nav>
     {/snippet}
     {#snippet outlineSplitter()}
@@ -2013,8 +2058,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --split-min-second: var(--outline-pane-min-width);
   }
 
+  /* The head stays, the tree below it scrolls. */
   .draft__outline {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+    min-height: 0;
+  }
+
+  .draft__outline-tree {
+    flex: 1;
     min-height: 0;
   }
 

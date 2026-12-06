@@ -92,6 +92,120 @@ export function outlineRows(
   });
 }
 
+/** Where a query stands in a text, by the places of its first and after its last unit. */
+export interface Found {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * The text in small letters, with the place in the text of each of its
+ * units, and one more for the end: a letter may become longer in small
+ * letters ("İ" becomes "i̇"), so that the places differ.
+ */
+function folded(text: string): { readonly small: string; readonly from: readonly number[] } {
+  let small = '';
+  const from: number[] = [];
+  let at = 0;
+  for (const letter of text) {
+    const lowered = letter.toLocaleLowerCase();
+    small += lowered;
+    from.push(...new Array<number>(lowered.length).fill(at));
+    at += letter.length;
+  }
+  from.push(text.length);
+  return { small, from };
+}
+
+/**
+ * Where a query first stands in a text, without regard to case; the space
+ * around the query does not count.
+ *
+ * | Text            | Query        | Found                                   |
+ * | --------------- | ------------ | --------------------------------------- |
+ * | "Seller name"   | "name"       | 7 to 11                                 |
+ * | "Seller name"   | "NAME"       | the same: case does not count           |
+ * | "Seller name"   | "  name "    | the same: the space around goes         |
+ * | "Seller name"   | "ler na"     | 3 to 9: space within counts             |
+ * | "name, name"    | "name"       | 0 to 4: the first place                 |
+ * | "Seller name"   | "buyer"      | none                                    |
+ * | any             | "" or spaces | none: there is no query                 |
+ * | "Straße"        | "strasse"    | none: letters are compared as they are  |
+ * | "İl"            | "l"          | 1 to 2: the places are those of the     |
+ * |                 |              | text, though "İ" is longer in small     |
+ * |                 |              | letters                                 |
+ * | "BT-1"          | "bt-1"       | 0 to 4                                  |
+ */
+export function findIn(text: string, query: string): Found | undefined {
+  const wanted = query.trim().toLocaleLowerCase();
+  if (wanted === '') {
+    return undefined;
+  }
+  const { small, from } = folded(text);
+  const at = small.indexOf(wanted);
+  if (at < 0) {
+    return undefined;
+  }
+  const last = from[at + wanted.length - 1];
+  const start = from[at];
+  return start === undefined || last === undefined ? undefined : { start, end: last + 1 };
+}
+
+/**
+ * The rows of the outline that a search leaves: the rows that match, each
+ * under the sections it stands in, whether those are open or closed. A
+ * section is shown open and cannot be closed while the search lasts, so
+ * that what the user opened and closed stays as it was.
+ *
+ * | Sections and what matches                | Rows                               |
+ * | ---------------------------------------- | ---------------------------------- |
+ * | nothing matches                          | none                               |
+ * | a field                                  | the sections it stands in, then    |
+ * |                                          | the field, each a step deeper      |
+ * | a field in a closed section              | the same: closed counts for nothing|
+ * | a section, nothing in it                 | that section, under those it       |
+ * |                                          | stands in; nothing of its content  |
+ * | a section and a field in it              | the section, then the field        |
+ * | two fields of one section                | the section once, both fields in   |
+ * |                                          | their order                        |
+ * | a field of a group within a group        | both groups, then the field        |
+ */
+export function searchedRows(
+  sections: readonly FormSection[],
+  matches: (target: OutlineTarget) => boolean,
+  depth = 0,
+): OutlineRow[] {
+  return sections.flatMap((section) => {
+    const fields = section.slots
+      .filter((slot) => matches({ kind: 'field', slot, section }))
+      .map((slot): OutlineRow => ({
+        key: fieldRowKey(keyOf(slot)),
+        target: { kind: 'field', slot, section },
+        depth: depth + 1,
+        expandable: false,
+        open: false,
+      }));
+    const within = searchedRows(section.sections, matches, depth + 1);
+    const target: OutlineTarget = { kind: 'section', section };
+    if (fields.length === 0 && within.length === 0 && !matches(target)) {
+      return [];
+    }
+    const row: OutlineRow = {
+      key: sectionRowKey(section.key),
+      target,
+      depth,
+      expandable: false,
+      open: true,
+    };
+    return [row, ...fields, ...within];
+  });
+}
+
+/** Every section, those within others as well, to open or close them all. */
+export function everySection(sections: readonly FormSection[]): FormSection[] {
+  return sections.flatMap((section) => [section, ...everySection(section.sections)]);
+}
+
 /** What can be done with a row of the outline, from its menu. */
 export type OutlineChoice =
   | { readonly kind: 'add'; readonly places: Addition }

@@ -124,6 +124,27 @@ textarea {
   }
 }
 
+/* The box of a field that text is typed into, alike in every block that has
+   one (TextField.svelte, SearchField.svelte): the ground and the frame of a
+   control at rest, as states.css reads them (kind `field`), round corners,
+   and the font of the text around it. */
+.field-box {
+  --control-ground: var(--color-control-fill);
+  --control-border: var(--color-control-border);
+
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border-width: var(--border-width);
+  border-style: solid;
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.field-box::placeholder {
+  color: var(--color-text-muted);
+}
+
 /* A path, an address or an identifier is one word that may be longer than the
    space it is shown in. The building blocks take this rule from here. */
 .long-words {

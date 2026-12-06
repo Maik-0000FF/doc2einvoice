@@ -39,6 +39,8 @@ export interface TreeRow<Id> extends TreeRowInfo {
    * stands in, so that the bars trace the way to it.
    */
   readonly mark?: 'here' | 'branch' | undefined;
+  /** Where a search found its query in the name, marked there. */
+  readonly found?: { readonly start: number; readonly end: number } | undefined;
 }
 
 /**
@@ -71,7 +73,9 @@ export type TreeOutcome =
   /** The row `at` is chosen: the tree leads to what it stands for. */
   | { readonly kind: 'choose'; readonly at: number }
   /** The menu of the row `at` is opened, as a right click opens it. */
-  | { readonly kind: 'menu'; readonly at: number };
+  | { readonly kind: 'menu'; readonly at: number }
+  /** The rows `at` lists are opened: the closed rows beside the row with the focus. */
+  | { readonly kind: 'open'; readonly at: readonly number[] };
 
 /**
  * What a key does to the tree, the focus on the row `at`.
@@ -89,6 +93,10 @@ export type TreeOutcome =
  * |                           |                             | where it stands in none       |
  * | Enter, Space              | any                         | chosen                        |
  * | ContextMenu, Shift+F10    | any                         | its menu opened               |
+ * | *                         | any                         | every closed row beside it    |
+ * |                           |                             | that holds rows opened, in    |
+ * |                           |                             | the one it stands in; stay if |
+ * |                           |                             | there is none                 |
  * | a letter or a digit       | any                         | next row starting with it,    |
  * |                           |                             | round; stay if none does      |
  * | with Ctrl, Command or Alt | any                         | none: the keys of the window  |
@@ -128,9 +136,29 @@ export function treeKey(pressed: KeyPress, at: number, rows: readonly TreeRowInf
       return { kind: 'menu', at };
     case 'F10':
       return pressed.shiftKey ? { kind: 'menu', at } : { kind: 'none' };
+    case '*':
+      return besideClosed(at, rows);
     default:
       return byLetter(pressed.key, at, rows);
   }
+}
+
+/**
+ * The closed rows that hold rows beside the row `at`, itself among them:
+ * those of its depth in the row it stands in, as the ARIA pattern asks of `*`.
+ */
+function besideClosed(at: number, rows: readonly TreeRowInfo[]): TreeOutcome {
+  const { depth } = rows[at] ?? { depth: 0 };
+  // The row it stands in ends where a row stands less deep than it.
+  const first = rows.slice(0, at).findLastIndex((row) => row.depth < depth) + 1;
+  const after = rows.slice(at).findIndex((row) => row.depth < depth);
+  const end = after < 0 ? rows.length : at + after;
+  const closed = rows
+    .map((row, index) => ({ row, index }))
+    .slice(first, end)
+    .filter(({ row }) => row.depth === depth && row.expandable && !row.open)
+    .map(({ index }) => index);
+  return closed.length === 0 ? { kind: 'stay' } : { kind: 'open', at: closed };
 }
 
 /** The next row whose name starts with a character typed, round from the row after `at`. */
