@@ -10,7 +10,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | `text`  | one column, the dialog scrolls   | a button that closes  | closes (no ×)       |
   // | `panes` | its own panes, flush to the edge | the owner's `actions` | `oncancel`, closes  |
   //
-  // In both, a title and an optional line below it head the dialog.
+  // In both, a title and an optional line below it head the dialog. Enter on
+  // the dialog itself does its main action, where its owner gives one
+  // (`onenter`).
   //
   // While its owner holds it (`held`), a dialog cannot be closed: its owner
   // is at work and still has something to say in it.
@@ -62,6 +64,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     actionsStart?: Snippet;
     /** What closing by Escape or by the × undoes; called before it closes. */
     oncancel?: () => void;
+    /**
+     * What Enter does while the focus rests on the dialog itself, as it does
+     * when the dialog opens, not on one of its controls: the main action of a
+     * question, given only where it loses nothing.
+     */
+    onenter?: (() => void) | undefined;
     children: Snippet;
   }
 
@@ -94,6 +102,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     actions,
     actionsStart,
     oncancel,
+    onenter,
     size,
     least,
     onresize,
@@ -254,6 +263,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   tabindex={NOT_IN_TAB_ORDER}
   aria-labelledby={titleId}
   class:dialog--panes={form === 'panes'}
+  onkeydown={(event: KeyboardEvent) => {
+    if (event.key === 'Enter' && event.target === dialog && onenter !== undefined && !held) {
+      event.preventDefault();
+      onenter();
+    }
+  }}
   oncancel={(event: Event) => {
     if (held) {
       event.preventDefault();

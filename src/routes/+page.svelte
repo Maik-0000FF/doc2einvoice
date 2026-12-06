@@ -38,7 +38,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import { closeWindow } from '#lib/ipc/close-window.ts';
+  import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
+  import { LeaveGuard } from '#lib/app/leave.ts';
   import { setWindowTitle } from '#lib/ipc/window-title.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
@@ -70,7 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     chooseStandard: (profile: ProfileKind) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
-    save: (choose: boolean) => Promise<void>;
+    save: (choose: boolean) => Promise<boolean>;
     changed: () => boolean;
     close: () => void;
     add: (places: Addition) => Promise<void>;
@@ -202,7 +203,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function openRecent(entry: RecentEntry): void {
     if (entry.kind === 'pdf' || entry.kind === 'draft') {
-      draft?.openRecent(entry.id);
+      void unlessLost(() => {
+        draft?.openRecent(entry.id);
+      });
     } else {
       check?.openRecent(entry.id);
     }
@@ -295,27 +298,50 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
-  // The name of the draft whose closing is asked about; none while nothing is.
+  // The name of the draft whose changes are asked about; none while nothing is.
   let closeAsked = $state<string>();
-
-  // | Open                          | Closing                                |
-  // | ----------------------------- | -------------------------------------- |
-  // | a draft with changes that are | asked first: what was entered goes     |
-  // | not saved                     |                                        |
-  // | a draft with text typed in a  | the text sent first, then asked as     |
-  // | field and not sent yet        | above                                  |
-  // | a draft as it was read, saved | at once: the files hold it all         |
-  // | or opened, unchanged since    |                                        |
-  // | a check                       | at once                                |
-  async function closeDocument(): Promise<void> {
+  // What would let go of the draft held waits for the question about its
+  // changes (leave.ts): closing it, opening another file in its place, or
+  // closing the window. Only a draft has changes; a check open alone has none.
+  async function settleDraft(): Promise<void> {
     if (draftShowing) {
       await draft?.settle();
     }
-    if (draftShowing && draft?.changed() === true) {
+  }
+
+  function draftChanged(): boolean {
+    return draftShowing && draft?.changed() === true;
+  }
+
+  const leaving = new LeaveGuard({
+    settle: settleDraft,
+    changed: draftChanged,
+    ask: () => {
       closeAsked = draftName;
-      return;
-    }
-    closeOpen();
+    },
+    save: async () => (await draft?.save(false)) === true,
+  });
+  const unlessLost = (then: () => void): Promise<void> => leaving.unlessLost(then);
+
+  // The core keeps the window open while a draft is held and says so: the
+  // frame, the system ending the session and quitting all come here.
+  $effect(() => {
+    const stopped = onCloseAsked(() => {
+      void unlessLost(() => {
+        closeWindowAnyway().catch((error: unknown) => {
+          closeFailure = String(error);
+        });
+      });
+    });
+    return () => {
+      void stopped.then((stop) => {
+        stop();
+      });
+    };
+  });
+
+  function closeDocument(): void {
+    void unlessLost(closeOpen);
   }
 
   function closeOpen(): void {
@@ -332,7 +358,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         startAsked = true;
         return;
       case 'open':
-        draft?.open();
+        void unlessLost(() => {
+          draft?.open();
+        });
         return;
       case 'check':
         check?.open();
@@ -347,7 +375,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         draft?.togglePdf();
         return;
       case 'close':
-        void closeDocument();
+        closeDocument();
         return;
       case 'standardEn16931':
         draft?.chooseStandard('en16931');
@@ -395,9 +423,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ondocument={() => {
         startAsked = false;
       }}
-      onclosedocument={() => {
-        void closeDocument();
-      }}
+      onclosedocument={closeDocument}
       onadd={(places: Addition) => {
         void draft?.add(places);
       }}
@@ -476,7 +502,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
   <SettingsDialog bind:open={settingsOpen} />
-  <CloseQuestion bind:asked={closeAsked} onclose={closeOpen} />
+  <CloseQuestion
+    bind:asked={closeAsked}
+    onsave={() => {
+      void leaving.save();
+    }}
+    ondiscard={() => {
+      leaving.discard();
+    }}
+    oncancel={() => {
+      leaving.cancel();
+    }}
+  />
 {:catch error}
   <main class="shell">
     <Note tone="danger" size="body" role="alert">{String(error)}</Note>
