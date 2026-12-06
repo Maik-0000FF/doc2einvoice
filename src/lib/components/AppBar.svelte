@@ -35,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
   import Button from './base/Button.svelte';
+  import DocumentTab from './base/DocumentTab.svelte';
   import Menu from './base/Menu.svelte';
   import Ribbon from './base/Ribbon.svelte';
 
@@ -45,6 +46,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrecent,
     additions,
     onadd,
+    openDocument,
+    ondocument,
+    onclosedocument,
   }: {
     states: AppActionStates;
     onaction: (action: AppAction) => void;
@@ -54,6 +58,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** What can be added to the draft now, as the entries of the menu that adds. */
     additions: readonly MenuEntry<Addition>[];
     onadd: (places: Addition) => void;
+    /** The document open, by its name, and whether it is seen; none while none is open. */
+    openDocument?: { readonly name: string; readonly on: boolean } | undefined;
+    /** The tab of the document was chosen: it is to be seen. */
+    ondocument?: () => void;
+    /** The document is to be closed. */
+    onclosedocument?: () => void;
   } = $props();
 
   /** What an entry of the menu does: an action, or opening a file again. */
@@ -203,6 +213,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </Button>
 {/snippet}
 
+{#snippet documentTab()}
+  {#if openDocument !== undefined}
+    <DocumentTab
+      name={openDocument.name}
+      hint={openDocument.name}
+      on={openDocument.on}
+      label={say('app.documents')}
+      closeLabel={say('app.closeDocument', { name: openDocument.name })}
+      startLabel={say('app.startPage')}
+      onselect={() => ondocument?.()}
+      onclose={() => onclosedocument?.()}
+      onstart={() => {
+        onaction('start');
+      }}
+    />
+  {/if}
+{/snippet}
+
 {#snippet fileMenu()}
   <Menu label={say('app.menu')} entries={menuEntries} onchoose={choose} />
 {/snippet}
@@ -210,5 +238,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <!-- The file menu leads the row of the tabs, so that the toolbar below
      reaches from the left edge of the window. -->
 <header>
-  <Ribbon bind:this={ribbon} label={say('app.ribbon')} {tabs} {item} lead={fileMenu} />
+  <Ribbon
+    bind:this={ribbon}
+    label={say('app.ribbon')}
+    {tabs}
+    {item}
+    lead={fileMenu}
+    trail={documentTab}
+  />
 </header>

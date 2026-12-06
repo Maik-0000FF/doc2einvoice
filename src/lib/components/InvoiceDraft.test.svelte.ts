@@ -84,6 +84,7 @@ import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -548,33 +549,40 @@ describe('InvoiceDraft and the marks on the PDF', () => {
   );
 });
 
-describe('InvoiceDraft and the profile of its draft', () => {
-  const CHOSEN = 'xrechnung';
+describe('InvoiceDraft and the invoice standard of its draft', () => {
+  const CHOSEN: ProfileKind = 'xrechnung';
+  // The standard the draft says it is written to, as its owner reads it.
+  let standard = $state<ProfileKind>();
 
   afterEach(() => {
     profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   });
 
-  /** Draws a draft and chooses another profile for it; gives its control. */
-  async function chooseProfile(): Promise<HTMLSelectElement> {
+  /** Draws a draft and chooses another standard for it, as the ribbon does. */
+  async function chooseStandard(): Promise<void> {
+    standard = undefined;
     answers.push(drafted(91, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, { target });
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get standard() {
+          return standard;
+        },
+        set standard(next: ProfileKind | undefined) {
+          standard = next;
+        },
+      },
+    });
     flushSync();
     await readNext();
-    const control = [...target.querySelectorAll('select')].find((each) =>
-      [...each.options].some((option) => option.value === CHOSEN),
+    expect(standard).toBe('en16931');
+    (component as unknown as { chooseStandard: (profile: ProfileKind) => void }).chooseStandard(
+      CHOSEN,
     );
-    if (control === undefined) {
-      throw new Error('the profile was not drawn');
-    }
-    expect(control.value).toBe('en16931');
-    control.value = CHOSEN;
-    control.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
     await tick();
     await tick();
     flushSync();
-    return control;
   }
 
   async function answered(): Promise<void> {
@@ -584,14 +592,14 @@ describe('InvoiceDraft and the profile of its draft', () => {
     flushSync();
   }
 
-  it('shows the profile chosen while the core has not answered, and then that of the draft', async () => {
+  it('says the standard chosen while the core has not answered, and then that of the draft', async () => {
     let answer: (outcome: EditOutcome) => void = () => undefined;
     profileAnswer = (): Promise<EditOutcome> =>
       new Promise((resolve) => {
         answer = resolve;
       });
-    const control = await chooseProfile();
-    expect(control.value).toBe(CHOSEN);
+    await chooseStandard();
+    expect(standard).toBe(CHOSEN);
 
     const fixed = drafted(91, 1, [READ_NUMBER]);
     if (fixed.kind !== 'drafted') {
@@ -599,21 +607,21 @@ describe('InvoiceDraft and the profile of its draft', () => {
     }
     answer({ kind: 'changed', draft: { ...fixed.draft, revision: 1, profile: CHOSEN } });
     await answered();
-    expect(control.value).toBe(CHOSEN);
+    expect(standard).toBe(CHOSEN);
   });
 
-  it('shows the old profile again where the core cannot be reached', async () => {
+  it('says the old standard again where the core cannot be reached', async () => {
     let fail: (error: Error) => void = () => undefined;
     profileAnswer = (): Promise<EditOutcome> =>
       new Promise((_resolve, reject) => {
         fail = reject;
       });
-    const control = await chooseProfile();
-    expect(control.value).toBe(CHOSEN);
+    await chooseStandard();
+    expect(standard).toBe(CHOSEN);
 
     fail(new Error('no core'));
     await answered();
-    expect(control.value).toBe('en16931');
+    expect(standard).toBe('en16931');
   });
 });
 

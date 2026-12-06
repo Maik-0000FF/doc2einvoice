@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { settings } from '#lib/app/settings.svelte.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
+  import CloseQuestion from '#lib/components/CloseQuestion.svelte';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
@@ -27,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
+  import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { closeWindow } from '#lib/ipc/close-window.ts';
@@ -48,17 +50,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let closeFailure = $state<string>();
 
   // The parts that do the actions, and where they stand.
-  let check = $state<{ open: () => void; openRecent: (id: number) => void }>();
+  let check = $state<{
+    open: () => void;
+    openRecent: (id: number) => void;
+    close: () => void;
+  }>();
   let draft = $state<{
     open: () => void;
     openRecent: (id: number) => void;
     togglePdf: () => void;
+    chooseStandard: (profile: ProfileKind) => void;
+    changed: () => boolean;
+    close: () => void;
     add: (places: Addition) => Promise<void>;
   }>();
   // What can be added to the draft shown, as the ribbon lists it. Under the
   // start page the draft stays loaded but is not seen: nothing is listed
   // then, so that nothing is added to a form out of sight.
   let additions = $state<readonly MenuEntry<Addition>[]>([]);
+  // The invoice standard of the draft shown, which the ribbon chooses.
+  let standard = $state<ProfileKind>();
   let checking = $state<boolean>(false);
   let reading = $state<boolean>(false);
   let pdfShown = $state(true);
@@ -182,10 +193,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
+  /** The button of a standard: on where the draft is written to it. */
+  function standardState(profile: ProfileKind): AppActionState {
+    return {
+      available: draftShowing && !startShown && !reading,
+      running: false,
+      pressed: draftShowing && standard === profile,
+    };
+  }
+
   const states: AppActionStates = $derived({
     start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
+    close: { available: workspaceOpen && !reading && !checking, running: false },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
@@ -207,6 +228,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       note:
         outlineRoom || !viewSwitchOn('outline', settings.shown) ? undefined : 'app.outlineNoRoom',
     },
+    // The standard is chosen for the draft shown, and not while a file is read.
+    standardEn16931: standardState('en16931'),
+    standardXRechnung: standardState('xrechnung'),
     settings: { available: true, running: false },
     about: { available: true, running: false },
     quit: { available: true, running: false },
@@ -224,6 +248,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
+  // The name of the draft whose closing is asked about; none while nothing is.
+  let closeAsked = $state<string>();
+
+  // | Open                          | Closing                                |
+  // | ----------------------------- | -------------------------------------- |
+  // | a draft the user changed      | asked first: what was entered goes     |
+  // | a draft as it was read        | at once: the file still holds it all   |
+  // | a check                       | at once                                |
+  function closeDocument(): void {
+    if (draftShowing && draft?.changed() === true) {
+      closeAsked = draftName;
+      return;
+    }
+    closeOpen();
+  }
+
+  function closeOpen(): void {
+    if (draftShowing) {
+      draft?.close();
+    } else {
+      check?.close();
+    }
+  }
+
   function act(action: AppAction): void {
     switch (action) {
       case 'start':
@@ -237,6 +285,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'togglePdf':
         draft?.togglePdf();
+        return;
+      case 'close':
+        closeDocument();
+        return;
+      case 'standardEn16931':
+        draft?.chooseStandard('en16931');
+        return;
+      case 'standardXRechnung':
+        draft?.chooseStandard('xrechnung');
         return;
       case 'pdfRight':
       case 'markFill':
@@ -272,6 +329,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {recent}
       onrecent={openRecent}
       additions={startShown ? [] : additions}
+      openDocument={workspaceOpen && openName !== undefined
+        ? { name: openName, on: !startShown }
+        : undefined}
+      ondocument={() => {
+        startAsked = false;
+      }}
+      onclosedocument={closeDocument}
       onadd={(places: Addition) => {
         void draft?.add(places);
       }}
@@ -319,6 +383,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:outlineRoom
         bind:showing={draftShowing}
         bind:openName={draftName}
+        bind:standard
         bind:additions
         covered={startShown}
         onanswered={answered}
@@ -327,6 +392,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
   <SettingsDialog bind:open={settingsOpen} />
+  <CloseQuestion bind:asked={closeAsked} onclose={closeOpen} />
 {:catch error}
   <main class="shell">
     <Note tone="danger" size="body" role="alert">{String(error)}</Note>

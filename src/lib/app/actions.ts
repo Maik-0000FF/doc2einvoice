@@ -9,7 +9,10 @@ import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
 import Highlighter from '@lucide/svelte/icons/highlighter';
 import House from '@lucide/svelte/icons/house';
+import Globe from '@lucide/svelte/icons/globe';
 import Info from '@lucide/svelte/icons/info';
+import X from '@lucide/svelte/icons/x';
+import Landmark from '@lucide/svelte/icons/landmark';
 import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
@@ -33,17 +36,21 @@ import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 /**
  * What the window can do. `pdfRight`, `markFill`, `markFrame` and `outline`
  * are switches of settings of the view: each changes the same setting the
- * settings dialog shows, and it is kept at once.
+ * settings dialog shows, and it is kept at once. `standardEn16931` and
+ * `standardXRechnung` choose the invoice standard of the open draft.
  */
 export type AppAction =
   | 'start'
   | 'open'
   | 'check'
+  | 'close'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
   | 'markFrame'
   | 'outline'
+  | 'standardEn16931'
+  | 'standardXRechnung'
   | 'settings'
   | 'about'
   | 'quit';
@@ -159,6 +166,11 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     // The second way of opening a file, on the key of the first with Shift.
     keys: shiftedCommandLetter('o'),
   },
+  // Ctrl and W, as a document is closed in editors and browsers.
+  close: {
+    button: { icon: X, label: 'app.close', hint: 'app.closeHint' },
+    keys: commandLetter('w'),
+  },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
     // Ctrl and B, as the panel at the side is shown and hidden in editors.
@@ -178,6 +190,16 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   outline: {
     button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
+    keys: [],
+  },
+  // The invoice standard of the draft: the European ground every electronic
+  // invoice stands on, or the German form public bodies ask for.
+  standardEn16931: {
+    button: { icon: Globe, label: 'app.standardEn16931', hint: 'app.standardEn16931Hint' },
+    keys: [],
+  },
+  standardXRechnung: {
+    button: { icon: Landmark, label: 'app.standardXRechnung', hint: 'app.standardXRechnungHint' },
     keys: [],
   },
   settings: {
@@ -287,6 +309,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       { label: 'app.groupFile', items: ['start', 'open', 'check'] },
       { label: 'app.groupDraft', items: ['add'] },
+      { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
     ],
   },
   {
@@ -309,6 +332,7 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'separator',
   'open',
   'check',
+  'close',
   'separator',
   'recent',
   'settings',

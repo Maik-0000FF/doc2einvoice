@@ -100,6 +100,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     void run(checkInvoice);
   }
 
+  /** Closes the check: nothing is shown any more, as before the first file. */
+  export function close(): void {
+    check = undefined;
+    refusal = undefined;
+    failure = undefined;
+  }
+
   /** Checks the invoice of an entry of the files opened last. */
   export function openRecent(id: number): void {
     void run(() => checkRecent(id));
