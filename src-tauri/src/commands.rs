@@ -128,11 +128,10 @@ fn choose_draft_file<R: Runtime>(
 /// The path with the extension of a draft file: as it is where it has it,
 /// in any case, else with it added after whatever the name ends in.
 fn with_draft_extension(path: PathBuf) -> PathBuf {
-    if path.extension().is_some_and(|extension| {
-        extension
-            .to_str()
-            .is_some_and(|text| text.eq_ignore_ascii_case(saved::EXTENSION))
-    }) {
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(saved::EXTENSION))
+    {
         return path;
     }
     let mut name = path.clone().into_os_string();
