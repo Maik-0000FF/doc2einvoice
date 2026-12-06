@@ -112,6 +112,19 @@ pub enum Side {
     Right,
 }
 
+/// What Enter does in a field of the form.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum EnterKey {
+    /// It takes the value and leaves the focus where it is.
+    #[default]
+    Take,
+    /// It takes the value and moves on to the next field, as programs for
+    /// entering data offer.
+    MoveOn,
+}
+
 /// The settings of the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -149,6 +162,9 @@ pub struct Settings {
     /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
     /// the window allows.
     pub outline_share: u16,
+    /// What Enter does in a field of the form: by default it takes the
+    /// value and leaves the focus where it is.
+    pub enter_key: EnterKey,
 }
 
 impl Default for Settings {
@@ -171,6 +187,7 @@ impl Default for Settings {
             // 18 %: wide enough for the names of most terms, and narrow
             // beside the page and the form.
             outline_share: 180,
+            enter_key: EnterKey::default(),
         }
     }
 }
@@ -314,6 +331,7 @@ mod tests {
             outline_shown: false,
             outline_side: Side::Right,
             outline_share: 250,
+            enter_key: EnterKey::MoveOn,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
@@ -352,7 +370,18 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take"}"#
+        );
+    }
+
+    #[test]
+    fn a_file_written_before_enter_moved_on_reads_enter_as_taking() {
+        let read = Settings::from_json(br#"{"appearance":"dark","outlineShown":false}"#);
+        assert_eq!(read.enter_key, EnterKey::Take);
+        assert_eq!(Settings::default().enter_key, EnterKey::Take);
+        assert_eq!(
+            Settings::from_json(br#"{"enterKey":"moveOn"}"#).enter_key,
+            EnterKey::MoveOn
         );
     }
 
@@ -417,6 +446,7 @@ mod tests {
             outline_shown: false,
             outline_side: Side::Right,
             outline_share: 300,
+            enter_key: EnterKey::MoveOn,
         };
         let written: Map<String, Value> = serde_json::from_value(serde_json::to_value(chosen)?)?;
         let defaults: Map<String, Value> =

@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { fieldPosition, focusFieldAt, focusMarkedField } from './fields.ts';
+import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './fields.ts';
 
 let pane: HTMLElement;
 // The fields brought into view, by their marks; and how the elements did so
@@ -95,5 +95,45 @@ describe('focusFieldAt', () => {
     pane.replaceChildren();
     expect(focusFieldAt(pane, 0)).toBe(false);
     expect(focusFieldAt(undefined, 0)).toBe(false);
+  });
+});
+
+// The table of nextFieldOf (fields.ts), row by row.
+describe('nextFieldOf', () => {
+  const remove = (mark: string): void => {
+    pane.querySelector(`[data-field="${mark}"]`)?.remove();
+  };
+
+  it('moves to the field after the one named', () => {
+    expect(nextFieldOf(pane, '1')()).toBe(true);
+    expect(focused()).toBe('27 4.0');
+  });
+
+  it('passes over a field named after it that went or is disabled', () => {
+    const moveOn = nextFieldOf(pane, '1');
+    remove('27 4.0');
+    expect(moveOn()).toBe(true);
+    expect(focused()).toBe('153 25.1');
+
+    field('9');
+    const disabled = pane.querySelector<HTMLInputElement>('[data-field="9"] input');
+    if (disabled !== null) {
+      disabled.disabled = true;
+    }
+    field('10');
+    expect(nextFieldOf(pane, '153 25.1')()).toBe(true);
+    expect(focused()).toBe('10');
+  });
+
+  it('moves nowhere from the last field, nor where none named is left', () => {
+    expect(nextFieldOf(pane, '153 25.1')()).toBe(false);
+    const moveOn = nextFieldOf(pane, '27 4.0');
+    remove('153 25.1');
+    expect(moveOn()).toBe(false);
+  });
+
+  it('moves nowhere from a field not in the form', () => {
+    expect(nextFieldOf(pane, '9')()).toBe(false);
+    expect(nextFieldOf(undefined, '1')()).toBe(false);
   });
 });

@@ -1206,6 +1206,34 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(dialog()?.textContent).toContain('The field is empty.');
   });
 
+  it('moves on to the next field after Enter where the setting asks for it', async () => {
+    settings.show({ enterKey: 'moveOn' });
+    await drawWith(90, [READ_NUMBER, itemName(0, 'First')]);
+    const typedNumber: DraftSlot = {
+      ...READ_NUMBER,
+      entries: READ_NUMBER.entries.map((entry) => ({ ...entry, text: 'RE-9', origin: 'user' })),
+    };
+    const after = withSecondLine(90, [typedNumber, itemName(0, 'First')]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+    const number = fieldOf('BT-1');
+    number?.focus();
+    flushSync();
+    if (number !== null) {
+      number.value = 'RE-9';
+      number.dispatchEvent(new Event('input', { bubbles: true }));
+      number.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    const next = fieldOf('BT-153');
+    expect(next).not.toBeNull();
+    expect(document.activeElement).toBe(next);
+    settings.show({ enterKey: 'take' });
+  });
+
   it('hands the focus to the field that takes the place of the one deleted', async () => {
     await drawWith(79, [READ_NUMBER, itemName(0, 'First')]);
     const after = withSecondLine(79, [itemName(0, 'First')]);
