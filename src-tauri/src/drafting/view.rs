@@ -1225,9 +1225,7 @@ impl PageNotes {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::io;
-    use std::path::Path;
 
     use doc2einvoice_model::{
         Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, COUNTRY_CODES,
@@ -1831,10 +1829,7 @@ mod tests {
                 ))
             })
             .collect::<Result<Vec<_>, serde_json::Error>>()?;
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
-            format!("{{\n{}\n}}\n", lines.join(",\n")),
-        )
+        crate::file::write_beside_bindings(file, &format!("{{\n{}\n}}\n", lines.join(",\n")))
     }
 
     #[test]
@@ -1892,10 +1887,7 @@ mod tests {
 
     fn write_json(file: &str, value: &serde_json::Value) -> io::Result<()> {
         let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
-            format!("{text}\n"),
-        )
+        crate::file::write_beside_bindings(file, &format!("{text}\n"))
     }
 
     #[test]
@@ -1980,10 +1972,7 @@ mod tests {
                 ))
             })
             .collect::<Result<Vec<_>, serde_json::Error>>()?;
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
-            format!("{{\n{}\n}}\n", lists.join(",\n")),
-        )
+        crate::file::write_beside_bindings(file, &format!("{{\n{}\n}}\n", lists.join(",\n")))
     }
 
     #[test]
@@ -2064,9 +2053,9 @@ mod tests {
                 .all(|pair| pair[0].number < pair[1].number)
         );
 
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(STRUCTURE_FILE),
-            format!("{}\n", serde_json::to_string_pretty(&structure)?),
+        crate::file::write_beside_bindings(
+            STRUCTURE_FILE,
+            &format!("{}\n", serde_json::to_string_pretty(&structure)?),
         )
     }
 
@@ -2146,9 +2135,9 @@ mod tests {
     #[test]
     fn the_demands_of_the_rules_are_written_for_the_interface() -> io::Result<()> {
         let duties: Vec<DutyView> = DUTIES.iter().map(DutyView::from).collect();
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(DUTIES_FILE),
-            format!("{}\n", serde_json::to_string_pretty(&duties)?),
+        crate::file::write_beside_bindings(
+            DUTIES_FILE,
+            &format!("{}\n", serde_json::to_string_pretty(&duties)?),
         )
     }
 }

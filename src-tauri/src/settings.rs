@@ -378,20 +378,14 @@ mod tests {
             "settingsLeastHeight": SETTINGS_LEAST_HEIGHT,
         });
         let text = serde_json::to_string_pretty(&ranges).map_err(io::Error::other)?;
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(RANGES_FILE),
-            format!("{text}\n"),
-        )
+        crate::file::write_beside_bindings(RANGES_FILE, &format!("{text}\n"))
     }
 
     #[test]
     fn the_defaults_are_written_for_the_interface() -> io::Result<()> {
         let defaults =
             serde_json::to_string_pretty(&Settings::default()).map_err(io::Error::other)?;
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(DEFAULTS_FILE),
-            format!("{defaults}\n"),
-        )
+        crate::file::write_beside_bindings(DEFAULTS_FILE, &format!("{defaults}\n"))
     }
 
     #[test]

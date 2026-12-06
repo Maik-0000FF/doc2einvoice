@@ -905,9 +905,8 @@ async fn off_the_event_loop<Outcome: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::io;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
@@ -936,9 +935,9 @@ mod tests {
     #[test]
     fn the_schemes_are_written_for_the_interface() -> io::Result<()> {
         let names = serde_json::json!({ "page": PAGE_SCHEME, "preview": preview::PREVIEW_SCHEME });
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(SCHEMES_FILE),
-            format!("{}\n", serde_json::to_string_pretty(&names)?),
+        crate::file::write_beside_bindings(
+            SCHEMES_FILE,
+            &format!("{}\n", serde_json::to_string_pretty(&names)?),
         )
     }
 
