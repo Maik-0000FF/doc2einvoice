@@ -24,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
-  import { PROFILE_KEYS, PROFILES } from '#lib/check/summary.ts';
+  import { PROFILE_KEYS } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
   import {
@@ -180,6 +180,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     outlineRoom = $bindable(true),
     showing = $bindable(false),
     openName = $bindable(),
+    standard = $bindable(),
     additions = $bindable([]),
     covered = false,
     onanswered,
@@ -205,6 +206,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing?: boolean;
     /** The name of the PDF whose draft is shown. */
     openName?: string | undefined;
+    /**
+     * The invoice standard the draft is written to, as the user chose it
+     * last, while the core has not answered yet as well; none without a
+     * draft. The owner offers the choice (`chooseStandard`).
+     */
+    standard?: ProfileKind | undefined;
     /**
      * What can be added to the draft now, as the entries of a menu, under
      * the name of the section they are added to; none where there is no
@@ -333,8 +340,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
-  // Identifies the control its label belongs to.
-  const profileId = $props.id();
 
   const draft = $derived(shown?.draft);
   const refused = $derived(refusal === undefined ? undefined : draftRefusalMessage(refusal));
@@ -408,18 +413,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   };
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
-  const profiles = $derived(
-    PROFILES.map((profile) => ({ value: profile, label: i18n.t(PROFILE_KEYS[profile]) })),
-  );
-
   const facts: readonly Fact[] = $derived(
     draft === undefined
       ? []
-      : [
-          { term: i18n.t('file.name'), value: draft.fileName },
-          { term: i18n.t('draft.profile'), value: profileControl, labelFor: profileId },
-          { term: i18n.t('draft.conversion'), value: messageText(conversionMessage(draft)) },
-        ],
+      : [{ term: i18n.t('draft.conversion'), value: messageText(conversionMessage(draft)) }],
   );
 
   // The profile the user chose and the core has not answered yet. It is
@@ -1218,7 +1215,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
   $effect.pre(() => {
     showing = draft !== undefined;
     openName = draft?.fileName;
+    standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
   });
+
+  /**
+   * Sends what is typed in a field and not sent yet, by leaving the field,
+   * and waits until every change sent has its answer: what the user typed
+   * then counts as a change of the draft, before it is closed.
+   */
+  export async function settle(): Promise<void> {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && formPane?.contains(active) === true) {
+      active.blur();
+    }
+    await sendInTurn(() => Promise.resolve());
+    await tick();
+  }
+
+  /** Whether the user changed the draft since it was read: closing it loses that. */
+  export function changed(): boolean {
+    return (draft?.revision ?? 0) > 0;
+  }
+
+  /** Closes the draft: nothing is shown any more, as before the first file. */
+  export function close(): void {
+    shown = undefined;
+    refusal = undefined;
+    failure = undefined;
+    gone = false;
+  }
+
+  /** Writes the draft to another invoice standard; not while there is none or a file is read. */
+  export function chooseStandard(profile: ProfileKind): void {
+    if (draft !== undefined && !busy) {
+      void changeProfile(profile);
+    }
+  }
 
   /** Lets the user choose a PDF and reads the invoice on it. */
   export function open(): void {
@@ -1673,20 +1705,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 </script>
 
-{#snippet profileControl()}
-  {#if draft !== undefined}
-    <Select
-      id={profileId}
-      value={profileChosen ?? draft.profile}
-      options={profiles}
-      disabled={busy}
-      hint={i18n.t('draft.hint.profile')}
-      onchange={(profile: ProfileKind) => {
-        void changeProfile(profile);
-      }}
-    />
-  {/if}
-{/snippet}
 {#snippet valueControl(slot: DraftSlot, id: string)}
   {@const schemes = schemeOptions(slot)}
   {#if schemes.length > 0}

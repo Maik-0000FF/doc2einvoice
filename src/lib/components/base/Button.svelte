@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     hint,
     layout = 'row',
+    size = 'normal',
     pressed,
     menu,
     badge,
@@ -73,6 +74,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * text, as on a ribbon.
      */
     layout?: 'row' | 'stacked';
+    /**
+     * How large a button of an icon alone is: as high as one with text, or
+     * small and flat at rest, as the model draws the buttons of the bar of
+     * the window beside its tabs.
+     */
+    size?: 'normal' | 'small';
     /** A button that switches something on and off: whether it is on. */
     pressed?: boolean | undefined;
     /**
@@ -107,6 +114,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class:control-button--icon={children === undefined}
     class:control-button--busy={busy}
     class:control-button--stacked={layout === 'stacked'}
+    class:control-button--small={size === 'small' && children === undefined}
     {type}
     disabled={unavailable && !focused}
     aria-disabled={unavailable && focused ? true : undefined}
@@ -211,6 +219,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-button--icon :global(.app-icon) {
     width: var(--icon-button-drawing);
     height: var(--icon-button-drawing);
+  }
+
+  /* A small button of an icon alone, in the bar of the window: a square of
+     22 px with a drawing of 16 px, no ground and no frame at rest. */
+  .control-button--small {
+    --control-ground: transparent;
+    --control-border: transparent;
+
+    padding: calc(
+      (var(--icon-button-small-size) - var(--icon-button-small-drawing)) / 2 - var(--border-width)
+    );
+    border-radius: var(--radius-sm);
+  }
+
+  .control-button--small :global(.app-icon) {
+    width: var(--icon-button-small-drawing);
+    height: var(--icon-button-small-drawing);
   }
 
   /* On a ribbon: the icon large above the text, the text small below, no

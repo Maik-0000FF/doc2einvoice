@@ -120,6 +120,10 @@
   --icon-button-gap: var(--space-xs);
   --button-gap: var(--space-sm);
   --icon-button-drawing: 20px;
+  /* A small button of an icon alone, in the bar of the window beside the
+     tabs, at the measures of the model: 22 px square, its drawing 16 px. */
+  --icon-button-small-size: 22px;
+  --icon-button-small-drawing: var(--icon-size-sm);
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above
@@ -139,10 +143,23 @@
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 
   --dialog-width: 40rem;
+
   /* The edges of a dialog that is dragged larger: how far in from the border
      the pointer finds an edge, and how long a corner is along each side. */
   --dialog-grip-reach: var(--space-xs);
   --dialog-grip-corner: var(--space-md);
+
+  /* The tab of the open document in the bar (DocumentTab.svelte), at the
+     measures of the model: 26 px high, its name 10 px in and cut at 160 px,
+     at least 72 px wide; its × a square of 16 px whose middle stands 13 px
+     from the end. */
+  --document-tab-height: 26px;
+  --document-tab-inset: 10px;
+  --document-tab-name-most: 160px;
+  --document-tab-least: 72px;
+  --document-tab-close: 16px;
+  --document-tab-close-inset: 5px;
+  --document-tab-gap: var(--space-xs);
 
   /* The settings (SettingsDialog.svelte), at the measures of the model: a
      window of 880 px (its size is a setting, settings.rs), a column of

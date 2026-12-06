@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabs,
     item,
     lead,
+    trail,
   }: {
     /** The name of the ribbon for assistive technology. */
     label: string;
@@ -42,6 +43,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * toolbar below then reaches from the left edge as the tabs' row does.
      */
     lead?: Snippet;
+    /**
+     * What stands after the tabs, in their row, in the room they leave, such
+     * as the tab of the open document.
+     */
+    trail?: Snippet;
   } = $props();
 
   const id = $props.id();
@@ -108,6 +114,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </button>
       {/each}
     </div>
+    {#if trail !== undefined}
+      <div class="ribbon__trail">{@render trail()}</div>
+    {/if}
   </div>
   {#if tab !== undefined}
     <div class="ribbon__panel" role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{chosen}">
@@ -139,6 +148,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-sm);
     padding: 0 var(--space-sm);
     border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  /* What stands after the tabs takes the room they leave, apart from them. */
+  .ribbon__trail {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    padding-left: var(--space-lg);
   }
 
   .ribbon__tabs {
