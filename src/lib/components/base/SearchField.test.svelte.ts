@@ -79,10 +79,25 @@ afterEach(() => {
 });
 
 describe('SearchField', () => {
-  it('is a search box named by its label, which it shows while empty', () => {
+  it('is a search box named by its label, which it shows while empty without another text', () => {
     expect(field().getAttribute('role')).toBe('searchbox');
     expect(field().getAttribute('aria-label')).toBe(LABEL);
     expect(field().placeholder).toBe(LABEL);
+  });
+
+  it('shows a shorter text while empty where one is given, and keeps its name', () => {
+    const other = document.createElement('div');
+    document.body.append(other);
+    const shorter = mount(SearchField, {
+      target: other,
+      props: { label: LABEL, placeholder: 'Search' },
+    });
+    flushSync();
+    const input = other.querySelector('input');
+    expect(input?.placeholder).toBe('Search');
+    expect(input?.getAttribute('aria-label')).toBe(LABEL);
+    void unmount(shorter);
+    other.remove();
   });
 
   it('hands what is typed to its owner', () => {

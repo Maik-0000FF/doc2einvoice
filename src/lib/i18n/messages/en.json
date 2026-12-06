@@ -353,6 +353,7 @@
   "draft.outline.remove": "Delete field",
   "draft.outline.restore": "Restore",
   "draft.outline.search": "Search outline",
+  "draft.outline.searchShort": "Search",
   "draft.outline.found": "{count} found",
   "draft.outline.foundNone": "None found",
   "draft.outline.expandAll": "Expand all",

@@ -113,6 +113,9 @@
      that leaves whole pixels around it, so that it stands sharp. What keeps
      the place of such a button is as wide. */
   --icon-button-size: calc(var(--icon-size-md) + 2 * var(--space-xs) + 2 * var(--border-width));
+  /* The room between buttons of an icon alone side by side, the same
+     wherever they stand. */
+  --icon-button-gap: var(--space-xs);
   --icon-button-drawing: 20px;
   --icon-stroke-width: 2px;
 

@@ -73,6 +73,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <SearchField
       bind:value={query}
       label={i18n.t('draft.outline.search')}
+      placeholder={i18n.t('draft.outline.searchShort')}
       {aside}
       onkeydown={(event: KeyboardEvent) => {
         if (event.key === 'ArrowDown') {
@@ -103,12 +104,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   /* The field takes the room the buttons leave, at least its least width;
-     below that, the buttons go to the next line. */
+     below that, the buttons go to the next line. Field and buttons stand as
+     far apart as the buttons among themselves. */
   .outline-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--icon-button-gap);
     padding: var(--space-xs);
   }
 
@@ -120,6 +122,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .outline-head__buttons {
     display: flex;
     flex: none;
-    gap: var(--space-xxs);
+    gap: var(--icon-button-gap);
   }
 </style>

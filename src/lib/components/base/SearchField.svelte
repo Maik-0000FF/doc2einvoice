@@ -26,13 +26,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let {
     value = $bindable(''),
     label,
+    placeholder = label,
     aside,
     onkeydown,
   }: {
     /** The text searched for. */
     value?: string;
-    /** The name of the field, also shown in it while it is empty. */
+    /** The name of the field for assistive technology. */
     label: string;
+    /** What the field shows while it is empty; without it, its name. */
+    placeholder?: string;
     /** What the search found, such as a count, said small beside it. */
     aside?: string | undefined;
     /** A key the field does not take itself, such as an arrow down to a list. */
@@ -70,7 +73,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type="text"
     role="searchbox"
     aria-label={label}
-    placeholder={label}
+    {placeholder}
     aria-describedby={aside === undefined ? undefined : asideId}
     spellcheck="false"
     autocomplete="off"
