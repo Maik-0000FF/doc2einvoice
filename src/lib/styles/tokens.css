@@ -139,9 +139,10 @@
   --dialog-grip-corner: var(--space-md);
 
   /* The settings (SettingsDialog.svelte), at the measures of the model: a
-     window of 880 px (its size is a setting, settings.rs), a column of pages of 188 px with rows of 32 px, rows
-     of a setting of 28 px, 14 px apart, their names in a column of 150 px;
-     titles of sections in small capitals, spaced a little. */
+     window of 880 px (its size is a setting, settings.rs), a column of
+     pages of 188 px with rows of 32 px, rows of a setting of 28 px, 14 px
+     apart, their names in a column of 150 px; titles of sections in small
+     capitals, spaced a little. */
   --settings-nav-width: 11.75rem;
   --settings-nav-row-height: 2rem;
   --settings-row-height: 1.75rem;

@@ -45,6 +45,22 @@ let keepsAsked = 0;
 // settings would be the ones on the disk.
 const keepInTurn = inTurn();
 let shown = $state<Settings>(DEFAULT_SETTINGS);
+// What is kept beside the settings tried out and not answered yet, such as
+// the size the settings window was dragged to: Cancel shows it all the same.
+let beside: Partial<Settings> = {};
+let besideAsked = 0;
+
+/**
+ * Asks the core to keep the settings `wanted` gives, in turn, and takes its
+ * answer as kept before the next request is made: `wanted` is read only when
+ * its turn comes, so that it can build on what the one before kept.
+ */
+function keepOrdered(wanted: () => Settings): Promise<Settings> {
+  return keepInTurn(async () => {
+    kept = await keepSettings(wanted());
+    return kept;
+  });
+}
 
 export const settings = {
   /** The settings in effect: the kept ones, or the ones being tried out. */
@@ -63,6 +79,7 @@ export const settings = {
   start(initial: Settings): void {
     kept = initial;
     shown = initial;
+    beside = {};
   },
   /** Shows a change at once, without keeping it. */
   show(change: Partial<Settings>): void {
@@ -72,8 +89,7 @@ export const settings = {
   async apply(): Promise<void> {
     const asked = ++keepsAsked;
     const wanted = shown;
-    const keptNow = await keepInTurn(() => keepSettings(wanted));
-    kept = keptNow;
+    const keptNow = await keepOrdered(() => wanted);
     if (asked === keepsAsked) {
       shown = keptNow;
     }
@@ -89,23 +105,32 @@ export const settings = {
     // What Apply asked before is not shown over this change.
     keepsAsked += 1;
     const wanted = shown;
-    kept = await keepInTurn(() => keepSettings(wanted));
+    await keepOrdered(() => wanted);
   },
   /**
    * Keeps a change made while others are being tried out, such as the
    * settings window dragged larger: kept beside the kept settings alone, and
    * shown beside those tried out, which stay tried out. Rejects if the core
    * could not keep it; it stays shown then, and is kept by Apply or OK.
+   * It is laid over what the core kept when its turn comes, so that settings
+   * applied just before are kept with it.
    */
   async keepBeside(change: Partial<Settings>): Promise<void> {
     shown = { ...shown, ...change };
     // What Apply asked before is not shown over this change.
     keepsAsked += 1;
-    const wanted = { ...kept, ...change };
-    kept = await keepInTurn(() => keepSettings(wanted));
+    beside = { ...beside, ...change };
+    const asked = ++besideAsked;
+    try {
+      await keepOrdered(() => ({ ...kept, ...change }));
+    } finally {
+      if (asked === besideAsked) {
+        beside = {};
+      }
+    }
   },
-  /** Shows the kept settings again. */
+  /** Shows the kept settings again, with what is still being kept beside them. */
   cancel(): void {
-    shown = kept;
+    shown = { ...kept, ...beside };
   },
 };

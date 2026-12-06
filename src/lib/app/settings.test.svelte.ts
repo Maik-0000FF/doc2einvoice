@@ -26,6 +26,12 @@
 // |                                 |              | other stays tried |
 // |                                 |              | out, Cancel drops |
 // |                                 |              | it alone          |
+// | kept beside while Apply is      | both         | both: the one     |
+// | answered                        |              | beside is laid    |
+// |                                 |              | over what Apply   |
+// |                                 |              | kept              |
+// | Cancel while one kept beside is | the one kept | as answered       |
+// | not answered                    | beside       |                   |
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -138,6 +144,51 @@ describe('settings', () => {
 
     settings.cancel();
     expect(settings.shown).toEqual({ ...DEFAULT_SETTINGS, settingsWidth: 1000 });
+  });
+
+  it('keeps a change beside what Apply keeps while it is answered', async () => {
+    const answers: ((kept: Settings) => void)[] = [];
+    vi.mocked(keepSettings).mockImplementation(
+      (wanted: Settings) =>
+        new Promise<Settings>((resolve) => {
+          answers.push(() => {
+            resolve(wanted);
+          });
+        }),
+    );
+    settings.show({ appearance: 'dark' });
+    const applied = settings.apply();
+    const sized = settings.keepBeside({ settingsWidth: 1000 });
+    await Promise.resolve();
+    answers[0]?.(DARK);
+    await applied;
+    await Promise.resolve();
+    answers[1]?.(DARK);
+    await sized;
+    expect(keepSettings).toHaveBeenLastCalledWith({ ...DARK, settingsWidth: 1000 });
+    expect(settings.kept).toEqual({ ...DARK, settingsWidth: 1000 });
+    vi.mocked(keepSettings).mockImplementation((kept: Settings) => Promise.resolve(kept));
+  });
+
+  it('shows on Cancel what is still being kept beside', async () => {
+    let answer: (() => void) | undefined;
+    vi.mocked(keepSettings).mockImplementationOnce(
+      (wanted: Settings) =>
+        new Promise<Settings>((resolve) => {
+          answer = () => {
+            resolve(wanted);
+          };
+        }),
+    );
+    settings.show({ appearance: 'dark' });
+    const sized = settings.keepBeside({ settingsWidth: 1000 });
+    settings.cancel();
+    expect(settings.shown).toEqual({ ...DEFAULT_SETTINGS, settingsWidth: 1000 });
+    await Promise.resolve();
+    answer?.();
+    await sized;
+    expect(settings.kept).toEqual({ ...DEFAULT_SETTINGS, settingsWidth: 1000 });
+    expect(settings.changed).toBe(false);
   });
 
   it('asks the core again after a request it refused', async () => {

@@ -47,6 +47,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Note from './Note.svelte';
   import { MAIN_BUTTON } from './pointer.ts';
 
+  /** What every dialog is given. */
+  interface Common {
+    open?: boolean;
+    title: string;
+    subtitle?: string;
+    /** The name of the button that closes the dialog, or of its ×. */
+    closeLabel: string;
+    /** The owner is at work in the dialog: it cannot be closed meanwhile. */
+    held?: boolean;
+    /** The buttons below the content, on the right, in place of the one that closes it. */
+    actions?: Snippet;
+    /** A button below the content on the left, such as one that resets a page. */
+    actionsStart?: Snippet;
+    /** What closing by Escape or by the × undoes; called before it closes. */
+    oncancel?: () => void;
+    children: Snippet;
+  }
+
+  /** A dialog of text takes the height of its text: it has no size of its own. */
+  interface OfText {
+    form?: 'text';
+    size?: never;
+    least?: never;
+    onresize?: never;
+  }
+
+  /** A dialog of panes fills a size of its own, which the panes share. */
+  interface OfPanes {
+    form: 'panes';
+    /** Its size, in CSS pixels; held within the window. */
+    size: DialogSize;
+    /** The least size it can be dragged to; without it, the size given. */
+    least?: DialogSize | undefined;
+    /** Reports the size dragged to; given, the dialog can be dragged. */
+    onresize?: ((size: DialogSize) => void) | undefined;
+  }
+
   let {
     open = $bindable(false),
     title,
@@ -61,29 +98,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     least,
     onresize,
     children,
-  }: {
-    open?: boolean;
-    title: string;
-    subtitle?: string;
-    /** The name of the button that closes the dialog, or of its ×. */
-    closeLabel: string;
-    form?: 'text' | 'panes';
-    /** The owner is at work in the dialog: it cannot be closed meanwhile. */
-    held?: boolean;
-    /** The buttons below the content, on the right, in place of the one that closes it. */
-    actions?: Snippet;
-    /** A button below the content on the left, such as one that resets a page. */
-    actionsStart?: Snippet;
-    /** What closing by Escape or by the × undoes; called before it closes. */
-    oncancel?: () => void;
-    /** The size of a dialog of panes, in CSS pixels; held within the window. */
-    size?: DialogSize | undefined;
-    /** The least size it can be dragged to; without it, the size given. */
-    least?: DialogSize | undefined;
-    /** Reports the size dragged to; given, a dialog of panes can be dragged. */
-    onresize?: ((size: DialogSize) => void) | undefined;
-    children: Snippet;
-  } = $props();
+  }: Common & (OfText | OfPanes) = $props();
 
   // Lets a script focus an element that the Tab key does not stop at.
   const NOT_IN_TAB_ORDER = -1;
@@ -93,7 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let dialog = $state<HTMLDialogElement>();
 
-  const resizable = $derived(form === 'panes' && size !== undefined && onresize !== undefined);
+  const resizable = $derived(form === 'panes' && onresize !== undefined);
   // Where a drag began, and the size it follows while the pointer moves.
   let drag = $state<{
     readonly grip: Grip;
