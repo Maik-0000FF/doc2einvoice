@@ -186,6 +186,16 @@ describe('Select with short texts', () => {
     expect(shown()).toBeNull();
   });
 
+  it('sets a list without short texts in no frame of its own', () => {
+    component = mount(Select, {
+      target,
+      props: { id: 'plain', options: OPTIONS, value: OLD, onchange: () => undefined },
+    });
+    flushSync();
+    expect(target.querySelector('select')?.parentElement).toBe(target);
+    expect(target.querySelector('.select')).toBeNull();
+  });
+
   it('draws the short text as disabled as the list', () => {
     drawShort('apple', true);
     expect(shown()?.classList.contains('select__short--disabled')).toBe(true);

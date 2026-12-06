@@ -45,6 +45,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let control = $state<HTMLSelectElement>();
 
+  // Whether an option has a short text: only then does the list stand in a
+  // frame of its own that holds it, so that every other list is laid out as
+  // before.
+  const shortens = $derived(options.some((option) => option.short !== undefined));
   // The short text the closed list shows, where the value chosen has one.
   const short = $derived(options.find((option) => option.value === value)?.short);
 
@@ -66,39 +70,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet list(describedBy: string | undefined)}
-  <span class="select">
-    <select
-      class="control-select"
-      class:control-select--short={short !== undefined}
-      data-control="field"
-      bind:this={control}
-      {id}
-      aria-label={label}
-      aria-describedby={describedBy}
-      {value}
-      {disabled}
-      onchange={(event) => {
-        // Only a script can put a value that is no option into the element.
-        const chosen = options.find((option) => option.value === event.currentTarget.value);
-        if (chosen === undefined) {
-          showValue();
-          return;
-        }
-        void settle(chosen.value);
-      }}
-    >
-      {#each options as option (option.value)}
-        <option value={option.value}>{option.label}</option>
-      {/each}
-    </select>
-    {#if short !== undefined}
-      <!-- Drawn over the closed list in place of its own text, which is hidden;
-         the list is named and read by the option chosen. -->
-      <span class="select__short" class:select__short--disabled={disabled} aria-hidden="true">
-        {short}
-      </span>
-    {/if}
-  </span>
+  {#if shortens}
+    <span class="select">
+      {@render choice(describedBy)}
+      {#if short !== undefined}
+        <!-- Drawn over the closed list in place of its own text, which is
+             hidden; the list is named and read by the option chosen. -->
+        <span class="select__short" class:select__short--disabled={disabled} aria-hidden="true">
+          {short}
+        </span>
+      {/if}
+    </span>
+  {:else}
+    {@render choice(describedBy)}
+  {/if}
+{/snippet}
+
+{#snippet choice(describedBy: string | undefined)}
+  <select
+    class="control-select"
+    class:control-select--short={short !== undefined}
+    data-control="field"
+    bind:this={control}
+    {id}
+    aria-label={label}
+    aria-describedby={describedBy}
+    {value}
+    {disabled}
+    onchange={(event) => {
+      // Only a script can put a value that is no option into the element.
+      const chosen = options.find((option) => option.value === event.currentTarget.value);
+      if (chosen === undefined) {
+        showValue();
+        return;
+      }
+      void settle(chosen.value);
+    }}
+  >
+    {#each options as option (option.value)}
+      <option value={option.value}>{option.label}</option>
+    {/each}
+  </select>
 {/snippet}
 
 {#if hint === undefined}
