@@ -1334,7 +1334,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       value: code,
       label: i18n.t('draft.scheme.named', {
         code,
-        name: i18n.t(`draft.scheme.code.${code}` as MessageKey),
+        name: i18n.t(`draft.scheme.${scheme.list}.${code}` as MessageKey),
       }),
     }));
     const others = SCHEME_CODES[scheme.list]

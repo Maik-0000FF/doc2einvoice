@@ -700,7 +700,10 @@ describe('InvoiceDraft and the scheme of a value', () => {
     expect(options.slice(0, 3)).toEqual(['', 'EM', '0204']);
     expect(options).toContain('9930');
     expect(schemeChoice()?.options[1]?.textContent).toBe(
-      i18n.t('draft.scheme.named', { code: 'EM', name: i18n.t('draft.scheme.code.EM') }),
+      i18n.t('draft.scheme.named', {
+        code: 'EM',
+        name: i18n.t('draft.scheme.electronicAddress.EM'),
+      }),
     );
   });
 

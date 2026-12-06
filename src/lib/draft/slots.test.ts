@@ -366,7 +366,7 @@ describe('the schemes of values', () => {
       for (const code of codes) {
         expect(SCHEME_CODES[list]).toContain(code);
         for (const messages of Object.values(MESSAGES)) {
-          expect(Object.hasOwn(messages, `draft.scheme.code.${code}`), code).toBe(true);
+          expect(Object.hasOwn(messages, `draft.scheme.${list}.${code}`), code).toBe(true);
         }
       }
     }
