@@ -17,12 +17,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                          | (`onclose`)                  |
   // | a click on its ×                         | the document closed, and not |
   // |                                          | shown first                  |
-  // | the tab neither on, nor under the        | its × not seen, but there    |
-  // | pointer, nor with the focus              | for the keyboard             |
+  // | Delete on the tab                        | the document closed, as the  |
+  // |                                          | ARIA pattern "tabs" closes a |
+  // |                                          | tab                          |
+  // | the tab neither on, nor under the        | its × not seen; the keyboard |
+  // | pointer, nor with the focus              | closes by Delete instead     |
   // | a click on "+"                           | the start page (`onstart`)   |
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
 
+  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Tooltip from './Tooltip.svelte';
 
@@ -33,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     closeLabel,
     startLabel,
+    startHint,
     onselect,
     onclose,
     onstart,
@@ -49,6 +54,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     closeLabel: string;
     /** The name of the button that opens the start page. */
     startLabel: string;
+    /** What that button does, as its hint says it. */
+    startHint: string;
     onselect: () => void;
     onclose: () => void;
     onstart: () => void;
@@ -58,6 +65,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const MIDDLE_BUTTON = 1;
   /** The keys that choose a tab, as they press a button. */
   const CHOOSING_KEYS: readonly string[] = ['Enter', ' '];
+  /** The key that closes a tab, as the ARIA pattern "tabs" has it. */
+  const CLOSING_KEY = 'Delete';
 </script>
 
 <div class="document-tabs">
@@ -79,9 +88,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
             }
           }}
           onkeydown={(event: KeyboardEvent) => {
-            if (event.target === event.currentTarget && CHOOSING_KEYS.includes(event.key)) {
+            if (event.target !== event.currentTarget) {
+              return;
+            }
+            if (CHOOSING_KEYS.includes(event.key)) {
               event.preventDefault();
               onselect();
+            } else if (event.key === CLOSING_KEY) {
+              event.preventDefault();
+              onclose();
             }
           }}
         >
@@ -105,20 +120,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {/snippet}
     </Tooltip>
   </div>
-  <Tooltip text={startLabel}>
-    {#snippet children(describedBy: string)}
-      <button
-        class="control-document-start"
-        data-control="item"
-        type="button"
-        aria-label={startLabel}
-        aria-describedby={describedBy}
-        onclick={onstart}
-      >
-        <Icon drawing={Plus} size="sm" />
-      </button>
-    {/snippet}
-  </Tooltip>
+  <Button icon={Plus} label={startLabel} hint={startHint} onclick={onstart} />
 </div>
 
 <style>
@@ -179,16 +181,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .document-tab__close--shown {
     opacity: 1;
-  }
-
-  .control-document-start {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--document-tab-height);
-    height: var(--document-tab-height);
-    padding: 0;
-    border-style: none;
-    border-radius: var(--radius-sm);
   }
 </style>

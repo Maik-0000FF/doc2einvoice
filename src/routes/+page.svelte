@@ -60,6 +60,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     openRecent: (id: number) => void;
     togglePdf: () => void;
     chooseStandard: (profile: ProfileKind) => void;
+    settle: () => Promise<void>;
     changed: () => boolean;
     close: () => void;
     add: (places: Addition) => Promise<void>;
@@ -254,9 +255,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Open                          | Closing                                |
   // | ----------------------------- | -------------------------------------- |
   // | a draft the user changed      | asked first: what was entered goes     |
+  // | a draft with text typed in a  | the text sent first, then asked as     |
+  // | field and not sent yet        | above                                  |
   // | a draft as it was read        | at once: the file still holds it all   |
   // | a check                       | at once                                |
-  function closeDocument(): void {
+  async function closeDocument(): Promise<void> {
+    if (draftShowing) {
+      await draft?.settle();
+    }
     if (draftShowing && draft?.changed() === true) {
       closeAsked = draftName;
       return;
@@ -287,7 +293,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         draft?.togglePdf();
         return;
       case 'close':
-        closeDocument();
+        void closeDocument();
         return;
       case 'standardEn16931':
         draft?.chooseStandard('en16931');
@@ -335,7 +341,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ondocument={() => {
         startAsked = false;
       }}
-      onclosedocument={closeDocument}
+      onclosedocument={() => {
+        void closeDocument();
+      }}
       onadd={(places: Addition) => {
         void draft?.add(places);
       }}

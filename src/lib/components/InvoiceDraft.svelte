@@ -1218,6 +1218,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
   });
 
+  /**
+   * Sends what is typed in a field and not sent yet, by leaving the field,
+   * and waits until every change sent has its answer: what the user typed
+   * then counts as a change of the draft, before it is closed.
+   */
+  export async function settle(): Promise<void> {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && formPane?.contains(active) === true) {
+      active.blur();
+    }
+    await sendInTurn(() => Promise.resolve());
+    await tick();
+  }
+
   /** Whether the user changed the draft since it was read: closing it loses that. */
   export function changed(): boolean {
     return (draft?.revision ?? 0) > 0;

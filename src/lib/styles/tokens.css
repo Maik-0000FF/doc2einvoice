@@ -140,6 +140,11 @@
 
   --dialog-width: 40rem;
 
+  /* The edges of a dialog that is dragged larger: how far in from the border
+     the pointer finds an edge, and how long a corner is along each side. */
+  --dialog-grip-reach: var(--space-xs);
+  --dialog-grip-corner: var(--space-md);
+
   /* The tab of the open document in the bar (DocumentTab.svelte), at the
      measures of the model: 26 px high, its name 10 px in and cut at 160 px,
      at least 72 px wide; its × a square of 16 px whose middle stands 13 px
@@ -151,10 +156,6 @@
   --document-tab-close: 16px;
   --document-tab-close-inset: 5px;
   --document-tab-gap: var(--space-xs);
-  /* The edges of a dialog that is dragged larger: how far in from the border
-     the pointer finds an edge, and how long a corner is along each side. */
-  --dialog-grip-reach: var(--space-xs);
-  --dialog-grip-corner: var(--space-md);
 
   /* The settings (SettingsDialog.svelte), at the measures of the model: a
      window of 880 px (its size is a setting, settings.rs), a column of

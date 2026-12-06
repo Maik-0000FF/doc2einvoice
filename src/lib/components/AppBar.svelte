@@ -222,6 +222,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label={say('app.documents')}
       closeLabel={say('app.closeDocument', { name: openDocument.name })}
       startLabel={say('app.startPage')}
+      startHint={say('app.startPageHint')}
       onselect={() => ondocument?.()}
       onclose={() => onclosedocument?.()}
       onstart={() => {

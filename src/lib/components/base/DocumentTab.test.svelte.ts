@@ -44,6 +44,7 @@ beforeEach(() => {
       label: 'Open files',
       closeLabel: CLOSE,
       startLabel: START,
+      startHint: 'Shows the start page.',
       onselect: () => done.push('select'),
       onclose: () => done.push('close'),
       onstart: () => done.push('start'),
@@ -78,6 +79,11 @@ describe('DocumentTab', () => {
 
   it('closes the document by its × without showing it first', () => {
     button(CLOSE)?.click();
+    expect(done).toEqual(['close']);
+  });
+
+  it('closes the document by Delete on the tab', () => {
+    tab().dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
     expect(done).toEqual(['close']);
   });
 

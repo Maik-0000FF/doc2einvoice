@@ -760,6 +760,26 @@ describe('InvoiceDraft and the scheme of a value', () => {
     expect(sentValues).toEqual([{ term: 49, text: '991-12345-67', scheme: '0204' }]);
   });
 
+  it('sends what is typed in a field before it is closed, so that it counts as a change', async () => {
+    await drawWith(ADDRESS);
+    const field = [
+      ...target.querySelectorAll<HTMLInputElement>('.draft__form input[data-field-value]'),
+    ][0];
+    if (field === undefined) {
+      throw new Error('no field');
+    }
+    field.focus();
+    field.value = 'bills@example.org';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(sentValues).toEqual([]);
+    const settled = (component as unknown as { settle: () => Promise<void> }).settle();
+    await vi.runAllTimersAsync();
+    await settled;
+    expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: null }]);
+    expect(document.activeElement).not.toBe(field);
+  });
+
   it('keeps no scheme chosen once it is sent with a value', async () => {
     await drawWith({
       ...ADDRESS,
