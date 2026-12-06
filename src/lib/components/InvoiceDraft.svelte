@@ -492,13 +492,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hasProblem: (slot: DraftSlot) =>
       slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
   });
+  // A field a problem of the status bar leads to, drawn whatever the
+  // filters say until it has the focus: from then on it stays as the field
+  // being edited does.
+  let problemChosen = $state<string>();
   // The places shown: those the filters keep, and the one being edited,
   // which stays until the focus leaves it, so that typing never loses it.
   const shownSlots = $derived(
     draft === undefined
       ? []
       : draft.slots.filter(
-          (slot) => keyOf(slot) === fieldFocused || keeps(slot, filter, filterContext),
+          (slot) =>
+            keyOf(slot) === fieldFocused ||
+            keyOf(slot) === problemChosen ||
+            keeps(slot, filter, filterContext),
         ),
   );
   const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
@@ -1243,14 +1250,92 @@ SPDX-License-Identifier: GPL-3.0-or-later
     status =
       draft === undefined
         ? undefined
-        : { text: messageText(conversionMessage(draft)), problems: problemEntries };
+        : {
+            text: messageText(conversionMessage(draft)),
+            problems: problemEntries,
+            missing: problemsOf(draft).filter((each) => problemTone(each.problem) === 'warning')
+              .length,
+            errors: problemsOf(draft).filter((each) => problemTone(each.problem) === 'danger')
+              .length,
+          };
   });
 
-  /** Leads to what a problem of the status bar concerns: a field is shown with the focus in it. */
+  /**
+   * Leads to where a problem of the status bar stands.
+   *
+   * | Problem                                   | Shown                          |
+   * | ----------------------------------------- | ------------------------------ |
+   * | of a field                                | the field, with the focus in   |
+   * |                                           | it, also where a filter hides  |
+   * |                                           | it                             |
+   * | of a group the draft has a section of     | that section, its heading with |
+   * |                                           | the focus                      |
+   * | of a group without a section, as one that | the nearest section it stands  |
+   * | is lacking                                | in, else the invoice           |
+   * | of a group whose section a filter hides   | the same, the filters set back |
+   */
   export async function showProblem(target: ProblemTarget): Promise<void> {
     if (target.kind === 'field') {
+      problemChosen = target.key;
+      await tick();
       await reveal(target.key);
+      problemChosen = undefined;
+      return;
     }
+    const problem = draft?.groupProblems[target.index];
+    const section = problem === undefined ? undefined : sectionOfProblem(problem);
+    if (section === undefined) {
+      return;
+    }
+    if (!(await showSection(section))) {
+      filter = NO_FILTER;
+      await tick();
+      await showSection(section);
+    }
+  }
+
+  // The section a problem of a group stands at: that of the group, where the
+  // draft has one, else that of the occurrence it stands in, else the
+  // invoice itself.
+  function sectionOfProblem(problem: GroupProblem): FormSection | undefined {
+    const all = everySection(formSections(draft?.slots ?? []));
+    const named = problem.within.map((place) => place.occurrence);
+    // The occurrence the problem stands in, where it names one.
+    const last = named.at(-1);
+    const occurrences = (section: FormSection) =>
+      section.path.flatMap((step) =>
+        step.index === null ? [] : [{ group: step.group, index: step.index }],
+      );
+    const same = (section: FormSection, wanted: readonly { group: number; index: number }[]) =>
+      JSON.stringify(occurrences(section)) === JSON.stringify(wanted);
+    return (
+      all.find(
+        (section) =>
+          section.step?.groupIdentifier === problem.groupIdentifier && same(section, named),
+      ) ??
+      (last === undefined
+        ? undefined
+        : all.find(
+            (section) =>
+              section.step?.group === last.group &&
+              section.step.index === last.index &&
+              same(section, named),
+          )) ??
+      all[0]
+    );
+  }
+
+  // Opens a section and the sections around it, works in it, and gives its
+  // heading the focus. Returns whether it is drawn: a filter may hide it.
+  async function showSection(section: FormSection): Promise<boolean> {
+    worksIn = section.path;
+    openSections(
+      Array.from({ length: section.path.length + 1 }, (_step, steps) =>
+        keyAt(pathKey(section.path.slice(0, steps))),
+      ),
+    );
+    await tick();
+    return focusSection(formPane, keyAt(section.key));
   }
 
   $effect.pre(() => {
@@ -2288,9 +2373,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* The space below the last section holds the frame of the section worked
-     in, which stands beyond its edge: the area would cut it off there. A
-     field brought into view keeps the same space to the edges. */
   /* The column of the form: the row of the filters, then the fields, which
      scroll below it. */
   .draft__form-column {
@@ -2301,6 +2383,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* The space below the last section holds the frame of the section worked
+     in, which stands beyond its edge: the area would cut it off there. A
+     field brought into view keeps the same space to the edges. */
   .draft__form {
     display: flex;
     flex: 1;

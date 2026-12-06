@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
@@ -74,6 +75,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // start page the draft stays loaded but is not seen: nothing is listed
   // then, so that nothing is added to a form out of sight.
   let additions = $state<readonly MenuEntry<Addition>[]>([]);
+  // The counts of the status bar: values still lacking and values that are
+  // wrong, each only where there is one.
+  function problemCounts(status: DraftStatus): string {
+    const parts = [
+      status.missing > 0 ? i18n.t('app.problemsMissing', { count: status.missing }) : '',
+      status.errors > 0 ? i18n.t('app.problemsWrong', { count: status.errors }) : '',
+    ];
+    return parts.filter((part) => part !== '').join(' · ');
+  }
+
   // What the status bar says of the draft shown.
   let draftStatus = $state<DraftStatus>();
   // The invoice standard of the draft shown, which the ribbon chooses.
@@ -411,8 +422,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <StatusBar label={i18n.t('app.statusBar')}>
         {#if draftStatus.problems.length > 0}
           <Menu
-            label={i18n.t('app.problems', { count: draftStatus.problems.length })}
-            icon={TriangleAlert}
+            label={problemCounts(draftStatus)}
+            icon={draftStatus.errors > 0 ? CircleAlert : TriangleAlert}
             size="small"
             hint={i18n.t('app.problemsHint')}
             entries={draftStatus.problems}

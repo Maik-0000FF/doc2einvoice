@@ -30,17 +30,20 @@ export type ProblemTarget =
 export interface DraftStatus {
   readonly text: string;
   readonly problems: readonly MenuEntry<ProblemTarget>[];
+  /** How many of them are values still lacking, and how many are wrong. */
+  readonly missing: number;
+  readonly errors: number;
 }
 
 /** One problem of a draft, with what it concerns. */
 export type DraftProblem =
   | {
-      readonly target: { readonly kind: 'field'; readonly key: string };
+      readonly target: Extract<ProblemTarget, { kind: 'field' }>;
       readonly problem: ProblemKindView;
       readonly slot: DraftSlot;
     }
   | {
-      readonly target: { readonly kind: 'group'; readonly index: number };
+      readonly target: Extract<ProblemTarget, { kind: 'group' }>;
       readonly problem: ProblemKindView;
       readonly group: GroupProblem;
     };

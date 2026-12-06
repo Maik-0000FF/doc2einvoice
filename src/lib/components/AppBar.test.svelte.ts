@@ -147,15 +147,15 @@ describe('AppBar', () => {
       'Start page',
       'Open PDF',
       'Check XML',
-      'Add',
       'EN 16931',
       'XRechnung',
+      'Add',
     ]);
   });
 
   it('disables the menu that adds while there is nothing to add', () => {
     draw(STATES);
-    const add = ribbonButtons()[3];
+    const add = ribbonButtons()[5];
 
     expect(add?.disabled).toBe(true);
     add?.click();
@@ -213,7 +213,7 @@ describe('AppBar', () => {
         { kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false },
       ],
     );
-    const add = ribbonButtons()[3];
+    const add = ribbonButtons()[5];
     expect(add?.disabled).toBe(false);
     add?.click();
     flushSync();

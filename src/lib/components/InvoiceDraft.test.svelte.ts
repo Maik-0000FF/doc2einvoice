@@ -552,6 +552,8 @@ describe('InvoiceDraft and the marks on the PDF', () => {
 
 describe('InvoiceDraft and its status', () => {
   let status = $state<DraftStatus>();
+  // What the draft says now: read anew, as the draft sets it from outside.
+  const statusNow = (): DraftStatus | undefined => status;
 
   async function drawStatus(slots: DraftSlot[]): Promise<void> {
     status = undefined;
@@ -590,6 +592,67 @@ describe('InvoiceDraft and its status', () => {
     ).showProblem(only.id);
     flushSync();
     expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('leads to the field of a problem also where a filter hides it', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    const button = target.querySelector<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.filter.button')}"]`,
+    );
+    button?.click();
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(i18n.t('draft.filter.changed')))
+      ?.click();
+    flushSync();
+    expect(target.querySelector('.draft__form [data-field]')).toBeNull();
+    const [only] = status?.problems ?? [];
+    if (only?.kind !== 'item') {
+      throw new Error('no problem listed');
+    }
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem(only.id);
+    flushSync();
+    expect(document.activeElement?.closest('.draft__form [data-field]')).not.toBeNull();
+  });
+
+  it('leads to the section of the invoice for a problem of a group without one', async () => {
+    status = undefined;
+    const outcome = drafted(93, 1, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...outcome.draft,
+        groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
+      },
+    });
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    const [only] = statusNow()?.problems ?? [];
+    if (only?.kind !== 'item') {
+      throw new Error('no problem listed');
+    }
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem(only.id);
+    flushSync();
+    expect(document.activeElement?.getAttribute('aria-expanded')).not.toBeNull();
+    expect(document.activeElement?.closest('.draft__form')).not.toBeNull();
   });
 
   it('says nothing without a draft', () => {
