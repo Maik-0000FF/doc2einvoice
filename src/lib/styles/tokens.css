@@ -290,6 +290,9 @@
   /* The least width of the search field above the outline; where the outline
      is narrower, the buttons beside it go below it. */
   --outline-search-least: 8rem;
+  /* The width of the choice of a scheme before a value: its code, such as
+     "0204", and the arrow of the list; the names show in the open list. */
+  --scheme-choice-width: 6.5rem;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 30rem;

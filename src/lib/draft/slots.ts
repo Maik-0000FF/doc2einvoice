@@ -20,6 +20,8 @@ import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import schemeCodes from '#lib/ipc/bindings/scheme-codes.json';
+import schemeLists from '#lib/ipc/bindings/scheme-lists.json';
 
 import { editRefusalMessage, pageOf } from './summary.ts';
 
@@ -105,6 +107,46 @@ export function candidatesOf(slot: DraftSlot): readonly DraftEntry[] {
     return slot.read;
   }
   return slot.entries.length > 1 ? slot.entries : [];
+}
+
+/** A list of schemes, as the core names it: of electronic addresses or of identifiers. */
+export type SchemeList = keyof typeof schemeCodes;
+
+/** Every scheme the standard allows, by its list, as the core writes them. */
+export const SCHEME_CODES: Readonly<Record<SchemeList, readonly string[]>> = schemeCodes;
+
+/**
+ * The schemes most invoices use, offered first and named in the choice: an
+ * email address, the Leitweg-ID, the German VAT number, a GLN and a DUNS
+ * number. Every other scheme of the list is offered by its code.
+ */
+export const COMMON_SCHEMES: Readonly<Record<SchemeList, readonly string[]>> = {
+  electronicAddress: ['EM', '0204', '9930', '0088', '0060'],
+  identifier: ['0088', '0060', '0204'],
+};
+
+/** The scheme a business term names beside its value: from which list, and whether it must. */
+export interface TermScheme {
+  readonly list: SchemeList;
+  readonly required: boolean;
+}
+
+const TERM_SCHEMES: Readonly<Record<string, TermScheme>> = schemeLists as Record<
+  string,
+  TermScheme
+>;
+
+/**
+ * The scheme a business term names beside its value, as the core writes it.
+ *
+ * | Term     | Scheme                                     |
+ * | -------- | ------------------------------------------ |
+ * | `BT-49`  | electronic address, required               |
+ * | `BT-29`  | identifier, optional                       |
+ * | `BT-1`   | none                                       |
+ */
+export function schemeOfTerm(identifier: string): TermScheme | undefined {
+  return Object.hasOwn(TERM_SCHEMES, identifier) ? TERM_SCHEMES[identifier] : undefined;
 }
 
 /**

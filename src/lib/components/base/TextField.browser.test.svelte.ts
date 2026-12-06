@@ -7,8 +7,9 @@
 // | What happens                              | Expected                          |
 // | ----------------------------------------- | --------------------------------- |
 // | Enter, the owner not answered yet         | a turning circle                  |
-// | Enter, the owner took it                  | a tick, the text selected, the    |
-// |                                           | text of taken said                |
+// | Enter, the owner took it                  | a tick, the cursor at the end,    |
+// |                                           | nothing selected, the text of     |
+// |                                           | taken said                        |
 // | the field left, the owner took it         | a tick, nothing selected          |
 // | the owner did not take it                 | no mark                           |
 // | Enter, the text as the value shows it     | nothing reported, no mark         |
@@ -170,14 +171,14 @@ describe('TextField and what became of a value', () => {
     arrive(true);
   });
 
-  it('ticks, selects the text and says it where Enter reported a value taken', async () => {
+  it('ticks, puts the cursor at the end and says it where Enter reported a value taken', async () => {
     await typeNew();
     await userEvent.keyboard('{Enter}');
     arrive(true);
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    expect([field().selectionStart, field().selectionEnd]).toEqual([0, NEW.length]);
+    expect([field().selectionStart, field().selectionEnd]).toEqual([NEW.length, NEW.length]);
     expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
 

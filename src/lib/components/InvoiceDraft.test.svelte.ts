@@ -101,6 +101,9 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
+// The values the core was asked to set, with the scheme sent, in order.
+const sentValues: { term: number; text: string; scheme: string | null }[] = [];
+
 // The terms of the places the core was asked to remove, in order.
 const removedTerms: number[] = [];
 
@@ -123,7 +126,14 @@ let profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 
 vi.mock('#lib/ipc/edit-draft.ts', () => ({
   setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
-  setDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
+  setDraftValue: (
+    place: { term: number },
+    text: string,
+    scheme: { identifier: string } | null,
+  ): Promise<EditOutcome> => {
+    sentValues.push({ term: place.term, text, scheme: scheme?.identifier ?? null });
+    return Promise.resolve(changed);
+  },
   removeDraftValue: (place: { term: number }): Promise<EditOutcome> => {
     removedTerms.push(place.term);
     return Promise.resolve(changed);
@@ -282,6 +292,7 @@ afterEach(() => {
   addedTerms.length = 0;
   discarded.length = 0;
   removedTerms.length = 0;
+  sentValues.length = 0;
   changed = { kind: 'superseded' };
   settings.start(DEFAULT_SETTINGS);
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
@@ -646,6 +657,145 @@ describe('InvoiceDraft and its sections', () => {
     invoiceHeading()?.click();
     flushSync();
     expect(invoiceRow()?.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('InvoiceDraft and the scheme of a value', () => {
+  const BUYER = { group: 7, groupIdentifier: 'BG-7', index: null };
+  /** The buyer's electronic address, which names a scheme from the EAS list. */
+  const ADDRESS: DraftSlot = {
+    ...READ_NUMBER,
+    number: 49,
+    term: { identifier: 'BT-49', dataType: 'identifier' },
+    path: [BUYER],
+    entries: [],
+    read: null,
+    problems: ['missing'],
+  };
+  const schemeChoice = (): HTMLSelectElement | null =>
+    target.querySelector<HTMLSelectElement>(
+      `select[aria-label^="${i18n.t('draft.scheme.label', { term: 'BT-49' })}"]`,
+    );
+
+  async function choose(control: HTMLSelectElement, value: string): Promise<void> {
+    control.value = value;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    await tick();
+    await vi.runAllTimersAsync();
+    flushSync();
+  }
+
+  async function drawWith(slot: DraftSlot): Promise<void> {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(99, 1, [slot]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+  }
+
+  it('offers the schemes of its list before the value, the common ones first and named', async () => {
+    await drawWith(ADDRESS);
+    const options = [...(schemeChoice()?.options ?? [])].map((option) => option.value);
+    expect(options.slice(0, 3)).toEqual(['', 'EM', '0204']);
+    expect(options).toContain('9930');
+    expect(schemeChoice()?.options[1]?.textContent).toBe(
+      i18n.t('draft.scheme.named', {
+        code: 'EM',
+        name: i18n.t('draft.scheme.electronicAddress.EM'),
+      }),
+    );
+  });
+
+  it('sends a scheme chosen at once with the value that stands there', async () => {
+    await drawWith({
+      ...ADDRESS,
+      entries: [
+        {
+          ...READ_NUMBER.entries[0],
+          number: 49,
+          term: ADDRESS.term,
+          text: 'bills@example.org',
+          scheme: null,
+        },
+      ],
+      problems: ['schemeMissing'],
+    } as DraftSlot);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    await choose(choice, 'EM');
+    expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
+  });
+
+  it('keeps a scheme chosen at an empty place for the first value typed', async () => {
+    await drawWith(ADDRESS);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    await choose(choice, '0204');
+    expect(sentValues).toEqual([]);
+    const field = target.querySelector<HTMLInputElement>(
+      'input#' + CSS.escape(choice.id.replace(/-scheme$/, '')),
+    );
+    if (field === null) {
+      throw new Error('no field');
+    }
+    field.focus();
+    field.value = '991-12345-67';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(sentValues).toEqual([{ term: 49, text: '991-12345-67', scheme: '0204' }]);
+  });
+
+  it('keeps no scheme chosen once it is sent with a value', async () => {
+    await drawWith({
+      ...ADDRESS,
+      entries: [
+        {
+          ...READ_NUMBER.entries[0],
+          number: 49,
+          term: ADDRESS.term,
+          text: 'bills@example.org',
+          scheme: null,
+        },
+      ],
+      problems: ['schemeMissing'],
+    } as DraftSlot);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    await choose(choice, 'EM');
+    // The core answered with the draft as before: the scheme it holds is shown.
+    expect(schemeChoice()?.value).toBe('');
+  });
+
+  it('starts the next draft without the schemes chosen in the one before', async () => {
+    answers.push(drafted(100, 1, [ADDRESS]));
+    await drawWith(ADDRESS);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    await choose(choice, '0204');
+    expect(schemeChoice()?.value).toBe('0204');
+
+    await readNext();
+    expect(schemeChoice()?.value).toBe('');
+  });
+
+  it('offers no choice of a scheme beside a value that names none', async () => {
+    await drawWith(READ_NUMBER);
+    expect(
+      target.querySelector(
+        'select[aria-label^="' + i18n.t('draft.scheme.label', { term: '' }).trim() + '"]',
+      ),
+    ).toBeNull();
   });
 });
 

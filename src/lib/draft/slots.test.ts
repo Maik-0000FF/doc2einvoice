@@ -10,6 +10,8 @@ import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
+import { MESSAGES } from '#lib/i18n/translate.ts';
+
 import { isFieldRefusal } from './fields.ts';
 import {
   answered,
@@ -31,6 +33,9 @@ import {
   WHOLE_DRAFT,
   withoutProblem,
   withoutRefusals,
+  COMMON_SCHEMES,
+  SCHEME_CODES,
+  schemeOfTerm,
 } from './slots.ts';
 
 const INVOICE_NUMBER = 1;
@@ -343,5 +348,27 @@ describe('restorable and removable', () => {
     expect(removable(slot({}))).toBe(true);
     expect(removable(slot({ entries: [], added: true }))).toBe(true);
     expect(removable(slot({ entries: [], added: false }))).toBe(false);
+  });
+});
+
+describe('the schemes of values', () => {
+  it('knows the scheme of a term as the core writes it', () => {
+    expect(schemeOfTerm('BT-49')).toEqual({ list: 'electronicAddress', required: true });
+    expect(schemeOfTerm('BT-29')).toEqual({ list: 'identifier', required: false });
+    expect(schemeOfTerm('BT-1')).toBeUndefined();
+  });
+
+  it('offers as common only schemes of their list, each named in every language', () => {
+    for (const [list, codes] of Object.entries(COMMON_SCHEMES) as [
+      keyof typeof SCHEME_CODES,
+      readonly string[],
+    ][]) {
+      for (const code of codes) {
+        expect(SCHEME_CODES[list]).toContain(code);
+        for (const messages of Object.values(MESSAGES)) {
+          expect(Object.hasOwn(messages, `draft.scheme.${list}.${code}`), code).toBe(true);
+        }
+      }
+    }
   });
 });

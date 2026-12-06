@@ -1,0 +1,42 @@
+{
+  "BT-157": {
+    "list": "identifier",
+    "required": true
+  },
+  "BT-29": {
+    "list": "identifier",
+    "required": false
+  },
+  "BT-30": {
+    "list": "identifier",
+    "required": false
+  },
+  "BT-34": {
+    "list": "electronicAddress",
+    "required": true
+  },
+  "BT-46": {
+    "list": "identifier",
+    "required": false
+  },
+  "BT-47": {
+    "list": "identifier",
+    "required": false
+  },
+  "BT-49": {
+    "list": "electronicAddress",
+    "required": true
+  },
+  "BT-60": {
+    "list": "identifier",
+    "required": false
+  },
+  "BT-61": {
+    "list": "identifier",
+    "required": false
+  },
+  "BT-71": {
+    "list": "identifier",
+    "required": false
+  }
+}

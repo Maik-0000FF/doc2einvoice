@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::conversion::Converted;
+use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
 use super::session::{DraftId, Held};
 use crate::checking::outcome::ProfileKind;
@@ -188,12 +189,25 @@ impl InvoiceDraft {
     /// | holds values                                             | yes, with them                  |
     /// | the user removed what stood there, nothing else holds it | no: it is offered to add again, and named among the places kept where something was read there |
     /// | lacks a value the conversion asks for                    | yes, empty, with the problem, and with what was read there if the user removed it |
+    /// | lacks a value a rule of the profile demands in every invoice or occurrence of its group | yes, empty, missing, as above; the draft counts as no invoice yet |
     /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
     /// | lacked a value, the profile changed, never filled        | no                              |
     /// | a problem concerns a group                               | no place: among the group problems |
     #[must_use]
     pub fn of(id: DraftId, held: &Held, converted: &Converted) -> Self {
+        Self::with_demands(
+            id,
+            held,
+            converted,
+            &demanded_places(&held.draft.entries, held.profile),
+        )
+    }
+
+    /// The view of a draft held, with what the conversion made of it and the
+    /// places the rules of its profile demand (`demanded`), as [`Self::of`]
+    /// finds them.
+    fn with_demands(id: DraftId, held: &Held, converted: &Converted, demanded: &[Slot]) -> Self {
         let mut slots: BTreeMap<Slot, DraftSlot> = BTreeMap::new();
         for entry in &held.draft.entries {
             slot_at(&mut slots, entry.term, &entry.within)
@@ -208,7 +222,7 @@ impl InvoiceDraft {
             slot_at(&mut slots, slot.term, &slot.within).added = true;
         }
         let mut group_problems = Vec::new();
-        let conversion = match converted {
+        let mut conversion = match converted {
             Converted::Invoice(conversion) => {
                 for adjustment in &conversion.adjustments {
                     slot_at(&mut slots, adjustment.term, &adjustment.within).adjustment =
@@ -235,6 +249,19 @@ impl InvoiceDraft {
             }
             Converted::Failed => ConversionKind::Failed,
         };
+        // What a rule of the profile demands is shown as well, so that the
+        // user sees it before the invoice is checked.
+        for place in demanded {
+            let slot = slot_at(&mut slots, place.term, &place.within);
+            if !slot.problems.contains(&ProblemKindView::Missing) {
+                slot.problems.push(ProblemKindView::Missing);
+            }
+        }
+        // An invoice that lacks what a rule demands is no invoice of its
+        // profile yet, though the conversion made one.
+        if conversion == ConversionKind::Complete && !demanded.is_empty() {
+            conversion = ConversionKind::Incomplete;
+        }
         // What is set aside for a place alone does not show it.
         slots.retain(|_, slot| !slot.entries.is_empty() || slot.added || !slot.problems.is_empty());
         let kept = held
@@ -1149,9 +1176,9 @@ mod tests {
 
     use doc2einvoice_model::{
         Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, COUNTRY_CODES,
-        CURRENCY_CODES, CodeList, Draft, EU_COUNTRY_CODES, Entry, GROUPS, INVOICE_TYPE_CODES,
-        Location, Occurrence, Origin, Problem, ProblemKind, Scheme, Subject, TERMS, UNIT_CODES,
-        VatCategory, bg, bt, code_list, example_of,
+        CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry, GROUPS, ICD_CODES,
+        INVOICE_TYPE_CODES, Location, Occurrence, Origin, Problem, ProblemKind, Scheme, SchemeList,
+        Subject, TERMS, UNIT_CODES, VatCategory, bg, bt, code_list, example_of, scheme_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -1205,13 +1232,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn what_the_profile_demands_is_shown_empty_and_comes_and_goes_with_it() {
+        let mut held = held(vec![entry(bt::SELLER_NAME, &[], "Seller")]);
+        let lacking = |held: &Held, term: u16| {
+            InvoiceDraft::of(ID, held, &Converted::Failed)
+                .slots
+                .iter()
+                .any(|slot| {
+                    slot.number == term
+                        && slot.entries.is_empty()
+                        && slot.problems == [ProblemKindView::Missing]
+                })
+        };
+        // The seller's city is demanded by XRechnung alone (BR-DE-3).
+        assert!(lacking(&held, bt::INVOICE_NUMBER));
+        assert!(!lacking(&held, bt::SELLER_NAME));
+        assert!(!lacking(&held, bt::SELLER_CITY));
+        held.write_for(Profile::XRechnung);
+        assert!(lacking(&held, bt::SELLER_CITY));
+        held.write_for(Profile::En16931);
+        assert!(!lacking(&held, bt::SELLER_CITY));
+    }
+
     fn held(entries: Vec<Entry>) -> Held {
         Held::read_from("invoice.pdf".to_owned(), Vec::new(), Draft { entries })
     }
 
     /// A draft as it is shown, when the conversion was of no help.
     fn shown(held: &Held) -> InvoiceDraft {
-        InvoiceDraft::of(ID, held, &Converted::Failed)
+        InvoiceDraft::with_demands(ID, held, &Converted::Failed, &[])
     }
 
     fn problem(subject: Subject, within: &[Occurrence], kind: ProblemKind) -> Problem {
@@ -1434,7 +1484,7 @@ mod tests {
             &[],
             ProblemKind::Missing,
         )]);
-        let view = InvoiceDraft::of(ID, &removed, &lacking);
+        let view = InvoiceDraft::with_demands(ID, &removed, &lacking, &[]);
         // Shown, it is not named as kept: what was read is brought back there.
         assert_eq!(view.kept, []);
         let [slot] = view.slots.as_slice() else {
@@ -1494,7 +1544,7 @@ mod tests {
             problem(Subject::Group(bg::LINE), &gap, ProblemKind::Gap),
         ]);
 
-        let view = InvoiceDraft::of(ID, &held, &converted);
+        let view = InvoiceDraft::with_demands(ID, &held, &converted, &[]);
 
         assert_eq!(view.conversion, ConversionKind::Incomplete);
         let at_place = |term: u16| view.slots.iter().find(|slot| slot.number == term);
@@ -1763,6 +1813,57 @@ mod tests {
         )
     }
 
+    /// The file that names the scheme each term takes beside its value, by
+    /// the identifier of the term: the list it comes from and whether it is
+    /// required, so that a field offers the schemes and says that one lacks.
+    const SCHEME_LISTS_FILE: &str = "scheme-lists.json";
+
+    /// The file that lists every scheme the standard allows, by its list, as
+    /// the choice of a scheme beside a field offers them.
+    const SCHEME_CODES_FILE: &str = "scheme-codes.json";
+
+    /// The name of a list of schemes in the files of the interface.
+    const fn scheme_list_name(list: SchemeList) -> &'static str {
+        match list {
+            SchemeList::ElectronicAddress => "electronicAddress",
+            SchemeList::Identifier => "identifier",
+        }
+    }
+
+    fn write_json(file: &str, value: &serde_json::Value) -> io::Result<()> {
+        let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
+        fs::write(
+            Path::new(env!("TS_RS_EXPORT_DIR")).join(file),
+            format!("{text}\n"),
+        )
+    }
+
+    #[test]
+    fn the_schemes_of_the_terms_are_written_for_the_interface() -> io::Result<()> {
+        let lists: serde_json::Map<String, serde_json::Value> = TERMS
+            .iter()
+            .filter_map(|term| {
+                scheme_of(term.number).map(|scheme| {
+                    (
+                        term.id(),
+                        serde_json::json!({
+                            "list": scheme_list_name(scheme.list),
+                            "required": scheme.required,
+                        }),
+                    )
+                })
+            })
+            .collect();
+        write_json(SCHEME_LISTS_FILE, &serde_json::Value::Object(lists))?;
+        write_json(
+            SCHEME_CODES_FILE,
+            &serde_json::json!({
+                scheme_list_name(SchemeList::ElectronicAddress): EAS_CODES.as_slice(),
+                scheme_list_name(SchemeList::Identifier): ICD_CODES.as_slice(),
+            }),
+        )
+    }
+
     /// The file that lists the codes the interface names, by the name of
     /// their list: the kinds of invoice the standard allows, the VAT
     /// categories, and the common units. The interface keeps a name for each
@@ -1946,7 +2047,7 @@ mod tests {
         added.added.insert(number);
 
         let marks = |held: &Held| -> Vec<(u16, bool, usize)> {
-            InvoiceDraft::of(ID, held, &lacking)
+            InvoiceDraft::with_demands(ID, held, &lacking, &[])
                 .slots
                 .iter()
                 .map(|slot| (slot.number, slot.added, slot.problems.len()))

@@ -40,8 +40,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the answer to what it waits for, taken,   | the value as the owner shows it, a tick   |
   // | not typed in since                        | for a moment, the text said to assistive  |
   // |                                           | technology                                |
-  // | the same, reported by Enter, the focus    | as above, and the text selected once the  |
-  // | still in it                               | value is shown, to be typed over          |
+  // | the same, reported by Enter, the focus    | as above, and the cursor at the end of    |
+  // | still in it                               | the value once it is shown, nothing       |
+  // |                                           | selected, so that a key does not type     |
+  // |                                           | over it                                   |
   // | the answer to what it waits for, not      | the value of the owner shown, no mark;    |
   // | taken                                     | the owner says why at its place           |
   // | the answer, typed on since, the text now  | the text typed stays, waiting ends, no    |
@@ -113,6 +115,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
+  import { FIELD_VALUE_ATTRIBUTE } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
@@ -320,8 +323,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       markView?.showTaken();
       announce(taken);
     }
-    // Moved on where Enter asked for it; else selected once the value is
-    // shown as the owner shows it.
+    // Moved on where Enter asked for it; else the cursor stands at the end
+    // of the value once it is shown as the owner shows it, which may have
+    // written it anew.
     if (moveOnFrom(answered.moveOn)) {
       return;
     }
@@ -334,7 +338,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ) {
       await tick();
       if (settledSinceShown()) {
-        field.select();
+        field.setSelectionRange(field.value.length, field.value.length);
       }
     }
   }
@@ -418,6 +422,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? undefined
       : `var(--icon-size-${FIELD_MARK_SIZE})`}
     data-control="field"
+    {...{ [FIELD_VALUE_ATTRIBUTE]: '' }}
     type="text"
     {id}
     role={suggestions === undefined ? undefined : 'combobox'}

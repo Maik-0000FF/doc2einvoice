@@ -249,7 +249,8 @@ mod code_list_tests {
     use std::collections::BTreeSet;
 
     use doc2einvoice_model::{
-        COUNTRY_CODES, CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, INVOICE_TYPE_CODES, UNIT_CODES,
+        COUNTRY_CODES, CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, EAS_CODES, ICD_CODES,
+        INVOICE_TYPE_CODES, UNIT_CODES,
     };
 
     use super::RuleSet;
@@ -298,6 +299,9 @@ mod code_list_tests {
         assert_eq!(set(&CURRENCY_CODES), codes_of("BR-CL-04"), "BR-CL-04");
         assert_eq!(set(&COUNTRY_CODES), codes_of("BR-CL-14"), "BR-CL-14");
         assert_eq!(set(&UNIT_CODES), codes_of("BR-CL-23"), "BR-CL-23");
+        assert_eq!(set(&EAS_CODES), codes_of("BR-CL-25"), "BR-CL-25");
+        assert_eq!(set(&ICD_CODES), codes_of("BR-CL-10"), "BR-CL-10");
+        assert_eq!(set(&ICD_CODES), codes_of("BR-CL-11"), "BR-CL-11");
     }
 
     #[test]

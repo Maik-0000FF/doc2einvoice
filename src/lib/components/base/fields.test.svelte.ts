@@ -5,7 +5,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './fields.ts';
+import {
+  FIELD_VALUE_ATTRIBUTE,
+  fieldPosition,
+  focusFieldAt,
+  focusMarkedField,
+  nextFieldOf,
+} from './fields.ts';
 
 let pane: HTMLElement;
 // The fields brought into view, by their marks; and how the elements did so
@@ -135,5 +141,38 @@ describe('nextFieldOf', () => {
   it('moves nowhere from a field not in the form', () => {
     expect(nextFieldOf(pane, '9')()).toBe(false);
     expect(nextFieldOf(undefined, '1')()).toBe(false);
+  });
+});
+
+// A field with another control before that of its value, as the choice of
+// a scheme stands before an identifier.
+describe('a field with a control before its value', () => {
+  function schemed(mark: string): { choice: HTMLSelectElement; value: HTMLInputElement } {
+    const element = document.createElement('div');
+    element.dataset['field'] = mark;
+    const choice = document.createElement('select');
+    const value = document.createElement('input');
+    value.setAttribute(FIELD_VALUE_ATTRIBUTE, '');
+    element.append(choice, value);
+    pane.append(element);
+    return { choice, value };
+  }
+
+  it('takes the focus in its value, not in the control before it', () => {
+    const { value } = schemed('49');
+    expect(focusMarkedField(pane, '49')).toBe(true);
+    expect(document.activeElement).toBe(value);
+  });
+
+  it('is moved to by its value, and passed over where its value is disabled', () => {
+    const { choice, value } = schemed('49');
+    field('50');
+    expect(nextFieldOf(pane, '153 25.1')()).toBe(true);
+    expect(document.activeElement).toBe(value);
+
+    value.disabled = true;
+    choice.disabled = false;
+    expect(nextFieldOf(pane, '153 25.1')()).toBe(true);
+    expect(focused()).toBe('50');
   });
 });
