@@ -126,12 +126,13 @@ fn choose_draft_file<R: Runtime>(
 }
 
 /// The path with the extension of a draft file: as it is where it has it,
-/// else with it added after whatever the name ends in.
+/// in any case, else with it added after whatever the name ends in.
 fn with_draft_extension(path: PathBuf) -> PathBuf {
-    if path
-        .extension()
-        .is_some_and(|extension| extension == saved::EXTENSION)
-    {
+    if path.extension().is_some_and(|extension| {
+        extension
+            .to_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case(saved::EXTENSION))
+    }) {
         return path;
     }
     let mut name = path.clone().into_os_string();
@@ -842,6 +843,7 @@ mod tests {
     fn a_draft_file_keeps_the_name_chosen_and_ends_in_its_extension() {
         let named = |name: &str| with_draft_extension(PathBuf::from(name));
         assert_eq!(named("a.d2e"), PathBuf::from("a.d2e"));
+        assert_eq!(named("a.D2E"), PathBuf::from("a.D2E"));
         assert_eq!(named("a"), PathBuf::from("a.d2e"));
         assert_eq!(named("a.v2"), PathBuf::from("a.v2.d2e"));
         assert_eq!(named("a.pdf"), PathBuf::from("a.pdf.d2e"));
