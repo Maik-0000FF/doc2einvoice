@@ -212,6 +212,13 @@ impl DraftSession {
         state.held.clone().map(|held| (DraftId(state.latest), held))
     }
 
+    /// What names the draft held, if one is.
+    #[must_use]
+    pub fn held_id(&self) -> Option<DraftId> {
+        let state = self.state();
+        state.held.as_ref().map(|_| DraftId(state.latest))
+    }
+
     /// Lets go of the draft named, if it is the one held: its tab was closed.
     pub fn let_go(&self, id: DraftId) {
         let mut state = self.state();

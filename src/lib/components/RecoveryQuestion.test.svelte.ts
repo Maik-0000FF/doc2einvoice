@@ -112,12 +112,28 @@ describe('RecoveryQuestion', () => {
     expect(open).toBe(false);
   });
 
-  it('removes one backup and offers the others, and goes with the last', () => {
+  it('asks before a backup is removed, and removes nothing when cancelled', () => {
     press(i18n.t('app.recovery.discardOne', { name: 'invoice.pdf' }));
+    expect(document.body.textContent).toContain(
+      i18n.t('app.recovery.discardTitle', { name: 'invoice.pdf' }),
+    );
+    press(i18n.t('app.recovery.discardCancel'));
+    expect(done).toEqual([]);
+  });
+
+  it('removes one backup once confirmed and offers the others, and goes with the last', () => {
+    const confirm = (name: string): void => {
+      press(i18n.t('app.recovery.discardOne', { name }));
+      const question = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1);
+      [...(question?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+        .find((each) => each.textContent.trim() === i18n.t('app.recovery.discard'))
+        ?.click();
+      flushSync();
+    };
+    confirm('invoice.pdf');
     expect(done).toEqual(['discard a']);
     expect(open).toBe(true);
-    press(i18n.t('app.recovery.discardOne', { name: 'march.d2e' }));
-    flushSync();
+    confirm('march.d2e');
     expect(open).toBe(false);
   });
 

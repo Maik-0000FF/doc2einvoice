@@ -264,21 +264,26 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
     if keeps_open(window.app_handle()) {
         api.prevent_close();
     } else {
-        window.app_handle().state::<Backups>().remove_own();
+        let app = window.app_handle();
+        app.state::<Backups>()
+            .stop(app.state::<DraftSession>().held_id());
     }
 }
 
 /// Looks at the draft held and backs it up, or removes its backup, as it is
 /// due ([`backup::Clock`](crate::drafting::backup::Clock)). Called every
 /// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
+///
+/// The draft is read under the lock of the clock: a backup stopped meanwhile
+/// ([`Backups::stop`]) is never written after it.
 pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     let switched_on = app.state::<SettingsStore>().settings().auto_backup;
-    let latest = app.state::<DraftSession>().latest_held();
-    let now = Instant::now();
     let Ok(mut clock) = backups.clock.lock() else {
         return;
     };
+    let latest = app.state::<DraftSession>().latest_held();
+    let now = Instant::now();
     let seen = latest
         .as_ref()
         .map(|(id, held)| (*id, held.revision, held.unsaved()));
@@ -297,6 +302,28 @@ pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Backs up the draft held at once, whatever the clock says: a draft just
+/// recovered has no other copy than the backup it came from. Returns whether
+/// it was written.
+fn back_up_now<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let backups = app.state::<Backups>();
+    let Ok(mut clock) = backups.clock.lock() else {
+        return false;
+    };
+    let Some((id, held)) = app.state::<DraftSession>().latest_held() else {
+        return false;
+    };
+    let now = Instant::now();
+    let _due = clock.look(Some((id, held.revision, true)), true, now);
+    let written = backups
+        .write(&drafting::saved_of(&held), held.saved_as.as_deref())
+        .is_ok();
+    if written {
+        clock.written(now);
+    }
+    written
+}
+
 /// The backups left by programs that ended without removing them, the
 /// newest first, to be offered for recovery.
 #[tauri::command]
@@ -309,8 +336,8 @@ pub fn backups_left(app: AppHandle) -> Vec<BackupEntry> {
     app.state::<Backups>().left()
 }
 
-/// Takes up the draft a backup left behind holds, and removes the backup
-/// once it is held: from then on, this program backs it up. A backup that is
+/// Takes up the draft a backup left behind holds, backs it up at once as
+/// this program's own, and only then removes the backup left behind. A backup that is
 /// gone, or held by a running program, is answered as gone.
 #[tauri::command]
 pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
@@ -321,7 +348,9 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
                 return DraftOutcome::Gone;
             };
             let outcome = drafting::recover_file(&app.state::<DraftSession>(), &path, saved_as);
-            if matches!(outcome, DraftOutcome::Drafted { .. }) {
+            // The backup left behind goes only once this program holds a
+            // backup of its own: until then, it is the only copy.
+            if matches!(outcome, DraftOutcome::Drafted { .. }) && back_up_now(&app) {
                 backups.discard(&id);
             }
             outcome
@@ -349,9 +378,9 @@ pub fn discard_backup(app: AppHandle, id: String) {
     reason = "the framework hands a command its arguments only by value"
 )]
 pub fn close_draft(app: AppHandle, draft: u64) {
-    app.state::<DraftSession>()
-        .let_go(DraftId::from_number(draft));
-    app.state::<Backups>().remove_own();
+    let id = DraftId::from_number(draft);
+    app.state::<Backups>().stop(Some(id));
+    app.state::<DraftSession>().let_go(id);
 }
 
 /// Closes the window that asks, the same way the close button of its frame
@@ -402,7 +431,9 @@ pub fn close_asked_heard(window: WebviewWindow) {
     reason = "the framework hands a command its window only by value"
 )]
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
-    window.app_handle().state::<Backups>().remove_own();
+    let app = window.app_handle();
+    app.state::<Backups>()
+        .stop(app.state::<DraftSession>().held_id());
     window
         .app_handle()
         .state::<CloseGuard>()

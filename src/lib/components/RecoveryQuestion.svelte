@@ -12,9 +12,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | --------------------------------------- | --------------------------------- |
   // | backups are given                       | shown                             |
   // | a row, or its "Recover"                 | gone; the owner takes it up       |
-  // | "Discard" of a row                      | the owner removes it; the others  |
+  // | "Discard" of a row                      | asked first: the backup may be    |
+  // |                                         | the only copy of its changes      |
+  // | the question confirmed                  | the owner removes it; the others  |
   // |                                         | stay, the offer goes with the     |
   // |                                         | last                              |
+  // | the question cancelled, Escape, the ×   | nothing removed                   |
   // | "Later", Escape, the ×                  | gone; the backups stay for the    |
   // |                                         | next start                        |
   import FileArchive from '@lucide/svelte/icons/file-archive';
@@ -48,6 +51,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ondiscard: (entry: BackupEntry) => void;
   } = $props();
 
+  // The backup whose removal is asked about; none while nothing is.
+  let discardAsked = $state<BackupEntry>();
+
   $effect(() => {
     if (entries.length === 0) {
       open = false;
@@ -73,7 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         size="small"
         label={i18n.t('app.recovery.discardOne', { name: entry.name })}
         onclick={() => {
-          ondiscard(entry);
+          discardAsked = entry;
         }}
       >
         {i18n.t('app.recovery.discard')}
@@ -97,6 +103,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }}
     >
       {i18n.t('app.recovery.later')}
+    </Button>
+  {/snippet}
+</Dialog>
+
+<Dialog
+  bind:open={
+    () => discardAsked !== undefined,
+    (asking) => {
+      if (!asking) {
+        discardAsked = undefined;
+      }
+    }
+  }
+  title={i18n.t('app.recovery.discardTitle', { name: discardAsked?.name ?? '' })}
+  closeLabel={i18n.t('app.recovery.discardCancel')}
+>
+  <Note tone="warning">{i18n.t('app.recovery.discardText')}</Note>
+  {#snippet actions()}
+    <Button
+      onclick={() => {
+        discardAsked = undefined;
+      }}
+    >
+      {i18n.t('app.recovery.discardCancel')}
+    </Button>
+    <Button
+      emphasis="primary"
+      onclick={() => {
+        const confirmed = discardAsked;
+        discardAsked = undefined;
+        if (confirmed !== undefined) {
+          ondiscard(confirmed);
+        }
+      }}
+    >
+      {i18n.t('app.recovery.discard')}
     </Button>
   {/snippet}
 </Dialog>

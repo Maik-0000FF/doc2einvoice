@@ -28,7 +28,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -106,6 +106,9 @@ pub struct Clock {
     unbacked_since: Option<Instant>,
     /// The draft and its revision the backup holds.
     backed_up: Option<(DraftId, u64)>,
+    /// The draft whose backup was removed for good: its tab or the window
+    /// was closed. It is not backed up again.
+    stopped: Option<DraftId>,
 }
 
 /// What is to become of the backup after the draft was looked at.
@@ -126,6 +129,7 @@ impl Clock {
     /// | Draft held                              | Due                          |
     /// | --------------------------------------- | ---------------------------- |
     /// | none, or backups switched off           | remove; the clock starts new |
+    /// | the draft whose backup was stopped      | remove                       |
     /// | no changes that are not saved           | remove                       |
     /// | changes, as the backup holds them       | keep                         |
     /// | changes, last one a minute ago or more  | write                        |
@@ -142,6 +146,9 @@ impl Clock {
             *self = Self::default();
             return Due::Remove;
         };
+        if self.stopped == Some(draft) {
+            return Due::Remove;
+        }
         if self.seen != Some((draft, revision)) {
             self.seen = Some((draft, revision));
             self.changed_at = Some(now);
@@ -163,6 +170,15 @@ impl Clock {
         } else {
             Due::Keep
         }
+    }
+
+    /// Stops backing up the draft named: it was let go, or the window closes.
+    /// A draft held later is backed up as any.
+    pub fn stop(&mut self, draft: Option<DraftId>) {
+        *self = Self {
+            stopped: draft,
+            ..Self::default()
+        };
     }
 
     /// Notes that the backup now holds the draft as it was seen last.
@@ -231,6 +247,15 @@ impl Backups {
         write_private(&folder.join(file_name(&self.own, NOTE_EXTENSION)), &note)
     }
 
+    /// Removes the backup of this program for good, for the draft named: under
+    /// the lock of the clock, so that a backup due at the same moment is not
+    /// written after it, and none of that draft is written later.
+    pub fn stop(&self, draft: Option<DraftId>) {
+        let mut clock = self.clock.lock().unwrap_or_else(PoisonError::into_inner);
+        clock.stop(draft);
+        self.remove_own();
+    }
+
     /// Removes the backup of this program, if it wrote one.
     pub fn remove_own(&self) {
         if let Ok(folder) = self.folder() {
@@ -265,8 +290,10 @@ impl Backups {
         left
     }
 
-    /// Where the backup named lies, and the draft file it was saved to, if
-    /// it is one left by a program that is not running any more.
+    /// Where the backup named lies, and the draft file it is to be saved to,
+    /// if it is one left by a program that is not running any more. A draft
+    /// file saved since the backup was written is not written over unasked:
+    /// the draft is then saved to a file the user chooses.
     #[must_use]
     pub fn found(&self, id: &str) -> Option<(PathBuf, Option<PathBuf>)> {
         let folder = self.folder().ok()?;
@@ -274,7 +301,8 @@ impl Backups {
         let note = read_note(folder, &entry.id);
         Some((
             folder.join(file_name(&entry.id, saved::EXTENSION)),
-            note.and_then(|note| note.saved_as),
+            note.and_then(|note| note.saved_as)
+                .filter(|_| !entry.saved_newer),
         ))
     }
 
@@ -473,6 +501,19 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_whose_backup_was_stopped_is_not_backed_up_again() {
+        let start = Instant::now();
+        let later = start + QUIET + Duration::from_secs(1);
+        let other = DraftId::from_number(2);
+        let mut clock = Clock::default();
+        clock.stop(Some(DRAFT));
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), true, start), Due::Remove);
+        assert_eq!(clock.look(Some((DRAFT, 1, true)), true, later), Due::Remove);
+        assert_eq!(clock.look(Some((other, 1, true)), true, start), Due::Keep);
+        assert_eq!(clock.look(Some((other, 1, true)), true, later), Due::Write);
+    }
+
+    #[test]
     fn a_backup_of_a_program_still_running_is_not_offered() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let running = Backups::open(Some(folder.path().to_path_buf()));
@@ -519,7 +560,14 @@ mod tests {
         std::fs::write(&saved_as, b"saved later")?;
 
         let later = Backups::open(Some(folder.path().join("backups")));
-        assert!(later.left().iter().all(|entry| entry.saved_newer));
+        let left = later.left();
+        assert!(!left.is_empty() && left.iter().all(|entry| entry.saved_newer));
+        // The newer file is not written over unasked: no file to save to.
+        assert!(left.iter().all(|entry| {
+            later
+                .found(&entry.id)
+                .is_some_and(|(_, saved)| saved.is_none())
+        }));
         Ok(())
     }
 
