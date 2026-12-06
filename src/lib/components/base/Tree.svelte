@@ -606,7 +606,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-text-muted);
   }
 
-  /* A name longer than the row is cut short; the hint says it in full. */
   /* What a search found in a name: on the ground of the highlighter, as a
      viewer marks what it found, the ink left as it is. */
   .tree__found {
@@ -614,6 +613,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: inherit;
   }
 
+  /* A name longer than the row is cut short; the hint says it in full. */
   .tree__label {
     flex: 1;
     min-width: 0;

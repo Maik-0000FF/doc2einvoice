@@ -114,4 +114,12 @@ describe('SearchField', () => {
     flushSync();
     expect(target.textContent).toContain('3 found');
   });
+
+  it('is described by what was found, so that a screen reader says it', () => {
+    expect(field().hasAttribute('aria-describedby')).toBe(false);
+    aside = '3 found';
+    flushSync();
+    const described = field().getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(described)?.textContent).toBe('3 found');
+  });
 });

@@ -1909,12 +1909,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           onproblems={() => {
             chooseFilter('problems');
           }}
-          onexpand={() => {
-            setEverySectionOpen(true);
-          }}
-          oncollapse={() => {
-            setEverySectionOpen(false);
-          }}
+          anyOpen={everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section)))}
+          onfold={setEverySectionOpen}
           ondown={() => {
             outlineView?.focus();
           }}

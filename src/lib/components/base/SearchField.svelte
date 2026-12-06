@@ -16,8 +16,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | it closes                         |
   // | Escape, nothing in it                | handed on                         |
   // | another key                          | handed to the owner (`onkeydown`) |
-  // | what was found given (`aside`)       | said at its end, the text keeps   |
-  // |                                      | clear of it                       |
+  // | what was found given (`aside`)       | said beside it, as wide as it is; |
+  // |                                      | it describes the field, so that a |
+  // |                                      | screen reader says it with it     |
   import Search from '@lucide/svelte/icons/search';
 
   import Icon from './Icon.svelte';
@@ -32,13 +33,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value?: string;
     /** The name of the field, also shown in it while it is empty. */
     label: string;
-    /** What the search found, such as a count, said small at the end. */
+    /** What the search found, such as a count, said small beside it. */
     aside?: string | undefined;
     /** A key the field does not take itself, such as an arrow down to a list. */
     onkeydown?: ((event: KeyboardEvent) => void) | undefined;
   } = $props();
 
   let input = $state<HTMLInputElement>();
+  const asideId = $props.id();
 
   /** Gives the field the focus. */
   export function focus(): void {
@@ -64,26 +66,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
     bind:this={input}
     bind:value
     class="control-search-field field-box"
-    class:control-search-field--aside={aside !== undefined}
     data-control="field"
     type="text"
     role="searchbox"
     aria-label={label}
     placeholder={label}
+    aria-describedby={aside === undefined ? undefined : asideId}
     spellcheck="false"
     autocomplete="off"
     onkeydown={keydown}
   />
   {#if aside !== undefined}
-    <span class="search-field__aside">{aside}</span>
+    <span class="search-field__aside" id={asideId}>{aside}</span>
   {/if}
 </div>
 
 <style>
+  /* The field takes the room that what was found leaves beside it. */
   .search-field {
     position: relative;
     display: flex;
     align-items: center;
+    gap: var(--space-xs);
     min-width: 0;
   }
 
@@ -98,18 +102,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .control-search-field {
+    flex: 1;
+    min-width: 0;
     padding-inline-start: calc(var(--space-sm) + var(--icon-size-sm) + var(--space-xs));
   }
 
-  .control-search-field--aside {
-    padding-inline-end: var(--search-aside-room);
-  }
-
   .search-field__aside {
-    position: absolute;
-    right: var(--space-sm);
+    flex: none;
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
-    pointer-events: none;
+    white-space: nowrap;
   }
 </style>

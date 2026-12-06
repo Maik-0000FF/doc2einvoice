@@ -10,6 +10,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // only. Opening and closing act in the form as well: both share which
   // sections are open.
   //
+  // One button opens and closes all, to take little room: it closes while a
+  // section is open, as common outlines close first, and opens once all are
+  // closed; its picture and its name say what it does next.
+  //
   // Where the outline is narrow, the buttons go below the field.
   //
   // | Done                                  | Done to                         |
@@ -17,10 +21,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | typed into the field                  | the query, the outline narrows  |
   // | Escape in the field                   | the query emptied               |
   // | arrow down in the field               | the outline takes the focus     |
-  // | "Expand all", "Collapse all"          | every section, form and outline |
+  // | the button to fold, a section open    | every section closed, in form   |
+  // |                                       | and outline                     |
+  // | the button to fold, every section     | every section opened            |
+  // | closed                                |                                 |
   // | the filter for problems               | the filter of the form switched |
-  import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
-  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
+  import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
+  import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -33,8 +40,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     found,
     problems,
     onproblems,
-    onexpand,
-    oncollapse,
+    anyOpen,
+    onfold,
     ondown,
   }: {
     /** What the outline is searched for. */
@@ -44,8 +51,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** Whether the filter for problems is on, in the form and the outline. */
     problems: boolean;
     onproblems: () => void;
-    onexpand: () => void;
-    oncollapse: () => void;
+    /** Whether a section is open: the button to fold then closes all. */
+    anyOpen: boolean;
+    /** Opens every section, or closes every one. */
+    onfold: (open: boolean) => void;
     /** The arrow down in the field: the outline is to take the focus. */
     ondown: () => void;
   } = $props();
@@ -75,16 +84,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
   <div class="outline-head__buttons">
     <Button
-      icon={ChevronsUpDown}
-      label={i18n.t('draft.outline.expandAll')}
-      hint={i18n.t('draft.outline.expandAllHint')}
-      onclick={onexpand}
-    />
-    <Button
-      icon={ChevronsDownUp}
-      label={i18n.t('draft.outline.collapseAll')}
-      hint={i18n.t('draft.outline.collapseAllHint')}
-      onclick={oncollapse}
+      icon={anyOpen ? ListChevronsDownUp : ListChevronsUpDown}
+      label={i18n.t(anyOpen ? 'draft.outline.collapseAll' : 'draft.outline.expandAll')}
+      hint={i18n.t(anyOpen ? 'draft.outline.collapseAllHint' : 'draft.outline.expandAllHint')}
+      onclick={() => {
+        onfold(!anyOpen);
+      }}
     />
     <Button
       icon={TriangleAlert}
