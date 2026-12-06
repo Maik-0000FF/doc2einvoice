@@ -665,6 +665,7 @@ mod tests {
         XRECHNUNG_INVOICE_TYPE_CODES, category_of, condition_of, duties_under,
     };
     use crate::{Profile, RuleSet, Syntax};
+    use doc2einvoice_model::bt;
 
     /// The number a rule of a VAT category ends in where it demands a VAT
     /// breakdown, a group that repeats: it has no condition of its own.
@@ -707,14 +708,14 @@ mod tests {
         assert_eq!(
             of("BR-S-02"),
             Some(Condition::Coded {
-                terms: &[151],
+                terms: &[bt::INVOICED_ITEM_VAT_CATEGORY_CODE],
                 codes: &["S"]
             })
         );
         assert_eq!(
             of("BR-IC-10"),
             Some(Condition::Coded {
-                terms: &[118],
+                terms: &[bt::VAT_CATEGORY_CODE],
                 codes: &["K"]
             })
         );
