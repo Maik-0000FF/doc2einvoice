@@ -176,6 +176,22 @@ pub fn close_window(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|error| error.to_string())
 }
 
+/// Names the window in its frame, the taskbar and the switcher of windows:
+/// the open document, with a mark while it is not saved, as the interface
+/// writes it.
+///
+/// # Errors
+///
+/// The text of the framework, if the title cannot be set.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window and its text only by value"
+)]
+pub fn set_window_title(window: WebviewWindow, title: String) -> Result<(), String> {
+    window.set_title(&title).map_err(|error| error.to_string())
+}
+
 /// Lets the user choose an invoice and checks it as the profile it suggests.
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {

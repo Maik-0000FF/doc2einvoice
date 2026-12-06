@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { closeWindow } from '#lib/ipc/close-window.ts';
+  import { setWindowTitle } from '#lib/ipc/window-title.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
     fetchRecentFiles,
@@ -140,6 +141,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
           program: documentTitle,
         }),
   );
+  // The frame of the window shows the same title. One that cannot be set
+  // leaves the one before: the tab still says what is open.
+  $effect(() => {
+    if (windowTitle !== '') {
+      setWindowTitle(windowTitle).catch(() => undefined);
+    }
+  });
 
   $effect(() => {
     if (!startShown) {
