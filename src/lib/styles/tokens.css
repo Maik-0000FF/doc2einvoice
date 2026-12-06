@@ -124,6 +124,13 @@
      tabs, at the measures of the model: 22 px square, its drawing 16 px. */
   --icon-button-small-size: 22px;
   --icon-button-small-drawing: var(--icon-size-sm);
+  /* A small button with text, in the status bar: 3 px of the bar above and
+     below it, 6 px of room beside its text. */
+  --button-small-height: calc(var(--status-bar-height) - 6px);
+  --button-small-inset: 6px;
+  /* The status bar at the bottom of the window (StatusBar.svelte), as high
+     as the model draws it. */
+  --status-bar-height: 24px;
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above

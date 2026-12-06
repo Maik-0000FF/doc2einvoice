@@ -42,6 +42,21 @@ describe('Button with an icon only', () => {
     flushSync();
     const button = target.querySelector('button');
     expect(button?.classList.contains('control-button--small')).toBe(true);
+    expect(button?.classList.contains('control-button--small-icon')).toBe(true);
+  });
+
+  it('is small with its text as well, though not square', () => {
+    component = mount(Button, {
+      target,
+      props: {
+        size: 'small',
+        children: createRawSnippet(() => ({ render: () => '<span>Problems: 3</span>' })),
+      },
+    });
+    flushSync();
+    const button = target.querySelector('button');
+    expect(button?.classList.contains('control-button--small')).toBe(true);
+    expect(button?.classList.contains('control-button--small-icon')).toBe(false);
   });
 });
 

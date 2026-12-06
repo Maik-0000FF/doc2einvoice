@@ -85,6 +85,7 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -547,6 +548,66 @@ describe('InvoiceDraft and the marks on the PDF', () => {
       expect(pointedMarks()).toBe(marks);
     },
   );
+});
+
+describe('InvoiceDraft and its status', () => {
+  let status = $state<DraftStatus>();
+
+  async function drawStatus(slots: DraftSlot[]): Promise<void> {
+    status = undefined;
+    answers.push(drafted(92, 1, slots));
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+  }
+
+  it('lists the problems of the draft, and says its state', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    expect(status?.problems).toHaveLength(1);
+    const [only] = status?.problems ?? [];
+    expect(only?.kind === 'item' ? only.label : '').toContain(i18n.termName('BT-1'));
+    expect(status?.text).toBe(i18n.t('draft.conversion.incomplete', { count: 1 }));
+  });
+
+  it('leads to the field of a problem chosen', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    const [only] = status?.problems ?? [];
+    if (only?.kind !== 'item') {
+      throw new Error('no problem listed');
+    }
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem(only.id);
+    flushSync();
+    expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('says nothing without a draft', () => {
+    status = undefined;
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    expect(status).toBeUndefined();
+  });
 });
 
 describe('InvoiceDraft and the invoice standard of its draft', () => {

@@ -72,6 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opens = compact ? 'end' : 'start',
     badge,
     layout = 'row',
+    size = 'normal',
     hint,
     disabled = false,
     opensAt,
@@ -94,6 +95,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     badge?: number | undefined;
     /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
     layout?: 'row' | 'stacked';
+    /** How large its button is, as that of a button (Button.svelte). */
+    size?: 'normal' | 'small';
     /**
      * What the menu is for, shown as a hint of a button with a text; for a
      * button that shows its icon only, what its hint says in place of its
@@ -334,6 +337,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {icon}
       {badge}
       {layout}
+      {size}
       {hint}
       {disabled}
       menu={{ id: menuId, open }}
