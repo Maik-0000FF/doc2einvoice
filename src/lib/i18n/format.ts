@@ -11,7 +11,7 @@ const START_OF_DAY_UTC = 'T00:00:00Z';
 
 const UTC = 'UTC';
 
-const MILLISECONDS_PER_SECOND = 1000;
+export const MILLISECONDS_PER_SECOND = 1000;
 
 /**
  * Writes a date of the form `YYYY-MM-DD` the way the language writes dates,
@@ -120,4 +120,9 @@ const PART_SEPARATOR = ' · ';
 /** Parts of a short line of facts, one after the other: `missing · ~/Invoices`. */
 export function joinParts(parts: readonly string[]): string {
   return parts.join(PART_SEPARATOR);
+}
+
+/** The moment now, in whole seconds since 1970, as the core counts times. */
+export function nowInSeconds(): number {
+  return Math.floor(Date.now() / MILLISECONDS_PER_SECOND);
 }

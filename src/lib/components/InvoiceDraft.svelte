@@ -135,7 +135,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
-  import { draftInvoice, saveDraft } from '#lib/ipc/draft-invoice.ts';
+  import { closeDraft, draftInvoice, recoverBackup, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { draftRecent } from '#lib/ipc/recent-files.ts';
@@ -1433,8 +1433,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Closes the draft: nothing is shown any more, as before the first file. */
+  /**
+   * Closes the draft: nothing is shown any more, as before the first file,
+   * and the core lets go of it, its backup with it.
+   */
   export function close(): void {
+    if (shown !== undefined) {
+      closeDraft(shown.draft.id).catch(() => undefined);
+    }
     saveFailure = undefined;
     shown = undefined;
     refusal = undefined;
@@ -1452,6 +1458,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** Lets the user choose a PDF and reads the invoice on it. */
   export function open(): void {
     void read(draftInvoice);
+  }
+
+  /** Takes up the draft a backup left behind holds. */
+  export function openBackup(id: string): void {
+    void read(() => recoverBackup(id));
   }
 
   /** Reads the invoice on the PDF of an entry of the files opened last. */

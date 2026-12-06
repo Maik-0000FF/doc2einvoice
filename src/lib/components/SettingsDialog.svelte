@@ -69,7 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.general',
       hint: 'settings.generalHint',
       icon: SlidersHorizontal,
-      settings: ['language', 'notation'],
+      settings: ['language', 'notation', 'autoBackup'],
     },
     {
       id: 'appearance',
@@ -244,6 +244,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
               onchange={(notation: Notation) => {
                 settings.show({ notation });
               }}
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="backup" title={i18n.t('settings.backupSection')}>
+        <SettingsRow
+          label={i18n.t('settings.autoBackup')}
+          hint={i18n.t('settings.autoBackupHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.autoBackupOn')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.autoBackup,
+                (autoBackup: boolean) => {
+                  settings.show({ autoBackup });
+                }
+              }
             />
           {/snippet}
         </SettingsRow>

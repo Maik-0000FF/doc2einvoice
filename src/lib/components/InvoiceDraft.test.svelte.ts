@@ -107,6 +107,9 @@ const savesChoosing: boolean[] = [];
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
+  closeDraft: (): Promise<void> => Promise.resolve(),
+  recoverBackup: (): Promise<DraftOutcome> =>
+    Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   saveDraft: (_draft: number, choose: boolean): Promise<SaveOutcome> => {
     savesChoosing.push(choose);
     return saveAnswer();

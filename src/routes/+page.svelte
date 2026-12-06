@@ -19,6 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
+  import RecoveryQuestion from '#lib/components/RecoveryQuestion.svelte';
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
@@ -40,6 +41,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
   import { LeaveGuard } from '#lib/app/leave.ts';
+  import { backupsLeft, discardBackup } from '#lib/ipc/draft-invoice.ts';
+  import { nowInSeconds } from '#lib/i18n/format.ts';
+  import type { BackupEntry } from '#lib/ipc/bindings/BackupEntry.ts';
   import { setWindowTitle } from '#lib/ipc/window-title.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
@@ -67,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let draft = $state<{
     open: () => void;
     openRecent: (id: number) => void;
+    openBackup: (id: string) => void;
     togglePdf: () => void;
     chooseStandard: (profile: ProfileKind) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -340,6 +345,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
+  // The backups a program left behind that ended without asking, offered
+  // once when the window comes up; none where none was left or the core
+  // could not be asked.
+  let backups = $state<readonly BackupEntry[]>([]);
+  let recoveryOpen = $state(false);
+  // When the backups were asked for, in seconds since 1970, to say how long
+  // ago each was written.
+  let backupsAskedAt = $state(0);
+  backupsLeft()
+    .then((left) => {
+      backups = left;
+      backupsAskedAt = nowInSeconds();
+      recoveryOpen = left.length > 0;
+    })
+    .catch(() => undefined);
+
+  function recover(entry: BackupEntry): void {
+    backups = backups.filter((each) => each.id !== entry.id);
+    void unlessLost(() => {
+      draft?.openBackup(entry.id);
+    });
+  }
+
+  function discardLeft(entry: BackupEntry): void {
+    backups = backups.filter((each) => each.id !== entry.id);
+    discardBackup(entry.id).catch(() => undefined);
+  }
+
   function closeDocument(): void {
     void unlessLost(closeOpen);
   }
@@ -501,6 +534,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {/if}
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
+  <RecoveryQuestion
+    bind:open={recoveryOpen}
+    entries={backups}
+    now={backupsAskedAt}
+    onrecover={recover}
+    ondiscard={discardLeft}
+  />
   <SettingsDialog bind:open={settingsOpen} />
   <CloseQuestion
     bind:asked={closeAsked}

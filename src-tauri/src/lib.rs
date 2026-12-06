@@ -46,6 +46,25 @@ pub enum Ending {
     WebViewLost,
 }
 
+/// Opens the backups of drafts, in a folder of their own in the data folder
+/// (without one, nothing is backed up), and looks at the draft held every
+/// tick from then on.
+fn start_backups(app: &tauri::App) {
+    let folder = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|folder| folder.join(drafting::backup::BACKUP_FOLDER));
+    app.manage(drafting::backup::Backups::open(folder));
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(drafting::backup::TICK);
+            commands::back_up(&handle);
+        }
+    });
+}
+
 /// Builds the application and runs it until the last window closes or the
 /// user interface is lost. If `file` names a file, the window checks it as
 /// soon as it is up.
@@ -91,6 +110,10 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_window,
             commands::close_window_anyway,
             commands::close_asked_heard,
+            commands::backups_left,
+            commands::recover_backup,
+            commands::discard_backup,
+            commands::close_draft,
             commands::set_window_title,
             commands::discard_draft_occurrence,
             commands::draft_invoice,
@@ -134,6 +157,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
                 .ok()
                 .map(|folder| folder.join(settings::SETTINGS_FILE));
             app.manage(settings::SettingsStore::load(settings));
+            start_backups(app);
             Ok(watch_at_setup.start(app.handle())?)
         })
         .build(tauri::generate_context!())?;

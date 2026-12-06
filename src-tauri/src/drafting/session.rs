@@ -205,6 +205,21 @@ impl DraftSession {
         self.state().held.is_some()
     }
 
+    /// The draft that is held, with what names it, if one is.
+    #[must_use]
+    pub fn latest_held(&self) -> Option<(DraftId, Held)> {
+        let state = self.state();
+        state.held.clone().map(|held| (DraftId(state.latest), held))
+    }
+
+    /// Lets go of the draft named, if it is the one held: its tab was closed.
+    pub fn let_go(&self, id: DraftId) {
+        let mut state = self.state();
+        if state.latest == id.0 {
+            state.held = None;
+        }
+    }
+
     /// The draft that is held, if one is.
     #[must_use]
     pub fn held(&self) -> Option<Held> {

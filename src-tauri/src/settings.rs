@@ -138,6 +138,10 @@ pub enum EnterKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a switch of its own in the settings, turned on and off apart"
+)]
 pub struct Settings {
     /// The language of the interface.
     pub language: Language,
@@ -174,6 +178,9 @@ pub struct Settings {
     /// What Enter does in a field of the form: by default it takes the
     /// value and leaves the focus where it is.
     pub enter_key: EnterKey,
+    /// Whether a draft with changes that are not saved is backed up by
+    /// itself, to be recovered after the program ended without asking.
+    pub auto_backup: bool,
     /// The width of the settings window, in CSS pixels, as the user dragged
     /// it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
     /// the width of the window.
@@ -204,6 +211,8 @@ impl Default for Settings {
             // beside the page and the form.
             outline_share: 180,
             enter_key: EnterKey::default(),
+            // On: a crash should cost no more than the last minutes of work.
+            auto_backup: true,
             settings_width: SETTINGS_LEAST_WIDTH,
             settings_height: SETTINGS_LEAST_HEIGHT,
         }
@@ -355,6 +364,7 @@ mod tests {
             outline_side: Side::Right,
             outline_share: 250,
             enter_key: EnterKey::MoveOn,
+            auto_backup: false,
             settings_width: 1200,
             settings_height: 800,
         };
@@ -393,7 +403,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take","settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take","autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -477,6 +487,7 @@ mod tests {
             outline_side: Side::Right,
             outline_share: 300,
             enter_key: EnterKey::MoveOn,
+            auto_backup: false,
             settings_width: 1000,
             settings_height: 700,
         };

@@ -3,12 +3,17 @@
 
 import { invoke } from '@tauri-apps/api/core';
 
+import type { BackupEntry } from './bindings/BackupEntry.ts';
 import type { DraftOutcome } from './bindings/DraftOutcome.ts';
 import type { SaveOutcome } from './bindings/SaveOutcome.ts';
 
 // Names of the commands as registered by the application core.
 const DRAFT_INVOICE_COMMAND = 'draft_invoice';
 const SAVE_DRAFT_COMMAND = 'save_draft';
+const BACKUPS_LEFT_COMMAND = 'backups_left';
+const RECOVER_BACKUP_COMMAND = 'recover_backup';
+const DISCARD_BACKUP_COMMAND = 'discard_backup';
+const CLOSE_DRAFT_COMMAND = 'close_draft';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -25,4 +30,24 @@ export function draftInvoice(): Promise<DraftOutcome> {
  */
 export function saveDraft(draft: number, choose: boolean): Promise<SaveOutcome> {
   return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, { draft, choose });
+}
+
+/** The backups left by programs that ended without removing them, the newest first. */
+export function backupsLeft(): Promise<BackupEntry[]> {
+  return invoke<BackupEntry[]>(BACKUPS_LEFT_COMMAND);
+}
+
+/** Takes up the draft a backup left behind holds, in place of the draft held. */
+export function recoverBackup(id: string): Promise<DraftOutcome> {
+  return invoke<DraftOutcome>(RECOVER_BACKUP_COMMAND, { id });
+}
+
+/** Removes a backup left behind without taking it up. */
+export function discardBackup(id: string): Promise<void> {
+  return invoke<undefined>(DISCARD_BACKUP_COMMAND, { id });
+}
+
+/** Lets go of the draft named in the core: its tab was closed. */
+export function closeDraft(draft: number): Promise<void> {
+  return invoke<undefined>(CLOSE_DRAFT_COMMAND, { draft });
 }

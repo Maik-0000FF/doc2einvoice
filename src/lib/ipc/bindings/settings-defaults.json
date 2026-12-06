@@ -12,6 +12,7 @@
   "outlineSide": "left",
   "outlineShare": 180,
   "enterKey": "take",
+  "autoBackup": true,
   "settingsWidth": 880,
   "settingsHeight": 576
 }
