@@ -12,6 +12,7 @@
 //! - [`pages`]: the pages of the file, drawn for the view beside the draft.
 //! - [`view`]: the draft as data for the interface.
 
+pub mod backup;
 pub mod conversion;
 pub mod demands;
 pub mod document;
@@ -22,7 +23,7 @@ pub mod session;
 pub mod view;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use doc2einvoice_model::Occurrence;
@@ -283,14 +284,7 @@ pub fn save_draft(session: &DraftSession, id: DraftId, path: &Path) -> SaveOutco
     let Some(held) = session.change(id, |held| held.clone()) else {
         return SaveOutcome::Superseded;
     };
-    let saved = Saved {
-        file_name: held.file_name.clone(),
-        pdf: held.source.to_vec(),
-        draft: held.draft.clone(),
-        read: held.read.clone(),
-        added: held.added.clone(),
-        profile: held.profile,
-    };
+    let saved = saved_of(&held);
     let written = saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes));
     if written.is_err() {
         return SaveOutcome::Failed {
@@ -304,6 +298,44 @@ pub fn save_draft(session: &DraftSession, id: DraftId, path: &Path) -> SaveOutco
             described(id, now)
         })
         .map_or(SaveOutcome::Superseded, |draft| SaveOutcome::Saved {
+            draft,
+        })
+}
+
+/// What a draft file of the draft held holds.
+#[must_use]
+pub fn saved_of(held: &Held) -> Saved {
+    Saved {
+        file_name: held.file_name.clone(),
+        pdf: held.source.to_vec(),
+        draft: held.draft.clone(),
+        read: held.read.clone(),
+        added: held.added.clone(),
+        profile: held.profile,
+    }
+}
+
+/// Takes up the draft a backup holds: as it was backed up, saved to the
+/// draft file it was saved to before, if any, and with changes that are not
+/// saved, since the backup holds what was not.
+#[must_use]
+pub fn recover_file(
+    session: &DraftSession,
+    backup: &Path,
+    saved_as: Option<PathBuf>,
+) -> DraftOutcome {
+    let outcome = draft_file(session, Some(backup));
+    let DraftOutcome::Drafted { draft } = &outcome else {
+        return outcome;
+    };
+    let id = DraftId::from_number(draft.id);
+    session
+        .change(id, |held| {
+            held.saved_as = saved_as;
+            held.count_change();
+            described(id, held)
+        })
+        .map_or(DraftOutcome::Superseded, |draft| DraftOutcome::Drafted {
             draft,
         })
 }
@@ -362,7 +394,7 @@ mod tests {
         DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes, SaveFailure,
         SaveOutcome,
     };
-    use super::{change_profile, change_value, draft_file, guarded, save_draft};
+    use super::{change_profile, change_value, draft_file, guarded, recover_file, save_draft};
     use crate::checking::outcome::ProfileKind;
 
     #[test]
@@ -795,6 +827,43 @@ mod tests {
                 refusal: DraftRefusal::DamagedDraftFile
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_recovered_draft_has_changes_and_saves_where_it_was_saved_before() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let backup = directory.path().join("backup.d2e");
+        let saved_as = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &backup);
+
+        let DraftOutcome::Drafted { draft } =
+            recover_file(&session, &backup, Some(saved_as.clone()))
+        else {
+            unreachable!("the backup was just written")
+        };
+        assert!(draft.unsaved);
+        assert_eq!(draft.saved_name.as_deref(), Some("invoice.d2e"));
+        assert_eq!(
+            session.held().and_then(|held| held.saved_as),
+            Some(saved_as)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_let_go_is_held_no_more() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        session.let_go(DraftId::from_number(id.number() + 1));
+        assert!(session.holds());
+        session.let_go(id);
+        assert!(!session.holds());
         Ok(())
     }
 }

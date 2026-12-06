@@ -72,6 +72,11 @@ outlineShare: number,
  */
 enterKey: EnterKey, 
 /**
+ * Whether a draft with changes that are not saved is backed up by
+ * itself, to be recovered after the program ended without asking.
+ */
+autoBackup: boolean, 
+/**
  * The width of the settings window, in CSS pixels, as the user dragged
  * it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
  * the width of the window.

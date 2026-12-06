@@ -31,6 +31,7 @@ use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::drafting;
+use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
@@ -256,11 +257,75 @@ fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: In
     unheard_since.is_none_or(|told| now.duration_since(told) > UNHEARD_CLOSE_WITHIN)
 }
 
-/// Keeps the window open where it is to ask first ([`keeps_open`]).
+/// Keeps the window open where it is to ask first ([`keeps_open`]). A
+/// window that closes leaves no backup behind: what it held was saved, or
+/// the user said not to.
 pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     if keeps_open(window.app_handle()) {
         api.prevent_close();
+    } else {
+        let app = window.app_handle();
+        app.state::<Backups>()
+            .stop(app.state::<DraftSession>().held_id());
     }
+}
+
+/// Looks at the draft held and backs it up, or removes its backup, as it is
+/// due ([`Backups::tick`]). Called every
+/// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
+pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
+    let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+    app.state::<Backups>()
+        .tick(&app.state::<DraftSession>(), switched_on);
+}
+
+/// The backups left by programs that ended without removing them, the
+/// newest first, to be offered for recovery.
+#[tauri::command]
+#[must_use]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn backups_left(app: AppHandle) -> Vec<BackupEntry> {
+    app.state::<Backups>().left()
+}
+
+/// Takes up the draft a backup left behind holds ([`Backups::recover`]).
+#[tauri::command]
+pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+            app.state::<Backups>()
+                .recover(&app.state::<DraftSession>(), &id, switched_on)
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// Removes a backup left behind without taking it up.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn discard_backup(app: AppHandle, id: String) {
+    app.state::<Backups>().discard(&id);
+}
+
+/// Lets go of the draft named, if it is the one held: its tab was closed.
+/// Nothing of it is kept, its backup neither.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn close_draft(app: AppHandle, draft: u64) {
+    let id = DraftId::from_number(draft);
+    app.state::<Backups>().stop(Some(id));
+    app.state::<DraftSession>().let_go(id);
 }
 
 /// Closes the window that asks, the same way the close button of its frame
@@ -311,6 +376,9 @@ pub fn close_asked_heard(window: WebviewWindow) {
     reason = "the framework hands a command its window only by value"
 )]
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
+    let app = window.app_handle();
+    app.state::<Backups>()
+        .stop(app.state::<DraftSession>().held_id());
     window
         .app_handle()
         .state::<CloseGuard>()
@@ -416,6 +484,7 @@ pub async fn save_draft(
             let outcome = drafting::save_draft(&session, id, &path);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
+                app.state::<Backups>().draft_saved();
             }
             outcome
         },

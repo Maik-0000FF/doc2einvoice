@@ -5,7 +5,7 @@
 // and whatever waits on one reads it from there through this, so that the
 // style stays their one source.
 
-const MILLISECONDS_PER_SECOND = 1000;
+import { MILLISECONDS_PER_SECOND } from '#lib/i18n/format.ts';
 
 /** A time as CSS writes it: a number followed by `ms` or `s`. */
 const CSS_TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
