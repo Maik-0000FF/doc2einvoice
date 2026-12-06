@@ -87,6 +87,19 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
+/// Writes a file the interface reads beside the bindings, whole, and only
+/// where its text changed: a file written anew, even unchanged, makes the
+/// development server load the window again, and one caught half written
+/// fails to load.
+#[cfg(test)]
+pub(crate) fn write_beside_bindings(name: &str, text: &str) -> io::Result<()> {
+    let path = Path::new(env!("TS_RS_EXPORT_DIR")).join(name);
+    if fs::read(&path).is_ok_and(|kept| kept == text.as_bytes()) {
+        return Ok(());
+    }
+    write_whole(&path, text.as_bytes())
+}
+
 /// The files left beside their place in a folder, which a write that ended
 /// well or failed never leaves.
 #[cfg(test)]
