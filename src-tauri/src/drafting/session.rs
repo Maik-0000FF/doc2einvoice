@@ -8,6 +8,7 @@
 //! where a value came from.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use doc2einvoice_model::{Draft, Entry};
@@ -44,6 +45,13 @@ pub struct Held {
     /// How often the draft was changed since it was read: its values or its
     /// profile.
     pub revision: u64,
+    /// The draft file the draft was saved to or opened from last; none while
+    /// it was never saved.
+    pub saved_as: Option<PathBuf>,
+    /// The revision the draft had when it was saved or opened from a draft
+    /// file last; that of a draft just read while it was never saved. A
+    /// draft of another revision has changes that are not saved.
+    pub saved_revision: u64,
 }
 
 impl Held {
@@ -60,7 +68,16 @@ impl Held {
             added: BTreeSet::new(),
             profile: DEFAULT_PROFILE,
             revision: FIRST_REVISION,
+            saved_as: None,
+            saved_revision: FIRST_REVISION,
         }
+    }
+
+    /// Whether the draft has changes that are not saved: changes since it
+    /// was saved or opened, or, if it never was, since it was read.
+    #[must_use]
+    pub const fn unsaved(&self) -> bool {
+        self.revision != self.saved_revision
     }
 
     /// The draft with the file it was read from, kept to draw its pages.

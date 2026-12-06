@@ -15,6 +15,7 @@ const START = 'Start page';
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let on = $state(true);
+let mark = $state<string>();
 let done: string[];
 
 function tab(): HTMLElement {
@@ -30,6 +31,7 @@ const button = (name: string): HTMLButtonElement | null =>
 
 beforeEach(() => {
   on = true;
+  mark = undefined;
   done = [];
   target = document.createElement('div');
   document.body.append(target);
@@ -40,6 +42,9 @@ beforeEach(() => {
       hint: NAME,
       get on() {
         return on;
+      },
+      get mark() {
+        return mark;
       },
       label: 'Open files',
       closeLabel: CLOSE,
@@ -62,6 +67,15 @@ afterEach(() => {
 });
 
 describe('DocumentTab', () => {
+  it('shows a mark after the name where its owner gives one, hidden from assistive technology', () => {
+    expect(target.querySelector('.document-tab__mark')).toBeNull();
+    mark = '•';
+    flushSync();
+    const shown = target.querySelector('.document-tab__mark');
+    expect(shown?.textContent).toBe('•');
+    expect(shown?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('names the document, and is chosen while it is seen', () => {
     expect(tab().textContent).toContain(NAME);
     expect(tab().getAttribute('aria-selected')).toBe('true');

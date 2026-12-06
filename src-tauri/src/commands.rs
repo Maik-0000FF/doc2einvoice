@@ -29,9 +29,11 @@ use crate::drafting;
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
+use crate::drafting::saved;
 use crate::drafting::session::{DraftId, DraftSession};
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
+    SaveFailure, SaveOutcome,
 };
 use crate::notices;
 use crate::preview::{self, Previews};
@@ -45,6 +47,9 @@ const INVOICE_FILE_KIND: &str = "XML";
 /// The kind of file the dialog offers to read an invoice from, as it names
 /// it.
 const PDF_FILE_KIND: &str = "PDF";
+
+/// The kind of file a draft is saved to, as the dialogs name it.
+const DRAFT_FILE_KIND: &str = "doc2einvoice";
 
 /// What became of a file dialog.
 enum Chosen {
@@ -67,19 +72,45 @@ enum Chosen {
 fn choose<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
-    kind: &str,
-    extension: &str,
+    kinds: &[(&str, &[&str])],
+) -> Chosen {
+    let dialog = kinds.iter().fold(
+        app.dialog().file().set_parent(window),
+        |dialog, (kind, extensions)| dialog.add_filter(*kind, extensions),
+    );
+    let Some(chosen) = dialog.blocking_pick_file() else {
+        return Chosen::Nothing;
+    };
+    chosen.into_path().map_or(Chosen::NoPath, Chosen::File)
+}
+
+/// Lets the user choose where a draft is saved, suggesting a name, and gives
+/// the path with the extension of a draft file, added where it was left out.
+fn choose_draft_file<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    suggested: &str,
 ) -> Chosen {
     let Some(chosen) = app
         .dialog()
         .file()
         .set_parent(window)
-        .add_filter(kind, &[extension])
-        .blocking_pick_file()
+        .add_filter(DRAFT_FILE_KIND, &[saved::EXTENSION])
+        .set_file_name(suggested)
+        .blocking_save_file()
     else {
         return Chosen::Nothing;
     };
-    chosen.into_path().map_or(Chosen::NoPath, Chosen::File)
+    chosen.into_path().map_or(Chosen::NoPath, |path| {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == saved::EXTENSION)
+        {
+            Chosen::File(path)
+        } else {
+            Chosen::File(path.with_extension(saved::EXTENSION))
+        }
+    })
 }
 
 /// The file the program was started with, until the interface has asked for
@@ -149,7 +180,7 @@ pub fn close_window(window: WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {
     off_the_event_loop(
-        move || match choose(&app, &window, INVOICE_FILE_KIND, INVOICE_EXTENSION) {
+        move || match choose(&app, &window, &[(INVOICE_FILE_KIND, &[INVOICE_EXTENSION])]) {
             Chosen::Nothing => CheckOutcome::Cancelled,
             Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
@@ -170,7 +201,11 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
 pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcome {
     off_the_event_loop(
         move || {
-            let path = match choose(&app, &window, PDF_FILE_KIND, PDF_EXTENSION) {
+            let kinds: &[(&str, &[&str])] = &[
+                (PDF_FILE_KIND, &[PDF_EXTENSION]),
+                (DRAFT_FILE_KIND, &[saved::EXTENSION]),
+            ];
+            let path = match choose(&app, &window, kinds) {
                 Chosen::Nothing => return DraftOutcome::Cancelled,
                 Chosen::NoPath => None,
                 Chosen::File(path) => Some(path),
@@ -178,6 +213,54 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
             open_draft(&app, path.as_deref())
         },
         DRAFT_LOST,
+    )
+    .await
+}
+
+/// Saves the draft named: to the draft file it was saved to or opened from,
+/// or, where it has none or `choose` asks for another, to a file the user
+/// chooses. A file saved to is noted as opened.
+#[tauri::command]
+pub async fn save_draft(
+    app: AppHandle,
+    window: WebviewWindow,
+    draft: u64,
+    choose: bool,
+) -> SaveOutcome {
+    off_the_event_loop(
+        move || {
+            let session = app.state::<DraftSession>();
+            let id = DraftId::from_number(draft);
+            let Some((known, file_name)) =
+                session.change(id, |held| (held.saved_as.clone(), held.file_name.clone()))
+            else {
+                return SaveOutcome::Superseded;
+            };
+            let path = match known {
+                Some(path) if !choose => path,
+                _ => {
+                    let suggested = Path::new(&file_name)
+                        .with_extension(saved::EXTENSION)
+                        .to_string_lossy()
+                        .into_owned();
+                    match choose_draft_file(&app, &window, &suggested) {
+                        Chosen::Nothing => return SaveOutcome::Cancelled,
+                        Chosen::NoPath => {
+                            return SaveOutcome::Failed {
+                                reason: SaveFailure::Unwritable,
+                            };
+                        }
+                        Chosen::File(path) => path,
+                    }
+                }
+            };
+            let outcome = drafting::save_draft(&session, id, &path);
+            if matches!(outcome, SaveOutcome::Saved { .. }) {
+                note_opened(&app, RecentKind::Draft, &path);
+            }
+            outcome
+        },
+        SAVE_LOST,
     )
     .await
 }
@@ -337,7 +420,9 @@ fn listed(app: &AppHandle) -> Vec<RecentEntry> {
 pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
     off_the_event_loop(
         move || match app.state::<RecentFiles>().path_of(id) {
-            Some((RecentKind::Pdf, path)) if path.is_file() => open_draft(&app, Some(&path)),
+            Some((RecentKind::Pdf | RecentKind::Draft, path)) if path.is_file() => {
+                open_draft(&app, Some(&path))
+            }
             _ => DraftOutcome::Gone,
         },
         DRAFT_LOST,
@@ -453,8 +538,13 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// one that was refused is not. Every way to read a PDF goes through here.
 fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
     let outcome = drafting::draft_file(&app.state::<DraftSession>(), path);
-    if let (DraftOutcome::Drafted { .. }, Some(path)) = (&outcome, path) {
-        note_opened(app, RecentKind::Pdf, path);
+    if let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path) {
+        let kind = if draft.saved_name.is_some() {
+            RecentKind::Draft
+        } else {
+            RecentKind::Pdf
+        };
+        note_opened(app, kind, path);
     }
     outcome
 }
@@ -630,6 +720,11 @@ const CHECK_LOST: CheckOutcome = CheckOutcome::Refused {
 /// What a request for a draft answers whose work ended without an answer.
 const DRAFT_LOST: DraftOutcome = DraftOutcome::Refused {
     refusal: DraftRefusal::Internal,
+};
+
+/// The answer to saving where its work ended without one.
+const SAVE_LOST: SaveOutcome = SaveOutcome::Failed {
+    reason: SaveFailure::Internal,
 };
 
 /// What a change of a draft answers whose work ended without an answer.

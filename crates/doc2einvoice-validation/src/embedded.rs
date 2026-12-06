@@ -23,7 +23,7 @@ impl EmbeddedFile {
     /// Whether the embedded text is byte for byte the published file.
     #[must_use]
     pub fn is_unchanged(&self) -> bool {
-        hex(&Sha256::digest(self.text.as_bytes())) == self.sha256
+        sha256_hex(self.text.as_bytes()) == self.sha256
     }
 }
 
@@ -32,6 +32,13 @@ pub(crate) fn first_altered(
     mut files: impl Iterator<Item = &'static EmbeddedFile>,
 ) -> Option<&'static EmbeddedFile> {
     files.find(|file| !file.is_unchanged())
+}
+
+/// The SHA-256 of bytes, in lower-case hexadecimal: as the published files
+/// are named by it, and as a draft file names the PDF it holds.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
 }
 
 fn hex(bytes: &[u8]) -> String {

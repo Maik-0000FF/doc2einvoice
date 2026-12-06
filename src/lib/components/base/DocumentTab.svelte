@@ -4,8 +4,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   // The tab of the open document, as common editors draw one in their bar:
-  // the name of its file, cut short with "…" where it is long, its full name
-  // as the hint, a button that closes it, and beside it the button that
+  // the name of its file, cut short with "…" where it is long, a mark after
+  // it where its owner gives one (a dot while changes are not saved), its
+  // full name as the hint, a button that closes it, and beside it the button that
   // opens the start page for another file. The tab is "on" while the
   // document is seen, as a page of a list is (states.css, kind `page`).
   //
@@ -34,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     name,
     hint,
     on,
+    mark,
     label,
     closeLabel,
     startLabel,
@@ -48,6 +50,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint: string;
     /** Whether the document is seen. */
     on: boolean;
+    /**
+     * A sign after the name, never cut short with it, such as the dot of a
+     * document not saved; the hint has to say in words what it means, for
+     * assistive technology as well.
+     */
+    mark?: string | undefined;
     /** The name of the list of documents for assistive technology. */
     label: string;
     /** The name of the button that closes the document. */
@@ -101,6 +109,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
           }}
         >
           <span class="document-tab__name">{name}</span>
+          {#if mark !== undefined}
+            <span class="document-tab__mark" aria-hidden="true">{mark}</span>
+          {/if}
           <button
             class="control-document-close"
             data-control="item"
@@ -158,6 +169,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* The mark stays seen however short the name is cut. */
+  .document-tab__mark {
+    flex: none;
+    padding-left: var(--space-xs);
   }
 
   .control-document-close {

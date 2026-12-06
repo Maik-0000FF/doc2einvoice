@@ -42,6 +42,8 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     groupProblems,
     pages: [],
     pagesDrawable: true,
+    unsaved: false,
+    savedName: null,
   };
 }
 

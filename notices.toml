@@ -141,6 +141,11 @@ libraries = ["cargo_toml"]
 license = "Apache-2.0"
 file = "LICENSE"
 
+[[clarify]]
+libraries = ["constant_time_eq"]
+license = "Apache-2.0"
+file = "LICENSE-APACHE"
+
 # The interface package holds the texts of both licences it offers.
 [[clarify]]
 libraries = ["@tauri-apps/api"]

@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     isRibbonMenu,
     RECENT_ACTION,
     RECENT_MENU_COUNT,
+    UNSAVED_MARK,
     RIBBON,
     RIBBON_MENUS,
     type RibbonMenu,
@@ -58,8 +59,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** What can be added to the draft now, as the entries of the menu that adds. */
     additions: readonly MenuEntry<Addition>[];
     onadd: (places: Addition) => void;
-    /** The document open, by its name, and whether it is seen; none while none is open. */
-    openDocument?: { readonly name: string; readonly on: boolean } | undefined;
+    /**
+     * The document open, by its name, whether it is seen, and whether it has
+     * changes that are not saved; none while none is open.
+     */
+    openDocument?:
+      { readonly name: string; readonly on: boolean; readonly unsaved: boolean } | undefined;
     /** The tab of the document was chosen: it is to be seen. */
     ondocument?: () => void;
     /** The document is to be closed. */
@@ -217,8 +222,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if openDocument !== undefined}
     <DocumentTab
       name={openDocument.name}
-      hint={openDocument.name}
+      hint={openDocument.unsaved
+        ? say('app.unsaved', { name: openDocument.name })
+        : openDocument.name}
       on={openDocument.on}
+      mark={openDocument.unsaved ? UNSAVED_MARK : undefined}
       label={say('app.documents')}
       closeLabel={say('app.closeDocument', { name: openDocument.name })}
       startLabel={say('app.startPage')}

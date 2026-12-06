@@ -28,6 +28,7 @@ import type { AdjustmentView } from '#lib/ipc/bindings/AdjustmentView.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
@@ -74,6 +75,10 @@ export function draftRefusalMessage(refusal: DraftRefusal): Message {
       return { name: 'draft.refusal.noText' };
     case 'readerFailed':
       return { name: 'draft.refusal.readerFailed' };
+    case 'newerDraftFile':
+      return { name: 'draft.refusal.newerDraftFile', values: { format: refusal.format } };
+    case 'damagedDraftFile':
+      return { name: 'draft.refusal.damagedDraftFile' };
     case 'internal':
       return { name: 'draft.refusal.internal' };
   }
@@ -425,3 +430,10 @@ export function suggestionsOf(
 export function isSystemNamedList(list: string): list is SystemNamedCodeList {
   return Object.hasOwn(SYSTEM_NAMED_CODES, list);
 }
+
+/** What the window says where a draft was not saved, by the reason. */
+export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
+  noPdf: 'app.saveNoPdf',
+  unwritable: 'app.saveFailed',
+  internal: 'app.saveInternal',
+};

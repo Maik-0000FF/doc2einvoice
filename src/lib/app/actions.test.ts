@@ -41,6 +41,8 @@ const ALL_READY: AppActionStates = {
   start: READY,
   open: READY,
   check: READY,
+  save: READY,
+  saveAs: READY,
   togglePdf: READY,
   pdfRight: READY,
   markFill: READY,
@@ -57,6 +59,8 @@ const READING: AppActionStates = { ...ALL_READY, open: { available: true, runnin
 const NO_DRAFT: AppActionStates = {
   ...ALL_READY,
   togglePdf: { available: false, running: false },
+  save: { available: false, running: false },
+  saveAs: { available: false, running: false },
 };
 
 describe('appActionOfKey', () => {
@@ -77,6 +81,11 @@ describe('appActionOfKey', () => {
     ['Ctrl+Shift+B', press('B', CTRL_SHIFT), ALL_READY, false, undefined],
     ['Ctrl+Alt+O', press('o', { ctrlKey: true, altKey: true }), ALL_READY, false, undefined],
     ['O alone', press('o'), ALL_READY, false, undefined],
+    ['Ctrl+S saves', press('s', CTRL), ALL_READY, false, 'save'],
+    ['Command+S saves', press('s', { metaKey: true }), ALL_READY, false, 'save'],
+    ['Ctrl+Shift+S saves as', press('S', CTRL_SHIFT), ALL_READY, false, 'saveAs'],
+    ['Ctrl+S without a draft', press('s', CTRL), NO_DRAFT, false, undefined],
+    ['Ctrl+S with a dialog open', press('s', CTRL), ALL_READY, true, undefined],
     ['Ctrl+Q quits', press('q', CTRL), ALL_READY, false, 'quit'],
     ['Ctrl+Q with a dialog open', press('q', CTRL), ALL_READY, true, undefined],
   ])('%s', (_name, pressed, states, dialogOpen, action) => {

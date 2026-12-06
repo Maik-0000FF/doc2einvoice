@@ -17,6 +17,8 @@ import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
+import Save from '@lucide/svelte/icons/save';
+import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
@@ -43,6 +45,8 @@ export type AppAction =
   | 'start'
   | 'open'
   | 'check'
+  | 'save'
+  | 'saveAs'
   | 'close'
   | 'togglePdf'
   | 'pdfRight'
@@ -165,6 +169,16 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     button: { icon: FileCheck, label: 'app.check', hint: 'app.checkHint' },
     // The second way of opening a file, on the key of the first with Shift.
     keys: shiftedCommandLetter('o'),
+  },
+  // Ctrl and S, Ctrl and Shift and S: Save and Save as, as in every program
+  // that keeps documents.
+  save: {
+    button: { icon: Save, label: 'app.save', hint: 'app.saveHint' },
+    keys: commandLetter('s'),
+  },
+  saveAs: {
+    button: { icon: SaveAll, label: 'app.saveAs', hint: 'app.saveAsHint' },
+    keys: shiftedCommandLetter('s'),
   },
   // Ctrl and W, as a document is closed in editors and browsers.
   close: {
@@ -307,7 +321,8 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
     groups: [
-      { label: 'app.groupFile', items: ['start', 'open', 'check'] },
+      // A file is opened, then saved; checking an XML is a work of its own.
+      { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'check'] },
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
@@ -333,6 +348,8 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'start',
   'separator',
   'open',
+  'save',
+  'saveAs',
   'check',
   'close',
   'separator',
@@ -360,7 +377,14 @@ export const START_RAIL: readonly (AppAction | 'separator')[] = [
 export const RECENT_KIND_LABEL: Readonly<Record<RecentKind, MessageKey>> = {
   pdf: 'app.kindPdf',
   xml: 'app.kindXml',
+  draft: 'app.kindDraft',
 };
+
+/**
+ * What follows the name of a document with changes that are not saved, in
+ * its tab and in the title of the window, as editors mark one.
+ */
+export const UNSAVED_MARK = '•';
 
 /** How many of the files opened last the file menu names; the start screen names all. */
 export const RECENT_MENU_COUNT = 5;
@@ -372,6 +396,7 @@ export const RECENT_MENU_COUNT = 5;
 export const RECENT_ACTION: Readonly<Record<RecentKind, AppAction>> = {
   pdf: 'open',
   xml: 'check',
+  draft: 'open',
 };
 
 /** Whether an action can be started now. */

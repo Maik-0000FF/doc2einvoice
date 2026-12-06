@@ -80,6 +80,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
@@ -98,9 +99,18 @@ import InvoiceDraft from './InvoiceDraft.svelte';
 /** The drafts the core answers with, one for each file read, in order. */
 const answers: DraftOutcome[] = [];
 
+// What the core answers to saving, once a test sets it, and whether each
+// save asked for a file to be chosen, in order.
+let saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
+const savesChoosing: boolean[] = [];
+
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
+  saveDraft: (_draft: number, choose: boolean): Promise<SaveOutcome> => {
+    savesChoosing.push(choose);
+    return saveAnswer();
+  },
 }));
 
 // The values the core was asked to set, with the scheme sent, in order.
@@ -209,6 +219,8 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     groupProblems: [],
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
+    unsaved: false,
+    savedName: null,
   };
   return { kind: 'drafted', draft };
 }
@@ -746,6 +758,93 @@ describe('InvoiceDraft and the invoice standard of its draft', () => {
     fail(new Error('no core'));
     await answered();
     expect(standard).toBe('en16931');
+  });
+});
+
+describe('InvoiceDraft and saving it', () => {
+  let unsaved = $state(false);
+  let openName = $state<string>();
+
+  afterEach(() => {
+    saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
+    savesChoosing.length = 0;
+  });
+
+  /** The draft shown, with changes not saved; it is the one the core holds. */
+  function changedDraft(): Draft {
+    const outcome = drafted(95, 1, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    return { ...outcome.draft, revision: 2, unsaved: true };
+  }
+
+  async function shown(): Promise<{ save: (choose: boolean) => Promise<void> }> {
+    answers.push({ kind: 'drafted', draft: changedDraft() });
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get unsaved() {
+          return unsaved;
+        },
+        set unsaved(next: boolean) {
+          unsaved = next;
+        },
+        get openName() {
+          return openName;
+        },
+        set openName(next: string | undefined) {
+          openName = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    return component as unknown as { save: (choose: boolean) => Promise<void> };
+  }
+
+  it('says the draft is unsaved, and saved once the core saved it, under the name of its file', async () => {
+    const draft = await shown();
+    expect(unsaved).toBe(true);
+    expect(openName).toBe('invoice-95.pdf');
+
+    saveAnswer = () =>
+      Promise.resolve({
+        kind: 'saved',
+        draft: { ...changedDraft(), unsaved: false, savedName: 'invoice.d2e' },
+      });
+    await draft.save(false);
+    flushSync();
+    expect(savesChoosing).toEqual([false]);
+    expect(unsaved).toBe(false);
+    expect(openName).toBe('invoice.d2e');
+  });
+
+  it('asks for a file where the user saves as', async () => {
+    const draft = await shown();
+    await draft.save(true);
+    flushSync();
+    expect(savesChoosing).toEqual([true]);
+    expect(unsaved).toBe(true);
+  });
+
+  it('says why the draft was not saved, and keeps it unsaved', async () => {
+    const draft = await shown();
+    saveAnswer = () => Promise.resolve({ kind: 'failed', reason: 'unwritable' });
+    await draft.save(false);
+    flushSync();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
+      'the file could not be written',
+    );
+    expect(unsaved).toBe(true);
+  });
+
+  it('says saving failed where the core cannot be reached', async () => {
+    const draft = await shown();
+    saveAnswer = () => Promise.reject(new Error('no core'));
+    await draft.save(false);
+    flushSync();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('saving failed');
   });
 });
 

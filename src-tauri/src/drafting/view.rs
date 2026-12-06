@@ -95,6 +95,16 @@ pub enum DraftRefusal {
     NoText,
     /// The PDF interpreter failed on this file in a way it could not report.
     ReaderFailed,
+    /// The file is a draft file of a later version of the program, in a
+    /// format this one does not know.
+    NewerDraftFile {
+        /// The version of the format the file states.
+        format: u32,
+    },
+    /// The file is a draft file, but it is damaged: an entry is missing or
+    /// cannot be read, or the PDF in it is not the one the draft was read
+    /// from.
+    DamagedDraftFile,
     /// Reading failed for a reason that lies in the program, not in the
     /// file: the work ended without an answer.
     Internal,
@@ -179,6 +189,11 @@ pub struct InvoiceDraft {
     pub pages: Vec<DraftPage>,
     /// Whether the pages can be drawn: the file was read for drawing as well.
     pub pages_drawable: bool,
+    /// Whether the draft has changes that are not saved.
+    pub unsaved: bool,
+    /// The name of the draft file it was saved to or opened from last,
+    /// without its directory; none while it was never saved.
+    pub saved_name: Option<String>,
 }
 
 impl InvoiceDraft {
@@ -298,6 +313,12 @@ impl InvoiceDraft {
             group_problems,
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
+            unsaved: held.unsaved(),
+            saved_name: held
+                .saved_as
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned()),
         }
     }
 }
@@ -608,6 +629,42 @@ impl From<AdjustmentReason> for AdjustmentReasonKind {
             AdjustmentReason::SignByTotals => Self::SignByTotals,
         }
     }
+}
+
+/// How saving a draft ended.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum SaveOutcome {
+    /// The draft is saved; it is shown as it is now, nothing unsaved.
+    Saved {
+        /// The draft after it was saved.
+        draft: InvoiceDraft,
+    },
+    /// The user closed the file dialog without choosing a file.
+    Cancelled,
+    /// The draft named is not held any more: a later request took its
+    /// place. Nothing was written.
+    Superseded,
+    /// The draft could not be saved; what is on the disk is as it was.
+    Failed {
+        /// Why not.
+        reason: SaveFailure,
+    },
+}
+
+/// Why a draft was not saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SaveFailure {
+    /// The draft keeps no PDF to save with it.
+    NoPdf,
+    /// The file could not be written, as where the folder may not be
+    /// written to or the disk is full.
+    Unwritable,
+    /// Saving failed for a reason that lies in the program.
+    Internal,
 }
 
 /// How a change of a draft ended.

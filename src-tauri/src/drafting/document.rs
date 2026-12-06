@@ -58,13 +58,23 @@ pub struct PdfDocument {
 /// Returns the [`DraftRefusal`] that says why the file was not read.
 pub fn load(path: &Path) -> Result<PdfDocument, DraftRefusal> {
     let read = file::read(path, largest_bytes())?;
-    let pages = read_within(&read.bytes, LIMITS)?;
+    of_bytes(read.file_name, read.bytes)
+}
+
+/// Reads a PDF held in memory, as [`load`] reads one from a file: from a
+/// draft file, which holds the PDF it was read from.
+///
+/// # Errors
+///
+/// Returns the [`DraftRefusal`] that says why the PDF was not read.
+pub fn of_bytes(file_name: String, bytes: Vec<u8>) -> Result<PdfDocument, DraftRefusal> {
+    let pages = read_within(&bytes, LIMITS)?;
     if pages.iter().all(|page| page.glyphs.is_empty()) {
         return Err(DraftRefusal::NoText);
     }
     Ok(PdfDocument {
-        file_name: read.file_name,
-        bytes: Arc::new(read.bytes),
+        file_name,
+        bytes: Arc::new(bytes),
         pages,
     })
 }

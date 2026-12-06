@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type AppActionState,
     type AppActionStates,
     type ViewSwitch,
+    UNSAVED_MARK,
     viewSwitchChange,
     viewSwitchOn,
   } from '#lib/app/actions.ts';
@@ -68,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     chooseStandard: (profile: ProfileKind) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
+    save: (choose: boolean) => Promise<void>;
     changed: () => boolean;
     close: () => void;
     add: (places: Addition) => Promise<void>;
@@ -99,6 +101,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let starting = $state(true);
   let checkName = $state<string>();
   let draftName = $state<string>();
+  let draftUnsaved = $state(false);
   let workspace = $state<HTMLElement>();
   // The start page was asked for while something is open.
   let startAsked = $state(false);
@@ -124,6 +127,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const startShown = $derived(!starting && (!workspaceOpen || startAsked));
   // What the row back names: the draft if there is one, else the result.
   const openName = $derived(draftShowing ? draftName : checkShowing ? checkName : undefined);
+  // Only a draft can be saved, so only a draft has changes that are not.
+  const openUnsaved = $derived(draftShowing && draftUnsaved);
+  // The title of the window: the open document first, with the dot of its
+  // tab while it is not saved, as editors name their window; the program
+  // alone while nothing is open.
+  const windowTitle = $derived(
+    openName === undefined || !workspaceOpen
+      ? documentTitle
+      : i18n.t('app.windowTitle', {
+          document: openUnsaved ? `${openName} ${UNSAVED_MARK}` : openName,
+          program: documentTitle,
+        }),
+  );
 
   $effect(() => {
     if (!startShown) {
@@ -177,7 +193,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   function openRecent(entry: RecentEntry): void {
-    if (entry.kind === 'pdf') {
+    if (entry.kind === 'pdf' || entry.kind === 'draft') {
       draft?.openRecent(entry.id);
     } else {
       check?.openRecent(entry.id);
@@ -227,6 +243,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open: { available: true, running: reading },
     check: { available: true, running: checking },
     close: { available: workspaceOpen && !reading && !checking, running: false },
+    // A draft is saved where it is seen; a check holds nothing to save.
+    save: { available: draftShowing && !startShown && !reading, running: false },
+    saveAs: { available: draftShowing && !startShown && !reading, running: false },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
@@ -273,10 +292,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // | Open                          | Closing                                |
   // | ----------------------------- | -------------------------------------- |
-  // | a draft the user changed      | asked first: what was entered goes     |
+  // | a draft with changes that are | asked first: what was entered goes     |
+  // | not saved                     |                                        |
   // | a draft with text typed in a  | the text sent first, then asked as     |
   // | field and not sent yet        | above                                  |
-  // | a draft as it was read        | at once: the file still holds it all   |
+  // | a draft as it was read, saved | at once: the files hold it all         |
+  // | or opened, unchanged since    |                                        |
   // | a check                       | at once                                |
   async function closeDocument(): Promise<void> {
     if (draftShowing) {
@@ -307,6 +328,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'check':
         check?.open();
+        return;
+      case 'save':
+        void draft?.save(false);
+        return;
+      case 'saveAs':
+        void draft?.save(true);
         return;
       case 'togglePdf':
         draft?.togglePdf();
@@ -342,7 +369,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <svelte:head>
-  <title>{documentTitle}</title>
+  <title>{windowTitle}</title>
 </svelte:head>
 
 {#await appInfo then info}
@@ -355,7 +382,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrecent={openRecent}
       additions={startShown ? [] : additions}
       openDocument={workspaceOpen && openName !== undefined
-        ? { name: openName, on: !startShown }
+        ? { name: openName, on: !startShown, unsaved: openUnsaved }
         : undefined}
       ondocument={() => {
         startAsked = false;
@@ -410,6 +437,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:outlineRoom
         bind:showing={draftShowing}
         bind:openName={draftName}
+        bind:unsaved={draftUnsaved}
         bind:standard
         bind:status={draftStatus}
         bind:additions
