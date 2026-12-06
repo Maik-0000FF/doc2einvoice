@@ -12,6 +12,8 @@
 //! named in [`NOT_DUTIES`] with the reason it demands nothing. A rule set
 //! that is updated therefore cannot leave the table behind unnoticed.
 
+use doc2einvoice_model::bt;
+
 use crate::profile::Profile;
 
 /// A business term or a business group, by its number.
@@ -519,12 +521,12 @@ pub enum Condition {
 /// (BT-118). A rule ending in 01 demands a VAT breakdown, a group that
 /// repeats, and has none.
 pub static CATEGORY_SCOPES: [(&str, u16); 6] = [
-    ("02", 151),
-    ("03", 95),
-    ("04", 102),
-    ("10", 118),
-    ("11", 118),
-    ("12", 118),
+    ("02", bt::INVOICED_ITEM_VAT_CATEGORY_CODE),
+    ("03", bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE),
+    ("04", bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE),
+    ("10", bt::VAT_CATEGORY_CODE),
+    ("11", bt::VAT_CATEGORY_CODE),
+    ("12", bt::VAT_CATEGORY_CODE),
 ];
 
 /// The payment means (BT-81) of a credit transfer (rules BR-61, BR-DE-23-a).
@@ -543,16 +545,32 @@ const STATED_CATEGORIES: &[&str] = &["S", "Z", "E", "AE", "K", "G", "L", "M"];
 const NOT_SUBJECT_TO_VAT: &[&str] = &["O"];
 /// The terms that give the VAT category of a line, an allowance and a charge
 /// on the document (rule BR-DE-16).
-const ITEM_CATEGORIES: &[u16] = &[151, 95, 102];
-/// The terms of the payment means (BT-81), the accounting currency (BT-6)
-/// and the VAT category of a breakdown (BT-118).
-static PAYMENT_MEANS: u16 = 81;
-const ACCOUNTING_CURRENCY: u16 = 6;
-const BREAKDOWN_CATEGORY: u16 = 118;
+const ITEM_CATEGORIES: &[u16] = &[
+    bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+    bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+    bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
+];
 /// The base amounts of an allowance or a charge, of the document and of a
 /// line, each with the percentage taken of it: given one, the other is
 /// demanded (rules PEPPOL-EN16931-R041, R042).
-const BASE_AND_PERCENTAGE: [(u16, u16); 4] = [(93, 94), (100, 101), (137, 138), (142, 143)];
+const BASE_AND_PERCENTAGE: [(u16, u16); 4] = [
+    (
+        bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT,
+        bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE,
+    ),
+    (
+        bt::DOCUMENT_LEVEL_CHARGE_BASE_AMOUNT,
+        bt::DOCUMENT_LEVEL_CHARGE_PERCENTAGE,
+    ),
+    (
+        bt::INVOICE_LINE_ALLOWANCE_BASE_AMOUNT,
+        bt::INVOICE_LINE_ALLOWANCE_PERCENTAGE,
+    ),
+    (
+        bt::INVOICE_LINE_CHARGE_BASE_AMOUNT,
+        bt::INVOICE_LINE_CHARGE_PERCENTAGE,
+    ),
+];
 
 /// The condition of a demand under one, as its rule states it; none for a
 /// demand without one, or one that demands a group that repeats.
@@ -592,15 +610,15 @@ pub fn condition_of(duty: &Duty) -> Option<Condition> {
         });
     }
     let means = |codes| Condition::Coded {
-        terms: core::slice::from_ref(&PAYMENT_MEANS),
+        terms: &[bt::PAYMENT_MEANS_TYPE_CODE],
         codes,
     };
     match duty.rule {
         "BR-48" => Some(Condition::CodedOther {
-            term: BREAKDOWN_CATEGORY,
+            term: bt::VAT_CATEGORY_CODE,
             codes: NOT_SUBJECT_TO_VAT,
         }),
-        "BR-53" => Some(Condition::Given(ACCOUNTING_CURRENCY)),
+        "BR-53" => Some(Condition::Given(bt::VAT_ACCOUNTING_CURRENCY_CODE)),
         "BR-61" | "BR-DE-23-a" => Some(means(CREDIT_TRANSFER_MEANS)),
         "BR-DE-24-a" => Some(means(CARD_MEANS)),
         "BR-DE-25-a" => Some(means(DIRECT_DEBIT_MEANS)),
