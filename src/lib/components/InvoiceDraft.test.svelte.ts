@@ -1228,11 +1228,10 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await vi.runAllTimersAsync();
     flushSync();
 
-    const now = document.activeElement?.closest<HTMLElement>('[data-field]');
-    expect(now).not.toBeNull();
-    expect(now?.contains(number ?? null)).toBe(false);
+    const next = fieldOf('BT-153');
+    expect(next).not.toBeNull();
+    expect(document.activeElement).toBe(next);
     settings.show({ enterKey: 'take' });
-    changed = { kind: 'superseded' };
   });
 
   it('hands the focus to the field that takes the place of the one deleted', async () => {
