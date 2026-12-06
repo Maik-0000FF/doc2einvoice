@@ -172,7 +172,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field__actions {
     display: flex;
     flex: none;
-    gap: var(--space-xxs);
+    gap: var(--icon-button-gap);
   }
 
   .field__notes {

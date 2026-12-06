@@ -153,7 +153,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .toolbar__group {
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--icon-button-gap);
   }
 
   /* A named group: its name small below it, a line between it and the next. */
