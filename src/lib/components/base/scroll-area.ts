@@ -28,12 +28,16 @@ import type { Attachment } from 'svelte/attachments';
 import { millisecondsOf } from '#lib/styles/time.ts';
 
 import { scrolledBy, thumbOn } from './scroll-bar.ts';
+import { MAIN_BUTTON } from './pointer.ts';
 
 /** The ways an area scrolls: down, across, or both. */
 export type ScrollAxes = 'y' | 'x' | 'both';
 
 /** The attribute that makes an element an area that scrolls (base.css). */
 export const SCROLL_AREA_ATTRIBUTE = 'data-scroll-area';
+
+/** The ways of an area that scroll down. */
+const DOWN_AXES: readonly ScrollAxes[] = ['y', 'both'];
 
 /** The attribute a bar carries while its area scrolls (base.css). */
 export const SCROLLING_ATTRIBUTE = 'data-scrolling';
@@ -65,6 +69,48 @@ function pixels(style: CSSStyleDeclaration, property: string): number {
 }
 
 const px = (value: number): string => `${String(value)}px`;
+
+/**
+ * Brings an element into view within the area that scrolls around it, and
+ * moves nothing else: `scrollIntoView` would scroll every area around it as
+ * well, as the whole draft in a low window, and take another element out of
+ * view that way.
+ *
+ * | The element                               | The area                    |
+ * | ----------------------------------------- | --------------------------- |
+ * | in view within its area                   | stays                       |
+ * | above the view of its area                | scrolls up until its top    |
+ * |                                           | is in view                  |
+ * | below the view of its area                | scrolls down until its      |
+ * |                                           | bottom is in view           |
+ * | in no area that scrolls down              | nothing scrolls             |
+ * | in an area that scrolls across only,      | that area does not count:   |
+ * | within one that scrolls down              | the one around it scrolls   |
+ * | in an area that scrolls both ways         | the room kept for its bar   |
+ * |                                           | across is not counted as in |
+ * |                                           | view                        |
+ */
+export function scrollIntoArea(element: HTMLElement): void {
+  const area = element.parentElement?.closest<HTMLElement>(
+    DOWN_AXES.map((axes) => `[${SCROLL_AREA_ATTRIBUTE}="${axes}"]`).join(', '),
+  );
+  if (area === null || area === undefined) {
+    return;
+  }
+  const box = element.getBoundingClientRect();
+  const view = area.getBoundingClientRect();
+  const top = view.top + area.clientTop;
+  const kept =
+    area.getAttribute(SCROLL_AREA_ATTRIBUTE) === 'both'
+      ? pixels(getComputedStyle(area), SIZE_TOKEN)
+      : 0;
+  const bottom = top + area.clientHeight - kept;
+  if (box.top < top) {
+    area.scrollTop -= top - box.top;
+  } else if (box.bottom > bottom) {
+    area.scrollTop += box.bottom - bottom;
+  }
+}
 
 /** Makes an element an area that scrolls along the given axes, with bars of its own. */
 export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
@@ -193,7 +239,7 @@ export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
     const ends: (() => void)[] = bars.map((bar) => {
       const y = bar.axis === 'y';
       const onpointerdown = (event: PointerEvent): void => {
-        if (event.button !== 0) {
+        if (event.button !== MAIN_BUTTON) {
           return;
         }
         event.preventDefault();

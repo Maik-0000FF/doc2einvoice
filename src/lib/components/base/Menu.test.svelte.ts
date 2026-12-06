@@ -13,6 +13,8 @@
 // | clicks beside the menu                | closed                                 |
 // | moves the focus out of the menu       | closed                                 |
 // | ticks an entry to tick                | chosen, stays open                     |
+// | its entries fewer while open          | the keys on the last that is left      |
+// | its entries none while open           | closed, focus back on the button       |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -295,5 +297,139 @@ describe('Menu with entries to tick', () => {
     flushSync();
     expect(picked).toEqual(['problems']);
     expect(host.querySelector('[role="menu"]')).not.toBeNull();
+  });
+});
+
+// A context menu: opened from outside at an element of its owner.
+//
+// | What happens                               | Expected                          |
+// | ------------------------------------------ | --------------------------------- |
+// | it is drawn                                | no button                         |
+// | opened, then Escape                        | the focus back where it stood     |
+// | opened, what held the focus gone, Escape   | the focus on the element          |
+// | opened, both gone, Escape                  | closed, the focus nowhere         |
+// | a right click in its list                  | taken: no other menu opens        |
+describe('Menu as a context menu', () => {
+  let row: HTMLElement;
+  let context: ReturnType<typeof mount> | undefined;
+  let place: HTMLElement;
+
+  beforeEach(() => {
+    row = document.createElement('div');
+    row.tabIndex = 0;
+    place = document.createElement('div');
+    document.body.append(row, place);
+    context = mount(Menu, {
+      target: place,
+      props: { label: 'Row', entries: ENTRIES, opensAt: row, onchoose: () => undefined },
+    });
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (context !== undefined) {
+      void unmount(context);
+    }
+    row.remove();
+    place.remove();
+  });
+
+  const open = (): void => {
+    (context as unknown as { openMenu: () => void }).openMenu();
+    flushSync();
+  };
+  const items = (): HTMLElement[] => [...place.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  it('has no button of its own', () => {
+    expect(place.querySelector('button')).toBeNull();
+  });
+
+  it('gives the focus back where it stood, else to its element, else nowhere', () => {
+    outside.focus();
+    open();
+    press('Escape');
+    expect(document.activeElement).toBe(outside);
+
+    const gone = document.createElement('button');
+    document.body.append(gone);
+    gone.focus();
+    open();
+    gone.remove();
+    press('Escape');
+    expect(document.activeElement).toBe(row);
+
+    outside.focus();
+    open();
+    const entry = items()[0];
+    outside.remove();
+    row.remove();
+    entry?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSync();
+    expect(items()).toHaveLength(0);
+    document.body.append(outside);
+  });
+
+  it('takes a right click in its list, so that no other menu opens', () => {
+    open();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    items()[1]?.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(items()).toHaveLength(4);
+  });
+});
+
+describe('Menu whose entries change while it is open', () => {
+  let shown = $state<readonly MenuEntry<Id>[]>(ENTRIES);
+  let place: HTMLElement;
+  let changing: ReturnType<typeof mount> | undefined;
+
+  beforeEach(() => {
+    shown = ENTRIES;
+    place = document.createElement('div');
+    document.body.append(place);
+    changing = mount(Menu, {
+      target: place,
+      props: {
+        label: 'Changing',
+        get entries() {
+          return shown;
+        },
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (changing !== undefined) {
+      void unmount(changing);
+    }
+    place.remove();
+  });
+
+  const button = (): HTMLButtonElement | null => place.querySelector('button');
+  const items = (): HTMLElement[] => [...place.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  it('keeps the keys on the last entry where fewer are left', () => {
+    button()?.click();
+    flushSync();
+    press('End');
+    expect(document.activeElement?.textContent).toContain('Quit');
+
+    shown = ENTRIES.slice(0, 2);
+    flushSync();
+    expect(items()).toHaveLength(2);
+    expect(document.activeElement).toBe(items()[1]);
+  });
+
+  it('closes where none is left, with the focus back on its button', () => {
+    button()?.click();
+    flushSync();
+
+    shown = [];
+    flushSync();
+    expect(items()).toHaveLength(0);
+    expect(document.activeElement).toBe(button());
   });
 });

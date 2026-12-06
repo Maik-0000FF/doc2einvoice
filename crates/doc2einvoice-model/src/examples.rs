@@ -117,6 +117,56 @@ pub const fn code_list(term: u16) -> Option<CodeList> {
     }
 }
 
+/// The list a scheme beside a value is taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemeList {
+    /// The schemes of an electronic address (CEF EAS, rule BR-CL-25).
+    ElectronicAddress,
+    /// The schemes of an identifier or a registration identifier (ISO 6523
+    /// ICD, rules BR-CL-10 and BR-CL-11).
+    Identifier,
+}
+
+/// The scheme a value of a business term names: from which list, and
+/// whether it has to name one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SchemeOf {
+    /// The list the scheme is taken from.
+    pub list: SchemeList,
+    /// The value has to name a scheme (rules BR-62, BR-63 and BR-64).
+    pub required: bool,
+}
+
+/// The scheme of a value of the business term, where the standard lets it
+/// name one from a list the model knows.
+///
+/// | Term                                              | Scheme                  |
+/// |---------------------------------------------------|-------------------------|
+/// | BT-34, BT-49 (electronic addresses)               | EAS, required           |
+/// | BT-157 (item standard identifier)                 | ICD, required           |
+/// | BT-29, BT-30, BT-46, BT-47, BT-60, BT-61, BT-71   | ICD, optional           |
+/// | BT-18, BT-128 (UNTDID 1153), BT-158 (UNTDID 7143) | none: a list the model  |
+/// |                                                   | does not know           |
+/// | any other term                                    | none                    |
+#[must_use]
+pub const fn scheme_of(term: u16) -> Option<SchemeOf> {
+    let (list, required) = match term {
+        bt::SELLER_ELECTRONIC_ADDRESS | bt::BUYER_ELECTRONIC_ADDRESS => {
+            (SchemeList::ElectronicAddress, true)
+        }
+        bt::ITEM_STANDARD_IDENTIFIER => (SchemeList::Identifier, true),
+        bt::SELLER_IDENTIFIER
+        | bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER
+        | bt::BUYER_IDENTIFIER
+        | bt::BUYER_LEGAL_REGISTRATION_IDENTIFIER
+        | bt::PAYEE_IDENTIFIER
+        | bt::PAYEE_LEGAL_REGISTRATION_IDENTIFIER
+        | bt::DELIVER_TO_LOCATION_IDENTIFIER => (SchemeList::Identifier, false),
+        _ => return None,
+    };
+    Some(SchemeOf { list, required })
+}
+
 /// An example of a value of the business term, in the form a draft writes
 /// it, where one helps: a code of its list, or a day or number in the form
 /// of a draft. A text, an identifier or a reference is written as the page

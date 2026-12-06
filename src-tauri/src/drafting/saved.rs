@@ -1,0 +1,655 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The draft file (`.d2e`): the work on a draft, kept whole, so that it can
+//! be taken up again as it was left.
+//!
+//! The file is a ZIP archive whose entries are stored as they are:
+//!
+//! | Entry           | Holds                                                   |
+//! |-----------------|---------------------------------------------------------|
+//! | `mimetype`      | the media type of the file, first, so that its start    |
+//! |                 | tells what it is without the archive being read         |
+//! | `manifest.json` | the version of the format and of the program            |
+//! | `draft.json`    | the whole draft: every value with where it came from,   |
+//! |                 | what stood before a change, the places added, the       |
+//! |                 | profile, and the checksum of the PDF                     |
+//! | `source.pdf`    | the PDF the draft was read from, as it was read          |
+//!
+//! The draft is kept whole, not as the changes of the user alone: opening the
+//! file reads nothing of the PDF anew but its pages, so that a reader that
+//! has changed since never puts the values of the user on another ground,
+//! and what was read stays as it was read.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Cursor, Read, Write};
+
+use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, stands_at};
+use doc2einvoice_validation::{Profile, sha256_hex};
+use serde::{Deserialize, Serialize};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use super::edit::Slot;
+use crate::checking::outcome::ProfileKind;
+
+/// The extension of a draft file.
+pub const EXTENSION: &str = "d2e";
+
+/// The media type of a draft file, its first entry.
+pub const MEDIA_TYPE: &str = "application/vnd.doc2einvoice.draft";
+
+/// The version of the format written. A file of a later major version is
+/// refused; one of an earlier is carried over ([`read`]).
+pub const FORMAT: u32 = 1;
+
+const MEDIA_TYPE_ENTRY: &str = "mimetype";
+const MANIFEST_ENTRY: &str = "manifest.json";
+const DRAFT_ENTRY: &str = "draft.json";
+const SOURCE_ENTRY: &str = "source.pdf";
+
+/// The most entries a draft file is read with; it writes four.
+const MOST_ENTRIES: usize = 16;
+
+/// The largest the entries other than the PDF are read: the draft of an
+/// invoice of many lines is some hundred kilobytes.
+const LARGEST_DRAFT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The largest a draft file is read, the PDF in it at most `largest_pdf`
+/// bytes: that and the rest of what it holds.
+#[must_use]
+pub const fn largest_file(largest_pdf: u64) -> u64 {
+    largest_pdf.saturating_add(LARGEST_DRAFT_BYTES * 2)
+}
+
+/// What a draft file holds: the draft, and the PDF it was read from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Saved {
+    /// The name of the PDF, without its directory.
+    pub file_name: String,
+    /// The PDF, as it was read.
+    pub pdf: Vec<u8>,
+    /// The values as they stand.
+    pub draft: Draft,
+    /// What stood at a place before the user first changed it.
+    pub read: BTreeMap<Slot, Vec<Entry>>,
+    /// The places the user added.
+    pub added: BTreeSet<Slot>,
+    /// The profile the invoice is written for.
+    pub profile: Profile,
+}
+
+/// Why a draft file was not opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenRefusal {
+    /// The file is no draft file: no archive, or not of its media type.
+    NotADraft,
+    /// The file was written by a later version of the program, in a format
+    /// this one does not know.
+    Newer {
+        /// The version of the format the file states.
+        format: u32,
+    },
+    /// The file is a draft file, but an entry is missing, cannot be read, or
+    /// the PDF is not the one the draft was read from.
+    Damaged,
+    /// An entry is larger than a draft file is read with.
+    TooLarge,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    format: u32,
+    program: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedDraft {
+    file_name: String,
+    /// The SHA-256 of the PDF, in lower-case hexadecimal.
+    pdf_sha256: String,
+    profile: ProfileKind,
+    entries: Vec<SavedEntry>,
+    read: Vec<SavedRead>,
+    added: Vec<SavedSlot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SavedOrigin {
+    Rule,
+    Derived,
+    Model,
+    User,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedOccurrence {
+    group: u16,
+    index: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedScheme {
+    identifier: String,
+    version: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedLocation {
+    page: usize,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedEntry {
+    term: u16,
+    within: Vec<SavedOccurrence>,
+    text: String,
+    scheme: Option<SavedScheme>,
+    origin: SavedOrigin,
+    location: Option<SavedLocation>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedSlot {
+    term: u16,
+    within: Vec<SavedOccurrence>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedRead {
+    place: SavedSlot,
+    entries: Vec<SavedEntry>,
+}
+
+/// The draft file of `saved`, as bytes to write whole.
+///
+/// # Errors
+///
+/// Fails only where the archive cannot be put together in memory.
+pub fn write(saved: &Saved) -> std::io::Result<Vec<u8>> {
+    write_as(saved, FORMAT)
+}
+
+/// The draft file of `saved`, stating the version of the format given: the
+/// one written now, or another in the tests.
+fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
+    let manifest = Manifest {
+        format,
+        program: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    let draft = SavedDraft {
+        file_name: saved.file_name.clone(),
+        pdf_sha256: sha256_hex(&saved.pdf),
+        profile: saved.profile.into(),
+        entries: saved.draft.entries.iter().map(SavedEntry::of).collect(),
+        read: saved
+            .read
+            .iter()
+            .map(|(place, entries)| SavedRead {
+                place: SavedSlot::of(place),
+                entries: entries.iter().map(SavedEntry::of).collect(),
+            })
+            .collect(),
+        added: saved.added.iter().map(SavedSlot::of).collect(),
+    };
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut put = |name: &str, bytes: &[u8]| -> std::io::Result<()> {
+        archive
+            .start_file(name, stored)
+            .map_err(std::io::Error::other)?;
+        archive.write_all(bytes)
+    };
+    put(MEDIA_TYPE_ENTRY, MEDIA_TYPE.as_bytes())?;
+    put(
+        MANIFEST_ENTRY,
+        &serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?,
+    )?;
+    put(
+        DRAFT_ENTRY,
+        &serde_json::to_vec_pretty(&draft).map_err(std::io::Error::other)?,
+    )?;
+    put(SOURCE_ENTRY, &saved.pdf)?;
+    let written = archive.finish().map_err(std::io::Error::other)?;
+    Ok(written.into_inner())
+}
+
+/// Whether bytes begin as a draft file does: a ZIP archive whose first entry
+/// is its media type, stored. Tells a draft file from a PDF without reading
+/// the archive.
+#[must_use]
+pub fn looks_like(bytes: &[u8]) -> bool {
+    /// The fixed part of a local header of a ZIP archive, before its name.
+    const HEADER: usize = 30;
+    const SIGNATURE: &[u8] = b"PK\x03\x04";
+    let name = MEDIA_TYPE_ENTRY.as_bytes();
+    let start = HEADER + name.len();
+    bytes.starts_with(SIGNATURE)
+        && bytes.get(HEADER..start) == Some(name)
+        && bytes.get(start..start + MEDIA_TYPE.len()) == Some(MEDIA_TYPE.as_bytes())
+}
+
+/// What the draft file in `bytes` holds; the PDF may be at most
+/// `largest_pdf` bytes.
+///
+/// | File                                              | Result               |
+/// |---------------------------------------------------|----------------------|
+/// | written by this program, of this format           | what it holds        |
+/// | no ZIP archive, or not of the media type          | refused: no draft    |
+/// | of a later version of the format                  | refused: newer       |
+/// | an entry missing, unreadable, or not as written   | refused: damaged     |
+/// | the PDF not the one the draft names by its sum    | refused: damaged     |
+/// | a value or a place of a term the standard does    | refused: damaged     |
+/// | not know, or in groups it cannot stand in         |                      |
+/// | a value kept as read at another place than its    | refused: damaged     |
+/// | own                                               |                      |
+/// | more entries than a draft file has, or an entry   | refused: too large   |
+/// | larger than it is read                            |                      |
+///
+/// No entry is written anywhere: the archive is read into memory alone, so
+/// that no path in it reaches the disk.
+///
+/// # Errors
+///
+/// The [`OpenRefusal`] that says why the file was not opened.
+pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
+    if !looks_like(bytes) {
+        return Err(OpenRefusal::NotADraft);
+    }
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| OpenRefusal::NotADraft)?;
+    if archive.len() > MOST_ENTRIES {
+        return Err(OpenRefusal::TooLarge);
+    }
+    let mut entry = |name: &str, largest: u64| -> Result<Vec<u8>, OpenRefusal> {
+        let file = archive.by_name(name).map_err(|_| OpenRefusal::Damaged)?;
+        if file.size() > largest {
+            return Err(OpenRefusal::TooLarge);
+        }
+        let mut read = Vec::new();
+        file.take(largest + 1)
+            .read_to_end(&mut read)
+            .map_err(|_| OpenRefusal::Damaged)?;
+        if read.len() as u64 > largest {
+            return Err(OpenRefusal::TooLarge);
+        }
+        Ok(read)
+    };
+    let manifest: Manifest = serde_json::from_slice(&entry(MANIFEST_ENTRY, LARGEST_DRAFT_BYTES)?)
+        .map_err(|_| OpenRefusal::Damaged)?;
+    if manifest.format > FORMAT {
+        return Err(OpenRefusal::Newer {
+            format: manifest.format,
+        });
+    }
+    let draft: SavedDraft = serde_json::from_slice(&entry(DRAFT_ENTRY, LARGEST_DRAFT_BYTES)?)
+        .map_err(|_| OpenRefusal::Damaged)?;
+    let pdf = entry(SOURCE_ENTRY, largest_pdf)?;
+    if sha256_hex(&pdf) != draft.pdf_sha256 {
+        return Err(OpenRefusal::Damaged);
+    }
+    let saved = Saved {
+        file_name: draft.file_name,
+        pdf,
+        draft: Draft {
+            entries: draft
+                .entries
+                .into_iter()
+                .map(SavedEntry::into_entry)
+                .collect(),
+        },
+        read: draft
+            .read
+            .into_iter()
+            .map(|saved| {
+                (
+                    saved.place.into_slot(),
+                    saved
+                        .entries
+                        .into_iter()
+                        .map(SavedEntry::into_entry)
+                        .collect(),
+                )
+            })
+            .collect(),
+        added: draft.added.into_iter().map(SavedSlot::into_slot).collect(),
+        profile: draft.profile.into(),
+    };
+    if is_sound(&saved) {
+        Ok(saved)
+    } else {
+        Err(OpenRefusal::Damaged)
+    }
+}
+
+/// Whether every value and every place of a draft read from a file stands
+/// where the standard lets it: the file comes from outside, and nothing the
+/// reader of the program would not have made is taken in.
+fn is_sound(saved: &Saved) -> bool {
+    let placed = |term: u16, within: &[Occurrence]| stands_at(term, within).is_ok();
+    let entry_placed = |entry: &Entry| placed(entry.term, &entry.within);
+    saved.draft.entries.iter().all(entry_placed)
+        && saved
+            .added
+            .iter()
+            .all(|slot| placed(slot.term, &slot.within))
+        && saved.read.iter().all(|(slot, entries)| {
+            placed(slot.term, &slot.within)
+                && entries
+                    .iter()
+                    .all(|entry| entry.term == slot.term && entry.within == slot.within)
+        })
+}
+
+impl SavedOrigin {
+    const fn of(origin: Origin) -> Self {
+        match origin {
+            Origin::Rule => Self::Rule,
+            Origin::Derived => Self::Derived,
+            Origin::Model => Self::Model,
+            Origin::User => Self::User,
+        }
+    }
+
+    const fn into_origin(self) -> Origin {
+        match self {
+            Self::Rule => Origin::Rule,
+            Self::Derived => Origin::Derived,
+            Self::Model => Origin::Model,
+            Self::User => Origin::User,
+        }
+    }
+}
+
+fn occurrences_of(within: &[Occurrence]) -> Vec<SavedOccurrence> {
+    within
+        .iter()
+        .map(|occurrence| SavedOccurrence {
+            group: occurrence.group,
+            index: occurrence.index,
+        })
+        .collect()
+}
+
+fn into_occurrences(within: Vec<SavedOccurrence>) -> Vec<Occurrence> {
+    within
+        .into_iter()
+        .map(|occurrence| Occurrence {
+            group: occurrence.group,
+            index: occurrence.index,
+        })
+        .collect()
+}
+
+impl SavedEntry {
+    fn of(entry: &Entry) -> Self {
+        Self {
+            term: entry.term,
+            within: occurrences_of(&entry.within),
+            text: entry.text.clone(),
+            scheme: entry.scheme.as_ref().map(|scheme| SavedScheme {
+                identifier: scheme.identifier.clone(),
+                version: scheme.version.clone(),
+            }),
+            origin: SavedOrigin::of(entry.origin),
+            location: entry.location.map(|location| SavedLocation {
+                page: location.page,
+                left: location.left,
+                top: location.top,
+                right: location.right,
+                bottom: location.bottom,
+            }),
+        }
+    }
+
+    fn into_entry(self) -> Entry {
+        Entry {
+            term: self.term,
+            within: into_occurrences(self.within),
+            text: self.text,
+            scheme: self.scheme.map(|scheme| Scheme {
+                identifier: scheme.identifier,
+                version: scheme.version,
+            }),
+            origin: self.origin.into_origin(),
+            location: self.location.map(|location| Location {
+                page: location.page,
+                left: location.left,
+                top: location.top,
+                right: location.right,
+                bottom: location.bottom,
+            }),
+        }
+    }
+}
+
+impl SavedSlot {
+    fn of(slot: &Slot) -> Self {
+        Self {
+            term: slot.term,
+            within: occurrences_of(&slot.within),
+        }
+    }
+
+    fn into_slot(self) -> Slot {
+        Slot {
+            term: self.term,
+            within: into_occurrences(self.within),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, bg, bt};
+    use doc2einvoice_validation::Profile;
+
+    use super::{FORMAT, OpenRefusal, Saved, Slot, looks_like, read, write, write_as};
+
+    /// The largest PDF these tests read.
+    const LARGEST_PDF: u64 = 1024 * 1024;
+
+    /// The frozen draft file of each version of the format, read by the
+    /// version that wrote it and every later one.
+    fn frozen(format: u32) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("drafts")
+            .join(format!("format-{format}.d2e"))
+    }
+
+    /// The draft every test keeps: a value read with its place on a page, a
+    /// value the user typed over one read, an address with its scheme, a
+    /// place added, under XRechnung.
+    fn sample() -> Saved {
+        let line = vec![Occurrence {
+            group: bg::LINE,
+            index: 0,
+        }];
+        let read_number = Entry {
+            term: bt::INVOICE_NUMBER,
+            within: Vec::new(),
+            text: "RE-1".to_owned(),
+            scheme: None,
+            origin: Origin::Rule,
+            location: Some(Location {
+                page: 0,
+                left: 10.5,
+                top: 20.0,
+                right: 80.25,
+                bottom: 30.0,
+            }),
+        };
+        let typed = Entry {
+            text: "RE-2".to_owned(),
+            origin: Origin::User,
+            location: None,
+            ..read_number.clone()
+        };
+        let address = Entry {
+            term: bt::BUYER_ELECTRONIC_ADDRESS,
+            within: Vec::new(),
+            text: "bills@example.org".to_owned(),
+            scheme: Some(Scheme {
+                identifier: "EM".to_owned(),
+                version: None,
+            }),
+            origin: Origin::User,
+            location: None,
+        };
+        Saved {
+            file_name: "invoice.pdf".to_owned(),
+            pdf: b"%PDF-1.7 a page".to_vec(),
+            draft: Draft {
+                entries: vec![typed, address],
+            },
+            read: [(
+                Slot {
+                    term: bt::INVOICE_NUMBER,
+                    within: Vec::new(),
+                },
+                vec![read_number],
+            )]
+            .into(),
+            added: [Slot {
+                term: bt::ITEM_NAME,
+                within: line,
+            }]
+            .into(),
+            profile: Profile::XRechnung,
+        }
+    }
+
+    #[test]
+    fn a_draft_written_is_read_as_it_was() -> std::io::Result<()> {
+        let saved = sample();
+        let bytes = write(&saved)?;
+        assert!(looks_like(&bytes));
+        assert_eq!(read(&bytes, LARGEST_PDF), Ok(saved));
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_draft_is_written_the_same_each_time() -> std::io::Result<()> {
+        assert_eq!(write(&sample())?, write(&sample())?);
+        Ok(())
+    }
+
+    /// Writes the frozen file of the version written now, where asked to:
+    /// once, when a version is made, never in a run of the tests.
+    #[test]
+    fn the_frozen_file_of_this_version_is_written_where_asked() -> std::io::Result<()> {
+        if std::env::var_os("D2E_WRITE_FROZEN").is_some() {
+            let path = frozen(FORMAT);
+            std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+            std::fs::write(path, write(&sample())?)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_frozen_file_is_read_as_it_was_written() -> std::io::Result<()> {
+        for format in 1..=FORMAT {
+            let bytes = std::fs::read(frozen(format))?;
+            assert_eq!(read(&bytes, LARGEST_PDF), Ok(sample()), "format {format}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_that_is_no_draft_is_refused_as_such() {
+        assert_eq!(read(b"%PDF-1.7", LARGEST_PDF), Err(OpenRefusal::NotADraft));
+        assert_eq!(read(b"", LARGEST_PDF), Err(OpenRefusal::NotADraft));
+        assert!(!looks_like(b"PK\x03\x04 another archive"));
+    }
+
+    #[test]
+    fn a_file_of_a_later_format_is_refused_as_newer() -> std::io::Result<()> {
+        let later = write_as(&sample(), FORMAT + 1)?;
+        assert_eq!(
+            read(&later, LARGEST_PDF),
+            Err(OpenRefusal::Newer { format: FORMAT + 1 })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pdf_that_is_not_the_one_named_is_refused_as_damaged() -> std::io::Result<()> {
+        let bytes = write(&sample())?;
+        let at = bytes
+            .windows(b"a page".len())
+            .rposition(|window| window == b"a page")
+            .unwrap_or_default();
+        let mut changed = bytes;
+        changed[at] = b'A';
+        assert_eq!(read(&changed, LARGEST_PDF), Err(OpenRefusal::Damaged));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_with_a_value_that_cannot_stand_where_it_says_is_refused_as_damaged()
+    -> std::io::Result<()> {
+        let unknown = Entry {
+            term: 4,
+            ..sample().draft.entries[0].clone()
+        };
+        let misplaced = Entry {
+            within: vec![Occurrence {
+                group: bg::LINE,
+                index: 0,
+            }],
+            ..sample().draft.entries[0].clone()
+        };
+        for wrong in [unknown, misplaced] {
+            let mut saved = sample();
+            saved.draft.entries.push(wrong);
+            assert_eq!(
+                read(&write(&saved)?, LARGEST_PDF),
+                Err(OpenRefusal::Damaged)
+            );
+        }
+        let mut elsewhere = sample();
+        elsewhere.read.insert(
+            Slot {
+                term: bt::BUYER_ELECTRONIC_ADDRESS,
+                within: Vec::new(),
+            },
+            sample().draft.entries.clone(),
+        );
+        assert_eq!(
+            read(&write(&elsewhere)?, LARGEST_PDF),
+            Err(OpenRefusal::Damaged)
+        );
+        let mut added = sample();
+        added.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: Vec::new(),
+        });
+        assert_eq!(
+            read(&write(&added)?, LARGEST_PDF),
+            Err(OpenRefusal::Damaged)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pdf_larger_than_is_read_is_refused() -> std::io::Result<()> {
+        let bytes = write(&sample())?;
+        assert_eq!(read(&bytes, 4), Err(OpenRefusal::TooLarge));
+        Ok(())
+    }
+}

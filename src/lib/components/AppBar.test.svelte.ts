@@ -11,10 +11,13 @@
 // | click on "Check XML" in the ribbon         | `check` reported                    |
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
-// | the tab "View"                             | the PDF and its side, then the      |
-// |                                            | highlighter and the frame           |
+// | the tab "View"                             | the PDF and its side, the           |
+// |                                            | highlighter and the frame, then the |
+// |                                            | outline                             |
 // | a switch of the view, as its setting is    | pressed where the setting is on     |
 // | click on a switch of the view              | its action reported                 |
+// | a switch with a note, as the outline       | usable, pressed as its setting is,  |
+// | without room                               | its hint led by the note            |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
 // | "Quit" chosen in the menu                  | `quit` reported                     |
@@ -41,10 +44,16 @@ const STATES: AppActionStates = {
   start: READY,
   open: READY,
   check: READY,
+  save: READY,
+  saveAs: READY,
   togglePdf: { available: false, running: false, pressed: false },
   pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
   markFrame: { available: false, running: false, pressed: true },
+  outline: { available: false, running: false, pressed: true },
+  close: { available: false, running: false },
+  standardEn16931: { available: false, running: false, pressed: false },
+  standardXRechnung: { available: false, running: false, pressed: false },
   settings: READY,
   about: READY,
   quit: READY,
@@ -105,6 +114,11 @@ function ribbonButtons(): HTMLButtonElement[] {
   return [...target.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button')];
 }
 
+/** The button of the ribbon named so. */
+function ribbonButton(name: string): HTMLButtonElement | undefined {
+  return ribbonButtons().find((button) => button.textContent.trim() === name);
+}
+
 function tab(name: string): HTMLElement | undefined {
   return [...target.querySelectorAll<HTMLElement>('[role="tab"]')].find(
     (element) => element.textContent.trim() === name,
@@ -139,14 +153,18 @@ describe('AppBar', () => {
     expect(ribbonButtons().map((button) => button.textContent.trim())).toEqual([
       'Start page',
       'Open PDF',
+      'Save',
+      'Save as',
       'Check XML',
+      'EN 16931',
+      'XRechnung',
       'Add',
     ]);
   });
 
   it('disables the menu that adds while there is nothing to add', () => {
     draw(STATES);
-    const add = ribbonButtons()[3];
+    const add = ribbonButton('Add');
 
     expect(add?.disabled).toBe(true);
     add?.click();
@@ -204,7 +222,7 @@ describe('AppBar', () => {
         { kind: 'item', id: name, label: 'Seller name', note: 'BT-27', disabled: false },
       ],
     );
-    const add = ribbonButtons()[3];
+    const add = ribbonButton('Add');
     expect(add?.disabled).toBe(false);
     add?.click();
     flushSync();
@@ -220,7 +238,7 @@ describe('AppBar', () => {
 
   it('reports the action of a button of the ribbon', () => {
     draw(STATES);
-    ribbonButtons()[2]?.click();
+    ribbonButton('Check XML')?.click();
     expect(reported).toEqual(['check']);
   });
 
@@ -239,10 +257,27 @@ describe('AppBar', () => {
     expect(ribbonButtons()[0]?.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('keeps a switch with a note usable, and leads its hint with the note', () => {
+    draw({
+      ...STATES,
+      outline: { available: true, running: false, pressed: true, note: 'app.outlineNoRoom' },
+    });
+    tab('View')?.click();
+    flushSync();
+    const outline = ribbonButtons().find((button) => button.textContent.trim() === 'Outline');
+    expect(outline?.disabled).toBe(false);
+    expect(outline?.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
+        each.textContent.startsWith('The window is too narrow to show the outline'),
+      ),
+    ).toBe(true);
+  });
+
   it('shows the switches of the view as their settings are, and reports them', () => {
     const on = { available: true, running: false, pressed: true };
     const off = { available: true, running: false, pressed: false };
-    draw({ ...STATES, togglePdf: on, pdfRight: off, markFill: on, markFrame: off });
+    draw({ ...STATES, togglePdf: on, pdfRight: off, markFill: on, markFrame: off, outline: on });
     tab('View')?.click();
     flushSync();
     const switches = ribbonButtons();
@@ -251,17 +286,19 @@ describe('AppBar', () => {
       'PDF on the right',
       'Highlighter',
       'Frame',
+      'Outline',
     ]);
     expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
       'true',
       'false',
       'true',
       'false',
+      'true',
     ]);
     for (const button of switches.slice(1)) {
       button.click();
     }
-    expect(reported).toEqual(['pdfRight', 'markFill', 'markFrame']);
+    expect(reported).toEqual(['pdfRight', 'markFill', 'markFrame', 'outline']);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {
@@ -281,11 +318,13 @@ describe('AppBar', () => {
     flushSync();
     const entries = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const names = entries.map((entry) => entry.textContent.trim());
-    expect(names.slice(3, 5)).toEqual(['march.pdf', 'gone.xml']);
-    expect(entries[4]?.getAttribute('aria-disabled')).toBe('true');
+    // Start page, Open, Save, Save as, Check, Close, then the files opened
+    // last.
+    expect(names.slice(6, 8)).toEqual(['march.pdf', 'gone.xml']);
+    expect(entries[7]?.getAttribute('aria-disabled')).toBe('true');
     const heading = target.querySelector('.menu__heading');
     expect(heading?.textContent.trim()).toBe('Opened recently');
-    entries[3]?.click();
+    entries[6]?.click();
     flushSync();
     expect(reported).toEqual([4]);
   });

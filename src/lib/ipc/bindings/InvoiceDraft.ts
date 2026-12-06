@@ -68,4 +68,13 @@ pages: Array<DraftPage>,
 /**
  * Whether the pages can be drawn: the file was read for drawing as well.
  */
-pagesDrawable: boolean, };
+pagesDrawable: boolean, 
+/**
+ * Whether the draft has changes that are not saved.
+ */
+unsaved: boolean, 
+/**
+ * The name of the draft file it was saved to or opened from last,
+ * without its directory; none while it was never saved.
+ */
+savedName: string | null, };

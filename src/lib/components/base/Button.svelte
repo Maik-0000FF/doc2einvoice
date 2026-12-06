@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     hint,
     layout = 'row',
+    size = 'normal',
     pressed,
     menu,
     badge,
@@ -73,6 +74,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * text, as on a ribbon.
      */
     layout?: 'row' | 'stacked';
+    /**
+     * How large the button is: as the buttons of a view, or small and flat
+     * at rest, as the model draws the buttons of the bars of the window: an
+     * icon alone beside the tabs, a text in the status bar.
+     */
+    size?: 'normal' | 'small';
     /** A button that switches something on and off: whether it is on. */
     pressed?: boolean | undefined;
     /**
@@ -107,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class:control-button--icon={children === undefined}
     class:control-button--busy={busy}
     class:control-button--stacked={layout === 'stacked'}
+    class:control-button--small={size === 'small'}
+    class:control-button--small-icon={size === 'small' && children === undefined}
     {type}
     disabled={unavailable && !focused}
     aria-disabled={unavailable && focused ? true : undefined}
@@ -211,6 +220,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-button--icon :global(.app-icon) {
     width: var(--icon-button-drawing);
     height: var(--icon-button-drawing);
+  }
+
+  /* A small button in a bar of the window: no ground and no frame at rest,
+     small letters, as high as the bar leaves room. */
+  .control-button--small {
+    --control-ground: transparent;
+    --control-border: transparent;
+
+    height: var(--button-small-height);
+    padding: 0 var(--button-small-inset);
+    border-radius: var(--radius-sm);
+    font: inherit;
+  }
+
+  .control-button--small :global(.app-icon) {
+    width: var(--icon-size-xs);
+    height: var(--icon-size-xs);
+  }
+
+  /* Of an icon alone: a square of 22 px with a drawing of 16 px. */
+  .control-button--small-icon {
+    height: auto;
+    padding: calc(
+      (var(--icon-button-small-size) - var(--icon-button-small-drawing)) / 2 - var(--border-width)
+    );
+  }
+
+  .control-button--small-icon :global(.app-icon) {
+    width: var(--icon-button-small-drawing);
+    height: var(--icon-button-small-drawing);
   }
 
   /* On a ribbon: the icon large above the text, the text small below, no

@@ -15,15 +15,21 @@
 // |                                    |                 |            | says so|
 // | Defaults of this page              | that page's     | unsent     | open   |
 // |                                    | settings reset  |            |        |
+// | an edge dragged out, let go        | larger, the     | the size   | open   |
+// |                                    | change tried    | alone      |        |
+// |                                    | out stays       |            |        |
+// | an edge dragged in past the least  | the least size  | unsent     | open   |
+// | Escape while an edge is dragged    | as before       | unsent     | open   |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { DEFAULT_SETTINGS, SETTINGS_LEAST, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 import { keepSettings } from '#lib/ipc/settings.ts';
 
+import { MAIN_BUTTON } from './base/pointer.ts';
 import SettingsDialog from './SettingsDialog.svelte';
 
 vi.mock('#lib/ipc/settings.ts', () => ({
@@ -65,6 +71,46 @@ async function settle(): Promise<void> {
   flushSync();
 }
 
+/** The dialog, measured as drawn: as large as its size says, as in a window large enough. */
+function dialog(): HTMLDialogElement {
+  const found = target.querySelector('dialog');
+  if (found === null) {
+    throw new Error('no dialog');
+  }
+  const drawn = (token: string): number => Number.parseFloat(found.style.getPropertyValue(token));
+  Object.defineProperty(found, 'clientWidth', {
+    configurable: true,
+    get: () => drawn('--dialog-panes-width'),
+  });
+  Object.defineProperty(found, 'clientHeight', {
+    configurable: true,
+    get: () => drawn('--dialog-panes-height'),
+  });
+  return found;
+}
+
+function grip(name: string): HTMLElement {
+  const found = dialog().querySelector<HTMLElement>(`.dialog__grip--${name}`);
+  if (found === null) {
+    throw new Error(`no grip ${name}`);
+  }
+  return found;
+}
+
+function pointer(on: HTMLElement, type: string, clientX: number, clientY: number): void {
+  on.dispatchEvent(
+    new PointerEvent(type, {
+      clientX,
+      clientY,
+      button: MAIN_BUTTON,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  flushSync();
+}
+
 function chooseDark(): void {
   tab(i18n.t('settings.appearance'))?.click();
   flushSync();
@@ -81,6 +127,7 @@ beforeEach(() => {
     this.removeAttribute('open');
     this.dispatchEvent(new Event('close'));
   };
+  HTMLElement.prototype.setPointerCapture = (): void => undefined;
   settings.start(KEPT);
   open = true;
   target = document.createElement('div');
@@ -275,8 +322,50 @@ describe('SettingsDialog', () => {
         .join(' '),
     );
     expect(names).toEqual([
-      `${i18n.t('settings.markFill')} ${i18n.t('settings.markShown')}`,
-      `${i18n.t('settings.markFrame')} ${i18n.t('settings.markShown')}`,
+      `${i18n.t('settings.markFill')} ${i18n.t('settings.show')}`,
+      `${i18n.t('settings.markFrame')} ${i18n.t('settings.show')}`,
     ]);
+  });
+
+  it('is dragged larger at an edge, and keeps the size alone at once', async () => {
+    chooseDark();
+    const east = grip('e');
+    pointer(east, 'pointerdown', 1000, 300);
+    pointer(east, 'pointermove', 1050, 300);
+    expect(dialog().clientWidth).toBe(SETTINGS_LEAST.width + 100);
+    pointer(east, 'pointerup', 1050, 300);
+    await settle();
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({
+      ...KEPT,
+      settingsWidth: SETTINGS_LEAST.width + 100,
+    });
+    expect(settings.shown.appearance).toBe('dark');
+    expect(settings.shown.settingsWidth).toBe(SETTINGS_LEAST.width + 100);
+    expect(open).toBe(true);
+  });
+
+  it('grows no smaller than its least size', async () => {
+    const corner = grip('se');
+    pointer(corner, 'pointerdown', 1000, 600);
+    pointer(corner, 'pointermove', 900, 500);
+    pointer(corner, 'pointerup', 900, 500);
+    await settle();
+    expect(dialog().clientWidth).toBe(SETTINGS_LEAST.width);
+    expect(dialog().clientHeight).toBe(SETTINGS_LEAST.height);
+    expect(keepSettings).not.toHaveBeenCalled();
+  });
+
+  it('goes back on Escape while dragged, and stays open', async () => {
+    const south = grip('s');
+    pointer(south, 'pointerdown', 500, 600);
+    pointer(south, 'pointermove', 500, 700);
+    expect(dialog().clientHeight).toBe(SETTINGS_LEAST.height + 200);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    flushSync();
+    pointer(south, 'pointerup', 500, 700);
+    await settle();
+    expect(dialog().clientHeight).toBe(SETTINGS_LEAST.height);
+    expect(keepSettings).not.toHaveBeenCalled();
+    expect(open).toBe(true);
   });
 });

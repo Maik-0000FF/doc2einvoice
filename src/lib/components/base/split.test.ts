@@ -5,7 +5,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
 
-import { heldShare, shareAt, shareBounds, shareOfKey, type SplitSpan } from './split.ts';
+import {
+  heldShare,
+  paneFits,
+  pixelsOf,
+  shareAt,
+  shareBounds,
+  shareOfKey,
+  type SplitSpan,
+} from './split.ts';
 
 const SPAN: SplitSpan = { left: 100, width: 1000, gutter: 12, minFirst: 0, minSecond: 0 };
 
@@ -75,5 +83,35 @@ describe('shareOfKey', () => {
     } else {
       expect(result).toBeCloseTo(moved);
     }
+  });
+});
+
+// The table of paneFits (split.ts), row by row.
+describe('paneFits', () => {
+  it.each<[number, number, boolean]>([
+    [1000, 600, true],
+    [772, 600, true],
+    [771, 600, false],
+    [0, 600, true],
+    [500, Number.NaN, true],
+  ])('a width of %d beside a rest of %d fits: %s', (width, rest, fits) => {
+    expect(paneFits(width, 160, 12, rest)).toBe(fits);
+  });
+});
+
+// The table of pixelsOf (split.ts), row by row.
+describe('pixelsOf', () => {
+  it.each<[string, number]>([
+    ['240px', 240],
+    ['0.75rem', 12],
+    [' 360px ', 360],
+  ])('%s is %d pixels', (length, pixels) => {
+    expect(pixelsOf(length, 16)).toBe(pixels);
+  });
+
+  it('knows no length that is empty or in another unit', () => {
+    expect(pixelsOf('', 16)).toBeNaN();
+    expect(pixelsOf('calc(1px + 2px)', 16)).toBeNaN();
+    expect(pixelsOf('2em', 16)).toBeNaN();
   });
 });

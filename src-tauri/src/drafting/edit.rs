@@ -412,7 +412,12 @@ mod tests {
     }
 
     fn held(entries: Vec<Entry>) -> Held {
-        Held::read_from("invoice.pdf".to_owned(), Vec::new(), Draft { entries })
+        Held::read_from(
+            "invoice.pdf".to_owned(),
+            std::sync::Arc::default(),
+            Vec::new(),
+            Draft { entries },
+        )
     }
 
     fn set(text: &str) -> Change {

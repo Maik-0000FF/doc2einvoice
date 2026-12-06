@@ -7,7 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // page on the right, and below them Cancel, Apply and OK, with a button
   // that sets the page shown back to its defaults. A change shows at once
   // and is kept only by Apply or OK; Cancel, Escape and the × show the kept
-  // settings again (settings.svelte.ts).
+  // settings again (settings.svelte.ts). Its size is dragged at its edges and
+  // kept at once, beside the settings tried out.
   //
   // | While the settings are being kept     | The dialog                        |
   // | ------------------------------------- | --------------------------------- |
@@ -23,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
-  import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+  import { DEFAULT_SETTINGS, SETTINGS_LEAST, settings } from '#lib/app/settings.svelte.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
@@ -32,12 +33,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Language } from '#lib/ipc/bindings/Language.ts';
   import type { MarkColor } from '#lib/ipc/bindings/MarkColor.ts';
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
-  import type { PdfSide } from '#lib/ipc/bindings/PdfSide.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import type { Side } from '#lib/ipc/bindings/Side.ts';
+  import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
   import Button from './base/Button.svelte';
   import Dialog from './base/Dialog.svelte';
+  import type { DialogSize } from './base/dialog-size.ts';
   import type { IconDrawing } from './base/icon.ts';
   import Note from './base/Note.svelte';
   import PageList from './base/PageList.svelte';
@@ -66,7 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.general',
       hint: 'settings.generalHint',
       icon: SlidersHorizontal,
-      settings: ['language', 'notation'],
+      settings: ['language', 'notation', 'autoBackup'],
     },
     {
       id: 'appearance',
@@ -80,7 +83,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.workspace',
       hint: 'settings.workspaceHint',
       icon: Columns2,
-      settings: ['pdfSide', 'pdfShare'],
+      settings: ['pdfSide', 'pdfShare', 'outlineShown', 'outlineSide', 'outlineShare', 'enterKey'],
     },
   ];
 
@@ -98,9 +101,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'dark', label: 'settings.appearanceDark' },
   ];
 
-  const PDF_SIDES: readonly { value: PdfSide; label: MessageKey }[] = [
-    { value: 'left', label: 'settings.pdfLeft' },
-    { value: 'right', label: 'settings.pdfRight' },
+  /** The sides a pane can stand at, the PDF beside the form and the outline at an edge. */
+  const SIDES: readonly { value: Side; label: MessageKey }[] = [
+    { value: 'left', label: 'settings.sideLeft' },
+    { value: 'right', label: 'settings.sideRight' },
+  ];
+
+  /** What Enter does in a field of the form. */
+  const ENTER_KEYS: readonly { value: EnterKey; label: MessageKey }[] = [
+    { value: 'take', label: 'settings.enterTake' },
+    { value: 'moveOn', label: 'settings.enterMoveOn' },
   ];
 
   /** The colours of the marks as fields, as a highlighter or as a frame. */
@@ -187,6 +197,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   title={i18n.t('settings.title')}
   closeLabel={i18n.t('settings.close')}
   oncancel={cancel}
+  size={{ width: settings.shown.settingsWidth, height: settings.shown.settingsHeight }}
+  least={SETTINGS_LEAST}
+  onresize={({ width, height }: DialogSize) => {
+    // A size that cannot be kept stays shown, and is kept by Apply or OK.
+    settings.keepBeside({ settingsWidth: width, settingsHeight: height }).catch(() => undefined);
+  }}
 >
   <PageList
     label={i18n.t('settings.pages')}
@@ -232,6 +248,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {/snippet}
         </SettingsRow>
       </Section>
+      <Section key="backup" title={i18n.t('settings.backupSection')}>
+        <SettingsRow
+          label={i18n.t('settings.autoBackup')}
+          hint={i18n.t('settings.autoBackupHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.autoBackupOn')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.autoBackup,
+                (autoBackup: boolean) => {
+                  settings.show({ autoBackup });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
     {:else if page === 'appearance'}
       <Section key="theme" title={i18n.t('settings.themeSection')}>
         <SettingsRow label={i18n.t('settings.theme')} names="group">
@@ -261,7 +297,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFillShown,
@@ -291,7 +327,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         >
           {#snippet control(id)}
             <Checkbox
-              label={i18n.t('settings.markShown')}
+              label={i18n.t('settings.show')}
               labelledBy="{id}-label"
               bind:checked={
                 () => settings.shown.markFrameShown,
@@ -318,7 +354,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {:else}
       <Section key="pdf" title={i18n.t('settings.pdfSection')}>
         <SettingsRow
-          label={i18n.t('settings.pdfSide')}
+          label={i18n.t('settings.side')}
           hint={i18n.t('settings.pdfSideHint')}
           names="group"
         >
@@ -326,11 +362,74 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Segments
               {id}
               labelledBy="{id}-label"
-              options={PDF_SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              options={SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
               bind:value={
                 () => settings.shown.pdfSide,
-                (pdfSide: PdfSide) => {
+                (pdfSide: Side) => {
                   settings.show({ pdfSide });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="outline" title={i18n.t('settings.outlineSection')}>
+        <SettingsRow
+          label={i18n.t('settings.outlineShown')}
+          hint={i18n.t('settings.outlineShownHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.show')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.outlineShown,
+                (outlineShown: boolean) => {
+                  settings.show({ outlineShown });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('settings.side')}
+          hint={i18n.t('settings.outlineSideHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={SIDES.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              bind:value={
+                () => settings.shown.outlineSide,
+                (outlineSide: Side) => {
+                  settings.show({ outlineSide });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="input" title={i18n.t('settings.inputSection')}>
+        <SettingsRow
+          label={i18n.t('settings.enterKey')}
+          hint={i18n.t('settings.enterKeyHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Segments
+              {id}
+              labelledBy="{id}-label"
+              options={ENTER_KEYS.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              bind:value={
+                () => settings.shown.enterKey,
+                (enterKey: EnterKey) => {
+                  settings.show({ enterKey });
                 }
               }
             />
@@ -379,6 +478,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .settings__page {
     flex: 1;
     min-width: 0;
-    padding: var(--space-md) var(--space-lg);
+    padding: var(--space-md) var(--space-lg) var(--space-lg);
   }
 </style>

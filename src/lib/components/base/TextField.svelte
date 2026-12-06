@@ -12,11 +12,76 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What is typed is reported when the field is left or Enter is pressed, and
   // once the owner has answered, the field shows what the owner holds then:
   // the text if the owner took it over, the old value if not. Escape brings
-  // the value of the owner back and reports only that the typing was given up.
+  // the value of the owner back, or while the field waits the text it sent,
+  // and reports only that the typing was given up.
   //
   // What the user is typing is never overwritten: a value the owner sets
-  // meanwhile is shown once the field is left alone, and the end of a report
-  // resets the field only while it still holds the text that was reported.
+  // meanwhile is shown once the field is left alone.
+  //
+  // The field waits for one report at a time: the one sent last, until it is
+  // answered or a later report takes its place. An answer to any other
+  // report is left alone. What is sent stays sent: Escape gives up only what
+  // is typed and not sent yet. Given what to say of a value taken (`taken`),
+  // the field shows at its end what became of that report (FieldMark.svelte),
+  // in a place it keeps for that, so that nothing moves when the mark comes
+  // or goes. The field stays open to the keys meanwhile: typing on is never
+  // refused.
+  //
+  // | What happens                              | The field                                 |
+  // | ----------------------------------------- | ----------------------------------------- |
+  // | Enter or leaving, a text that reads as a  | reported; it waits for it, the circle at  |
+  // | value other than the one shown            | its end                                   |
+  // | Enter or leaving, the text as the value   | nothing reported; the value shown, no     |
+  // | shows it, nothing waited for              | mark                                      |
+  // | Enter or leaving, the value shown typed   | reported as a new report: what is sent    |
+  // | back while it waits for another           | stays sent, and this undoes it            |
+  // | Enter or leaving, the text it waits for   | nothing reported again                    |
+  // | already                                   |                                           |
+  // | the answer to what it waits for, taken,   | the value as the owner shows it, a tick   |
+  // | not typed in since                        | for a moment, the text said to assistive  |
+  // |                                           | technology                                |
+  // | the same, reported by Enter, the focus    | as above, and the cursor at the end of    |
+  // | still in it                               | the value once it is shown, nothing       |
+  // |                                           | selected, so that a key does not type     |
+  // |                                           | over it                                   |
+  // | the answer to what it waits for, not      | the value of the owner shown, no mark;    |
+  // | taken                                     | the owner says why at its place           |
+  // | the answer, typed on since, the text now  | the text typed stays, waiting ends, no    |
+  // | another                                   | mark                                      |
+  // | typed on while it waits and back to the   | as if nothing was typed since: the answer |
+  // | text sent                                 | ticks as after Escape                     |
+  // | typed while it waits                      | the circle stays until the answer; a tick |
+  // |                                           | shown goes                                |
+  // | the owner never answers                   | the circle stays: a core that hangs is a  |
+  // |                                           | fault of its own, not the field's to mend |
+  // | Escape, nothing waited for                | the value of the owner shown, what was    |
+  // |                                           | typed given up                            |
+  // | Escape while it waits                     | the text sent shown again, still waiting: |
+  // |                                           | only what is typed and not sent is given  |
+  // |                                           | up, and the answer is shown as any answer |
+  // | Escape while it waits, nothing typed      | nothing happens, nothing reported as      |
+  // | since                                     | given up                                  |
+  // | an answer to a report a later one took    | left alone                                |
+  // | the place of                              |                                           |
+  // | taken from the page while it waits        | the late answer leaves it alone           |
+  // | no `taken` given                          | no mark, nothing said, nothing selected   |
+  //
+  // Given `nextField`, Enter also moves on to the next field. Where to is
+  // named at Enter, as the form stands then:
+  //
+  // | What happens                              | The focus                                 |
+  // | ----------------------------------------- | ----------------------------------------- |
+  // | Enter, the owner took the value, the      | on the next field, nothing selected       |
+  // | focus still in the field                  |                                           |
+  // | Enter, the owner refused it               | stays, to correct it                      |
+  // | Enter, nothing typed, or the value as     | on the next field at once, nothing        |
+  // | shown                                     | reported                                  |
+  // | Enter on a text that cannot be read       | stays                                     |
+  // | Enter on the text it waits for already    | on the next field once that is taken      |
+  // | the focus taken elsewhere before the      | stays where it went                       |
+  // | answer                                    |                                           |
+  // | leaving the field, or a suggestion taken  | moves on nowhere                          |
+  // | Escape after Enter while it waits         | moves on nowhere                          |
   //
   // Given suggestions, it is a combobox (ARIA pattern "combobox" with a
   // "listbox"): it suggests the codes of a list while the user types, in a
@@ -38,7 +103,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a press on the row that says to type on,  | nothing: the focus stays in the field,    |
   // | or on the edge of the list                | what is typed stays and is not reported   |
   // | Escape while open                         | closes; what is typed stays               |
-  // | Escape while closed                       | the value of the owner comes back         |
+  // | Escape while closed                       | the value of the owner comes back, or     |
+  // |                                           | the text sent while it waits; the list    |
+  // |                                           | stays closed                              |
   // | the field is left                         | closes; what is typed is reported         |
   // | more match than are shown                 | the last row says to type on to narrow it |
   // | always, while open                        | the field names the list and the one marked |
@@ -46,6 +113,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                           | would lie over the list                   |
   import { tick } from 'svelte';
 
+  import { announce } from './announce.ts';
+  import { FIELD_MARK_SIZE } from './field-mark.ts';
+  import { FIELD_VALUE_ATTRIBUTE } from './fields.ts';
+  import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
   import Tooltip from './Tooltip.svelte';
@@ -63,6 +134,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrevert,
     oncommit,
     suggestions,
+    taken,
+    nextField,
   }: {
     value: string;
     /**
@@ -95,11 +168,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrefuse?: (reason: Reason) => void;
     /**
      * Reports that the user gave up what was typed, and how: Escape, or the
-     * shown value typed again and left or confirmed.
+     * shown value typed again and left or confirmed. Escape while the field
+     * waits shows the text sent, not the value of the owner: what is sent
+     * stays sent.
      */
     onrevert?: (how: RevertedBy) => void;
-    /** Reports a value; the field waits until the owner has answered. */
-    oncommit: (value: string) => Promise<void>;
+    /**
+     * Reports a value; the field waits until the owner has answered, and
+     * learns from the answer whether the owner took it.
+     */
+    oncommit: (value: string) => Promise<boolean>;
+    /**
+     * What is said to assistive technology once the owner took a value, as
+     * "Taken"; given it, the field shows what became of a value at its end.
+     */
+    taken?: string | undefined;
+    /**
+     * Given, Enter moves on to the next field once the value is taken, as
+     * programs for entering data do: called at Enter, it names where to,
+     * and what it returns moves the focus there (`nextFieldOf`, fields.ts).
+     */
+    nextField?: (() => () => boolean) | undefined;
   } & (
     | {
         /** Lets a visible label name the field (`<label for>`). */
@@ -132,8 +221,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let text = $state(show(value));
   // The user typed since the field last showed the value of the owner.
   let typed = $state(false);
-  // The text reported last, until the owner has answered it.
-  let pending: string | undefined;
+  /** How a value came to be reported: Enter, leaving the field, or a suggestion taken. */
+  type ReportedBy = 'enter' | 'leave' | 'suggestion';
+
+  // The report the field waits for: its number, the text it sent, and
+  // whether the field was typed in since. None while it waits for nothing.
+  let waiting = $state<{
+    readonly report: number;
+    readonly text: string;
+    typedOn: boolean;
+    // Where Enter moves on to once the value is taken, if it was pressed.
+    moveOn: (() => boolean) | undefined;
+  }>();
+  let reports = 0;
+  // The field is gone from the page: a late answer leaves it alone.
+  let gone = false;
+  let markView = $state<{ showTaken: () => void; hide: () => void }>();
+
+  $effect(() => () => {
+    gone = true;
+  });
 
   $effect(() => {
     if (!typed) {
@@ -146,13 +253,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     typed = false;
   }
 
-  async function commit(): Promise<void> {
-    if (!typed || text === pending) {
+  // The report the field waits for, where it is still this one and the
+  // field still on the page; read anew after each wait.
+  function waitingFor(report: number): typeof waiting {
+    return !gone && waiting?.report === report ? waiting : undefined;
+  }
+
+  // Whether the field is still on the page and not typed in since it last
+  // showed the value of the owner; read anew after each wait.
+  function settledSinceShown(): boolean {
+    return !gone && !typed;
+  }
+
+  // Moves the focus on where Enter named it, while the focus is still in
+  // the field: where the user went elsewhere meanwhile, it stays there.
+  function moveOnFrom(moveOn: (() => boolean) | undefined): boolean {
+    return moveOn !== undefined && document.activeElement === input && moveOn();
+  }
+
+  async function commit(by: ReportedBy, moveOn?: () => boolean): Promise<void> {
+    if (!typed) {
+      moveOnFrom(moveOn);
       return;
     }
-    if (text === shownValue) {
+    if (text === waiting?.text) {
+      if (moveOn !== undefined) {
+        waiting.moveOn = moveOn;
+      }
+      return;
+    }
+    // What is sent stays sent: while the field waits, the value shown is
+    // about to give way to the text sent, so typing it back is a change.
+    if (waiting === undefined && text === shownValue) {
       typed = false;
       onrevert?.('unchanged');
+      moveOnFrom(moveOn);
       return;
     }
     const result = read(text);
@@ -161,19 +296,50 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrefuse?.(result.refused);
       return;
     }
-    const reported = text;
-    pending = reported;
+    reports += 1;
+    const report = reports;
+    waiting = { report, text, typedOn: false, moveOn };
+    markView?.hide();
+    let took = false;
     try {
-      await oncommit(result.value);
+      took = await oncommit(result.value);
     } catch {
       // The owner says why at its own place; the field shows its value.
     }
     await tick();
-    if (pending === reported) {
-      pending = undefined;
+    const answered = waitingFor(report);
+    if (answered === undefined) {
+      return;
     }
-    if (text === reported) {
-      showValue();
+    waiting = undefined;
+    if (text !== answered.text) {
+      return;
+    }
+    showValue();
+    if (!took || answered.typedOn) {
+      return;
+    }
+    if (taken !== undefined) {
+      markView?.showTaken();
+      announce(taken);
+    }
+    // Moved on where Enter asked for it; else the cursor stands at the end
+    // of the value once it is shown as the owner shows it, which may have
+    // written it anew.
+    if (moveOnFrom(answered.moveOn)) {
+      return;
+    }
+    const field = input;
+    if (
+      by === 'enter' &&
+      taken !== undefined &&
+      field !== undefined &&
+      document.activeElement === field
+    ) {
+      await tick();
+      if (settledSinceShown()) {
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
     }
   }
 
@@ -191,7 +357,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     text = code;
     typed = true;
     closeList();
-    void commit();
+    void commit('suggestion');
   }
 
   // The marked row stays in view of the list, which scrolls past a dozen
@@ -250,8 +416,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet control(describedBy: string | undefined)}
   <input
     bind:this={input}
-    class="control-text-field"
+    class="control-text-field field-box"
+    class:control-text-field--marked={taken !== undefined}
+    style:--field-mark-size={taken === undefined
+      ? undefined
+      : `var(--icon-size-${FIELD_MARK_SIZE})`}
     data-control="field"
+    {...{ [FIELD_VALUE_ATTRIBUTE]: '' }}
     type="text"
     {id}
     role={suggestions === undefined ? undefined : 'combobox'}
@@ -267,12 +438,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oninput={(event) => {
       text = event.currentTarget.value;
       typed = true;
+      // Only what stands in the field counts: typed back to the text sent,
+      // it is as if nothing was typed since, as after Escape.
+      if (waiting !== undefined) {
+        waiting.typedOn = text !== waiting.text;
+      }
+      markView?.hide();
       listOpen = suggestions !== undefined;
       marked = -1;
     }}
     onblur={() => {
       closeList();
-      void commit();
+      void commit('leave');
     }}
     onkeydown={(event) => {
       if (listKey(event)) {
@@ -281,14 +458,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       if (event.key === 'Enter') {
         event.preventDefault();
-        void commit();
+        // Where it moves on to is named now, as the form stands at Enter.
+        void commit('enter', nextField?.());
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        showValue();
-        onrevert?.('escape');
+        // Only what is typed and not sent is given up: while the field
+        // waits, it shows the text sent again, and its answer is shown as
+        // any answer is. The list closes first: the text set back would
+        // otherwise open it with what matches that text.
+        closeList();
+        markView?.hide();
+        if (waiting === undefined) {
+          showValue();
+          onrevert?.('escape');
+        } else if (waiting.typedOn || waiting.moveOn !== undefined) {
+          // Escape also keeps Enter from moving on once the answer is in.
+          if (waiting.typedOn) {
+            text = waiting.text;
+            waiting.typedOn = false;
+            onrevert?.('escape');
+          }
+          waiting.moveOn = undefined;
+        }
       }
     }}
   />
+  {#if taken !== undefined}
+    <FieldMark bind:this={markView} sending={waiting !== undefined} />
+  {/if}
 {/snippet}
 
 <span class="text-field" bind:this={around}>
@@ -351,6 +548,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .text-field {
+    position: relative;
     display: block;
   }
 
@@ -385,22 +583,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-size: var(--font-size-sm);
   }
 
-  /* A field at rest; focus and disabled come from states.css (kind
-     `field`). */
-  .control-text-field {
-    --control-ground: var(--color-control-fill);
-    --control-border: var(--color-control-border);
-
-    box-sizing: border-box;
-    width: 100%;
-    padding: var(--space-xs) var(--space-sm);
-    border-width: var(--border-width);
-    border-style: solid;
-    border-radius: var(--radius-md);
-    font: inherit;
-  }
-
-  .control-text-field::placeholder {
-    color: var(--color-text-muted);
+  /* A field at rest is a box of base.css (`field-box`); focus and disabled
+     come from states.css (kind `field`). With a mark, the text keeps clear
+     of it. */
+  .control-text-field--marked {
+    padding-inline-end: calc(var(--space-sm) + var(--field-mark-size) + var(--space-xs));
   }
 </style>

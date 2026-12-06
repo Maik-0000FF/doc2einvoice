@@ -41,7 +41,7 @@ pub use conversion::{
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
-pub use examples::{CodeList, code_list, example_of};
+pub use examples::{CodeList, SchemeList, SchemeOf, code_list, example_of, scheme_of};
 pub use invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,
 };
@@ -61,7 +61,7 @@ pub use unit_codes::{COMMON_UNIT_CODES, UNIT_CODES};
 pub use values::{
     AMOUNT_DECIMAL_PLACES, Amount, BinaryObject, COMMON_CURRENCY_CODES, COUNTRY_CODES,
     CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, Code, CountryCode, CurrencyCode, Date,
-    DocumentReference, EU_COUNTRY_CODES, FIRST_YEAR, INVOICE_TYPE_CODES, Identifier,
-    ItemClassification, LAST_YEAR, LetterCode, OptionalSchemeIdentifier, Percentage, Quantity,
-    RequiredSchemeIdentifier, Text, UnitPriceAmount, ValueError, VatCategory,
+    DocumentReference, EAS_CODES, EU_COUNTRY_CODES, FIRST_YEAR, ICD_CODES, INVOICE_TYPE_CODES,
+    Identifier, ItemClassification, LAST_YEAR, LetterCode, OptionalSchemeIdentifier, Percentage,
+    Quantity, RequiredSchemeIdentifier, Text, UnitPriceAmount, ValueError, VatCategory,
 };

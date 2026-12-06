@@ -9,10 +9,16 @@ import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
 import Highlighter from '@lucide/svelte/icons/highlighter';
 import House from '@lucide/svelte/icons/house';
+import Globe from '@lucide/svelte/icons/globe';
 import Info from '@lucide/svelte/icons/info';
+import X from '@lucide/svelte/icons/x';
+import Landmark from '@lucide/svelte/icons/landmark';
+import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
+import Save from '@lucide/svelte/icons/save';
+import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
@@ -30,24 +36,31 @@ import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill` and `markFrame` are
- * switches of settings of the view: each changes the same setting the
- * settings dialog shows, and it is kept at once.
+ * What the window can do. `pdfRight`, `markFill`, `markFrame` and `outline`
+ * are switches of settings of the view: each changes the same setting the
+ * settings dialog shows, and it is kept at once. `standardEn16931` and
+ * `standardXRechnung` choose the invoice standard of the open draft.
  */
 export type AppAction =
   | 'start'
   | 'open'
   | 'check'
+  | 'save'
+  | 'saveAs'
+  | 'close'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
   | 'markFrame'
+  | 'outline'
+  | 'standardEn16931'
+  | 'standardXRechnung'
   | 'settings'
   | 'about'
   | 'quit';
 
 /** The actions that are switches of settings of the view. */
-export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame'>;
+export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame' | 'outline'>;
 
 /**
  * Whether a switch of the view is on, as the settings shown say.
@@ -57,6 +70,7 @@ export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame
  * | `pdfRight`  | the PDF stands on the right           |
  * | `markFill`  | the highlighter is shown              |
  * | `markFrame` | the frame is shown                    |
+ * | `outline`   | the outline of the draft is shown     |
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
@@ -66,6 +80,8 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
       return shown.markFillShown;
     case 'markFrame':
       return shown.markFrameShown;
+    case 'outline':
+      return shown.outlineShown;
   }
 }
 
@@ -81,6 +97,8 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  * | `markFill`  | not shown             | `markFillShown: true`    |
  * | `markFrame` | the frame shown       | `markFrameShown: false`  |
  * | `markFrame` | not shown             | `markFrameShown: true`   |
+ * | `outline`   | the outline shown     | `outlineShown: false`    |
+ * | `outline`   | not shown             | `outlineShown: true`     |
  */
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
@@ -91,6 +109,8 @@ export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<S
       return { markFillShown: !on };
     case 'markFrame':
       return { markFrameShown: !on };
+    case 'outline':
+      return { outlineShown: !on };
   }
 }
 
@@ -102,6 +122,12 @@ export interface AppActionState {
   readonly running: boolean;
   /** For a switch: whether it is on. */
   readonly pressed?: boolean | undefined;
+  /**
+   * Why what it does cannot be seen right now, said before its hint, as for
+   * a switch whose setting is on while the window has no room for what it
+   * shows.
+   */
+  readonly note?: MessageKey | undefined;
 }
 
 /** The state of every action. */
@@ -144,6 +170,21 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     // The second way of opening a file, on the key of the first with Shift.
     keys: shiftedCommandLetter('o'),
   },
+  // Ctrl and S, Ctrl and Shift and S: Save and Save as, as in every program
+  // that keeps documents.
+  save: {
+    button: { icon: Save, label: 'app.save', hint: 'app.saveHint' },
+    keys: commandLetter('s'),
+  },
+  saveAs: {
+    button: { icon: SaveAll, label: 'app.saveAs', hint: 'app.saveAsHint' },
+    keys: shiftedCommandLetter('s'),
+  },
+  // Ctrl and W, as a document is closed in editors and browsers.
+  close: {
+    button: { icon: X, label: 'app.close', hint: 'app.closeHint' },
+    keys: commandLetter('w'),
+  },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
     // Ctrl and B, as the panel at the side is shown and hidden in editors.
@@ -159,6 +200,20 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   markFrame: {
     button: { icon: SquareDashed, label: 'app.markFrame', hint: 'app.markFrameHint' },
+    keys: [],
+  },
+  outline: {
+    button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
+    keys: [],
+  },
+  // The invoice standard of the draft: the European ground every electronic
+  // invoice stands on, or the German form public bodies ask for.
+  standardEn16931: {
+    button: { icon: Globe, label: 'app.standardEn16931', hint: 'app.standardEn16931Hint' },
+    keys: [],
+  },
+  standardXRechnung: {
+    button: { icon: Landmark, label: 'app.standardXRechnung', hint: 'app.standardXRechnungHint' },
     keys: [],
   },
   settings: {
@@ -266,7 +321,11 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabInvoice',
     groups: [
-      { label: 'app.groupFile', items: ['start', 'open', 'check'] },
+      // A file is opened, then saved; checking an XML is a work of its own.
+      { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'check'] },
+      // The standard beside the file: it is chosen first, as it decides which
+      // fields the draft demands, before anything is added to it.
+      { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
       { label: 'app.groupDraft', items: ['add'] },
     ],
   },
@@ -275,6 +334,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
       { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
+      { label: 'app.groupForm', items: ['outline'] },
     ],
   },
 ];
@@ -288,7 +348,10 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'start',
   'separator',
   'open',
+  'save',
+  'saveAs',
   'check',
+  'close',
   'separator',
   'recent',
   'settings',
@@ -314,7 +377,14 @@ export const START_RAIL: readonly (AppAction | 'separator')[] = [
 export const RECENT_KIND_LABEL: Readonly<Record<RecentKind, MessageKey>> = {
   pdf: 'app.kindPdf',
   xml: 'app.kindXml',
+  draft: 'app.kindDraft',
 };
+
+/**
+ * What follows the name of a document with changes that are not saved, in
+ * its tab and in the title of the window, as editors mark one.
+ */
+export const UNSAVED_MARK = '•';
 
 /** How many of the files opened last the file menu names; the start screen names all. */
 export const RECENT_MENU_COUNT = 5;
@@ -326,6 +396,7 @@ export const RECENT_MENU_COUNT = 5;
 export const RECENT_ACTION: Readonly<Record<RecentKind, AppAction>> = {
   pdf: 'open',
   xml: 'check',
+  draft: 'open',
 };
 
 /** Whether an action can be started now. */

@@ -7,7 +7,10 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+
+import { MESSAGES } from '#lib/i18n/translate.ts';
 
 import { isFieldRefusal } from './fields.ts';
 import {
@@ -20,13 +23,19 @@ import {
   occurrencesOf,
   originOf,
   pagesOf,
+  removable,
+  restorable,
   schemeOf,
   type Shown,
   shownOf,
   takeOverOf,
+  takes,
   WHOLE_DRAFT,
   withoutProblem,
   withoutRefusals,
+  COMMON_SCHEMES,
+  SCHEME_CODES,
+  schemeOfTerm,
 } from './slots.ts';
 
 const INVOICE_NUMBER = 1;
@@ -88,9 +97,37 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     groupProblems: [],
     pages: [],
     pagesDrawable: true,
+    unsaved: false,
+    savedName: null,
     ...part,
   };
 }
+
+// The table of takes (slots.ts), row by row.
+describe('takes', () => {
+  const shown = shownOf(draft({ revision: 2 }));
+  const changed = (part: Partial<InvoiceDraft>): EditOutcome => ({
+    kind: 'changed',
+    draft: draft(part),
+  });
+
+  it('takes a change for the draft shown, as new as it or newer', () => {
+    expect(takes(shown, DRAFT, changed({ revision: 3 }))).toBe(true);
+    expect(takes(shown, DRAFT, changed({ revision: 2 }))).toBe(true);
+  });
+
+  it('takes no change older than what is shown', () => {
+    expect(takes(shown, DRAFT, changed({ revision: 1 }))).toBe(false);
+  });
+
+  it('takes no change for another draft', () => {
+    expect(takes(shown, OTHER_DRAFT, changed({ id: OTHER_DRAFT, revision: 3 }))).toBe(false);
+  });
+
+  it('takes no refusal and nothing superseded', () => {
+    expect(takes(shown, DRAFT, { kind: 'superseded' })).toBe(false);
+  });
+});
 
 describe('keyOf and occurrencesOf', () => {
   it('tell every place apart and name its occurrences as the draft does', () => {
@@ -299,5 +336,41 @@ describe('takeOverOf', () => {
     ['not changed, two read', slot({ entries: [first, second] }), first, 'offered'],
   ] as const)('%s: %s', (_case, place, candidate, offered) => {
     expect(takeOverOf(place, candidate)).toBe(offered);
+  });
+});
+
+// The tables of restorable and removable (slots.ts), row by row.
+describe('restorable and removable', () => {
+  it('restores only where something was read', () => {
+    expect(restorable(slot({ read: [entry({})] }))).toBe(true);
+    expect(restorable(slot({ read: null }))).toBe(false);
+  });
+
+  it('deletes a place with a value, or an empty one the user added', () => {
+    expect(removable(slot({}))).toBe(true);
+    expect(removable(slot({ entries: [], added: true }))).toBe(true);
+    expect(removable(slot({ entries: [], added: false }))).toBe(false);
+  });
+});
+
+describe('the schemes of values', () => {
+  it('knows the scheme of a term as the core writes it', () => {
+    expect(schemeOfTerm('BT-49')).toEqual({ list: 'electronicAddress', required: true });
+    expect(schemeOfTerm('BT-29')).toEqual({ list: 'identifier', required: false });
+    expect(schemeOfTerm('BT-1')).toBeUndefined();
+  });
+
+  it('offers as common only schemes of their list, each named in every language', () => {
+    for (const [list, codes] of Object.entries(COMMON_SCHEMES) as [
+      keyof typeof SCHEME_CODES,
+      readonly string[],
+    ][]) {
+      for (const code of codes) {
+        expect(SCHEME_CODES[list]).toContain(code);
+        for (const messages of Object.values(MESSAGES)) {
+          expect(Object.hasOwn(messages, `draft.scheme.${list}.${code}`), code).toBe(true);
+        }
+      }
+    }
   });
 });

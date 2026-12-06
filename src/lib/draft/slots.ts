@@ -20,6 +20,8 @@ import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import schemeCodes from '#lib/ipc/bindings/scheme-codes.json';
+import schemeLists from '#lib/ipc/bindings/scheme-lists.json';
 
 import { editRefusalMessage, pageOf } from './summary.ts';
 
@@ -107,6 +109,46 @@ export function candidatesOf(slot: DraftSlot): readonly DraftEntry[] {
   return slot.entries.length > 1 ? slot.entries : [];
 }
 
+/** A list of schemes, as the core names it: of electronic addresses or of identifiers. */
+export type SchemeList = keyof typeof schemeCodes;
+
+/** Every scheme the standard allows, by its list, as the core writes them. */
+export const SCHEME_CODES: Readonly<Record<SchemeList, readonly string[]>> = schemeCodes;
+
+/**
+ * The schemes most invoices use, offered first and named in the choice: an
+ * email address, the Leitweg-ID, the German VAT number, a GLN and a DUNS
+ * number. Every other scheme of the list is offered by its code.
+ */
+export const COMMON_SCHEMES: Readonly<Record<SchemeList, readonly string[]>> = {
+  electronicAddress: ['EM', '0204', '9930', '0088', '0060'],
+  identifier: ['0088', '0060', '0204'],
+};
+
+/** The scheme a business term names beside its value: from which list, and whether it must. */
+export interface TermScheme {
+  readonly list: SchemeList;
+  readonly required: boolean;
+}
+
+const TERM_SCHEMES: Readonly<Record<string, TermScheme>> = schemeLists as Record<
+  string,
+  TermScheme
+>;
+
+/**
+ * The scheme a business term names beside its value, as the core writes it.
+ *
+ * | Term     | Scheme                                     |
+ * | -------- | ------------------------------------------ |
+ * | `BT-49`  | electronic address, required               |
+ * | `BT-29`  | identifier, optional                       |
+ * | `BT-1`   | none                                       |
+ */
+export function schemeOfTerm(identifier: string): TermScheme | undefined {
+  return Object.hasOwn(TERM_SCHEMES, identifier) ? TERM_SCHEMES[identifier] : undefined;
+}
+
 /**
  * The scheme sent with a value typed into the field: the field holds only
  * the text, and a value typed over must not lose the scheme it is formed
@@ -162,6 +204,33 @@ export function originOf(slot: DraftSlot): RowOrigin | null {
 }
 
 /**
+ * Whether a place can be brought back to what was read from the PDF: only
+ * where something was read there.
+ *
+ * | Place                          | Restorable |
+ * | ------------------------------ | ---------- |
+ * | a value was read there         | yes        |
+ * | nothing was read there         | no         |
+ */
+export function restorable(slot: DraftSlot): boolean {
+  return slot.read !== null;
+}
+
+/**
+ * Whether a place can be deleted from the draft: one with a value, or one
+ * the user added. An empty place that was not added is no field to delete.
+ *
+ * | Place                          | Removable |
+ * | ------------------------------ | --------- |
+ * | holds a value                  | yes       |
+ * | empty, added by the user       | yes       |
+ * | empty, not added               | no        |
+ */
+export function removable(slot: DraftSlot): boolean {
+  return slot.entries.length > 0 || slot.added;
+}
+
+/**
  * The pages, counted from one, the value of a row was found on. A value the
  * user typed was found on no page: its place is marked where the values read
  * there were found. Several values each name their own page.
@@ -177,6 +246,25 @@ export function pagesOf(slot: DraftSlot): string {
   }
   const pages = (slot.read ?? []).map(pageOf).filter((page) => page !== '');
   return [...new Set(pages)].join(PAGE_SEPARATOR);
+}
+
+/**
+ * Whether an answer of the core puts a change into what is shown: a change
+ * made, for the draft still shown, and not older than what is shown.
+ *
+ * | Answer                                   | Shown            | Takes |
+ * | ---------------------------------------- | ---------------- | ----- |
+ * | changed, the same draft, as new or newer | that draft       | yes   |
+ * | changed, the same draft, older           | a later revision | no    |
+ * | changed, for another draft               | another draft    | no    |
+ * | refused or superseded                    | any              | no    |
+ */
+export function takes(shown: Shown, sentFor: number, outcome: EditOutcome): boolean {
+  return (
+    sentFor === shown.draft.id &&
+    outcome.kind === 'changed' &&
+    outcome.draft.revision >= shown.draft.revision
+  );
 }
 
 /**
@@ -197,7 +285,7 @@ export function answered(shown: Shown, key: string, sentFor: number, outcome: Ed
   }
   switch (outcome.kind) {
     case 'changed': {
-      if (outcome.draft.revision < shown.draft.revision) {
+      if (!takes(shown, sentFor, outcome)) {
         return shown;
       }
       const problems = new Map(shown.problems);

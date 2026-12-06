@@ -113,7 +113,25 @@
      that leaves whole pixels around it, so that it stands sharp. What keeps
      the place of such a button is as wide. */
   --icon-button-size: calc(var(--icon-size-md) + 2 * var(--space-xs) + 2 * var(--border-width));
+  /* The room between buttons side by side, the same wherever they stand: a
+     small one between buttons of an icon, alone or above their name (the
+     toolbars, the ribbon, the buttons beside a field, the head of the
+     outline), and a wider one between buttons with text, as below a dialog. */
+  --icon-button-gap: var(--space-xs);
+  --button-gap: var(--space-sm);
   --icon-button-drawing: 20px;
+  /* A small button of an icon alone, in the bar of the window beside the
+     tabs, at the measures of the model: 22 px square, its drawing 16 px. */
+  --icon-button-small-size: 22px;
+  --icon-button-small-drawing: var(--icon-size-sm);
+  /* A small button with text, in the status bar: the bar keeps 3 px above
+     and below it, and it keeps 6 px of room beside its text. */
+  --status-bar-inset: 3px;
+  --button-small-height: calc(var(--status-bar-height) - 2 * var(--status-bar-inset));
+  --button-small-inset: 6px;
+  /* The status bar at the bottom of the window (StatusBar.svelte): a little
+     higher than the model draws it, so that its larger letters stand out. */
+  --status-bar-height: 28px;
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above
@@ -123,7 +141,9 @@
      opens in the top layer of the browser (showModal), above all of these. */
   /* The bar of an area that scrolls lies over its content, below all else. */
   --layer-scroll-bar: 1;
-  --layer-menu: calc(var(--layer-scroll-bar) + 1);
+  /* The edges of a dialog that is dragged, over the bars inside it. */
+  --layer-grip: calc(var(--layer-scroll-bar) + 1);
+  --layer-menu: calc(var(--layer-grip) + 1);
   --layer-popover: calc(var(--layer-menu) + 1);
   --layer-tooltip: calc(var(--layer-popover) + 1);
 
@@ -132,12 +152,28 @@
 
   --dialog-width: 40rem;
 
+  /* The edges of a dialog that is dragged larger: how far in from the border
+     the pointer finds an edge, and how long a corner is along each side. */
+  --dialog-grip-reach: var(--space-xs);
+  --dialog-grip-corner: var(--space-md);
+
+  /* The tab of the open document in the bar (DocumentTab.svelte), at the
+     measures of the model: 26 px high, its name 10 px in and cut at 160 px,
+     at least 72 px wide; its × a square of 16 px whose middle stands 13 px
+     from the end. */
+  --document-tab-height: 26px;
+  --document-tab-inset: 10px;
+  --document-tab-name-most: 160px;
+  --document-tab-least: 72px;
+  --document-tab-close: 16px;
+  --document-tab-close-inset: 5px;
+  --document-tab-gap: var(--space-xs);
+
   /* The settings (SettingsDialog.svelte), at the measures of the model: a
-     window of 880 px, a column of pages of 188 px with rows of 32 px, rows
-     of a setting of 28 px, 14 px apart, their names in a column of 150 px;
-     titles of sections in small capitals, spaced a little. */
-  --settings-width: 55rem;
-  --settings-height: 36rem;
+     window of 880 px (its size is a setting, settings.rs), a column of
+     pages of 188 px with rows of 32 px, rows of a setting of 28 px, 14 px
+     apart, their names in a column of 150 px; titles of sections in small
+     capitals, spaced a little. */
   --settings-nav-width: 11.75rem;
   --settings-nav-row-height: 2rem;
   --settings-row-height: 1.75rem;
@@ -145,6 +181,15 @@
   --settings-label-width: 9.375rem;
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
+  /* A tree (Tree.svelte), as the model sets one: the height of a row, how far
+     the first row stands in and each depth further, and the bars down the
+     side of the row the user is at and of the rows that lead to it. */
+  --tree-row-height: 1.625rem;
+  --tree-inset: var(--space-xxs);
+  --tree-indent: 0.875rem;
+  --tree-bar-here: 3px;
+  --tree-bar-branch: 2px;
+  --tree-bar-branch-opacity: 0.4;
   /* How far a section within a section stands in from the line down its
      side: one step of a list within a list, as the model indents. */
   --section-indent: var(--space-md);
@@ -224,6 +269,12 @@
      its fields do not run into the gutter or the edge of the window. */
   --form-inset: 1.5rem;
 
+  /* A field that sends a value shows so at its end (FieldMark.svelte): a
+     turning circle while it waits, a tick once its owner took the value,
+     for as long as a glance needs. */
+  --field-sending-turn: 800ms;
+  --field-taken-time: 1500ms;
+
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
      second, the pause desktop systems commonly wait before a tooltip. The
      same pause on focus keeps tabbing through a table from flashing a hint
@@ -258,6 +309,15 @@
   --split-reach: 2px;
   --pdf-pane-min-width: 240px;
   --form-pane-min-width: 360px;
+  /* The least width of the outline beside them: wide enough for a short name
+     at the third depth. */
+  --outline-pane-min-width: 160px;
+  /* The least width of the search field above the outline; where the outline
+     is narrower, the buttons beside it go below it. */
+  --outline-search-least: 8rem;
+  /* The width of the choice of a scheme before a value: its code, such as
+     "0204", and the arrow of the list; the names show in the open list. */
+  --scheme-choice-width: 6.5rem;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 30rem;
@@ -270,6 +330,25 @@
 /* Colours that are the same in both appearances, set once for both. */
 :root,
 :root[data-theme='dark'] {
+  /* The grounds of the tones, as the status bar takes them: their ink, faint
+     on the ground of the toolbars, in either theme. */
+  --tone-ground-share: 14%;
+  --color-danger-ground: color-mix(
+    in srgb,
+    var(--color-danger) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-warning-ground: color-mix(
+    in srgb,
+    var(--color-warning) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-success-ground: color-mix(
+    in srgb,
+    var(--color-success) var(--tone-ground-share),
+    var(--color-ground)
+  );
+
   /* A page of a PDF is paper, white in the dark appearance as well. */
   --color-paper: #ffffff;
   /* The colours a mark on a page of the PDF can take (settings): each as a
@@ -292,6 +371,9 @@
      settings chose (marks.ts sets them on the root). */
   --color-pdf-mark-fill: var(--color-mark-yellow-fill);
   --color-pdf-mark-frame: var(--color-mark-orange-frame);
+
+  /* What a search found in a list, as on a page: the yellow of the highlighter. */
+  --color-search-found: var(--color-mark-yellow-fill);
 }
 
 :root[data-theme='dark'] {

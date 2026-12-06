@@ -10,10 +10,13 @@
 // | dragged                            | follows the pointer, once a frame      |
 // | Escape while dragged               | back to where the drag began           |
 // | a double click                     | back to where it started               |
+// | least widths given, then changed,  | its bounds measured anew, the grid of  |
+// | then none given                    | the same width                         |
 
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, unmount, untrack } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
+import { MAIN_BUTTON } from './pointer.ts';
 import { SPLIT_SETTLE_MS } from './split.ts';
 import Splitter from './Splitter.svelte';
 
@@ -25,6 +28,8 @@ let grid: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 // The shares the splitter set, followed as the page follows them.
 let shares = $state<number[]>([]);
+// The least widths given to the splitter, none at first.
+let given = $state<{ first: number; second: number }>();
 let frames: FrameRequestCallback[];
 // The shares the splitter reported as set.
 let settled: number[] = [];
@@ -72,13 +77,20 @@ function press(key: string): void {
 
 function pointer(type: string, clientX: number): void {
   separator().dispatchEvent(
-    new PointerEvent(type, { clientX, button: 0, pointerId: 1, bubbles: true, cancelable: true }),
+    new PointerEvent(type, {
+      clientX,
+      button: MAIN_BUTTON,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+    }),
   );
   flushSync();
 }
 
 beforeEach(() => {
   shares = [];
+  given = undefined;
   settled = [];
   frames = [];
   grid = document.createElement('div');
@@ -102,7 +114,8 @@ beforeEach(() => {
         watched = report;
       }
       observe(): void {
-        this.report();
+        // A window reports later, outside what the splitter follows.
+        untrack(this.report);
       }
       disconnect(): void {
         // Nothing to let go of.
@@ -114,6 +127,9 @@ beforeEach(() => {
     props: {
       label: 'Width',
       home: HOME,
+      get least() {
+        return given;
+      },
       onsettle: (share: number) => {
         settled.push(share);
       },
@@ -222,5 +238,23 @@ describe('Splitter', () => {
     flushSync();
     expect(shares.at(-1)).toBeCloseTo(HOME);
     expect(settled.at(-1)).toBeCloseTo(HOME);
+  });
+});
+
+describe('Splitter with least widths given', () => {
+  it('measures its bounds anew when they change, though the grid keeps its width', () => {
+    const free = separator().getAttribute('aria-valuemax');
+    given = { first: 100, second: 600 };
+    flushSync();
+    expect(separator().getAttribute('aria-valuemax')).toBe('40');
+
+    given = { first: 100, second: 300 };
+    flushSync();
+    expect(separator().getAttribute('aria-valuemax')).toBe('70');
+
+    // None given any more: the bounds are those of the tokens again.
+    given = undefined;
+    flushSync();
+    expect(separator().getAttribute('aria-valuemax')).toBe(free);
   });
 });

@@ -46,6 +46,25 @@ pub enum Ending {
     WebViewLost,
 }
 
+/// Opens the backups of drafts, in a folder of their own in the data folder
+/// (without one, nothing is backed up), and looks at the draft held every
+/// tick from then on.
+fn start_backups(app: &tauri::App) {
+    let folder = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|folder| folder.join(drafting::backup::BACKUP_FOLDER));
+    app.manage(drafting::backup::Backups::open(folder));
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(drafting::backup::TICK);
+            commands::back_up(&handle);
+        }
+    });
+}
+
 /// Builds the application and runs it until the last window closes or the
 /// user interface is lost. If `file` names a file, the window checks it as
 /// soon as it is up.
@@ -70,6 +89,12 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(commands::StartFile::new(file))
         .manage(drafting::session::DraftSession::default())
         .manage(drafting::pages::DrawingTurns::default())
+        .manage(commands::CloseGuard::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                commands::on_close_requested(window, api);
+            }
+        })
         .register_asynchronous_uri_scheme_protocol(commands::PAGE_SCHEME, commands::answer_page)
         .register_asynchronous_uri_scheme_protocol(
             preview::PREVIEW_SCHEME,
@@ -83,8 +108,16 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::check_recent,
             commands::check_start_file,
             commands::close_window,
+            commands::close_window_anyway,
+            commands::close_asked_heard,
+            commands::backups_left,
+            commands::recover_backup,
+            commands::discard_backup,
+            commands::close_draft,
+            commands::set_window_title,
             commands::discard_draft_occurrence,
             commands::draft_invoice,
+            commands::save_draft,
             commands::draft_recent,
             commands::forget_all_recent,
             commands::forget_recent,
@@ -124,13 +157,28 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
                 .ok()
                 .map(|folder| folder.join(settings::SETTINGS_FILE));
             app.manage(settings::SettingsStore::load(settings));
+            start_backups(app);
             Ok(watch_at_setup.start(app.handle())?)
         })
         .build(tauri::generate_context!())?;
 
     // The status the event loop names is not looked at: how the run ended is
     // what the watch saw.
-    let _status = app.run_return(|_, _| {});
+    // Command and Q on macOS ends the program without closing the window
+    // first: it is asked about as closing the window is, while the window is
+    // there to ask. An end the program asks for itself, with a code, is not;
+    // nor one after the last window is gone, which nothing could answer.
+    let _status = app.run_return(|app, event| {
+        if let tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+            && !app.webview_windows().is_empty()
+            && commands::keeps_open(app)
+        {
+            api.prevent_exit();
+        }
+    });
+
     Ok(if watch.web_view_lost() {
         Ending::WebViewLost
     } else {

@@ -8,6 +8,7 @@
 //! where a value came from.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use doc2einvoice_model::{Draft, Entry};
@@ -25,6 +26,9 @@ pub struct Held {
     pub file_name: String,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
+    /// The PDF as it was read, kept whole, so that a draft is saved with it
+    /// whether its pages can be drawn or not.
+    pub source: Arc<Vec<u8>>,
     /// The file as it was read, to draw its pages from; none where it was
     /// not kept, as in tests of the draft alone.
     pub original: Option<Arc<Original>>,
@@ -44,23 +48,45 @@ pub struct Held {
     /// How often the draft was changed since it was read: its values or its
     /// profile.
     pub revision: u64,
+    /// The draft file the draft was saved to or opened from last; none while
+    /// it was never saved.
+    pub saved_as: Option<PathBuf>,
+    /// The revision the draft had when it was saved or opened from a draft
+    /// file last; that of a draft just read while it was never saved. A
+    /// draft of another revision has changes that are not saved.
+    pub saved_revision: u64,
 }
 
 impl Held {
-    /// A draft just read from the file named, not changed yet, written for
-    /// the profile every draft starts with.
+    /// A draft just read from the PDF named, given as it was read, not
+    /// changed yet, written for the profile every draft starts with.
     #[must_use]
-    pub const fn read_from(file_name: String, pages: Vec<DraftPage>, draft: Draft) -> Self {
+    pub const fn read_from(
+        file_name: String,
+        source: Arc<Vec<u8>>,
+        pages: Vec<DraftPage>,
+        draft: Draft,
+    ) -> Self {
         Self {
             file_name,
             pages,
+            source,
             original: None,
             draft,
             read: BTreeMap::new(),
             added: BTreeSet::new(),
             profile: DEFAULT_PROFILE,
             revision: FIRST_REVISION,
+            saved_as: None,
+            saved_revision: FIRST_REVISION,
         }
+    }
+
+    /// Whether the draft has changes that are not saved: changes since it
+    /// was saved or opened, or, if it never was, since it was read.
+    #[must_use]
+    pub const fn unsaved(&self) -> bool {
+        self.revision != self.saved_revision
     }
 
     /// The draft with the file it was read from, kept to draw its pages.
@@ -172,6 +198,35 @@ impl DraftSession {
         latest
     }
 
+    /// Whether a draft is held: closing the window may lose what was
+    /// entered into it.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        self.state().held.is_some()
+    }
+
+    /// The draft that is held, with what names it, if one is.
+    #[must_use]
+    pub fn latest_held(&self) -> Option<(DraftId, Held)> {
+        let state = self.state();
+        state.held.clone().map(|held| (DraftId(state.latest), held))
+    }
+
+    /// What names the draft held, if one is.
+    #[must_use]
+    pub fn held_id(&self) -> Option<DraftId> {
+        let state = self.state();
+        state.held.as_ref().map(|_| DraftId(state.latest))
+    }
+
+    /// Lets go of the draft named, if it is the one held: its tab was closed.
+    pub fn let_go(&self, id: DraftId) {
+        let mut state = self.state();
+        if state.latest == id.0 {
+            state.held = None;
+        }
+    }
+
     /// The draft that is held, if one is.
     #[must_use]
     pub fn held(&self) -> Option<Held> {
@@ -226,12 +281,15 @@ mod tests {
 
     use doc2einvoice_validation::Profile;
 
+    use std::sync::Arc;
+
     use super::{DraftSession, FIRST_REVISION, Held};
     use crate::drafting::conversion::DEFAULT_PROFILE;
 
     fn held(file_name: &str) -> Held {
         Held::read_from(
             file_name.to_owned(),
+            Arc::default(),
             Vec::new(),
             Draft {
                 entries: vec![Entry::new(bt::INVOICE_NUMBER, file_name, Origin::Rule)],

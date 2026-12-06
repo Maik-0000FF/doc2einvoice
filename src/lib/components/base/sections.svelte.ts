@@ -32,3 +32,26 @@ export function openSections(keys: readonly string[]): void {
     setSectionOpen(key, true);
   }
 }
+
+/** What finds the sections within an element, and the heading that opens one. */
+const SECTION = '[data-section-key]';
+const SECTION_HEADING = '[aria-expanded]';
+
+/**
+ * Gives the heading of the section with a key the focus: the section is
+ * scrolled into view, and its owner hears that the user came to it. Returns
+ * whether a section took it.
+ *
+ * | Sections within the element          | Done                       |
+ * | ------------------------------------ | -------------------------- |
+ * | one has the key                      | its heading focused: true  |
+ * | none has it, or there is no element  | nothing: false             |
+ */
+export function focusSection(within: Element | undefined, key: string): boolean {
+  const section = [...(within?.querySelectorAll<HTMLElement>(SECTION) ?? [])].find(
+    (each) => each.dataset['sectionKey'] === key,
+  );
+  const heading = section?.querySelector<HTMLElement>(SECTION_HEADING);
+  heading?.focus();
+  return heading !== null && heading !== undefined;
+}

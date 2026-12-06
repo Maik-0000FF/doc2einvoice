@@ -37,6 +37,9 @@
         system:
         let
           pkgs = import nixpkgs { inherit system; };
+          # The manifest of the interface, which names the engines of the
+          # tests in a real browser and how the shell tells their version.
+          manifest = lib.importJSON ./package.json;
           inherit (pkgs) lib;
 
           # Libraries the WebView links at build time and loads at run time.
@@ -78,6 +81,45 @@
               ICD.library_path = "${pkgs.mesa}/lib/libEGL_mesa.so.0";
             }
           );
+
+          # The browsers the tests in a real browser run in, as package.json
+          # names them in `config.browserEngines`. Playwright cannot start the
+          # browsers it downloads itself on NixOS, so they come from here. They
+          # must be the ones the version of `playwright` in package.json
+          # expects; tools/browser-setup.ts compares the two before the
+          # tests in a real browser and names a difference, which a
+          # `nix flake update` brings about. vite.config.ts checks the list
+          # of engines when it loads.
+          inherit (manifest.config) browserEngines;
+          # Which switches of the browsers of nixpkgs bring each engine. A
+          # name of package.json this does not know stops the shell, instead
+          # of leaving its engine without a browser.
+          engineSwitches = {
+            chromium = [
+              "withChromium"
+              "withChromiumHeadlessShell"
+            ];
+            firefox = [ "withFirefox" ];
+            webkit = [ "withWebkit" ];
+          };
+          # Every engine package.json knows of must have its switches here, the
+          # ones the tests run in among them.
+          unknownEngines = lib.filter (engine: !(engineSwitches ? ${engine})) (
+            lib.unique (manifest.config.playwrightEngines ++ browserEngines)
+          );
+          switchesOn = lib.concatMap (engine: engineSwitches.${engine}) browserEngines;
+          playwrightBrowsers =
+            if unknownEngines != [ ] then
+              throw "package.json names engines this shell cannot bring: ${lib.concatStringsSep ", " unknownEngines}. Take them out of config.playwrightEngines, or give them their switches in engineSwitches."
+            else
+              pkgs.playwright-driver.browsers.override (
+                lib.genAttrs (lib.concatLists (lib.attrValues engineSwitches)) (
+                  switch: lib.elem switch switchesOn
+                )
+                // {
+                  withFfmpeg = false;
+                }
+              );
         in
         {
           default = pkgs.mkShell {
@@ -104,6 +146,11 @@
             __EGL_VENDOR_LIBRARY_FILENAMES = "${eglVendorFile}";
             LIBGL_DRIVERS_PATH = "${pkgs.mesa}/lib/dri";
             GBM_BACKENDS_PATH = "${pkgs.mesa}/lib/gbm";
+
+            PLAYWRIGHT_BROWSERS_PATH = "${playwrightBrowsers}";
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
+            PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
+            ${manifest.config.playwrightVersionVariable} = pkgs.playwright-driver.version;
 
             shellHook = ''
               export XDG_DATA_DIRS="${gsettingsSchemaDirs}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"

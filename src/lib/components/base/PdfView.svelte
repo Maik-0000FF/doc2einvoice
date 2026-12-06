@@ -467,7 +467,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         oncommit={(value: string) => {
           refused = false;
           goTo(Number(value));
-          return Promise.resolve();
+          // Answered at once: the field never waits here, so the current
+          // page typed back always reaches `onrevert` as unchanged.
+          return Promise.resolve(true);
         }}
       />
     </span>

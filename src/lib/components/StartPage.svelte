@@ -24,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     START_RAIL,
     START_TILES,
   } from '#lib/app/actions.ts';
-  import { formatAgo } from '#lib/i18n/format.ts';
+  import { formatAgo, nowInSeconds } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { previewImageUrl } from '#lib/ipc/page-image.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
@@ -73,7 +73,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let now = $state(nowSeconds());
   $effect(() => {
     const clock = setInterval(() => {
-      now = nowSeconds();
+      now = nowInSeconds();
     }, CLOCK_TICK_MS);
     return () => {
       clearInterval(clock);

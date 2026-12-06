@@ -34,6 +34,29 @@ describe('Button with an icon only', () => {
     expect(button?.querySelector('svg.app-icon')).not.toBeNull();
     expect(button?.getAttribute('aria-label')).toBe('Larger');
     expect(button?.textContent.trim()).toBe('');
+    expect(button?.classList.contains('control-button--small')).toBe(false);
+  });
+
+  it('is small and flat where it stands in the bar of the window', () => {
+    component = mount(Button, { target, props: { icon: ZoomIn, label: 'Larger', size: 'small' } });
+    flushSync();
+    const button = target.querySelector('button');
+    expect(button?.classList.contains('control-button--small')).toBe(true);
+    expect(button?.classList.contains('control-button--small-icon')).toBe(true);
+  });
+
+  it('is small with its text as well, though not square', () => {
+    component = mount(Button, {
+      target,
+      props: {
+        size: 'small',
+        children: createRawSnippet(() => ({ render: () => '<span>Problems: 3</span>' })),
+      },
+    });
+    flushSync();
+    const button = target.querySelector('button');
+    expect(button?.classList.contains('control-button--small')).toBe(true);
+    expect(button?.classList.contains('control-button--small-icon')).toBe(false);
   });
 });
 

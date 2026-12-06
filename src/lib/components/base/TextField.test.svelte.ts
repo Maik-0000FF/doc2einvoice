@@ -36,7 +36,7 @@ interface Owner {
   value: string;
   disabled: boolean;
   /** Its answer to a report, set by each case before the user acts. */
-  answer: (text: string) => Promise<void>;
+  answer: (text: string) => Promise<boolean>;
 }
 
 let target: HTMLElement;
@@ -48,7 +48,7 @@ function setup(): { field: HTMLInputElement; owner: Owner } {
   const owner: Owner = $state({
     value: OLD,
     disabled: false,
-    answer: () => Promise.resolve(),
+    answer: () => Promise.resolve(false),
   });
   component = mount(TextField, {
     target,
@@ -104,24 +104,24 @@ async function settle(): Promise<void> {
 const SETTLE_ROUNDS = 3;
 
 // An owner that takes every text over.
-function takesOver(owner: Owner): (text: string) => Promise<void> {
+function takesOver(owner: Owner): (text: string) => Promise<boolean> {
   return (text) => {
     owner.value = text;
-    return Promise.resolve();
+    return Promise.resolve(true);
   };
 }
 
 // An answer the case lets arrive when it wants to.
-function held(): { answer: () => Promise<void>; arrive: () => void } {
-  let arrive = (): void => undefined;
-  const answer = (): Promise<void> =>
+function held(): { answer: () => Promise<boolean>; arrive: (took?: boolean) => void } {
+  let arrive: (took: boolean) => void = () => undefined;
+  const answer = (): Promise<boolean> =>
     new Promise((resolve) => {
       arrive = resolve;
     });
   return {
     answer,
-    arrive: () => {
-      arrive();
+    arrive: (took = false) => {
+      arrive(took);
     },
   };
 }
@@ -257,7 +257,7 @@ describe('TextField', () => {
     const first = held();
     owner.answer = (text) => {
       owner.value = text;
-      return text === NEW ? first.answer() : Promise.resolve();
+      return text === NEW ? first.answer() : Promise.resolve(true);
     };
     type(field, NEW);
     press(field, 'Enter');
@@ -297,7 +297,7 @@ describe('TextField with a shown form', () => {
     const owner: Owner = $state({
       value: '1234.50',
       disabled: false,
-      answer: () => Promise.resolve(),
+      answer: () => Promise.resolve(false),
     });
     component = mount(TextField, {
       target,
@@ -316,7 +316,7 @@ describe('TextField with a shown form', () => {
         oncommit: (value: string) => {
           reported.push(value);
           owner.value = value;
-          return Promise.resolve();
+          return Promise.resolve(true);
         },
       },
     });
@@ -372,7 +372,7 @@ describe('TextField when what was typed is given up', () => {
         onrevert: (how: string) => {
           reverted.push(how);
         },
-        oncommit: () => Promise.resolve(),
+        oncommit: () => Promise.resolve(false),
       },
     });
     flushSync();

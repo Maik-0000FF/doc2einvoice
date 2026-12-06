@@ -7,5 +7,12 @@
   "markFrameShown": true,
   "markFrame": "orange",
   "pdfSide": "left",
-  "pdfShare": 400
+  "pdfShare": 400,
+  "outlineShown": true,
+  "outlineSide": "left",
+  "outlineShare": 180,
+  "enterKey": "take",
+  "autoBackup": true,
+  "settingsWidth": 880,
+  "settingsHeight": 576
 }

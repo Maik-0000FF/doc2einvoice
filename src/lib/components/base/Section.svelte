@@ -149,6 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   aria-labelledby="{id}-title"
   aria-current={current ? 'true' : undefined}
   data-section={onenter === undefined ? '' : ENTERABLE}
+  data-section-key={key}
   bind:this={root}
   onpointerdown={(event) => {
     if (event.target instanceof Element && event.target.closest(SECTION) === root) {
@@ -222,10 +223,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     outline-offset: var(--section-current-reach);
   }
 
+  /* The heading, the mark of its help and the button that discards it stand
+     as far apart as buttons beside each other. */
   .section__head {
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--icon-button-gap);
     margin: 0;
   }
 

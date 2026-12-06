@@ -53,6 +53,33 @@ export function itemsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuItem<Id>[] {
   });
 }
 
+/**
+ * The entries with what each item stands for turned into another kind, as
+ * where a menu holds the entries of another among its own; every item
+ * disabled where `disabled` says so, as while nothing can be done.
+ */
+export function mapEntries<From, To>(
+  entries: readonly MenuEntry<From>[],
+  to: (id: From) => To,
+  disabled = false,
+): MenuEntry<To>[] {
+  const item = (each: MenuItem<From>): MenuItem<To> => ({
+    ...each,
+    id: to(each.id),
+    disabled: disabled || each.disabled,
+  });
+  return entries.map((entry): MenuEntry<To> => {
+    switch (entry.kind) {
+      case 'item':
+        return item(entry);
+      case 'group':
+        return { ...entry, items: entry.items.map(item) };
+      default:
+        return entry;
+    }
+  });
+}
+
 /** What the menu shows: closed, or open with the focus on an entry. */
 export interface MenuState {
   readonly open: boolean;

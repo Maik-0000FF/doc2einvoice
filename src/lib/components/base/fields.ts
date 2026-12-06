@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The fields of a form (Field.svelte) as another part finds them: a field is
+// marked with what its owner tells it apart by (`mark`, written as
+// `data-field`), and its control takes the focus. What shows a field from
+// outside, such as a menu that adds one or a list that leads to one, goes
+// through here, so that how a field is found is said once.
+
+/** What finds the fields within an element. */
+const FIELD = '[data-field]';
+/** What finds the control of a field. */
+const FIELD_CONTROL = 'input, select, textarea';
+
+/**
+ * What marks the control a field takes its value in (TextField.svelte). A
+ * field may hold another control before it, such as the choice of a scheme;
+ * the focus goes to the value all the same.
+ */
+export const FIELD_VALUE_ATTRIBUTE = 'data-field-value';
+const FIELD_VALUE = `[${FIELD_VALUE_ATTRIBUTE}]`;
+
+/** The control of a field that takes the focus: that of its value, else its first. */
+function controlOf(field: HTMLElement | undefined): HTMLElement | undefined {
+  return (
+    field?.querySelector<HTMLElement>(FIELD_VALUE) ??
+    field?.querySelector<HTMLElement>(FIELD_CONTROL) ??
+    undefined
+  );
+}
+
+function fieldsIn(within: Element | undefined): HTMLElement[] {
+  return [...(within?.querySelectorAll<HTMLElement>(FIELD) ?? [])];
+}
+
+/**
+ * The position of the field with a mark among the fields within an element,
+ * counted from zero; -1 where no field has it.
+ */
+export function fieldPosition(within: Element | undefined, mark: string): number {
+  return fieldsIn(within).findIndex((field) => field.dataset['field'] === mark);
+}
+
+/**
+ * Gives the control of the field with a mark the focus. Returns whether a
+ * field took it.
+ *
+ * | Fields within the element          | Done                      |
+ * | ---------------------------------- | ------------------------- |
+ * | one has the mark                   | its control focused, the  |
+ * |                                    | field in view: true       |
+ * | none has it, or there is no element | nothing: false           |
+ * | the field has no control           | nothing: false            |
+ */
+export function focusMarkedField(within: Element | undefined, mark: string): boolean {
+  return focusOf(fieldsIn(within).find((field) => field.dataset['field'] === mark));
+}
+
+/**
+ * Gives the focus to the control of the field at a position, or of the last
+ * field where there are fewer: the field that took the place of one that
+ * went. Returns whether a field took it.
+ *
+ * | Position                           | Done                             |
+ * | ---------------------------------- | -------------------------------- |
+ * | of a field                         | its control focused, the field   |
+ * |                                    | in view: true                    |
+ * | beyond the last field              | the control of the last: true    |
+ * | negative, or there is no field     | nothing: false                   |
+ */
+export function focusFieldAt(within: Element | undefined, position: number): boolean {
+  const fields = fieldsIn(within);
+  return focusOf(position < 0 ? undefined : (fields[position] ?? fields.at(-1)));
+}
+
+// The control takes the focus, and the whole field is brought into view,
+// its name and what is said below it with it: the focus alone would bring
+// only the control and leave the rest cut off at the edge of the form. A
+// field higher than the form shows its control first.
+function focusOf(field: HTMLElement | undefined): boolean {
+  const control = controlOf(field);
+  if (field === undefined || control === undefined) {
+    return false;
+  }
+  control.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'nearest' });
+  control.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+
+/**
+ * Names now where the focus goes on from the field with a mark, and returns
+ * what moves it there later: to the first field after it, in the order of
+ * the form, whose control takes the focus. The fields after it are named
+ * now, as they stand when Enter is pressed; when it moves, the first of them
+ * still there and not disabled takes the focus, so that a field that left
+ * the form meanwhile, as one a filter hides once it is fixed, is passed
+ * over. Returns whether a field took the focus.
+ *
+ * | Fields after the one marked, at the moment it moves | Done                  |
+ * | --------------------------------------------------- | --------------------- |
+ * | the next one there, its control enabled             | its control focused,  |
+ * |                                                     | in view: true         |
+ * | the next one gone or disabled, a later one there    | that one: true        |
+ * | none named, or none of them left                    | nothing: false        |
+ * | the field marked not in the form when named         | nothing: false        |
+ */
+export function nextFieldOf(within: Element | undefined, mark: string): () => boolean {
+  const marks = fieldsIn(within).map((field) => field.dataset['field'] ?? '');
+  const position = marks.indexOf(mark);
+  const after = position < 0 ? [] : marks.slice(position + 1);
+  return () =>
+    after.some((next) => {
+      const field = fieldsIn(within).find((each) => each.dataset['field'] === next);
+      const control = controlOf(field);
+      return control !== undefined && !control.matches(':disabled') && focusOf(field);
+    });
+}

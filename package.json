@@ -7,7 +7,17 @@
   "author": "Maik-0000FF",
   "config": {
     "noticesDirectory": "src-tauri/gen/notices",
-    "bundledPackagesList": "bundled-packages.json"
+    "bundledPackagesList": "bundled-packages.json",
+    "playwrightEngines": [
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "browserEngines": [
+      "webkit",
+      "chromium"
+    ],
+    "playwrightVersionVariable": "NIX_PLAYWRIGHT_VERSION"
   },
   "imports": {
     "#lib/*": "./src/lib/*"
@@ -24,7 +34,9 @@
     "lint:style": "stylelint \"src/**/*.{css,svelte}\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "test": "vitest run --project logic --project components",
+    "test:browser": "vitest run --project browser",
+    "browsers:install": "node tools/install-browsers.ts",
     "rust:format": "cargo fmt --all",
     "rust:format:check": "cargo fmt --all --check",
     "rust:lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
@@ -37,7 +49,7 @@
     "sources:check": "tools/verify-sources.sh",
     "notices:check": "npm run build && cargo xtask notices --all-targets",
     "conformance:regenerate": "tools/regenerate-conformance.sh",
-    "verify": "npm run format:check && npm run lint && npm run lint:comments && npm run lint:style && npm run check && npm run test && npm run rust:format:check && npm run rust:lint && npm run bindings:clear && npm run rust:test && npm run bindings:check && npm run license:check"
+    "verify": "npm run format:check && npm run lint && npm run lint:comments && npm run lint:style && npm run check && npm run test && npm run rust:format:check && npm run rust:lint && npm run bindings:clear && npm run rust:test && npm run bindings:check && npm run license:check && npm run test:browser"
   },
   "dependencies": {
     "@lucide/svelte": "1.84.0",
@@ -50,11 +62,13 @@
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "@tauri-apps/cli": "^2",
     "@types/node": "^26.6.6",
+    "@vitest/browser-playwright": "5.1.2",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.14.0",
     "jsdom": "^31.0.1",
+    "playwright": "1.60.0",
     "postcss": "^8.5.34",
     "postcss-html": "^2.0.1",
     "prettier": "^3.10.1",
@@ -65,6 +79,6 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",
     "vite": "^8.0.16",
-    "vitest": "^5.1.1"
+    "vitest": "5.1.2"
   }
 }

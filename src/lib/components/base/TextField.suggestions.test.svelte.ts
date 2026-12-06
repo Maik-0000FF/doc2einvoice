@@ -27,9 +27,16 @@ let component: ReturnType<typeof mount> | undefined;
 let reported: string[];
 let reverted: string[];
 
+/** The owner that takes every value at once. */
+function takesAtOnce(text: string): Promise<boolean> {
+  reported.push(text);
+  return Promise.resolve(true);
+}
+
 function setup(
   entries: readonly { code: string; name?: string }[] = UNITS,
   hint?: string,
+  oncommit: (text: string) => Promise<boolean> = takesAtOnce,
 ): HTMLInputElement {
   component = mount(TextField, {
     target,
@@ -38,10 +45,7 @@ function setup(
       value: 'C62',
       hint,
       suggestions: { entries, label: LABEL, more: MORE },
-      oncommit: (text: string) => {
-        reported.push(text);
-        return Promise.resolve();
-      },
+      oncommit,
       onrevert: (how: string) => {
         reverted.push(how);
       },
@@ -93,6 +97,30 @@ afterEach(() => {
   }
   target.remove();
   outside.remove();
+});
+
+describe('TextField with suggestions and Escape', () => {
+  it('keeps the list closed when Escape brings the value back', () => {
+    const field = setup();
+    type(field, 'zzz');
+    press(field, 'Escape');
+    expect(field.value).toBe('C62');
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps the list closed when Escape brings the text sent back while it waits', () => {
+    const field = setup(UNITS, undefined, (text) => {
+      reported.push(text);
+      return new Promise<boolean>(() => undefined);
+    });
+    type(field, 'KGM');
+    press(field, 'Enter');
+    type(field, 'zzz');
+    press(field, 'Escape');
+    expect(reported).toEqual(['KGM']);
+    expect(field.value).toBe('KGM');
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+  });
 });
 
 describe('TextField with suggestions', () => {

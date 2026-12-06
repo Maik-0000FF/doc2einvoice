@@ -33,7 +33,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | holds the focus                      | button                            |
   // | opened from outside a second time    | what was remembered the first     |
   // | while open                           | time stays                        |
+  // | its entries change while open        | the focus on the entry the keys   |
+  // |                                      | are on, drawn anew; on the last   |
+  // |                                      | where fewer are left              |
+  // | its entries none while open          | closes, the focus back            |
+  //
+  // A context menu (`opensAt` given) has no button: its owner opens it from
+  // outside, at an element of its own, as a tree at the row a right click
+  // or a key asked at. It follows the table above, the button aside:
+  //
+  // | What happens                         | The context menu                  |
+  // | ------------------------------------ | --------------------------------- |
+  // | opened                               | its list below the element, as a  |
+  // |                                      | list below a button               |
+  // | closed, the focus going back         | to where it stood before, if that |
+  // |                                      | is still there, else to the       |
+  // |                                      | element, if that is still there   |
+  // | closed, neither is there any more    | nowhere: the owner, told that it  |
+  // |                                      | closed, hands it on               |
+  // | the window loses the focus           | closes, the focus back as after   |
+  // |                                      | Escape, so that coming back to    |
+  // |                                      | the window lands there            |
+  // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
+  import { untrack } from 'svelte';
 
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
@@ -49,10 +72,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opens = compact ? 'end' : 'start',
     badge,
     layout = 'row',
+    size = 'normal',
     hint,
     disabled = false,
+    opensAt,
     entries,
     onchoose,
+    onclose,
   }: {
     /** The text of the button, or its name and hint where it shows the icon only. */
     label: string;
@@ -69,6 +95,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     badge?: number | undefined;
     /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
     layout?: 'row' | 'stacked';
+    /** How large its button is, as that of a button (Button.svelte). */
+    size?: 'normal' | 'small';
     /**
      * What the menu is for, shown as a hint of a button with a text; for a
      * button that shows its icon only, what its hint says in place of its
@@ -77,8 +105,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
+    /**
+     * The element of the owner a context menu opens at, in place of a
+     * button of its own; its name is then the name of its list.
+     */
+    opensAt?: HTMLElement | undefined;
     entries: readonly MenuEntry<Id>[];
     onchoose: (id: Id) => void;
+    /**
+     * Told once the menu closed, whatever closed it: after the focus went
+     * back where it goes back, and after an entry chosen was done.
+     */
+    onclose?: (() => void) | undefined;
   } = $props();
 
   const menuId = $props.id();
@@ -106,13 +144,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // key: it goes back there, not to the button, which may stand far from it.
   let cameFrom: HTMLElement | undefined;
 
-  function close(back: boolean): void {
+  function close(back: boolean, told = true): void {
     open = false;
     at = -1;
     const origin = cameFrom;
     cameFrom = undefined;
     if (back) {
-      (origin?.isConnected === true ? origin : button)?.focus();
+      giveBack(origin);
+    }
+    if (told) {
+      onclose?.();
+    }
+  }
+
+  // The focus back where it stood before, else on the button, or for a
+  // context menu on its element, while that is still there.
+  function giveBack(origin: HTMLElement | undefined): void {
+    if (origin?.isConnected === true) {
+      origin.focus();
+    } else if (opensAt === undefined) {
+      button?.focus();
+    } else if (opensAt.isConnected) {
+      opensAt.focus();
     }
   }
 
@@ -124,10 +177,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Opens the menu with the focus on its first entry, as a context menu does. */
-  export function openMenu(): void {
+  /**
+   * Opens the menu with the focus on its first entry, as a context menu does.
+   * Returns whether it opened: not while it is disabled or has no entry.
+   */
+  export function openMenu(): boolean {
     if (disabled || items.length === 0) {
-      return;
+      return false;
     }
     // Where the focus stood counts only while the menu is still closed, and
     // only where an element held it: opened a second time the focus is in
@@ -140,6 +196,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           : undefined;
     }
     show(0);
+    return true;
   }
 
   function choose(position: number): void {
@@ -148,14 +205,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     if (item.check === undefined) {
-      close(true);
+      close(true, false);
+      onchoose(item.id);
+      onclose?.();
+      return;
     }
     onchoose(item.id);
   }
 
-  // The entry the keys are on takes the focus, once it is drawn.
+  // Entries that change while the menu is open: the keys stay on the last
+  // where fewer are left, and a menu left without one closes.
+  $effect.pre(() => {
+    if (!open) {
+      return;
+    }
+    const count = items.length;
+    untrack(() => {
+      if (count === 0) {
+        close(true);
+      } else if (at >= count) {
+        at = count - 1;
+      }
+    });
+  });
+
+  // The entry the keys are on takes the focus, once it is drawn, and again
+  // when the entries are drawn anew.
   $effect(() => {
-    if (open && at >= 0) {
+    if (open && at >= 0 && items.length > 0) {
       list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
@@ -231,8 +308,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The keys of button and entries both reach the menu here. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="menu" bind:this={root} {onkeydown}>
-  {#if compact}
+<div
+  class="menu"
+  class:menu--context={opensAt !== undefined}
+  bind:this={root}
+  {onkeydown}
+  oncontextmenu={(event: MouseEvent) => {
+    if (opensAt !== undefined) {
+      event.preventDefault();
+    }
+  }}
+>
+  {#if opensAt !== undefined}
+    <!-- A context menu: opened from outside, no button. -->
+  {:else if compact}
     <Button
       bind:this={button}
       {icon}
@@ -248,6 +337,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {icon}
       {badge}
       {layout}
+      {size}
       {hint}
       {disabled}
       menu={{ id: menuId, open }}
@@ -260,13 +350,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     kind="menu"
     tag="ul"
     {open}
-    anchor={root}
+    anchor={opensAt ?? root}
     align={opens}
     around={root}
     escape={false}
     onclose={(closing: Closing) => {
       if (open) {
-        close(closing.back);
+        // A context menu stands in no place of its own to come back to: the
+        // window coming back lands where its menu was asked at.
+        close(closing.back || (opensAt !== undefined && closing.why === 'blur'));
       }
     }}
     bind:element={list}
@@ -307,6 +399,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      higher than a button beside it in a toolbar. */
   .menu {
     display: inline-flex;
+  }
+
+  /* A context menu has no button: it takes no place of its own, its list
+     stands at the element of its owner. */
+  .menu--context {
+    display: contents;
   }
 
   /* An entry at rest; under the pointer, with the focus of the keyboard and

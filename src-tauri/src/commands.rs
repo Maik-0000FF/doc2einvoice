@@ -14,10 +14,15 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use tauri::http::{Response, StatusCode};
-use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder, WebviewWindow};
+use tauri::{
+    AppHandle, CloseRequestApi, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder,
+    WebviewWindow, Window,
+};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -26,12 +31,15 @@ use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::drafting;
+use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
+use crate::drafting::saved;
 use crate::drafting::session::{DraftId, DraftSession};
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
+    SaveFailure, SaveOutcome,
 };
 use crate::notices;
 use crate::preview::{self, Previews};
@@ -45,6 +53,9 @@ const INVOICE_FILE_KIND: &str = "XML";
 /// The kind of file the dialog offers to read an invoice from, as it names
 /// it.
 const PDF_FILE_KIND: &str = "PDF";
+
+/// The kind of file a draft is saved to, as the dialogs name it.
+const DRAFT_FILE_KIND: &str = "doc2einvoice";
 
 /// What became of a file dialog.
 enum Chosen {
@@ -67,19 +78,72 @@ enum Chosen {
 fn choose<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
-    kind: &str,
-    extension: &str,
+    kinds: &[(&str, &[&str])],
 ) -> Chosen {
-    let Some(chosen) = app
-        .dialog()
-        .file()
-        .set_parent(window)
-        .add_filter(kind, &[extension])
-        .blocking_pick_file()
-    else {
+    let dialog = kinds.iter().fold(
+        app.dialog().file().set_parent(window),
+        |dialog, (kind, extensions)| dialog.add_filter(*kind, extensions),
+    );
+    let Some(chosen) = dialog.blocking_pick_file() else {
         return Chosen::Nothing;
     };
     chosen.into_path().map_or(Chosen::NoPath, Chosen::File)
+}
+
+/// Lets the user choose where a draft is saved, suggesting a name, and gives
+/// the path with the extension of a draft file.
+///
+/// | Name chosen            | Saved to             | Asked again                |
+/// | ---------------------- | -------------------- | -------------------------- |
+/// | `a.d2e`                | `a.d2e`              | no: the dialog asked       |
+/// |                        |                      | before writing over it     |
+/// | `a`, `a.v2`            | `a.d2e`, `a.v2.d2e`  | no, where no file is there |
+/// | `a`, with a file       | nothing yet          | yes, with `a.d2e`, so that |
+/// | `a.d2e` there already  |                      | the dialog asks before     |
+/// |                        |                      | writing over it            |
+fn choose_draft_file<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    suggested: &str,
+) -> Chosen {
+    let mut suggested = suggested.to_owned();
+    loop {
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_parent(window)
+            .add_filter(DRAFT_FILE_KIND, &[saved::EXTENSION])
+            .set_file_name(&suggested)
+            .blocking_save_file()
+        else {
+            return Chosen::Nothing;
+        };
+        let Ok(path) = chosen.into_path() else {
+            return Chosen::NoPath;
+        };
+        let completed = with_draft_extension(path.clone());
+        if completed == path || !completed.exists() {
+            return Chosen::File(completed);
+        }
+        suggested = completed
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    }
+}
+
+/// The path with the extension of a draft file: as it is where it has it,
+/// in any case, else with it added after whatever the name ends in.
+fn with_draft_extension(path: PathBuf) -> PathBuf {
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(saved::EXTENSION))
+    {
+        return path;
+    }
+    let mut name = path.clone().into_os_string();
+    name.push(".");
+    name.push(saved::EXTENSION);
+    PathBuf::from(name)
 }
 
 /// The file the program was started with, until the interface has asked for
@@ -126,12 +190,149 @@ pub fn library_notices() -> Option<&'static str> {
     notices::embedded()
 }
 
+/// What the window is told when it is to be closed while a draft is held:
+/// it asks whether to save the draft first, and closes by
+/// [`close_window_anyway`] if it is to.
+pub const CLOSE_ASKED_EVENT: &str = "close-asked";
+
+/// How long after the window was told to ask, without saying it heard, a
+/// second request to close closes it without asking: a window that does not
+/// answer, as one whose interface hangs, can still be closed. Long enough for
+/// a second click on the ×, short enough that a later one asks again.
+const UNHEARD_CLOSE_WITHIN: Duration = Duration::from_secs(5);
+
+/// What decides whether the window may close without asking.
+#[derive(Debug, Default)]
+pub struct CloseGuard {
+    /// Set once the user answered the question, or the draft had nothing to
+    /// lose.
+    allowed: AtomicBool,
+    /// When the window was told to ask and has not said yet that it heard;
+    /// none once it did.
+    unheard_since: Mutex<Option<Instant>>,
+}
+
+/// Whether the window, or the program, is to stay open while it asks about
+/// the draft it holds. The window is told to ask.
+///
+/// Whether the draft has changes is the window's to say: what is typed in a
+/// field and not sent yet is known only there.
+#[must_use]
+pub fn keeps_open<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let held = app.state::<DraftSession>().holds();
+    let guard = app.state::<CloseGuard>();
+    let allowed = guard.allowed.load(Ordering::SeqCst);
+    let now = Instant::now();
+    let Ok(mut unheard) = guard.unheard_since.lock() else {
+        return false;
+    };
+    let asks = asks_first(held, allowed, *unheard, now);
+    if asks {
+        *unheard = Some(now);
+        let _told = app.emit(CLOSE_ASKED_EVENT, ());
+    }
+    asks
+}
+
+/// Whether closing waits for the question about the draft.
+///
+/// | Draft held | Answered | Told to ask before, unheard | Closing          |
+/// | ---------- | -------- | --------------------------- | ---------------- |
+/// | no         | any      | any                         | at once          |
+/// | yes        | yes      | any                         | at once          |
+/// | yes        | no       | no, or heard                | waits; the       |
+/// |            |          |                             | window asks      |
+/// | yes        | no       | up to 5 s ago               | at once: the     |
+/// |            |          |                             | window does not  |
+/// |            |          |                             | answer           |
+/// | yes        | no       | longer ago                  | waits; asked     |
+/// |            |          |                             | again            |
+///
+/// The frame, Ctrl+Q, the system ending the session and Command and Q on
+/// macOS all ask the same way.
+fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: Instant) -> bool {
+    if !held || allowed {
+        return false;
+    }
+    unheard_since.is_none_or(|told| now.duration_since(told) > UNHEARD_CLOSE_WITHIN)
+}
+
+/// Keeps the window open where it is to ask first ([`keeps_open`]). A
+/// window that closes leaves no backup behind: what it held was saved, or
+/// the user said not to.
+pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
+    if keeps_open(window.app_handle()) {
+        api.prevent_close();
+    } else {
+        let app = window.app_handle();
+        app.state::<Backups>()
+            .stop(app.state::<DraftSession>().held_id());
+    }
+}
+
+/// Looks at the draft held and backs it up, or removes its backup, as it is
+/// due ([`Backups::tick`]). Called every
+/// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
+pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
+    let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+    app.state::<Backups>()
+        .tick(&app.state::<DraftSession>(), switched_on);
+}
+
+/// The backups left by programs that ended without removing them, the
+/// newest first, to be offered for recovery.
+#[tauri::command]
+#[must_use]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn backups_left(app: AppHandle) -> Vec<BackupEntry> {
+    app.state::<Backups>().left()
+}
+
+/// Takes up the draft a backup left behind holds ([`Backups::recover`]).
+#[tauri::command]
+pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let switched_on = app.state::<SettingsStore>().settings().auto_backup;
+            app.state::<Backups>()
+                .recover(&app.state::<DraftSession>(), &id, switched_on)
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// Removes a backup left behind without taking it up.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn discard_backup(app: AppHandle, id: String) {
+    app.state::<Backups>().discard(&id);
+}
+
+/// Lets go of the draft named, if it is the one held: its tab was closed.
+/// Nothing of it is kept, its backup neither.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn close_draft(app: AppHandle, draft: u64) {
+    let id = DraftId::from_number(draft);
+    app.state::<Backups>().stop(Some(id));
+    app.state::<DraftSession>().let_go(id);
+}
+
 /// Closes the window that asks, the same way the close button of its frame
-/// does: a question before closing, once there is one, is asked on that one
-/// way (`WindowEvent::CloseRequested`) for both. Not for Command and Q on
-/// macOS: the menu of the application the framework puts there ends the
-/// program (`RunEvent::ExitRequested`) without closing the window first, so
-/// such a question has to be asked there as well.
+/// does: a question before closing is asked on that one way
+/// (`WindowEvent::CloseRequested`) for both. Command and Q on macOS ends the
+/// program (`RunEvent::ExitRequested`) without closing the window first,
+/// and is asked about there.
 ///
 /// # Errors
 ///
@@ -145,11 +346,68 @@ pub fn close_window(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|error| error.to_string())
 }
 
+/// The window heard that it is to ask about the draft: a second request to
+/// close asks again rather than closing at once.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window only by value"
+)]
+pub fn close_asked_heard(window: WebviewWindow) {
+    if let Ok(mut unheard) = window
+        .app_handle()
+        .state::<CloseGuard>()
+        .unheard_since
+        .lock()
+    {
+        *unheard = None;
+    }
+}
+
+/// Closes the window without asking again: the user answered the question
+/// about the draft, or it had nothing to lose.
+///
+/// # Errors
+///
+/// The text of the framework, if the window cannot be closed.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window only by value"
+)]
+pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
+    let app = window.app_handle();
+    app.state::<Backups>()
+        .stop(app.state::<DraftSession>().held_id());
+    window
+        .app_handle()
+        .state::<CloseGuard>()
+        .allowed
+        .store(true, Ordering::SeqCst);
+    window.close().map_err(|error| error.to_string())
+}
+
+/// Names the window in its frame, the taskbar and the switcher of windows:
+/// the open document, with a mark while it is not saved, as the interface
+/// writes it.
+///
+/// # Errors
+///
+/// The text of the framework, if the title cannot be set.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its window and its text only by value"
+)]
+pub fn set_window_title(window: WebviewWindow, title: String) -> Result<(), String> {
+    window.set_title(&title).map_err(|error| error.to_string())
+}
+
 /// Lets the user choose an invoice and checks it as the profile it suggests.
 #[tauri::command]
 pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcome {
     off_the_event_loop(
-        move || match choose(&app, &window, INVOICE_FILE_KIND, INVOICE_EXTENSION) {
+        move || match choose(&app, &window, &[(INVOICE_FILE_KIND, &[INVOICE_EXTENSION])]) {
             Chosen::Nothing => CheckOutcome::Cancelled,
             Chosen::NoPath => CheckOutcome::Refused {
                 refusal: Refusal::Unreadable,
@@ -170,7 +428,11 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
 pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcome {
     off_the_event_loop(
         move || {
-            let path = match choose(&app, &window, PDF_FILE_KIND, PDF_EXTENSION) {
+            let kinds: &[(&str, &[&str])] = &[
+                (PDF_FILE_KIND, &[PDF_EXTENSION]),
+                (DRAFT_FILE_KIND, &[saved::EXTENSION]),
+            ];
+            let path = match choose(&app, &window, kinds) {
                 Chosen::Nothing => return DraftOutcome::Cancelled,
                 Chosen::NoPath => None,
                 Chosen::File(path) => Some(path),
@@ -178,6 +440,55 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
             open_draft(&app, path.as_deref())
         },
         DRAFT_LOST,
+    )
+    .await
+}
+
+/// Saves the draft named: to the draft file it was saved to or opened from,
+/// or, where it has none or `choose` asks for another, to a file the user
+/// chooses. A file saved to is noted as opened.
+#[tauri::command]
+pub async fn save_draft(
+    app: AppHandle,
+    window: WebviewWindow,
+    draft: u64,
+    choose: bool,
+) -> SaveOutcome {
+    off_the_event_loop(
+        move || {
+            let session = app.state::<DraftSession>();
+            let id = DraftId::from_number(draft);
+            let Some((known, file_name)) =
+                session.change(id, |held| (held.saved_as.clone(), held.file_name.clone()))
+            else {
+                return SaveOutcome::Superseded;
+            };
+            let path = match known {
+                Some(path) if !choose => path,
+                _ => {
+                    let suggested = Path::new(&file_name)
+                        .with_extension(saved::EXTENSION)
+                        .to_string_lossy()
+                        .into_owned();
+                    match choose_draft_file(&app, &window, &suggested) {
+                        Chosen::Nothing => return SaveOutcome::Cancelled,
+                        Chosen::NoPath => {
+                            return SaveOutcome::Failed {
+                                reason: SaveFailure::Unwritable,
+                            };
+                        }
+                        Chosen::File(path) => path,
+                    }
+                }
+            };
+            let outcome = drafting::save_draft(&session, id, &path);
+            if matches!(outcome, SaveOutcome::Saved { .. }) {
+                note_opened(&app, RecentKind::Draft, &path);
+                app.state::<Backups>().draft_saved();
+            }
+            outcome
+        },
+        SAVE_LOST,
     )
     .await
 }
@@ -337,7 +648,9 @@ fn listed(app: &AppHandle) -> Vec<RecentEntry> {
 pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
     off_the_event_loop(
         move || match app.state::<RecentFiles>().path_of(id) {
-            Some((RecentKind::Pdf, path)) if path.is_file() => open_draft(&app, Some(&path)),
+            Some((RecentKind::Pdf | RecentKind::Draft, path)) if path.is_file() => {
+                open_draft(&app, Some(&path))
+            }
             _ => DraftOutcome::Gone,
         },
         DRAFT_LOST,
@@ -453,8 +766,13 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// one that was refused is not. Every way to read a PDF goes through here.
 fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
     let outcome = drafting::draft_file(&app.state::<DraftSession>(), path);
-    if let (DraftOutcome::Drafted { .. }, Some(path)) = (&outcome, path) {
-        note_opened(app, RecentKind::Pdf, path);
+    if let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path) {
+        let kind = if draft.saved_name.is_some() {
+            RecentKind::Draft
+        } else {
+            RecentKind::Pdf
+        };
+        note_opened(app, kind, path);
     }
     outcome
 }
@@ -632,6 +950,11 @@ const DRAFT_LOST: DraftOutcome = DraftOutcome::Refused {
     refusal: DraftRefusal::Internal,
 };
 
+/// The answer to saving where its work ended without one.
+const SAVE_LOST: SaveOutcome = SaveOutcome::Failed {
+    reason: SaveFailure::Internal,
+};
+
 /// What a change of a draft answers whose work ended without an answer.
 const EDIT_LOST: EditOutcome = EditOutcome::Refused {
     refusal: EditRefusal::Internal,
@@ -651,13 +974,15 @@ async fn off_the_event_loop<Outcome: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::io;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
 
-    use super::{PAGE_SCHEME, StartFile, answer_of, preview, status};
+    use super::{
+        PAGE_SCHEME, StartFile, answer_of, asks_first, preview, status, with_draft_extension,
+    };
 
     #[test]
     fn a_request_for_a_picture_is_answered_whatever_becomes_of_its_work() {
@@ -679,9 +1004,9 @@ mod tests {
     #[test]
     fn the_schemes_are_written_for_the_interface() -> io::Result<()> {
         let names = serde_json::json!({ "page": PAGE_SCHEME, "preview": preview::PREVIEW_SCHEME });
-        fs::write(
-            Path::new(env!("TS_RS_EXPORT_DIR")).join(SCHEMES_FILE),
-            format!("{}\n", serde_json::to_string_pretty(&names)?),
+        crate::file::write_beside_bindings(
+            SCHEMES_FILE,
+            &format!("{}\n", serde_json::to_string_pretty(&names)?),
         )
     }
 
@@ -698,5 +1023,28 @@ mod tests {
     fn without_a_start_file_there_is_nothing_to_hand_out() {
         assert_eq!(StartFile::new(None).take(), None);
         assert_eq!(StartFile::default().take(), None);
+    }
+
+    #[test]
+    fn a_draft_file_keeps_the_name_chosen_and_ends_in_its_extension() {
+        let named = |name: &str| with_draft_extension(PathBuf::from(name));
+        assert_eq!(named("a.d2e"), PathBuf::from("a.d2e"));
+        assert_eq!(named("a.D2E"), PathBuf::from("a.D2E"));
+        assert_eq!(named("a"), PathBuf::from("a.d2e"));
+        assert_eq!(named("a.v2"), PathBuf::from("a.v2.d2e"));
+        assert_eq!(named("a.pdf"), PathBuf::from("a.pdf.d2e"));
+    }
+
+    // The table of asks_first, row by row.
+    #[test]
+    fn closing_waits_for_the_question_unless_the_window_does_not_answer() {
+        let now = Instant::now();
+        let ago = |seconds: u64| now.checked_sub(Duration::from_secs(seconds));
+        assert!(!asks_first(false, false, None, now));
+        assert!(!asks_first(true, true, None, now));
+        assert!(asks_first(true, false, None, now));
+        assert!(!asks_first(true, false, ago(1), now));
+        assert!(!asks_first(true, false, ago(5), now));
+        assert!(asks_first(true, false, ago(6), now));
     }
 }
