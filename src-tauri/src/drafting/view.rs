@@ -189,7 +189,7 @@ impl InvoiceDraft {
     /// | holds values                                             | yes, with them                  |
     /// | the user removed what stood there, nothing else holds it | no: it is offered to add again, and named among the places kept where something was read there |
     /// | lacks a value the conversion asks for                    | yes, empty, with the problem, and with what was read there if the user removed it |
-    /// | lacks a value a rule of the profile demands in every invoice or occurrence of its group | yes, empty, missing, as above; the draft counts as no invoice yet |
+    /// | lacks a value a rule of the profile demands, in every invoice, in every occurrence of its group, or under a condition the draft meets | yes, empty, missing, as above; the draft counts as no invoice yet |
     /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
     /// | lacked a value, the profile changed, never filled        | no                              |

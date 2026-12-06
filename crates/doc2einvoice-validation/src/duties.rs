@@ -12,6 +12,8 @@
 //! named in [`NOT_DUTIES`] with the reason it demands nothing. A rule set
 //! that is updated therefore cannot leave the table behind unnoticed.
 
+use doc2einvoice_model::bt;
+
 use crate::profile::Profile;
 
 /// A business term or a business group, by its number.
@@ -469,7 +471,7 @@ pub const XRECHNUNG_INVOICE_TYPE_CODES: [&str; 8] =
 /// intra-community supply, `K`; of `BR-IG`, IGIC, `L`; of `BR-IP`, IPSI, `M`, as
 /// the UBL rules test them (the CII rules swap the two, a slip their tests
 /// hold as such).
-pub const CATEGORY_FAMILIES: [(&str, &str); 10] = [
+pub static CATEGORY_FAMILIES: [(&str, &str); 10] = [
     ("BR-S-", "S"),
     ("BR-Z-", "Z"),
     ("BR-E-", "E"),
@@ -491,6 +493,161 @@ pub fn category_of(rule: &str) -> Option<&'static str> {
         .map(|(_, category)| *category)
 }
 
+/// What a draft has to show for a demand under a condition to hold, and so
+/// where it holds: at each occurrence a value it names stands in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Condition {
+    /// A value of one of `terms` states one of `codes`.
+    Coded {
+        /// The terms whose values are looked at.
+        terms: &'static [u16],
+        /// The codes that meet the condition.
+        codes: &'static [&'static str],
+    },
+    /// A value of `term` states a code other than `codes`.
+    CodedOther {
+        /// The term whose values are looked at.
+        term: u16,
+        /// The codes that do not meet the condition.
+        codes: &'static [&'static str],
+    },
+    /// A value of the term is given.
+    Given(u16),
+}
+
+/// Where the rules of a VAT category look for it, by the number their
+/// identifiers end in: 02 a line (BT-151), 03 an allowance on the document
+/// (BT-95), 04 a charge on the document (BT-102), 10 to 12 a VAT breakdown
+/// (BT-118). A rule ending in 01 demands a VAT breakdown, a group that
+/// repeats, and has none.
+pub static CATEGORY_SCOPES: [(&str, u16); 6] = [
+    ("02", bt::INVOICED_ITEM_VAT_CATEGORY_CODE),
+    ("03", bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE),
+    ("04", bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE),
+    ("10", bt::VAT_CATEGORY_CODE),
+    ("11", bt::VAT_CATEGORY_CODE),
+    ("12", bt::VAT_CATEGORY_CODE),
+];
+
+/// The payment means (BT-81) of a credit transfer (rules BR-61, BR-DE-23-a).
+const CREDIT_TRANSFER_MEANS: &[&str] = &["30", "58"];
+/// The payment means of a card payment (rule BR-DE-24-a).
+const CARD_MEANS: &[&str] = &["48", "54", "55"];
+/// The payment means of a direct debit under XRechnung (rule BR-DE-25-a).
+const DIRECT_DEBIT_MEANS: &[&str] = &["59"];
+/// The payment means of a direct debit that needs a mandate (rule
+/// PEPPOL-EN16931-R061).
+const MANDATE_MEANS: &[&str] = &["49", "59"];
+/// The VAT categories under which the seller states a VAT identifier, a tax
+/// number or a tax representative (rule BR-DE-16).
+const STATED_CATEGORIES: &[&str] = &["S", "Z", "E", "AE", "K", "G", "L", "M"];
+/// The VAT category of an invoice not subject to VAT (rule BR-48).
+const NOT_SUBJECT_TO_VAT: &[&str] = &["O"];
+/// The terms that give the VAT category of a line, an allowance and a charge
+/// on the document (rule BR-DE-16).
+const ITEM_CATEGORIES: &[u16] = &[
+    bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+    bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+    bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
+];
+/// The base amounts of an allowance or a charge, of the document and of a
+/// line, each with the percentage taken of it: given one, the other is
+/// demanded (rules PEPPOL-EN16931-R041, R042).
+const BASE_AND_PERCENTAGE: [(u16, u16); 4] = [
+    (
+        bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT,
+        bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE,
+    ),
+    (
+        bt::DOCUMENT_LEVEL_CHARGE_BASE_AMOUNT,
+        bt::DOCUMENT_LEVEL_CHARGE_PERCENTAGE,
+    ),
+    (
+        bt::INVOICE_LINE_ALLOWANCE_BASE_AMOUNT,
+        bt::INVOICE_LINE_ALLOWANCE_PERCENTAGE,
+    ),
+    (
+        bt::INVOICE_LINE_CHARGE_BASE_AMOUNT,
+        bt::INVOICE_LINE_CHARGE_PERCENTAGE,
+    ),
+];
+
+/// The condition of a demand under one, as its rule states it; none for a
+/// demand without one, or one that demands a group that repeats.
+///
+/// | Demand                                   | Condition                          |
+/// |------------------------------------------|------------------------------------|
+/// | a rule of a VAT category ending in 02,   | its category at the line,          |
+/// | 03, 04, 10, 11 or 12                     | allowance, charge or breakdown     |
+/// |                                          | (`CATEGORY_SCOPES`)                |
+/// | a rule of a VAT category ending in 01    | none: it demands a VAT breakdown   |
+/// | BR-48                                    | a breakdown of a category but O    |
+/// | BR-53                                    | an accounting currency (BT-6)      |
+/// | BR-61, BR-DE-23-a                        | payment means 30 or 58             |
+/// | BR-DE-24-a                               | payment means 48, 54 or 55         |
+/// | BR-DE-25-a                               | payment means 59                   |
+/// | PEPPOL-EN16931-R061                      | payment means 49 or 59             |
+/// | BR-DE-16                                 | a line, allowance or charge of S,  |
+/// |                                          | Z, E, AE, K, G, L or M             |
+/// | PEPPOL-EN16931-R041 (a base amount)      | its percentage given               |
+/// | PEPPOL-EN16931-R042 (a percentage)       | its base amount given              |
+/// | a demand without a condition             | none                               |
+#[must_use]
+pub fn condition_of(duty: &Duty) -> Option<Condition> {
+    if duty.need != Need::When {
+        return None;
+    }
+    if let Some(category) = category_of(duty.rule) {
+        let scope = duty.rule.rsplit('-').next()?;
+        let (_, term) = CATEGORY_SCOPES.iter().find(|(each, _)| *each == scope)?;
+        let codes = CATEGORY_FAMILIES
+            .iter()
+            .find(|(_, each)| *each == category)
+            .map(|(_, each)| core::slice::from_ref(each))?;
+        return Some(Condition::Coded {
+            terms: core::slice::from_ref(term),
+            codes,
+        });
+    }
+    let means = |codes| Condition::Coded {
+        terms: &[bt::PAYMENT_MEANS_TYPE_CODE],
+        codes,
+    };
+    match duty.rule {
+        "BR-48" => Some(Condition::CodedOther {
+            term: bt::VAT_CATEGORY_CODE,
+            codes: NOT_SUBJECT_TO_VAT,
+        }),
+        "BR-53" => Some(Condition::Given(bt::VAT_ACCOUNTING_CURRENCY_CODE)),
+        "BR-61" | "BR-DE-23-a" => Some(means(CREDIT_TRANSFER_MEANS)),
+        "BR-DE-24-a" => Some(means(CARD_MEANS)),
+        "BR-DE-25-a" => Some(means(DIRECT_DEBIT_MEANS)),
+        "PEPPOL-EN16931-R061" => Some(means(MANDATE_MEANS)),
+        "BR-DE-16" => Some(Condition::Coded {
+            terms: ITEM_CATEGORIES,
+            codes: STATED_CATEGORIES,
+        }),
+        "PEPPOL-EN16931-R041" | "PEPPOL-EN16931-R042" => {
+            let Subject::Term(subject) = duty.subject else {
+                return None;
+            };
+            BASE_AND_PERCENTAGE
+                .iter()
+                .find_map(|(base, percentage)| {
+                    if subject == *base {
+                        Some(*percentage)
+                    } else if subject == *percentage {
+                        Some(*base)
+                    } else {
+                        None
+                    }
+                })
+                .map(Condition::Given)
+        }
+        _ => None,
+    }
+}
+
 /// The demands that hold under a profile: those of its own rule sets and,
 /// under XRechnung, those of EN 16931 as well.
 pub fn duties_under(profile: Profile) -> impl Iterator<Item = &'static Duty> {
@@ -504,10 +661,66 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        CATEGORY_FAMILIES, DUTIES, Duty, NOT_DUTIES, Need, Subject, XRECHNUNG_INVOICE_TYPE_CODES,
-        category_of, duties_under,
+        CATEGORY_FAMILIES, Condition, DUTIES, Duty, NOT_DUTIES, Need, Subject,
+        XRECHNUNG_INVOICE_TYPE_CODES, category_of, condition_of, duties_under,
     };
     use crate::{Profile, RuleSet, Syntax};
+    use doc2einvoice_model::bt;
+
+    /// The number a rule of a VAT category ends in where it demands a VAT
+    /// breakdown, a group that repeats: it has no condition of its own.
+    const BREAKDOWN_SCOPE: &str = "01";
+
+    /// Every demand under a condition has one, so that the form shows the
+    /// field it demands once the draft meets it; only a rule that demands a
+    /// VAT breakdown has none. A demand added later without one fails here.
+    #[test]
+    fn every_demand_under_a_condition_has_one() {
+        for duty in DUTIES {
+            let condition = condition_of(duty);
+            match duty.need {
+                Need::When => {
+                    let breakdown = category_of(duty.rule).is_some()
+                        && duty.rule.ends_with(&format!("-{BREAKDOWN_SCOPE}"));
+                    assert_eq!(
+                        condition.is_some(),
+                        !breakdown,
+                        "{} {:?}",
+                        duty.rule,
+                        duty.subject
+                    );
+                }
+                Need::Always | Need::InGroup(_) => {
+                    assert_eq!(condition, None, "{}", duty.rule);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_rule_of_a_vat_category_looks_for_it_where_its_number_says() {
+        let of = |rule: &'static str| {
+            DUTIES
+                .iter()
+                .find(|duty| duty.rule == rule)
+                .and_then(condition_of)
+        };
+        assert_eq!(
+            of("BR-S-02"),
+            Some(Condition::Coded {
+                terms: &[bt::INVOICED_ITEM_VAT_CATEGORY_CODE],
+                codes: &["S"]
+            })
+        );
+        assert_eq!(
+            of("BR-IC-10"),
+            Some(Condition::Coded {
+                terms: &[bt::VAT_CATEGORY_CODE],
+                codes: &["K"]
+            })
+        );
+        assert_eq!(of("BR-S-01"), None);
+    }
 
     const ASSERTION: &str = "assert";
     const REPORT: &str = "report";
