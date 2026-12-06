@@ -23,6 +23,7 @@ pub mod view;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
 
 use doc2einvoice_model::Occurrence;
 use doc2einvoice_pdf::PageLayout;
@@ -184,7 +185,12 @@ fn drafted(id: DraftId, path: &Path) -> Result<(Held, InvoiceDraft), DraftRefusa
         .zip(&layouts)
         .map(|(page, layout)| DraftPage::of(page, layout))
         .collect();
-    let read = Held::read_from(document.file_name, pages, draft);
+    let read = Held::read_from(
+        document.file_name,
+        Arc::clone(&document.bytes),
+        pages,
+        draft,
+    );
     let held = match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => read.with_original(original),
         None => read,
@@ -213,6 +219,19 @@ fn reopened(id: DraftId, path: &Path, bytes: &[u8]) -> Result<(Held, InvoiceDraf
         profile,
     } = saved;
     let document = document::of_bytes(file_name, pdf)?;
+    let on_a_page = |entry: &doc2einvoice_model::Entry| {
+        entry
+            .location
+            .is_none_or(|location| location.page < document.pages.len())
+    };
+    if !draft
+        .entries
+        .iter()
+        .chain(read.values().flatten())
+        .all(on_a_page)
+    {
+        return Err(DraftRefusal::DamagedDraftFile);
+    }
     let layouts = guarded(|| {
         document
             .pages
@@ -226,7 +245,12 @@ fn reopened(id: DraftId, path: &Path, bytes: &[u8]) -> Result<(Held, InvoiceDraf
         .zip(&layouts)
         .map(|(page, layout)| DraftPage::of(page, layout))
         .collect();
-    let mut held = Held::read_from(document.file_name, pages, draft);
+    let mut held = Held::read_from(
+        document.file_name,
+        Arc::clone(&document.bytes),
+        pages,
+        draft,
+    );
     held.read = read;
     held.added = added;
     held.profile = profile;
@@ -250,7 +274,8 @@ fn reopened(id: DraftId, path: &Path, bytes: &[u8]) -> Result<(Held, InvoiceDraf
 /// | changed while it was written           | saved as it was when asked;   |
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | superseded; nothing written   |
-/// | keeping no PDF                         | failed: no PDF                |
+/// | its pages not drawable                 | saved all the same: the PDF   |
+/// |                                        | is kept apart from the pages  |
 /// | the file not written                   | failed: unwritable; the file  |
 /// |                                        | before is as it was           |
 #[must_use]
@@ -258,14 +283,9 @@ pub fn save_draft(session: &DraftSession, id: DraftId, path: &Path) -> SaveOutco
     let Some(held) = session.change(id, |held| held.clone()) else {
         return SaveOutcome::Superseded;
     };
-    let Some(original) = held.original.as_ref() else {
-        return SaveOutcome::Failed {
-            reason: SaveFailure::NoPdf,
-        };
-    };
     let saved = Saved {
         file_name: held.file_name.clone(),
-        pdf: original.bytes.to_vec(),
+        pdf: held.source.to_vec(),
         draft: held.draft.clone(),
         read: held.read.clone(),
         added: held.added.clone(),
@@ -720,6 +740,61 @@ mod tests {
                 refusal: DraftRefusal::DamagedDraftFile | DraftRefusal::NotAPdf
             }
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_whose_pages_cannot_be_drawn_is_saved_all_the_same() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = written(&directory, "invoice.pdf", &pdf_of(&[&invoice_page("RE-1")]))?;
+        let saved = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _undrawable = session.change(id, |held| held.original = None);
+        assert!(matches!(
+            save_draft(&session, id, &saved),
+            SaveOutcome::Saved { .. }
+        ));
+        assert!(matches!(
+            draft_file(&session, Some(&saved)),
+            DraftOutcome::Drafted { .. }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_file_with_a_value_on_a_page_the_pdf_lacks_is_refused_as_damaged() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = pdf_of(&[&invoice_page("RE-1")]);
+        let mut entry = doc2einvoice_model::Entry::new(
+            bt::INVOICE_NUMBER,
+            "RE-1",
+            doc2einvoice_model::Origin::Rule,
+        );
+        entry.location = Some(doc2einvoice_model::Location {
+            page: 1,
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+        });
+        let bytes = super::saved::write(&super::saved::Saved {
+            file_name: "invoice.pdf".to_owned(),
+            pdf,
+            draft: doc2einvoice_model::Draft {
+                entries: vec![entry],
+            },
+            read: std::collections::BTreeMap::new(),
+            added: std::collections::BTreeSet::new(),
+            profile: Profile::En16931,
+        })?;
+        let path = written(&directory, "invoice.d2e", &bytes)?;
+        assert_eq!(
+            draft_file(&DraftSession::default(), Some(&path)),
+            DraftOutcome::Refused {
+                refusal: DraftRefusal::DamagedDraftFile
+            }
+        );
         Ok(())
     }
 }

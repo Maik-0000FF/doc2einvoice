@@ -85,32 +85,59 @@ fn choose<R: Runtime>(
 }
 
 /// Lets the user choose where a draft is saved, suggesting a name, and gives
-/// the path with the extension of a draft file, added where it was left out.
+/// the path with the extension of a draft file.
+///
+/// | Name chosen            | Saved to             | Asked again                |
+/// | ---------------------- | -------------------- | -------------------------- |
+/// | `a.d2e`                | `a.d2e`              | no: the dialog asked       |
+/// |                        |                      | before writing over it     |
+/// | `a`, `a.v2`            | `a.d2e`, `a.v2.d2e`  | no, where no file is there |
+/// | `a`, with a file       | nothing yet          | yes, with `a.d2e`, so that |
+/// | `a.d2e` there already  |                      | the dialog asks before     |
+/// |                        |                      | writing over it            |
 fn choose_draft_file<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
     suggested: &str,
 ) -> Chosen {
-    let Some(chosen) = app
-        .dialog()
-        .file()
-        .set_parent(window)
-        .add_filter(DRAFT_FILE_KIND, &[saved::EXTENSION])
-        .set_file_name(suggested)
-        .blocking_save_file()
-    else {
-        return Chosen::Nothing;
-    };
-    chosen.into_path().map_or(Chosen::NoPath, |path| {
-        if path
-            .extension()
-            .is_some_and(|extension| extension == saved::EXTENSION)
-        {
-            Chosen::File(path)
-        } else {
-            Chosen::File(path.with_extension(saved::EXTENSION))
+    let mut suggested = suggested.to_owned();
+    loop {
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_parent(window)
+            .add_filter(DRAFT_FILE_KIND, &[saved::EXTENSION])
+            .set_file_name(&suggested)
+            .blocking_save_file()
+        else {
+            return Chosen::Nothing;
+        };
+        let Ok(path) = chosen.into_path() else {
+            return Chosen::NoPath;
+        };
+        let completed = with_draft_extension(path.clone());
+        if completed == path || !completed.exists() {
+            return Chosen::File(completed);
         }
-    })
+        suggested = completed
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    }
+}
+
+/// The path with the extension of a draft file: as it is where it has it,
+/// else with it added after whatever the name ends in.
+fn with_draft_extension(path: PathBuf) -> PathBuf {
+    if path
+        .extension()
+        .is_some_and(|extension| extension == saved::EXTENSION)
+    {
+        return path;
+    }
+    let mut name = path.clone().into_os_string();
+    name.push(".");
+    name.push(saved::EXTENSION);
+    PathBuf::from(name)
 }
 
 /// The file the program was started with, until the interface has asked for
@@ -768,7 +795,7 @@ mod tests {
 
     use tauri::http::StatusCode;
 
-    use super::{PAGE_SCHEME, StartFile, answer_of, preview, status};
+    use super::{PAGE_SCHEME, StartFile, answer_of, preview, status, with_draft_extension};
 
     #[test]
     fn a_request_for_a_picture_is_answered_whatever_becomes_of_its_work() {
@@ -809,5 +836,14 @@ mod tests {
     fn without_a_start_file_there_is_nothing_to_hand_out() {
         assert_eq!(StartFile::new(None).take(), None);
         assert_eq!(StartFile::default().take(), None);
+    }
+
+    #[test]
+    fn a_draft_file_keeps_the_name_chosen_and_ends_in_its_extension() {
+        let named = |name: &str| with_draft_extension(PathBuf::from(name));
+        assert_eq!(named("a.d2e"), PathBuf::from("a.d2e"));
+        assert_eq!(named("a"), PathBuf::from("a.d2e"));
+        assert_eq!(named("a.v2"), PathBuf::from("a.v2.d2e"));
+        assert_eq!(named("a.pdf"), PathBuf::from("a.pdf.d2e"));
     }
 }

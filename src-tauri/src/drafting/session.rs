@@ -26,6 +26,9 @@ pub struct Held {
     pub file_name: String,
     /// The pages of the file: their size, and what the reader left out.
     pub pages: Vec<DraftPage>,
+    /// The PDF as it was read, kept whole, so that a draft is saved with it
+    /// whether its pages can be drawn or not.
+    pub source: Arc<Vec<u8>>,
     /// The file as it was read, to draw its pages from; none where it was
     /// not kept, as in tests of the draft alone.
     pub original: Option<Arc<Original>>,
@@ -55,13 +58,19 @@ pub struct Held {
 }
 
 impl Held {
-    /// A draft just read from the file named, not changed yet, written for
-    /// the profile every draft starts with.
+    /// A draft just read from the PDF named, given as it was read, not
+    /// changed yet, written for the profile every draft starts with.
     #[must_use]
-    pub const fn read_from(file_name: String, pages: Vec<DraftPage>, draft: Draft) -> Self {
+    pub const fn read_from(
+        file_name: String,
+        source: Arc<Vec<u8>>,
+        pages: Vec<DraftPage>,
+        draft: Draft,
+    ) -> Self {
         Self {
             file_name,
             pages,
+            source,
             original: None,
             draft,
             read: BTreeMap::new(),
@@ -243,12 +252,15 @@ mod tests {
 
     use doc2einvoice_validation::Profile;
 
+    use std::sync::Arc;
+
     use super::{DraftSession, FIRST_REVISION, Held};
     use crate::drafting::conversion::DEFAULT_PROFILE;
 
     fn held(file_name: &str) -> Held {
         Held::read_from(
             file_name.to_owned(),
+            Arc::default(),
             Vec::new(),
             Draft {
                 entries: vec![Entry::new(bt::INVOICE_NUMBER, file_name, Origin::Rule)],

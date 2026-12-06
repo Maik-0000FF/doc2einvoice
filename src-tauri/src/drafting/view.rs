@@ -658,8 +658,6 @@ pub enum SaveOutcome {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum SaveFailure {
-    /// The draft keeps no PDF to save with it.
-    NoPdf,
     /// The file could not be written, as where the folder may not be
     /// written to or the disk is full.
     Unwritable,
@@ -1313,7 +1311,12 @@ mod tests {
     }
 
     fn held(entries: Vec<Entry>) -> Held {
-        Held::read_from("invoice.pdf".to_owned(), Vec::new(), Draft { entries })
+        Held::read_from(
+            "invoice.pdf".to_owned(),
+            std::sync::Arc::default(),
+            Vec::new(),
+            Draft { entries },
+        )
     }
 
     /// A draft as it is shown, when the conversion was of no help.

@@ -433,7 +433,6 @@ export function isSystemNamedList(list: string): list is SystemNamedCodeList {
 
 /** What the window says where a draft was not saved, by the reason. */
 export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
-  noPdf: 'app.saveNoPdf',
   unwritable: 'app.saveFailed',
   internal: 'app.saveInternal',
 };

@@ -24,7 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 
-use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme};
+use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, stands_at};
 use doc2einvoice_validation::{Profile, sha256_hex};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -252,6 +252,10 @@ pub fn looks_like(bytes: &[u8]) -> bool {
 /// | of a later version of the format                  | refused: newer       |
 /// | an entry missing, unreadable, or not as written   | refused: damaged     |
 /// | the PDF not the one the draft names by its sum    | refused: damaged     |
+/// | a value or a place of a term the standard does    | refused: damaged     |
+/// | not know, or in groups it cannot stand in         |                      |
+/// | a value kept as read at another place than its    | refused: damaged     |
+/// | own                                               |                      |
 /// | more entries than a draft file has, or an entry   | refused: too large   |
 /// | larger than it is read                            |                      |
 ///
@@ -296,7 +300,7 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
     if sha256_hex(&pdf) != draft.pdf_sha256 {
         return Err(OpenRefusal::Damaged);
     }
-    Ok(Saved {
+    let saved = Saved {
         file_name: draft.file_name,
         pdf,
         draft: Draft {
@@ -322,7 +326,31 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
             .collect(),
         added: draft.added.into_iter().map(SavedSlot::into_slot).collect(),
         profile: draft.profile.into(),
-    })
+    };
+    if is_sound(&saved) {
+        Ok(saved)
+    } else {
+        Err(OpenRefusal::Damaged)
+    }
+}
+
+/// Whether every value and every place of a draft read from a file stands
+/// where the standard lets it: the file comes from outside, and nothing the
+/// reader of the program would not have made is taken in.
+fn is_sound(saved: &Saved) -> bool {
+    let placed = |term: u16, within: &[Occurrence]| stands_at(term, within).is_ok();
+    let entry_placed = |entry: &Entry| placed(entry.term, &entry.within);
+    saved.draft.entries.iter().all(entry_placed)
+        && saved
+            .added
+            .iter()
+            .all(|slot| placed(slot.term, &slot.within))
+        && saved.read.iter().all(|(slot, entries)| {
+            placed(slot.term, &slot.within)
+                && entries
+                    .iter()
+                    .all(|entry| entry.term == slot.term && entry.within == slot.within)
+        })
 }
 
 impl SavedOrigin {
@@ -569,6 +597,52 @@ mod tests {
         let mut changed = bytes;
         changed[at] = b'A';
         assert_eq!(read(&changed, LARGEST_PDF), Err(OpenRefusal::Damaged));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_with_a_value_that_cannot_stand_where_it_says_is_refused_as_damaged()
+    -> std::io::Result<()> {
+        let unknown = Entry {
+            term: 4,
+            ..sample().draft.entries[0].clone()
+        };
+        let misplaced = Entry {
+            within: vec![Occurrence {
+                group: bg::LINE,
+                index: 0,
+            }],
+            ..sample().draft.entries[0].clone()
+        };
+        for wrong in [unknown, misplaced] {
+            let mut saved = sample();
+            saved.draft.entries.push(wrong);
+            assert_eq!(
+                read(&write(&saved)?, LARGEST_PDF),
+                Err(OpenRefusal::Damaged)
+            );
+        }
+        let mut elsewhere = sample();
+        elsewhere.read.insert(
+            Slot {
+                term: bt::BUYER_ELECTRONIC_ADDRESS,
+                within: Vec::new(),
+            },
+            sample().draft.entries.clone(),
+        );
+        assert_eq!(
+            read(&write(&elsewhere)?, LARGEST_PDF),
+            Err(OpenRefusal::Damaged)
+        );
+        let mut added = sample();
+        added.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: Vec::new(),
+        });
+        assert_eq!(
+            read(&write(&added)?, LARGEST_PDF),
+            Err(OpenRefusal::Damaged)
+        );
         Ok(())
     }
 

@@ -76,7 +76,6 @@
   "app.saveAs": "Speichern unter",
   "app.saveAsHint": "Den Entwurf in einer neuen Entwurfsdatei speichern, an einem Ort, der gewählt wird.",
   "app.saveFailed": "Der Entwurf konnte nicht gespeichert werden: Die Datei ließ sich nicht schreiben. Die bisherige Datei ist unverändert.",
-  "app.saveNoPdf": "Der Entwurf konnte nicht gespeichert werden: Zu ihm ist keine PDF geladen.",
   "app.saveInternal": "Der Entwurf konnte nicht gespeichert werden: Das Speichern ist im Programm gescheitert. Die Eingaben bleiben erhalten.",
   "app.unsaved": "{name} (nicht gespeichert)",
   "app.windowTitle": "{document} - {program}",

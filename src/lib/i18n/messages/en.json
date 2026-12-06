@@ -76,7 +76,6 @@
   "app.saveAs": "Save as",
   "app.saveAsHint": "Save the draft to a new draft file, in a place to be chosen.",
   "app.saveFailed": "The draft could not be saved: the file could not be written. The file before is unchanged.",
-  "app.saveNoPdf": "The draft could not be saved: no PDF is loaded for it.",
   "app.saveInternal": "The draft could not be saved: saving failed in the program. The entries are kept.",
   "app.unsaved": "{name} (not saved)",
   "app.windowTitle": "{document} - {program}",
