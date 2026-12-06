@@ -58,7 +58,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     searchedRows,
   } from '#lib/draft/outline.ts';
   import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
-  import { type FormSection, formSections, pathKey, standsWithin } from '#lib/draft/sections.ts';
+  import {
+    type FormSection,
+    formSections,
+    pathKey,
+    sectionsAlong,
+    standsWithin,
+  } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
     answered,
@@ -889,11 +895,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const { section } = target;
     worksIn = section.path;
-    openSections(
-      section.path.length === 0
-        ? [keyAt(section.key)]
-        : section.path.map((_step, index) => keyAt(pathKey(section.path.slice(0, index + 1)))),
-    );
+    openSections(sectionsAlong(section.path).map(keyAt));
     await tick();
     focusSection(formPane, keyAt(section.key));
   }
@@ -1166,27 +1168,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Shows the field of a place and gives it the focus: its sections are
-  // opened, the invoice itself among them, and the field is scrolled into
-  // view as the focus does. Returns whether the draft shows such a field.
+  // Shows the field of a place and gives it the focus: the sections on its
+  // way are opened, and the field is scrolled into view as the focus does.
+  // Returns whether the draft shows such a field.
   //
   // | The place                                 | Done                              |
   // | ----------------------------------------- | --------------------------------- |
   // | a term of the invoice itself              | the section of the invoice opened |
-  // | stands in groups                          | the invoice and each group opened |
+  // | stands in groups                          | each group on the way opened, not |
+  // |                                           | the invoice beside them           |
   // | no field of the draft                     | nothing: false                    |
   async function reveal(key: string): Promise<boolean> {
     const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
     if (path === undefined) {
       return false;
     }
-    // The invoice itself is a section as well: the path taken step by step,
-    // from no step on.
-    openSections(
-      Array.from({ length: path.length + 1 }, (_step, steps) =>
-        keyAt(pathKey(path.slice(0, steps))),
-      ),
-    );
+    openSections(sectionsAlong(path).map(keyAt));
     await tick();
     return focusMarkedField(formPane, key);
   }
@@ -1341,11 +1338,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // heading the focus. Returns whether it is drawn: a filter may hide it.
   async function showSection(section: FormSection): Promise<boolean> {
     worksIn = section.path;
-    openSections(
-      Array.from({ length: section.path.length + 1 }, (_step, steps) =>
-        keyAt(pathKey(section.path.slice(0, steps))),
-      ),
-    );
+    openSections(sectionsAlong(section.path).map(keyAt));
     await tick();
     return focusSection(formPane, keyAt(section.key));
   }

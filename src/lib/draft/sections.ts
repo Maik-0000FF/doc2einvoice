@@ -65,6 +65,23 @@ export function standsWithin(inner: string, outer: string): boolean {
   return outer !== ROOT_KEY && inner.startsWith(`${outer}${STEP_SEPARATOR}`);
 }
 
+/**
+ * The keys of the sections to open so that the section at a path is seen:
+ * each group on the way, itself last. The invoice itself holds no group, so
+ * it is opened only for its own places.
+ *
+ * | Path                 | Opened                                      |
+ * | -------------------- | ------------------------------------------- |
+ * | none                 | `invoice`                                   |
+ * | `BG-4`               | `invoice/BG-4`                              |
+ * | `BG-4`, `BG-5`       | `invoice/BG-4`, `invoice/BG-4/BG-5`         |
+ */
+export function sectionsAlong(path: readonly GroupStep[]): string[] {
+  return path.length === 0
+    ? [pathKey(path)]
+    : path.map((_step, index) => pathKey(path.slice(0, index + 1)));
+}
+
 interface Building {
   readonly key: string;
   readonly step: GroupStep | undefined;

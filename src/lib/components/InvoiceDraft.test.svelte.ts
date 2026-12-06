@@ -790,6 +790,33 @@ describe('InvoiceDraft and its sections', () => {
     flushSync();
     expect(invoiceRow()?.getAttribute('aria-expanded')).toBe('true');
   });
+
+  it('leaves the invoice as it is where a field in a group is chosen in the outline', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const sellerName: DraftSlot = {
+      ...READ_NUMBER,
+      number: 27,
+      term: { identifier: 'BT-27', dataType: 'text' },
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null }],
+    };
+    answers.push(drafted(54, 1, [READ_NUMBER, sellerName]));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    invoiceHeading()?.click();
+    flushSync();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+
+    const row = [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((each) =>
+      each.textContent.includes('Seller name'),
+    );
+    row?.click();
+    flushSync();
+    await tick();
+    flushSync();
+    expect(fieldOf('BT-27')).not.toBeNull();
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+  });
 });
 
 describe('InvoiceDraft and the scheme of a value', () => {
