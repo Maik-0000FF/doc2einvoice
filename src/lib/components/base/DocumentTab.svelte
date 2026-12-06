@@ -120,7 +120,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {/snippet}
     </Tooltip>
   </div>
-  <Button icon={Plus} label={startLabel} hint={startHint} onclick={onstart} />
+  <Button icon={Plus} label={startLabel} hint={startHint} size="small" onclick={onstart} />
 </div>
 
 <style>

@@ -120,6 +120,10 @@
   --icon-button-gap: var(--space-xs);
   --button-gap: var(--space-sm);
   --icon-button-drawing: 20px;
+  /* A small button of an icon alone, in the bar of the window beside the
+     tabs, at the measures of the model: 22 px square, its drawing 16 px. */
+  --icon-button-small-size: 22px;
+  --icon-button-small-drawing: var(--icon-size-sm);
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above
