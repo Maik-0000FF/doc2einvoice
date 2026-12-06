@@ -87,6 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takes,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
+  import { type DraftStatus, problemsOf, type ProblemTarget } from '#lib/draft/problems.ts';
   import {
     adjustmentMessage,
     conversionMessage,
@@ -140,18 +141,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Funnel from '@lucide/svelte/icons/funnel';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
   import DeleteQuestion from './DeleteQuestion.svelte';
-  import FactList from './base/FactList.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
   import { whenFocusLeft } from './base/focus.ts';
-  import type { Fact } from './base/facts.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
   import Splitter from './base/Splitter.svelte';
@@ -159,6 +160,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Field from './base/Field.svelte';
   import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
+  import type { Fact } from './base/facts.ts';
   import type { MenuEntry } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import Section from './base/Section.svelte';
@@ -181,6 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing = $bindable(false),
     openName = $bindable(),
     standard = $bindable(),
+    status = $bindable(),
     additions = $bindable([]),
     covered = false,
     onanswered,
@@ -212,6 +215,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * draft. The owner offers the choice (`chooseStandard`).
      */
     standard?: ProfileKind | undefined;
+    /**
+     * What the status bar says of the draft: the state of the invoice, and
+     * its problems as the entries of a menu; none without a draft. A problem
+     * chosen there leads to what it concerns (`showProblem`).
+     */
+    status?: DraftStatus | undefined;
     /**
      * What can be added to the draft now, as the entries of a menu, under
      * the name of the section they are added to; none where there is no
@@ -413,10 +422,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   };
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
-  const facts: readonly Fact[] = $derived(
-    draft === undefined
-      ? []
-      : [{ term: i18n.t('draft.conversion'), value: messageText(conversionMessage(draft)) }],
+  // The problems of the draft as the entries of the menu of the status bar:
+  // a field named with where it stands, a group as its note named it.
+  const problemEntries: readonly MenuEntry<ProblemTarget>[] = $derived(
+    problemsOf(draft).map((each): MenuEntry<ProblemTarget> => {
+      const said = i18n.t(PROBLEM_KEYS[each.problem]);
+      const label =
+        'slot' in each
+          ? i18n.t('draft.status.fieldProblem', {
+              field: [nameOf(each.slot), placeOf(each.slot, groupNameOf)]
+                .filter((part) => part !== '')
+                .join(', '),
+              problem: said,
+            })
+          : groupProblemText(each.group);
+      return {
+        kind: 'item',
+        id: each.target,
+        label,
+        icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
+        disabled: false,
+      };
+    }),
   );
 
   // The profile the user chose and the core has not answered yet. It is
@@ -465,13 +492,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hasProblem: (slot: DraftSlot) =>
       slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
   });
+  // A field a problem of the status bar leads to, drawn whatever the
+  // filters say until it has the focus: from then on it stays as the field
+  // being edited does.
+  let problemChosen = $state<string>();
   // The places shown: those the filters keep, and the one being edited,
   // which stays until the focus leaves it, so that typing never loses it.
   const shownSlots = $derived(
     draft === undefined
       ? []
       : draft.slots.filter(
-          (slot) => keyOf(slot) === fieldFocused || keeps(slot, filter, filterContext),
+          (slot) =>
+            keyOf(slot) === fieldFocused ||
+            keyOf(slot) === problemChosen ||
+            keeps(slot, filter, filterContext),
         ),
   );
   const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
@@ -1213,6 +1247,110 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   $effect.pre(() => {
+    status =
+      draft === undefined
+        ? undefined
+        : {
+            text: messageText(conversionMessage(draft)),
+            problems: problemEntries,
+            missing: problemsOf(draft).filter((each) => problemTone(each.problem) === 'warning')
+              .length,
+            errors: problemsOf(draft).filter((each) => problemTone(each.problem) === 'danger')
+              .length,
+            conversion: draft.conversion,
+          };
+  });
+
+  /**
+   * Leads to where a problem of the status bar stands.
+   *
+   * | Problem                                   | Shown                          |
+   * | ----------------------------------------- | ------------------------------ |
+   * | of a field                                | the field, with the focus in   |
+   * |                                           | it, also where a filter hides  |
+   * |                                           | it                             |
+   * | of a group the draft has a section of     | that section, its heading with |
+   * |                                           | the focus                      |
+   * | of a group without a section, as one that | the innermost section of an    |
+   * | is lacking                                | occurrence it names, else the  |
+   * |                                           | invoice (`sectionOfProblem`)   |
+   * | of a group whose section a filter hides   | the same, the filters set back |
+   */
+  export async function showProblem(target: ProblemTarget): Promise<void> {
+    if (target.kind === 'field') {
+      problemChosen = target.key;
+      await tick();
+      await reveal(target.key);
+      problemChosen = undefined;
+      return;
+    }
+    const problem = draft?.groupProblems[target.index];
+    const section = problem === undefined ? undefined : sectionOfProblem(problem);
+    if (section === undefined) {
+      return;
+    }
+    if (!(await showSection(section))) {
+      filter = NO_FILTER;
+      await tick();
+      await showSection(section);
+    }
+  }
+
+  // The section a problem of a group stands at.
+  //
+  // | The draft has                             | Section                      |
+  // | ----------------------------------------- | ---------------------------- |
+  // | a section of the group at its occurrences | that one                     |
+  // | none, but one of an occurrence it names,  | the innermost of those: a    |
+  // | as where a gap names the one missing      | gap in a line leads to the   |
+  // |                                           | line                         |
+  // | none of those                             | the invoice itself           |
+  function sectionOfProblem(problem: GroupProblem): FormSection | undefined {
+    const all = everySection(formSections(draft?.slots ?? []));
+    const named = problem.within.map((place) => place.occurrence);
+    const occurrences = (section: FormSection) =>
+      section.path.flatMap((step) =>
+        step.index === null ? [] : [{ group: step.group, index: step.index }],
+      );
+    const same = (section: FormSection, wanted: readonly { group: number; index: number }[]) =>
+      JSON.stringify(occurrences(section)) === JSON.stringify(wanted);
+    const own = all.find(
+      (section) =>
+        section.step?.groupIdentifier === problem.groupIdentifier && same(section, named),
+    );
+    if (own !== undefined) {
+      return own;
+    }
+    for (let length = named.length; length > 0; length -= 1) {
+      const prefix = named.slice(0, length);
+      const last = prefix[length - 1];
+      const found = all.find(
+        (section) =>
+          section.step?.group === last?.group &&
+          section.step?.index === last?.index &&
+          same(section, prefix),
+      );
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return all[0];
+  }
+
+  // Opens a section and the sections around it, works in it, and gives its
+  // heading the focus. Returns whether it is drawn: a filter may hide it.
+  async function showSection(section: FormSection): Promise<boolean> {
+    worksIn = section.path;
+    openSections(
+      Array.from({ length: section.path.length + 1 }, (_step, steps) =>
+        keyAt(pathKey(section.path.slice(0, steps))),
+      ),
+    );
+    await tick();
+    return focusSection(formPane, keyAt(section.key));
+  }
+
+  $effect.pre(() => {
     showing = draft !== undefined;
     openName = draft?.fileName;
     standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
@@ -1916,22 +2054,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet formColumn()}
-      <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
-        <FactList {facts} />
-        {#if wholeProblem !== undefined}
-          <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
-        {/if}
-        <!-- The reader names what it left out; the list keeps its order. -->
-        {#each notes as note, index (index)}
-          <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
-        {/each}
-        <!-- The problems of groups keep the order the conversion found them in. -->
-        {#each draft.groupProblems as problem, index (index)}
-          <Note tone={problemTone(problem.kind)}>{groupProblemText(problem)}</Note>
-        {/each}
-        {#if draft.slots.length === 0}
-          <Note>{i18n.t('draft.nothingFound')}</Note>
-        {:else}
+      <!-- The row of the filters stays above the fields while they scroll. -->
+      <div class="draft__form-column">
+        {#if draft.slots.length > 0}
           <div class="draft__filters">
             <Menu
               bind:this={filterMenu}
@@ -1954,61 +2079,74 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   })}
             </Note>
           </div>
-          {#if problemsHidden > 0}
-            <div class="draft__hidden">
-              <Note tone="warning">
-                {i18n.t('draft.filter.hiddenProblems', { count: problemsHidden })}
-              </Note>
-              {#if filter.page.kind !== 'all'}
+        {/if}
+        <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
+          {#if wholeProblem !== undefined}
+            <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
+          {/if}
+          <!-- The reader names what it left out; the list keeps its order. -->
+          {#each notes as note, index (index)}
+            <Note tone="warning">{i18n.t(note.name, note.values)}</Note>
+          {/each}
+          {#if draft.slots.length === 0}
+            <Note>{i18n.t('draft.nothingFound')}</Note>
+          {:else}
+            {#if problemsHidden > 0}
+              <div class="draft__hidden">
+                <Note tone="warning">
+                  {i18n.t('draft.filter.hiddenProblems', { count: problemsHidden })}
+                </Note>
+                {#if filter.page.kind !== 'all'}
+                  <Button
+                    onclick={() => {
+                      filter = { ...filter, page: ALL_PAGES };
+                    }}
+                  >
+                    {i18n.t('draft.filter.showAllPages')}
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+            {#if shownSlots.length === 0}
+              <div class="draft__hidden">
+                <Note>{i18n.t('draft.filter.none')}</Note>
                 <Button
+                  icon={FunnelX}
                   onclick={() => {
-                    filter = { ...filter, page: ALL_PAGES };
+                    filter = NO_FILTER;
                   }}
                 >
-                  {i18n.t('draft.filter.showAllPages')}
+                  {i18n.t('draft.filter.reset')}
                 </Button>
-              {/if}
-            </div>
+              </div>
+            {/if}
+            <FieldArea
+              onpointleft={() => {
+                pointedKey = undefined;
+              }}
+              onfocusleft={leaveFields}
+            >
+              {#each sections ?? [] as section (sectionKey(section))}
+                <Section
+                  key={sectionKey(section)}
+                  level={SECTION_LEVEL}
+                  title={sectionTitle(section)}
+                  aside={sectionAside(section)}
+                  help={groupHelpOf(section)}
+                  keepsHelpPlace
+                  current={section.key === addsToKey}
+                  discard={discardOf(section)}
+                  keepsDiscardPlace
+                  onenter={() => {
+                    worksIn = section.path;
+                  }}
+                >
+                  {@render sectionOf(section)}
+                </Section>
+              {/each}
+            </FieldArea>
           {/if}
-          {#if shownSlots.length === 0}
-            <div class="draft__hidden">
-              <Note>{i18n.t('draft.filter.none')}</Note>
-              <Button
-                icon={FunnelX}
-                onclick={() => {
-                  filter = NO_FILTER;
-                }}
-              >
-                {i18n.t('draft.filter.reset')}
-              </Button>
-            </div>
-          {/if}
-          <FieldArea
-            onpointleft={() => {
-              pointedKey = undefined;
-            }}
-            onfocusleft={leaveFields}
-          >
-            {#each sections ?? [] as section (sectionKey(section))}
-              <Section
-                key={sectionKey(section)}
-                level={SECTION_LEVEL}
-                title={sectionTitle(section)}
-                aside={sectionAside(section)}
-                help={groupHelpOf(section)}
-                keepsHelpPlace
-                current={section.key === addsToKey}
-                discard={discardOf(section)}
-                keepsDiscardPlace
-                onenter={() => {
-                  worksIn = section.path;
-                }}
-              >
-                {@render sectionOf(section)}
-              </Section>
-            {/each}
-          </FieldArea>
-        {/if}
+        </div>
       </div>
     {/snippet}
     {#snippet outlineColumn()}
@@ -2247,11 +2385,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* The column of the form: the row of the filters, then the fields, which
+     scroll below it. */
+  .draft__form-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    min-width: 0;
+    min-height: 0;
+  }
+
   /* The space below the last section holds the frame of the section worked
      in, which stands beyond its edge: the area would cut it off there. A
      field brought into view keeps the same space to the edges. */
   .draft__form {
     display: flex;
+    flex: 1;
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
@@ -2264,7 +2413,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /* The rows above the fields take the whole width of the form, so that a
      text appearing beside the filter button does not move it. */
-  .draft__filters,
+  .draft__filters {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding-inline: var(--form-inset);
+  }
+
   .draft__hidden {
     display: flex;
     align-self: stretch;

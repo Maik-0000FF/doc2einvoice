@@ -124,6 +124,14 @@
      tabs, at the measures of the model: 22 px square, its drawing 16 px. */
   --icon-button-small-size: 22px;
   --icon-button-small-drawing: var(--icon-size-sm);
+  /* A small button with text, in the status bar: the bar keeps 3 px above
+     and below it, and it keeps 6 px of room beside its text. */
+  --status-bar-inset: 3px;
+  --button-small-height: calc(var(--status-bar-height) - 2 * var(--status-bar-inset));
+  --button-small-inset: 6px;
+  /* The status bar at the bottom of the window (StatusBar.svelte): a little
+     higher than the model draws it, so that its larger letters stand out. */
+  --status-bar-height: 28px;
   --icon-stroke-width: 2px;
 
   /* What lies over the content, from bottom to top: each layer lies above
@@ -322,6 +330,25 @@
 /* Colours that are the same in both appearances, set once for both. */
 :root,
 :root[data-theme='dark'] {
+  /* The grounds of the tones, as the status bar takes them: their ink, faint
+     on the ground of the toolbars, in either theme. */
+  --tone-ground-share: 14%;
+  --color-danger-ground: color-mix(
+    in srgb,
+    var(--color-danger) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-warning-ground: color-mix(
+    in srgb,
+    var(--color-warning) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-success-ground: color-mix(
+    in srgb,
+    var(--color-success) var(--tone-ground-share),
+    var(--color-ground)
+  );
+
   /* A page of a PDF is paper, white in the dark appearance as well. */
   --color-paper: #ffffff;
   /* The colours a mark on a page of the PDF can take (settings): each as a

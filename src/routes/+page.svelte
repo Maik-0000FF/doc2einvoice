@@ -18,6 +18,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
+  import Menu from '#lib/components/base/Menu.svelte';
+  import StatusBar from '#lib/components/base/StatusBar.svelte';
+  import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
@@ -25,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
+  import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
@@ -60,6 +66,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     openRecent: (id: number) => void;
     togglePdf: () => void;
     chooseStandard: (profile: ProfileKind) => void;
+    showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
     changed: () => boolean;
     close: () => void;
@@ -69,6 +76,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // start page the draft stays loaded but is not seen: nothing is listed
   // then, so that nothing is added to a form out of sight.
   let additions = $state<readonly MenuEntry<Addition>[]>([]);
+  // The counts of the status bar: values still lacking and values that are
+  // wrong, each only where there is one.
+  function problemCounts(status: DraftStatus): string {
+    const parts = [
+      status.missing > 0 ? i18n.t('app.problemsMissing', { count: status.missing }) : '',
+      status.errors > 0 ? i18n.t('app.problemsWrong', { count: status.errors }) : '',
+    ];
+    return joinParts(parts.filter((part) => part !== ''));
+  }
+
+  // What the status bar says of the draft shown.
+  let draftStatus = $state<DraftStatus>();
   // The invoice standard of the draft shown, which the ribbon chooses.
   let standard = $state<ProfileKind>();
   let checking = $state<boolean>(false);
@@ -392,11 +411,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
         bind:showing={draftShowing}
         bind:openName={draftName}
         bind:standard
+        bind:status={draftStatus}
         bind:additions
         covered={startShown}
         onanswered={answered}
       />
     </main>
+    <!-- The state of the draft seen: its problems as a menu that leads to
+         each, or, where there are none, what becomes of it. -->
+    {#if draftShowing && !startShown && draftStatus !== undefined}
+      <StatusBar label={i18n.t('app.statusBar')} tone={statusTone(draftStatus)}>
+        {#if draftStatus.problems.length > 0}
+          <Menu
+            label={problemCounts(draftStatus)}
+            icon={draftStatus.errors > 0 ? CircleAlert : TriangleAlert}
+            size="small"
+            hint={i18n.t('app.problemsHint')}
+            entries={draftStatus.problems}
+            onchoose={(target: ProblemTarget) => {
+              void draft?.showProblem(target);
+            }}
+          />
+        {:else}
+          <span>{draftStatus.text}</span>
+        {/if}
+      </StatusBar>
+    {/if}
   </div>
   <AboutDialog {info} {libraries} bind:open={aboutOpen} />
   <SettingsDialog bind:open={settingsOpen} />

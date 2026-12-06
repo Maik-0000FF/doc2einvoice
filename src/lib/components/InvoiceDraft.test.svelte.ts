@@ -85,6 +85,7 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -547,6 +548,129 @@ describe('InvoiceDraft and the marks on the PDF', () => {
       expect(pointedMarks()).toBe(marks);
     },
   );
+});
+
+describe('InvoiceDraft and its status', () => {
+  let status = $state<DraftStatus>();
+  // What the draft says now: read anew, as the draft sets it from outside.
+  const statusNow = (): DraftStatus | undefined => status;
+
+  async function drawStatus(slots: DraftSlot[]): Promise<void> {
+    status = undefined;
+    answers.push(drafted(92, 1, slots));
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+  }
+
+  it('lists the problems of the draft, and says its state', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    expect(status?.problems).toHaveLength(1);
+    const [only] = status?.problems ?? [];
+    expect(only?.kind === 'item' ? only.label : '').toContain(i18n.termName('BT-1'));
+    expect(status?.text).toBe(i18n.t('draft.conversion.incomplete', { count: 1 }));
+  });
+
+  it('leads to the field of a problem chosen', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    const [only] = status?.problems ?? [];
+    if (only?.kind !== 'item') {
+      throw new Error('no problem listed');
+    }
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem(only.id);
+    flushSync();
+    expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('leads to the field of a problem also where a filter hides it', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    const button = target.querySelector<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.filter.button')}"]`,
+    );
+    button?.click();
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(i18n.t('draft.filter.changed')))
+      ?.click();
+    flushSync();
+    expect(target.querySelector('.draft__form [data-field]')).toBeNull();
+    const [only] = status?.problems ?? [];
+    if (only?.kind !== 'item') {
+      throw new Error('no problem listed');
+    }
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem(only.id);
+    flushSync();
+    expect(document.activeElement?.closest('.draft__form [data-field]')).not.toBeNull();
+  });
+
+  it('leads to the section of the invoice for a problem of a group without one', async () => {
+    status = undefined;
+    const outcome = drafted(93, 1, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...outcome.draft,
+        groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
+      },
+    });
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    const [only] = statusNow()?.problems ?? [];
+    if (only?.kind !== 'item') {
+      throw new Error('no problem listed');
+    }
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem(only.id);
+    flushSync();
+    expect(document.activeElement?.getAttribute('aria-expanded')).not.toBeNull();
+    expect(document.activeElement?.closest('.draft__form')).not.toBeNull();
+  });
+
+  it('says nothing without a draft', () => {
+    status = undefined;
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    expect(status).toBeUndefined();
+  });
 });
 
 describe('InvoiceDraft and the invoice standard of its draft', () => {
@@ -1239,6 +1363,43 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     problems()?.click();
     flushSync();
     expect(problems()?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('leads a gap in a group of a line to that line', async () => {
+    const read = drafted(99, 1, [
+      READ_NUMBER,
+      itemName(0, 'A'),
+      itemName(1, 'B'),
+      itemName(2, 'C'),
+    ]);
+    if (read.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...read.draft,
+        groupProblems: [
+          {
+            groupIdentifier: 'BG-27',
+            within: [
+              { occurrence: { group: 25, index: 2 }, groupIdentifier: 'BG-25' },
+              { occurrence: { group: 27, index: 1 }, groupIdentifier: 'BG-27' },
+            ],
+            kind: 'gap',
+          },
+        ],
+      },
+    });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    await (
+      component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+    ).showProblem({ kind: 'group', index: 0 });
+    flushSync();
+    const section = document.activeElement?.closest<HTMLElement>('[data-section-key]');
+    expect(section?.dataset['sectionKey']?.endsWith('BG-25#2')).toBe(true);
   });
 
   it('deletes a field and an occurrence from the menus of their rows in the outline', async () => {

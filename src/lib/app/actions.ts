@@ -308,8 +308,10 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     label: 'app.tabInvoice',
     groups: [
       { label: 'app.groupFile', items: ['start', 'open', 'check'] },
-      { label: 'app.groupDraft', items: ['add'] },
+      // The standard beside the file: it is chosen first, as it decides which
+      // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
+      { label: 'app.groupDraft', items: ['add'] },
     ],
   },
   {
