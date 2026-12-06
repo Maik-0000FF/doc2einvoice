@@ -11,9 +11,12 @@
 use std::collections::BTreeSet;
 
 use doc2einvoice_model::{
-    Entry, Occurrence, bg, bt, group_by_number, group_chain, stands_at, term_by_number,
+    Entry, Group, Occurrence, bt, group_by_number, group_chain, repeatable_groups, stands_at,
+    term_by_number,
 };
-use doc2einvoice_validation::{Duty, Need, Profile, Subject, category_of, duties_under};
+use doc2einvoice_validation::{
+    Condition, Duty, Need, Profile, Subject, condition_of, duties_under,
+};
 
 use super::edit::Slot;
 
@@ -21,49 +24,6 @@ use super::edit::Slot;
 /// the order of the rule: the seller's VAT identifier (BT-31), which most
 /// invoices carry, rather than the seller's identifier or tax number.
 const PREFERRED: &[u16] = &[bt::SELLER_VAT_IDENTIFIER];
-
-/// The payment means (BT-81) of a credit transfer (rules BR-61, BR-DE-23-a).
-const CREDIT_TRANSFER_MEANS: &[&str] = &["30", "58"];
-/// The payment means of a card payment (rule BR-DE-24-a).
-const CARD_MEANS: &[&str] = &["48", "54", "55"];
-/// The payment means of a direct debit under XRechnung (rule BR-DE-25-a).
-const DIRECT_DEBIT_MEANS: &[&str] = &["59"];
-/// The payment means of a direct debit that needs a mandate (rule
-/// PEPPOL-EN16931-R061).
-const MANDATE_MEANS: &[&str] = &["49", "59"];
-/// The VAT categories under which the seller states a VAT identifier, a tax
-/// number or a tax representative (rule BR-DE-16).
-const STATED_CATEGORIES: &[&str] = &["S", "Z", "E", "AE", "K", "G", "L", "M"];
-/// The VAT category of an invoice not subject to VAT (rule BR-48).
-const NOT_SUBJECT_TO_VAT: &str = "O";
-
-/// The terms that give the VAT category of a line, an allowance and a charge.
-const ITEM_CATEGORIES: &[u16] = &[
-    bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
-    bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
-    bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
-];
-
-/// The base amounts of an allowance or a charge and the percentages taken of
-/// them: given one, the other is demanded (rules PEPPOL-EN16931-R041, R042).
-const BASE_AND_PERCENTAGE: &[(u16, u16)] = &[
-    (
-        bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT,
-        bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE,
-    ),
-    (
-        bt::DOCUMENT_LEVEL_CHARGE_BASE_AMOUNT,
-        bt::DOCUMENT_LEVEL_CHARGE_PERCENTAGE,
-    ),
-    (
-        bt::INVOICE_LINE_ALLOWANCE_BASE_AMOUNT,
-        bt::INVOICE_LINE_ALLOWANCE_PERCENTAGE,
-    ),
-    (
-        bt::INVOICE_LINE_CHARGE_BASE_AMOUNT,
-        bt::INVOICE_LINE_CHARGE_PERCENTAGE,
-    ),
-];
 
 /// An occurrence of a group in the draft: its number, and the occurrences of
 /// the repeatable groups it stands in, itself among them where it repeats.
@@ -118,10 +78,12 @@ pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
         let Subject::Term(term) = duty.subject else {
             continue;
         };
-        for context in contexts_of(duty, entries, &present) {
-            let Some(within) = place_within(term, context) else {
-                continue;
-            };
+        let contexts = contexts_of(duty, entries, &present);
+        let withins: BTreeSet<Vec<Occurrence>> = contexts
+            .into_iter()
+            .flat_map(|context| places_within(term, context, &present))
+            .collect();
+        for within in withins {
             let place = |term: u16| Slot {
                 term,
                 within: within.clone(),
@@ -169,43 +131,54 @@ fn given_by_profile(term: u16, profile: Profile) -> bool {
 }
 
 /// Where the subject of a demand stands, given the occurrence its demand
-/// holds in: there, if the term stands in it; at the invoice itself, if the
-/// condition lies in a group the term does not stand in (a line of category
-/// S demands the seller's VAT identifier); nowhere else.
-fn place_within(term: u16, context: Vec<Occurrence>) -> Option<Vec<Occurrence>> {
+/// holds in.
+///
+/// | The term                                     | Places                     |
+/// |----------------------------------------------|----------------------------|
+/// | stands in that occurrence                    | there                      |
+/// | stands at the invoice itself (a line of      | the invoice                |
+/// | category S demands the seller's VAT          |                            |
+/// | identifier)                                  |                            |
+/// | stands in one group that repeats, which the  | each occurrence of it the  |
+/// | occurrence does not name (a credit transfer  | draft has, else its first  |
+/// | demands the account of one)                  |                            |
+/// | stands deeper                                | none                       |
+fn places_within(
+    term: u16,
+    context: Vec<Occurrence>,
+    present: &BTreeSet<Present>,
+) -> Vec<Vec<Occurrence>> {
     if stands_at(term, &context).is_ok() {
-        Some(context)
-    } else if stands_at(term, &[]).is_ok() {
-        Some(Vec::new())
-    } else {
-        None
+        return vec![context];
+    }
+    if stands_at(term, &[]).is_ok() {
+        return vec![Vec::new()];
+    }
+    match repeatable_groups(term_by_number(term).and_then(|term| term.group))[..] {
+        [group] => occurrences_or_first(group, present),
+        _ => Vec::new(),
     }
 }
 
-/// The occurrences a demand holds in.
-///
-/// | Demand                                 | Occurrences                         |
-/// |----------------------------------------|-------------------------------------|
-/// | in every invoice                       | the invoice                         |
-/// | in every occurrence of a group         | each occurrence of it the draft has |
-/// | of a VAT category, for a line, an      | each line, allowance, charge or VAT |
-/// | allowance, a charge or a VAT breakdown | breakdown of that category          |
-/// | (rules ending in 02, 03, 04; 10 to 12) |                                     |
-/// | BR-48: where subject to VAT            | each VAT breakdown not of category O|
-/// | BR-53: an accounting currency given    | the invoice                         |
-/// | BR-61, BR-DE-23-a: a credit transfer   | each credit transfer the draft has, |
-/// | (30, 58)                               | else the first                      |
-/// | BR-DE-24-a: a card payment (48, 54, 55)| the invoice                         |
-/// | BR-DE-25-a: a direct debit (59)        | the invoice                         |
-/// | PEPPOL-EN16931-R061: a direct debit    | the invoice                         |
-/// | (49, 59)                               |                                     |
-/// | BR-DE-16: a line, an allowance or a    | the invoice                         |
-/// | charge of S, Z, E, AE, K, G, L or M    |                                     |
-/// | PEPPOL-EN16931-R041, R042: a base      | each allowance or charge, of the    |
-/// | amount or a percentage given           | document or a line, with the one    |
-/// | any other under a condition, such as   | none                                |
-/// | one that demands a group that repeats  |                                     |
-/// | (rules ending in 01)                   |                                     |
+/// The occurrences of a group that repeats at the invoice itself, as the
+/// draft has them; its first where it has none.
+fn occurrences_or_first(group: u16, present: &BTreeSet<Present>) -> Vec<Vec<Occurrence>> {
+    let occurrences: Vec<Vec<Occurrence>> = present
+        .iter()
+        .filter(|(number, within)| *number == group && within.len() == 1)
+        .map(|(_, within)| within.clone())
+        .collect();
+    if occurrences.is_empty() {
+        vec![vec![Occurrence { group, index: 0 }]]
+    } else {
+        occurrences
+    }
+}
+
+/// The occurrences a demand holds in: the invoice for one in every invoice,
+/// each occurrence of its group the draft has for one in a group, and for
+/// one under a condition each occurrence a value stands in that meets it
+/// ([`condition_of`]); none for one under a condition that has none.
 fn contexts_of(
     duty: &Duty,
     entries: &[Entry],
@@ -218,101 +191,38 @@ fn contexts_of(
             .filter(|(number, _)| *number == group)
             .map(|(_, within)| within.clone())
             .collect(),
-        Need::When => conditional_contexts(duty, entries, present),
-    }
-}
-
-/// The occurrences a demand under a condition holds in; see [`contexts_of`].
-fn conditional_contexts(
-    duty: &Duty,
-    entries: &[Entry],
-    present: &BTreeSet<Present>,
-) -> Vec<Vec<Occurrence>> {
-    if let Some(category) = category_of(duty.rule) {
-        let scope = duty.rule.rsplit('-').next().unwrap_or_default();
-        let term = match scope {
-            "02" => bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
-            "03" => bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
-            "04" => bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
-            "10" | "11" | "12" => bt::VAT_CATEGORY_CODE,
-            _ => return Vec::new(),
-        };
-        return coded(entries, &[term], &[category]);
-    }
-    let invoice_if = |holds: bool| if holds { vec![Vec::new()] } else { Vec::new() };
-    let means = |codes: &[&str]| !coded(entries, &[bt::PAYMENT_MEANS_TYPE_CODE], codes).is_empty();
-    match duty.rule {
-        "BR-48" => entries
-            .iter()
-            .filter(|entry| {
-                entry.term == bt::VAT_CATEGORY_CODE && code_of(entry) != NOT_SUBJECT_TO_VAT
-            })
-            .map(|entry| entry.within.clone())
-            .collect(),
-        "BR-53" => invoice_if(
-            entries
-                .iter()
-                .any(|entry| entry.term == bt::VAT_ACCOUNTING_CURRENCY_CODE),
-        ),
-        "BR-61" | "BR-DE-23-a" => {
-            if !means(CREDIT_TRANSFER_MEANS) {
-                return Vec::new();
-            }
-            let transfers: Vec<Vec<Occurrence>> = present
-                .iter()
-                .filter(|(group, _)| *group == bg::CREDIT_TRANSFER)
-                .map(|(_, within)| within.clone())
-                .collect();
-            if transfers.is_empty() {
-                vec![vec![Occurrence {
-                    group: bg::CREDIT_TRANSFER,
-                    index: 0,
-                }]]
-            } else {
-                transfers
-            }
+        Need::When => {
+            condition_of(duty).map_or_else(Vec::new, |condition| met_at(condition, entries))
         }
-        "BR-DE-24-a" => invoice_if(means(CARD_MEANS)),
-        "BR-DE-25-a" => invoice_if(means(DIRECT_DEBIT_MEANS)),
-        "PEPPOL-EN16931-R061" => invoice_if(means(MANDATE_MEANS)),
-        "BR-DE-16" => invoice_if(!coded(entries, ITEM_CATEGORIES, STATED_CATEGORIES).is_empty()),
-        "PEPPOL-EN16931-R041" | "PEPPOL-EN16931-R042" => {
-            let Subject::Term(subject) = duty.subject else {
-                return Vec::new();
-            };
-            let partner = BASE_AND_PERCENTAGE.iter().find_map(|(base, percentage)| {
-                if subject == *base {
-                    Some(*percentage)
-                } else if subject == *percentage {
-                    Some(*base)
-                } else {
-                    None
-                }
-            });
-            partner.map_or_else(Vec::new, |partner| {
-                entries
-                    .iter()
-                    .filter(|entry| entry.term == partner)
-                    .map(|entry| entry.within.clone())
-                    .collect()
-            })
-        }
-        _ => Vec::new(),
     }
 }
 
-/// The code a value states, as the rules compare it: without the space
-/// around it, in capitals.
-fn code_of(entry: &Entry) -> String {
-    entry.text.trim().to_uppercase()
-}
-
-/// Where a value of one of `terms` states one of `codes`: the occurrences it
-/// stands in, once each.
-fn coded(entries: &[Entry], terms: &[u16], codes: &[&str]) -> Vec<Vec<Occurrence>> {
+/// Where a condition is met: the occurrences the values that meet it stand
+/// in, once each.
+///
+/// | Condition                         | Met where a value              |
+/// |-----------------------------------|--------------------------------|
+/// | coded                             | of one of its terms states one |
+/// |                                   | of its codes                   |
+/// | coded other                       | of its term states a code not  |
+/// |                                   | among its codes                |
+/// | given                             | of its term stands             |
+///
+/// Codes are compared as the rules compare them: without the space around
+/// them, in capitals.
+fn met_at(condition: Condition, entries: &[Entry]) -> Vec<Vec<Occurrence>> {
+    let code = |entry: &Entry| entry.text.trim().to_uppercase();
     let found: BTreeSet<Vec<Occurrence>> = entries
         .iter()
-        .filter(|entry| terms.contains(&entry.term) && codes.contains(&code_of(entry).as_str()))
+        .filter(|entry| match condition {
+            Condition::Coded { terms, codes } => {
+                terms.contains(&entry.term) && codes.contains(&code(entry).as_str())
+            }
+            Condition::CodedOther { term, codes } => {
+                entry.term == term && !codes.contains(&code(entry).as_str())
+            }
+            Condition::Given(term) => entry.term == term,
+        })
         .map(|entry| entry.within.clone())
         .collect();
     found.into_iter().collect()
@@ -360,14 +270,10 @@ fn present_groups(
                 present.extend(chain.iter().map(|each| (each.number, Vec::new())));
             }
             Need::When => {
-                for within in conditional_contexts(duty, entries, valued) {
-                    present.extend(chain.iter().map(|each| {
-                        let repeated = repeatable_depth(&chain, each.number);
-                        (
-                            each.number,
-                            within.get(..repeated).unwrap_or_default().to_vec(),
-                        )
-                    }));
+                let met = condition_of(duty)
+                    .is_some_and(|condition| !met_at(condition, entries).is_empty());
+                if met {
+                    present.extend(demanded_group(&chain, valued));
                 }
             }
             _ => {}
@@ -399,15 +305,30 @@ fn present_groups(
     }
 }
 
-/// How many repeatable groups of a chain stand up to the group `number`,
-/// itself included.
-fn repeatable_depth(chain: &[&doc2einvoice_model::Group], number: u16) -> usize {
-    chain
-        .iter()
-        .take_while(|each| each.number != number)
-        .chain(chain.iter().find(|each| each.number == number))
-        .filter(|each| each.repeatable)
-        .count()
+/// The occurrences a group demanded under a condition stands in, with the
+/// groups around it: where the chain repeats nowhere, the one occurrence of
+/// each; where the group itself repeats at the invoice (a credit transfer),
+/// each of its occurrences the draft has, else its first; a chain that
+/// repeats elsewhere is the draft's to say.
+fn demanded_group(chain: &[&Group], valued: &BTreeSet<Present>) -> Vec<Present> {
+    let Some((group, outer)) = chain.split_last() else {
+        return Vec::new();
+    };
+    if outer.iter().any(|each| each.repeatable) {
+        return Vec::new();
+    }
+    let around = outer.iter().map(|each| (each.number, Vec::new()));
+    if group.repeatable {
+        around
+            .chain(
+                occurrences_or_first(group.number, valued)
+                    .into_iter()
+                    .map(|within| (group.number, within)),
+            )
+            .collect()
+    } else {
+        around.chain([(group.number, Vec::new())]).collect()
+    }
 }
 
 #[cfg(test)]
