@@ -13,6 +13,7 @@
 //! - [`view`]: the draft as data for the interface.
 
 pub mod conversion;
+pub mod demands;
 pub mod document;
 pub mod edit;
 pub mod pages;
