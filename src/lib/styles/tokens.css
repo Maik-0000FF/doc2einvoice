@@ -52,9 +52,22 @@
   --color-success: #1b6e3c;
   /* The grounds of the tones, as the status bar takes them: their ink, faint
      on the ground of the toolbars, in either theme. */
-  --color-danger-ground: color-mix(in srgb, var(--color-danger) 14%, var(--color-ground));
-  --color-warning-ground: color-mix(in srgb, var(--color-warning) 14%, var(--color-ground));
-  --color-success-ground: color-mix(in srgb, var(--color-success) 14%, var(--color-ground));
+  --tone-ground-share: 14%;
+  --color-danger-ground: color-mix(
+    in srgb,
+    var(--color-danger) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-warning-ground: color-mix(
+    in srgb,
+    var(--color-warning) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-success-ground: color-mix(
+    in srgb,
+    var(--color-success) var(--tone-ground-share),
+    var(--color-ground)
+  );
   /* Lines that part content, not controls. */
   --color-border: #cfd6df;
   /* A section of the form (Section.svelte): the grey ground of the one the
@@ -386,9 +399,21 @@
   --color-danger: #f2b8b5;
   --color-warning: #f2cf8a;
   --color-success: #8fd3a8;
-  --color-danger-ground: color-mix(in srgb, var(--color-danger) 14%, var(--color-ground));
-  --color-warning-ground: color-mix(in srgb, var(--color-warning) 14%, var(--color-ground));
-  --color-success-ground: color-mix(in srgb, var(--color-success) 14%, var(--color-ground));
+  --color-danger-ground: color-mix(
+    in srgb,
+    var(--color-danger) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-warning-ground: color-mix(
+    in srgb,
+    var(--color-warning) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-success-ground: color-mix(
+    in srgb,
+    var(--color-success) var(--tone-ground-share),
+    var(--color-ground)
+  );
   --color-border: #3a3f4a;
   --color-section-hover: #383e4a;
   --color-section-frame: var(--color-control-border);
