@@ -27,6 +27,15 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// A share is at most this.
 pub const SHARE_WHOLE: u16 = 1000;
 
+/// The width the settings window starts at, in CSS pixels, and the least it
+/// takes when it is made narrower: wide enough for the list of pages and a
+/// label beside its control.
+pub const SETTINGS_LEAST_WIDTH: u16 = 880;
+
+/// The height the settings window starts at, in CSS pixels, and the least it
+/// takes when it is made lower: high enough for most pages without scrolling.
+pub const SETTINGS_LEAST_HEIGHT: u16 = 576;
+
 /// The largest file of settings that is read; a few hundred bytes are written.
 const SETTINGS_FILE_LIMIT_BYTES: u64 = 64 * 1024;
 
@@ -165,6 +174,13 @@ pub struct Settings {
     /// What Enter does in a field of the form: by default it takes the
     /// value and leaves the focus where it is.
     pub enter_key: EnterKey,
+    /// The width of the settings window, in CSS pixels, as the user dragged
+    /// it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
+    /// the width of the window.
+    pub settings_width: u16,
+    /// The height of the settings window, in CSS pixels; at least
+    /// [`SETTINGS_LEAST_HEIGHT`], held within the height of the window.
+    pub settings_height: u16,
 }
 
 impl Default for Settings {
@@ -188,16 +204,22 @@ impl Default for Settings {
             // beside the page and the form.
             outline_share: 180,
             enter_key: EnterKey::default(),
+            settings_width: SETTINGS_LEAST_WIDTH,
+            settings_height: SETTINGS_LEAST_HEIGHT,
         }
     }
 }
 
 impl Settings {
     /// Whether every setting stands within its range: the types hold the
-    /// others, only a share can be larger than the whole.
+    /// others, only a share can be larger than the whole and the settings
+    /// window smaller than its least size.
     #[must_use]
     pub const fn in_range(&self) -> bool {
-        self.pdf_share <= SHARE_WHOLE && self.outline_share <= SHARE_WHOLE
+        self.pdf_share <= SHARE_WHOLE
+            && self.outline_share <= SHARE_WHOLE
+            && self.settings_width >= SETTINGS_LEAST_WIDTH
+            && self.settings_height >= SETTINGS_LEAST_HEIGHT
     }
 
     /// The settings a file holds, read leniently.
@@ -207,7 +229,8 @@ impl Settings {
     /// | every setting, each readable                  | as written                   |
     /// | some settings                                 | those, the others by default |
     /// | a setting of an unknown value                 | that one by default          |
-    /// | a setting outside its range (a share > 1000)  | that one by default          |
+    /// | a setting outside its range (a share > 1000,  | that one by default          |
+    /// | the settings window below its least size)     |                              |
     /// | a key this program does not know              | passed over                  |
     /// | no object (a list, a number, broken JSON)     | all by default               |
     #[must_use]
@@ -332,6 +355,8 @@ mod tests {
             outline_side: Side::Right,
             outline_share: 250,
             enter_key: EnterKey::MoveOn,
+            settings_width: 1200,
+            settings_height: 800,
         };
         let json = serde_json::to_vec(&settings).unwrap_or_default();
         assert_eq!(Settings::from_json(&json), settings);
@@ -347,7 +372,11 @@ mod tests {
 
     #[test]
     fn the_ranges_are_written_for_the_interface() -> io::Result<()> {
-        let ranges = serde_json::json!({ "shareWhole": SHARE_WHOLE });
+        let ranges = serde_json::json!({
+            "shareWhole": SHARE_WHOLE,
+            "settingsLeastWidth": SETTINGS_LEAST_WIDTH,
+            "settingsLeastHeight": SETTINGS_LEAST_HEIGHT,
+        });
         let text = serde_json::to_string_pretty(&ranges).map_err(io::Error::other)?;
         fs::write(
             Path::new(env!("TS_RS_EXPORT_DIR")).join(RANGES_FILE),
@@ -370,7 +399,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take"}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take","settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -423,6 +452,13 @@ mod tests {
                 ..Settings::default()
             }
         );
+        assert_eq!(
+            read(r#"{"settingsWidth":400,"settingsHeight":900}"#),
+            Settings {
+                settings_height: 900,
+                ..Settings::default()
+            }
+        );
         for broken in ["", "not json", "[1]", "7", "null", r#"{"language":5}"#] {
             assert_eq!(read(broken), Settings::default(), "{broken}");
         }
@@ -447,6 +483,8 @@ mod tests {
             outline_side: Side::Right,
             outline_share: 300,
             enter_key: EnterKey::MoveOn,
+            settings_width: 1000,
+            settings_height: 700,
         };
         let written: Map<String, Value> = serde_json::from_value(serde_json::to_value(chosen)?)?;
         let defaults: Map<String, Value> =

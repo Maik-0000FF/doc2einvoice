@@ -70,4 +70,15 @@ outlineShare: number,
  * What Enter does in a field of the form: by default it takes the
  * value and leaves the focus where it is.
  */
-enterKey: EnterKey, };
+enterKey: EnterKey, 
+/**
+ * The width of the settings window, in CSS pixels, as the user dragged
+ * it; at least [`SETTINGS_LEAST_WIDTH`]. The interface holds it within
+ * the width of the window.
+ */
+settingsWidth: number, 
+/**
+ * The height of the settings window, in CSS pixels; at least
+ * [`SETTINGS_LEAST_HEIGHT`], held within the height of the window.
+ */
+settingsHeight: number, };

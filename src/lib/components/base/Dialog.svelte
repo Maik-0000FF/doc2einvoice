@@ -22,12 +22,67 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |      |                                 |           | browser may close it on a |
   // |      |                                 |           | second Escape whatever a |
   // |      |                                 |           | page says                |
+  //
+  // A dialog of panes given a size can be made larger with the mouse at every
+  // edge and corner, and smaller down to its least size (dialog-size.ts). It
+  // stays in the middle of the window and never grows beyond it.
+  //
+  // | What happens                              | Size                         |
+  // | ----------------------------------------- | ---------------------------- |
+  // | an edge or a corner pressed and dragged   | follows the pointer          |
+  // | let go                                    | reported (`onresize`) as     |
+  // |                                           | large as it is drawn         |
+  // | let go at the size it began at            | nothing reported             |
+  // | Escape while dragged                      | back to where it began,      |
+  // |                                           | nothing reported, the dialog |
+  // |                                           | stays open                   |
+  // | the pointer lost, the window loses focus  | reported as it stands        |
+  // | held                                      | the edges cannot be dragged  |
   import { scrollArea } from './scroll-area.ts';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
 
   import Button from './Button.svelte';
+  import { type DialogSize, GRIPS, type Grip, sizeAt } from './dialog-size.ts';
   import Note from './Note.svelte';
+  import { MAIN_BUTTON } from './pointer.ts';
+
+  /** What every dialog is given. */
+  interface Common {
+    open?: boolean;
+    title: string;
+    subtitle?: string;
+    /** The name of the button that closes the dialog, or of its ×. */
+    closeLabel: string;
+    /** The owner is at work in the dialog: it cannot be closed meanwhile. */
+    held?: boolean;
+    /** The buttons below the content, on the right, in place of the one that closes it. */
+    actions?: Snippet;
+    /** A button below the content on the left, such as one that resets a page. */
+    actionsStart?: Snippet;
+    /** What closing by Escape or by the × undoes; called before it closes. */
+    oncancel?: () => void;
+    children: Snippet;
+  }
+
+  /** A dialog of text takes the height of its text: it has no size of its own. */
+  interface OfText {
+    form?: 'text';
+    size?: never;
+    least?: never;
+    onresize?: never;
+  }
+
+  /** A dialog of panes fills a size of its own, which the panes share. */
+  interface OfPanes {
+    form: 'panes';
+    /** Its size, in CSS pixels; held within the window. */
+    size: DialogSize;
+    /** The least size it can be dragged to; without it, the size given. */
+    least?: DialogSize | undefined;
+    /** Reports the size dragged to; given, the dialog can be dragged. */
+    onresize?: ((size: DialogSize) => void) | undefined;
+  }
 
   let {
     open = $bindable(false),
@@ -39,24 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     actions,
     actionsStart,
     oncancel,
+    size,
+    least,
+    onresize,
     children,
-  }: {
-    open?: boolean;
-    title: string;
-    subtitle?: string;
-    /** The name of the button that closes the dialog, or of its ×. */
-    closeLabel: string;
-    form?: 'text' | 'panes';
-    /** The owner is at work in the dialog: it cannot be closed meanwhile. */
-    held?: boolean;
-    /** The buttons below the content, on the right, in place of the one that closes it. */
-    actions?: Snippet;
-    /** A button below the content on the left, such as one that resets a page. */
-    actionsStart?: Snippet;
-    /** What closing by Escape or by the × undoes; called before it closes. */
-    oncancel?: () => void;
-    children: Snippet;
-  } = $props();
+  }: Common & (OfText | OfPanes) = $props();
 
   // Lets a script focus an element that the Tab key does not stop at.
   const NOT_IN_TAB_ORDER = -1;
@@ -65,6 +107,79 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const titleId = $props.id();
 
   let dialog = $state<HTMLDialogElement>();
+
+  const resizable = $derived(form === 'panes' && onresize !== undefined);
+  // Where a drag began, and the size it follows while the pointer moves.
+  let drag = $state<{
+    readonly grip: Grip;
+    readonly from: { readonly x: number; readonly y: number };
+    readonly start: DialogSize;
+  }>();
+  let dragged = $state<DialogSize>();
+  const drawn = $derived(dragged ?? size);
+
+  const px = (value: number): string => `${String(value)}px`;
+
+  /** The size the dialog is drawn at, without its border. */
+  function measured(): DialogSize | undefined {
+    return dialog === undefined
+      ? undefined
+      : { width: dialog.clientWidth, height: dialog.clientHeight };
+  }
+
+  function startDrag(event: PointerEvent, grip: Grip): void {
+    const start = measured();
+    if (event.button !== MAIN_BUTTON || held || start === undefined) {
+      return;
+    }
+    event.preventDefault();
+    if (event.currentTarget instanceof Element) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    drag = { grip, from: { x: event.clientX, y: event.clientY }, start };
+  }
+
+  function moveDrag(event: PointerEvent): void {
+    if (drag === undefined) {
+      return;
+    }
+    dragged = sizeAt(
+      drag.start,
+      drag.grip,
+      drag.from,
+      { x: event.clientX, y: event.clientY },
+      least ?? size ?? drag.start,
+    );
+  }
+
+  /** Ends a drag; the size it came to is reported, as the window allows it. */
+  function endDrag(): void {
+    if (drag === undefined) {
+      return;
+    }
+    const { start } = drag;
+    drag = undefined;
+    const now = measured();
+    const floor = least ?? size;
+    if (now !== undefined && (now.width !== start.width || now.height !== start.height)) {
+      onresize?.({
+        width: Math.max(floor?.width ?? now.width, now.width),
+        height: Math.max(floor?.height ?? now.height, now.height),
+      });
+    }
+    dragged = undefined;
+  }
+
+  // Escape ends a drag wherever the focus is and leaves the dialog open: the
+  // size goes back to where the drag began.
+  function onwindowkeydown(event: KeyboardEvent): void {
+    if (drag !== undefined && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      drag = undefined;
+      dragged = undefined;
+    }
+  }
   // What scrolls in a dialog of text: everything in it, below its frame.
   let body = $state<HTMLElement>();
 
@@ -129,8 +244,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 
+<svelte:window onblur={endDrag} onkeydowncapture={onwindowkeydown} />
+
 <dialog
   bind:this={dialog}
+  style:--dialog-panes-width={drawn === undefined ? undefined : px(drawn.width)}
+  style:--dialog-panes-height={drawn === undefined ? undefined : px(drawn.height)}
   class="dialog"
   tabindex={NOT_IN_TAB_ORDER}
   aria-labelledby={titleId}
@@ -152,6 +271,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
 >
   {#if form === 'panes'}
     {@render content()}
+    {#if resizable}
+      <!-- The edges are dragged with the mouse only, as the edges of a window
+           are; the keyboard reaches every setting without them. -->
+      {#each GRIPS as grip (grip.name)}
+        <div
+          class="dialog__grip dialog__grip--{grip.name}"
+          aria-hidden="true"
+          onpointerdown={(event: PointerEvent) => {
+            startDrag(event, grip);
+          }}
+          onpointermove={moveDrag}
+          onpointerup={endDrag}
+          onlostpointercapture={endDrag}
+        ></div>
+      {/each}
+    {/if}
   {:else}
     <!-- The dialog lies in the top layer of the browser; what scrolls is inside
          it, so that its bar stands in that layer as well. -->
@@ -203,8 +338,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* Only an open dialog is laid out: a closed one stays hidden. */
   .dialog--panes {
     flex-direction: column;
-    width: min(var(--settings-width), calc(100vw - 2 * var(--space-lg)));
-    height: min(var(--settings-height), calc(100vh - 2 * var(--space-lg)));
+    width: min(var(--dialog-panes-width), calc(100vw - 2 * var(--space-lg)));
+    height: min(var(--dialog-panes-height), calc(100vh - 2 * var(--space-lg)));
     padding: 0;
     overflow: hidden;
   }
@@ -234,6 +369,77 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-sm) var(--space-md);
     border-top: var(--border-width) solid var(--color-border);
     background: var(--color-ground);
+  }
+
+  /* The edges and corners that are dragged: strips along the inside of the
+     border, as wide as the pointer finds them; the corners above the edges.
+     They take room from nothing. */
+  .dialog__grip {
+    position: absolute;
+    z-index: var(--layer-grip);
+    touch-action: none;
+  }
+
+  .dialog__grip--n,
+  .dialog__grip--s {
+    inset-inline: var(--dialog-grip-corner);
+    height: var(--dialog-grip-reach);
+    cursor: ns-resize;
+  }
+
+  .dialog__grip--e,
+  .dialog__grip--w {
+    inset-block: var(--dialog-grip-corner);
+    width: var(--dialog-grip-reach);
+    cursor: ew-resize;
+  }
+
+  .dialog__grip--n {
+    top: 0;
+  }
+
+  .dialog__grip--s {
+    bottom: 0;
+  }
+
+  .dialog__grip--e {
+    right: 0;
+  }
+
+  .dialog__grip--w {
+    left: 0;
+  }
+
+  .dialog__grip--ne,
+  .dialog__grip--se,
+  .dialog__grip--sw,
+  .dialog__grip--nw {
+    width: var(--dialog-grip-corner);
+    height: var(--dialog-grip-corner);
+  }
+
+  .dialog__grip--ne {
+    top: 0;
+    right: 0;
+    cursor: nesw-resize;
+  }
+
+  .dialog__grip--sw {
+    bottom: 0;
+    left: 0;
+    cursor: nesw-resize;
+  }
+
+  .dialog__grip--se {
+    right: 0;
+    bottom: 0;
+    cursor: nwse-resize;
+  }
+
+  .dialog__grip--nw {
+    top: 0;
+    left: 0;
+    cursor: nwse-resize;
   }
 
   .dialog__title {

@@ -123,7 +123,9 @@
      opens in the top layer of the browser (showModal), above all of these. */
   /* The bar of an area that scrolls lies over its content, below all else. */
   --layer-scroll-bar: 1;
-  --layer-menu: calc(var(--layer-scroll-bar) + 1);
+  /* The edges of a dialog that is dragged, over the bars inside it. */
+  --layer-grip: calc(var(--layer-scroll-bar) + 1);
+  --layer-menu: calc(var(--layer-grip) + 1);
   --layer-popover: calc(var(--layer-menu) + 1);
   --layer-tooltip: calc(var(--layer-popover) + 1);
 
@@ -131,13 +133,16 @@
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 
   --dialog-width: 40rem;
+  /* The edges of a dialog that is dragged larger: how far in from the border
+     the pointer finds an edge, and how long a corner is along each side. */
+  --dialog-grip-reach: var(--space-xs);
+  --dialog-grip-corner: var(--space-md);
 
   /* The settings (SettingsDialog.svelte), at the measures of the model: a
-     window of 880 px, a column of pages of 188 px with rows of 32 px, rows
-     of a setting of 28 px, 14 px apart, their names in a column of 150 px;
-     titles of sections in small capitals, spaced a little. */
-  --settings-width: 55rem;
-  --settings-height: 36rem;
+     window of 880 px (its size is a setting, settings.rs), a column of
+     pages of 188 px with rows of 32 px, rows of a setting of 28 px, 14 px
+     apart, their names in a column of 150 px; titles of sections in small
+     capitals, spaced a little. */
   --settings-nav-width: 11.75rem;
   --settings-nav-row-height: 2rem;
   --settings-row-height: 1.75rem;
