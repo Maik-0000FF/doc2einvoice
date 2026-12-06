@@ -280,6 +280,7 @@
   "draft.problem.schemeMissing": "The scheme that says which kind of identifier this is, is missing. Choose it in the list before the value.",
   "draft.scheme.label": "Scheme of {term}",
   "draft.scheme.none": "Choose scheme",
+  "draft.scheme.noneShort": "Scheme",
   "draft.scheme.named": "{code} · {name}",
   "draft.scheme.hint": "Which kind of identifier the value is, from the code list of the standard. An email address takes EM, the Leitweg-ID of a public body 0204.",
   "draft.scheme.electronicAddress.9930": "German VAT number as Peppol address",

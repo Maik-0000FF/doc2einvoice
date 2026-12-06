@@ -280,6 +280,7 @@
   "draft.problem.schemeMissing": "Zu dieser Kennung fehlt das Schema, das sagt, welche Art Kennung sie ist. Wählen Sie es in der Liste vor dem Wert.",
   "draft.scheme.label": "Schema von {term}",
   "draft.scheme.none": "Schema wählen",
+  "draft.scheme.noneShort": "Schema",
   "draft.scheme.named": "{code} · {name}",
   "draft.scheme.hint": "Welche Art Kennung der Wert ist, nach der Codeliste der Norm. Eine E-Mail-Adresse trägt EM, die Leitweg-ID einer Behörde 0204.",
   "draft.scheme.electronicAddress.9930": "Deutsche USt-IdNr. als Peppol-Adresse",

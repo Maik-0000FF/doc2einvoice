@@ -7,6 +7,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // a choice is reported, and it stays shown only if the owner takes it over.
   // An owner that disables the control instead is acting on the choice; once
   // it enables the control again, a choice it did not take over is withdrawn.
+  //
+  // An option may have a short text: closed, the list shows that of the
+  // value chosen, open it shows the full text of every option, so that a
+  // narrow list still says in full what can be chosen.
+  //
+  // | Options                         | Closed, the list shows       |
+  // | ------------------------------- | ---------------------------- |
+  // | without a short text            | the text of the value        |
+  // | the value with a short text     | the short text               |
+  // | the value without one, others   | the text of the value        |
+  // | with one                        |                              |
   import { tick } from 'svelte';
 
   import Tooltip from './Tooltip.svelte';
@@ -25,7 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The name of the control for assistive technology, where no label names it. */
     label?: string;
     value: Value;
-    options: readonly { value: Value; label: string }[];
+    options: readonly { value: Value; label: string; short?: string | undefined }[];
     disabled?: boolean;
     /** What the choice decides, shown as a hint on hover and focus. */
     hint?: string;
@@ -33,6 +44,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   let control = $state<HTMLSelectElement>();
+
+  // The short text the closed list shows, where the value chosen has one.
+  const short = $derived(options.find((option) => option.value === value)?.short);
 
   function showValue(): void {
     if (control !== undefined && !disabled) {
@@ -52,29 +66,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet list(describedBy: string | undefined)}
-  <select
-    class="control-select"
-    data-control="field"
-    bind:this={control}
-    {id}
-    aria-label={label}
-    aria-describedby={describedBy}
-    {value}
-    {disabled}
-    onchange={(event) => {
-      // Only a script can put a value that is no option into the element.
-      const chosen = options.find((option) => option.value === event.currentTarget.value);
-      if (chosen === undefined) {
-        showValue();
-        return;
-      }
-      void settle(chosen.value);
-    }}
-  >
-    {#each options as option (option.value)}
-      <option value={option.value}>{option.label}</option>
-    {/each}
-  </select>
+  <span class="select">
+    <select
+      class="control-select"
+      class:control-select--short={short !== undefined}
+      data-control="field"
+      bind:this={control}
+      {id}
+      aria-label={label}
+      aria-describedby={describedBy}
+      {value}
+      {disabled}
+      onchange={(event) => {
+        // Only a script can put a value that is no option into the element.
+        const chosen = options.find((option) => option.value === event.currentTarget.value);
+        if (chosen === undefined) {
+          showValue();
+          return;
+        }
+        void settle(chosen.value);
+      }}
+    >
+      {#each options as option (option.value)}
+        <option value={option.value}>{option.label}</option>
+      {/each}
+    </select>
+    {#if short !== undefined}
+      <!-- Drawn over the closed list in place of its own text, which is hidden;
+         the list is named and read by the option chosen. -->
+      <span class="select__short" class:select__short--disabled={disabled} aria-hidden="true">
+        {short}
+      </span>
+    {/if}
+  </span>
 {/snippet}
 
 {#if hint === undefined}
@@ -96,5 +120,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-width: var(--border-width);
     border-style: solid;
     border-radius: var(--radius-md);
+  }
+
+  .select {
+    position: relative;
+    display: block;
+  }
+
+  /* With a short text, the list hides its own and the short one stands over
+     it; the options of the open list keep the ink of the text. */
+  .control-select--short {
+    --control-ink: transparent;
+
+    width: 100%;
+  }
+
+  .control-select--short option {
+    color: var(--color-text);
+  }
+
+  .select__short {
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--space-sm) + var(--border-width));
+    display: flex;
+    align-items: center;
+    color: var(--color-text);
+    pointer-events: none;
+  }
+
+  /* As half opaque as the list it stands over, while that is disabled. */
+  .select__short--disabled {
+    opacity: var(--disabled-opacity);
   }
 </style>

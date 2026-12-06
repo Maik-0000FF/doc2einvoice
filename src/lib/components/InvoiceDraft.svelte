@@ -1332,6 +1332,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const common = COMMON_SCHEMES[scheme.list];
     const named = common.map((code) => ({
       value: code,
+      short: code,
       label: i18n.t('draft.scheme.named', {
         code,
         name: i18n.t(`draft.scheme.${scheme.list}.${code}` as MessageKey),
@@ -1340,7 +1341,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const others = SCHEME_CODES[scheme.list]
       .filter((code) => !common.includes(code))
       .map((code) => ({ value: code, label: code }));
-    return [{ value: '', label: i18n.t('draft.scheme.none') }, ...named, ...others];
+    return [
+      { value: '', label: i18n.t('draft.scheme.none'), short: i18n.t('draft.scheme.noneShort') },
+      ...named,
+      ...others,
+    ];
   }
 
   function chooseScheme(slot: DraftSlot, code: string): void {

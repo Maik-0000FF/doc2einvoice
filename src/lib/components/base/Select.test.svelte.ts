@@ -154,3 +154,40 @@ describe('Select', () => {
     expect(control.value).toBe(OLD);
   });
 });
+
+describe('Select with short texts', () => {
+  const SHORT_OPTIONS = [
+    { value: 'apple', label: 'Apple, a fruit of the rose family', short: 'Apple' },
+    { value: 'pear', label: 'Pear' },
+  ];
+
+  function drawShort(value: string, disabled = false): void {
+    component = mount(Select, {
+      target,
+      props: { id: 'short', options: SHORT_OPTIONS, value, disabled, onchange: () => undefined },
+    });
+    flushSync();
+  }
+
+  const shown = (): Element | null => target.querySelector('.select__short');
+
+  it('shows the short text of the value while closed, and every full text in the list', () => {
+    drawShort('apple');
+    expect(shown()?.textContent).toBe('Apple');
+    expect(shown()?.getAttribute('aria-hidden')).toBe('true');
+    expect([...target.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+      'Apple, a fruit of the rose family',
+      'Pear',
+    ]);
+  });
+
+  it('shows the text of a value without a short one as the list shows it', () => {
+    drawShort('pear');
+    expect(shown()).toBeNull();
+  });
+
+  it('draws the short text as disabled as the list', () => {
+    drawShort('apple', true);
+    expect(shown()?.classList.contains('select__short--disabled')).toBe(true);
+  });
+});
