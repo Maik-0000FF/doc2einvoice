@@ -231,7 +231,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--button-small-height);
     padding: 0 var(--button-small-inset);
     border-radius: var(--radius-sm);
-    font-size: var(--font-size-xs);
+    font: inherit;
   }
 
   .control-button--small :global(.app-icon) {

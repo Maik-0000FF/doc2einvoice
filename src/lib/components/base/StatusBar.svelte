@@ -4,25 +4,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   // The one status bar of the window, as the model draws it: a narrow row at
-  // the bottom over the whole width, on the ground of the toolbars, a fine
-  // line above it, small letters. What it says stands at its right end, each
-  // item set apart from the one before by a short upright line; its owner
-  // gives the items, a menu among them opens above it where it has no room
-  // below.
+  // the bottom over the whole width, a fine line above it. What it says
+  // stands at its right end, each item set apart from the one before by a
+  // short upright line; its owner gives the items, a menu among them opens
+  // above it where it has no room below. It takes the tone of what it says,
+  // so that a lack or an error is seen at a glance:
+  //
+  // | Tone      | Drawn                                              |
+  // | --------- | -------------------------------------------------- |
+  // | neutral   | on the ground of the toolbars                      |
+  // | success   | a green ground, its line and letters green         |
+  // | warning   | a yellow ground, its line and letters in that ink  |
+  // | danger    | a red ground, its line and letters red             |
   import type { Snippet } from 'svelte';
 
   const {
     label,
+    tone = 'neutral',
     children,
   }: {
     /** The name of the bar for assistive technology. */
     label: string;
+    /** The tone of what it says. */
+    tone?: 'neutral' | 'success' | 'warning' | 'danger';
     /** The items, from left to right. */
     children: Snippet;
   } = $props();
 </script>
 
-<footer class="status-bar" aria-label={label}>
+<footer class="status-bar status-bar--{tone}" aria-label={label}>
   <div class="status-bar__items">{@render children()}</div>
 </footer>
 
@@ -35,9 +45,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-sizing: border-box;
     height: var(--status-bar-height);
     padding: 0 var(--space-sm);
-    border-top: var(--border-width) solid var(--color-border);
-    background: var(--color-ground);
-    font-size: var(--font-size-xs);
+    border-top: var(--border-width) solid var(--status-bar-line);
+    background: var(--status-bar-ground);
+    color: var(--status-bar-ink);
+    font-size: var(--font-size-sm);
+  }
+
+  .status-bar--neutral {
+    --status-bar-ground: var(--color-ground);
+    --status-bar-line: var(--color-border);
+    --status-bar-ink: var(--color-text);
+  }
+
+  .status-bar--success {
+    --status-bar-ground: var(--color-success-ground);
+    --status-bar-line: var(--color-success);
+    --status-bar-ink: var(--color-success);
+  }
+
+  .status-bar--warning {
+    --status-bar-ground: var(--color-warning-ground);
+    --status-bar-line: var(--color-warning);
+    --status-bar-ink: var(--color-warning);
+  }
+
+  .status-bar--danger {
+    --status-bar-ground: var(--color-danger-ground);
+    --status-bar-line: var(--color-danger);
+    --status-bar-ink: var(--color-danger);
   }
 
   .status-bar__items {
@@ -50,6 +85,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* A short upright line before every item but the first. */
   .status-bar__items > :global(* + *) {
     padding-left: var(--space-sm);
-    border-left: var(--border-width) solid var(--color-border);
+    border-left: var(--border-width) solid var(--status-bar-line);
   }
 </style>

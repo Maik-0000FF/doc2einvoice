@@ -40,4 +40,25 @@ describe('StatusBar', () => {
     expect(bar?.getAttribute('aria-label')).toBe('Status bar');
     expect(bar?.textContent).toBe('Problems: 3EN 16931');
   });
+
+  it('takes the tone of what it says, neutral where none is given', () => {
+    const draw = (tone?: 'success' | 'warning' | 'danger'): Element | null => {
+      if (component !== undefined) {
+        void unmount(component);
+      }
+      component = mount(StatusBar, {
+        target,
+        props: {
+          label: 'Status bar',
+          ...(tone === undefined ? {} : { tone }),
+          children: createRawSnippet(() => ({ render: () => '<span>Errors: 1</span>' })),
+        },
+      });
+      flushSync();
+      return target.querySelector('footer');
+    };
+    expect(draw()?.classList.contains('status-bar--neutral')).toBe(true);
+    expect(draw('danger')?.classList.contains('status-bar--danger')).toBe(true);
+    expect(draw('warning')?.classList.contains('status-bar--warning')).toBe(true);
+  });
 });

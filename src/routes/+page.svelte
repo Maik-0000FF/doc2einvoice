@@ -420,7 +420,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <!-- The state of the draft seen: its problems as a menu that leads to
          each, or, where there are none, what becomes of it. -->
     {#if draftShowing && !startShown && draftStatus !== undefined}
-      <StatusBar label={i18n.t('app.statusBar')}>
+      <StatusBar
+        label={i18n.t('app.statusBar')}
+        tone={draftStatus.errors > 0 ? 'danger' : draftStatus.missing > 0 ? 'warning' : 'success'}
+      >
         {#if draftStatus.problems.length > 0}
           <Menu
             label={problemCounts(draftStatus)}
