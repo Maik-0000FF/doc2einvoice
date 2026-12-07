@@ -26,6 +26,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
 import TextField from './TextField.svelte';
 
 const OLD = 'RE-1';
@@ -141,6 +142,13 @@ afterEach(() => {
 });
 
 describe('TextField', () => {
+  it('checks and corrects no spelling, and offers no earlier entries of the system', () => {
+    const { field } = setup();
+    for (const [name, value] of Object.entries(NO_SYSTEM_TEXT_HELP)) {
+      expect(field.getAttribute(name)).toBe(value);
+    }
+  });
+
   it('reports a text on Enter and shows what the owner takes over', async () => {
     const { field, owner } = setup();
     owner.answer = takesOver(owner);

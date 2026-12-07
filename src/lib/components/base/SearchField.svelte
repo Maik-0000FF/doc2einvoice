@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | screen reader says it with it     |
   import Search from '@lucide/svelte/icons/search';
 
+  import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
   import Icon from './Icon.svelte';
 
   let {
@@ -75,8 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-label={label}
     {placeholder}
     aria-describedby={aside === undefined ? undefined : asideId}
-    spellcheck="false"
-    autocomplete="off"
+    {...NO_SYSTEM_TEXT_HELP}
     onkeydown={keydown}
   />
   {#if aside !== undefined}
