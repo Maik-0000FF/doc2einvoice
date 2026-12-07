@@ -31,7 +31,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { followKeyboard } from './focus.ts';
-import { drawnFocused, SUBPIXEL } from './layout-testing.ts';
+import { drawnFocused, pointAt, SUBPIXEL } from './layout-testing.ts';
 import Select from './Select.svelte';
 import { chooseIn, optionsOf, selectIn } from './select-testing.ts';
 import TextField from './TextField.svelte';
@@ -206,7 +206,7 @@ describe('the hint of the choice list', () => {
       each.style.setProperty(HOVER_DELAY_TOKEN, '0ms');
     }
     const control = selectIn(target);
-    await userEvent.hover(control);
+    await pointAt(control);
     await new Promise((resolve) => setTimeout(resolve, 0));
     await laidOut();
     expect(hintShown()).toBe(true);
@@ -216,7 +216,7 @@ describe('the hint of the choice list', () => {
     expect(hintShown()).toBe(false);
     const option = optionsOf(control)[1];
     if (option !== undefined) {
-      await userEvent.hover(option);
+      await pointAt(option);
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
     await laidOut();

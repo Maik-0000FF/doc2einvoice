@@ -29,7 +29,7 @@ import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
-import { SUBPIXEL } from './layout-testing.ts';
+import { pointAt, SUBPIXEL } from './layout-testing.ts';
 import Section from './Section.svelte';
 import { HOVER_DELAY_TOKEN } from './tooltip.ts';
 
@@ -117,7 +117,7 @@ const isCut = (element: HTMLElement): boolean => element.scrollWidth > element.c
 /** The hint of the line, as the pointer rests on it; none where none shows. */
 async function hintOnHover(): Promise<string | undefined> {
   const line = part('.control-section-toggle');
-  await userEvent.hover(line);
+  await pointAt(line);
   await new Promise((resolve) => setTimeout(resolve, 0));
   flushSync();
   const hint = [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(

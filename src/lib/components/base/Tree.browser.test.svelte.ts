@@ -79,7 +79,7 @@ import type { TreeRow } from './tree.ts';
 import Tree from './Tree.svelte';
 import { HOVER_DELAY_TOKEN } from './tooltip.ts';
 import { followKeyboard } from './focus.ts';
-import { drawnFocused, SUBPIXEL } from './layout-testing.ts';
+import { drawnFocused, pointAt, SUBPIXEL } from './layout-testing.ts';
 
 // The styles draw the focus of the keyboard by what was used last, as in the
 // window (+layout.svelte).
@@ -489,7 +489,7 @@ describe('the hint of a row', () => {
   });
 
   it('shows while the pointer rests on the name', async () => {
-    await userEvent.hover(rowNamed(LONG).querySelector<HTMLElement>('.tree__label') ?? target);
+    await pointAt(rowNamed(LONG).querySelector<HTMLElement>('.tree__label') ?? target);
     await new Promise((resolve) => setTimeout(resolve, 0));
     await settled();
     expect(document.querySelector('.overlay--tooltip.overlay--shown')?.textContent.trim()).toBe(
