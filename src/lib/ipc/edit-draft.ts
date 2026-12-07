@@ -9,12 +9,12 @@ import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
 import type { ProfileKind } from './bindings/ProfileKind.ts';
 
 // Names of the commands as registered by the application core.
-const ADD_DRAFT_PLACE_COMMAND = 'add_draft_place';
-const DISCARD_DRAFT_OCCURRENCE_COMMAND = 'discard_draft_occurrence';
-const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
-const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
-const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
-const SET_DRAFT_PROFILE_COMMAND = 'set_draft_profile';
+export const ADD_DRAFT_PLACE_COMMAND = 'add_draft_place';
+export const DISCARD_DRAFT_OCCURRENCE_COMMAND = 'discard_draft_occurrence';
+export const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
+export const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
+export const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
+export const SET_DRAFT_PROFILE_COMMAND = 'set_draft_profile';
 
 /**
  * A place of a draft: the draft, the number of the business term and the

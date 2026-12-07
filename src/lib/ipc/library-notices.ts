@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { LibraryNotices } from './bindings/LibraryNotices.ts';
 
 // Name of the command as registered by the application core.
-const LIBRARY_NOTICES_COMMAND = 'library_notices';
+export const LIBRARY_NOTICES_COMMAND = 'library_notices';
 
 /**
  * Asks the application core for the list of the libraries this build
