@@ -11,8 +11,11 @@ import {
   type Tabs,
   activeDocument,
   closed,
+  cycled,
+  moved,
   opened,
   shown,
+  tabChoices,
 } from './documents.ts';
 
 const draft = (id: number): OpenDocument => ({ id, kind: 'draft' });
@@ -79,5 +82,58 @@ describe('shown', () => {
     expect(activeDocument(three(2))).toEqual(check(2));
     const none: Tabs = NO_TABS;
     expect(activeDocument(none)).toBeUndefined();
+  });
+});
+
+describe('moved', () => {
+  it('moves a tab to another place, the one shown staying shown', () => {
+    const tabs = moved(three(2), 1, 2);
+    expect(ids(tabs)).toEqual([2, 3, 1]);
+    expect(tabs.active).toBe(2);
+    expect(ids(moved(three(2), 3, 0))).toEqual([3, 1, 2]);
+  });
+
+  it('puts a tab moved past the end at the end', () => {
+    expect(ids(moved(three(1), 1, 9))).toEqual([2, 3, 1]);
+  });
+
+  it('changes nothing for its own place, nor for a tab not open', () => {
+    const tabs = three(1);
+    expect(moved(tabs, 2, 1)).toBe(tabs);
+    expect(moved(tabs, 9, 0)).toBe(tabs);
+  });
+});
+
+describe('cycled', () => {
+  it('goes to the next tab, and round from the last to the first', () => {
+    expect(cycled(three(1), true).active).toBe(2);
+    expect(cycled(three(3), true).active).toBe(1);
+  });
+
+  it('goes to the tab before, and round from the first to the last', () => {
+    expect(cycled(three(2), false).active).toBe(1);
+    expect(cycled(three(1), false).active).toBe(3);
+  });
+
+  it('changes nothing with fewer than two tabs', () => {
+    const one = opened(NO_TABS, draft(1));
+    expect(cycled(one, true)).toBe(one);
+  });
+});
+
+describe('tabChoices', () => {
+  it('offers saving for a draft, and closing for every tab', () => {
+    expect(tabChoices(three(1), 1)).toEqual(['save', 'saveAs', 'close', 'closeOthers', 'closeAll']);
+    expect(tabChoices(three(1), 2)).toEqual(['close', 'closeOthers', 'closeAll']);
+  });
+
+  it('offers no closing of the others for the only tab, and nothing for a tab not open', () => {
+    expect(tabChoices(opened(NO_TABS, draft(1)), 1)).toEqual([
+      'save',
+      'saveAs',
+      'close',
+      'closeAll',
+    ]);
+    expect(tabChoices(three(1), 9)).toEqual([]);
   });
 });

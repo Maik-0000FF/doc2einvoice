@@ -52,6 +52,8 @@ const STATES: AppActionStates = {
   markFrame: { available: false, running: false, pressed: true },
   outline: { available: false, running: false, pressed: true },
   close: { available: false, running: false },
+  nextTab: { available: false, running: false },
+  previousTab: { available: false, running: false },
   standardEn16931: { available: false, running: false, pressed: false },
   standardXRechnung: { available: false, running: false, pressed: false },
   settings: READY,
