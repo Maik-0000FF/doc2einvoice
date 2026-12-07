@@ -257,7 +257,7 @@ export function pagesOf(slot: DraftSlot): string {
  * | changed, the same draft, as new or newer | that draft       | yes   |
  * | changed, the same draft, older           | a later revision | no    |
  * | changed, for another draft               | another draft    | no    |
- * | refused or superseded                    | any              | no    |
+ * | refused or closed                        | any              | no    |
  */
 export function takes(shown: Shown, sentFor: number, outcome: EditOutcome): boolean {
   return (
@@ -277,7 +277,7 @@ export function takes(shown: Shown, sentFor: number, outcome: EditOutcome): bool
  * | changed, revision below the one shown               | unchanged: a later answer is shown already  |
  * | any, while another draft is shown                   | unchanged                                   |
  * | refused                                             | the draft unchanged, the place with the reason |
- * | superseded                                          | unchanged: the draft is being replaced      |
+ * | closed                                              | unchanged: its tab is being closed          |
  */
 export function answered(shown: Shown, key: string, sentFor: number, outcome: EditOutcome): Shown {
   if (sentFor !== shown.draft.id) {
@@ -294,7 +294,7 @@ export function answered(shown: Shown, key: string, sentFor: number, outcome: Ed
     }
     case 'refused':
       return withProblem(shown, key, editRefusalMessage(outcome.refusal));
-    case 'superseded':
+    case 'closed':
       return shown;
   }
 }

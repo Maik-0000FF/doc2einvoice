@@ -25,7 +25,7 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 use percent_encoding::percent_decode_str;
 
-use super::session::DraftId;
+use crate::documents::DocumentId;
 
 /// The widest page drawn, in pixels: wider asks are drawn this wide, and the
 /// window shows the page enlarged.
@@ -85,7 +85,7 @@ impl PartialEq for Original {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRequest {
     /// The draft the page belongs to.
-    pub draft: DraftId,
+    pub draft: DocumentId,
     /// The page, counted from zero.
     pub page: usize,
     /// The width the window shows it at, in pixels of the screen.
@@ -122,7 +122,7 @@ pub fn request_of(path: &str) -> Option<PageRequest> {
         .ok()
         .filter(|width| *width > 0)?;
     Some(PageRequest {
-        draft: DraftId::from_number(number(draft)?),
+        draft: DocumentId::from_number(number(draft)?),
         page: usize::try_from(number(page)?).ok()?,
         width,
     })
@@ -266,7 +266,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::{DrawError, MAX_PIXELS, MAX_WIDTH, Original, PageRequest, draw, request_of};
-    use crate::drafting::session::DraftId;
+    use crate::documents::DocumentId;
     use crate::drafting::test_files::{invoice_page, pdf_of, text_line_at};
 
     fn original(pages: &[&str]) -> Original {
@@ -288,7 +288,7 @@ mod tests {
     fn a_request_is_read_from_its_path() {
         let request = |draft, page, width| {
             Some(PageRequest {
-                draft: DraftId::from_number(draft),
+                draft: DocumentId::from_number(draft),
                 page,
                 width,
             })

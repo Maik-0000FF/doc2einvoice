@@ -37,7 +37,7 @@ export function backupsLeft(): Promise<BackupEntry[]> {
   return invoke<BackupEntry[]>(BACKUPS_LEFT_COMMAND);
 }
 
-/** Takes up the draft a backup left behind holds, in place of the draft held. */
+/** Takes up the draft a backup left behind holds, beside the drafts held. */
 export function recoverBackup(id: string): Promise<DraftOutcome> {
   return invoke<DraftOutcome>(RECOVER_BACKUP_COMMAND, { id });
 }

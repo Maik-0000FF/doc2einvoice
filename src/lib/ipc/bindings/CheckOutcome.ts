@@ -7,10 +7,19 @@ import type { Refusal } from "./Refusal";
  */
 export type CheckOutcome = { "kind": "cancelled" } | { "kind": "checked", 
 /**
+ * The identifier of the check, by which it is checked again and
+ * closed.
+ */
+id: number, 
+/**
  * The result of the check.
  */
 check: InvoiceCheck, } | { "kind": "refused", 
 /**
  * Why not.
  */
-refusal: Refusal, };
+refusal: Refusal, } | { "kind": "open", 
+/**
+ * The identifier of that check.
+ */
+id: number, };

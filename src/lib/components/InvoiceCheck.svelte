@@ -13,7 +13,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
-  import { checkInvoice, checkInvoiceAgain, checkStartFile } from '#lib/ipc/check-invoice.ts';
+  import {
+    checkInvoice,
+    checkInvoiceAgain,
+    checkStartFile,
+    closeCheck,
+  } from '#lib/ipc/check-invoice.ts';
   import { checkRecent } from '#lib/ipc/recent-files.ts';
 
   import Note from './base/Note.svelte';
@@ -47,6 +52,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** A check ended with a result or a refusal, not cancelled. */
     onanswered?: () => void;
   } = $props();
+  // The identifier the core holds the check shown by.
+  let checkId = $state<number>();
   let check = $state<InvoiceCheck>();
   let refusal = $state<Refusal>();
   // Set if the core could not be asked at all; the text is its own.
@@ -78,14 +85,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // A cancelled dialog changes nothing. A refused file is explained, and the
-  // result of the invoice checked before stays: the core keeps that invoice.
+  // What the window shows after a file was asked for:
+  //
+  // | Answer     | Shown afterwards                                         |
+  // | ---------- | -------------------------------------------------------- |
+  // | cancelled  | unchanged                                                |
+  // | open       | unchanged: the file is that of the result shown; the     |
+  // |            | request is answered, so that the start page goes         |
+  // | checked    | the result; a check shown before of another file let go  |
+  // | refused    | the reason, beside the result shown before, which stays  |
   function show(outcome: CheckOutcome): void {
     failure = undefined;
     switch (outcome.kind) {
       case 'cancelled':
         return;
+      case 'open':
+        // The file is that of the result shown: it is answered all the same,
+        // so that the start page it was chosen on goes.
+        break;
       case 'checked':
+        if (checkId !== undefined && checkId !== outcome.id) {
+          closeCheck(checkId).catch(() => undefined);
+        }
+        checkId = outcome.id;
         check = outcome.check;
         refusal = undefined;
         break;
@@ -100,8 +122,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     void run(checkInvoice);
   }
 
-  /** Closes the check: nothing is shown any more, as before the first file. */
+  /**
+   * Closes the check: nothing is shown any more, as before the first file,
+   * and the core lets go of it.
+   */
   export function close(): void {
+    if (checkId !== undefined) {
+      closeCheck(checkId).catch(() => undefined);
+    }
+    checkId = undefined;
     check = undefined;
     refusal = undefined;
     failure = undefined;
@@ -113,7 +142,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function again(profile: ProfileKind): void {
-    void run(() => checkInvoiceAgain(profile));
+    const id = checkId;
+    if (id !== undefined) {
+      void run(() => checkInvoiceAgain(id, profile));
+    }
   }
 
   // Asked once, when the window comes up.

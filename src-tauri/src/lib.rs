@@ -11,6 +11,7 @@
 //!   published files the validation uses.
 //! - [`cli`]: the command line, interpreted before the application starts.
 //! - [`checking`]: checks an invoice the user chose and describes the result.
+//! - [`documents`]: what names an open draft or check, and its file.
 //! - [`notices`]: the list of the libraries this build contains.
 //! - `web_view`: notices when the web view of the window is lost.
 //! - `texts`: the texts the core shows itself when no interface is left.
@@ -22,6 +23,7 @@ pub mod app_info;
 pub mod checking;
 pub mod cli;
 pub mod commands;
+pub mod documents;
 pub mod drafting;
 pub mod file;
 pub mod notices;
@@ -47,7 +49,7 @@ pub enum Ending {
 }
 
 /// Opens the backups of drafts, in a folder of their own in the data folder
-/// (without one, nothing is backed up), and looks at the draft held every
+/// (without one, nothing is backed up), and looks at the drafts held every
 /// tick from then on.
 fn start_backups(app: &tauri::App) {
     let folder = app
@@ -87,6 +89,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .plugin(tauri_plugin_dialog::init())
         .manage(checking::service::ValidationService::start()?)
         .manage(commands::StartFile::new(file))
+        .manage(checking::session::CheckSession::default())
         .manage(drafting::session::DraftSession::default())
         .manage(drafting::pages::DrawingTurns::default())
         .manage(commands::CloseGuard::default())
@@ -113,6 +116,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::backups_left,
             commands::recover_backup,
             commands::discard_backup,
+            commands::close_check,
             commands::close_draft,
             commands::set_window_title,
             commands::discard_draft_occurrence,

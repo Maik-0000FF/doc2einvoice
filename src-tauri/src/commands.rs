@@ -30,13 +30,15 @@ use crate::checking;
 use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
+use crate::checking::session::CheckSession;
+use crate::documents::DocumentId;
 use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
-use crate::drafting::session::{DraftId, DraftSession};
+use crate::drafting::session::DraftSession;
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
     SaveFailure, SaveOutcome,
@@ -266,11 +268,11 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
     } else {
         let app = window.app_handle();
         app.state::<Backups>()
-            .stop(app.state::<DraftSession>().held_id());
+            .stop_all(&app.state::<DraftSession>());
     }
 }
 
-/// Looks at the draft held and backs it up, or removes its backup, as it is
+/// Looks at each draft held and backs it up, or removes its backup, as it is
 /// due ([`Backups::tick`]). Called every
 /// [`backup::TICK`](crate::drafting::backup::TICK) while the program runs.
 pub fn back_up<R: Runtime>(app: &AppHandle<R>) {
@@ -315,16 +317,16 @@ pub fn discard_backup(app: AppHandle, id: String) {
     app.state::<Backups>().discard(&id);
 }
 
-/// Lets go of the draft named, if it is the one held: its tab was closed.
-/// Nothing of it is kept, its backup neither.
+/// Lets go of the draft named: its tab was closed. Nothing of it is kept,
+/// its backup neither. A draft not held is left as it is.
 #[tauri::command]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "the framework hands a command its arguments only by value"
 )]
 pub fn close_draft(app: AppHandle, draft: u64) {
-    let id = DraftId::from_number(draft);
-    app.state::<Backups>().stop(Some(id));
+    let id = DocumentId::from_number(draft);
+    app.state::<Backups>().stop(id);
     app.state::<DraftSession>().let_go(id);
 }
 
@@ -378,7 +380,7 @@ pub fn close_asked_heard(window: WebviewWindow) {
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
     let app = window.app_handle();
     app.state::<Backups>()
-        .stop(app.state::<DraftSession>().held_id());
+        .stop_all(&app.state::<DraftSession>());
     window
         .app_handle()
         .state::<CloseGuard>()
@@ -419,8 +421,8 @@ pub async fn check_invoice(app: AppHandle, window: WebviewWindow) -> CheckOutcom
     .await
 }
 
-/// Lets the user choose a PDF, reads the invoice on its pages and makes it
-/// the draft the window works on.
+/// Lets the user choose a PDF, reads the invoice on its pages and holds it
+/// as a draft beside the others.
 ///
 /// Reading and searching the pages run off the event loop: a large file, or
 /// one made to take long, does not hold up the window.
@@ -457,11 +459,11 @@ pub async fn save_draft(
     off_the_event_loop(
         move || {
             let session = app.state::<DraftSession>();
-            let id = DraftId::from_number(draft);
+            let id = DocumentId::from_number(draft);
             let Some((known, file_name)) =
                 session.change(id, |held| (held.saved_as.clone(), held.file_name.clone()))
             else {
-                return SaveOutcome::Superseded;
+                return SaveOutcome::Closed;
             };
             let path = match known {
                 Some(path) if !choose => path,
@@ -484,7 +486,7 @@ pub async fn save_draft(
             let outcome = drafting::save_draft(&session, id, &path);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
-                app.state::<Backups>().draft_saved();
+                app.state::<Backups>().draft_saved(id);
             }
             outcome
         },
@@ -559,7 +561,7 @@ pub async fn discard_draft_occurrence(
         move || {
             drafting::discard_occurrence(
                 &app.state::<DraftSession>(),
-                DraftId::from_number(draft),
+                DocumentId::from_number(draft),
                 &within,
             )
         },
@@ -575,7 +577,7 @@ pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind)
         move || {
             drafting::change_profile(
                 &app.state::<DraftSession>(),
-                DraftId::from_number(draft),
+                DocumentId::from_number(draft),
                 profile.into(),
             )
         },
@@ -603,7 +605,7 @@ async fn change_draft(
         move || {
             drafting::change_value(
                 &app.state::<DraftSession>(),
-                DraftId::from_number(draft),
+                DocumentId::from_number(draft),
                 &slot,
                 change,
             )
@@ -638,8 +640,8 @@ fn listed(app: &AppHandle) -> Vec<RecentEntry> {
 
 /// Reads the PDF of the entry named into a draft, as if it had been chosen.
 ///
-/// Whether the file is there is asked before anything else: reading lets go
-/// of the draft held, with all the user typed into it, and a click on an
+/// Whether the file is there is asked before anything else: the window lets
+/// go of the draft it shows once a file is refused, and a click on an
 /// entry whose file is gone must not cost that. Such an entry, one that names
 /// no PDF and one not in the list are answered as gone, the draft untouched.
 /// A file that vanishes between this look and the reading is refused like
@@ -761,7 +763,7 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
     .await
 }
 
-/// Reads the invoice on a PDF into the draft the window works on. A file a
+/// Reads the invoice on a PDF into a draft held beside the others. A file a
 /// draft came of, even one without any value found, is noted as opened;
 /// one that was refused is not. Every way to read a PDF goes through here.
 fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
@@ -781,7 +783,11 @@ fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
 /// as opened; one that was refused is not. Every way to check a file goes
 /// through here.
 fn open_check(app: &AppHandle, path: &Path) -> CheckOutcome {
-    let outcome = checking::check_file(&app.state::<ValidationService>(), path);
+    let outcome = checking::check_file(
+        &app.state::<ValidationService>(),
+        &app.state::<CheckSession>(),
+        path,
+    );
     if matches!(outcome, CheckOutcome::Checked { .. }) {
         note_opened(app, RecentKind::Xml, path);
     }
@@ -794,14 +800,33 @@ fn note_opened(app: &AppHandle, kind: RecentKind, path: &Path) {
     let _written = app.state::<RecentFiles>().note(kind, path);
 }
 
-/// Checks the invoice of the last check again, as the given profile.
+/// Checks the invoice of the check named again, as the given profile.
 #[tauri::command]
-pub async fn check_invoice_again(app: AppHandle, profile: ProfileKind) -> CheckOutcome {
+pub async fn check_invoice_again(app: AppHandle, check: u64, profile: ProfileKind) -> CheckOutcome {
     off_the_event_loop(
-        move || checking::check_again(&app.state::<ValidationService>(), profile.into()),
+        move || {
+            checking::check_again(
+                &app.state::<ValidationService>(),
+                &app.state::<CheckSession>(),
+                DocumentId::from_number(check),
+                profile.into(),
+            )
+        },
         CHECK_LOST,
     )
     .await
+}
+
+/// Lets go of the check named: its tab was closed. A check not held is left
+/// as it is.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn close_check(app: AppHandle, check: u64) {
+    app.state::<CheckSession>()
+        .let_go(DocumentId::from_number(check));
 }
 
 /// The address scheme the window loads the pages of a draft from: `page`,
@@ -809,11 +834,11 @@ pub async fn check_invoice_again(app: AppHandle, profile: ProfileKind) -> CheckO
 /// `http://page.localhost/...`. The content security policy names both.
 pub const PAGE_SCHEME: &str = "page";
 
-/// Answers the window's request for a drawn page of the draft held.
+/// Answers the window's request for a drawn page of a draft held.
 ///
 /// | Request                                         | Answer                  |
 /// |-------------------------------------------------|-------------------------|
-/// | a page of the draft held, a width               | 200, the page as PNG    |
+/// | a page of a draft held, a width                 | 200, the page as PNG    |
 /// | a path that names no page (see `request_of`)    | 400                     |
 /// | a draft no longer held, a page beyond the last  | 404                     |
 /// | a page the interpreter fails on                 | 500: the window shows that the page could not be drawn |
