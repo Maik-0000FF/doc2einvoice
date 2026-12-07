@@ -62,7 +62,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
-  import type { Closing } from './overlay.ts';
+  import { backInPlace, type Closing } from './overlay.ts';
   import { itemsOf, type MenuEntry, type MenuItem, menuKey } from './menu.ts';
 
   const {
@@ -126,7 +126,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let root = $state<HTMLElement>();
   let list = $state<HTMLElement>();
   // The button, to give the focus back to.
-  let button = $state<{ focus: () => void }>();
+  let button = $state<{ focus: (options?: FocusOptions) => void }>();
 
   const items = $derived(itemsOf(entries));
   /** What finds an entry of the menu among its elements. */
@@ -144,13 +144,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // key: it goes back there, not to the button, which may stand far from it.
   let cameFrom: HTMLElement | undefined;
 
-  function close(back: boolean, told = true): void {
+  // `still`: the focus goes back without scrolling to it (overlay.ts).
+  function close(back: boolean, told = true, still = false): void {
     open = false;
     at = -1;
     const origin = cameFrom;
     cameFrom = undefined;
     if (back) {
-      giveBack(origin);
+      giveBack(origin, still);
     }
     if (told) {
       onclose?.();
@@ -159,13 +160,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The focus back where it stood before, else on the button, or for a
   // context menu on its element, while that is still there.
-  function giveBack(origin: HTMLElement | undefined): void {
+  function giveBack(origin: HTMLElement | undefined, still: boolean): void {
     if (origin?.isConnected === true) {
-      origin.focus();
+      origin.focus({ preventScroll: still });
     } else if (opensAt === undefined) {
-      button?.focus();
+      button?.focus({ preventScroll: still });
     } else if (opensAt.isConnected) {
-      opensAt.focus();
+      opensAt.focus({ preventScroll: still });
     }
   }
 
@@ -358,7 +359,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (open) {
         // A context menu stands in no place of its own to come back to: the
         // window coming back lands where its menu was asked at.
-        close(closing.back || (opensAt !== undefined && closing.why === 'blur'));
+        close(
+          closing.back || (opensAt !== undefined && closing.why === 'blur'),
+          true,
+          backInPlace(closing),
+        );
       }
     }}
     bind:element={list}

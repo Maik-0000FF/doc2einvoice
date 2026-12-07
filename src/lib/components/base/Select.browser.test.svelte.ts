@@ -16,7 +16,10 @@
 // |                                       | scrolls on                            |
 // | the wheel turned behind the open      | the options close                     |
 // | options                               |                                       |
-// | the program scrolling behind them     | they stay open and follow the list    |
+// | the program scrolling behind them,    | they stay open and follow the list    |
+// | the list still seen                   |                                       |
+// | the program scrolling the list out of | they close                            |
+// | the window                            |                                       |
 // | Space or Enter on the closed list     | it opens and stays open, the focus on |
 // |                                       | the option chosen                     |
 // | the pointer on the list until its     | the hint gone once it opens, and over |
@@ -57,6 +60,9 @@ const MANY = Array.from({ length: 40 }, (_, index) => ({
 const SHORTENED = OPTIONS.map((option) => ({ ...option, short: option.label.slice(0, 2) }));
 /** The room such a list stands in. */
 const ROOM = 400;
+
+/** How far the program scrolls behind an open list that stays seen. */
+const SCROLLED_A_LITTLE = 4;
 
 /** A window too low for the many options. */
 const LOW_WINDOW = { width: 800, height: 300 };
@@ -263,12 +269,21 @@ describe('the open choice list and what is behind it', () => {
 
   it('stays open and follows the list where the program scrolls behind it', async () => {
     const control = await openOverTallPage();
-    window.scrollBy(0, window.innerHeight);
+    // A little, so that the list is still seen.
+    window.scrollBy(0, SCROLLED_A_LITTLE);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await laidOut();
     expect(control.getAttribute('aria-expanded')).toBe('true');
     const box = optionsBox(control);
     expect(box.top).toBeGreaterThanOrEqual(control.getBoundingClientRect().bottom - SUBPIXEL);
+  });
+
+  it('closes where the program scrolls the list out of the window', async () => {
+    const control = await openOverTallPage();
+    window.scrollBy(0, window.innerHeight);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await laidOut();
+    expect(control.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('stays open where the wheel is turned over its options', async () => {

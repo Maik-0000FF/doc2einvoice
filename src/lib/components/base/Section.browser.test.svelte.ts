@@ -20,6 +20,10 @@
 // | any                                       | the button describes nothing      |
 // |                                           | beyond its name: the hint is for  |
 // |                                           | the eye alone                     |
+// | in an area that scrolls, its help open,   | the help closes                   |
+// | the mark scrolled out of the area         |                                   |
+// | its hint shown, the line scrolled out of  | the hint is gone                  |
+// | the area                                  |                                   |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -237,5 +241,83 @@ describe('the heading of a section whose summary changes', () => {
     flushSync();
     expect(isCut(part('.section__aside'))).toBe(true);
     expect(await hintOnHover(), whyNoHint()).toContain(LONGER);
+  });
+});
+
+describe('what stands beside the heading of a section in an area that scrolls', () => {
+  /** The height of the area, lower than what is in it. */
+  const AREA_HEIGHT = 120;
+
+  /** Draws the section in an area that scrolls, below room to scroll it away. */
+  async function drawInArea(): Promise<HTMLElement> {
+    await draw(WIDE);
+    const area = document.createElement('div');
+    area.style.height = `${String(AREA_HEIGHT)}px`;
+    area.style.overflowY = 'auto';
+    const below = document.createElement('div');
+    below.style.height = `${String(AREA_HEIGHT * 4)}px`;
+    target.before(area);
+    area.append(target, below);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    return area;
+  }
+
+  async function scrolledAway(area: HTMLElement): Promise<void> {
+    area.scrollTop = AREA_HEIGHT * 2;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    flushSync();
+  }
+
+  it('closes the help once its mark is scrolled out of the area', async () => {
+    const area = await drawInArea();
+    const mark = part('.control-mark');
+    await userEvent.click(mark);
+    flushSync();
+    expect(mark.getAttribute('aria-expanded')).toBe('true');
+    await scrolledAway(area);
+    expect(mark.getAttribute('aria-expanded')).toBe('false');
+    area.remove();
+  });
+
+  it('closes the help once its mark is out of the area, though its section is still seen', async () => {
+    const area = await drawInArea();
+    const mark = part('.control-mark');
+    await userEvent.click(mark);
+    flushSync();
+    // Just past the mark.
+    area.scrollTop = mark.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 1;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    flushSync();
+    expect(part('.section__content').getBoundingClientRect().bottom).toBeGreaterThan(
+      area.getBoundingClientRect().top,
+    );
+    expect(mark.getAttribute('aria-expanded')).toBe('false');
+    area.remove();
+  });
+
+  it('gives the focus in the help back to its mark, where the area stays scrolled', async () => {
+    const area = await drawInArea();
+    const mark = part('.control-mark');
+    await userEvent.click(mark);
+    flushSync();
+    const help = document.querySelector<HTMLElement>('[role="dialog"]');
+    help?.focus();
+    expect(help?.contains(document.activeElement)).toBe(true);
+    await scrolledAway(area);
+    expect(document.activeElement).toBe(mark);
+    expect(area.scrollTop).toBe(AREA_HEIGHT * 2);
+    area.remove();
+  });
+
+  it('hides a hint once its control is scrolled out of the area', async () => {
+    aside = LONGER;
+    const area = await drawInArea();
+    target.style.width = `${String(NARROW)}px`;
+    expect(await hintOnHover(), whyNoHint()).toContain(TITLE);
+    await scrolledAway(area);
+    expect(shownHint()).toBeUndefined();
+    area.remove();
   });
 });

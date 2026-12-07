@@ -32,7 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
-  import type { Closing } from './overlay.ts';
+  import { backInPlace, type Closing } from './overlay.ts';
   import Tooltip from './Tooltip.svelte';
 
   const {
@@ -104,7 +104,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open = false;
     if (closing.back) {
       const to = from?.isConnected === true ? from : mark;
-      to?.focus();
+      to?.focus({ preventScroll: backInPlace(closing) });
     }
     from = undefined;
   }
@@ -138,6 +138,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     kind="popover"
     {open}
     {anchor}
+    seen={mark}
     {around}
     onclose={close}
     bind:element={help}

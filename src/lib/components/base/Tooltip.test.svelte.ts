@@ -10,6 +10,7 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { KEYBOARD_ATTRIBUTE } from './focus.ts';
 import Button from './Button.svelte';
 import { COVERING_ATTRIBUTE } from './overlay.ts';
 import TextField from './TextField.svelte';
@@ -103,12 +104,16 @@ function reaches(drawn: Drawn, name: string): { reached: boolean; event: Keyboar
 }
 
 beforeEach(() => {
+  // The focus these tests give comes from the keyboard, as the window keeps
+  // it (focus.ts); a test of the pointer says so itself.
+  document.documentElement.setAttribute(KEYBOARD_ATTRIBUTE, '');
   vi.useFakeTimers();
   target = document.createElement('div');
   document.body.append(target);
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
   if (component !== undefined) {
     void unmount(component);
     component = undefined;
@@ -172,6 +177,16 @@ describe('Tooltip', () => {
     pointer(drawn.wrapper, 'pointerenter');
     wait(HOVER_PAUSE);
     expect(shown(drawn)).toBe(true);
+  });
+
+  it('is not shown for a focus given back while the pointer was used last', () => {
+    document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
+    const drawn = button();
+
+    focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
+
+    expect(shown(drawn)).toBe(false);
   });
 
   it('is never shown when the pointer leaves before the pause is over', () => {

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { type Align, placeOver } from './overlay.ts';
+import { type Align, inSight, placeOver, type ScreenBox } from './overlay.ts';
 
 // The table of placeOver (overlay.ts), row by row.
 describe('placeOver', () => {
@@ -155,5 +155,39 @@ describe('placeOver', () => {
     ],
   ])('stands %s', (_case, anchor, width, height, align, window, placed) => {
     expect(placeOver(anchor, { width, height }, GAP, window, align)).toEqual(placed);
+  });
+});
+
+describe('inSight', () => {
+  const WINDOW = { width: 800, height: 600 };
+  const box = (left: number, top: number, width: number, height: number): ScreenBox => ({
+    left,
+    top,
+    width,
+    height,
+  });
+  const AREA = box(0, 50, 400, 300);
+
+  it.each([
+    ['within the window, no area around it', box(10, 100, 50, 20), [], true],
+    ['within the area', box(10, 100, 50, 20), [AREA], true],
+    ['half in the area', box(10, 40, 50, 20), [AREA], true],
+    ['above the area', box(10, 20, 50, 20), [AREA], false],
+    ['touching the area only', box(10, 30, 50, 20), [AREA], false],
+    ['below the area', box(10, 360, 50, 20), [AREA], false],
+    ['beside the area', box(420, 100, 50, 20), [AREA], false],
+    [
+      'within the outer area, out of the inner one',
+      box(10, 100, 50, 20),
+      [box(0, 0, 800, 600), box(0, 200, 400, 100)],
+      false,
+    ],
+    ['below the window', box(10, 700, 50, 20), [], false],
+    ['left of the window', box(-60, 100, 50, 20), [], false],
+    ['that is a point in the area', box(10, 100, 0, 0), [AREA], true],
+    ['that is a point above the area', box(10, 20, 0, 0), [AREA], false],
+    ['of a document without layout', box(0, 0, 0, 0), [box(0, 0, 0, 0)], true],
+  ] as const)('an anchor %s is seen: %s', (_, anchor, clips, seen) => {
+    expect(inSight(anchor, clips, WINDOW)).toBe(seen);
   });
 });

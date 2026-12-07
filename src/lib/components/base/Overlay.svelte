@@ -19,6 +19,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the options of a choice list                     | at least as wide as their list           |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | its anchor, or `seen`, scrolled out of what the  | closes where `onclose` is given, the     |
+  // | areas around it show                             | focus in it back without scrolling; else |
+  // |                                                  | not shown until the anchor is seen again |
   // | the wheel turned or a swipe behind an open menu  | closes, the focus staying where it is;   |
   // | or the options of a list, with `onclose`         | the program scrolling does not close it  |
   // | its content scrolls                              | stays where it stands; the content keeps |
@@ -52,9 +55,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import {
     type Align,
+    clipsAround,
     type Closing,
     closeOnLeave,
     COVERING_ATTRIBUTE,
+    inSight,
     type Placed,
     placeOver,
     SCROLLED_BY_USER,
@@ -65,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     kind,
     open,
     anchor,
+    seen,
     align = 'start',
     keep = false,
     around,
@@ -80,6 +86,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open: boolean;
     /** The element it stands beside. */
     anchor: HTMLElement | undefined;
+    /**
+     * The element that has to be seen for the box to stay, where that is not
+     * the anchor: the mark a help was opened at, beside the field it stands
+     * at. The anchor by default.
+     */
+    seen?: HTMLElement | undefined;
     align?: Align;
     /** Stays in the document while closed, as a hint whose text describes its control. */
     keep?: boolean;
@@ -119,6 +131,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const to = anchor;
+    const seenBy = seen;
     const cut = cuts;
     const fits = kind === 'list';
     const measure = (): void => {
@@ -135,13 +148,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
-      const placed = placeOver(
-        to.getBoundingClientRect(),
-        own,
-        gap,
-        { width: window.innerWidth, height: window.innerHeight },
-        align,
-      );
+      const anchorBox = to.getBoundingClientRect();
+      const shown = { width: window.innerWidth, height: window.innerHeight };
+      // An anchor scrolled out of what the areas around it show has nothing
+      // beside it to stand at: a box that can be closed closes, a hint is
+      // not shown until its anchor is seen again.
+      const watched = seenBy ?? to;
+      if (!inSight(watched.getBoundingClientRect(), clipsAround(watched), shown)) {
+        place = undefined;
+        // The focus in the box goes back, where it would else be left on
+        // nothing as the box goes.
+        const held = document.activeElement instanceof Node && box.contains(document.activeElement);
+        onclose?.({ why: 'out-of-sight', back: held });
+        return;
+      }
+      const placed = placeOver(anchorBox, own, gap, shown, align);
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
       }

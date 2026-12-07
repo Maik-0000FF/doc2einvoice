@@ -91,3 +91,8 @@ export function followKeyboard(root: HTMLElement = document.documentElement): ()
     pointer();
   };
 }
+
+/** Whether the keyboard was used last, not the pointer (`followKeyboard`). */
+export function keyboardInUse(): boolean {
+  return document.documentElement.hasAttribute(KEYBOARD_ATTRIBUTE);
+}

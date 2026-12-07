@@ -102,8 +102,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const unavailable = $derived(disabled || busy);
 
   /** Puts the focus on the button, as a menu does when it closes. */
-  export function focus(): void {
-    element?.focus();
+  export function focus(options?: FocusOptions): void {
+    element?.focus(options);
   }
 </script>
 

@@ -15,7 +15,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the pointer enters the control                   | shown after the pause for hovering     |
   // | the pointer moves from the control onto the hint | stays                                  |
   // | the pointer leaves control and hint              | gone, unless the keyboard focus is in it |
-  // | the keyboard focus enters the control            | shown after the pause for focus        |
+  // | the keyboard focus enters the control, the       | shown after the pause for focus        |
+  // | keyboard used last (focus.ts)                    |                                        |
+  // | the focus is given to the control by a part that | not shown                              |
+  // | closes, the pointer used last                    |                                        |
   // | the pointer is pressed on the control or the hint | gone, as in common programs, until    |
   // |                                                  | pointer and focus have both left: no  |
   // |                                                  | hint lies over the list or menu it opens |
@@ -44,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { millisecondsOf } from '#lib/styles/time.ts';
 
   import Overlay from './Overlay.svelte';
+  import { keyboardInUse } from './focus.ts';
   import { somethingCovers } from './overlay.ts';
   import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
 
@@ -165,9 +169,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pressed = false;
   }}
   onfocusin={() => {
-    // A click focuses the control as well; only a focus from the keyboard
-    // shows the hint for as long as it stays.
-    focused = !pressed;
+    // A click focuses the control as well, and so does a part that gives the
+    // focus back as it closes; only a focus while the keyboard is in use
+    // shows the hint for as long as it stays (focus.ts).
+    focused = !pressed && keyboardInUse();
     pressed = false;
   }}
   onfocusout={(event) => {
