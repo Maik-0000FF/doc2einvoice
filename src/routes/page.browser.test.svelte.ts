@@ -40,6 +40,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
@@ -68,9 +69,6 @@ const SETTLE_ROUNDS = 5;
 
 // How far down a long check is scrolled, in pixels.
 const SCROLLED_DOWN = 400;
-
-/** What a layout may be off by: a part of a pixel, as edges are rounded. */
-const SUBPIXEL = 0.5;
 
 /** A place of the draft with a value read, so that its form shows its filters. */
 const SLOT: DraftSlot = {
@@ -444,7 +442,7 @@ describe('the question before the window closes', () => {
 });
 
 describe('the window as it starts', () => {
-  it('lets go of what the core holds before it asks for anything else', () => {
+  it('lets go of what the core holds before it opens anything', () => {
     const release = calls.indexOf(RELEASE_DOCUMENTS_COMMAND);
     expect(release).toBeGreaterThanOrEqual(0);
     expect(release).toBeLessThan(calls.indexOf(CHECK_START_FILE_COMMAND));

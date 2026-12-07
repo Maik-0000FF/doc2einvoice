@@ -306,6 +306,12 @@ impl DraftSession {
         self.drafts().keys().copied().collect()
     }
 
+    /// Lets go of every draft held: the window holds none of them any more.
+    /// Their backups are not stopped here, and stay to be offered again.
+    pub fn let_go_all(&self) {
+        self.drafts().clear();
+    }
+
     /// Lets go of the draft named: its tab was closed. One not held is
     /// left as it is.
     pub fn let_go(&self, id: DocumentId) {
@@ -455,6 +461,14 @@ mod tests {
         let _changed = session.change(first, Held::count_change);
         assert_eq!(session.standing(first), Some((1, true)));
         assert_eq!(session.standing(second), Some((FIRST_REVISION, false)));
+    }
+
+    #[test]
+    fn every_draft_is_let_go_at_once() {
+        let (session, ids) = holding(&["first.pdf", "second.pdf"]);
+        session.let_go_all();
+        assert!(!session.holds());
+        assert!(ids.iter().all(|id| changed_name(&session, *id).is_none()));
     }
 
     #[test]

@@ -839,10 +839,7 @@ pub fn close_check(app: AppHandle, check: u64) {
     reason = "the framework hands a command its arguments only by value"
 )]
 pub fn release_documents(app: AppHandle) {
-    let drafts = app.state::<DraftSession>();
-    for id in drafts.ids() {
-        drafts.let_go(id);
-    }
+    app.state::<DraftSession>().let_go_all();
     app.state::<CheckSession>().let_go_all();
 }
 

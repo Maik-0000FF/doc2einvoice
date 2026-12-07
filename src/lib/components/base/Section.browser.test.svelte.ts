@@ -29,6 +29,7 @@ import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
+import { SUBPIXEL } from './layout-testing.ts';
 import Section from './Section.svelte';
 import { HOVER_DELAY_TOKEN } from './tooltip.ts';
 
@@ -55,9 +56,6 @@ const NARROW = 300;
 const NARROWEST = 110;
 /** A form with room for a short summary beside the title, not for a long one. */
 const MIDDLE = 400;
-
-/** What a layout may be off by: a part of a pixel, as edges are rounded. */
-const SUBPIXEL = 0.5;
 
 /** The class of the box of a hint while it is shown (Overlay.svelte). */
 const SHOWN = 'overlay--shown';
