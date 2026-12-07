@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
+  import type { TabChoice } from '#lib/app/documents.ts';
   import type { Addition } from '#lib/draft/additions.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
@@ -47,9 +48,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrecent,
     additions,
     onadd,
-    openDocument,
+    documents = [],
     ondocument,
     onclosedocument,
+    tabMenuOf,
+    ontabmenu,
+    onmovedocument,
   }: {
     states: AppActionStates;
     onaction: (action: AppAction) => void;
@@ -60,16 +64,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additions: readonly MenuEntry<Addition>[];
     onadd: (places: Addition) => void;
     /**
-     * The document open, by its name, whether it is seen, and whether it has
-     * changes that are not saved; none while none is open.
+     * The documents open, in the order of their tabs, each by its key, its
+     * name, whether it is seen, and whether it has changes that are not
+     * saved; none while none is open.
      */
-    openDocument?:
-      { readonly name: string; readonly on: boolean; readonly unsaved: boolean } | undefined;
-    /** The tab of the document was chosen: it is to be seen. */
-    ondocument?: () => void;
-    /** The document is to be closed. */
-    onclosedocument?: () => void;
+    documents?: readonly OpenTab[];
+    /** The tab of a document was chosen: it is to be seen. */
+    ondocument?: (key: number) => void;
+    /** A document is to be closed. */
+    onclosedocument?: (key: number) => void;
+    /** The entries of the menu of the tab of a document. */
+    tabMenuOf?: ((key: number) => readonly MenuEntry<TabChoice>[]) | undefined;
+    /** An entry of the menu of the tab of a document was chosen. */
+    ontabmenu?: ((key: number, choice: TabChoice) => void) | undefined;
+    /** The tab of a document was dragged to another place in the row. */
+    onmovedocument?: ((key: number, place: number) => void) | undefined;
   } = $props();
+
+  /** A document open, as its tab names it. */
+  interface OpenTab {
+    readonly key: number;
+    readonly name: string;
+    readonly on: boolean;
+    readonly unsaved: boolean;
+  }
 
   /** What an entry of the menu does: an action, or opening a file again. */
   type Choice = AppAction | RecentEntry;
@@ -219,20 +237,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 {#snippet documentTab()}
-  {#if openDocument !== undefined}
+  {#if documents.length > 0}
     <DocumentTab
-      name={openDocument.name}
-      hint={openDocument.unsaved
-        ? say('app.unsaved', { name: openDocument.name })
-        : openDocument.name}
-      on={openDocument.on}
-      mark={openDocument.unsaved ? UNSAVED_MARK : undefined}
+      tabs={documents.map((document) => ({
+        key: document.key,
+        name: document.name,
+        hint: document.unsaved ? say('app.unsaved', { name: document.name }) : document.name,
+        on: document.on,
+        mark: document.unsaved ? UNSAVED_MARK : undefined,
+        closeLabel: say('app.closeDocument', { name: document.name }),
+      }))}
       label={say('app.documents')}
-      closeLabel={say('app.closeDocument', { name: openDocument.name })}
       startLabel={say('app.startPage')}
       startHint={say('app.startPageHint')}
-      onselect={() => ondocument?.()}
-      onclose={() => onclosedocument?.()}
+      moreLabel={(count: number) => say('app.moreTabs', { count })}
+      moreHint={say('app.moreTabsHint')}
+      menuOf={tabMenuOf}
+      onmenu={ontabmenu}
+      onmove={onmovedocument}
+      onselect={(key: number) => ondocument?.(key)}
+      onclose={(key: number) => onclosedocument?.(key)}
       onstart={() => {
         onaction('start');
       }}

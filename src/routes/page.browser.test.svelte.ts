@@ -1,0 +1,446 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The whole window in a real browser, its core played by a fake that answers
+// the commands as the core does (mockIPC). Keys and clicks are sent as the
+// user sends them.
+//
+// | What happens                                  | Expected                          |
+// | --------------------------------------------- | --------------------------------- |
+// | a file opened                                 | a tab of its own, shown           |
+// | a second file opened                          | its tab after the one shown       |
+// | a file open already, opened again             | its tab shown, no tab added       |
+// | the tab of an unchanged draft closed          | closed without a question         |
+// | the tab of a changed draft closed, Cancel     | asked; the tab stays              |
+// | the same, Don't save                          | asked; closed, the core lets go   |
+// | the same, Save                                | asked; saved, then closed         |
+// | a changed draft saved by Ctrl+S, then closed  | closed without a question         |
+// | a draft opened from its draft file, closed    | closed without a question         |
+// | the core asks to close the window, two drafts | asked once, both listed; Save     |
+// | changed                                       | saves both, then the window       |
+// |                                               | closes                            |
+// | the same, one draft unticked                  | only the ticked one saved         |
+// | the same, Don't save                          | the window closes, nothing saved  |
+// | the same, Cancel                              | the window stays open             |
+// | Ctrl+Tab, Ctrl+Shift+Tab                      | the next tab, the one before,     |
+// |                                               | round                             |
+// | a tab scrolled, another shown and this one    | it stands where it was scrolled   |
+// | again                                         | to                                |
+
+import '#lib/styles/fonts.css';
+import '#lib/styles/tokens.css';
+import '#lib/styles/base.css';
+import '#lib/styles/states.css';
+
+import type { InvokeArgs } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
+import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
+import { flushSync, mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+
+import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
+import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
+import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
+import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
+import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
+import { CHECK_INVOICE_COMMAND, CHECK_START_FILE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { CLOSE_ASKED_EVENT, CLOSE_WINDOW_ANYWAY_COMMAND } from '#lib/ipc/close-window.ts';
+import {
+  BACKUPS_LEFT_COMMAND,
+  CLOSE_DRAFT_COMMAND,
+  DRAFT_INVOICE_COMMAND,
+  SAVE_DRAFT_COMMAND,
+} from '#lib/ipc/draft-invoice.ts';
+import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
+
+import Page from './+page.svelte';
+
+// How many turns of the event loop the window is given to take up what the
+// core answered: a reading and the drawing it sets off take a few.
+const SETTLE_ROUNDS = 5;
+
+// How far down a long check is scrolled, in pixels.
+const SCROLLED_DOWN = 400;
+
+// The tabs of the open files, found by the name of their list in the
+// language shown.
+const documentTabs = (): string =>
+  `[role="tablist"][aria-label="${i18n.t('app.documents')}"] [role="tab"]`;
+
+/** The size of the window the page is drawn in, as a desktop window has it. */
+const WINDOW_WIDTH = 1280;
+const WINDOW_HEIGHT = 800;
+
+const APP_INFO: AppInfo = {
+  name: 'doc2einvoice',
+  version: '0.0.0',
+  copyrightHolder: '',
+  license: '',
+  repository: '',
+  ruleSets: [],
+  xmlSchemas: [],
+  materials: [],
+};
+
+/** A draft as the core answers it, of the file named. */
+function draftOf(
+  id: number,
+  fileName: string,
+  unsaved: boolean,
+  savedName: string | null = null,
+): InvoiceDraft {
+  return {
+    id,
+    revision: 0,
+    fileName,
+    profile: 'en16931',
+    conversion: 'incomplete',
+    slots: [],
+    discardable: [],
+    kept: [],
+    groupProblems: [],
+    pages: [],
+    pagesDrawable: true,
+    unsaved,
+    savedName,
+  };
+}
+
+/** A check as the core answers it, with `findings` notes of its schema. */
+function checkOf(fileName: string, findings: number): InvoiceCheck {
+  return {
+    fileName,
+    syntax: 'ubl',
+    profile: 'en16931',
+    specificationIdentifier: null,
+    ruleCoverage: 'notNamed',
+    conforms: false,
+    schemaFindings: Array.from({ length: findings }, (_, at) => ({
+      code: `E${String(at)}`,
+      location: `/Invoice[${String(at)}]`,
+      message: 'An element is missing.',
+    })),
+    ruleSets: [],
+  };
+}
+
+// What the fake core answers to the next files asked for, in order.
+const toOpen: (DraftOutcome | CheckOutcome)[] = [];
+// The drafts it holds, by their identifiers.
+let drafts: Record<number, InvoiceDraft> = {};
+// What it was asked to do, in order.
+let done: string[];
+
+function core(command: string, payload?: InvokeArgs): unknown {
+  const args = payload as Readonly<Record<string, unknown>> | undefined;
+  switch (command) {
+    case APP_INFO_COMMAND:
+      return APP_INFO;
+    case RECENT_FILES_COMMAND:
+    case BACKUPS_LEFT_COMMAND:
+      return [];
+    case CHECK_START_FILE_COMMAND:
+      return null;
+    case DRAFT_INVOICE_COMMAND:
+    case CHECK_INVOICE_COMMAND: {
+      const outcome = toOpen.shift() ?? { kind: 'cancelled' };
+      if (outcome.kind === 'drafted') {
+        drafts[outcome.draft.id] = outcome.draft;
+      }
+      return outcome;
+    }
+    case SAVE_DRAFT_COMMAND: {
+      const id = Number(args?.['draft']);
+      done.push(`save ${String(id)}`);
+      const draft = drafts[id];
+      const outcome: SaveOutcome =
+        draft === undefined
+          ? { kind: 'closed' }
+          : { kind: 'saved', draft: { ...draft, unsaved: false } };
+      return outcome;
+    }
+    case CLOSE_DRAFT_COMMAND:
+      done.push(`let go ${String(args?.['draft'])}`);
+      return null;
+    case CLOSE_WINDOW_ANYWAY_COMMAND:
+      done.push('window closed');
+      return null;
+    default:
+      return null;
+  }
+}
+
+let target: HTMLElement;
+let component: ReturnType<typeof mount> | undefined;
+
+/** Lets the window take up what the core answered. */
+async function settled(): Promise<void> {
+  for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  flushSync();
+}
+
+/** The names of the tabs, in their order, the one shown marked with a star. */
+function tabNames(): string[] {
+  return [...document.querySelectorAll<HTMLElement>(documentTabs())]
+    .filter((each) => !each.classList.contains('document-tab--out'))
+    .map((each) => {
+      const name = each.querySelector('.document-tab__name')?.textContent ?? '';
+      return each.getAttribute('aria-selected') === 'true' ? `*${name}` : name;
+    });
+}
+
+function tabNamed(name: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>(documentTabs())].find(
+    (each) => each.querySelector('.document-tab__name')?.textContent === name,
+  );
+  if (found === undefined) {
+    throw new Error(`no tab of ${name}`);
+  }
+  return found;
+}
+
+const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
+
+/** Presses a button at the foot of the open dialog by its text, not one of its rows. */
+async function press(text: string): Promise<void> {
+  const button = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      'dialog[open] .dialog__actions button, dialog[open] .dialog__actions-start button',
+    ),
+  ].find((each) => each.textContent.trim() === text);
+  if (button === undefined) {
+    throw new Error(`no button ${text}`);
+  }
+  await userEvent.click(button);
+  await settled();
+}
+
+/** Opens the next draft the core holds ready, as Ctrl+O does. */
+async function openDraft(): Promise<void> {
+  await userEvent.keyboard('{Control>}o{/Control}');
+  await settled();
+}
+
+/** Opens the next check the core holds ready, as Ctrl+Shift+O does. */
+async function openCheck(): Promise<void> {
+  await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}');
+  await settled();
+}
+
+/** Closes the tab of the file named by its ×. */
+async function closeTab(name: string): Promise<void> {
+  const close = tabNamed(name).querySelector<HTMLButtonElement>('.control-document-close');
+  if (close === null) {
+    throw new Error(`no × on ${name}`);
+  }
+  await userEvent.click(close, { force: true });
+  await settled();
+}
+
+beforeEach(async () => {
+  done = [];
+  drafts = {};
+  toOpen.length = 0;
+  settings.start(DEFAULT_SETTINGS);
+  mockIPC(core, { shouldMockEvents: true });
+  mockConvertFileSrc('linux');
+  // A window as wide as a desktop one, so that the tabs fit in the bar.
+  await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+  target = document.createElement('div');
+  document.body.append(target);
+  component = mount(Page, { target });
+  await settled();
+});
+
+afterEach(async () => {
+  if (component !== undefined) {
+    await unmount(component);
+    component = undefined;
+  }
+  // The window stops listening to the core once it is gone; the fake core
+  // goes only after that.
+  await settled();
+  target.remove();
+  clearMocks();
+});
+
+describe('the window and its tabs', () => {
+  it('opens each file in a tab of its own, after the one shown', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
+    );
+    await openDraft();
+    expect(tabNames()).toEqual(['*first.pdf']);
+    await openDraft();
+    expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
+
+  it('shows the tab of a file open already, and adds none', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
+      { kind: 'open', id: 1 },
+    );
+    await openDraft();
+    await openDraft();
+    await openDraft();
+    expect(tabNames()).toEqual(['*first.pdf', 'second.pdf']);
+  });
+
+  it('goes round the tabs by Ctrl+Tab and Ctrl+Shift+Tab', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
+    );
+    await openDraft();
+    await openDraft();
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(tabNames()).toEqual(['*first.pdf', 'second.pdf']);
+    await userEvent.keyboard('{Control>}{Shift>}{Tab}{/Shift}{/Control}');
+    await settled();
+    expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
+});
+
+describe('the question before a draft is closed', () => {
+  it('closes an unchanged draft without a question', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    await closeTab('first.pdf');
+    expect(dialog()).toBeNull();
+    expect(tabNames()).toEqual([]);
+    expect(done).toEqual(['let go 1']);
+  });
+
+  it('closes a draft saved since it was changed without a question', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', true) });
+    await openDraft();
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await expect.poll(() => done).toEqual(['save 1']);
+    await settled();
+    await closeTab('first.pdf');
+    expect(dialog()).toBeNull();
+    expect(done).toEqual(['save 1', 'let go 1']);
+  });
+
+  it('closes a draft opened from its draft file, unchanged, without a question', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false, 'first.d2e') });
+    await openDraft();
+    expect(tabNames()).toEqual(['*first.d2e']);
+    await closeTab('first.d2e');
+    expect(dialog()).toBeNull();
+    expect(done).toEqual(['let go 1']);
+  });
+
+  it('keeps a changed draft on Cancel', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', true) });
+    await openDraft();
+    await closeTab('first.pdf');
+    expect(dialog()?.textContent).toContain(i18n.t('app.closeDraft.title', { name: 'first.pdf' }));
+    await press(i18n.t('app.closeDraft.cancel'));
+    expect(tabNames()).toEqual(['*first.pdf']);
+    expect(done).toEqual([]);
+  });
+
+  it("closes a changed draft unsaved on Don't save", async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', true) });
+    await openDraft();
+    await closeTab('first.pdf');
+    await press(i18n.t('app.closeDraft.discard'));
+    expect(tabNames()).toEqual([]);
+    expect(done).toEqual(['let go 1']);
+  });
+
+  it('saves a changed draft on Save, then closes it', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', true) });
+    await openDraft();
+    await closeTab('first.pdf');
+    await press(i18n.t('app.closeDraft.save'));
+    expect(tabNames()).toEqual([]);
+    await expect.poll(() => done).toEqual(['save 1', 'let go 1']);
+  });
+});
+
+describe('the question before the window closes', () => {
+  /** Opens two changed drafts and asks to close the window, as the core does. */
+  async function askedToClose(): Promise<void> {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', true) },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', true) },
+    );
+    await openDraft();
+    await openDraft();
+    await emit(CLOSE_ASKED_EVENT);
+    await settled();
+  }
+
+  it('asks once for both, saves both on Save, and closes the window', async () => {
+    await askedToClose();
+    expect(dialog()?.textContent).toContain(i18n.t('app.closeDrafts.title', { count: 2 }));
+    await press(i18n.t('app.closeDraft.save'));
+    await expect.poll(() => done).toEqual(['save 1', 'save 2', 'window closed']);
+  });
+
+  it('saves only the drafts still ticked', async () => {
+    await askedToClose();
+    const ticks = document.querySelectorAll<HTMLButtonElement>('dialog[open] [role="checkbox"]');
+    const second = ticks[1];
+    if (second === undefined) {
+      throw new Error('no tick of the second draft');
+    }
+    await userEvent.click(second);
+    await press(i18n.t('app.closeDraft.save'));
+    await expect.poll(() => done).toEqual(['save 1', 'window closed']);
+  });
+
+  it("closes the window without saving on Don't save", async () => {
+    await askedToClose();
+    await press(i18n.t('app.closeDraft.discard'));
+    await expect.poll(() => done).toEqual(['window closed']);
+  });
+
+  it('keeps the window open on Cancel', async () => {
+    await askedToClose();
+    await press(i18n.t('app.closeDraft.cancel'));
+    expect(dialog()).toBeNull();
+    expect(done).toEqual([]);
+    expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
+});
+
+describe('the view of each tab', () => {
+  it('keeps where a tab was scrolled to while another is shown', async () => {
+    toOpen.push(
+      { kind: 'checked', id: 1, check: checkOf('long.xml', 200) },
+      { kind: 'checked', id: 2, check: checkOf('short.xml', 1) },
+    );
+    await openCheck();
+    const panel = (): HTMLElement | null =>
+      document.querySelector<HTMLElement>('main [role="tabpanel"]:not([inert])');
+    const long = panel();
+    if (long === null) {
+      throw new Error('no panel of the long check');
+    }
+    long.scrollTop = SCROLLED_DOWN;
+    expect(long.scrollTop).toBeGreaterThan(0);
+    const scrolled = long.scrollTop;
+
+    await openCheck();
+    expect(tabNames()).toEqual(['long.xml', '*short.xml']);
+    expect(panel()?.scrollTop).toBe(0);
+    await userEvent.click(tabNamed('long.xml'));
+    await settled();
+    expect(panel()).toBe(long);
+    expect(long.scrollTop).toBe(scrolled);
+  });
+});

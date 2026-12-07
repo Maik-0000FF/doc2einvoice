@@ -234,7 +234,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .overlay--menu {
     z-index: var(--layer-menu);
     min-width: var(--menu-min-width);
-    max-height: var(--menu-max-height);
     margin-top: var(--space-xxs);
     box-shadow: var(--menu-shadow);
   }

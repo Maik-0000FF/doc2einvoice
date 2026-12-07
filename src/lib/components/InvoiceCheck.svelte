@@ -3,74 +3,79 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // Checking an e-invoice: the user chooses a file, the application core
-  // validates it, and the result or the reason for a refusal is shown. A file
-  // the program was started with is checked without being chosen. The window
-  // starts a check with `open` and reads `busy` to show that one runs.
+  // The check of an e-invoice, in a tab of its own: the window has the file
+  // checked, and the result the core answered is shown here (`initial`). It
+  // can be checked again as another profile; a check that is refused then
+  // leaves the result before, with a note why.
+  import { untrack } from 'svelte';
+
   import { refusalMessage } from '#lib/check/summary.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
   import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { Refusal } from '#lib/ipc/bindings/Refusal.ts';
-  import { checkInvoice, checkInvoiceAgain, checkStartFile } from '#lib/ipc/check-invoice.ts';
-  import { checkRecent } from '#lib/ipc/recent-files.ts';
+  import { checkInvoiceAgain, closeCheck } from '#lib/ipc/check-invoice.ts';
 
   import Note from './base/Note.svelte';
   import CheckResult from './CheckResult.svelte';
 
   let {
-    busy = $bindable(false),
-    showing = $bindable(false),
-    starting = $bindable(true),
+    id,
+    initial,
     openName = $bindable(),
-    onanswered,
   }: {
-    /**
-     * A check runs, and nothing starts another one meanwhile. The file dialog
-     * does not block the window on every system, so the interface does it
-     * itself.
-     */
-    busy?: boolean;
-    /**
-     * A result of a check is shown. A refusal or a failure alone is no
-     * result: its note stands, and nothing else.
-     */
-    showing?: boolean;
-    /**
-     * The file the program was started with is still being asked for or
-     * checked, so that nothing else is shown before its result.
-     */
-    starting?: boolean;
+    /** The identifier the core holds the check by. */
+    id: number;
+    /** The result as the core answered when the file was checked. */
+    initial: InvoiceCheck;
     /** The name of the file whose result is shown. */
     openName?: string | undefined;
-    /** A check ended with a result or a refusal, not cancelled. */
-    onanswered?: () => void;
   } = $props();
-  let check = $state<InvoiceCheck>();
+  // The result shown; none once the check is closed.
+  let check = $state<InvoiceCheck | undefined>(untrack(() => initial));
+  // A check again runs, and nothing starts another one meanwhile.
+  let busy = $state(false);
   let refusal = $state<Refusal>();
   // Set if the core could not be asked at all; the text is its own.
   let failure = $state<string>();
 
   $effect.pre(() => {
-    showing = check !== undefined;
     openName = check?.fileName;
   });
 
   const refused = $derived(refusal === undefined ? undefined : refusalMessage(refusal));
 
-  // A request that resolves to nothing had nothing to check and changes
-  // nothing.
-  async function run(request: () => Promise<CheckOutcome | null>): Promise<void> {
+  // What a check again as another profile shows:
+  //
+  // | Answer     | Shown afterwards                                         |
+  // | ---------- | -------------------------------------------------------- |
+  // | checked    | the result as that profile                               |
+  // | refused    | the reason, beside the result before, which stays        |
+  // | failed     | the text of the core, beside the result before           |
+  function show(outcome: CheckOutcome): void {
+    failure = undefined;
+    switch (outcome.kind) {
+      case 'checked':
+        check = outcome.check;
+        refusal = undefined;
+        return;
+      case 'refused':
+        refusal = outcome.refusal;
+        return;
+      case 'cancelled':
+      case 'open':
+        return;
+    }
+  }
+
+  async function again(profile: ProfileKind): Promise<void> {
     if (busy) {
       return;
     }
     busy = true;
     try {
-      const outcome = await request();
-      if (outcome !== null) {
-        show(outcome);
-      }
+      show(await checkInvoiceAgain(id, profile));
     } catch (error) {
       failure = String(error);
     } finally {
@@ -78,48 +83,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // A cancelled dialog changes nothing. A refused file is explained, and the
-  // result of the invoice checked before stays: the core keeps that invoice.
-  function show(outcome: CheckOutcome): void {
-    failure = undefined;
-    switch (outcome.kind) {
-      case 'cancelled':
-        return;
-      case 'checked':
-        check = outcome.check;
-        refusal = undefined;
-        break;
-      case 'refused':
-        refusal = outcome.refusal;
-    }
-    onanswered?.();
-  }
-
-  /** Lets the user choose an invoice and checks it. */
-  export function open(): void {
-    void run(checkInvoice);
-  }
-
-  /** Closes the check: nothing is shown any more, as before the first file. */
+  /** Closes the check: nothing is shown any more, and the core lets go of it. */
   export function close(): void {
+    closeCheck(id).catch(() => undefined);
     check = undefined;
     refusal = undefined;
     failure = undefined;
   }
-
-  /** Checks the invoice of an entry of the files opened last. */
-  export function openRecent(id: number): void {
-    void run(() => checkRecent(id));
-  }
-
-  function again(profile: ProfileKind): void {
-    void run(() => checkInvoiceAgain(profile));
-  }
-
-  // Asked once, when the window comes up.
-  void run(checkStartFile).finally(() => {
-    starting = false;
-  });
 </script>
 
 <section class="check" aria-busy={busy}>
@@ -132,7 +102,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if check !== undefined}
-    <CheckResult {check} {busy} onprofile={again} />
+    <CheckResult
+      {check}
+      {busy}
+      onprofile={(profile: ProfileKind) => {
+        void again(profile);
+      }}
+    />
   {/if}
 </section>
 

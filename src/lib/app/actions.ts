@@ -3,7 +3,8 @@
 
 // What the window can do, once: the file menu, the ribbon, the keys and the
 // hints are all taken from here. A new action is one entry in `APP_ACTIONS`
-// and one place in `RIBBON`, `FILE_MENU` or `START_TILES`, or several.
+// and one place in `RIBBON`, `FILE_MENU`, `START_TILES` or
+// `KEY_ONLY_ACTIONS`, or several.
 
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';
@@ -48,6 +49,8 @@ export type AppAction =
   | 'save'
   | 'saveAs'
   | 'close'
+  | 'nextTab'
+  | 'previousTab'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
@@ -184,6 +187,15 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   close: {
     button: { icon: X, label: 'app.close', hint: 'app.closeHint' },
     keys: commandLetter('w'),
+  },
+  // Ctrl and Tab, Ctrl and Shift and Tab: the next tab and the one before,
+  // round from the last to the first, as in editors and browsers; on macOS
+  // with Control as well. They have no button: the tabs themselves are.
+  nextTab: {
+    keys: [{ key: 'Tab', command: true }],
+  },
+  previousTab: {
+    keys: [{ key: 'Tab', command: true, withShift: true }],
   },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
@@ -359,6 +371,12 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'separator',
   'quit',
 ];
+
+/**
+ * The actions that have their keys alone: going from tab to tab, where the
+ * tabs themselves are what is clicked.
+ */
+export const KEY_ONLY_ACTIONS: readonly AppAction[] = ['nextTab', 'previousTab'];
 
 /** The tiles of the start screen, from left to right. */
 export const START_TILES: readonly AppAction[] = ['open', 'check'];

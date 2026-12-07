@@ -8,12 +8,12 @@ import type { DraftOutcome } from './bindings/DraftOutcome.ts';
 import type { RecentEntry } from './bindings/RecentEntry.ts';
 
 // Names of the commands as registered by the application core.
-const RECENT_FILES_COMMAND = 'recent_files';
-const DRAFT_RECENT_COMMAND = 'draft_recent';
-const CHECK_RECENT_COMMAND = 'check_recent';
-const FORGET_RECENT_COMMAND = 'forget_recent';
-const FORGET_ALL_RECENT_COMMAND = 'forget_all_recent';
-const REVEAL_RECENT_COMMAND = 'reveal_recent';
+export const RECENT_FILES_COMMAND = 'recent_files';
+export const DRAFT_RECENT_COMMAND = 'draft_recent';
+export const CHECK_RECENT_COMMAND = 'check_recent';
+export const FORGET_RECENT_COMMAND = 'forget_recent';
+export const FORGET_ALL_RECENT_COMMAND = 'forget_all_recent';
+export const REVEAL_RECENT_COMMAND = 'reveal_recent';
 
 /**
  * The files opened last, newest first. The application core keeps their

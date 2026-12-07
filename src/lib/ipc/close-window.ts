@@ -5,12 +5,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 // Names of the commands as registered by the application core.
-const CLOSE_WINDOW_COMMAND = 'close_window';
-const CLOSE_WINDOW_ANYWAY_COMMAND = 'close_window_anyway';
-const CLOSE_ASKED_HEARD_COMMAND = 'close_asked_heard';
+export const CLOSE_WINDOW_COMMAND = 'close_window';
+export const CLOSE_WINDOW_ANYWAY_COMMAND = 'close_window_anyway';
+export const CLOSE_ASKED_HEARD_COMMAND = 'close_asked_heard';
 // Name of the event the core sends when the window is to be closed while a
 // draft is held.
-const CLOSE_ASKED_EVENT = 'close-asked';
+export const CLOSE_ASKED_EVENT = 'close-asked';
 
 /**
  * Closes the window the same way the close button of its frame does: while

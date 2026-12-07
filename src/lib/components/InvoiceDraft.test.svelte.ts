@@ -104,10 +104,16 @@ const answers: DraftOutcome[] = [];
 let saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
 const savesChoosing: boolean[] = [];
 
+// The drafts the core was told to let go of, in order.
+const closedDrafts: number[] = [];
+
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
-  closeDraft: (): Promise<void> => Promise.resolve(),
+  closeDraft: (draft: number): Promise<void> => {
+    closedDrafts.push(draft);
+    return Promise.resolve();
+  },
   recoverBackup: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   saveDraft: (_draft: number, choose: boolean): Promise<SaveOutcome> => {
@@ -133,7 +139,7 @@ const addedTerms: number[] = [];
 let addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 
 // What the core answers to a change, once a test sets it.
-let changed: EditOutcome = { kind: 'superseded' };
+let changed: EditOutcome = { kind: 'closed' };
 
 // What the core answers to a change of the profile; at once with `changed`
 // unless a test holds the answer back.
@@ -235,12 +241,19 @@ let target: HTMLElement;
 // What the window does with the draft: read a file, show or hide the PDF.
 let component:
   | {
-      open: () => void;
-      openRecent: (id: number) => void;
       togglePdf: () => void;
       add: (places: Addition) => Promise<void>;
+      close: () => void;
     }
   | undefined;
+// What the draft is mounted with once a file is read: the window mounts a
+// draft for each file it read, with the draft the core answered.
+let prepared: { target: HTMLElement; props?: Record<string, unknown> } | undefined;
+
+/** Keeps what the draft is to be mounted with once a file is read. */
+function prepare(options: { target: HTMLElement; props?: Record<string, unknown> }): void {
+  prepared = options;
+}
 // A control outside the draft, to move the focus to.
 let outside: HTMLButtonElement;
 
@@ -306,11 +319,13 @@ afterEach(() => {
   target.remove();
   outside.remove();
   answers.length = 0;
+  prepared = undefined;
+  closedDrafts.length = 0;
   addedTerms.length = 0;
   discarded.length = 0;
   removedTerms.length = 0;
   sentValues.length = 0;
-  changed = { kind: 'superseded' };
+  changed = { kind: 'closed' };
   settings.start(DEFAULT_SETTINGS);
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
@@ -318,16 +333,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Reads the next file, as the action of the window does, and lets the pages arrive. */
+/**
+ * Reads the next file, as the window does: a draft read is mounted in place
+ * of the one before, as the tab of that file is, and its pages arrive. An
+ * answer that is no draft leaves what is mounted.
+ */
 async function readNext(): Promise<void> {
-  component?.open();
+  const outcome = answers.shift();
+  if (outcome?.kind === 'drafted' && prepared !== undefined) {
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    const props = Object.defineProperties(
+      { initial: outcome.draft },
+      Object.getOwnPropertyDescriptors(prepared.props ?? {}),
+    );
+    component = mount(InvoiceDraft, { target: prepared.target, props });
+  }
   await vi.runAllTimersAsync();
   flushSync();
   await tick();
   await vi.runAllTimersAsync();
   flushSync();
 }
-
 /** The addresses of the pages the view shows. */
 function shownPages(): string[] {
   return [...target.querySelectorAll<HTMLImageElement>('.pdf-view__image')].map(
@@ -387,7 +415,7 @@ describe('InvoiceDraft and where the PDF stands', () => {
     async (side, order, share) => {
       settings.start({ ...DEFAULT_SETTINGS, pdfSide: side });
       answers.push(drafted(1, 1));
-      component = mount(InvoiceDraft, { target });
+      prepare({ target });
       flushSync();
       await readNext();
       expect(columns()).toEqual(order);
@@ -437,7 +465,7 @@ describe('InvoiceDraft and its filters', () => {
         ?.getAttribute('aria-expanded') === 'true';
     let covered = $state(true);
     answers.push(drafted(41, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get covered() {
@@ -459,7 +487,7 @@ describe('InvoiceDraft and its filters', () => {
 
   it('shows only the fields with a problem, and says how many of all', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, MISSING_TOTAL]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     expect(labels()).toHaveLength(2);
@@ -473,7 +501,7 @@ describe('InvoiceDraft and its filters', () => {
 
   it('keeps the field being edited while it leaves the filter, until the focus goes', async () => {
     answers.push(drafted(63, 1, [READ_NUMBER, MISSING_TOTAL]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     chooseInFilters(i18n.t('draft.filter.problems'));
@@ -512,12 +540,12 @@ describe('InvoiceDraft and its filters', () => {
     await vi.runAllTimersAsync();
     flushSync();
     expect(labels()).toEqual([]);
-    changed = { kind: 'superseded' };
+    changed = { kind: 'closed' };
   });
 
   it('says what problems a page hides, and shows all pages again on a click', async () => {
     answers.push(drafted(62, 1, [READ_NUMBER, MISSING_TOTAL]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     chooseInFilters(i18n.t('draft.filter.onePage', { page: '1' }));
@@ -557,7 +585,7 @@ describe('InvoiceDraft and the marks on the PDF', () => {
     async (_name, shown, marks) => {
       settings.start({ ...DEFAULT_SETTINGS, markFillShown: shown });
       answers.push(drafted(81, 1, [READ_NUMBER]));
-      component = mount(InvoiceDraft, { target });
+      prepare({ target });
       flushSync();
       await readNext();
       expect(pointedMarks()).toBe(marks);
@@ -573,7 +601,7 @@ describe('InvoiceDraft and its status', () => {
   async function drawStatus(slots: DraftSlot[]): Promise<void> {
     status = undefined;
     answers.push(drafted(92, 1, slots));
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get status() {
@@ -645,7 +673,7 @@ describe('InvoiceDraft and its status', () => {
         groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'missing' }],
       },
     });
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get status() {
@@ -672,7 +700,7 @@ describe('InvoiceDraft and its status', () => {
 
   it('says nothing without a draft', () => {
     status = undefined;
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get status() {
@@ -701,7 +729,7 @@ describe('InvoiceDraft and the invoice standard of its draft', () => {
   async function chooseStandard(): Promise<void> {
     standard = undefined;
     answers.push(drafted(91, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get standard() {
@@ -784,7 +812,7 @@ describe('InvoiceDraft and saving it', () => {
 
   async function shown(): Promise<{ save: (choose: boolean) => Promise<void> }> {
     answers.push({ kind: 'drafted', draft: changedDraft() });
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get unsaved() {
@@ -860,7 +888,7 @@ describe('InvoiceDraft and its sections', () => {
   it('opens a section closed in one draft again in the next', async () => {
     // Drafts of their own: a section closed stays closed for its draft.
     answers.push(drafted(51, 1, [READ_NUMBER]), drafted(52, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
@@ -875,7 +903,7 @@ describe('InvoiceDraft and its sections', () => {
   it('opens and closes a section in the outline and in the form alike', async () => {
     settings.start(DEFAULT_SETTINGS);
     answers.push(drafted(53, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     const invoiceRow = (): HTMLElement | null =>
@@ -902,7 +930,7 @@ describe('InvoiceDraft and its sections', () => {
       path: [{ group: 4, groupIdentifier: 'BG-4', index: null }],
     };
     answers.push(drafted(54, 1, [READ_NUMBER, sellerName]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     invoiceHeading()?.click();
@@ -950,7 +978,7 @@ describe('InvoiceDraft and the scheme of a value', () => {
   async function drawWith(slot: DraftSlot): Promise<void> {
     settings.start(DEFAULT_SETTINGS);
     answers.push(drafted(99, 1, [slot]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
   }
@@ -1101,7 +1129,7 @@ describe('InvoiceDraft and what can be added to it', () => {
   let offered: readonly MenuEntry<Addition>[] = [];
 
   function mountDraft(): void {
-    component = mount(InvoiceDraft, {
+    prepare({
       target,
       props: {
         get additions() {
@@ -1236,8 +1264,8 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(document.activeElement).toBe(fieldOf('BT-2'));
   });
 
-  it('adds no further place once another file is read', async () => {
-    answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]), drafted(66, 1, [READ_NUMBER]));
+  it('adds no further place once the draft is closed', async () => {
+    answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
     await readNext();
     let answer: (outcome: EditOutcome) => void = () => undefined;
@@ -1250,8 +1278,11 @@ describe('InvoiceDraft and what can be added to it', () => {
       { term: 28, identifier: 'BT-28', within: [] },
       { term: 29, identifier: 'BT-29', within: [] },
     ]);
-    await readNext();
-    answer({ kind: 'superseded' });
+    await vi.runAllTimersAsync();
+    component?.close();
+    flushSync();
+    answer({ kind: 'closed' });
+    await vi.runAllTimersAsync();
     await adding;
 
     expect(addedTerms).toEqual([28]);
@@ -1316,7 +1347,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
   async function drawWith(id: number, slots: DraftSlot[]): Promise<void> {
     answers.push(withSecondLine(id, slots));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
   }
@@ -1520,7 +1551,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
         ],
       },
     });
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     await (
@@ -1796,7 +1827,7 @@ describe('InvoiceDraft when the notation changes', () => {
   it('drops a text typed and refused, and its refusal, never reading it in the other', async () => {
     i18n.chooseNotation('automatic');
     answers.push(drafted(1, 1, [TOTAL]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     const field = (): HTMLInputElement | null => fieldOf('BT-112');
@@ -1819,38 +1850,10 @@ describe('InvoiceDraft when the notation changes', () => {
   });
 });
 
-describe('InvoiceDraft and a file of the list that is gone', () => {
-  it('keeps the draft shown, and says why nothing was read', async () => {
-    answers.push(drafted(1, 1), { kind: 'gone' });
-    component = mount(InvoiceDraft, { target });
-    flushSync();
-    await readNext();
-    expect(shownPages()).toHaveLength(1);
-
-    component.openRecent(7);
-    await vi.runAllTimersAsync();
-    flushSync();
-    expect(shownPages()).toHaveLength(1);
-    expect(target.querySelector('[role="status"]')?.textContent).toContain('draft stays');
-  });
-
-  it('names no draft where there is none', async () => {
-    answers.push({ kind: 'gone' });
-    component = mount(InvoiceDraft, { target });
-    flushSync();
-    component.openRecent(7);
-    await vi.runAllTimersAsync();
-    flushSync();
-    const note = target.querySelector('[role="status"]')?.textContent ?? '';
-    expect(note).toContain('no longer there');
-    expect(note).not.toContain('draft');
-  });
-});
-
 describe('InvoiceDraft beside the pages of its PDF', () => {
   it('shows the pages of the file read last, and none of the one before', async () => {
     answers.push(drafted(1, 1), drafted(2, 2));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
 
     await readNext();
@@ -1864,7 +1867,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
 
   it('keeps the frame of a row while the focus is in the view, and drops it after', async () => {
     answers.push(drafted(1, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     const frames = (): number => target.querySelectorAll('.pdf-view__mark--focused').length;
@@ -1896,7 +1899,7 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     pages: HTMLElement;
   }> {
     answers.push(drafted(1, 1, [READ_NUMBER]));
-    component = mount(InvoiceDraft, { target });
+    prepare({ target });
     flushSync();
     await readNext();
     const field = target.querySelector<HTMLElement>('.draft__form input');

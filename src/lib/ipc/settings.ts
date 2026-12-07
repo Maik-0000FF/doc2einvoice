@@ -6,8 +6,8 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Settings } from './bindings/Settings.ts';
 
 // Names of the commands as registered by the application core.
-const SETTINGS_COMMAND = 'settings';
-const KEEP_SETTINGS_COMMAND = 'keep_settings';
+export const SETTINGS_COMMAND = 'settings';
+export const KEEP_SETTINGS_COMMAND = 'keep_settings';
 
 /** The settings the core keeps. */
 export function fetchSettings(): Promise<Settings> {

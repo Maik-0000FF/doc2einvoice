@@ -123,6 +123,10 @@ export default defineConfig({
       },
       {
         extends: true,
+        // The modules the window is tested with in place of its core are
+        // known before the first test, so that finding them does not reload
+        // the page under a test that runs.
+        optimizeDeps: { include: ['@tauri-apps/api/mocks', '@tauri-apps/api/event'] },
         test: {
           name: 'browser',
           include: [BROWSER_TESTS],

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
-import { tabKey } from './tabs.ts';
+import { dropPlace, tabKey, tabWindow } from './tabs.ts';
 
 const press = (key: string, modifier?: 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'): KeyPress => {
   const pressed: KeyPress = {
@@ -51,5 +51,35 @@ describe('tabKey in a column', () => {
     ['right', press('ArrowRight'), undefined],
   ])('%s', (_name, pressed, to) => {
     expect(tabKey(pressed, 1, COUNT, true)).toBe(to);
+  });
+});
+
+describe('tabWindow', () => {
+  const widths = [100, 100, 100, 100, 100];
+
+  it('shows all tabs that fit, and none of none', () => {
+    expect(tabWindow(widths, 2, 500, 30)).toEqual({ first: 0, count: 5 });
+    expect(tabWindow([], 0, 100, 30)).toEqual({ first: 0, count: 0 });
+  });
+
+  it('keeps the tab on, with those before it first, beside the button', () => {
+    expect(tabWindow(widths, 4, 330, 30)).toEqual({ first: 2, count: 3 });
+    expect(tabWindow(widths, 0, 330, 30)).toEqual({ first: 0, count: 3 });
+    expect(tabWindow(widths, 1, 330, 30)).toEqual({ first: 0, count: 3 });
+  });
+
+  it('shows the tab on alone where nothing else fits', () => {
+    expect(tabWindow(widths, 3, 120, 30)).toEqual({ first: 3, count: 1 });
+  });
+});
+
+describe('dropPlace', () => {
+  const lefts = [0, 100, 200, 300];
+
+  it('takes the place whose edge is nearest', () => {
+    expect(dropPlace(-40, lefts)).toBe(0);
+    expect(dropPlace(140, lefts)).toBe(1);
+    expect(dropPlace(160, lefts)).toBe(2);
+    expect(dropPlace(900, lefts)).toBe(3);
   });
 });

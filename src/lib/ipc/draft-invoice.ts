@@ -8,12 +8,12 @@ import type { DraftOutcome } from './bindings/DraftOutcome.ts';
 import type { SaveOutcome } from './bindings/SaveOutcome.ts';
 
 // Names of the commands as registered by the application core.
-const DRAFT_INVOICE_COMMAND = 'draft_invoice';
-const SAVE_DRAFT_COMMAND = 'save_draft';
-const BACKUPS_LEFT_COMMAND = 'backups_left';
-const RECOVER_BACKUP_COMMAND = 'recover_backup';
-const DISCARD_BACKUP_COMMAND = 'discard_backup';
-const CLOSE_DRAFT_COMMAND = 'close_draft';
+export const DRAFT_INVOICE_COMMAND = 'draft_invoice';
+export const SAVE_DRAFT_COMMAND = 'save_draft';
+export const BACKUPS_LEFT_COMMAND = 'backups_left';
+export const RECOVER_BACKUP_COMMAND = 'recover_backup';
+export const DISCARD_BACKUP_COMMAND = 'discard_backup';
+export const CLOSE_DRAFT_COMMAND = 'close_draft';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -37,7 +37,7 @@ export function backupsLeft(): Promise<BackupEntry[]> {
   return invoke<BackupEntry[]>(BACKUPS_LEFT_COMMAND);
 }
 
-/** Takes up the draft a backup left behind holds, in place of the draft held. */
+/** Takes up the draft a backup left behind holds, beside the drafts held. */
 export function recoverBackup(id: string): Promise<DraftOutcome> {
   return invoke<DraftOutcome>(RECOVER_BACKUP_COMMAND, { id });
 }
