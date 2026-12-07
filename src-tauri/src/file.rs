@@ -219,12 +219,14 @@ pub fn stamp(path: &Path) -> Option<FileStamp> {
     })
 }
 
-/// The stamp of the file at `path` now, with a digest of what it holds; by
-/// its size and time alone where it cannot be read whole.
+/// The stamp of the file at `path` now, holding `bytes` as it was just read
+/// or written: its size and time from the disk, the digest from the bytes,
+/// so that the file is not read a second time. Where its size is not that
+/// of the bytes, something else wrote it meanwhile, and no digest is kept.
 #[must_use]
-pub fn stamp_with_contents(path: &Path) -> Option<FileStamp> {
+pub fn stamp_holding(path: &Path, bytes: &[u8]) -> Option<FileStamp> {
     let found = stamp(path)?;
-    let digest = digest_of(path).filter(|_| stamp(path) == Some(found));
+    let digest = (found.len == bytes.len() as u64).then(|| Sha256::digest(bytes).into());
     Some(FileStamp { digest, ..found })
 }
 
@@ -288,7 +290,7 @@ mod tests {
 
     use super::{
         FileBytes, FileRefusal, changed_since, left_pending, pending_beside, read, stamp,
-        stamp_with_contents, write_whole,
+        stamp_holding, write_whole,
     };
 
     #[test]
@@ -328,7 +330,7 @@ mod tests {
         let directory = TempDir::new()?;
         let path = directory.path().join("draft.d2e");
         fs::write(&path, b"kept")?;
-        let known = stamp_with_contents(&path);
+        let known = stamp_holding(&path, b"kept");
         let later = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
         fs::File::options()
             .write(true)

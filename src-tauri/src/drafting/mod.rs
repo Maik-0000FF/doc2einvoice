@@ -267,7 +267,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.added = added;
     held.profile = profile;
     held.saved_as = Some(path.to_path_buf());
-    held.saved_stamp = file::stamp_with_contents(path);
+    held.saved_stamp = file::stamp_holding(path, bytes);
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => held.with_original(original),
         None => held,
@@ -310,15 +310,16 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         Reserved::Closed => return SaveOutcome::Closed,
     }
     let saved = saved_of(&held);
-    let written = saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes));
-    if written.is_err() {
+    let written =
+        saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes).map(|()| bytes));
+    let Ok(bytes) = written else {
         session.release(id);
         return SaveOutcome::Failed {
             reason: SaveFailure::Unwritable,
         };
-    }
+    };
     session
-        .saved_to(id, path, held.revision)
+        .saved_to(id, path, held.revision, file::stamp_holding(path, &bytes))
         .map_or(SaveOutcome::Closed, |now| SaveOutcome::Saved {
             draft: described(id, &now),
         })
@@ -1024,7 +1025,10 @@ mod tests {
         let id = drafted_id(&session, &pdf);
         let _saved = save_draft(&session, id, &saved_as);
         let stamp = session.held(id).and_then(|held| held.saved_stamp);
-        assert_eq!(stamp, crate::file::stamp_with_contents(&saved_as));
+        assert_eq!(
+            stamp,
+            crate::file::stamp_holding(&saved_as, &std::fs::read(&saved_as)?)
+        );
         assert!(!crate::file::changed_since(&saved_as, stamp.as_ref()));
 
         std::fs::write(&saved_as, b"written by another program")?;
@@ -1048,7 +1052,7 @@ mod tests {
         let opened = DocumentId::from_number(draft.id);
         assert_eq!(
             session.held(opened).and_then(|held| held.saved_stamp),
-            crate::file::stamp_with_contents(&saved_as)
+            crate::file::stamp_holding(&saved_as, &std::fs::read(&saved_as)?)
         );
         Ok(())
     }

@@ -19,7 +19,7 @@ use super::edit::Slot;
 use super::pages::Original;
 use super::view::DraftPage;
 use crate::documents::{DocumentId, normalized};
-use crate::file::{self, FileStamp};
+use crate::file::FileStamp;
 
 /// A draft with the file it was read from, and what the user changed of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -282,9 +282,15 @@ impl DraftSession {
     /// Notes that the draft named was saved to the draft file at `path`, as
     /// it was at `revision`: it stands for that file from now on in place of
     /// the one it reserved, and has no changes that are not saved unless it
-    /// was changed since. Answers the draft as it is now; nothing if it is
-    /// not held.
-    pub fn saved_to(&self, id: DocumentId, path: &Path, revision: u64) -> Option<Held> {
+    /// was changed since; `stamp` is what the file is like as written.
+    /// Answers the draft as it is now; nothing if it is not held.
+    pub fn saved_to(
+        &self,
+        id: DocumentId,
+        path: &Path,
+        revision: u64,
+        stamp: Option<FileStamp>,
+    ) -> Option<Held> {
         let normalized = normalized(path);
         {
             let mut drafts = self.drafts();
@@ -295,7 +301,7 @@ impl DraftSession {
         self.change(id, |held| {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = revision;
-            held.saved_stamp = file::stamp_with_contents(path);
+            held.saved_stamp = stamp;
             held.clone()
         })
     }
@@ -534,7 +540,7 @@ mod tests {
         assert_eq!(session.hold(id, held("invoice.pdf"), Some(&pdf)), Ok(()));
         assert_eq!(session.open_at(&saved), None);
 
-        let _saved = session.saved_to(id, &saved, FIRST_REVISION);
+        let _saved = session.saved_to(id, &saved, FIRST_REVISION, None);
         assert_eq!(session.open_at(&saved), Some(id));
         // Saving another draft there would leave two tabs for one file.
         assert_eq!(session.reserve(other, &saved), Reserved::Taken(id));
@@ -560,7 +566,7 @@ mod tests {
         assert_eq!(session.open_at(&new), None);
         assert_eq!(session.reserve(second, &new), Reserved::Yes);
         // Written: the draft stands for it, and the reservation is gone.
-        let _saved = session.saved_to(second, &new, FIRST_REVISION);
+        let _saved = session.saved_to(second, &new, FIRST_REVISION, None);
         assert_eq!(session.reserve(first, &new), Reserved::Taken(second));
         assert_eq!(
             session.reserve(DocumentId::next(), &directory.path().join("other.d2e")),
