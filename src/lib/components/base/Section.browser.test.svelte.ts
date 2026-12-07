@@ -11,7 +11,9 @@
 // | narrow                                    | the title whole, the summary cut  |
 // |                                           | short; the hint says both in full |
 // | narrower than the title alone, with or    | the title cut short with "…" as   |
-// | without a summary                         | well, the hint saying both        |
+// | without a summary                         | well, the hint saying the title,  |
+// |                                           | and the summary where there is    |
+// |                                           | one                               |
 // | narrow                                    | the line ends before the mark of  |
 // |                                           | the help and the button that      |
 // |                                           | discards: neither is covered      |
