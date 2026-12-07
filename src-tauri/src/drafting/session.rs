@@ -295,7 +295,7 @@ impl DraftSession {
         self.change(id, |held| {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = revision;
-            held.saved_stamp = file::stamp(path);
+            held.saved_stamp = file::stamp_with_contents(path);
             held.clone()
         })
     }

@@ -56,7 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   title={i18n.t('draft.changed.title', { name: asked ?? '' })}
   closeLabel={i18n.t('draft.discard.cancel')}
 >
-  <Note>{i18n.t('draft.changed.text', { name: asked ?? '' })}</Note>
+  <Note tone="warning">{i18n.t('draft.changed.text', { name: asked ?? '' })}</Note>
   {#snippet actions()}
     <Button
       onclick={() => {

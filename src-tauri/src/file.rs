@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
+use sha2::{Digest, Sha256};
+
 /// A file read into memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileBytes {
@@ -184,46 +186,95 @@ pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
     })
 }
 
-/// What a file was like when it was read or written last: its size and the
-/// time it was changed. Another stamp later says that something else wrote
-/// it since.
+/// What a file was like when it was read or written last: its size, the
+/// time it was changed, and a digest of what it held where that is known.
+/// Another stamp later says that something else wrote it since.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileStamp {
     len: u64,
     /// None where the file system keeps no time.
     modified: Option<SystemTime>,
+    /// None where what the file held was not read.
+    digest: Option<[u8; 32]>,
 }
 
-/// The stamp of the file at `path` now; none where there is no file there or
-/// it cannot be looked at. A symbolic link is followed, as writing follows it.
+impl FileStamp {
+    /// Whether another stamp is of the same file as this one by its size and
+    /// time, whatever is known of what it holds.
+    fn same_size_and_time(&self, other: &Self) -> bool {
+        self.len == other.len && self.modified == other.modified
+    }
+}
+
+/// The stamp of the file at `path` now, by its size and time; none where
+/// there is no file there or it cannot be looked at. A symbolic link is
+/// followed, as writing follows it.
 #[must_use]
 pub fn stamp(path: &Path) -> Option<FileStamp> {
     let meta = fs::metadata(path).ok()?;
     meta.is_file().then(|| FileStamp {
         len: meta.len(),
         modified: meta.modified().ok(),
+        digest: None,
     })
 }
 
+/// The stamp of the file at `path` now, with a digest of what it holds; by
+/// its size and time alone where it cannot be read whole.
+#[must_use]
+pub fn stamp_with_contents(path: &Path) -> Option<FileStamp> {
+    let found = stamp(path)?;
+    let digest = digest_of(path).filter(|_| stamp(path) == Some(found));
+    Some(FileStamp { digest, ..found })
+}
+
+/// The digest of what the file at `path` holds; none where it cannot be read.
+fn digest_of(path: &Path) -> Option<[u8; 32]> {
+    let bytes = fs::read(path).ok()?;
+    Some(Sha256::digest(&bytes).into())
+}
+
 /// Whether the file at `path` is not the one stamped `known` any more:
-/// something else wrote it since it was read or written here.
+/// something else wrote it since it was read or written here. A file whose
+/// time alone changed holds what it held, as where a program that keeps
+/// folders alike touched it, is not changed: what it holds is compared
+/// then, where its digest is known.
 ///
-/// | The file at `path` now                | `known`   | Changed |
-/// |---------------------------------------|-----------|---------|
-/// | the same size and time                | its stamp | no      |
-/// | another size                          | its stamp | yes     |
-/// | the same size, another time           | its stamp | yes     |
-/// | no time kept, now or before, the same | its stamp | no      |
-/// | size                                  |           |         |
-/// | gone                                  | any       | no: writing puts it back and replaces nobody's work |
-/// | there                                 | none      | yes: nothing is known of what stands there |
-/// | a folder, or not to be looked at      | any       | yes     |
+/// | The file at `path` now                | `known`               | Changed |
+/// |---------------------------------------|-----------------------|---------|
+/// | the same size and time                | its stamp             | no      |
+/// | another size                          | its stamp             | yes     |
+/// | the same size, another time, what it  | its stamp, with the   | no      |
+/// | holds the same                        | digest                |         |
+/// | the same size, another time, what it  | its stamp, with the   | yes     |
+/// | holds another                         | digest                |         |
+/// | the same size, another time           | its stamp, no digest  | yes     |
+/// | no time kept, now or before, the same | its stamp             | no      |
+/// | size                                  |                       |         |
+/// | gone                                  | any                   | no: writing puts it back and replaces nobody's work |
+/// | there                                 | none                  | yes: nothing is known of what stands there |
+/// | a folder, or not to be looked at      | any                   | yes     |
+/// | not to be read where it is compared   | its stamp, with the   | yes     |
+/// |                                       | digest                |         |
 #[must_use]
 pub fn changed_since(path: &Path, known: Option<&FileStamp>) -> bool {
-    match fs::metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(_) => true,
-        Ok(_) => stamp(path).as_ref() != known,
+    let now = match fs::metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(_) => stamp(path),
+    };
+    let (Some(now), Some(known)) = (now, known) else {
+        return true;
+    };
+    if now.len != known.len {
+        return true;
+    }
+    if now.same_size_and_time(known) {
+        return false;
+    }
+    match known.digest {
+        Some(expected) => digest_of(path) != Some(expected),
+        None => true,
     }
 }
 
@@ -237,7 +288,7 @@ mod tests {
 
     use super::{
         FileBytes, FileRefusal, changed_since, left_pending, pending_beside, read, stamp,
-        write_whole,
+        stamp_with_contents, write_whole,
     };
 
     #[test]
@@ -268,6 +319,29 @@ mod tests {
             .open(&path)?
             .set_modified(later)?;
         assert!(changed_since(&path, again.as_ref()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_whose_time_alone_changed_is_unchanged_where_what_it_holds_is_known() -> io::Result<()>
+    {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("draft.d2e");
+        fs::write(&path, b"kept")?;
+        let known = stamp_with_contents(&path);
+        let later = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
+        fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(later)?;
+        assert!(!changed_since(&path, known.as_ref()));
+
+        fs::write(&path, b"lost")?;
+        fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(later)?;
+        assert!(changed_since(&path, known.as_ref()));
         Ok(())
     }
 

@@ -1374,6 +1374,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   export function changed(): boolean {
     return draft?.unsaved ?? false;
   }
+
   /**
    * Saves the draft shown, with what is typed and not sent yet: to its draft
    * file, or to one the user chooses where it has none or `choose` asks
