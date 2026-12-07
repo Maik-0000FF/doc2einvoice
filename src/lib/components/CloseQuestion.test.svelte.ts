@@ -16,7 +16,7 @@ const NAME = 'invoice-2026-12.pdf';
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
-let asked = $state<string>();
+let asked = $state<readonly string[]>();
 // What was answered, in order.
 let answered: string[];
 
@@ -46,7 +46,7 @@ beforeEach(() => {
       get asked() {
         return asked;
       },
-      set asked(next: string | undefined) {
+      set asked(next: readonly string[] | undefined) {
         asked = next;
       },
       onsave: () => {
@@ -74,13 +74,13 @@ afterEach(() => {
 describe('CloseQuestion', () => {
   it('asks only while a draft is named, by its name', () => {
     expect(dialog()).toBeNull();
-    asked = NAME;
+    asked = [NAME];
     flushSync();
     expect(dialog()?.textContent).toContain(i18n.t('app.closeDraft.title', { name: NAME }));
   });
 
   it('saves by Save, and is gone', () => {
-    asked = NAME;
+    asked = [NAME];
     flushSync();
     press(i18n.t('app.closeDraft.save'));
     expect(answered).toEqual(['save']);
@@ -88,7 +88,7 @@ describe('CloseQuestion', () => {
   });
 
   it('saves by Enter while the focus rests on the question itself', () => {
-    asked = NAME;
+    asked = [NAME];
     flushSync();
     dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     flushSync();
@@ -96,7 +96,7 @@ describe('CloseQuestion', () => {
   });
 
   it("goes on without saving by Don't save", () => {
-    asked = NAME;
+    asked = [NAME];
     flushSync();
     press(i18n.t('app.closeDraft.discard'));
     expect(answered).toEqual(['discard']);
@@ -104,7 +104,7 @@ describe('CloseQuestion', () => {
   });
 
   it("sets Don't save apart on the left, then Cancel before Save, on every system", () => {
-    asked = NAME;
+    asked = [NAME];
     flushSync();
     const start = document.querySelector('dialog[open] .dialog__actions-start');
     expect(start?.textContent.trim()).toBe(i18n.t('app.closeDraft.discard'));
@@ -118,8 +118,22 @@ describe('CloseQuestion', () => {
     ]);
   });
 
+  it('lists several drafts once, and saves them all by Save all', () => {
+    const other = 'invoice-2026-11.pdf';
+    asked = [NAME, other];
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain(i18n.t('app.closeDrafts.title', { count: 2 }));
+    expect(
+      [...document.querySelectorAll('dialog[open] li')].map((each) => each.textContent),
+    ).toEqual([NAME, other]);
+    press(i18n.t('app.closeDrafts.save'));
+    expect(answered).toEqual(['save']);
+    expect(asked).toBeUndefined();
+  });
+
   it('reports Cancel, and nothing else', () => {
-    asked = NAME;
+    asked = [NAME];
     flushSync();
     press(i18n.t('app.closeDraft.cancel'));
     expect(answered).toEqual(['cancel']);

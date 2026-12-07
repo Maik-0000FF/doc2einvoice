@@ -223,8 +223,6 @@
   --scrollbar-thumb-least: 24px;
   /* The count at the corner of a button (the filters set). */
   --badge-size: 1rem;
-  /* A long menu, such as the pages of a long PDF, scrolls within this height. */
-  --menu-max-height: 24rem;
   /* A row of the suggestions of a field (TextField.svelte), as high as a
      control of the model. */
   --suggestion-row-height: 1.75rem;

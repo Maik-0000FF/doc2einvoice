@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // Reading an invoice from a PDF: the user chooses a file, the application
-  // core reads its pages and finds the values of the invoice on them, and
-  // what it found is shown, or the reason the file was refused.
+  // The draft of an invoice read from a PDF, in a tab of its own: the window
+  // reads the file, the application core finds the values of the invoice on
+  // its pages, and the draft it answered is shown here (`initial`).
   //
   // The values are shown place by place, and the user changes them there:
   // types a value, takes over one that was read, removes one, or brings back
@@ -15,9 +15,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // no term or the term does not stand in those groups, nothing can be typed
   // or taken over; what stands there can only be removed.
   //
-  // The window starts a reading with `open` and shows or hides the PDF with
-  // `togglePdf`; it reads `busy`, `showing` and `pdfShown` to show
-  // where these stand.
+  // The window shows or hides the PDF with `togglePdf`, and reads `showing`
+  // and `pdfShown` to show where these stand.
   import { SvelteMap } from 'svelte/reactivity';
   import { scrollArea } from './base/scroll-area.ts';
   import { type ComponentProps, tick, untrack } from 'svelte';
@@ -97,7 +96,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     adjustmentMessage,
     conversionMessage,
-    draftRefusalMessage,
     ORIGIN_KEYS,
     pageNoteMessages,
     occurrenceNumber,
@@ -122,23 +120,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
-  import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
-  import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+  import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
   import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
-  import { closeDraft, draftInvoice, recoverBackup, saveDraft } from '#lib/ipc/draft-invoice.ts';
+  import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
-  import { draftRecent } from '#lib/ipc/recent-files.ts';
   import {
     addDraftPlace,
     discardDraftOccurrence,
@@ -186,7 +182,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import TextField from './base/TextField.svelte';
 
   let {
-    busy = $bindable(false),
+    initial,
+    busy = false,
     pdfShown = $bindable(true),
     outlineRoom = $bindable(true),
     showing = $bindable(false),
@@ -196,13 +193,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     status = $bindable(),
     additions = $bindable([]),
     covered = false,
-    onanswered,
   }: {
     /**
-     * A file is read, and nothing starts another reading meanwhile. The file
-     * dialog does not block the window on every system, so the interface
-     * does it itself. The core lets go of the draft shown as soon as a file
-     * is chosen, so nothing in the table can be changed meanwhile either.
+     * The draft as the core answered when its file was read: the window
+     * reads the file and makes a draft of its own for each, shown in a tab.
+     */
+    initial: InvoiceDraftData;
+    /**
+     * Something the window does keeps the draft from being changed
+     * meanwhile; its fields and buttons rest.
      */
     busy?: boolean;
     /** The pages are shown beside the form until the user hides them. */
@@ -248,18 +247,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * not seen, and the keys of its form rest.
      */
     covered?: boolean;
-    /**
-     * A reading ended with an answer to show: a draft, a refusal, or a file
-     * of the list that is gone. A cancelled dialog is none.
-     */
-    onanswered?: () => void;
   } = $props();
-  let shown = $state<Shown>();
-  let refusal = $state<DraftRefusal>();
-  // Set if the core could not be asked at all; the text is its own.
-  let failure = $state<string>();
-  // Set if a file of the list was asked for that is no longer there.
-  let gone = $state(false);
+  // The draft as shown; none once it is closed. It starts from what the
+  // window read, and follows the answers of the core from then on.
+  let shown = $state<Shown | undefined>(untrack(() => shownOf(initial)));
   // Why the draft was not saved the last time; none once it is.
   let saveFailure = $state<SaveFailure>();
   // Where the PDF stands beside the form, and its share of the width, as the
@@ -369,7 +360,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const sendInTurn = inTurn();
 
   const draft = $derived(shown?.draft);
-  const refused = $derived(refusal === undefined ? undefined : draftRefusalMessage(refusal));
   const notes = $derived(
     draft === undefined ? [] : pageNoteMessages(draft.pages.map((page) => page.notes)),
   );
@@ -1207,7 +1197,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | While the places are added                | Done                              |
    * | ----------------------------------------- | --------------------------------- |
    * | the draft stays the one shown             | every place, then the focus       |
-   * | another file is read                      | no further place: the entry was   |
+   * | the draft is closed                       | no further place: the entry was   |
    * |                                           | chosen for the draft before       |
    */
   export async function add(places: Addition): Promise<void> {
@@ -1435,8 +1425,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Closes the draft: nothing is shown any more, as before the first file,
-   * and the core lets go of it, its backup with it.
+   * Closes the draft: nothing is shown any more, and the core lets go of
+   * it, its backup with it. Its tab goes with it.
    */
   export function close(): void {
     if (shown !== undefined) {
@@ -1444,31 +1434,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     saveFailure = undefined;
     shown = undefined;
-    refusal = undefined;
-    failure = undefined;
-    gone = false;
   }
 
-  /** Writes the draft to another invoice standard; not while there is none or a file is read. */
+  /** Writes the draft to another invoice standard; not while there is none or a change rests. */
   export function chooseStandard(profile: ProfileKind): void {
     if (draft !== undefined && !busy) {
       void changeProfile(profile);
     }
-  }
-
-  /** Lets the user choose a PDF and reads the invoice on it. */
-  export function open(): void {
-    void read(draftInvoice);
-  }
-
-  /** Takes up the draft a backup left behind holds. */
-  export function openBackup(id: string): void {
-    void read(() => recoverBackup(id));
-  }
-
-  /** Reads the invoice on the PDF of an entry of the files opened last. */
-  export function openRecent(id: number): void {
-    void read(() => draftRecent(id));
   }
 
   /** Shows the PDF beside the form, or hides it. */
@@ -1482,76 +1454,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!pdfShown && !placeFocused) {
       focusedKey = undefined;
     }
-  }
-
-  async function read(request: () => Promise<DraftOutcome>): Promise<void> {
-    if (busy) {
-      return;
-    }
-    busy = true;
-    const before = shown?.draft.id;
-    try {
-      show(await request(), before);
-    } catch (error) {
-      // Whatever became of the reading, the draft shown before is let go,
-      // as after a refusal.
-      letGo(before);
-      shown = undefined;
-      refusal = undefined;
-      failure = String(error);
-    } finally {
-      busy = false;
-    }
-  }
-
-  // The core holds every draft read until its tab is closed. While the
-  // window shows one draft at a time, the one shown before is let go once
-  // another file was read or refused.
-  function letGo(draft: number | undefined): void {
-    if (draft !== undefined) {
-      closeDraft(draft).catch(() => undefined);
-    }
-  }
-
-  // What the window shows after a file was asked for, while `before` was the
-  // draft shown:
-  //
-  // | Answer      | Shown afterwards                                       |
-  // | ----------- | ------------------------------------------------------ |
-  // | cancelled   | unchanged                                              |
-  // | gone        | the draft shown, with a note that the file is gone     |
-  // | open        | unchanged: the file is that of the draft shown; the    |
-  // |             | request is answered, so that the start page goes       |
-  // | drafted     | the new draft; the one before let go                   |
-  // | refused     | nothing but the reason; the one before let go          |
-  function show(outcome: DraftOutcome, before: number | undefined): void {
-    failure = undefined;
-    gone = false;
-    switch (outcome.kind) {
-      case 'cancelled':
-        return;
-      case 'open':
-        // The file is that of the draft shown: it is answered all the same,
-        // so that the start page it was chosen on goes.
-        break;
-      case 'gone':
-        // Nothing was read: the draft shown stays, with a note why.
-        gone = true;
-        break;
-      case 'drafted':
-        if (before !== outcome.draft.id) {
-          letGo(before);
-        }
-        shown = shownOf(outcome.draft);
-        refusal = undefined;
-        saveFailure = undefined;
-        break;
-      case 'refused':
-        letGo(before);
-        shown = undefined;
-        refusal = outcome.refusal;
-    }
-    onanswered?.();
   }
 
   // Sends a change of the draft shown and shows what the core answers.
@@ -1676,8 +1578,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return shown;
   }
 
-  // The name of a group in the language shown.
-  const groupNameOf = (identifier: string): string => i18n.groupName(identifier);
+  // The name of a group in the language shown. A function, not a constant:
+  // the status of the draft it was opened with is described before this
+  // line runs.
+  function groupNameOf(identifier: string): string {
+    return i18n.groupName(identifier);
+  }
 
   function messageText(message: Message): string {
     return i18n.t(message.name, message.values);
@@ -2109,23 +2015,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <svelte:window {onkeydown} />
 
 <section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
-  {#if gone}
-    <!-- The draft is named only where there is one to keep. -->
-    <Note tone="warning" size="body" role="status">
-      {i18n.t(draft === undefined ? 'draft.gone' : 'draft.goneKept')}
-    </Note>
-  {/if}
   {#if saveFailure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t(SAVE_FAILURE_TEXT[saveFailure])}
     </Note>
-  {/if}
-  {#if failure !== undefined}
-    <Note tone="danger" size="body" long role="alert">
-      {i18n.t('draft.failed', { detail: failure })}
-    </Note>
-  {:else if refused !== undefined}
-    <Note tone="danger" size="body" long role="alert">{i18n.t(refused.name, refused.values)}</Note>
   {/if}
 
   {#if draft !== undefined}

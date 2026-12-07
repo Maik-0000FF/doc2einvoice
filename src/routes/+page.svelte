@@ -15,7 +15,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     viewSwitchChange,
     viewSwitchOn,
   } from '#lib/app/actions.ts';
+  import { NO_TABS, type Tabs, activeDocument, closed, opened, shown } from '#lib/app/documents.ts';
   import { settings } from '#lib/app/settings.svelte.ts';
+  import { refusalMessage } from '#lib/check/summary.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
@@ -23,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
+  import { draftRefusalMessage } from '#lib/draft/summary.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
@@ -34,19 +37,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Addition } from '#lib/draft/additions.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import type { Message } from '#lib/file/summary.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
+  import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
+  import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+  import type { InvoiceCheck as CheckData } from '#lib/ipc/bindings/InvoiceCheck.ts';
+  import type { InvoiceDraft as DraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+  import { checkInvoice, checkStartFile } from '#lib/ipc/check-invoice.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
   import { LeaveGuard } from '#lib/app/leave.ts';
-  import { backupsLeft, discardBackup } from '#lib/ipc/draft-invoice.ts';
+  import {
+    backupsLeft,
+    discardBackup,
+    draftInvoice,
+    recoverBackup,
+  } from '#lib/ipc/draft-invoice.ts';
+  import { inTurn } from '#lib/ipc/in-turn.ts';
   import { nowInSeconds } from '#lib/i18n/format.ts';
   import type { BackupEntry } from '#lib/ipc/bindings/BackupEntry.ts';
   import { setWindowTitle } from '#lib/ipc/window-title.ts';
   import { fetchLibraryNotices } from '#lib/ipc/library-notices.ts';
   import {
+    checkRecent,
+    draftRecent,
     fetchRecentFiles,
     forgetAllRecent,
     forgetRecent,
@@ -62,16 +79,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Set if the window could not be closed; the detail is the core's own text.
   let closeFailure = $state<string>();
 
-  // The parts that do the actions, and where they stand.
-  let check = $state<{
-    open: () => void;
-    openRecent: (id: number) => void;
-    close: () => void;
-  }>();
-  let draft = $state<{
-    open: () => void;
-    openRecent: (id: number) => void;
-    openBackup: (id: string) => void;
+  // What a draft open in a tab does, as the window asks it.
+  interface DraftActions {
     togglePdf: () => void;
     chooseStandard: (profile: ProfileKind) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -80,11 +89,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
     changed: () => boolean;
     close: () => void;
     add: (places: Addition) => Promise<void>;
-  }>();
-  // What can be added to the draft shown, as the ribbon lists it. Under the
-  // start page the draft stays loaded but is not seen: nothing is listed
-  // then, so that nothing is added to a form out of sight.
-  let additions = $state<readonly MenuEntry<Addition>[]>([]);
+  }
+
+  // A draft open in a tab, with where its view stands: kept for each tab,
+  // so that a tab shown again looks as it was left.
+  interface DraftTab {
+    readonly kind: 'draft';
+    readonly id: number;
+    readonly initial: DraftData;
+    pdfShown: boolean;
+    outlineRoom: boolean;
+    showing: boolean;
+    openName: string | undefined;
+    unsaved: boolean;
+    standard: ProfileKind | undefined;
+    status: DraftStatus | undefined;
+    additions: readonly MenuEntry<Addition>[];
+  }
+
+  // A check open in a tab.
+  interface CheckTab {
+    readonly kind: 'check';
+    readonly id: number;
+    readonly initial: CheckData;
+    openName: string | undefined;
+  }
+
+  type DocumentTab = DraftTab | CheckTab;
+
+  // The files open, one tab each, and the one shown.
+  let tabs = $state<Tabs<DocumentTab>>(NO_TABS);
+  const active = $derived(activeDocument(tabs));
+  const activeDraft = $derived(active?.kind === 'draft' ? active : undefined);
+  // The parts that do the actions of each draft, by its identifier. They are
+  // asked, not watched: a plain record, not state.
+  const draftParts: Record<number, DraftActions | undefined> = {};
+  /** The part of the draft shown, if a draft is. */
+  const shownDraft = (): DraftActions | undefined =>
+    activeDraft === undefined ? undefined : draftParts[activeDraft.id];
+
   // The counts of the status bar: values still lacking and values that are
   // wrong, each only where there is one.
   function problemCounts(status: DraftStatus): string {
@@ -95,48 +138,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return joinParts(parts.filter((part) => part !== ''));
   }
 
-  // What the status bar says of the draft shown.
-  let draftStatus = $state<DraftStatus>();
-  // The invoice standard of the draft shown, which the ribbon chooses.
-  let standard = $state<ProfileKind>();
-  let checking = $state<boolean>(false);
-  let reading = $state<boolean>(false);
-  let pdfShown = $state(true);
-  let outlineRoom = $state(true);
-  let checkShowing = $state(false);
-  let draftShowing = $state(false);
+  // A file is read, or checked: counted, as several may be asked for in
+  // turn, such as backups recovered one after the other.
+  let reads = $state(0);
+  let checks = $state(0);
+  const reading = $derived(reads > 0);
+  const checking = $derived(checks > 0);
+  // The file the program was started with is still being checked, so that
+  // nothing else is shown before its result.
   let starting = $state(true);
-  let checkName = $state<string>();
-  let draftName = $state<string>();
-  let draftUnsaved = $state(false);
   let workspace = $state<HTMLElement>();
   // The start page was asked for while something is open.
   let startAsked = $state(false);
   // What went wrong with the last thing asked of the start page; it goes
   // when the page closes, so that it does not stand there the next time.
   let startError = $state<string>();
-  const workspaceOpen = $derived(checkShowing || draftShowing);
+  // Why the last file asked for was not opened; it goes with the next file
+  // opened.
+  let openError = $state<string>();
+  const workspaceOpen = $derived(tabs.list.length > 0);
+  const draftShowing = $derived(activeDraft !== undefined);
   // The start page stands while nothing is open, or while it was asked for:
   //
   // | State                                              | Start page    |
   // | -------------------------------------------------- | ------------- |
-  // | nothing read, nothing checked                      | yes           |
-  // | started with a file, its check still runs          | no, no flash  |
-  // | started without one, the core not answered yet     | no (one call) |
+  // | nothing open                                       | yes           |
+  // | started with a file, its check still runs         | no, no flash  |
   // | a file is read or checked                          | yes, busy     |
-  // | reading or checking refused or failed, nothing     | yes, the note |
-  // | else open                                          | below it      |
+  // | reading or checking refused or failed              | yes, the note |
   // | the file dialog cancelled                          | unchanged     |
-  // | a draft or a result shown                          | no            |
-  // | asked for from the menu, something open            | yes, with a   |
+  // | a file opened, or the tab of one open shown        | no            |
+  // | asked for by "+", something open                   | yes, with a   |
   // |                                                    | row back      |
-  // | back, or Escape, or a file read or checked         | no            |
+  // | back, or Escape                                    | no            |
   const startShown = $derived(!starting && (!workspaceOpen || startAsked));
-  // What the row back names: the draft if there is one, else the result.
-  const openName = $derived(draftShowing ? draftName : checkShowing ? checkName : undefined);
+  // What the row back and the title name: the document shown.
+  const openName = $derived(active?.openName);
   // Only a draft can be saved, so only a draft has changes that are not.
-  const openUnsaved = $derived(draftShowing && draftUnsaved);
-  // The title of the window: the open document first, with the dot of its
+  const openUnsaved = $derived(activeDraft?.unsaved === true);
+  // The title of the window: the document shown first, with the dot of its
   // tab while it is not saved, as editors name their window; the program
   // alone while nothing is open.
   const windowTitle = $derived(
@@ -162,8 +202,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 
   // The start page going away would leave the focus nowhere, whatever made
-  // it go (the row back, Escape, a file read or checked from a tile): it
-  // goes to the work then, unless something else took it meanwhile.
+  // it go (the row back, Escape, a file opened from a tile): it goes to the
+  // work then, unless something else took it meanwhile.
   $effect(() => {
     if (startShown) {
       return;
@@ -176,9 +216,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     });
   });
 
-  function answered(): void {
-    startAsked = false;
-  }
   // The files opened last, as the core keeps them.
   let recent = $state<readonly RecentEntry[]>([]);
 
@@ -206,13 +243,120 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  /** The text of a message, as the window shows it. */
+  const said = (message: Message): string => i18n.t(message.name, message.values);
+
+  /** Shows the tab of the document named, and leaves the start page. */
+  function showTab(id: number): void {
+    tabs = shown(tabs, id);
+    startAsked = false;
+  }
+
+  /** Opens a tab for a document just read or checked, after the one shown. */
+  function addTab(tab: DocumentTab): void {
+    tabs = opened(tabs, tab);
+    openError = undefined;
+    startAsked = false;
+  }
+
+  // Files are read one after the other: a second request waits for the
+  // answer of the first, so that their tabs stand in the order asked.
+  const readInTurn = inTurn();
+
+  // What the window does with the answer to a file asked for:
+  //
+  // | Answer      | Done                                                   |
+  // | ----------- | ------------------------------------------------------ |
+  // | cancelled   | nothing                                                |
+  // | opened      | a tab for it, after the one shown, and shown           |
+  // | open        | the tab of the file shown: it is not read again        |
+  // | refused     | the reason, on the start page or above the tabs        |
+  // | gone        | that the file is no longer there, the same way         |
+  // | failed      | the text of the core, the same way                     |
+  async function read(request: () => Promise<DraftOutcome>): Promise<void> {
+    reads += 1;
+    try {
+      takeDraft(await readInTurn(request));
+    } catch (error) {
+      openError = i18n.t('draft.failed', { detail: String(error) });
+    } finally {
+      reads -= 1;
+    }
+  }
+
+  function takeDraft(outcome: DraftOutcome): void {
+    switch (outcome.kind) {
+      case 'cancelled':
+        return;
+      case 'drafted':
+        addTab({
+          kind: 'draft',
+          id: outcome.draft.id,
+          initial: outcome.draft,
+          pdfShown: true,
+          outlineRoom: true,
+          showing: true,
+          openName: undefined,
+          unsaved: false,
+          standard: undefined,
+          status: undefined,
+          additions: [],
+        });
+        return;
+      case 'open':
+        openError = undefined;
+        showTab(outcome.id);
+        return;
+      case 'refused':
+        openError = said(draftRefusalMessage(outcome.refusal));
+        return;
+      case 'gone':
+        openError = i18n.t('draft.gone');
+    }
+  }
+
+  // A request that resolves to nothing had nothing to check, as the start
+  // of the program without a file.
+  async function check(request: () => Promise<CheckOutcome | null>): Promise<void> {
+    checks += 1;
+    try {
+      const outcome = await readInTurn(request);
+      if (outcome !== null) {
+        takeCheck(outcome);
+      }
+    } catch (error) {
+      openError = i18n.t('check.failed', { detail: String(error) });
+    } finally {
+      checks -= 1;
+    }
+  }
+
+  function takeCheck(outcome: CheckOutcome): void {
+    switch (outcome.kind) {
+      case 'cancelled':
+        return;
+      case 'checked':
+        addTab({ kind: 'check', id: outcome.id, initial: outcome.check, openName: undefined });
+        return;
+      case 'open':
+        openError = undefined;
+        showTab(outcome.id);
+        return;
+      case 'refused':
+        openError = said(refusalMessage(outcome.refusal));
+    }
+  }
+
+  // Asked once, when the window comes up.
+  void check(checkStartFile).finally(() => {
+    starting = false;
+  });
+
   function openRecent(entry: RecentEntry): void {
     if (entry.kind === 'pdf' || entry.kind === 'draft') {
-      void unlessLost(() => {
-        draft?.openRecent(entry.id);
-      });
+      void read(() => draftRecent(entry.id));
     } else {
-      check?.openRecent(entry.id);
+      void check(() => checkRecent(entry.id));
     }
   }
 
@@ -245,12 +389,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  /** The button of a standard: on where the draft is written to it. */
+  /** The button of a standard: on where the draft shown is written to it. */
   function standardState(profile: ProfileKind): AppActionState {
     return {
-      available: draftShowing && !startShown && !reading,
+      available: draftShowing && !startShown,
       running: false,
-      pressed: draftShowing && standard === profile,
+      pressed: draftShowing && activeDraft?.standard === profile,
     };
   }
 
@@ -258,16 +402,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     start: { available: true, running: false },
     open: { available: true, running: reading },
     check: { available: true, running: checking },
-    close: { available: workspaceOpen && !reading && !checking, running: false },
+    close: { available: workspaceOpen, running: false },
     // A draft is saved where it is seen; a check holds nothing to save.
-    save: { available: draftShowing && !startShown && !reading, running: false },
-    saveAs: { available: draftShowing && !startShown && !reading, running: false },
+    save: { available: draftShowing && !startShown, running: false },
+    saveAs: { available: draftShowing && !startShown, running: false },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
       available: draftShowing && !startShown,
       running: false,
-      pressed: draftShowing && pdfShown,
+      pressed: activeDraft?.pdfShown === true,
     },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
@@ -281,9 +425,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     outline: {
       ...viewSwitchState('outline'),
       note:
-        outlineRoom || !viewSwitchOn('outline', settings.shown) ? undefined : 'app.outlineNoRoom',
+        activeDraft === undefined ||
+        activeDraft.outlineRoom ||
+        !viewSwitchOn('outline', settings.shown)
+          ? undefined
+          : 'app.outlineNoRoom',
     },
-    // The standard is chosen for the draft shown, and not while a file is read.
+    // The standard is chosen for the draft shown.
     standardEn16931: standardState('en16931'),
     standardXRechnung: standardState('xrechnung'),
     settings: { available: true, running: false },
@@ -303,36 +451,77 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
-  // The name of the draft whose changes are asked about; none while nothing is.
-  let closeAsked = $state<string>();
-  // What would let go of the draft held waits for the question about its
-  // changes (leave.ts): closing it, opening another file in its place, or
-  // closing the window. Only a draft has changes; a check open alone has none.
-  async function settleDraft(): Promise<void> {
-    if (draftShowing) {
-      await draft?.settle();
+  // The names of the drafts whose changes are asked about; none while
+  // nothing is.
+  let closeAsked = $state<readonly string[]>();
+  // What waits for the answer to that question; none while nothing is asked.
+  let leaving: LeaveGuard | undefined;
+
+  /**
+   * Does `then`, which lets go of the drafts named, unless one of them has
+   * changes that are not saved: the user is asked first, once for all of
+   * them (leave.ts). What is typed and not sent yet is sent before.
+   */
+  async function unlessLost(ids: readonly number[], then: () => void): Promise<void> {
+    const parts = ids
+      .map((id) => ({ id, part: draftParts[id] }))
+      .filter((each): each is { id: number; part: DraftActions } => each.part !== undefined);
+    const changed = (): typeof parts => parts.filter((each) => each.part.changed());
+    const guard = new LeaveGuard({
+      settle: async () => {
+        for (const each of parts) {
+          await each.part.settle();
+        }
+      },
+      changed: () => changed().length > 0,
+      ask: () => {
+        closeAsked = changed().map(
+          (each) => tabs.list.find((tab) => tab.id === each.id)?.openName ?? '',
+        );
+      },
+      save: async () => {
+        for (const each of changed()) {
+          showTab(each.id);
+          if (!(await each.part.save(false))) {
+            return false;
+          }
+        }
+        return true;
+      },
+    });
+    leaving = guard;
+    await guard.unlessLost(then);
+  }
+
+  /** Closes the tab of the document named; a draft with changes asks first. */
+  function closeTab(id: number): void {
+    const tab = tabs.list.find((each) => each.id === id);
+    if (tab === undefined) {
+      return;
     }
+    void unlessLost(tab.kind === 'draft' ? [id] : [], () => {
+      if (tab.kind === 'draft') {
+        draftParts[id]?.close();
+      } else {
+        checkParts[id]?.close();
+      }
+      tabs = closed(tabs, id);
+    });
   }
 
-  function draftChanged(): boolean {
-    return draftShowing && draft?.changed() === true;
-  }
+  // The parts of the checks, by their identifiers.
+  const checkParts: Record<number, { close: () => void } | undefined> = {};
 
-  const leaving = new LeaveGuard({
-    settle: settleDraft,
-    changed: draftChanged,
-    ask: () => {
-      closeAsked = draftName;
-    },
-    save: async () => (await draft?.save(false)) === true,
-  });
-  const unlessLost = (then: () => void): Promise<void> => leaving.unlessLost(then);
+  /** The identifiers of all drafts open. */
+  const draftIds = (): number[] =>
+    tabs.list.filter((tab) => tab.kind === 'draft').map((tab) => tab.id);
 
   // The core keeps the window open while a draft is held and says so: the
-  // frame, the system ending the session and quitting all come here.
+  // frame, the system ending the session and quitting all come here. All
+  // drafts with changes are asked about at once.
   $effect(() => {
     const stopped = onCloseAsked(() => {
-      void unlessLost(() => {
+      void unlessLost(draftIds(), () => {
         closeWindowAnyway().catch((error: unknown) => {
           closeFailure = String(error);
         });
@@ -361,28 +550,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     })
     .catch(() => undefined);
 
+  // Each backup taken up opens a tab of its own.
   function recover(entry: BackupEntry): void {
     backups = backups.filter((each) => each.id !== entry.id);
-    void unlessLost(() => {
-      draft?.openBackup(entry.id);
-    });
+    void read(() => recoverBackup(entry.id));
   }
 
   function discardLeft(entry: BackupEntry): void {
     backups = backups.filter((each) => each.id !== entry.id);
     discardBackup(entry.id).catch(() => undefined);
-  }
-
-  function closeDocument(): void {
-    void unlessLost(closeOpen);
-  }
-
-  function closeOpen(): void {
-    if (draftShowing) {
-      draft?.close();
-    } else {
-      check?.close();
-    }
   }
 
   function act(action: AppAction): void {
@@ -391,30 +567,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
         startAsked = true;
         return;
       case 'open':
-        void unlessLost(() => {
-          draft?.open();
-        });
+        void read(draftInvoice);
         return;
       case 'check':
-        check?.open();
+        void check(checkInvoice);
         return;
       case 'save':
-        void draft?.save(false);
+        void shownDraft()?.save(false);
         return;
       case 'saveAs':
-        void draft?.save(true);
+        void shownDraft()?.save(true);
         return;
       case 'togglePdf':
-        draft?.togglePdf();
+        shownDraft()?.togglePdf();
         return;
       case 'close':
-        closeDocument();
+        if (active !== undefined) {
+          closeTab(active.id);
+        }
         return;
       case 'standardEn16931':
-        draft?.chooseStandard('en16931');
+        shownDraft()?.chooseStandard('en16931');
         return;
       case 'standardXRechnung':
-        draft?.chooseStandard('xrechnung');
+        shownDraft()?.chooseStandard('xrechnung');
         return;
       case 'pdfRight':
       case 'markFill':
@@ -449,16 +625,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onaction={act}
       {recent}
       onrecent={openRecent}
-      additions={startShown ? [] : additions}
-      openDocument={workspaceOpen && openName !== undefined
-        ? { name: openName, on: !startShown, unsaved: openUnsaved }
-        : undefined}
-      ondocument={() => {
-        startAsked = false;
-      }}
-      onclosedocument={closeDocument}
+      additions={startShown ? [] : (activeDraft?.additions ?? [])}
+      documents={tabs.list.map((tab) => ({
+        key: tab.id,
+        name: tab.openName ?? '',
+        on: tab.id === tabs.active && !startShown,
+        unsaved: tab.kind === 'draft' && tab.unsaved,
+      }))}
+      ondocument={showTab}
+      onclosedocument={closeTab}
       onadd={(places: Addition) => {
-        void draft?.add(places);
+        void shownDraft()?.add(places);
       }}
     />
     {#if startShown}
@@ -466,15 +643,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {states}
         onaction={act}
         recent={recentList}
-        error={startError}
+        error={startError ?? openError}
         back={workspaceOpen ? openName : undefined}
         onback={() => {
           startAsked = false;
         }}
       />
     {/if}
-    <!-- The work stays loaded under the start page, so that its actions
-         answer; while nothing is open, only its notes stand below. -->
+    <!-- The tabs stay loaded under the start page and behind each other, so
+         that each looks as it was left when it is shown again; while nothing
+         is open, only the notes stand below. -->
     <main
       class="shell"
       {@attach scrollArea('y')}
@@ -489,46 +667,54 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {i18n.t('app.quitFailed', { detail: closeFailure })}
         </Note>
       {/if}
-      <InvoiceCheck
-        bind:this={check}
-        bind:busy={checking}
-        bind:showing={checkShowing}
-        bind:starting
-        bind:openName={checkName}
-        onanswered={answered}
-      />
-      <InvoiceDraft
-        bind:this={draft}
-        bind:busy={reading}
-        bind:pdfShown
-        bind:outlineRoom
-        bind:showing={draftShowing}
-        bind:openName={draftName}
-        bind:unsaved={draftUnsaved}
-        bind:standard
-        bind:status={draftStatus}
-        bind:additions
-        covered={startShown}
-        onanswered={answered}
-      />
+      {#if openError !== undefined && !startShown}
+        <Note tone="danger" size="body" long role="alert">{openError}</Note>
+      {/if}
+      {#each tabs.list as tab (tab.id)}
+        <div class="tab" class:tab--hidden={tab.id !== tabs.active}>
+          {#if tab.kind === 'draft'}
+            <InvoiceDraft
+              bind:this={draftParts[tab.id]}
+              initial={tab.initial}
+              bind:pdfShown={tab.pdfShown}
+              bind:outlineRoom={tab.outlineRoom}
+              bind:showing={tab.showing}
+              bind:openName={tab.openName}
+              bind:unsaved={tab.unsaved}
+              bind:standard={tab.standard}
+              bind:status={tab.status}
+              bind:additions={tab.additions}
+              covered={startShown || tab.id !== tabs.active}
+            />
+          {:else}
+            <InvoiceCheck
+              bind:this={checkParts[tab.id]}
+              id={tab.id}
+              initial={tab.initial}
+              bind:openName={tab.openName}
+            />
+          {/if}
+        </div>
+      {/each}
     </main>
     <!-- The state of the draft seen: its problems as a menu that leads to
          each, or, where there are none, what becomes of it. -->
-    {#if draftShowing && !startShown && draftStatus !== undefined}
-      <StatusBar label={i18n.t('app.statusBar')} tone={statusTone(draftStatus)}>
-        {#if draftStatus.problems.length > 0}
+    {#if activeDraft !== undefined && !startShown && activeDraft.status !== undefined}
+      {@const status = activeDraft.status}
+      <StatusBar label={i18n.t('app.statusBar')} tone={statusTone(status)}>
+        {#if status.problems.length > 0}
           <Menu
-            label={problemCounts(draftStatus)}
-            icon={draftStatus.errors > 0 ? CircleAlert : TriangleAlert}
+            label={problemCounts(status)}
+            icon={status.errors > 0 ? CircleAlert : TriangleAlert}
             size="small"
             hint={i18n.t('app.problemsHint')}
-            entries={draftStatus.problems}
+            entries={status.problems}
             onchoose={(target: ProblemTarget) => {
-              void draft?.showProblem(target);
+              void shownDraft()?.showProblem(target);
             }}
           />
         {:else}
-          <span>{draftStatus.text}</span>
+          <span>{status.text}</span>
         {/if}
       </StatusBar>
     {/if}
@@ -545,13 +731,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <CloseQuestion
     bind:asked={closeAsked}
     onsave={() => {
-      void leaving.save();
+      void leaving?.save();
     }}
     ondiscard={() => {
-      leaving.discard();
+      leaving?.discard();
     }}
     oncancel={() => {
-      leaving.cancel();
+      leaving?.cancel();
     }}
   />
 {:catch error}
@@ -578,6 +764,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .window > .shell {
     flex: 1;
     min-height: 0;
+  }
+
+  /* A tab takes the room of the work, as the work did before tabs. */
+  .tab {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    min-height: 0;
+  }
+
+  /* The tabs not shown stay loaded, so that each keeps its view. */
+  .tab--hidden {
+    display: none;
   }
 
   /* Below the start page the work holds only its notes, if any. */
