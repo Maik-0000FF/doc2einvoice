@@ -50,7 +50,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
 
-  import { type Align, type Closing, closeOnLeave, type Placed, placeOver } from './overlay.ts';
+  import {
+    type Align,
+    type Closing,
+    closeOnLeave,
+    type Placed,
+    placeOver,
+    SCROLLED_BY_USER,
+  } from './overlay.ts';
   import { scrollArea } from './scroll-area.ts';
 
   let {
@@ -160,8 +167,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         closes({ why: 'scrolled', back: false });
       }
     };
-    /** What the user scrolls with: the wheel and a swipe. */
-    const TURNS = ['wheel', 'touchmove'] as const;
 
     measure();
     // Not every document has it (the one of the tests does not); there the
@@ -171,14 +176,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sizes?.observe(to);
     window.addEventListener('scroll', onscroll, { capture: true, passive: true });
     window.addEventListener('resize', measure);
-    for (const turn of TURNS) {
+    for (const turn of SCROLLED_BY_USER) {
       window.addEventListener(turn, onturn, { capture: true, passive: true });
     }
     return () => {
       sizes?.disconnect();
       window.removeEventListener('scroll', onscroll, { capture: true });
       window.removeEventListener('resize', measure);
-      for (const turn of TURNS) {
+      for (const turn of SCROLLED_BY_USER) {
         window.removeEventListener(turn, onturn, { capture: true });
       }
     };
