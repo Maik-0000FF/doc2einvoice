@@ -26,6 +26,7 @@ version = 2
 # be assessed before it is added here.
 allow = [
   "0BSD",
+  "BSL-1.0",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "BSD-3-Clause",

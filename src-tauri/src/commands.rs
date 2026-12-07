@@ -1012,6 +1012,23 @@ async fn off_the_event_loop<Outcome: Send + 'static>(
         .unwrap_or(lost)
 }
 
+/// The text on the clipboard of the system, for the menu of a text field to
+/// paste: the web view hands its clipboard to a script only on a paste of
+/// the keys. None where the clipboard holds no text or cannot be read. Read
+/// off the event loop: on Linux the reading waits for the program the
+/// clipboard belongs to.
+#[tauri::command]
+pub async fn clipboard_text(app: AppHandle) -> Option<String> {
+    off_the_event_loop(move || app.clipboard().read_text().ok(), None).await
+}
+
+/// Puts the text on the clipboard of the system, for the menu of a text
+/// field to cut or copy. Returns whether it is there.
+#[tauri::command]
+pub async fn copy_text(app: AppHandle, text: String) -> bool {
+    off_the_event_loop(move || app.clipboard().write_text(text).is_ok(), false).await
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
@@ -1087,29 +1104,4 @@ mod tests {
         assert!(!asks_first(true, false, ago(5), now));
         assert!(asks_first(true, false, ago(6), now));
     }
-}
-
-/// The text on the clipboard of the system, for the menu of a text field to
-/// paste: the web view hands its clipboard to a script only on a paste of
-/// the keys. None where the clipboard holds no text or cannot be read.
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the framework hands a command its arguments only by value"
-)]
-#[must_use]
-pub fn clipboard_text(app: AppHandle) -> Option<String> {
-    app.clipboard().read_text().ok()
-}
-
-/// Puts the text on the clipboard of the system, for the menu of a text
-/// field to cut or copy. Returns whether it is there.
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the framework hands a command its arguments only by value"
-)]
-#[must_use]
-pub fn copy_text(app: AppHandle, text: String) -> bool {
-    app.clipboard().write_text(text).is_ok()
 }

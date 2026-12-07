@@ -19,7 +19,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | an entry chosen                          | closes; the focus back in the     |
   // |                                          | field, its text and selection as  |
   // |                                          | the edit left them; a change is   |
-  // |                                          | reported as one typed             |
+  // |                                          | reported as one typed, and Ctrl+Z |
+  // |                                          | takes it back                     |
   // | Cut, the clipboard cannot be written     | the text stays as it was          |
   // | Escape, a click beside it                | closes as every menu does         |
   import { flushSync } from 'svelte';
@@ -74,8 +75,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Puts the text in place of the selection of the field with the focus, as
+  // typing does; an empty one deletes the selection. Returns whether the web
+  // view did. Its commands are the one way for a script to change a field so
+  // that Ctrl+Z takes it back: no other interface puts an edit on the history
+  // of a field, though they are marked deprecated.
+  function typeAsTheKeys(inserted: string): boolean {
+    if (inserted === '') {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      return document.execCommand('delete');
+    }
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    return document.execCommand('insertText', false, inserted);
+  }
+
   // The edit is worked out on the text the menu was opened for; what it
-  // copies must be on the clipboard before what it cuts is gone.
+  // copies must be on the clipboard before what it cuts is gone. A change is
+  // made as the web view makes one typed, so that Ctrl+Z takes it back and
+  // the owner hears of it as of one typed; where the web view cannot, the
+  // text is set, and the owner still hears of it.
   async function choose(edit: TextEdit, text: FieldText, at: HTMLInputElement): Promise<void> {
     const result = edited(edit, text, pasted ?? '');
     if (result.copied !== undefined) {
@@ -84,12 +102,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       }
     }
-    if (result.value !== at.value) {
-      at.value = result.value;
-      // As in a browser, the event rises to the document, where Svelte listens.
-      at.dispatchEvent(new Event('input', { bubbles: true }));
-    }
     at.focus();
+    if (result.value !== at.value) {
+      const from = Math.min(text.start, text.end);
+      at.setSelectionRange(from, Math.max(text.start, text.end));
+      const inserted = result.value.slice(from, result.start);
+      const typed = typeAsTheKeys(inserted);
+      if (!typed || at.value !== result.value) {
+        at.value = result.value;
+        // As in a browser, the event rises to the document, where Svelte listens.
+        at.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
     at.setSelectionRange(result.start, result.end);
   }
 

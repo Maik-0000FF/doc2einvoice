@@ -610,6 +610,35 @@ describe('the menu of a text field', () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it('takes a paste of the menu back on Ctrl+Z', async () => {
+    clipboard = '3';
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.paste')));
+    await settled();
+    expect(field.value).toBe('3');
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await settled();
+    expect(field.value).toBe('1');
+  });
+
+  it('cuts what is selected, and takes it back on Ctrl+Z', async () => {
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.cut')));
+    await settled();
+    expect([field.value, ...copied]).toEqual(['', '1']);
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await settled();
+    expect(field.value).toBe('1');
+  });
+
   it('copies what is selected onto the clipboard', async () => {
     const field = await pageField();
     field.focus();

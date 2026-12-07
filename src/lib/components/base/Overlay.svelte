@@ -54,6 +54,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type Align,
     type Closing,
     closeOnLeave,
+    COVERING_ATTRIBUTE,
     type Placed,
     placeOver,
     SCROLLED_BY_USER,
@@ -206,6 +207,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class="overlay overlay--{kind}"
     class:overlay--open={open}
     class:overlay--shown={open && place !== undefined}
+    {...{ [COVERING_ATTRIBUTE]: open && (kind === 'menu' || kind === 'list') ? '' : undefined }}
     class:overlay--above={place?.above === true}
     style:left={place === undefined ? undefined : `${String(place.left)}px`}
     style:top={place === undefined ? undefined : `${String(place.top)}px`}
