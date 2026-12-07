@@ -4,11 +4,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" generics="Value extends string">
   // The one choice list of the interface, drawn by the program itself: the
-  // list of the system would open in the colours of its own theme. It follows
-  // the ARIA pattern "select-only combobox"; what the keys do is in select.ts,
-  // where its options stand and what else closes them (a click beside them,
-  // the focus leaving) are those of every box over the content
-  // (Overlay.svelte).
+  // list of the system would open in the colours of its own theme. Its keys
+  // are those of the ARIA pattern "select-only combobox" (select.ts); the
+  // focus goes onto the option the keys are on, as in a menu, and back onto
+  // the list once it closes. Where its options stand and what else closes
+  // them (a click beside them, the focus leaving, scrolling behind them) are
+  // those of every box over the content (Overlay.svelte).
   //
   // It shows the value its owner holds: a choice is reported, and it stays
   // shown only if the owner takes it over. An owner that disables the control
@@ -23,6 +24,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the option chosen chosen again       | closes, nothing reported          |
   // | click beside the open options        | closes, focus stays where it went |
   // | the focus leaves, the window loses it | closes                           |
+  // | what is behind the open options      | closes, focus stays where it is   |
+  // | scrolls                              |                                   |
+  // | characters typed within a pause      | the keys on the first option      |
+  // |                                      | starting with them (select.ts)    |
   // | Escape while open                    | closes, focus back, nothing       |
   // |                                      | chosen; the key goes no further   |
   // | Tab while open                       | chooses, closes, the focus moves  |
@@ -50,7 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
   import type { Closing } from './overlay.ts';
-  import { SELECT_ATTRIBUTE, selectKey } from './select.ts';
+  import { SELECT_ATTRIBUTE, selectKey, TYPING_PAUSE_MS } from './select.ts';
   import Tooltip from './Tooltip.svelte';
 
   const {
@@ -145,11 +150,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  // What was typed within the pause, to look for an option by; it starts
+  // anew after the pause, and with any key that is not typed.
+  let typed = '';
+  let typing: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => () => {
+    clearTimeout(typing);
+  });
+
+  function keepTyped(text: string | undefined): void {
+    clearTimeout(typing);
+    typed = text ?? '';
+    typing =
+      text === undefined
+        ? undefined
+        : setTimeout(() => {
+            typed = '';
+          }, TYPING_PAUSE_MS);
+  }
+
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {
       return;
     }
-    const outcome = selectKey(event, { open, at: open ? at : chosen }, labels);
+    const outcome = selectKey(event, { open, at: open ? at : chosen, typed }, labels);
+    keepTyped(outcome.kind === 'stay' || outcome.kind === 'move' ? outcome.typed : undefined);
     if (outcome.kind === 'none') {
       return;
     }
@@ -169,12 +195,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'choose':
         // Tab moves the focus on from the list, by itself.
-        if (outcome.onward) {
-          choose(outcome.at, true);
-        } else {
+        if (!outcome.onward) {
           event.preventDefault();
-          choose(outcome.at, true);
         }
+        choose(outcome.at, true);
     }
   }
 </script>

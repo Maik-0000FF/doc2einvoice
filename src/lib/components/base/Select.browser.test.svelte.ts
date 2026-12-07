@@ -1,16 +1,25 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The choice list in a real browser, where it is laid out (Select.svelte).
+// The choice list in a real browser, where it is laid out and operated
+// (Select.svelte).
 //
-// | What is laid out                      | Expected                              |
+// | What happens                          | Expected                              |
 // | ------------------------------------- | ------------------------------------- |
 // | the list beside a text field          | as high as the field                  |
 // | a shorter option chosen               | the list keeps its width              |
 // | the list opened, wider than its       | its options below it, at least as     |
 // | options                               | wide as the list                      |
 // | more options than the window holds    | the options cut to the room left in   |
-// |                                       | the window, and they scroll within    |
+// |                                       | the window, and they scroll within;   |
+// |                                       | past their end nothing behind them    |
+// |                                       | scrolls on                            |
+// | the page behind the open options      | the options close                     |
+// | scrolled                              |                                       |
+// | Space or Enter on the closed list     | it opens and stays open, the focus on |
+// |                                       | the option chosen                     |
+// | the pointer on the list until its     | the hint gone once it opens, and over |
+// | hint shows, then a click              | its options                           |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -160,6 +169,10 @@ describe('the choice list as it is laid out', () => {
     expect(box.bottom).toBeLessThanOrEqual(window.innerHeight + SUBPIXEL);
     const list = optionsOf(control)[0]?.parentElement;
     expect(list?.scrollHeight ?? 0).toBeGreaterThan(list?.clientHeight ?? 0);
+    // Scrolled past its end, nothing behind the options scrolls on.
+    expect(
+      list === null || list === undefined ? '' : getComputedStyle(list).overscrollBehaviorY,
+    ).toBe('contain');
   });
 });
 
@@ -200,5 +213,35 @@ describe('the hint of the choice list', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await laidOut();
     expect(hintShown()).toBe(false);
+  });
+});
+
+describe('the choice list opened by a key', () => {
+  it.each([' ', '{Enter}'])('stays open after %s on the closed list', async (key) => {
+    const control = draw(OPTIONS, 'width');
+    await laidOut();
+    control.focus();
+    await userEvent.keyboard(key);
+    await laidOut();
+    expect(control.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(optionsOf(control)[0]);
+  });
+});
+
+describe('the open choice list and what is behind it', () => {
+  it('closes once what is behind its options scrolls', async () => {
+    const control = draw(OPTIONS, 'width');
+    const tall = document.createElement('div');
+    tall.style.height = `${String(window.innerHeight * 3)}px`;
+    target.append(tall);
+    await laidOut();
+    control.click();
+    await laidOut();
+    expect(control.getAttribute('aria-expanded')).toBe('true');
+    window.scrollBy(0, window.innerHeight);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await laidOut();
+    expect(control.getAttribute('aria-expanded')).toBe('false');
+    window.scrollTo(0, 0);
   });
 });

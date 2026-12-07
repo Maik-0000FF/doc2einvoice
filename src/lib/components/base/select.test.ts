@@ -22,9 +22,10 @@ const press = (key: string, modifier?: 'ctrlKey' | 'metaKey' | 'altKey' | 'shift
   return modifier === undefined ? pressed : { ...pressed, [modifier]: true };
 };
 
-const closed = (at: number) => ({ open: false, at });
-const opened = (at: number) => ({ open: true, at });
+const closed = (at: number, typed = '') => ({ open: false, at, typed });
+const opened = (at: number, typed = '') => ({ open: true, at, typed });
 const move = (at: number): SelectOutcome => ({ kind: 'move', at });
+const found = (at: number, typed: string): SelectOutcome => ({ kind: 'move', at, typed });
 const choose = (at: number, onward = false): SelectOutcome => ({ kind: 'choose', at, onward });
 
 describe('a key on a closed list', () => {
@@ -42,12 +43,12 @@ describe('a key on a closed list', () => {
   });
 
   it('a letter opens it at the next option after the one chosen that starts with it', () => {
-    expect(selectKey(press('b'), closed(1), LABELS)).toEqual(move(3));
-    expect(selectKey(press('B'), closed(3), LABELS)).toEqual(move(1));
+    expect(selectKey(press('b'), closed(1), LABELS)).toEqual(found(3, 'b'));
+    expect(selectKey(press('B'), closed(3), LABELS)).toEqual(found(1, 'B'));
   });
 
   it('a letter no option starts with is taken, and nothing opens', () => {
-    expect(selectKey(press('q'), closed(1), LABELS)).toEqual({ kind: 'stay' });
+    expect(selectKey(press('q'), closed(1), LABELS)).toEqual({ kind: 'stay', typed: 'q' });
   });
 
   it.each(['Escape', 'Tab', 'PageDown', 'ArrowLeft', 'F2'])('%j is left to the window', (key) => {
@@ -91,9 +92,9 @@ describe('a key on an open list', () => {
   });
 
   it('a letter goes to the next option starting with it, round, and stays if none does', () => {
-    expect(selectKey(press('x'), opened(0), LABELS)).toEqual(move(LAST));
-    expect(selectKey(press('a'), opened(LAST), LABELS)).toEqual(move(0));
-    expect(selectKey(press('q'), opened(2), LABELS)).toEqual({ kind: 'stay' });
+    expect(selectKey(press('x'), opened(0), LABELS)).toEqual(found(LAST, 'x'));
+    expect(selectKey(press('a'), opened(LAST), LABELS)).toEqual(found(0, 'a'));
+    expect(selectKey(press('q'), opened(2), LABELS)).toEqual({ kind: 'stay', typed: 'q' });
   });
 
   it.each(['ArrowLeft', 'ArrowRight', 'F2'])('%j is taken and changes nothing', (key) => {
@@ -120,5 +121,37 @@ describe('a key on any list', () => {
   it('takes a position outside the options as the nearest one', () => {
     expect(selectKey(press('Enter'), closed(-1), LABELS)).toEqual(move(0));
     expect(selectKey(press('Enter'), opened(LABELS.length + 4), LABELS)).toEqual(choose(LAST));
+  });
+});
+
+describe('characters typed one after another', () => {
+  /** Codes of a scheme, many starting alike, as the list of electronic addresses has them. */
+  const CODES = ['EM', '0002', '0007', '0088', '0204', '9930'];
+
+  it('look for the option that starts with all of them, from the one found on', () => {
+    expect(selectKey(press('0'), closed(0), CODES)).toEqual(found(1, '0'));
+    expect(selectKey(press('2'), opened(1, '0'), CODES)).toEqual(found(4, '02'));
+    expect(selectKey(press('0'), opened(4, '02'), CODES)).toEqual(found(4, '020'));
+    expect(selectKey(press('8'), opened(1, '00'), CODES)).toEqual(found(3, '008'));
+  });
+
+  it('go round to an option before the one the keys are on', () => {
+    expect(selectKey(press('m'), opened(4, 'e'), CODES)).toEqual(found(0, 'em'));
+  });
+
+  it('the same character again and again goes on to the next option starting with it', () => {
+    expect(selectKey(press('0'), opened(1, '0'), CODES)).toEqual(found(2, '00'));
+    expect(selectKey(press('0'), opened(4, '00'), CODES)).toEqual(found(1, '000'));
+  });
+
+  it('keep what was typed where no option starts with it', () => {
+    expect(selectKey(press('x'), opened(4, '02'), CODES)).toEqual({ kind: 'stay', typed: '02x' });
+  });
+
+  it('take Space as a character once something is typed', () => {
+    expect(selectKey(press(' '), opened(0, 'page'), ['Page width', 'Whole page'])).toEqual(
+      found(0, 'page '),
+    );
+    expect(selectKey(press(' '), opened(1), LABELS)).toEqual(choose(1));
   });
 });

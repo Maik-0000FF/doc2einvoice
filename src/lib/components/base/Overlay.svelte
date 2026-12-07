@@ -18,9 +18,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | no room for it below the anchor                  | shown above it                           |
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the options of a choice list                     | at least as wide as their list           |
-  // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | the page or an area around the anchor scrolls    | follows the anchor; a menu or the        |
+  // |                                                  | options of a list with `onclose` close   |
+  // |                                                  | instead, the focus staying where it is   |
   // | its content scrolls                              | stays where it stands; the content keeps |
   // |                                                  | where it was scrolled to                 |
+  // | its content is scrolled past its end             | nothing behind it scrolls on             |
   // | a scrolled area ends below the anchor            | not cut off: it stands in the window     |
   // | the window, the frame or its anchor change size  | placed again                             |
   // | a menu or popover fits neither below nor above   | on the side with more room, cut to that  |
@@ -139,10 +142,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       place = { ...placed, top: placed.top - gap };
     };
-    // Scrolling within the frame moves nothing it stands beside.
+    // Scrolling within the frame moves nothing it stands beside. Scrolling
+    // behind an open menu or list closes it, as in common programs; another
+    // box follows its anchor.
+    const closes = kind === 'menu' || kind === 'list' ? onclose : undefined;
     const onscroll = (event: Event): void => {
-      if (!(event.target instanceof Node && box.contains(event.target))) {
+      if (event.target instanceof Node && box.contains(event.target)) {
+        return;
+      }
+      if (closes === undefined) {
         measure();
+      } else {
+        closes({ why: 'scrolled', back: false });
       }
     };
 
@@ -235,6 +246,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
     margin: 0;
     list-style: none;
+    /* Scrolling within keeps to the box, also at its ends, as in the lists
+       and menus of common programs: nothing behind it scrolls on. */
+    overscroll-behavior: contain;
   }
 
   .overlay--menu {

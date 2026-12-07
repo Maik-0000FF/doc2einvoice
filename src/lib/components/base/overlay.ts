@@ -85,7 +85,7 @@ export function placeOver(
 
 /** Why an overlay closes, and whether the focus goes back to where it was opened. */
 export interface Closing {
-  readonly why: 'beside' | 'blur' | 'focus-left' | 'escape';
+  readonly why: 'beside' | 'blur' | 'focus-left' | 'escape' | 'scrolled';
   /** The focus goes back to the element that opened it: only after Escape. */
   readonly back: boolean;
 }

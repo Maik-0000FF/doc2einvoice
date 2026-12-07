@@ -1,48 +1,72 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// What a key does to a choice list (Select.svelte), after the ARIA pattern
-// "select-only combobox": the focus stays on the list itself, the keys open
-// its options, go through them, choose one or close it again.
+// What a key does to a choice list (Select.svelte). It follows the keys of
+// the ARIA pattern "select-only combobox": the keys open its options, go
+// through them, choose one or close it again. Unlike that pattern, the focus
+// goes onto the option the keys are on, as in the menus of the program
+// (Menu.svelte), and back onto the list once it closes.
 
 import type { KeyPress } from './actions.ts';
 
 /** How many options Page Up and Page Down go by, as the ARIA pattern says. */
 export const PAGE_STEP = 10;
 
+/**
+ * How long a pause in typing is before what was typed starts anew, in
+ * milliseconds: within it, the characters typed make one text to look for.
+ */
+export const TYPING_PAUSE_MS = 1000;
+
+/** What marks the control of a choice list, for the parts that find it by its kind. */
+export const SELECT_ATTRIBUTE = 'data-select';
+
 export interface SelectState {
   readonly open: boolean;
   /** The position of the option the keys are on while open; the one chosen while closed. */
   readonly at: number;
+  /** What was typed before this key, within the pause; empty if nothing. */
+  readonly typed: string;
 }
 
 /** What the list does about a key. */
 export type SelectOutcome =
   /** Nothing: the key is left to the window. */
   | { readonly kind: 'none' }
-  /** Taken, nothing changes. */
-  | { readonly kind: 'stay' }
-  /** Opens, or moves the keys, to the option `at`. */
-  | { readonly kind: 'move'; readonly at: number }
+  /** Taken, nothing changes; `typed` is what was typed so far, where the key was typed. */
+  | { readonly kind: 'stay'; readonly typed?: string }
+  /**
+   * Opens, or moves the keys, to the option `at`; `typed` is what was typed
+   * so far, where the key was typed.
+   */
+  | { readonly kind: 'move'; readonly at: number; readonly typed?: string }
   /**
    * Chooses the option `at` and closes; with `onward`, the focus moves on
-   * as Tab moves it, else it stays on the list.
+   * as Tab moves it, else it goes back onto the list.
    */
   | { readonly kind: 'choose'; readonly at: number; readonly onward: boolean }
-  /** Closes without a choice, the focus staying on the list. */
+  /** Closes without a choice, the focus back onto the list. */
   | { readonly kind: 'close' };
 
 /**
- * What a key does to the list.
+ * What a key does to the list. A key that is not typed ends what was typed.
  *
  * | List   | Key                            | Outcome                                   |
  * | ------ | ------------------------------ | ----------------------------------------- |
  * | closed | ArrowDown, ArrowUp, Enter,     | open, the keys on the option chosen       |
  * |        | Space, Alt+ArrowDown           |                                           |
  * | closed | Home / End                     | open, the keys on the first / last        |
- * | closed | a letter                       | open, the keys on the next option after   |
- * |        |                                | the one chosen that starts with it, round |
- * | closed | a letter no option starts with | stay                                      |
+ * | any    | a character, nothing typed     | open, the keys on the next option after   |
+ * |        | before                         | `at` that starts with it, round           |
+ * | any    | a character after others       | open, the keys on the first option from   |
+ * |        | typed within the pause         | `at` on, round, that starts with all of   |
+ * |        |                                | them                                      |
+ * | any    | the same character again and   | the next option after `at` starting with  |
+ * |        | again                          | it, round                                 |
+ * | any    | Space after others typed       | a character of what is typed, as an       |
+ * |        |                                | option may have a space in its text       |
+ * | any    | characters no option starts    | stay, what was typed kept                 |
+ * |        | with                           |                                           |
  * | closed | any other                      | none                                      |
  * | any    | the list has no option         | none                                      |
  * | open   | ArrowDown / ArrowUp            | next / previous; stay at the last / first |
@@ -53,8 +77,6 @@ export type SelectOutcome =
  * | open   | Tab, Shift+Tab                 | choose the option, close, the focus moves |
  * |        |                                | on                                        |
  * | open   | Escape                         | close, nothing chosen                     |
- * | open   | a letter                       | the next option starting with it, round;  |
- * |        |                                | stay if none does                         |
  * | open   | ArrowLeft, ArrowRight, any     | stay                                      |
  * |        | other without a modifier       |                                           |
  * | any    | with Ctrl or Command, or Alt   | none: the keys of the window              |
@@ -81,6 +103,10 @@ export function selectKey(
       ? { kind: 'choose', at, onward: false }
       : { kind: 'none' };
   }
+  const typing = key.length === 1 && (key !== ' ' || state.typed !== '');
+  if (typing) {
+    return typedTo(`${state.typed}${key}`, at, labels);
+  }
   if (!state.open) {
     switch (key) {
       case 'ArrowDown':
@@ -93,7 +119,7 @@ export function selectKey(
       case 'End':
         return { kind: 'move', at: last };
       default:
-        return key.length === 1 ? startingWith(key, at, labels) : { kind: 'none' };
+        return { kind: 'none' };
     }
   }
   switch (key) {
@@ -117,21 +143,27 @@ export function selectKey(
     case 'Escape':
       return { kind: 'close' };
     default:
-      return key.length === 1 ? startingWith(key, at, labels) : { kind: 'stay' };
+      return { kind: 'stay' };
   }
 }
 
-/** The next option after `at` whose text starts with the letter, going round. */
-function startingWith(letter: string, at: number, labels: readonly string[]): SelectOutcome {
-  const wanted = letter.toLocaleLowerCase();
-  for (let step = 1; step <= labels.length; step += 1) {
+/**
+ * The option that what was typed leads to. One character, or the same one
+ * again and again, goes to the next option after `at` that starts with it;
+ * more characters look for the first option from `at` on that starts with
+ * all of them, so that typing on keeps to the option found.
+ */
+function typedTo(typed: string, at: number, labels: readonly string[]): SelectOutcome {
+  const wanted = typed.toLocaleLowerCase();
+  const first = wanted.charAt(0);
+  const again = wanted.replaceAll(first, '') === '';
+  const prefix = again ? first : wanted;
+  const from = again ? 1 : 0;
+  for (let step = from; step < labels.length + from; step += 1) {
     const position = (at + step) % labels.length;
-    if (labels[position]?.toLocaleLowerCase().startsWith(wanted) === true) {
-      return { kind: 'move', at: position };
+    if (labels[position]?.toLocaleLowerCase().startsWith(prefix) === true) {
+      return { kind: 'move', at: position, typed };
     }
   }
-  return { kind: 'stay' };
+  return { kind: 'stay', typed };
 }
-
-/** What marks the control of a choice list, for the parts that find it by its kind. */
-export const SELECT_ATTRIBUTE = 'data-select';
