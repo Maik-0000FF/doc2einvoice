@@ -47,7 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrecent,
     additions,
     onadd,
-    openDocument,
+    documents = [],
     ondocument,
     onclosedocument,
   }: {
@@ -60,16 +60,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additions: readonly MenuEntry<Addition>[];
     onadd: (places: Addition) => void;
     /**
-     * The document open, by its name, whether it is seen, and whether it has
-     * changes that are not saved; none while none is open.
+     * The documents open, in the order of their tabs, each by its key, its
+     * name, whether it is seen, and whether it has changes that are not
+     * saved; none while none is open.
      */
-    openDocument?:
-      { readonly name: string; readonly on: boolean; readonly unsaved: boolean } | undefined;
-    /** The tab of the document was chosen: it is to be seen. */
-    ondocument?: () => void;
-    /** The document is to be closed. */
-    onclosedocument?: () => void;
+    documents?: readonly OpenTab[];
+    /** The tab of a document was chosen: it is to be seen. */
+    ondocument?: (key: number) => void;
+    /** A document is to be closed. */
+    onclosedocument?: (key: number) => void;
   } = $props();
+
+  /** A document open, as its tab names it. */
+  interface OpenTab {
+    readonly key: number;
+    readonly name: string;
+    readonly on: boolean;
+    readonly unsaved: boolean;
+  }
 
   /** What an entry of the menu does: an action, or opening a file again. */
   type Choice = AppAction | RecentEntry;
@@ -219,20 +227,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 {#snippet documentTab()}
-  {#if openDocument !== undefined}
+  {#if documents.length > 0}
     <DocumentTab
-      name={openDocument.name}
-      hint={openDocument.unsaved
-        ? say('app.unsaved', { name: openDocument.name })
-        : openDocument.name}
-      on={openDocument.on}
-      mark={openDocument.unsaved ? UNSAVED_MARK : undefined}
+      tabs={documents.map((document) => ({
+        key: document.key,
+        name: document.name,
+        hint: document.unsaved ? say('app.unsaved', { name: document.name }) : document.name,
+        on: document.on,
+        mark: document.unsaved ? UNSAVED_MARK : undefined,
+        closeLabel: say('app.closeDocument', { name: document.name }),
+      }))}
       label={say('app.documents')}
-      closeLabel={say('app.closeDocument', { name: openDocument.name })}
       startLabel={say('app.startPage')}
       startHint={say('app.startPageHint')}
-      onselect={() => ondocument?.()}
-      onclose={() => onclosedocument?.()}
+      onselect={(key: number) => ondocument?.(key)}
+      onclose={(key: number) => onclosedocument?.(key)}
       onstart={() => {
         onaction('start');
       }}

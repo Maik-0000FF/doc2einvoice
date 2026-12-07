@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// What the check shows after a file was asked for, row by row of the table
-// beside `show` (InvoiceCheck.svelte), and which check the core is told of.
+// The check of an invoice in its tab, row by row of the table beside `show`
+// (InvoiceCheck.svelte), and which check the core is told of.
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 
 import InvoiceCheck from './InvoiceCheck.svelte';
 
-/** What the core answers to the files asked for, one for each, in order. */
+/** What the core answers to the checks again, in order. */
 const answers: CheckOutcome[] = [];
 
 /** The checks the core was told to let go of, in order. */
@@ -23,9 +23,6 @@ const closedChecks: number[] = [];
 const checkedAgain: { check: number; profile: ProfileKind }[] = [];
 
 vi.mock('#lib/ipc/check-invoice.ts', () => ({
-  checkInvoice: (): Promise<CheckOutcome> =>
-    Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
-  checkStartFile: (): Promise<CheckOutcome | null> => Promise.resolve(null),
   checkInvoiceAgain: (check: number, profile: ProfileKind): Promise<CheckOutcome> => {
     checkedAgain.push({ check, profile });
     return Promise.resolve(answers.shift() ?? { kind: 'cancelled' });
@@ -34,11 +31,6 @@ vi.mock('#lib/ipc/check-invoice.ts', () => ({
     closedChecks.push(check);
     return Promise.resolve();
   },
-}));
-
-vi.mock('#lib/ipc/recent-files.ts', () => ({
-  checkRecent: (): Promise<CheckOutcome> =>
-    Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
 }));
 
 /** A result of a check of the file named, as the core describes it. */
@@ -55,28 +47,11 @@ function result(fileName: string, profile: ProfileKind = 'en16931'): Check {
   };
 }
 
-function checked(id: number, fileName: string, profile?: ProfileKind): CheckOutcome {
-  return { kind: 'checked', id, check: result(fileName, profile) };
-}
+const ID = 7;
 
 let target: HTMLElement;
-let component: ReturnType<typeof mount> | undefined;
-let answered = 0;
-
-/** The check, mounted, with the request for a start file answered. */
-async function mounted(): Promise<ReturnType<typeof mount>> {
-  const mountedCheck = mount(InvoiceCheck, {
-    target,
-    props: {
-      onanswered: () => {
-        answered += 1;
-      },
-    },
-  });
-  component = mountedCheck;
-  await settled();
-  return mountedCheck;
-}
+let component: { close: () => void } | undefined;
+let openName = $state<string>();
 
 async function settled(): Promise<void> {
   await tick();
@@ -84,21 +59,36 @@ async function settled(): Promise<void> {
   flushSync();
 }
 
-/** Asks for the next file, as the action of the window does. */
-async function openNext(check: ReturnType<typeof mount>): Promise<void> {
-  (check as unknown as { open: () => void }).open();
+/** Chooses a profile in the result, as the user does. */
+async function chooseProfile(profile: ProfileKind): Promise<void> {
+  const control = target.querySelector('select');
+  if (control === null) {
+    throw new Error('the choice of the profile was not drawn');
+  }
+  control.value = profile;
+  // As in a browser, the event rises to the document, where Svelte listens.
+  control.dispatchEvent(new Event('change', { bubbles: true }));
   await settled();
-}
-
-/** The name of the file whose result is shown, as the result says it. */
-function shown(): string {
-  return target.textContent;
 }
 
 beforeEach(() => {
   target = document.createElement('div');
   document.body.append(target);
-  answered = 0;
+  openName = undefined;
+  component = mount(InvoiceCheck, {
+    target,
+    props: {
+      id: ID,
+      initial: result('invoice.xml'),
+      get openName() {
+        return openName;
+      },
+      set openName(name: string | undefined) {
+        openName = name;
+      },
+    },
+  });
+  flushSync();
 });
 
 afterEach(() => {
@@ -112,75 +102,30 @@ afterEach(() => {
   checkedAgain.length = 0;
 });
 
-describe('InvoiceCheck and the checks the core holds', () => {
-  it('lets go of the check shown once another file is checked', async () => {
-    answers.push(checked(1, 'first.xml'), checked(2, 'second.xml'));
-    const check = await mounted();
-    await openNext(check);
-    expect(closedChecks).toEqual([]);
-
-    await openNext(check);
-    expect(closedChecks).toEqual([1]);
-    expect(shown()).toContain('second.xml');
+describe('InvoiceCheck in its tab', () => {
+  it('shows the result it was opened with, and names its file', () => {
+    expect(target.textContent).toContain(result('invoice.xml').fileName);
+    expect(openName).toBe('invoice.xml');
   });
 
-  it('keeps the result shown where its own file is opened again, and answers', async () => {
-    answers.push(checked(1, 'invoice.xml'), { kind: 'open', id: 1 });
-    const check = await mounted();
-    await openNext(check);
-
-    await openNext(check);
-    expect(closedChecks).toEqual([]);
-    expect(shown()).toContain('invoice.xml');
-    // The start page the file was chosen on goes, as after any file checked.
-    expect(answered).toBe(2);
+  it('checks again as another profile, by its identifier', async () => {
+    answers.push({ kind: 'checked', id: ID, check: result('invoice.xml', 'xrechnung') });
+    await chooseProfile('xrechnung');
+    expect(checkedAgain).toEqual([{ check: ID, profile: 'xrechnung' }]);
+    expect(target.querySelector('select')?.value).toBe('xrechnung');
   });
 
-  it('keeps the result shown, and the check held, where another file is refused', async () => {
-    answers.push(checked(1, 'invoice.xml'), {
-      kind: 'refused',
-      refusal: { reason: 'notUtf8' },
-    });
-    const check = await mounted();
-    await openNext(check);
-
-    await openNext(check);
-    expect(closedChecks).toEqual([]);
-    expect(shown()).toContain('invoice.xml');
+  it('keeps the result before, with the reason, where a check again is refused', async () => {
+    answers.push({ kind: 'refused', refusal: { reason: 'internal' } });
+    await chooseProfile('xrechnung');
+    expect(target.querySelector('[role="alert"]')).not.toBeNull();
+    expect(target.textContent).toContain('invoice.xml');
   });
 
-  it('answers nothing where the dialog is cancelled', async () => {
-    const check = await mounted();
-    await openNext(check);
-    expect(answered).toBe(0);
-  });
-
-  it('checks again the check shown, by its identifier', async () => {
-    answers.push(checked(7, 'invoice.xml'), checked(7, 'invoice.xml', 'xrechnung'));
-    const check = await mounted();
-    await openNext(check);
-
-    const control = target.querySelector('select');
-    if (control === null) {
-      throw new Error('the choice of the profile was not drawn');
-    }
-    control.value = 'xrechnung';
-    // As in a browser, the event rises to the document, where Svelte listens.
-    control.dispatchEvent(new Event('change', { bubbles: true }));
-    await settled();
-
-    expect(checkedAgain).toEqual([{ check: 7, profile: 'xrechnung' }]);
-    expect(closedChecks).toEqual([]);
-  });
-
-  it('lets go of the check shown when it is closed', async () => {
-    answers.push(checked(3, 'invoice.xml'));
-    const check = await mounted();
-    await openNext(check);
-
-    (check as unknown as { close: () => void }).close();
+  it('lets go of the check when it is closed', () => {
+    component?.close();
     flushSync();
-    expect(closedChecks).toEqual([3]);
-    expect(shown()).not.toContain('invoice.xml');
+    expect(closedChecks).toEqual([ID]);
+    expect(openName).toBeUndefined();
   });
 });

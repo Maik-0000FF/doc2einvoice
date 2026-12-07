@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The tab of the open document, row by row of its table (DocumentTab.svelte).
+// The tabs of the open documents, row by row of their table (DocumentTab.svelte).
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import DocumentTab from './DocumentTab.svelte';
 const NAME = 'invoice-2026-12.pdf';
 const CLOSE = `Close ${NAME}`;
 const START = 'Start page';
+const OTHER = 'invoice-2026-11.pdf';
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -35,23 +36,20 @@ beforeEach(() => {
   done = [];
   target = document.createElement('div');
   document.body.append(target);
-  component = mount(DocumentTab, {
+  component = mount(DocumentTab<number>, {
     target,
     props: {
-      name: NAME,
-      hint: NAME,
-      get on() {
-        return on;
-      },
-      get mark() {
-        return mark;
+      get tabs() {
+        return [
+          { key: 1, name: NAME, hint: NAME, on, mark, closeLabel: CLOSE },
+          { key: 2, name: OTHER, hint: OTHER, on: false, closeLabel: `Close ${OTHER}` },
+        ];
       },
       label: 'Open files',
-      closeLabel: CLOSE,
       startLabel: START,
       startHint: 'Shows the start page.',
-      onselect: () => done.push('select'),
-      onclose: () => done.push('close'),
+      onselect: (key: number) => done.push(key === 1 ? 'select' : `select ${String(key)}`),
+      onclose: (key: number) => done.push(key === 1 ? 'close' : `close ${String(key)}`),
       onstart: () => done.push('start'),
     },
   });
@@ -116,6 +114,18 @@ describe('DocumentTab', () => {
     on = false;
     flushSync();
     expect(shown()).toBe(false);
+  });
+
+  it('draws a tab for each document, and lets only the one on take the focus by Tab', () => {
+    const all = [...target.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(all.map((each) => each.textContent.trim())).toEqual([NAME, OTHER]);
+    expect(all.map((each) => each.tabIndex)).toEqual([0, -1]);
+  });
+
+  it('shows the next tab by ArrowRight and the first again by Home', () => {
+    tab().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    tab().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(done).toEqual(['select 2', 'select']);
   });
 
   it('opens the start page by "+"', () => {

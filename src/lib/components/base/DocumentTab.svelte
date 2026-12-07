@@ -2,70 +2,79 @@
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
-<script lang="ts">
-  // The tab of the open document, as common editors draw one in their bar:
-  // the name of its file, cut short with "…" where it is long, a mark after
-  // it where its owner gives one (a dot while changes are not saved), its
-  // full name as the hint, a button that closes it, and beside it the button that
-  // opens the start page for another file. The tab is "on" while the
-  // document is seen, as a page of a list is (states.css, kind `page`).
+<script lang="ts" generics="Key extends string | number">
+  // The tabs of the open documents, as common editors draw them in their
+  // bar, one for each file: the name of its file, cut short with "…" where it
+  // is long, a mark after it where its owner gives one (a dot while changes
+  // are not saved), its full name as the hint, a button that closes it, and
+  // after the row the button that opens the start page for another file. A
+  // tab is "on" while its document is seen, as a page of a list is
+  // (states.css, kind `page`). The keys move between the tabs after the ARIA
+  // pattern "tabs": only the tab on takes the focus by Tab.
   //
   // | Done                                     | Done to                      |
   // | ---------------------------------------- | ---------------------------- |
-  // | a click on the tab, Enter or Space on it | the document shown           |
+  // | a click on a tab, Enter or Space on it   | its document shown           |
   // |                                          | (`onselect`)                 |
-  // | a click with the middle button           | the document closed          |
+  // | ArrowLeft, ArrowRight, Home, End on a    | the tab the key leads to     |
+  // | tab                                      | shown, and given the focus   |
+  // | a click with the middle button           | its document closed          |
   // |                                          | (`onclose`)                  |
-  // | a click on its ×                         | the document closed, and not |
+  // | a click on its ×                         | its document closed, and not |
   // |                                          | shown first                  |
-  // | Delete on the tab                        | the document closed, as the  |
+  // | Delete on a tab                          | its document closed, as the  |
   // |                                          | ARIA pattern "tabs" closes a |
   // |                                          | tab                          |
-  // | the tab neither on, nor under the        | its × not seen; the keyboard |
-  // | pointer, nor with the focus              | closes by Delete instead     |
+  // | a tab neither on, nor under the pointer, | its × not seen; the keyboard |
+  // | nor with the focus                       | closes by Delete instead     |
   // | a click on "+"                           | the start page (`onstart`)   |
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
+  import { tick } from 'svelte';
 
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import { tabKey } from './tabs.ts';
   import Tooltip from './Tooltip.svelte';
 
+  /** A tab, as its owner describes it. */
+  interface Tab {
+    /** What names the document to the owner. */
+    readonly key: Key;
+    /** The name of the document, as its file is named. */
+    readonly name: string;
+    /** What the hint of the tab says, such as the full name. */
+    readonly hint: string;
+    /** Whether the document is seen. */
+    readonly on: boolean;
+    /**
+     * A sign after the name, never cut short with it, such as the dot of a
+     * document not saved; the hint has to say in words what it means, for
+     * assistive technology as well.
+     */
+    readonly mark?: string | undefined;
+    /** The name of the button that closes the document. */
+    readonly closeLabel: string;
+  }
+
   const {
-    name,
-    hint,
-    on,
-    mark,
+    tabs,
     label,
-    closeLabel,
     startLabel,
     startHint,
     onselect,
     onclose,
     onstart,
   }: {
-    /** The name of the document, as its file is named. */
-    name: string;
-    /** What the hint of the tab says, such as the full name. */
-    hint: string;
-    /** Whether the document is seen. */
-    on: boolean;
-    /**
-     * A sign after the name, never cut short with it, such as the dot of a
-     * document not saved; the hint has to say in words what it means, for
-     * assistive technology as well.
-     */
-    mark?: string | undefined;
+    tabs: readonly Tab[];
     /** The name of the list of documents for assistive technology. */
     label: string;
-    /** The name of the button that closes the document. */
-    closeLabel: string;
     /** The name of the button that opens the start page. */
     startLabel: string;
     /** What that button does, as its hint says it. */
     startHint: string;
-    onselect: () => void;
-    onclose: () => void;
+    onselect: (key: Key) => void;
+    onclose: (key: Key) => void;
     onstart: () => void;
   } = $props();
 
@@ -75,61 +84,98 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const CHOOSING_KEYS: readonly string[] = ['Enter', ' '];
   /** The key that closes a tab, as the ARIA pattern "tabs" has it. */
   const CLOSING_KEY = 'Delete';
+
+  let list = $state<HTMLElement>();
+
+  // The tab that takes the focus by Tab: the one on, else the first.
+  const focusable = $derived(
+    Math.max(
+      0,
+      tabs.findIndex((each) => each.on),
+    ),
+  );
+
+  /** Shows the tab at `at` and gives it the focus, once it is drawn as on. */
+  async function moveTo(at: number): Promise<void> {
+    const tab = tabs[at];
+    if (tab === undefined) {
+      return;
+    }
+    onselect(tab.key);
+    await tick();
+    list?.querySelectorAll<HTMLElement>('[role="tab"]')[at]?.focus();
+  }
+
+  function onkeydown(event: KeyboardEvent, at: number, tab: Tab): void {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    if (CHOOSING_KEYS.includes(event.key)) {
+      event.preventDefault();
+      onselect(tab.key);
+      return;
+    }
+    if (event.key === CLOSING_KEY) {
+      event.preventDefault();
+      onclose(tab.key);
+      return;
+    }
+    const to = tabKey(event, at, tabs.length);
+    if (to !== undefined) {
+      event.preventDefault();
+      void moveTo(to);
+    }
+  }
 </script>
 
 <div class="document-tabs">
-  <div class="document-tabs__list" role="tablist" aria-label={label}>
-    <Tooltip text={hint}>
-      {#snippet children(describedBy: string)}
-        <div
-          class="control-document-tab"
-          data-control="page"
-          role="tab"
-          tabindex="0"
-          aria-selected={on}
-          aria-describedby={describedBy}
-          onclick={onselect}
-          onauxclick={(event: MouseEvent) => {
-            if (event.button === MIDDLE_BUTTON) {
-              event.preventDefault();
-              onclose();
-            }
-          }}
-          onkeydown={(event: KeyboardEvent) => {
-            if (event.target !== event.currentTarget) {
-              return;
-            }
-            if (CHOOSING_KEYS.includes(event.key)) {
-              event.preventDefault();
-              onselect();
-            } else if (event.key === CLOSING_KEY) {
-              event.preventDefault();
-              onclose();
-            }
-          }}
-        >
-          <span class="document-tab__name">{name}</span>
-          {#if mark !== undefined}
-            <span class="document-tab__mark" aria-hidden="true">{mark}</span>
-          {/if}
-          <button
-            class="control-document-close"
-            data-control="item"
-            type="button"
-            tabindex="-1"
-            aria-label={closeLabel}
-            onclick={(event: MouseEvent) => {
-              event.stopPropagation();
-              onclose();
+  <div class="document-tabs__list" role="tablist" aria-label={label} bind:this={list}>
+    {#each tabs as tab, at (tab.key)}
+      <Tooltip text={tab.hint}>
+        {#snippet children(describedBy: string)}
+          <div
+            class="control-document-tab"
+            data-control="page"
+            role="tab"
+            tabindex={at === focusable ? 0 : -1}
+            aria-selected={tab.on}
+            aria-describedby={describedBy}
+            onclick={() => {
+              onselect(tab.key);
+            }}
+            onauxclick={(event: MouseEvent) => {
+              if (event.button === MIDDLE_BUTTON) {
+                event.preventDefault();
+                onclose(tab.key);
+              }
+            }}
+            onkeydown={(event: KeyboardEvent) => {
+              onkeydown(event, at, tab);
             }}
           >
-            <span class="document-tab__close" class:document-tab__close--shown={on}>
-              <Icon drawing={X} size="xs" />
-            </span>
-          </button>
-        </div>
-      {/snippet}
-    </Tooltip>
+            <span class="document-tab__name">{tab.name}</span>
+            {#if tab.mark !== undefined}
+              <span class="document-tab__mark" aria-hidden="true">{tab.mark}</span>
+            {/if}
+            <button
+              class="control-document-close"
+              data-control="item"
+              type="button"
+              tabindex="-1"
+              aria-label={tab.closeLabel}
+              onclick={(event: MouseEvent) => {
+                event.stopPropagation();
+                onclose(tab.key);
+              }}
+            >
+              <span class="document-tab__close" class:document-tab__close--shown={tab.on}>
+                <Icon drawing={X} size="xs" />
+              </span>
+            </button>
+          </div>
+        {/snippet}
+      </Tooltip>
+    {/each}
   </div>
   <Button icon={Plus} label={startLabel} hint={startHint} size="small" onclick={onstart} />
 </div>
