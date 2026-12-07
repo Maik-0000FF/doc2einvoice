@@ -115,6 +115,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_asked_heard,
             commands::backups_left,
             commands::recover_backup,
+            commands::release_documents,
             commands::discard_backup,
             commands::close_check,
             commands::close_draft,

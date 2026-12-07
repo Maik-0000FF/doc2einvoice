@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     discardBackup,
     draftInvoice,
     recoverBackup,
+    releaseDocuments,
   } from '#lib/ipc/draft-invoice.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import { nowInSeconds } from '#lib/i18n/format.ts';
@@ -363,6 +364,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // A window that starts holds no document: the core lets go of what it still
+  // holds from a window loaded before, first of all, so that no file counts
+  // as open without a tab. A core that cannot be told keeps what it holds.
+  void readInTurn(releaseDocuments).catch(() => undefined);
   // Asked once, when the window comes up.
   void check(checkStartFile).finally(() => {
     starting = false;

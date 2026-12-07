@@ -2409,6 +2409,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: center;
     gap: var(--space-sm);
+    min-height: var(--pane-head-height);
     padding-inline: var(--form-inset);
   }
 

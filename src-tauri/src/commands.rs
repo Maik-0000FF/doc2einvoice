@@ -829,6 +829,23 @@ pub fn close_check(app: AppHandle, check: u64) {
         .let_go(DocumentId::from_number(check));
 }
 
+/// Lets go of every draft and check the core holds: the window has just
+/// started and holds none of them, as after it was loaded anew. Their
+/// backups are not removed: a draft with changes not saved is offered again
+/// at the next start, as after a failure.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn release_documents(app: AppHandle) {
+    let drafts = app.state::<DraftSession>();
+    for id in drafts.ids() {
+        drafts.let_go(id);
+    }
+    app.state::<CheckSession>().let_go_all();
+}
+
 /// The address scheme the window loads the pages of a draft from: `page`,
 /// reached as `page://localhost/...` or, on Windows, as
 /// `http://page.localhost/...`. The content security policy names both.

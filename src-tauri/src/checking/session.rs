@@ -74,6 +74,11 @@ impl CheckSession {
             .map(|kept| Arc::clone(&kept.document))
     }
 
+    /// Lets go of every check held: the window holds none of them any more.
+    pub fn let_go_all(&self) {
+        self.checks().clear();
+    }
+
     /// Lets go of the check named: its tab was closed. One not held is left
     /// as it is.
     pub fn let_go(&self, id: DocumentId) {
@@ -141,6 +146,20 @@ mod tests {
         );
         session.let_go(DocumentId::next());
         assert!(session.document(second).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn every_check_is_let_go_at_once() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("invoice.xml");
+        fs::write(&path, "")?;
+        let session = CheckSession::default();
+        let id = DocumentId::next();
+        assert_eq!(session.hold(id, &path, document("invoice.xml")), Ok(()));
+        session.let_go_all();
+        assert!(session.document(id).is_none());
+        assert_eq!(session.open_at(&path), None);
         Ok(())
     }
 
