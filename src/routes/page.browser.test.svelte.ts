@@ -14,10 +14,14 @@
 // | the tab of a changed draft closed, Cancel     | asked; the tab stays              |
 // | the same, Don't save                          | asked; closed, the core lets go   |
 // | the same, Save                                | asked; saved, then closed         |
+// | a changed draft saved by Ctrl+S, then closed  | closed without a question         |
+// | a draft opened from its draft file, closed    | closed without a question         |
 // | the core asks to close the window, two drafts | asked once, both listed; Save     |
 // | changed                                       | saves both, then the window       |
 // |                                               | closes                            |
 // | the same, one draft unticked                  | only the ticked one saved         |
+// | the same, Don't save                          | the window closes, nothing saved  |
+// | the same, Cancel                              | the window stays open             |
 // | Ctrl+Tab, Ctrl+Shift+Tab                      | the next tab, the one before,     |
 // |                                               | round                             |
 // | a tab scrolled, another shown and this one    | it stands where it was scrolled   |
@@ -56,6 +60,18 @@ import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
 
+// How many turns of the event loop the window is given to take up what the
+// core answered: a reading and the drawing it sets off take a few.
+const SETTLE_ROUNDS = 5;
+
+// How far down a long check is scrolled, in pixels.
+const SCROLLED_DOWN = 400;
+
+// The tabs of the open files, found by the name of their list in the
+// language shown.
+const documentTabs = (): string =>
+  `[role="tablist"][aria-label="${i18n.t('app.documents')}"] [role="tab"]`;
+
 /** The size of the window the page is drawn in, as a desktop window has it. */
 const WINDOW_WIDTH = 1280;
 const WINDOW_HEIGHT = 800;
@@ -72,7 +88,12 @@ const APP_INFO: AppInfo = {
 };
 
 /** A draft as the core answers it, of the file named. */
-function draftOf(id: number, fileName: string, unsaved: boolean): InvoiceDraft {
+function draftOf(
+  id: number,
+  fileName: string,
+  unsaved: boolean,
+  savedName: string | null = null,
+): InvoiceDraft {
   return {
     id,
     revision: 0,
@@ -86,7 +107,7 @@ function draftOf(id: number, fileName: string, unsaved: boolean): InvoiceDraft {
     pages: [],
     pagesDrawable: true,
     unsaved,
-    savedName: null,
+    savedName,
   };
 }
 
@@ -159,7 +180,7 @@ let component: ReturnType<typeof mount> | undefined;
 
 /** Lets the window take up what the core answered. */
 async function settled(): Promise<void> {
-  for (let round = 0; round < 5; round += 1) {
+  for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
     await tick();
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
@@ -168,7 +189,7 @@ async function settled(): Promise<void> {
 
 /** The names of the tabs, in their order, the one shown marked with a star. */
 function tabNames(): string[] {
-  return [...document.querySelectorAll<HTMLElement>('.document-tabs [role="tab"]')]
+  return [...document.querySelectorAll<HTMLElement>(documentTabs())]
     .filter((each) => !each.classList.contains('document-tab--out'))
     .map((each) => {
       const name = each.querySelector('.document-tab__name')?.textContent ?? '';
@@ -177,7 +198,7 @@ function tabNames(): string[] {
 }
 
 function tabNamed(name: string): HTMLElement {
-  const found = [...document.querySelectorAll<HTMLElement>('.document-tabs [role="tab"]')].find(
+  const found = [...document.querySelectorAll<HTMLElement>(documentTabs())].find(
     (each) => each.querySelector('.document-tab__name')?.textContent === name,
   );
   if (found === undefined) {
@@ -301,6 +322,26 @@ describe('the question before a draft is closed', () => {
     expect(done).toEqual(['let go 1']);
   });
 
+  it('closes a draft saved since it was changed without a question', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', true) });
+    await openDraft();
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await expect.poll(() => done).toEqual(['save 1']);
+    await settled();
+    await closeTab('first.pdf');
+    expect(dialog()).toBeNull();
+    expect(done).toEqual(['save 1', 'let go 1']);
+  });
+
+  it('closes a draft opened from its draft file, unchanged, without a question', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false, 'first.d2e') });
+    await openDraft();
+    expect(tabNames()).toEqual(['*first.d2e']);
+    await closeTab('first.d2e');
+    expect(dialog()).toBeNull();
+    expect(done).toEqual(['let go 1']);
+  });
+
   it('keeps a changed draft on Cancel', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', true) });
     await openDraft();
@@ -361,6 +402,20 @@ describe('the question before the window closes', () => {
     await press(i18n.t('app.closeDraft.save'));
     await expect.poll(() => done).toEqual(['save 1', 'window closed']);
   });
+
+  it("closes the window without saving on Don't save", async () => {
+    await askedToClose();
+    await press(i18n.t('app.closeDraft.discard'));
+    await expect.poll(() => done).toEqual(['window closed']);
+  });
+
+  it('keeps the window open on Cancel', async () => {
+    await askedToClose();
+    await press(i18n.t('app.closeDraft.cancel'));
+    expect(dialog()).toBeNull();
+    expect(done).toEqual([]);
+    expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
 });
 
 describe('the view of each tab', () => {
@@ -376,7 +431,7 @@ describe('the view of each tab', () => {
     if (long === null) {
       throw new Error('no panel of the long check');
     }
-    long.scrollTop = 400;
+    long.scrollTop = SCROLLED_DOWN;
     expect(long.scrollTop).toBeGreaterThan(0);
     const scrolled = long.scrollTop;
 
