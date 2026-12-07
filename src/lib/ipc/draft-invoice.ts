@@ -14,6 +14,7 @@ export const BACKUPS_LEFT_COMMAND = 'backups_left';
 export const RECOVER_BACKUP_COMMAND = 'recover_backup';
 export const DISCARD_BACKUP_COMMAND = 'discard_backup';
 export const CLOSE_DRAFT_COMMAND = 'close_draft';
+export const RELEASE_DOCUMENTS_COMMAND = 'release_documents';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -50,4 +51,13 @@ export function discardBackup(id: string): Promise<void> {
 /** Lets go of the draft named in the core: its tab was closed. */
 export function closeDraft(draft: number): Promise<void> {
   return invoke<undefined>(CLOSE_DRAFT_COMMAND, { draft });
+}
+
+/**
+ * Tells the core that the window holds no document, drafts and checks
+ * alike, as it does when it starts: the core lets go of all it still holds
+ * from a window loaded before, keeping their backups.
+ */
+export function releaseDocuments(): Promise<void> {
+  return invoke<undefined>(RELEASE_DOCUMENTS_COMMAND);
 }

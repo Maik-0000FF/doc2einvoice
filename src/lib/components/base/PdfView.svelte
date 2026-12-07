@@ -478,7 +478,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <div class="pdf-view">
-  <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
+  <div class="pdf-view__head">
+    <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
+  </div>
   <div class="pdf-view__body">
     <!-- The pages take the keys of the view; the toolbar stands outside, so its
        fields keep their own. -->
@@ -550,6 +552,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     gap: var(--space-xs);
     height: 100%;
+  }
+
+  /* The head of the view, as high as those of the columns beside it. */
+  .pdf-view__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    min-height: var(--pane-head-height);
   }
 
   /* The pages and what is said over them. */

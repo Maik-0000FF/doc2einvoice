@@ -40,11 +40,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
@@ -54,6 +56,7 @@ import {
   BACKUPS_LEFT_COMMAND,
   CLOSE_DRAFT_COMMAND,
   DRAFT_INVOICE_COMMAND,
+  RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
@@ -67,6 +70,20 @@ const SETTLE_ROUNDS = 5;
 // How far down a long check is scrolled, in pixels.
 const SCROLLED_DOWN = 400;
 
+/** A place of the draft with a value read, so that its form shows its filters. */
+const SLOT: DraftSlot = {
+  number: 1,
+  term: { identifier: 'BT-1', dataType: 'identifier' },
+  within: [],
+  path: [],
+  settable: true,
+  entries: [],
+  read: null,
+  added: false,
+  problems: [],
+  adjustment: null,
+};
+
 // The tabs of the open files, found by the name of their list in the
 // language shown.
 const documentTabs = (): string =>
@@ -75,6 +92,8 @@ const documentTabs = (): string =>
 /** The size of the window the page is drawn in, as a desktop window has it. */
 const WINDOW_WIDTH = 1280;
 const WINDOW_HEIGHT = 800;
+/** A window as wide as a large screen. */
+const WIDE_WINDOW_WIDTH = 1920;
 
 const APP_INFO: AppInfo = {
   name: 'doc2einvoice',
@@ -135,9 +154,12 @@ const toOpen: (DraftOutcome | CheckOutcome)[] = [];
 let drafts: Record<number, InvoiceDraft> = {};
 // What it was asked to do, in order.
 let done: string[];
+// Every command it was given, in order.
+let calls: string[];
 
 function core(command: string, payload?: InvokeArgs): unknown {
   const args = payload as Readonly<Record<string, unknown>> | undefined;
+  calls.push(command);
   switch (command) {
     case APP_INFO_COMMAND:
       return APP_INFO;
@@ -247,6 +269,7 @@ async function closeTab(name: string): Promise<void> {
 
 beforeEach(async () => {
   done = [];
+  calls = [];
   drafts = {};
   toOpen.length = 0;
   settings.start(DEFAULT_SETTINGS);
@@ -415,6 +438,35 @@ describe('the question before the window closes', () => {
     expect(dialog()).toBeNull();
     expect(done).toEqual([]);
     expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
+});
+
+describe('the window as it starts', () => {
+  it('lets go of what the core holds before it opens anything', () => {
+    const release = calls.indexOf(RELEASE_DOCUMENTS_COMMAND);
+    expect(release).toBeGreaterThanOrEqual(0);
+    expect(release).toBeLessThan(calls.indexOf(CHECK_START_FILE_COMMAND));
+  });
+});
+
+describe('the heads of the columns of a draft', () => {
+  it('stand as high as each other, their buttons on one line', async () => {
+    // A window wide enough for the tools of the PDF to stand on one line.
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const heads = ['.outline-head', '.pdf-view__head', '.draft__filters'].map((selector) => {
+      const head = document.querySelector<HTMLElement>(selector);
+      if (head === null) {
+        throw new Error(`no ${selector}`);
+      }
+      return head.getBoundingClientRect();
+    });
+    const [first, ...others] = heads;
+    for (const each of others) {
+      expect(Math.abs(each.height - (first?.height ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+      expect(Math.abs(each.top - (first?.top ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+    }
   });
 });
 

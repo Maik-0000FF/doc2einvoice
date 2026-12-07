@@ -111,6 +111,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-wrap: wrap;
     align-items: center;
     gap: var(--icon-button-gap);
+    min-height: var(--pane-head-height);
     padding: var(--space-xs);
   }
 
