@@ -23,6 +23,7 @@ use tauri::{
     AppHandle, CloseRequestApi, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder,
     WebviewWindow, Window,
 };
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -1086,4 +1087,29 @@ mod tests {
         assert!(!asks_first(true, false, ago(5), now));
         assert!(asks_first(true, false, ago(6), now));
     }
+}
+
+/// The text on the clipboard of the system, for the menu of a text field to
+/// paste: the web view hands its clipboard to a script only on a paste of
+/// the keys. None where the clipboard holds no text or cannot be read.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+#[must_use]
+pub fn clipboard_text(app: AppHandle) -> Option<String> {
+    app.clipboard().read_text().ok()
+}
+
+/// Puts the text on the clipboard of the system, for the menu of a text
+/// field to cut or copy. Returns whether it is there.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+#[must_use]
+pub fn copy_text(app: AppHandle, text: String) -> bool {
+    app.clipboard().write_text(text).is_ok()
 }

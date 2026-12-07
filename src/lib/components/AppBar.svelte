@@ -32,8 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import type { Addition } from '#lib/draft/additions.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
-  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+  import { say } from '#lib/i18n/i18n.svelte.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
   import Button from './base/Button.svelte';
@@ -91,8 +90,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** What an entry of the menu does: an action, or opening a file again. */
   type Choice = AppAction | RecentEntry;
-
-  const say = (key: MessageKey, values?: MessageValues): string => i18n.t(key, values);
 
   function labelOf(action: AppAction): string {
     const button = APP_ACTIONS[action].button;

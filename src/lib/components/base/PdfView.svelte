@@ -450,6 +450,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {:else}
     <span class="pdf-view__page-field">
       <TextField
+        {say}
         value={String(current + 1)}
         label={say('draft.pdf.pageField')}
         hint={say('draft.pdf.pageRange', { count: pages.length })}

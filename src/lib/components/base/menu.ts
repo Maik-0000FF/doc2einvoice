@@ -176,3 +176,19 @@ function startingWith(letter: string, at: number, items: readonly MenuItemInfo[]
   }
   return { kind: 'stay' };
 }
+
+/**
+ * Keeps the menu of the web view from opening anywhere in the window: what
+ * offers a menu opens one of its own (Menu.svelte, TextMenu.svelte), and
+ * elsewhere a right click opens none, as in desktop programs. Returns what
+ * stops it.
+ */
+export function refuseSystemMenus(): () => void {
+  const refuse = (event: Event): void => {
+    event.preventDefault();
+  };
+  window.addEventListener('contextmenu', refuse);
+  return () => {
+    window.removeEventListener('contextmenu', refuse);
+  };
+}

@@ -30,7 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
 
   import Button from './base/Button.svelte';
   import SearchField from './base/SearchField.svelte';
@@ -71,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div class="outline-head">
   <div class="outline-head__search">
     <SearchField
+      {say}
       bind:value={query}
       label={i18n.t('draft.outline.search')}
       placeholder={i18n.t('draft.outline.searchShort')}

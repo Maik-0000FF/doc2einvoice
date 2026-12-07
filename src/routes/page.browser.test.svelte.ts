@@ -36,11 +36,13 @@ import type { InvokeArgs } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
-import { SUBPIXEL } from '#lib/components/base/layout-testing.ts';
+import { followKeyboard } from '#lib/components/base/focus.ts';
+import { refuseSystemMenus } from '#lib/components/base/menu.ts';
+import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
@@ -51,6 +53,7 @@ import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
 import { CHECK_INVOICE_COMMAND, CHECK_START_FILE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { CLIPBOARD_TEXT_COMMAND, COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 import { CLOSE_ASKED_EVENT, CLOSE_WINDOW_ANYWAY_COMMAND } from '#lib/ipc/close-window.ts';
 import {
   BACKUPS_LEFT_COMMAND,
@@ -83,6 +86,11 @@ const SLOT: DraftSlot = {
   problems: [],
   adjustment: null,
 };
+// The styles draw the focus of the keyboard by what was used last, as in the
+// window (+layout.svelte).
+afterAll(followKeyboard());
+// No menu of the web view opens, as in the window (+layout.svelte).
+afterAll(refuseSystemMenus());
 
 // The tabs of the open files, found by the name of their list in the
 // language shown.
@@ -156,11 +164,19 @@ let drafts: Record<number, InvoiceDraft> = {};
 let done: string[];
 // Every command it was given, in order.
 let calls: string[];
+// What the clipboard of the system holds, and what was put on it, in order.
+let clipboard: string | null;
+let copied: string[];
 
 function core(command: string, payload?: InvokeArgs): unknown {
   const args = payload as Readonly<Record<string, unknown>> | undefined;
   calls.push(command);
   switch (command) {
+    case CLIPBOARD_TEXT_COMMAND:
+      return clipboard;
+    case COPY_TEXT_COMMAND:
+      copied.push(String(args?.['text']));
+      return true;
     case APP_INFO_COMMAND:
       return APP_INFO;
     case RECENT_FILES_COMMAND:
@@ -270,6 +286,8 @@ async function closeTab(name: string): Promise<void> {
 beforeEach(async () => {
   done = [];
   calls = [];
+  clipboard = null;
+  copied = [];
   drafts = {};
   toOpen.length = 0;
   settings.start(DEFAULT_SETTINGS);
@@ -494,5 +512,127 @@ describe('the view of each tab', () => {
     await settled();
     expect(panel()).toBe(long);
     expect(long.scrollTop).toBe(scrolled);
+  });
+});
+
+describe('the control the keys move to after a click', () => {
+  it('is drawn as the focus of the keyboard among the tabs', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
+    );
+    await openDraft();
+    await openDraft();
+    await userEvent.click(tabNamed('first.pdf'));
+    await settled();
+    await userEvent.keyboard('{ArrowRight}');
+    await settled();
+    const on = document.activeElement;
+    expect(on?.closest('[role="tab"]')).toBe(tabNamed('second.pdf'));
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+
+  it('is drawn as the focus of the keyboard in the toolbar of the PDF', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    const first = document.querySelector<HTMLElement>('.pdf-view__head [role="toolbar"] button');
+    if (first === null) {
+      throw new Error('no toolbar of the PDF');
+    }
+    await userEvent.click(first);
+    await settled();
+    await userEvent.keyboard('{ArrowRight}');
+    await settled();
+    const on = document.activeElement;
+    expect(on).not.toBe(first);
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+});
+
+describe('the menu of a text field', () => {
+  /** The field of the page in the toolbar of the PDF. */
+  async function pageField(): Promise<HTMLInputElement> {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    const field = document.querySelector<HTMLInputElement>('.pdf-view__head input');
+    if (field === null) {
+      throw new Error('no field of the page');
+    }
+    return field;
+  }
+
+  /** The entries of the open menu of the field, by name, and whether each can be chosen. */
+  function entries(): Record<string, boolean> {
+    const menu = document.querySelector(`[role="menu"][aria-label="${i18n.t('textMenu.label')}"]`);
+    return Object.fromEntries(
+      [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((entry) => [
+        entry.querySelector('.menu__label')?.textContent.trim() ?? '',
+        entry.getAttribute('aria-disabled') !== 'true',
+      ]),
+    );
+  }
+
+  function entryNamed(name: string): HTMLElement {
+    const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (entry) => entry.querySelector('.menu__label')?.textContent.trim() === name,
+    );
+    if (found === undefined) {
+      throw new Error(`no entry ${name}`);
+    }
+    return found;
+  }
+
+  it('opens in place of the one of the web view, with what can be done', async () => {
+    clipboard = '3';
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(entries()).toEqual({
+      [i18n.t('textMenu.cut')]: true,
+      [i18n.t('textMenu.copy')]: true,
+      [i18n.t('textMenu.paste')]: true,
+      [i18n.t('textMenu.selectAll')]: false,
+    });
+  });
+
+  it('pastes what the clipboard holds in place of what is selected', async () => {
+    clipboard = '3';
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.paste')));
+    await settled();
+    expect(field.value).toBe('3');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('copies what is selected onto the clipboard', async () => {
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.copy')));
+    await settled();
+    expect(copied).toEqual(['1']);
+  });
+
+  it('offers no Paste where the clipboard holds no text', async () => {
+    const field = await pageField();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(entries()[i18n.t('textMenu.paste')]).toBe(false);
+  });
+});
+
+describe('a right click beside every menu', () => {
+  it('opens no menu of the web view', () => {
+    const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(asked);
+    expect(asked.defaultPrevented).toBe(true);
   });
 });

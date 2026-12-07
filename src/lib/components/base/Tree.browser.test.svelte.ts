@@ -65,8 +65,12 @@
 // browser has no window of its own to lose it. The event of the window is
 // sent in the tests of the components (Tree.test.svelte.ts).
 
+import '#lib/styles/tokens.css';
+import '#lib/styles/base.css';
+import '#lib/styles/states.css';
+
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
 import type { MenuEntry } from './menu.ts';
@@ -74,7 +78,12 @@ import { SCROLL_AREA_ATTRIBUTE } from './scroll-area.ts';
 import type { TreeRow } from './tree.ts';
 import Tree from './Tree.svelte';
 import { HOVER_DELAY_TOKEN } from './tooltip.ts';
-import { SUBPIXEL } from './layout-testing.ts';
+import { followKeyboard } from './focus.ts';
+import { drawnFocused, SUBPIXEL } from './layout-testing.ts';
+
+// The styles draw the focus of the keyboard by what was used last, as in the
+// window (+layout.svelte).
+afterAll(followKeyboard());
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -498,5 +507,27 @@ describe('the hint of a row', () => {
     expect(aside?.getBoundingClientRect().right ?? Infinity).toBeLessThanOrEqual(
       drawn.getBoundingClientRect().right + SUBPIXEL,
     );
+  });
+});
+
+describe('the row the keys are on', () => {
+  it('is drawn as the focus of the keyboard after a row was clicked', async () => {
+    await userEvent.click(rowNamed('Invoice'));
+    await settled();
+    await userEvent.keyboard('{ArrowDown}');
+    await settled();
+    expect(focused()).toBe('Seller');
+    const on = document.activeElement;
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+
+  it('is drawn in the menu of a row opened with a right click', async () => {
+    await userEvent.click(rowNamed('Invoice'), { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{ArrowDown}');
+    await settled();
+    expect(focused()).toBe('Delete');
+    const on = document.activeElement;
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
   });
 });

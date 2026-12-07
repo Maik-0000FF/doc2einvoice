@@ -52,3 +52,42 @@ export function whenFocusLeaves(
     left(next instanceof Element ? next : null);
   }
 }
+
+/**
+ * What the root of the page carries while the keyboard was used last, not
+ * the pointer. The styles draw the focus of the keyboard by it as well as by
+ * `:focus-visible` (base.css, states.css): an engine decides for itself when
+ * a focus counts as one of the keyboard, and one draws none where the keys
+ * move it by a script after a click.
+ */
+export const KEYBOARD_ATTRIBUTE = 'data-keyboard';
+
+/**
+ * Keeps `KEYBOARD_ATTRIBUTE` on `root` from a key pressed until a pointer is
+ * pressed. Returns what stops it.
+ *
+ * | What happens                    | `root` carries the attribute |
+ * | ------------------------------- | ---------------------------- |
+ * | at the start                    | no                           |
+ * | a key pressed, a modifier too   | yes                          |
+ * | a pointer pressed               | no                           |
+ * | a key, then a pointer, then a   | yes                          |
+ * | key                             |                              |
+ * | stopped                         | no, and nothing changes it   |
+ */
+export function followKeyboard(root: HTMLElement = document.documentElement): () => void {
+  const keys = (): void => {
+    root.setAttribute(KEYBOARD_ATTRIBUTE, '');
+  };
+  const pointer = (): void => {
+    root.removeAttribute(KEYBOARD_ATTRIBUTE);
+  };
+  // Seen first, before what is pressed acts and moves the focus.
+  window.addEventListener('keydown', keys, { capture: true });
+  window.addEventListener('pointerdown', pointer, { capture: true });
+  return () => {
+    window.removeEventListener('keydown', keys, { capture: true });
+    window.removeEventListener('pointerdown', pointer, { capture: true });
+    pointer();
+  };
+}

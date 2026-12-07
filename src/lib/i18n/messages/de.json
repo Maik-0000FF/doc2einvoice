@@ -442,5 +442,10 @@
   "draft.filter.hiddenProblems": "Von den Filtern ausgeblendete Felder mit Problem: {count}",
   "draft.filter.showAllPages": "Alle Seiten zeigen",
   "draft.filter.none": "Kein Feld passt zu den Filtern.",
-  "settings.show": "Anzeigen"
+  "settings.show": "Anzeigen",
+  "textMenu.label": "Text bearbeiten",
+  "textMenu.cut": "Ausschneiden",
+  "textMenu.copy": "Kopieren",
+  "textMenu.paste": "Einfügen",
+  "textMenu.selectAll": "Alles auswählen"
 }

@@ -298,6 +298,8 @@ describe('Tooltip at a text field', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         value: 'RE-1',
         label: 'Invoice number',
         hint: HINT,

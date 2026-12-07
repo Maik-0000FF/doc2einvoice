@@ -27,14 +27,19 @@ import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
-import { SUBPIXEL } from './layout-testing.ts';
+import { followKeyboard } from './focus.ts';
+import { drawnFocused, SUBPIXEL } from './layout-testing.ts';
 import Select from './Select.svelte';
 import { chooseIn, optionsOf, selectIn } from './select-testing.ts';
 import TextField from './TextField.svelte';
 import { HOVER_DELAY_TOKEN } from './tooltip.ts';
+
+// The styles draw the focus of the keyboard by what was used last, as in the
+// window (+layout.svelte).
+afterAll(followKeyboard());
 
 const OPTIONS = [
   { value: 'width', label: 'Page width' },
@@ -123,6 +128,8 @@ describe('the choice list as it is laid out', () => {
       mount(TextField, {
         target,
         props: {
+          // The menu names its entries by their keys.
+          say: String,
           value: '1',
           label: 'Page',
           oncommit: () => Promise.resolve(true),
@@ -269,5 +276,32 @@ describe('the open choice list and what is behind it', () => {
     optionsOf(control)[0]?.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }));
     await laidOut();
     expect(control.getAttribute('aria-expanded')).toBe('true');
+  });
+});
+
+describe('the option the keys are on', () => {
+  it('is drawn as the focus of the keyboard after the list was opened with a click', async () => {
+    const control = draw(OPTIONS, 'width');
+    await laidOut();
+    await userEvent.click(control);
+    await laidOut();
+    await userEvent.keyboard('{ArrowDown}');
+    await laidOut();
+    const on = document.activeElement;
+    expect(on).toBe(optionsOf(control)[1]);
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+});
+
+describe('the option under the pointer', () => {
+  it('is not drawn as the focus of the keyboard after the list was opened with a click', async () => {
+    const control = draw(OPTIONS, 'width');
+    await laidOut();
+    await userEvent.keyboard('{Shift}');
+    await userEvent.click(control);
+    await laidOut();
+    const on = document.activeElement;
+    expect(on).toBe(optionsOf(control)[0]);
+    expect(on === null ? true : drawnFocused(on)).toBe(false);
   });
 });
