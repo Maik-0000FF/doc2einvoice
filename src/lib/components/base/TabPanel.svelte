@@ -7,13 +7,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // "tabs": one panel for each tab, all on each other in one cell of their
   // owner, the one of the tab on seen. The others stay laid out, unseen and
   // out of reach (`inert`): hidden by `display: none`, a view would lose
-  // where it was scrolled to and measure no width for what it draws.
+  // where it was scrolled to and measure no width for what it draws. Each
+  // panel scrolls by itself, so that each keeps where it was scrolled to and
+  // none takes the height of a longer one.
   //
   // | Panel          | Seen | Takes the pointer, the focus, the keys | Laid out |
   // | -------------- | ---- | -------------------------------------- | -------- |
   // | of the tab on  | yes  | yes                                    | yes      |
   // | of another tab | no   | no                                     | yes      |
   import type { Snippet } from 'svelte';
+
+  import { scrollArea } from './scroll-area.ts';
 
   const {
     label,
@@ -34,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   role="tabpanel"
   aria-label={label}
   inert={!shown}
+  {@attach scrollArea('y')}
 >
   {@render children()}
 </div>

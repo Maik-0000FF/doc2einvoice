@@ -163,6 +163,46 @@ describe('CloseQuestion', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('rests Save while no draft is ticked', () => {
+    asked = [
+      { key: 1, name: NAME },
+      { key: 2, name: 'invoice-2026-11.pdf' },
+    ];
+    flushSync();
+    for (const tick of document.querySelectorAll<HTMLButtonElement>(
+      'dialog[open] [role="checkbox"]',
+    )) {
+      tick.click();
+    }
+    flushSync();
+    const save = [
+      ...document.querySelectorAll<HTMLButtonElement>('dialog[open] .dialog__actions button'),
+    ].at(-1);
+    expect(save?.disabled).toBe(true);
+  });
+
+  it('keeps a tick taken off when it asks again after a save', () => {
+    const both = [
+      { key: 1, name: NAME },
+      { key: 2, name: 'invoice-2026-11.pdf' },
+      { key: 3, name: 'invoice-2026-10.pdf' },
+    ];
+    asked = both;
+    flushSync();
+    document.querySelectorAll<HTMLButtonElement>('dialog[open] [role="checkbox"]')[2]?.click();
+    flushSync();
+    dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    flushSync();
+    expect(answered).toEqual(['save 1 2']);
+    // The first was not saved: asked again about those left.
+    asked = both;
+    flushSync();
+    const ticks = [
+      ...document.querySelectorAll<HTMLButtonElement>('dialog[open] [role="checkbox"]'),
+    ].map((each) => each.getAttribute('aria-checked'));
+    expect(ticks).toEqual(['true', 'true', 'false']);
+  });
+
   it('reports Cancel, and nothing else', () => {
     asked = [{ key: 1, name: NAME }];
     flushSync();

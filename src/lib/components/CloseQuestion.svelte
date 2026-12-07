@@ -17,8 +17,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | one draft is given                     | shown, naming that draft        |
   // | several drafts are given               | shown, a row for each, ticked   |
   // | "Save", or Enter                       | gone; the owner saves the       |
-  // |                                        | ticked ones and loses the rest  |
-  // | "Save" or "Don't save" of a row        | the owner saves or discards     |
+  // |                                        | ticked ones and loses the rest; |
+  // |                                        | asked again about one not       |
+  // |                                        | saved, the ticks as they were   |
+  // | no draft ticked                        | "Save" rests                    |
+  // | "Save" or "Discard" of a row           | the owner saves or discards     |
   // |                                        | that one; it asks again about   |
   // |                                        | those left                      |
   // | "Don't save"                           | gone; the owner goes on, the    |
@@ -80,11 +83,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** Closes the question, then does what was chosen. */
   function answer(then: () => void): void {
     asked = undefined;
-    unticked.clear();
     then();
   }
 
+  /**
+   * Closes the question for good: the ticks taken off are forgotten. A save
+   * keeps them, as a draft not saved is asked about again with the others.
+   */
+  function end(then: () => void): void {
+    unticked.clear();
+    answer(then);
+  }
+
+  // Saving with no draft ticked would lose them all, as "Don't save" does:
+  // the button rests then.
+  const nothingTicked = $derived(several && ticked().length === 0);
+
   function save(): void {
+    if (nothingTicked) {
+      return;
+    }
     const keys = ticked();
     answer(() => {
       onsave(keys);
@@ -97,7 +115,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     () => asked !== undefined,
     (open) => {
       if (!open && asked !== undefined) {
-        answer(oncancel);
+        end(oncancel);
       }
     }
   }
@@ -151,7 +169,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#snippet actionsStart()}
     <Button
       onclick={() => {
-        answer(ondiscard);
+        end(ondiscard);
       }}
     >
       {i18n.t('app.closeDraft.discard')}
@@ -160,12 +178,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#snippet actions()}
     <Button
       onclick={() => {
-        answer(oncancel);
+        end(oncancel);
       }}
     >
       {i18n.t('app.closeDraft.cancel')}
     </Button>
-    <Button emphasis="primary" onclick={save}>
+    <Button emphasis="primary" disabled={nothingTicked} onclick={save}>
       {i18n.t('app.closeDraft.save')}
     </Button>
   {/snippet}
