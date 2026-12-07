@@ -34,6 +34,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -55,6 +56,10 @@ const NOTE_EXTENSION: &str = "json";
 
 /// The extension of the lock a running program holds beside its backup.
 const LOCK_EXTENSION: &str = "lock";
+
+/// How many times backups were opened in this process. It is part of their
+/// name, so that two opened in the same millisecond never share one.
+static OPENED: AtomicU64 = AtomicU64::new(0);
 
 /// The largest note that is read; it holds a name and a path.
 const NOTE_LIMIT_BYTES: u64 = 64 * 1024;
@@ -210,10 +215,13 @@ impl Clock {
 /// |                                             | own clock says                |
 /// | one closed                                  | its backup removed, the       |
 /// |                                             | others as they were           |
-/// | one let go without being stopped            | its backup removed at the     |
-/// |                                             | next tick                     |
-/// | the window closes                           | all removed                   |
-/// | backups switched off                        | all removed                   |
+/// | one let go without being stopped: lost by a | its backup kept, with its     |
+/// | failure of the program                      | lock, to be offered at the    |
+/// |                                             | next start                    |
+/// | the window closes                           | those of the drafts held      |
+/// |                                             | removed                       |
+/// | backups switched off                        | those of the drafts held      |
+/// |                                             | removed                       |
 #[derive(Debug)]
 pub struct Backups {
     /// The folder of the backups; none where the program has no data folder.
@@ -242,7 +250,8 @@ impl Backups {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let own = format!("{}-{started}", std::process::id());
+        let opened = OPENED.fetch_add(1, Ordering::Relaxed);
+        let own = format!("{}-{started}-{opened}", std::process::id());
         let folder = folder.filter(|folder| make_private_folder(folder).is_ok());
         let lock = folder
             .as_ref()
@@ -332,20 +341,16 @@ impl Backups {
 
     /// Looks at each draft held and backs it up, or removes its backup, as
     /// its clock says ([`Clock::look`]). The backup of a draft no longer
-    /// held is removed. All is done under the lock of the clocks: a backup
-    /// stopped meanwhile ([`Self::stop`]) is never written after it.
+    /// held but never stopped is kept. All is done under the lock of the
+    /// clocks: a backup stopped meanwhile ([`Self::stop`]) is never written
+    /// after it.
     pub fn tick(&self, session: &DraftSession, switched_on: bool) {
         let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
         let held = session.ids();
-        let gone: Vec<DocumentId> = clocks
-            .keys()
-            .filter(|draft| !held.contains(draft))
-            .copied()
-            .collect();
-        for draft in gone {
-            clocks.remove(&draft);
-            self.remove_own(draft);
-        }
+        // A draft let go without its backup stopped was lost by a failure
+        // of the program: its backup is the only copy of that work, and is
+        // kept, its lock with it, to be offered at the next start.
+        clocks.retain(|draft, _| held.contains(draft));
         let now = Instant::now();
         for draft in held {
             let clock = clocks.entry(draft).or_default();
@@ -487,6 +492,7 @@ impl Backups {
         left.sort_by_key(|entry| std::cmp::Reverse(entry.written_at));
         left
     }
+
     /// Where the backup named lies, and the draft file it is to be saved to,
     /// if it is one left by a program that is not running any more. A draft
     /// file saved since the backup was written is not written over unasked:
@@ -914,8 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn a_draft_let_go_without_being_stopped_loses_its_backup_at_the_next_tick()
-    -> std::io::Result<()> {
+    fn a_draft_lost_by_a_failure_keeps_its_backup_for_the_next_start() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let inner = folder.path().join("backups");
         let pdf = folder.path().join("invoice.pdf");
@@ -928,10 +933,13 @@ mod tests {
         let _changed = session.change(id, Held::count_change);
         let backups = Backups::open(Some(inner.clone()));
         assert!(backups.write_now(&session, id));
+        // Let go without its backup stopped, as after a failing change.
         session.let_go(id);
         backups.tick(&session, true);
-        drop(backups);
+        // Held while this program runs, offered once it ended.
         assert_eq!(found_later(&inner), 0);
+        drop(backups);
+        assert_eq!(found_later(&inner), 1);
         Ok(())
     }
 

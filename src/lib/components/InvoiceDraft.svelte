@@ -1520,7 +1520,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | ----------- | ------------------------------------------------------ |
   // | cancelled   | unchanged                                              |
   // | gone        | the draft shown, with a note that the file is gone     |
-  // | open        | unchanged: the file is that of the draft shown         |
+  // | open        | unchanged: the file is that of the draft shown; the    |
+  // |             | request is answered, so that the start page goes       |
   // | drafted     | the new draft; the one before let go                   |
   // | refused     | nothing but the reason; the one before let go          |
   function show(outcome: DraftOutcome, before: number | undefined): void {
@@ -1528,8 +1529,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gone = false;
     switch (outcome.kind) {
       case 'cancelled':
-      case 'open':
         return;
+      case 'open':
+        // The file is that of the draft shown: it is answered all the same,
+        // so that the start page it was chosen on goes.
+        break;
       case 'gone':
         // Nothing was read: the draft shown stays, with a note why.
         gone = true;

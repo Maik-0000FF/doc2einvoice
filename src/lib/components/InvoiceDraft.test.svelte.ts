@@ -1878,15 +1878,25 @@ describe('InvoiceDraft and the drafts the core holds', () => {
     expect(shownPages()).toEqual([]);
   });
 
-  it('keeps the draft shown where its own file is opened again', async () => {
+  it('keeps the draft shown where its own file is opened again, and answers', async () => {
     answers.push(drafted(1, 1), { kind: 'open', id: 1 });
-    component = mount(InvoiceDraft, { target });
+    let answered = 0;
+    component = mount(InvoiceDraft, {
+      target,
+      props: {
+        onanswered: () => {
+          answered += 1;
+        },
+      },
+    });
     flushSync();
     await readNext();
 
     await readNext();
     expect(closedDrafts).toEqual([]);
     expect(shownPages()).toHaveLength(1);
+    // The start page the file was chosen on goes, as after any file read.
+    expect(answered).toBe(2);
   });
 
   it('lets go of nothing where the dialog is cancelled', async () => {

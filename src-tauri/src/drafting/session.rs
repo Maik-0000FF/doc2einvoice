@@ -49,10 +49,6 @@ pub struct Held {
     /// How often the draft was changed since it was read: its values or its
     /// profile.
     pub revision: u64,
-    /// The file the user opened the draft from, a PDF or a draft file, as
-    /// [`normalized`] names it; none for a draft taken up from a backup,
-    /// whose file the user never chose.
-    pub opened_from: Option<PathBuf>,
     /// The draft file the draft was saved to or opened from last; none while
     /// it was never saved.
     pub saved_as: Option<PathBuf>,
@@ -82,7 +78,6 @@ impl Held {
             added: BTreeSet::new(),
             profile: DEFAULT_PROFILE,
             revision: FIRST_REVISION,
-            opened_from: None,
             saved_as: None,
             saved_revision: FIRST_REVISION,
         }
@@ -102,13 +97,6 @@ impl Held {
         self
     }
 
-    /// The draft as opened by the user from the file at `path`.
-    #[must_use]
-    pub fn opened_from(mut self, path: &Path) -> Self {
-        self.opened_from = Some(normalized(path));
-        self
-    }
-
     /// Counts a change of the draft.
     pub const fn count_change(&mut self) {
         self.revision = self.revision.saturating_add(1);
@@ -123,28 +111,38 @@ impl Held {
         }
         changed
     }
-
-    /// Whether the file at `path`, as [`normalized`] names it, is the one
-    /// the draft was opened from or saved to last.
-    fn is_at(&self, path: &Path) -> bool {
-        self.opened_from.as_deref() == Some(path)
-            || self
-                .saved_as
-                .as_deref()
-                .is_some_and(|saved| normalized(saved) == path)
-    }
 }
 
 /// The revision of a draft that was not changed since it was read.
 pub const FIRST_REVISION: u64 = 0;
 
-/// A draft held, behind a lock of its own: a change of one draft never waits
-/// for a change of another, and a change that fails costs only its draft.
-type Kept = Arc<Mutex<Held>>;
-
 /// How the state of the revision and of saving of a draft looks at a moment:
 /// its revision, and whether it has changes that are not saved.
 pub type Standing = (u64, bool);
+
+/// A draft held, with the files it stands for.
+///
+/// The draft is behind a lock of its own: a change of one draft never waits
+/// for a change of another, and a change that fails costs only its draft.
+/// Its files lie beside it in the table, as [`normalized`] names them, so
+/// that a file is looked up without waiting for any change of a draft.
+#[derive(Debug)]
+struct Kept {
+    draft: Arc<Mutex<Held>>,
+    /// The file the user opened the draft from, a PDF or a draft file; none
+    /// for a draft taken up from a backup, whose file the user never chose.
+    opened_from: Option<PathBuf>,
+    /// The draft file the draft was saved to or opened from last.
+    saved_as: Option<PathBuf>,
+}
+
+impl Kept {
+    /// Whether the file at `path`, as [`normalized`] names it, is one the
+    /// draft stands for.
+    fn is_at(&self, path: &Path) -> bool {
+        self.opened_from.as_deref() == Some(path) || self.saved_as.as_deref() == Some(path)
+    }
+}
 
 /// The drafts that are held, each by the identifier of its document.
 ///
@@ -157,6 +155,8 @@ pub type Standing = (u64, bool);
 /// | the reading of a file fails in the program   | the same                            |
 /// | the file is one a draft was opened from or   | nothing new: the answer names the   |
 /// | saved to (the same once links are followed)  | draft held; the file is not read    |
+/// | a draft whose file another draft stands for  | not held: two tabs never hold one   |
+/// | (opened from or saved to)                    | file                                |
 ///
 /// | Change of a draft                            | Done                                |
 /// |----------------------------------------------|-------------------------------------|
@@ -168,28 +168,48 @@ pub type Standing = (u64, bool);
 /// | letting go of a draft                        | that one goes; an unknown one: none |
 ///
 /// The table of the drafts is locked only to look up, put in or take out a
-/// draft, never while one is changed: a lock of it that a failing thread
-/// left behind holds a table that is whole all the same, and is taken up.
+/// draft and to note its files, never while a draft is changed or its lock
+/// is waited for: a lock of the table that a failing thread left behind
+/// holds a table that is whole all the same, and is taken up.
 #[derive(Debug, Default)]
 pub struct DraftSession(Mutex<BTreeMap<DocumentId, Kept>>);
 
 impl DraftSession {
-    /// Holds the draft of a document beside the others, unless another draft
-    /// was opened from or saved to the same file meanwhile: that one is named
-    /// then, and the new draft is let go. Looking and putting in happen under
-    /// one lock, so that two requests for one file never hold it twice.
+    /// Holds the draft of a document beside the others, as opened by the
+    /// user from the file at `opened_from`, if any, unless another draft
+    /// stands for its file or for its draft file meanwhile: that one is
+    /// named then, and the draft is handed back. Looking and putting in
+    /// happen under one lock, so that two requests for one file never hold
+    /// it twice.
     ///
     /// # Errors
     ///
-    /// The identifier of the draft held for the same file.
-    pub fn hold(&self, id: DocumentId, held: Held) -> Result<(), DocumentId> {
+    /// The identifier of the draft held for the same file, with the draft
+    /// that was not held.
+    pub fn hold(
+        &self,
+        id: DocumentId,
+        held: Held,
+        opened_from: Option<&Path>,
+    ) -> Result<(), (DocumentId, Box<Held>)> {
+        let opened_from = opened_from.map(normalized);
+        let saved_as = held.saved_as.as_deref().map(normalized);
         let mut drafts = self.drafts();
-        if let Some(path) = held.opened_from.clone()
-            && let Some(open) = open_at(&drafts, &path)
-        {
-            return Err(open);
+        let taken = [&opened_from, &saved_as]
+            .into_iter()
+            .flatten()
+            .find_map(|path| open_at(&drafts, path));
+        if let Some(open) = taken {
+            return Err((open, Box::new(held)));
         }
-        drafts.insert(id, Arc::new(Mutex::new(held)));
+        drafts.insert(
+            id,
+            Kept {
+                draft: Arc::new(Mutex::new(held)),
+                opened_from,
+                saved_as,
+            },
+        );
         Ok(())
     }
 
@@ -197,7 +217,8 @@ impl DraftSession {
     /// saved to it last.
     #[must_use]
     pub fn open_at(&self, path: &Path) -> Option<DocumentId> {
-        open_at(&self.drafts(), &normalized(path))
+        let path = normalized(path);
+        open_at(&self.drafts(), &path)
     }
 
     /// The draft held for the file at `path` other than the one named, if
@@ -205,12 +226,28 @@ impl DraftSession {
     #[must_use]
     pub fn other_at(&self, id: DocumentId, path: &Path) -> Option<DocumentId> {
         let path = normalized(path);
-        let drafts = self.drafts();
-        drafts
+        self.drafts()
             .iter()
-            .filter(|(each, _)| **each != id)
-            .find(|(_, kept)| locked(kept).is_some_and(|held| held.is_at(&path)))
+            .find(|(each, entry)| **each != id && entry.is_at(&path))
             .map(|(each, _)| *each)
+    }
+
+    /// Notes that the draft named was saved to the draft file at `path`, as
+    /// it was at `revision`: it stands for that file from now on, and has no
+    /// changes that are not saved unless it was changed since. Answers the
+    /// draft as it is now; nothing if it is not held.
+    ///
+    /// The file is noted in the table before the draft is: meanwhile the
+    /// file counts as taken, which refuses a second draft rather than letting
+    /// two tabs hold it.
+    pub fn saved_to(&self, id: DocumentId, path: &Path, revision: u64) -> Option<Held> {
+        let normalized = normalized(path);
+        self.drafts().get_mut(&id)?.saved_as = Some(normalized);
+        self.change(id, |held| {
+            held.saved_as = Some(path.to_path_buf());
+            held.saved_revision = revision;
+            held.clone()
+        })
     }
 
     /// Whether any draft is held: closing the window may lose what was
@@ -267,7 +304,10 @@ impl DraftSession {
         id: DocumentId,
         change: impl FnOnce(&mut Held) -> Answer,
     ) -> Option<Answer> {
-        let kept = self.drafts().get(&id).cloned()?;
+        let kept = self
+            .drafts()
+            .get(&id)
+            .map(|entry| Arc::clone(&entry.draft))?;
         let Ok(mut held) = kept.lock() else {
             self.let_go_failed(id, &kept);
             return None;
@@ -277,11 +317,11 @@ impl DraftSession {
 
     /// Lets go of a draft whose lock a failing thread left behind, if it is
     /// still the one held under its identifier.
-    fn let_go_failed(&self, id: DocumentId, failed: &Kept) {
+    fn let_go_failed(&self, id: DocumentId, failed: &Arc<Mutex<Held>>) {
         let mut drafts = self.drafts();
         if drafts
             .get(&id)
-            .is_some_and(|kept| Arc::ptr_eq(kept, failed))
+            .is_some_and(|entry| Arc::ptr_eq(&entry.draft, failed))
         {
             drafts.remove(&id);
         }
@@ -297,17 +337,12 @@ impl DraftSession {
     }
 }
 
-/// The draft lock of `kept`, unless a failing thread left it behind.
-fn locked(kept: &Kept) -> Option<MutexGuard<'_, Held>> {
-    kept.lock().ok()
-}
-
-/// The draft of the table opened from or saved to the file at `path`, as
+/// The draft of the table that stands for the file at `path`, as
 /// [`normalized`] names it.
 fn open_at(drafts: &BTreeMap<DocumentId, Kept>, path: &Path) -> Option<DocumentId> {
     drafts
         .iter()
-        .find(|(_, kept)| locked(kept).is_some_and(|held| held.is_at(path)))
+        .find(|(_, entry)| entry.is_at(path))
         .map(|(id, _)| *id)
 }
 
@@ -350,7 +385,7 @@ mod tests {
             .iter()
             .map(|name| {
                 let id = DocumentId::next();
-                assert_eq!(session.hold(id, held(name)), Ok(()));
+                assert_eq!(session.hold(id, held(name), None), Ok(()));
                 id
             })
             .collect();
@@ -406,7 +441,7 @@ mod tests {
         let session = DraftSession::default();
         let first = DocumentId::next();
         assert_eq!(
-            session.hold(first, held("invoice.pdf").opened_from(&file)),
+            session.hold(first, held("invoice.pdf"), Some(&file)),
             Ok(())
         );
 
@@ -414,7 +449,9 @@ mod tests {
         assert_eq!(session.open_at(&detour), Some(first));
         let second = DocumentId::next();
         assert_eq!(
-            session.hold(second, held("invoice.pdf").opened_from(&detour)),
+            session
+                .hold(second, held("invoice.pdf"), Some(&detour))
+                .map_err(|(open, _)| open),
             Err(first)
         );
         assert_eq!(session.ids(), [first]);
@@ -430,13 +467,10 @@ mod tests {
         let (session, ids) = holding(&["other.pdf"]);
         let other = ids[0];
         let id = DocumentId::next();
-        assert_eq!(
-            session.hold(id, held("invoice.pdf").opened_from(&pdf)),
-            Ok(())
-        );
+        assert_eq!(session.hold(id, held("invoice.pdf"), Some(&pdf)), Ok(()));
         assert_eq!(session.open_at(&saved), None);
 
-        let _saved = session.change(id, |held| held.saved_as = Some(saved.clone()));
+        let _saved = session.saved_to(id, &saved, FIRST_REVISION);
         assert_eq!(session.open_at(&saved), Some(id));
         // Saving another draft there would leave two tabs for one file.
         assert_eq!(session.other_at(other, &saved), Some(id));
@@ -448,6 +482,27 @@ mod tests {
     fn a_draft_taken_up_from_a_backup_is_at_no_file_of_the_user() {
         let (session, _ids) = holding(&["invoice.pdf"]);
         assert_eq!(session.open_at(std::path::Path::new("invoice.pdf")), None);
+    }
+
+    #[test]
+    fn a_draft_whose_draft_file_another_draft_stands_for_is_not_held() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let saved = directory.path().join("invoice.d2e");
+        fs::write(&saved, b"draft")?;
+        let session = DraftSession::default();
+        let open = DocumentId::next();
+        assert_eq!(
+            session.hold(open, held("invoice.pdf"), Some(&saved)),
+            Ok(())
+        );
+
+        // Taken up from a backup, saved to the same draft file before.
+        let mut recovered = held("invoice.pdf");
+        recovered.saved_as = Some(saved.clone());
+        let refused = session.hold(DocumentId::next(), recovered, None);
+        assert_eq!(refused.map_err(|(id, _)| id), Err(open));
+        assert_eq!(session.ids(), [open]);
+        Ok(())
     }
 
     #[test]

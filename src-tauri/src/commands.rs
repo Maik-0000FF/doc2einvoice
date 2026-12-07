@@ -316,9 +316,9 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
 pub fn discard_backup(app: AppHandle, id: String) {
     app.state::<Backups>().discard(&id);
 }
+
 /// Lets go of the draft named: its tab was closed. Nothing of it is kept,
 /// its backup neither. A draft not held is left as it is.
-/// Nothing of it is kept, its backup neither.
 #[tauri::command]
 #[expect(
     clippy::needless_pass_by_value,

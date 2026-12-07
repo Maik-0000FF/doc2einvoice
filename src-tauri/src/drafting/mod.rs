@@ -63,28 +63,25 @@ pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
     if let Some(open) = session.open_at(path) {
         return DraftOutcome::Open { id: open.number() };
     }
-    held_from(session, path, |held| held.opened_from(path))
-}
-
-/// Reads the file at `path`, finishes the draft read with `finish` and holds
-/// it under a new identifier, unless a draft of the same file was held
-/// meanwhile.
-fn held_from(
-    session: &DraftSession,
-    path: &Path,
-    finish: impl FnOnce(Held) -> Held,
-) -> DraftOutcome {
     let id = DocumentId::next();
     match drafted(path) {
-        Ok(held) => {
-            let held = finish(held);
-            let draft = described(id, &held);
-            match session.hold(id, held) {
-                Ok(()) => DraftOutcome::Drafted { draft },
-                Err(open) => DraftOutcome::Open { id: open.number() },
-            }
-        }
+        Ok(held) => held_as(session, id, held, Some(path)),
         Err(refusal) => DraftOutcome::Refused { refusal },
+    }
+}
+
+/// Holds a draft read under `id` and describes it; names the draft held for
+/// the same file instead, if there is one.
+fn held_as(
+    session: &DraftSession,
+    id: DocumentId,
+    held: Held,
+    opened_from: Option<&Path>,
+) -> DraftOutcome {
+    let draft = described(id, &held);
+    match session.hold(id, held, opened_from) {
+        Ok(()) => DraftOutcome::Drafted { draft },
+        Err((open, _)) => DraftOutcome::Open { id: open.number() },
     }
 }
 
@@ -312,12 +309,10 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         };
     }
     session
-        .change(id, |now| {
-            now.saved_as = Some(path.to_path_buf());
-            now.saved_revision = held.revision;
-            described(id, now)
+        .saved_to(id, path, held.revision)
+        .map_or(SaveOutcome::Closed, |now| SaveOutcome::Saved {
+            draft: described(id, &now),
         })
-        .map_or(SaveOutcome::Closed, |draft| SaveOutcome::Saved { draft })
 }
 
 /// What a draft file of a draft held holds.
@@ -338,17 +333,35 @@ pub fn saved_of(held: &Held) -> Saved {
 /// saved, since the backup holds what was not. It is held beside the drafts
 /// open, as opened from no file of the user: the backup is no file the user
 /// chose.
+///
+/// | Draft file it was saved to          | Taken up                               |
+/// |-------------------------------------|----------------------------------------|
+/// | none                                | without one                            |
+/// | one no draft held stands for        | to be saved there                      |
+/// | one another draft held stands for   | without one: two tabs never hold one   |
+/// |                                     | file, and the work backed up is shown  |
+/// |                                     | all the same; saving asks for a file   |
 #[must_use]
 pub fn recover_file(
     session: &DraftSession,
     backup: &Path,
     saved_as: Option<PathBuf>,
 ) -> DraftOutcome {
-    held_from(session, backup, |mut held| {
-        held.saved_as = saved_as;
-        held.count_change();
-        held
-    })
+    let id = DocumentId::next();
+    let mut held = match drafted(backup) {
+        Ok(held) => held,
+        Err(refusal) => return DraftOutcome::Refused { refusal },
+    };
+    held.saved_as = saved_as;
+    held.count_change();
+    let draft = described(id, &held);
+    match session.hold(id, held, None) {
+        Ok(()) => DraftOutcome::Drafted { draft },
+        Err((_, mut taken)) => {
+            taken.saved_as = None;
+            held_as(session, id, *taken, None)
+        }
+    }
 }
 
 // The files of the tests are written by the module that writes those the
@@ -941,12 +954,36 @@ mod tests {
         assert_eq!(draft.saved_name.as_deref(), Some("invoice.d2e"));
         assert_eq!(
             session.held(recovered).and_then(|held| held.saved_as),
-            Some(saved_as)
+            Some(saved_as.clone())
         );
-        assert_eq!(
-            session.held(recovered).and_then(|held| held.opened_from),
-            None
-        );
+        assert_eq!(session.open_at(&saved_as), Some(recovered));
+        Ok(())
+    }
+
+    #[test]
+    fn a_recovered_draft_whose_file_is_open_in_another_tab_is_taken_up_without_it() -> io::Result<()>
+    {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let backup = directory.path().join("backup.d2e");
+        let saved_as = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _backed_up = save_draft(&session, id, &backup);
+        let _saved = save_draft(&session, id, &saved_as);
+
+        let DraftOutcome::Drafted { draft } =
+            recover_file(&session, &backup, Some(saved_as.clone()))
+        else {
+            unreachable!("the backup was just written")
+        };
+        let recovered = DocumentId::from_number(draft.id);
+        assert_ne!(recovered, id);
+        assert!(draft.unsaved);
+        assert_eq!(draft.saved_name, None);
+        assert_eq!(session.held(recovered).and_then(|held| held.saved_as), None);
+        // The file stays with the tab it is open in.
+        assert_eq!(session.open_at(&saved_as), Some(id));
         Ok(())
     }
 

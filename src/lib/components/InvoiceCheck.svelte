@@ -90,15 +90,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Answer     | Shown afterwards                                         |
   // | ---------- | -------------------------------------------------------- |
   // | cancelled  | unchanged                                                |
-  // | open       | unchanged: the file is that of the result shown          |
+  // | open       | unchanged: the file is that of the result shown; the     |
+  // |            | request is answered, so that the start page goes         |
   // | checked    | the result; a check shown before of another file let go  |
   // | refused    | the reason, beside the result shown before, which stays  |
   function show(outcome: CheckOutcome): void {
     failure = undefined;
     switch (outcome.kind) {
       case 'cancelled':
-      case 'open':
         return;
+      case 'open':
+        // The file is that of the result shown: it is answered all the same,
+        // so that the start page it was chosen on goes.
+        break;
       case 'checked':
         if (checkId !== undefined && checkId !== outcome.id) {
           closeCheck(checkId).catch(() => undefined);
