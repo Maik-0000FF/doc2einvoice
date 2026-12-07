@@ -28,9 +28,11 @@ export function draftInvoice(): Promise<DraftOutcome> {
 /**
  * Saves the draft named to its draft file, or, where it has none or `choose`
  * asks for another, to a file the user chooses in a dialog of the core.
+ * Where its draft file was changed elsewhere since, nothing is written
+ * unless `overwrite` says to write over it.
  */
-export function saveDraft(draft: number, choose: boolean): Promise<SaveOutcome> {
-  return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, { draft, choose });
+export function saveDraft(draft: number, choose: boolean, overwrite = false): Promise<SaveOutcome> {
+  return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, { draft, choose, overwrite });
 }
 
 /** The backups left by programs that ended without removing them, the newest first. */

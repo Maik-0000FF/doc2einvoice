@@ -154,6 +154,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
+  import ChangedFileQuestion, { type ChangedFileAnswer } from './ChangedFileQuestion.svelte';
   import DeleteQuestion from './DeleteQuestion.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
@@ -1373,19 +1374,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   export function changed(): boolean {
     return draft?.unsaved ?? false;
   }
-
   /**
    * Saves the draft shown, with what is typed and not sent yet: to its draft
    * file, or to one the user chooses where it has none or `choose` asks
    * for another. Saving waits for the changes sent before it.
    *
-   * | Answer       | Shown                                                |
-   * | ------------ | ---------------------------------------------------- |
-   * | saved        | the draft as saved, nothing unsaved, unless a later  |
-   * |              | change was answered meanwhile                        |
-   * | cancelled    | nothing changes                                      |
-   * | closed       | nothing changes: its tab is being closed             |
-   * | failed       | a note why; the draft stays as it was, unsaved       |
+   * | Answer            | Shown                                           |
+   * | ----------------- | ----------------------------------------------- |
+   * | saved             | the draft as saved, nothing unsaved, unless a   |
+   * |                   | later change was answered meanwhile             |
+   * | changed elsewhere | the question (ChangedFileQuestion.svelte):      |
+   * |                   | Overwrite saves over the file, Save as asks for |
+   * |                   | another, Cancel leaves the draft unsaved        |
+   * | cancelled         | nothing changes                                 |
+   * | closed            | nothing changes: its tab is being closed        |
+   * | failed            | a note why; the draft stays as it was, unsaved  |
    *
    * Returns whether the draft was saved.
    */
@@ -1398,10 +1401,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (current === undefined) {
       return false;
     }
-    const sentFor = current.draft.id;
+    return saveTo(current.draft.id, choose, false);
+  }
+
+  // Saves the draft named and shows what came of it; asks before it writes
+  // over a draft file changed elsewhere.
+  async function saveTo(sentFor: number, choose: boolean, overwrite: boolean): Promise<boolean> {
     let outcome: SaveOutcome;
     try {
-      outcome = await sendInTurn(() => saveDraft(sentFor, choose));
+      outcome = await sendInTurn(() => saveDraft(sentFor, choose, overwrite));
     } catch {
       saveFailure = 'internal';
       return false;
@@ -1415,6 +1423,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }
         return true;
       }
+      case 'changedElsewhere':
+        switch (await askAboutChangedFile(shownNow()?.draft.savedName ?? '')) {
+          case 'overwrite':
+            return saveTo(sentFor, false, true);
+          case 'saveAs':
+            return saveTo(sentFor, true, false);
+          case 'cancel':
+            return false;
+        }
+        return false;
       case 'failed':
         saveFailure = outcome.reason;
         return false;
@@ -1422,6 +1440,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'closed':
         return false;
     }
+  }
+
+  // The draft file asked about while its question is open, and what is told
+  // the answer.
+  let changedFile = $state<string>();
+  let answerChanged: ((answer: ChangedFileAnswer) => void) | undefined;
+
+  // Asks what to do about a draft file changed elsewhere, and waits for the
+  // answer.
+  function askAboutChangedFile(name: string): Promise<ChangedFileAnswer> {
+    return new Promise((resolve) => {
+      answerChanged = resolve;
+      changedFile = name;
+    });
   }
 
   /**
@@ -2006,6 +2038,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
+<ChangedFileQuestion
+  bind:asked={changedFile}
+  onanswer={(answer: ChangedFileAnswer) => {
+    const told = answerChanged;
+    answerChanged = undefined;
+    told?.(answer);
+  }}
+/>
 <DeleteQuestion
   bind:asked
   ondelete={(confirmed: Question) => {

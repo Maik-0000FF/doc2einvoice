@@ -19,6 +19,7 @@ use super::edit::Slot;
 use super::pages::Original;
 use super::view::DraftPage;
 use crate::documents::{DocumentId, normalized};
+use crate::file::{self, FileStamp};
 
 /// A draft with the file it was read from, and what the user changed of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +57,10 @@ pub struct Held {
     /// file last; that of a draft just read while it was never saved. A
     /// draft of another revision has changes that are not saved.
     pub saved_revision: u64,
+    /// What the draft file was like when the draft was opened from it or
+    /// saved to it last; none where that is not known, as for a draft taken
+    /// up from its backup.
+    pub saved_stamp: Option<FileStamp>,
 }
 
 impl Held {
@@ -80,6 +85,7 @@ impl Held {
             revision: FIRST_REVISION,
             saved_as: None,
             saved_revision: FIRST_REVISION,
+            saved_stamp: None,
         }
     }
 
@@ -289,6 +295,7 @@ impl DraftSession {
         self.change(id, |held| {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = revision;
+            held.saved_stamp = file::stamp(path);
             held.clone()
         })
     }

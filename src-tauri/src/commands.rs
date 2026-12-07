@@ -44,6 +44,7 @@ use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
     SaveFailure, SaveOutcome,
 };
+use crate::file;
 use crate::notices;
 use crate::preview::{self, Previews};
 use crate::recent::{RecentEntry, RecentFiles, RecentKind};
@@ -450,24 +451,42 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
 /// Saves the draft named: to the draft file it was saved to or opened from,
 /// or, where it has none or `choose` asks for another, to a file the user
 /// chooses. A file saved to is noted as opened.
+///
+/// | The draft file it has                    | `overwrite` | Outcome                      |
+/// |------------------------------------------|-------------|------------------------------|
+/// | as it was opened or saved last           | any         | saved there                  |
+/// | changed elsewhere since (`file::changed_since`) | no   | changed elsewhere; nothing written |
+/// | changed elsewhere since                  | yes         | saved there, over it         |
+/// | gone since                               | any         | saved there: it is put back  |
+/// | none, or `choose`                        | any         | saved to the file chosen; the dialog asks before it replaces one |
 #[tauri::command]
 pub async fn save_draft(
     app: AppHandle,
     window: WebviewWindow,
     draft: u64,
     choose: bool,
+    overwrite: bool,
 ) -> SaveOutcome {
     off_the_event_loop(
         move || {
             let session = app.state::<DraftSession>();
             let id = DocumentId::from_number(draft);
-            let Some((known, file_name)) =
-                session.change(id, |held| (held.saved_as.clone(), held.file_name.clone()))
-            else {
+            let Some((known, stamp, file_name)) = session.change(id, |held| {
+                (
+                    held.saved_as.clone(),
+                    held.saved_stamp,
+                    held.file_name.clone(),
+                )
+            }) else {
                 return SaveOutcome::Closed;
             };
             let path = match known {
-                Some(path) if !choose => path,
+                Some(path) if !choose => {
+                    if !overwrite && file::changed_since(&path, stamp.as_ref()) {
+                        return SaveOutcome::ChangedElsewhere;
+                    }
+                    path
+                }
                 _ => {
                     let suggested = Path::new(&file_name)
                         .with_extension(saved::EXTENSION)

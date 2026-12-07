@@ -103,8 +103,11 @@ const answers: DraftOutcome[] = [];
 
 // What the core answers to saving, once a test sets it, and whether each
 // save asked for a file to be chosen, in order.
-let saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
+let saveAnswer: (overwrite: boolean) => Promise<SaveOutcome> = () =>
+  Promise.resolve({ kind: 'cancelled' });
 const savesChoosing: boolean[] = [];
+// Whether each save said to write over a draft file changed elsewhere.
+const savesOverwriting: boolean[] = [];
 
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
@@ -118,9 +121,10 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   },
   recoverBackup: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
-  saveDraft: (_draft: number, choose: boolean): Promise<SaveOutcome> => {
+  saveDraft: (_draft: number, choose: boolean, overwrite = false): Promise<SaveOutcome> => {
     savesChoosing.push(choose);
-    return saveAnswer();
+    savesOverwriting.push(overwrite);
+    return saveAnswer(overwrite);
   },
 }));
 
@@ -800,6 +804,7 @@ describe('InvoiceDraft and saving it', () => {
 
   afterEach(() => {
     saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
+    savesOverwriting.length = 0;
     savesChoosing.length = 0;
   });
 
@@ -851,6 +856,59 @@ describe('InvoiceDraft and saving it', () => {
     expect(savesChoosing).toEqual([false]);
     expect(unsaved).toBe(false);
     expect(openName).toBe('invoice.d2e');
+  });
+
+  describe('over a draft file changed elsewhere', () => {
+    const SAVED: SaveOutcome = {
+      kind: 'saved',
+      draft: { ...changedDraft(), unsaved: false, savedName: 'invoice.d2e' },
+    };
+
+    /** Saves, then gives the answer named to the question that comes. */
+    async function saveAnswering(
+      draft: { save: (choose: boolean) => Promise<void> },
+      answer: string,
+    ): Promise<void> {
+      // The core asks only about the file the draft has, not one chosen.
+      saveAnswer = (overwrite) =>
+        Promise.resolve(
+          overwrite || savesChoosing.at(-1) === true ? SAVED : { kind: 'changedElsewhere' },
+        );
+      const saving = draft.save(false);
+      await vi.waitFor(() => {
+        if (document.querySelector('dialog[open]') === null) {
+          throw new Error('no question yet');
+        }
+      });
+      const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+        (each) => each.textContent.trim() === answer,
+      );
+      button?.click();
+      flushSync();
+      await saving;
+      flushSync();
+    }
+
+    it('asks, and writes over the file where the user says so', async () => {
+      const draft = await shown();
+      await saveAnswering(draft, i18n.t('draft.changed.overwrite'));
+      expect(savesOverwriting).toEqual([false, true]);
+      expect(unsaved).toBe(false);
+    });
+
+    it('asks for another file where the user saves as', async () => {
+      const draft = await shown();
+      await saveAnswering(draft, i18n.t('app.saveAs'));
+      expect(savesChoosing).toEqual([false, true]);
+      expect(savesOverwriting).toEqual([false, false]);
+    });
+
+    it('leaves the draft unsaved where the user cancels', async () => {
+      const draft = await shown();
+      await saveAnswering(draft, i18n.t('draft.discard.cancel'));
+      expect(savesChoosing).toEqual([false]);
+      expect(unsaved).toBe(true);
+    });
   });
 
   it('asks for a file where the user saves as', async () => {

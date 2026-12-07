@@ -447,5 +447,8 @@
   "textMenu.cut": "Cut",
   "textMenu.copy": "Copy",
   "textMenu.paste": "Paste",
-  "textMenu.selectAll": "Select All"
+  "textMenu.selectAll": "Select All",
+  "draft.changed.title": "{name} changed on disk",
+  "draft.changed.text": "{name} was changed by another program or computer since you opened or last saved it. Overwrite replaces those changes with yours; Save as keeps both.",
+  "draft.changed.overwrite": "Overwrite"
 }

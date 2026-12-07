@@ -10,6 +10,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 /// A file read into memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +184,49 @@ pub fn read(path: &Path, limit_bytes: u64) -> Result<FileBytes, FileRefusal> {
     })
 }
 
+/// What a file was like when it was read or written last: its size and the
+/// time it was changed. Another stamp later says that something else wrote
+/// it since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp {
+    len: u64,
+    /// None where the file system keeps no time.
+    modified: Option<SystemTime>,
+}
+
+/// The stamp of the file at `path` now; none where there is no file there or
+/// it cannot be looked at. A symbolic link is followed, as writing follows it.
+#[must_use]
+pub fn stamp(path: &Path) -> Option<FileStamp> {
+    let meta = fs::metadata(path).ok()?;
+    meta.is_file().then(|| FileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}
+
+/// Whether the file at `path` is not the one stamped `known` any more:
+/// something else wrote it since it was read or written here.
+///
+/// | The file at `path` now                | `known`   | Changed |
+/// |---------------------------------------|-----------|---------|
+/// | the same size and time                | its stamp | no      |
+/// | another size                          | its stamp | yes     |
+/// | the same size, another time           | its stamp | yes     |
+/// | no time kept, now or before, the same | its stamp | no      |
+/// | size                                  |           |         |
+/// | gone                                  | any       | no: writing puts it back and replaces nobody's work |
+/// | there                                 | none      | yes: nothing is known of what stands there |
+/// | a folder, or not to be looked at      | any       | yes     |
+#[must_use]
+pub fn changed_since(path: &Path, known: Option<&FileStamp>) -> bool {
+    match fs::metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => true,
+        Ok(_) => stamp(path).as_ref() != known,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -191,7 +235,68 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{FileBytes, FileRefusal, left_pending, pending_beside, read, write_whole};
+    use super::{
+        FileBytes, FileRefusal, changed_since, left_pending, pending_beside, read, stamp,
+        write_whole,
+    };
+
+    #[test]
+    fn a_file_written_by_nothing_else_is_unchanged() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("draft.d2e");
+        fs::write(&path, b"kept")?;
+        let known = stamp(&path);
+        assert!(known.is_some());
+        assert!(!changed_since(&path, known.as_ref()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_of_another_size_or_time_is_changed() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("draft.d2e");
+        fs::write(&path, b"kept")?;
+        let known = stamp(&path);
+        fs::write(&path, b"kept longer")?;
+        assert!(changed_since(&path, known.as_ref()));
+
+        fs::write(&path, b"kept")?;
+        let again = stamp(&path);
+        let later = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
+        fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(later)?;
+        assert!(changed_since(&path, again.as_ref()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_gone_is_unchanged_and_one_nothing_is_known_of_changed() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("draft.d2e");
+        fs::write(&path, b"kept")?;
+        let known = stamp(&path);
+        fs::remove_file(&path)?;
+        assert!(!changed_since(&path, known.as_ref()));
+
+        fs::write(&path, b"another")?;
+        assert!(changed_since(&path, None));
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_in_place_of_the_file_is_changed() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = directory.path().join("draft.d2e");
+        fs::write(&path, b"kept")?;
+        let known = stamp(&path);
+        fs::remove_file(&path)?;
+        fs::create_dir(&path)?;
+        assert!(changed_since(&path, known.as_ref()));
+        assert_eq!(stamp(&path), None);
+        Ok(())
+    }
 
     #[test]
     fn a_file_is_written_whole_and_nothing_is_left_beside_it() -> io::Result<()> {
