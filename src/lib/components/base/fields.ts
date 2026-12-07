@@ -15,6 +15,20 @@ const FIELD = '[data-field]';
 const FIELD_CONTROL = `input, textarea, [${SELECT_ATTRIBUTE}]`;
 
 /**
+ * What a text field of the program takes nothing of the system for: no
+ * spelling is checked or corrected, no first letter made capital, and no
+ * earlier entries are offered. Invoice numbers and identifiers are no words,
+ * and each of these would change them or draw underlines and lists of the
+ * system. Set on every text field (TextField.svelte, SearchField.svelte).
+ */
+export const NO_SYSTEM_TEXT_HELP = {
+  spellcheck: 'false',
+  autocomplete: 'off',
+  autocorrect: 'off',
+  autocapitalize: 'off',
+} as const;
+
+/**
  * What marks the control a field takes its value in (TextField.svelte). A
  * field may hold another control before it, such as the choice of a scheme;
  * the focus goes to the value all the same.

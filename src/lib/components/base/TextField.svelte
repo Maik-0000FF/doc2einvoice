@@ -115,7 +115,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
-  import { FIELD_VALUE_ATTRIBUTE } from './fields.ts';
+  import { FIELD_VALUE_ATTRIBUTE, NO_SYSTEM_TEXT_HELP } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
@@ -414,9 +414,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet control(describedBy: string | undefined)}
-  <!-- No spelling of the system is checked or corrected, nor are its earlier
-       entries offered: invoice numbers and identifiers are no words, and each
-       would change them or draw underlines and lists of the system. -->
   <input
     bind:this={input}
     class="control-text-field field-box"
@@ -437,10 +434,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-describedby={describedBy}
     {placeholder}
     value={text}
-    spellcheck="false"
-    autocomplete="off"
-    autocorrect="off"
-    autocapitalize="off"
+    {...NO_SYSTEM_TEXT_HELP}
     {disabled}
     oninput={(event) => {
       text = event.currentTarget.value;
