@@ -12,7 +12,9 @@ use doc2einvoice_lib::checking::outcome::{
     CheckOutcome, InvoiceCheck, ProfileKind, Refusal, RuleCoverageKind, SeverityKind, SyntaxKind,
 };
 use doc2einvoice_lib::checking::service::ValidationService;
+use doc2einvoice_lib::checking::session::CheckSession;
 use doc2einvoice_lib::checking::{check_again, check_file};
+use doc2einvoice_lib::documents::DocumentId;
 use doc2einvoice_validation::{MAX_NESTING_DEPTH, Profile};
 use tempfile::TempDir;
 
@@ -34,7 +36,14 @@ fn corpus(file: &str) -> PathBuf {
 
 fn checked(outcome: CheckOutcome) -> Result<InvoiceCheck, Fault> {
     match outcome {
-        CheckOutcome::Checked { check } => Ok(check),
+        CheckOutcome::Checked { check, .. } => Ok(check),
+        other => Err(format!("not checked: {other:?}").into()),
+    }
+}
+
+fn checked_id(outcome: &CheckOutcome) -> Result<DocumentId, Fault> {
+    match outcome {
+        CheckOutcome::Checked { id, .. } => Ok(DocumentId::from_number(*id)),
         other => Err(format!("not checked: {other:?}").into()),
     }
 }
@@ -55,12 +64,13 @@ fn written(directory: &TempDir, name: &str, content: &str) -> io::Result<PathBuf
 #[test]
 fn an_xrechnung_is_checked_as_the_profile_it_claims() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
 
     for (file, syntax) in [
         (XRECHNUNG_UBL, SyntaxKind::Ubl),
         (XRECHNUNG_CII, SyntaxKind::Cii),
     ] {
-        let check = checked(check_file(&service, &corpus(file)))?;
+        let check = checked(check_file(&service, &session, &corpus(file)))?;
 
         assert!(check.conforms, "{file}");
         assert_eq!(check.syntax, syntax);
@@ -85,8 +95,9 @@ fn an_xrechnung_is_checked_as_the_profile_it_claims() -> Result<(), Fault> {
 #[test]
 fn an_invoice_that_claims_only_the_standard_is_checked_as_the_standard() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
 
-    let check = checked(check_file(&service, &corpus(EN16931_CII)))?;
+    let check = checked(check_file(&service, &session, &corpus(EN16931_CII)))?;
 
     assert_eq!(check.profile, ProfileKind::En16931);
     assert_eq!(check.rule_coverage, RuleCoverageKind::Applied);
@@ -95,11 +106,14 @@ fn an_invoice_that_claims_only_the_standard_is_checked_as_the_standard() -> Resu
 }
 
 #[test]
-fn the_last_invoice_can_be_checked_again_as_another_profile() -> Result<(), Fault> {
+fn an_invoice_can_be_checked_again_as_another_profile() -> Result<(), Fault> {
     let service = ValidationService::start()?;
-    let standard = checked(check_file(&service, &corpus(EN16931_CII)))?;
+    let session = CheckSession::default();
+    let outcome = check_file(&service, &session, &corpus(EN16931_CII));
+    let id = checked_id(&outcome)?;
+    let standard = checked(outcome)?;
 
-    let stricter = checked(check_again(&service, Profile::XRechnung))?;
+    let stricter = checked(check_again(&service, &session, id, Profile::XRechnung))?;
 
     assert_eq!(stricter.file_name, standard.file_name);
     assert_eq!(stricter.profile, ProfileKind::XRechnung);
@@ -118,43 +132,78 @@ fn the_last_invoice_can_be_checked_again_as_another_profile() -> Result<(), Faul
 }
 
 #[test]
-fn nothing_can_be_checked_again_before_a_first_check() -> Result<(), Fault> {
+fn a_check_not_held_cannot_be_checked_again() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
 
     assert_eq!(
-        refusal(check_again(&service, Profile::En16931))?,
+        refusal(check_again(
+            &service,
+            &session,
+            DocumentId::next(),
+            Profile::En16931
+        ))?,
+        Refusal::NothingToCheck
+    );
+    let id = checked_id(&check_file(&service, &session, &corpus(XRECHNUNG_UBL)))?;
+    session.let_go(id);
+    assert_eq!(
+        refusal(check_again(&service, &session, id, Profile::En16931))?,
         Refusal::NothingToCheck
     );
     Ok(())
 }
 
 #[test]
+fn checks_are_held_beside_each_other_and_a_file_open_is_not_read_again() -> Result<(), Fault> {
+    let service = ValidationService::start()?;
+    let session = CheckSession::default();
+    let first = checked_id(&check_file(&service, &session, &corpus(XRECHNUNG_UBL)))?;
+    let second = checked_id(&check_file(&service, &session, &corpus(XRECHNUNG_CII)))?;
+    assert_ne!(first, second);
+
+    assert_eq!(
+        check_file(&service, &session, &corpus(XRECHNUNG_UBL)),
+        CheckOutcome::Open { id: first.number() }
+    );
+    // Each is checked again as itself.
+    let again = checked(check_again(&service, &session, second, Profile::En16931))?;
+    assert_eq!(again.syntax, SyntaxKind::Cii);
+    Ok(())
+}
+
+#[test]
 fn what_is_no_invoice_is_refused_with_the_reason() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
     let directory = TempDir::new()?;
 
     let no_xml = written(&directory, "notes.xml", "not XML at all")?;
     assert!(matches!(
-        refusal(check_file(&service, &no_xml))?,
+        refusal(check_file(&service, &session, &no_xml))?,
         Refusal::Malformed { .. }
     ));
 
     let empty = written(&directory, "empty.xml", "")?;
     assert!(matches!(
-        refusal(check_file(&service, &empty))?,
+        refusal(check_file(&service, &session, &empty))?,
         Refusal::Malformed { .. }
     ));
 
     let order = written(&directory, "order.xml", "<Order/>")?;
     assert_eq!(
-        refusal(check_file(&service, &order))?,
+        refusal(check_file(&service, &session, &order))?,
         Refusal::UnsupportedDocument {
             element: "Order".to_owned()
         }
     );
 
     assert_eq!(
-        refusal(check_file(&service, &directory.path().join("missing.xml")))?,
+        refusal(check_file(
+            &service,
+            &session,
+            &directory.path().join("missing.xml")
+        ))?,
         Refusal::Unreadable
     );
     Ok(())
@@ -169,6 +218,7 @@ fn a_file_nested_too_deeply_is_refused_and_the_service_goes_on() -> Result<(), F
     const LEVELS: usize = 200_000;
 
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
     let directory = TempDir::new()?;
     let deep = written(
         &directory,
@@ -177,13 +227,13 @@ fn a_file_nested_too_deeply_is_refused_and_the_service_goes_on() -> Result<(), F
     )?;
 
     assert_eq!(
-        refusal(check_file(&service, &deep))?,
+        refusal(check_file(&service, &session, &deep))?,
         Refusal::TooDeeplyNested {
             limit: MAX_NESTING_DEPTH
         }
     );
     // The thread is still there and checks the next file.
-    assert!(checked(check_file(&service, &corpus(XRECHNUNG_UBL)))?.conforms);
+    assert!(checked(check_file(&service, &session, &corpus(XRECHNUNG_UBL)))?.conforms);
     Ok(())
 }
 
@@ -193,6 +243,7 @@ fn a_file_nested_too_deeply_is_refused_and_the_service_goes_on() -> Result<(), F
 #[test]
 fn an_invoice_nested_exactly_to_the_limit_is_checked_in_full() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
     let directory = TempDir::new()?;
     // The document element is the first level; the rest lies inside it.
     let inside = MAX_NESTING_DEPTH - 1;
@@ -212,7 +263,7 @@ fn an_invoice_nested_exactly_to_the_limit_is_checked_in_full() -> Result<(), Fau
     ] {
         let file = written(&directory, name, &format!("{open}{nested}{close}"))?;
 
-        let check = checked(check_file(&service, &file))?;
+        let check = checked(check_file(&service, &session, &file))?;
 
         // It is no valid invoice, but it was judged by the schema and by the
         // rules, and the thread lived through it.
@@ -224,15 +275,18 @@ fn an_invoice_nested_exactly_to_the_limit_is_checked_in_full() -> Result<(), Fau
 }
 
 #[test]
-fn a_refused_file_does_not_replace_the_invoice_checked_before() -> Result<(), Fault> {
+fn a_refused_file_leaves_the_invoice_checked_before() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
     let directory = TempDir::new()?;
-    let invoice = checked(check_file(&service, &corpus(XRECHNUNG_UBL)))?;
+    let outcome = check_file(&service, &session, &corpus(XRECHNUNG_UBL));
+    let id = checked_id(&outcome)?;
+    let invoice = checked(outcome)?;
 
     let order = written(&directory, "order.xml", "<Order/>")?;
-    refusal(check_file(&service, &order))?;
+    refusal(check_file(&service, &session, &order))?;
 
-    let again = checked(check_again(&service, Profile::En16931))?;
+    let again = checked(check_again(&service, &session, id, Profile::En16931))?;
     assert_eq!(again.file_name, invoice.file_name);
     Ok(())
 }
@@ -240,6 +294,7 @@ fn a_refused_file_does_not_replace_the_invoice_checked_before() -> Result<(), Fa
 #[test]
 fn an_invoice_that_breaks_rules_does_not_conform_and_names_them() -> Result<(), Fault> {
     let service = ValidationService::start()?;
+    let session = CheckSession::default();
     let directory = TempDir::new()?;
     let empty_invoice = written(
         &directory,
@@ -247,7 +302,7 @@ fn an_invoice_that_breaks_rules_does_not_conform_and_names_them() -> Result<(), 
         r#"<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"/>"#,
     )?;
 
-    let check = checked(check_file(&service, &empty_invoice))?;
+    let check = checked(check_file(&service, &session, &empty_invoice))?;
 
     assert!(!check.conforms);
     assert_eq!(check.specification_identifier, None);
@@ -265,12 +320,16 @@ fn an_invoice_that_breaks_rules_does_not_conform_and_names_them() -> Result<(), 
 #[test]
 fn clones_of_the_service_reach_the_same_validator_from_other_threads() -> Result<(), Fault> {
     let service = ValidationService::start()?;
-    checked(check_file(&service, &corpus(XRECHNUNG_UBL)))?;
+    let session = CheckSession::default();
+    let id = checked_id(&check_file(&service, &session, &corpus(XRECHNUNG_UBL)))?;
 
     let clone = service.clone();
-    let outcome = std::thread::spawn(move || check_again(&clone, Profile::En16931))
-        .join()
-        .map_err(|_| "the thread failed")?;
+    let outcome = std::thread::scope(|scope| {
+        scope
+            .spawn(|| check_again(&clone, &session, id, Profile::En16931))
+            .join()
+    })
+    .map_err(|_| "the thread failed")?;
 
     assert_eq!(checked(outcome)?.profile, ProfileKind::En16931);
     Ok(())
@@ -296,8 +355,10 @@ fn the_outcome_is_serialized_with_the_names_the_frontend_bindings_use() -> Resul
     );
 
     let service = ValidationService::start()?;
-    let checked = serde_json::to_value(check_file(&service, &corpus(XRECHNUNG_UBL)))?;
+    let session = CheckSession::default();
+    let checked = serde_json::to_value(check_file(&service, &session, &corpus(XRECHNUNG_UBL)))?;
     assert_eq!(checked["kind"], "checked");
+    assert!(checked["id"].is_u64());
     for field in [
         "fileName",
         "syntax",

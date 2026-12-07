@@ -124,8 +124,8 @@ describe('takes', () => {
     expect(takes(shown, OTHER_DRAFT, changed({ id: OTHER_DRAFT, revision: 3 }))).toBe(false);
   });
 
-  it('takes no refusal and nothing superseded', () => {
-    expect(takes(shown, DRAFT, { kind: 'superseded' })).toBe(false);
+  it('takes no refusal and nothing of a closed draft', () => {
+    expect(takes(shown, DRAFT, { kind: 'closed' })).toBe(false);
   });
 });
 
@@ -243,8 +243,8 @@ describe('answered', () => {
     });
   });
 
-  it('passes over a superseded answer', () => {
-    expect(answered(before, place, DRAFT, { kind: 'superseded' })).toBe(before);
+  it('passes over the answer for a closed draft', () => {
+    expect(answered(before, place, DRAFT, { kind: 'closed' })).toBe(before);
   });
 
   it('names a change that could not be sent, for the draft it was meant for', () => {

@@ -25,8 +25,9 @@ use ts_rs::TS;
 use super::conversion::Converted;
 use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
-use super::session::{DraftId, Held};
+use super::session::Held;
 use crate::checking::outcome::ProfileKind;
+use crate::documents::DocumentId;
 use crate::file::FileRefusal;
 
 /// How a request to read an invoice from a PDF ended.
@@ -46,12 +47,16 @@ pub enum DraftOutcome {
         /// Why not.
         refusal: DraftRefusal,
     },
-    /// A file was chosen for a later request before this one ended. The
-    /// later one decides the draft, and this answer is not shown.
-    Superseded,
+    /// A draft held was opened from the file, or saved to it. It is not read
+    /// again: the window shows that draft.
+    Open {
+        /// The identifier of that draft.
+        #[ts(type = "number")]
+        id: u64,
+    },
     /// The file of an entry of the files opened last is no longer there, or
-    /// the entry is not in the list. Nothing was read, and the draft held
-    /// stays as it was.
+    /// the entry is not in the list. Nothing was read, and the drafts held
+    /// stay as they were.
     Gone,
 }
 
@@ -210,7 +215,7 @@ impl InvoiceDraft {
     /// | lacked a value, the profile changed, never filled        | no                              |
     /// | a problem concerns a group                               | no place: among the group problems |
     #[must_use]
-    pub fn of(id: DraftId, held: &Held, converted: &Converted) -> Self {
+    pub fn of(id: DocumentId, held: &Held, converted: &Converted) -> Self {
         Self::with_demands(
             id,
             held,
@@ -222,7 +227,7 @@ impl InvoiceDraft {
     /// The view of a draft held, with what the conversion made of it and the
     /// places the rules of its profile demand (`demanded`), as [`Self::of`]
     /// finds them.
-    fn with_demands(id: DraftId, held: &Held, converted: &Converted, demanded: &[Slot]) -> Self {
+    fn with_demands(id: DocumentId, held: &Held, converted: &Converted, demanded: &[Slot]) -> Self {
         let mut slots: BTreeMap<Slot, DraftSlot> = BTreeMap::new();
         for entry in &held.draft.entries {
             slot_at(&mut slots, entry.term, &entry.within)
@@ -643,9 +648,9 @@ pub enum SaveOutcome {
     },
     /// The user closed the file dialog without choosing a file.
     Cancelled,
-    /// The draft named is not held any more: a later request took its
-    /// place. Nothing was written.
-    Superseded,
+    /// The draft named is not held any more: its tab was closed. Nothing
+    /// was written.
+    Closed,
     /// The draft could not be saved; what is on the disk is as it was.
     Failed {
         /// Why not.
@@ -661,6 +666,9 @@ pub enum SaveFailure {
     /// The file could not be written, as where the folder may not be
     /// written to or the disk is full.
     Unwritable,
+    /// Another draft held was opened from the file or saved to it last: two
+    /// tabs would hold one file.
+    OpenElsewhere,
     /// Saving failed for a reason that lies in the program.
     Internal,
 }
@@ -681,9 +689,9 @@ pub enum EditOutcome {
         /// Why not.
         refusal: EditRefusal,
     },
-    /// The draft named is not held any more: a later file was chosen, or the
-    /// latest file was refused and no draft is held. Nothing was changed.
-    Superseded,
+    /// The draft named is not held any more: its tab was closed. Nothing was
+    /// changed.
+    Closed,
 }
 
 /// Why a change of a draft was not made.
@@ -1243,13 +1251,14 @@ mod tests {
         StructureView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
+    use crate::documents::DocumentId;
     use crate::drafting::conversion::Converted;
     use crate::drafting::edit::{EditError, Slot};
-    use crate::drafting::session::{DraftId, FIRST_REVISION, Held};
+    use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
 
     /// The identifier of the drafts of these tests.
-    const ID: DraftId = DraftId::from_number(7);
+    const ID: DocumentId = DocumentId::from_number(7);
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }

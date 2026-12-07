@@ -6,9 +6,11 @@
 //! A validator is bound to the thread it is used on and keeps what it has
 //! compiled. It therefore lives on one thread for as long as the application
 //! runs; whoever wants an invoice checked sends it there and waits for the
-//! answer.
+//! answer. The thread keeps no document: the checks open in the window are
+//! held by [`CheckSession`](super::session::CheckSession).
 
 use std::io;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
@@ -21,16 +23,11 @@ use super::outcome::{InvoiceCheck, Refusal};
 /// Name of the thread, as debuggers and crash reports show it.
 const THREAD_NAME: &str = "validation";
 
-/// What the validation thread is asked to do.
-enum Request {
-    /// Check a document as the profile it suggests, and keep it.
-    Check(Document),
-    /// Check the document kept from the last request as the given profile.
-    CheckAgain(Profile),
-}
-
+/// What the validation thread is asked to do: check a document as the
+/// profile given, or as the one it suggests where none is.
 struct Job {
-    request: Request,
+    document: Arc<Document>,
+    profile: Option<Profile>,
     reply: Sender<Result<InvoiceCheck, Refusal>>,
 }
 
@@ -56,31 +53,26 @@ impl ValidationService {
         Ok(Self { jobs })
     }
 
-    /// Checks a document as the profile its specification identifier suggests.
+    /// Checks a document as the given profile, or as the one its
+    /// specification identifier suggests.
     ///
     /// # Errors
     ///
-    /// Returns the [`Refusal`] that says why the document was not checked.
-    pub fn check(&self, document: Document) -> Result<InvoiceCheck, Refusal> {
-        self.ask(Request::Check(document))
-    }
-
-    /// Checks the document of the last successful check as another profile.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Refusal::NothingToCheck`] if no document was checked before,
-    /// and otherwise the [`Refusal`] that says why it was not checked.
-    pub fn check_again(&self, profile: Profile) -> Result<InvoiceCheck, Refusal> {
-        self.ask(Request::CheckAgain(profile))
-    }
-
-    /// Sends a request and waits for its answer. A thread that is gone, which
-    /// only a failure inside it can cause, is an internal failure.
-    fn ask(&self, request: Request) -> Result<InvoiceCheck, Refusal> {
+    /// Returns the [`Refusal`] that says why the document was not checked. A
+    /// thread that is gone, which only a failure inside it can cause, is an
+    /// internal failure.
+    pub fn check(
+        &self,
+        document: Arc<Document>,
+        profile: Option<Profile>,
+    ) -> Result<InvoiceCheck, Refusal> {
         let (reply, answer) = mpsc::channel();
         self.jobs
-            .send(Job { request, reply })
+            .send(Job {
+                document,
+                profile,
+                reply,
+            })
             .map_err(|_| Refusal::Internal)?;
         answer.recv().map_err(|_| Refusal::Internal)?
     }
@@ -90,24 +82,8 @@ impl ValidationService {
 /// can send any more.
 fn serve(jobs: &Receiver<Job>) {
     let mut checker = Checker::new();
-    let mut kept: Option<Document> = None;
-
     for job in jobs {
-        let answer = match job.request {
-            Request::Check(document) => {
-                let answer = checker.check(&document, None);
-                // Only what was checked is kept: a file that is no invoice
-                // does not replace the invoice checked before.
-                if answer.is_ok() {
-                    kept = Some(document);
-                }
-                answer
-            }
-            Request::CheckAgain(profile) => kept
-                .as_ref()
-                .ok_or(Refusal::NothingToCheck)
-                .and_then(|document| checker.check(document, Some(profile))),
-        };
+        let answer = checker.check(&job.document, job.profile);
         // Whoever asked may have stopped waiting; then the answer is of no use.
         let _ = job.reply.send(answer);
     }

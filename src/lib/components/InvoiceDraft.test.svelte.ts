@@ -104,10 +104,16 @@ const answers: DraftOutcome[] = [];
 let saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
 const savesChoosing: boolean[] = [];
 
+// The drafts the core was told to let go of, in order.
+const closedDrafts: number[] = [];
+
 vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   draftInvoice: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
-  closeDraft: (): Promise<void> => Promise.resolve(),
+  closeDraft: (draft: number): Promise<void> => {
+    closedDrafts.push(draft);
+    return Promise.resolve();
+  },
   recoverBackup: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
   saveDraft: (_draft: number, choose: boolean): Promise<SaveOutcome> => {
@@ -133,7 +139,7 @@ const addedTerms: number[] = [];
 let addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 
 // What the core answers to a change, once a test sets it.
-let changed: EditOutcome = { kind: 'superseded' };
+let changed: EditOutcome = { kind: 'closed' };
 
 // What the core answers to a change of the profile; at once with `changed`
 // unless a test holds the answer back.
@@ -306,11 +312,12 @@ afterEach(() => {
   target.remove();
   outside.remove();
   answers.length = 0;
+  closedDrafts.length = 0;
   addedTerms.length = 0;
   discarded.length = 0;
   removedTerms.length = 0;
   sentValues.length = 0;
-  changed = { kind: 'superseded' };
+  changed = { kind: 'closed' };
   settings.start(DEFAULT_SETTINGS);
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
@@ -512,7 +519,7 @@ describe('InvoiceDraft and its filters', () => {
     await vi.runAllTimersAsync();
     flushSync();
     expect(labels()).toEqual([]);
-    changed = { kind: 'superseded' };
+    changed = { kind: 'closed' };
   });
 
   it('says what problems a page hides, and shows all pages again on a click', async () => {
@@ -1251,7 +1258,7 @@ describe('InvoiceDraft and what can be added to it', () => {
       { term: 29, identifier: 'BT-29', within: [] },
     ]);
     await readNext();
-    answer({ kind: 'superseded' });
+    answer({ kind: 'closed' });
     await adding;
 
     expect(addedTerms).toEqual([28]);
@@ -1844,6 +1851,53 @@ describe('InvoiceDraft and a file of the list that is gone', () => {
     const note = target.querySelector('[role="status"]')?.textContent ?? '';
     expect(note).toContain('no longer there');
     expect(note).not.toContain('draft');
+  });
+});
+
+describe('InvoiceDraft and the drafts the core holds', () => {
+  it('lets go of the draft shown once another file is read', async () => {
+    answers.push(drafted(1, 1), drafted(2, 1));
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+    expect(closedDrafts).toEqual([]);
+
+    await readNext();
+    expect(closedDrafts).toEqual([1]);
+    expect(shownPages()).toHaveLength(1);
+  });
+
+  it('lets go of the draft shown once another file is refused', async () => {
+    answers.push(drafted(1, 1), { kind: 'refused', refusal: { reason: 'noText' } });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+
+    await readNext();
+    expect(closedDrafts).toEqual([1]);
+    expect(shownPages()).toEqual([]);
+  });
+
+  it('keeps the draft shown where its own file is opened again', async () => {
+    answers.push(drafted(1, 1), { kind: 'open', id: 1 });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+
+    await readNext();
+    expect(closedDrafts).toEqual([]);
+    expect(shownPages()).toHaveLength(1);
+  });
+
+  it('lets go of nothing where the dialog is cancelled', async () => {
+    answers.push(drafted(1, 1), { kind: 'cancelled' });
+    component = mount(InvoiceDraft, { target });
+    flushSync();
+    await readNext();
+
+    await readNext();
+    expect(closedDrafts).toEqual([]);
+    expect(shownPages()).toHaveLength(1);
   });
 });
 

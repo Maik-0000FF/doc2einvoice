@@ -27,6 +27,10 @@ pub enum CheckOutcome {
     Cancelled,
     /// The file is an invoice and was checked.
     Checked {
+        /// The identifier of the check, by which it is checked again and
+        /// closed.
+        #[ts(type = "number")]
+        id: u64,
         /// The result of the check.
         check: InvoiceCheck,
     },
@@ -34,6 +38,13 @@ pub enum CheckOutcome {
     Refused {
         /// Why not.
         refusal: Refusal,
+    },
+    /// A check held was read from the file. It is not read again: the
+    /// window shows that check.
+    Open {
+        /// The identifier of that check.
+        #[ts(type = "number")]
+        id: u64,
     },
 }
 
@@ -71,7 +82,8 @@ pub enum Refusal {
         /// Local name of its document element.
         element: String,
     },
-    /// There is no file to check again: none was checked before.
+    /// There is no file to check again: the check named is not held, as
+    /// one whose tab was closed.
     NothingToCheck,
     /// The check failed for a reason that lies in the program, not in the file.
     Internal,

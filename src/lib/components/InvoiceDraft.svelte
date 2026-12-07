@@ -327,12 +327,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The least widths of the outline and of the rest are handed to its
   // splitter in pixels as well: it cannot read a sum in CSS, and it learns
   // so that they changed, as when the PDF is shown or hidden.
-  let frame = $state<HTMLElement>();
+  // None before the frame is drawn, and null once it is gone with the draft.
+  let frame = $state<HTMLElement | null>();
   let outlineLeast = $state<{ readonly first: number; readonly second: number }>();
   const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
 
   function measureFrame(): void {
-    if (frame === undefined) {
+    if (frame === undefined || frame === null) {
       return;
     }
     const style = getComputedStyle(frame);
@@ -351,7 +352,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   $effect(() => {
-    if (frame === undefined) {
+    if (frame === undefined || frame === null) {
       return undefined;
     }
     // Measured here as well, so that it is measured anew when the PDF is
@@ -1393,7 +1394,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | saved        | the draft as saved, nothing unsaved, unless a later  |
    * |              | change was answered meanwhile                        |
    * | cancelled    | nothing changes                                      |
-   * | superseded   | nothing changes: a later reading decides             |
+   * | closed       | nothing changes: its tab is being closed             |
    * | failed       | a note why; the draft stays as it was, unsaved       |
    *
    * Returns whether the draft was saved.
@@ -1428,7 +1429,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         saveFailure = outcome.reason;
         return false;
       case 'cancelled':
-      case 'superseded':
+      case 'closed':
         return false;
     }
   }
@@ -1488,11 +1489,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     busy = true;
+    const before = shown?.draft.id;
     try {
-      show(await request());
+      show(await request(), before);
     } catch (error) {
-      // The core may have let go of the draft before the call failed: what
-      // was shown before is no longer shown, as after a refusal.
+      // Whatever became of the reading, the draft shown before is let go,
+      // as after a refusal.
+      letGo(before);
       shown = undefined;
       refusal = undefined;
       failure = String(error);
@@ -1501,30 +1504,46 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // A cancelled dialog changes nothing. A refused file is explained, and the
-  // draft read before is no longer shown: the core let go of it when it
-  // began to read the file. A superseded answer belongs to a request a later
-  // one overtook; that one decides what is shown, and this one is passed
-  // over without a trace.
-  function show(outcome: DraftOutcome): void {
-    if (outcome.kind === 'superseded') {
-      return;
+  // The core holds every draft read until its tab is closed. While the
+  // window shows one draft at a time, the one shown before is let go once
+  // another file was read or refused.
+  function letGo(draft: number | undefined): void {
+    if (draft !== undefined) {
+      closeDraft(draft).catch(() => undefined);
     }
+  }
+
+  // What the window shows after a file was asked for, while `before` was the
+  // draft shown:
+  //
+  // | Answer      | Shown afterwards                                       |
+  // | ----------- | ------------------------------------------------------ |
+  // | cancelled   | unchanged                                              |
+  // | gone        | the draft shown, with a note that the file is gone     |
+  // | open        | unchanged: the file is that of the draft shown         |
+  // | drafted     | the new draft; the one before let go                   |
+  // | refused     | nothing but the reason; the one before let go          |
+  function show(outcome: DraftOutcome, before: number | undefined): void {
     failure = undefined;
     gone = false;
     switch (outcome.kind) {
       case 'cancelled':
+      case 'open':
         return;
       case 'gone':
         // Nothing was read: the draft shown stays, with a note why.
         gone = true;
         break;
       case 'drafted':
+        if (before !== outcome.draft.id) {
+          letGo(before);
+        }
         shown = shownOf(outcome.draft);
         refusal = undefined;
         saveFailure = undefined;
         break;
       case 'refused':
+        letGo(before);
         shown = undefined;
         refusal = outcome.refusal;
     }
