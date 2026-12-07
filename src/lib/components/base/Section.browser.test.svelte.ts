@@ -280,6 +280,37 @@ describe('what stands beside the heading of a section in an area that scrolls', 
     area.remove();
   });
 
+  it('closes the help once its mark is out of the area, though its section is still seen', async () => {
+    const area = await drawInArea();
+    const mark = part('.control-mark');
+    await userEvent.click(mark);
+    flushSync();
+    // Just past the mark.
+    area.scrollTop = mark.getBoundingClientRect().bottom - area.getBoundingClientRect().top + 1;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    flushSync();
+    expect(part('.section__content').getBoundingClientRect().bottom).toBeGreaterThan(
+      area.getBoundingClientRect().top,
+    );
+    expect(mark.getAttribute('aria-expanded')).toBe('false');
+    area.remove();
+  });
+
+  it('gives the focus in the help back to its mark, where the area stays scrolled', async () => {
+    const area = await drawInArea();
+    const mark = part('.control-mark');
+    await userEvent.click(mark);
+    flushSync();
+    const help = document.querySelector<HTMLElement>('[role="dialog"]');
+    help?.focus();
+    expect(help?.contains(document.activeElement)).toBe(true);
+    await scrolledAway(area);
+    expect(document.activeElement).toBe(mark);
+    expect(area.scrollTop).toBe(AREA_HEIGHT * 2);
+    area.remove();
+  });
+
   it('hides a hint once its control is scrolled out of the area', async () => {
     aside = LONGER;
     const area = await drawInArea();

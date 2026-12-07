@@ -54,7 +54,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
-  import type { Closing } from './overlay.ts';
+  import { backInPlace, type Closing } from './overlay.ts';
   import { SELECT_ATTRIBUTE, selectKey, TYPING_PAUSE_MS } from './select.ts';
   import Tooltip from './Tooltip.svelte';
 
@@ -104,11 +104,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     at = position;
   }
 
-  function close(back: boolean): void {
+  // `still`: the focus goes back without scrolling to it (overlay.ts).
+  function close(back: boolean, still = false): void {
     open = false;
     at = -1;
     if (back) {
-      control?.focus();
+      control?.focus({ preventScroll: still });
     }
   }
 
@@ -251,7 +252,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       escape={false}
       onclose={(closing: Closing) => {
         if (open) {
-          close(closing.back);
+          close(closing.back, backInPlace(closing));
         }
       }}
       bind:element={list}

@@ -20,12 +20,20 @@ export function drawnFocused(element: Element): boolean {
 }
 
 /**
- * Puts the pointer on the element so that it enters it however it stood
- * before: at a corner first, then in the middle. A pointer left standing by
+ * Puts the pointer on the element so that its hint (Tooltip.svelte) knows
+ * it is there: moved onto the element, and told the hint around it as well.
+ * A headless engine on a server was seen to send no entering of the pointer
+ * to some hints for a move the browser made, and a pointer left standing by
  * an earlier test where the element now lies would enter nothing on a move
  * to where it already is.
  */
 export async function pointAt(element: Element): Promise<void> {
-  await userEvent.hover(element, { position: { x: 1, y: 1 } });
   await userEvent.hover(element);
+  const box = element.getBoundingClientRect();
+  element.closest('.tooltip')?.dispatchEvent(
+    new PointerEvent('pointerenter', {
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+    }),
+  );
 }

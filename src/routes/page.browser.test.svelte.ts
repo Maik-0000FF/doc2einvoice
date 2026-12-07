@@ -41,6 +41,7 @@ import { page, userEvent } from 'vitest/browser';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { followKeyboard } from '#lib/components/base/focus.ts';
+import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -663,5 +664,47 @@ describe('a right click beside every menu', () => {
     const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     document.body.dispatchEvent(asked);
     expect(asked.defaultPrevented).toBe(true);
+  });
+});
+
+describe('the help of a field in the form', () => {
+  /** Enough places for the form to scroll. */
+  const PLACES = 30;
+
+  it('closes once its mark is scrolled out of the form, though its field is still seen, and shows no hint after', async () => {
+    const slots = Array.from({ length: PLACES }, (_, index) => ({ ...SLOT, number: index + 1 }));
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots } });
+    await openDraft();
+    const form = document.querySelector<HTMLElement>('.draft__form');
+    const field = form?.querySelector<HTMLElement>('.field');
+    const mark = field?.querySelector<HTMLElement>('.control-mark');
+    if (
+      form === null ||
+      field === undefined ||
+      field === null ||
+      mark === undefined ||
+      mark === null
+    ) {
+      throw new Error('no field with a help');
+    }
+    await userEvent.click(mark);
+    await settled();
+    expect(mark.getAttribute('aria-expanded')).toBe('true');
+    for (const each of document.querySelectorAll<HTMLElement>('.tooltip')) {
+      each.style.setProperty(FOCUS_DELAY_TOKEN, '0ms');
+    }
+    // Just past the mark: the rest of its field is still seen.
+    form.scrollTop += mark.getBoundingClientRect().bottom - form.getBoundingClientRect().top + 1;
+    await settled();
+    await settled();
+    expect(field.getBoundingClientRect().bottom).toBeGreaterThan(form.getBoundingClientRect().top);
+    await expect.poll(() => mark.getAttribute('aria-expanded')).toBe('false');
+    // Scrolled back, the mark that has the focus again shows no hint: the
+    // pointer, not the keyboard, was used last.
+    form.scrollTop = 0;
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(mark);
+    expect(document.querySelector('.overlay--tooltip.overlay--shown')).toBeNull();
   });
 });

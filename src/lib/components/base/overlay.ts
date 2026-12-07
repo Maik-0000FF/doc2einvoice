@@ -89,7 +89,10 @@ export const SCROLLED_BY_USER = ['wheel', 'touchmove'] as const;
 /** Why an overlay closes, and whether the focus goes back to where it was opened. */
 export interface Closing {
   readonly why: 'beside' | 'blur' | 'focus-left' | 'escape' | 'scrolled' | 'out-of-sight';
-  /** The focus goes back to the element that opened it: only after Escape. */
+  /**
+   * The focus goes back to the element that opened it: after Escape, and
+   * where it was in the overlay as its anchor went out of sight.
+   */
   readonly back: boolean;
 }
 
@@ -216,17 +219,33 @@ function seenAlong(start: number, length: number, from: number, extent: number):
 }
 
 /**
- * The boxes of the areas around an element that cut off what reaches past
- * them: every element above it whose overflow is not visible, as an area
- * that scrolls.
+ * The inner boxes of the areas around an element that cut off what reaches
+ * past them: every element above it whose overflow is not visible, as an
+ * area that scrolls, without its border and its bars.
  */
 export function clipsAround(element: Element): ScreenBox[] {
   const clips: ScreenBox[] = [];
   for (let at = element.parentElement; at !== null; at = at.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(at);
     if (overflowX !== 'visible' || overflowY !== 'visible') {
-      clips.push(at.getBoundingClientRect());
+      // Only what lies within its border and beside its bar is seen.
+      const box = at.getBoundingClientRect();
+      clips.push({
+        left: box.left + at.clientLeft,
+        top: box.top + at.clientTop,
+        width: at.clientWidth,
+        height: at.clientHeight,
+      });
     }
   }
   return clips;
+}
+
+/**
+ * Whether the focus goes back without scrolling to where it goes: after the
+ * anchor went out of sight as something scrolled, bringing it back into
+ * sight would undo that scrolling.
+ */
+export function backInPlace(closing: Closing): boolean {
+  return closing.why === 'out-of-sight';
 }

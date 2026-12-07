@@ -508,6 +508,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kind="menu"
       tag="ul"
       open={shownList}
+      escape={false}
+      onclose={() => {
+        // Turned away from, or its field scrolled out of sight: the list
+        // closes, and typing opens it again. Escape is the field's own.
+        listOpen = false;
+      }}
       anchor={input}
       {around}
       bind:element={list}
