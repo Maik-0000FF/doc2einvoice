@@ -33,7 +33,7 @@ use doc2einvoice_validation::Profile;
 use self::edit::{Change, Slot};
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
-use self::session::{DraftSession, Held};
+use self::session::{DraftSession, Held, Reserved};
 use self::view::{
     DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft, SaveFailure, SaveOutcome,
 };
@@ -285,8 +285,11 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
 /// |                                        | the change stays unsaved      |
 /// | not held any more                      | closed; nothing written       |
 /// | the file is that of another draft held | failed: open elsewhere;       |
-/// | (opened from or saved to)              | nothing written, so that no   |
-/// |                                        | two tabs hold one file        |
+/// | (opened from, saved to, or being saved | nothing written, so that no   |
+/// | to just now)                           | two tabs hold one file        |
+/// | two drafts saved to one new file at    | the first that reserves it    |
+/// | once                                   | saved, the other failed: open |
+/// |                                        | elsewhere                     |
 /// | its pages not drawable                 | saved all the same: the PDF   |
 /// |                                        | is kept apart from the pages  |
 /// | the file not written                   | failed: unwritable; the file  |
@@ -296,14 +299,19 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
     let Some(held) = session.held(id) else {
         return SaveOutcome::Closed;
     };
-    if session.other_at(id, path).is_some() {
-        return SaveOutcome::Failed {
-            reason: SaveFailure::OpenElsewhere,
-        };
+    match session.reserve(id, path) {
+        Reserved::Yes => {}
+        Reserved::Taken(_) => {
+            return SaveOutcome::Failed {
+                reason: SaveFailure::OpenElsewhere,
+            };
+        }
+        Reserved::Closed => return SaveOutcome::Closed,
     }
     let saved = saved_of(&held);
     let written = saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes));
     if written.is_err() {
+        session.release(id);
         return SaveOutcome::Failed {
             reason: SaveFailure::Unwritable,
         };
@@ -412,7 +420,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::edit::{Change, Slot};
-    use super::session::DraftSession;
+    use super::session::{DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{
         DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes, SaveFailure,
@@ -849,6 +857,49 @@ mod tests {
         // Its own file again is saved as ever.
         assert!(matches!(
             save_draft(&session, first_id, &saved),
+            SaveOutcome::Saved { .. }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_file_another_draft_is_being_saved_to_is_not_saved_to() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let first = invoice(&directory, "first.pdf", "RE-1")?;
+        let second = invoice(&directory, "second.pdf", "RE-2")?;
+        let new = directory.path().join("new.d2e");
+        let session = DraftSession::default();
+        let first_id = drafted_id(&session, &first);
+        let second_id = drafted_id(&session, &second);
+
+        // The first is being saved there: its file is reserved, not written.
+        assert_eq!(session.reserve(first_id, &new), Reserved::Yes);
+        assert_eq!(
+            save_draft(&session, second_id, &new),
+            SaveOutcome::Failed {
+                reason: SaveFailure::OpenElsewhere
+            }
+        );
+        assert!(!new.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_not_written_is_free_again() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let first = invoice(&directory, "first.pdf", "RE-1")?;
+        let second = invoice(&directory, "second.pdf", "RE-2")?;
+        let session = DraftSession::default();
+        let first_id = drafted_id(&session, &first);
+        let second_id = drafted_id(&session, &second);
+        // A folder stands where the file is to go: it is not written.
+        let nowhere = directory.path().join("invoice.d2e");
+        fs::create_dir(&nowhere)?;
+        let _failed = save_draft(&session, first_id, &nowhere);
+        fs::remove_dir(&nowhere)?;
+
+        assert!(matches!(
+            save_draft(&session, second_id, &nowhere),
             SaveOutcome::Saved { .. }
         ));
         Ok(())

@@ -134,14 +134,30 @@ struct Kept {
     opened_from: Option<PathBuf>,
     /// The draft file the draft was saved to or opened from last.
     saved_as: Option<PathBuf>,
+    /// The file the draft is being saved to, reserved until it is written
+    /// or not ([`DraftSession::reserve`]).
+    reserved: Option<PathBuf>,
 }
 
 impl Kept {
     /// Whether the file at `path`, as [`normalized`] names it, is one the
-    /// draft stands for.
+    /// draft stands for or reserved.
     fn is_at(&self, path: &Path) -> bool {
-        self.opened_from.as_deref() == Some(path) || self.saved_as.as_deref() == Some(path)
+        [&self.opened_from, &self.saved_as, &self.reserved]
+            .into_iter()
+            .any(|own| own.as_deref() == Some(path))
     }
+}
+
+/// What reserving a file to save a draft to answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reserved {
+    /// The file is the draft's to be saved to.
+    Yes,
+    /// Another draft stands for the file or reserved it.
+    Taken(DocumentId),
+    /// The draft is not held.
+    Closed,
 }
 
 /// The drafts that are held, each by the identifier of its document.
@@ -208,6 +224,7 @@ impl DraftSession {
                 draft: Arc::new(Mutex::new(held)),
                 opened_from,
                 saved_as,
+                reserved: None,
             },
         );
         Ok(())
@@ -221,28 +238,54 @@ impl DraftSession {
         open_at(&self.drafts(), &path)
     }
 
-    /// The draft held for the file at `path` other than the one named, if
-    /// there is one: saving that one there would leave two tabs for one file.
+    /// Reserves the file at `path` for the draft named to be saved to: from
+    /// now until [`Self::saved_to`] or [`Self::release`], no other draft is
+    /// held for it or saved to it. Looking and reserving happen under one
+    /// lock, so that two drafts saved to one new file at once never both get
+    /// it.
+    ///
+    /// | The file at `path`                           | Answer                  |
+    /// |----------------------------------------------|-------------------------|
+    /// | stood for by no other draft, nor reserved    | reserved                |
+    /// | the draft named stands for it already        | reserved                |
+    /// | another draft stands for it or reserved it   | taken: by that draft    |
+    /// | the draft named is not held                  | closed                  |
     #[must_use]
-    pub fn other_at(&self, id: DocumentId, path: &Path) -> Option<DocumentId> {
+    pub fn reserve(&self, id: DocumentId, path: &Path) -> Reserved {
         let path = normalized(path);
-        self.drafts()
+        let mut drafts = self.drafts();
+        if let Some((other, _)) = drafts
             .iter()
             .find(|(each, entry)| **each != id && entry.is_at(&path))
-            .map(|(each, _)| *each)
+        {
+            return Reserved::Taken(*other);
+        }
+        drafts.get_mut(&id).map_or(Reserved::Closed, |entry| {
+            entry.reserved = Some(path);
+            Reserved::Yes
+        })
+    }
+
+    /// Lets go of the file the draft named reserved: it was not saved there.
+    pub fn release(&self, id: DocumentId) {
+        if let Some(entry) = self.drafts().get_mut(&id) {
+            entry.reserved = None;
+        }
     }
 
     /// Notes that the draft named was saved to the draft file at `path`, as
-    /// it was at `revision`: it stands for that file from now on, and has no
-    /// changes that are not saved unless it was changed since. Answers the
-    /// draft as it is now; nothing if it is not held.
-    ///
-    /// The file is noted in the table before the draft is: meanwhile the
-    /// file counts as taken, which refuses a second draft rather than letting
-    /// two tabs hold it.
+    /// it was at `revision`: it stands for that file from now on in place of
+    /// the one it reserved, and has no changes that are not saved unless it
+    /// was changed since. Answers the draft as it is now; nothing if it is
+    /// not held.
     pub fn saved_to(&self, id: DocumentId, path: &Path, revision: u64) -> Option<Held> {
         let normalized = normalized(path);
-        self.drafts().get_mut(&id)?.saved_as = Some(normalized);
+        {
+            let mut drafts = self.drafts();
+            let entry = drafts.get_mut(&id)?;
+            entry.saved_as = Some(normalized);
+            entry.reserved = None;
+        }
         self.change(id, |held| {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = revision;
@@ -358,7 +401,7 @@ mod tests {
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::{DraftSession, FIRST_REVISION, Held};
+    use super::{DraftSession, FIRST_REVISION, Held, Reserved};
     use crate::documents::DocumentId;
     use crate::drafting::conversion::DEFAULT_PROFILE;
 
@@ -473,8 +516,35 @@ mod tests {
         let _saved = session.saved_to(id, &saved, FIRST_REVISION);
         assert_eq!(session.open_at(&saved), Some(id));
         // Saving another draft there would leave two tabs for one file.
-        assert_eq!(session.other_at(other, &saved), Some(id));
-        assert_eq!(session.other_at(id, &saved), None);
+        assert_eq!(session.reserve(other, &saved), Reserved::Taken(id));
+        assert_eq!(session.reserve(id, &saved), Reserved::Yes);
+        Ok(())
+    }
+
+    // The table of DraftSession::reserve, row by row.
+    #[test]
+    fn a_file_reserved_to_be_saved_to_is_no_other_drafts() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let new = directory.path().join("new.d2e");
+        let (session, ids) = holding(&["first.pdf", "second.pdf"]);
+        let [first, second] = ids[..] else {
+            unreachable!("two drafts are held")
+        };
+
+        assert_eq!(session.reserve(first, &new), Reserved::Yes);
+        assert_eq!(session.reserve(second, &new), Reserved::Taken(first));
+        assert_eq!(session.open_at(&new), Some(first));
+        // Not written: the file is free again.
+        session.release(first);
+        assert_eq!(session.open_at(&new), None);
+        assert_eq!(session.reserve(second, &new), Reserved::Yes);
+        // Written: the draft stands for it, and the reservation is gone.
+        let _saved = session.saved_to(second, &new, FIRST_REVISION);
+        assert_eq!(session.reserve(first, &new), Reserved::Taken(second));
+        assert_eq!(
+            session.reserve(DocumentId::next(), &directory.path().join("other.d2e")),
+            Reserved::Closed
+        );
         Ok(())
     }
 
