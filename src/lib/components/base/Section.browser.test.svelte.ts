@@ -10,8 +10,8 @@
 // |                                           | on hovering the line              |
 // | narrow                                    | the title whole, the summary cut  |
 // |                                           | short; the hint says both in full |
-// | narrower than the title alone             | the title cut short with "…" as   |
-// |                                           | well, the hint saying both        |
+// | narrower than the title alone, with or    | the title cut short with "…" as   |
+// | without a summary                         | well, the hint saying both        |
 // | narrow                                    | the line ends before the mark of  |
 // |                                           | the help and the button that      |
 // |                                           | discards: neither is covered      |
@@ -41,6 +41,7 @@ const HELP = {
   identifier: 'BG-16',
   paragraphs: ['Required in XRechnung.'],
 };
+
 /**
  * A form as wide as a desktop one; one as narrow as a column made small, where
  * the title still fits whole beside the mark of the help and the button that
@@ -62,7 +63,7 @@ const SHOWN = 'overlay--shown';
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 // The summary the section shows; a test makes it grow.
-let aside = $state(ASIDE);
+let aside = $state<string | undefined>(ASIDE);
 
 /** A summary of a draft with many more values, too long for a narrow line. */
 const LONGER = '12 with a value · 3 with a problem · 2 added by hand';
@@ -157,6 +158,13 @@ describe('the heading of a section', () => {
     expect(part('.section__aside').getClientRects()).toHaveLength(0);
     expect(isCut(part('.section__title'))).toBe(true);
     expect(await hintOnHover()).toContain(TITLE);
+  });
+
+  it('gives the hint of a title cut short also where there is no summary', async () => {
+    aside = undefined;
+    await draw(NARROWEST);
+    expect(isCut(part('.section__title'))).toBe(true);
+    expect(await hintOnHover()).toBe(TITLE);
   });
 
   it('ends the line before the mark of the help and the button that discards', async () => {

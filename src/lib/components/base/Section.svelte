@@ -169,9 +169,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       const end = line.clientWidth - Number.parseFloat(getComputedStyle(line).paddingRight);
       titleYields = start + titleText.scrollWidth > end;
     }
-    cut = [...line.querySelectorAll<HTMLElement>(CUTTABLE)].some(
-      (each) => each.scrollWidth > each.clientWidth,
-    );
+    // A title that yields is cut short, also while this measuring still sees
+    // it whole: it is cut only once the line is drawn for it to yield.
+    cut =
+      titleYields ||
+      [...line.querySelectorAll<HTMLElement>(CUTTABLE)].some(
+        (each) => each.scrollWidth > each.clientWidth,
+      );
   }
 
   // Measured again whenever the room of the line changes, and whenever its
