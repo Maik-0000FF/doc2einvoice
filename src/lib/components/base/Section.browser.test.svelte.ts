@@ -6,13 +6,18 @@
 //
 // | Room of the section                       | Expected                          |
 // | ----------------------------------------- | --------------------------------- |
-// | wide                                      | title and summary whole; the      |
-// |                                           | summary has no hint of its own    |
+// | wide                                      | title and summary whole; no hint  |
+// |                                           | on hovering the line              |
 // | narrow                                    | the title whole, the summary cut  |
-// |                                           | short, its hint saying it in full |
+// |                                           | short; the hint says both in full |
+// | narrower than the title alone             | the title cut short with "…" as   |
+// |                                           | well, the hint saying both        |
 // | narrow                                    | the line ends before the mark of  |
 // |                                           | the help and the button that      |
 // |                                           | discards: neither is covered      |
+// | any                                       | the button describes nothing      |
+// |                                           | beyond its name: the hint is for  |
+// |                                           | the eye alone                     |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -20,8 +25,10 @@ import '#lib/styles/states.css';
 
 import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import Section from './Section.svelte';
+import { HOVER_DELAY_TOKEN } from './tooltip.ts';
 
 const ROWS = createRawSnippet(() => ({ render: () => '<p>rows</p>' }));
 
@@ -35,9 +42,19 @@ const HELP = {
   paragraphs: ['Required in XRechnung.'],
 };
 
-/** A form as wide as a desktop one, and one as narrow as a column made small. */
+/**
+ * A form as wide as a desktop one, one as narrow as a column made small, and
+ * one narrower than the title of the section alone.
+ */
 const WIDE = 600;
-const NARROW = 220;
+const NARROW = 300;
+const NARROWEST = 110;
+
+/** What a layout may be off by: a part of a pixel, as edges are rounded. */
+const SUBPIXEL = 0.5;
+
+/** The class of the box of a hint while it is shown (Overlay.svelte). */
+const SHOWN = 'overlay--shown';
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -64,7 +81,11 @@ async function draw(width: number): Promise<void> {
     },
   });
   flushSync();
-  // The summary is measured once it is laid out.
+  // The hint of the line shows at once on hovering, for the test.
+  for (const each of target.querySelectorAll<HTMLElement>('.tooltip')) {
+    each.style.setProperty(HOVER_DELAY_TOKEN, '0ms');
+  }
+  // The line is measured once it is laid out.
   await tick();
   await new Promise((resolve) => requestAnimationFrame(resolve));
   flushSync();
@@ -78,14 +99,22 @@ function part(selector: string): HTMLElement {
   return found;
 }
 
-/** Whether the summary has a hint of its own that says it. */
-function summaryHinted(): boolean {
-  const toggle = part('.control-section-toggle');
-  const described = toggle.getAttribute('aria-describedby');
-  return described !== null && document.getElementById(described)?.textContent === ASIDE;
+const isCut = (element: HTMLElement): boolean => element.scrollWidth > element.clientWidth;
+
+/** The hint of the line, as the pointer rests on it; none where none shows. */
+async function hintOnHover(): Promise<string | undefined> {
+  const line = part('.control-section-toggle');
+  await userEvent.hover(line);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  flushSync();
+  const hint = [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
+    (each) => each.closest('.overlay')?.classList.contains(SHOWN) === true,
+  );
+  return hint?.textContent;
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await userEvent.unhover(document.body);
   if (component !== undefined) {
     void unmount(component);
     component = undefined;
@@ -94,21 +123,27 @@ afterEach(() => {
 });
 
 describe('the heading of a section', () => {
-  it('shows title and summary whole where there is room', async () => {
+  it('shows title and summary whole where there is room, and no hint', async () => {
     await draw(WIDE);
-    const aside = part('.section__aside');
-    expect(aside.scrollWidth).toBeLessThanOrEqual(aside.clientWidth);
-    const title = part('.section__title');
-    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    expect(isCut(part('.section__title'))).toBe(false);
+    expect(isCut(part('.section__aside'))).toBe(false);
+    expect(await hintOnHover()).toBeUndefined();
   });
 
   it('keeps the title whole and cuts the summary short in a narrow form, with its hint', async () => {
     await draw(NARROW);
-    const title = part('.section__title');
-    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
-    const aside = part('.section__aside');
-    expect(aside.scrollWidth).toBeGreaterThan(aside.clientWidth);
-    expect(summaryHinted()).toBe(true);
+    expect(isCut(part('.section__title'))).toBe(false);
+    expect(isCut(part('.section__aside'))).toBe(true);
+    const hint = await hintOnHover();
+    expect(hint).toContain(TITLE);
+    expect(hint).toContain(ASIDE);
+  });
+
+  it('cuts the title short as well once the summary is gone, with the hint', async () => {
+    await draw(NARROWEST);
+    expect(part('.section__aside').getClientRects()).toHaveLength(0);
+    expect(isCut(part('.section__title'))).toBe(true);
+    expect(await hintOnHover()).toContain(TITLE);
   });
 
   it('ends the line before the mark of the help and the button that discards', async () => {
@@ -127,8 +162,13 @@ describe('the heading of a section', () => {
     expect(after.length).toBeGreaterThan(0);
     for (const each of after) {
       for (const right of drawn) {
-        expect(right).toBeLessThanOrEqual(each.left + 0.5);
+        expect(right).toBeLessThanOrEqual(each.left + SUBPIXEL);
       }
     }
+  });
+
+  it('describes nothing beyond the name of its button', async () => {
+    await draw(NARROW);
+    expect(part('.control-section-toggle').hasAttribute('aria-describedby')).toBe(false);
   });
 });

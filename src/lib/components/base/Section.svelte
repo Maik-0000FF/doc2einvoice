@@ -36,10 +36,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './Button.svelte';
-  import Tooltip from './Tooltip.svelte';
   import Icon from './Icon.svelte';
   import FieldHelp from './FieldHelp.svelte';
   import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
+  import Tooltip from './Tooltip.svelte';
 
   const {
     key,
@@ -135,28 +135,53 @@ SPDX-License-Identifier: GPL-3.0-or-later
     children: Snippet;
   } = $props();
 
+  /** The parts of the line that are cut short where room lacks. */
+  const TITLE = '.section__title';
+  const CUTTABLE = '.section__title, .section__aside';
+
   const id = $props.id();
   let headElement = $state<HTMLElement>();
-  // The summary beside the title, and whether the line cut it short: only
-  // then does its hint say it in full.
-  let asideElement = $state<HTMLElement>();
-  let asideCut = $state(false);
+  // The line of the heading, whether it cut its title or summary short
+  // (only then does its hint say them in full), and whether the title alone
+  // is wider than the line, so that the summary goes and the title yields.
+  //
+  // | Room of the line                     | Shown                             |
+  // | ------------------------------------ | --------------------------------- |
+  // | title and summary fit                | both whole                        |
+  // | the title fits, the summary not      | the title whole, the summary cut  |
+  // |                                      | short                             |
+  // | the title alone does not fit         | the title cut short, no summary   |
+  let lineElement = $state<HTMLElement>();
+  let cut = $state(false);
+  let titleYields = $state(false);
 
   $effect(() => {
-    const element = asideElement;
-    if (element === undefined || typeof ResizeObserver === 'undefined') {
+    const line = lineElement;
+    if (line === undefined || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
     const measure = (): void => {
-      asideCut = element.scrollWidth > element.clientWidth;
+      const title = line.querySelector<HTMLElement>(TITLE);
+      if (title !== null) {
+        // The whole title needs its own width from where it starts; the
+        // width it has now may be cut, the width of its text never is.
+        const start = title.getBoundingClientRect().left - line.getBoundingClientRect().left;
+        const end = line.clientWidth - Number.parseFloat(getComputedStyle(line).paddingRight);
+        titleYields = start + title.scrollWidth > end;
+      }
+      cut = [...line.querySelectorAll<HTMLElement>(CUTTABLE)].some(
+        (each) => each.scrollWidth > each.clientWidth,
+      );
     };
     measure();
     const watch = new ResizeObserver(measure);
-    watch.observe(element);
+    watch.observe(line);
     return () => {
       watch.disconnect();
     };
   });
+  // What the hint of a line cut short says: the title, and the summary below.
+  const hint = $derived(aside === undefined ? title : `${title}\n${aside}`);
   let root = $state<HTMLElement>();
   // Open until the user closes it, and again once it is opened from outside.
   const open = $derived(sectionOpen(key));
@@ -180,35 +205,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
 >
   <div class="section__head" bind:this={headElement}>
     <svelte:element this={heading} class="section__heading">
-      {#snippet toggle(describedBy: string | undefined)}
+      <!-- The hint is for the eye alone: the button is named by its whole
+           text already, also where the line shows it cut short, so it
+           describes nothing more to assistive technology. -->
+      <Tooltip text={hint} wide atPointer quiet={!cut}>
         <button
           class="control-section-toggle"
+          class:control-section-toggle--narrow={titleYields}
           data-control="item"
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          aria-describedby={describedBy}
           onfocus={onenter}
           onclick={() => {
             setSectionOpen(key, !open);
           }}
+          bind:this={lineElement}
         >
           <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
           <span class="section__title" id="{id}-title">{title}</span>
           <span class="section__rule"></span>
           {#if aside !== undefined}
-            <span class="section__aside" bind:this={asideElement}>{aside}</span>
+            <span class="section__aside">{aside}</span>
           {/if}
         </button>
-      {/snippet}
-      {#if aside === undefined}
-        {@render toggle(undefined)}
-      {:else}
-        <!-- The summary in full, where the line cut it short. -->
-        <Tooltip text={aside} wide atPointer quiet={!asideCut}>
-          {#snippet children(describedBy: string)}{@render toggle(describedBy)}{/snippet}
-        </Tooltip>
-      {/if}
+      </Tooltip>
     </svelte:element>
     {#if help !== undefined}
       <FieldHelp
@@ -301,16 +322,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     text-align: start;
   }
 
+  /* Title and summary are cut short with "…" where room lacks, the hint of
+     the line then saying both in full. The rule between them goes first,
+     the summary next; the title stays whole, and yields only where it alone
+     is wider than the line: the summary is gone then. */
   .section__title,
   .section__aside {
+    min-width: 0;
+    overflow: hidden;
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* The title stays whole; the summary gives way first, cut short with
-     "…", its hint saying it in full; the rule between them goes first of
-     all. */
   .section__title {
     flex: none;
     font-weight: var(--font-weight-bold);
@@ -320,9 +345,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .section__aside {
     flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+
+  .control-section-toggle--narrow .section__title {
+    flex: 0 1 auto;
+  }
+
+  .control-section-toggle--narrow .section__aside {
+    display: none;
   }
 
   .control-section-toggle :global(.app-icon) {
