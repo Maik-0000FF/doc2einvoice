@@ -93,6 +93,8 @@ beforeEach(() => {
   component = mount(TextField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       get value() {
         return value;
       },

@@ -86,6 +86,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
     let watch = web_view::Watch::default();
     let watch_at_setup = watch.clone();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(checking::service::ValidationService::start()?)
         .manage(commands::StartFile::new(file))
@@ -117,7 +118,9 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::recover_backup,
             commands::release_documents,
             commands::discard_backup,
+            commands::clipboard_text,
             commands::close_check,
+            commands::copy_text,
             commands::close_draft,
             commands::set_window_title,
             commands::discard_draft_occurrence,

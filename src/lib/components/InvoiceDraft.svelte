@@ -118,7 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts } from '#lib/i18n/format.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
@@ -131,7 +131,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
-  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+  import type { MessageKey } from '#lib/i18n/translate.ts';
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
@@ -612,7 +612,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The name of the filter button, and its hint with the keys that open it.
   const filterHint = $derived.by(() => {
     const hint = i18n.t('draft.filter.button');
-    const keys = keysOf(FORM_ACTIONS.filter, (key, values) => i18n.t(key, values), MAC_OS);
+    const keys = keysOf(FORM_ACTIONS.filter, say, MAC_OS);
     return keys === undefined ? hint : i18n.t('action.hintWithKeys', { hint, keys });
   });
 
@@ -1614,7 +1614,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const helpHint = $derived(
     i18n.t('action.hintWithKeys', {
       hint: i18n.t('field.help.hint'),
-      keys: keysOf(fieldActions(MAC_OS).help, (key, values) => i18n.t(key, values), MAC_OS) ?? '',
+      keys: keysOf(fieldActions(MAC_OS).help, say, MAC_OS) ?? '',
     }),
   );
 
@@ -1869,6 +1869,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet textControl(slot: DraftSlot, id: string)}
   {#key notationKey}
     <TextField
+      {say}
       {id}
       value={fieldText(slot)}
       placeholder={placeholderOf(slot)}
@@ -2033,7 +2034,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <PdfView
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
-              say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+              {say}
               pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
               focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
               {focusedKey}

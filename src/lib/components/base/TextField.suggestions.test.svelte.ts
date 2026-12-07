@@ -41,6 +41,8 @@ function setup(
   component = mount(TextField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       label: 'Unit',
       value: 'C62',
       hint,

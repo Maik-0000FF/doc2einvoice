@@ -157,3 +157,15 @@ export function closeOnLeave(
     around.removeEventListener('keydown', onkeydown);
   };
 }
+
+/**
+ * What an open menu or the open options of a list carry (Overlay.svelte):
+ * no hint shows while one is open (Tooltip.svelte), as in common programs,
+ * so that none lies over what is being chosen.
+ */
+export const COVERING_ATTRIBUTE = 'data-covering';
+
+/** Whether a menu or the options of a list are open in the page. */
+export function somethingCovers(): boolean {
+  return document.querySelector(`[${COVERING_ATTRIBUTE}]`) !== null;
+}

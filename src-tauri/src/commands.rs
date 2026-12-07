@@ -23,6 +23,7 @@ use tauri::{
     AppHandle, CloseRequestApi, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder,
     WebviewWindow, Window,
 };
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -1009,6 +1010,23 @@ async fn off_the_event_loop<Outcome: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .unwrap_or(lost)
+}
+
+/// The text on the clipboard of the system, for the menu of a text field to
+/// paste: the web view hands its clipboard to a script only on a paste of
+/// the keys. None where the clipboard holds no text or cannot be read. Read
+/// off the event loop: on Linux the reading waits for the program the
+/// clipboard belongs to.
+#[tauri::command]
+pub async fn clipboard_text(app: AppHandle) -> Option<String> {
+    off_the_event_loop(move || app.clipboard().read_text().ok(), None).await
+}
+
+/// Puts the text on the clipboard of the system, for the menu of a text
+/// field to cut or copy. Returns whether it is there.
+#[tauri::command]
+pub async fn copy_text(app: AppHandle, text: String) -> bool {
+    off_the_event_loop(move || app.clipboard().write_text(text).is_ok(), false).await
 }
 
 #[cfg(test)]

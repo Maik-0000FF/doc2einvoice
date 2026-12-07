@@ -54,6 +54,8 @@ function setup(): { field: HTMLInputElement; owner: Owner } {
   component = mount(TextField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       label: 'Invoice number',
       get value() {
         return owner.value;
@@ -310,6 +312,8 @@ describe('TextField with a shown form', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         label: 'Amount',
         get value() {
           return owner.value;
@@ -375,6 +379,8 @@ describe('TextField when what was typed is given up', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         label: 'Amount',
         value: OLD,
         onrevert: (how: string) => {

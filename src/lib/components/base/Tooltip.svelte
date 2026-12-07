@@ -29,6 +29,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | any other key while it is shown or about to be   | gone; the key goes on to the control   |
   // | the control is disabled, the pointer enters      | shown: the pointer is caught around it |
   // | `quiet` set, whatever happens                    | not shown; gone at once if shown       |
+  // | a menu or the options of a list open as the      | not shown; shown when pointer or focus |
+  // | pause ends                                       | come again after it closed             |
   // | there is no room, it would reach past the window, | as every box over the content          |
   // | the page scrolls, an area ends below the control | (Overlay.svelte)                       |
   // | always                                           | the control is described by the hint   |
@@ -42,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { millisecondsOf } from '#lib/styles/time.ts';
 
   import Overlay from './Overlay.svelte';
+  import { somethingCovers } from './overlay.ts';
   import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
 
   const {
@@ -106,7 +109,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const token = untrack(() => hovered) ? HOVER_DELAY_TOKEN : FOCUS_DELAY_TOKEN;
     const pause = millisecondsOf(getComputedStyle(around).getPropertyValue(token));
     const timer = setTimeout(() => {
-      visible = true;
+      // No hint over an open menu or list: it shows once pointer or focus
+      // come to its control again after that is closed.
+      if (!somethingCovers()) {
+        visible = true;
+      }
     }, pause);
     return () => {
       clearTimeout(timer);

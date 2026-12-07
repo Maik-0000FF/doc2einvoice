@@ -53,6 +53,8 @@ beforeEach(() => {
   component = mount(SearchField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       get value() {
         return value;
       },
@@ -97,7 +99,7 @@ describe('SearchField', () => {
     document.body.append(other);
     const shorter = mount(SearchField, {
       target: other,
-      props: { label: LABEL, placeholder: 'Search' },
+      props: { label: LABEL, placeholder: 'Search', say: String },
     });
     flushSync();
     const input = other.querySelector('input');

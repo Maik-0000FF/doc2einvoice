@@ -12,6 +12,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { settings } from '#lib/app/settings.svelte.ts';
   import { prepareAnnouncer } from '#lib/components/base/announce.ts';
+  import { followKeyboard } from '#lib/components/base/focus.ts';
+  import { refuseSystemMenus } from '#lib/components/base/menu.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { showMarks } from '#lib/styles/marks.ts';
@@ -33,6 +35,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   $effect(() => {
     prepareAnnouncer();
   });
+
+  // Whether the keyboard was used last, for the styles to draw its focus by.
+  $effect(() => followKeyboard());
+
+  // No menu of the web view opens: what offers a menu draws its own.
+  $effect(() => refuseSystemMenus());
 
   // What the settings show, while they are tried out as well.
   $effect.pre(() => {

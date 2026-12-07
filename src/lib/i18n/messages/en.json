@@ -442,5 +442,10 @@
   "draft.filter.hiddenProblems": "Fields with a problem hidden by the filters: {count}",
   "draft.filter.showAllPages": "Show all pages",
   "draft.filter.none": "No field matches the filters.",
-  "settings.show": "Show"
+  "settings.show": "Show",
+  "textMenu.label": "Edit text",
+  "textMenu.cut": "Cut",
+  "textMenu.copy": "Copy",
+  "textMenu.paste": "Paste",
+  "textMenu.selectAll": "Select All"
 }

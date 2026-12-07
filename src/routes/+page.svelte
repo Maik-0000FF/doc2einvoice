@@ -50,8 +50,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
   import { joinParts } from '#lib/i18n/format.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
-  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
+  import type { MessageKey } from '#lib/i18n/translate.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
@@ -552,7 +552,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** The entries of the menu of the tab of a document. */
   function tabMenuOf(id: number): MenuEntry<TabChoice>[] {
-    const say = (key: MessageKey, values?: MessageValues): string => i18n.t(key, values);
     return tabChoices(tabs, id).map((choice) => {
       const { label, action } = TAB_CHOICES[choice];
       return {

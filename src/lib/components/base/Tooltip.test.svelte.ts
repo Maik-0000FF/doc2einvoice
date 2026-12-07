@@ -11,6 +11,7 @@ import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Button from './Button.svelte';
+import { COVERING_ATTRIBUTE } from './overlay.ts';
 import TextField from './TextField.svelte';
 import Tooltip from './Tooltip.svelte';
 import { millisecondsOf } from '#lib/styles/time.ts';
@@ -156,6 +157,23 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
+  it('is not shown while a menu or the options of a list are open', () => {
+    const drawn = button();
+    const menu = document.createElement('div');
+    menu.setAttribute(COVERING_ATTRIBUTE, '');
+    document.body.append(menu);
+
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(false);
+
+    menu.remove();
+    pointer(drawn.wrapper, 'pointerleave');
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
+  });
+
   it('is never shown when the pointer leaves before the pause is over', () => {
     const drawn = button();
 
@@ -298,6 +316,8 @@ describe('Tooltip at a text field', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         value: 'RE-1',
         label: 'Invoice number',
         hint: HINT,
