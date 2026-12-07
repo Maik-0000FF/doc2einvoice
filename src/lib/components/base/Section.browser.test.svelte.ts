@@ -41,14 +41,17 @@ const HELP = {
   identifier: 'BG-16',
   paragraphs: ['Required in XRechnung.'],
 };
-
 /**
- * A form as wide as a desktop one, one as narrow as a column made small, and
- * one narrower than the title of the section alone.
+ * A form as wide as a desktop one; one as narrow as a column made small, where
+ * the title still fits whole beside the mark of the help and the button that
+ * discards, but the summary does not (narrower, the title itself would
+ * yield); and one narrower than the title alone.
  */
 const WIDE = 600;
 const NARROW = 300;
 const NARROWEST = 110;
+/** A form with room for a short summary beside the title, not for a long one. */
+const MIDDLE = 400;
 
 /** What a layout may be off by: a part of a pixel, as edges are rounded. */
 const SUBPIXEL = 0.5;
@@ -58,6 +61,13 @@ const SHOWN = 'overlay--shown';
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
+// The summary the section shows; a test makes it grow.
+let aside = $state(ASIDE);
+
+/** A summary of a draft with many more values, too long for a narrow line. */
+const LONGER = '12 with a value · 3 with a problem · 2 added by hand';
+/** One short enough for any line. */
+const SHORT = '1 with a value';
 
 /** Draws a section with a summary, a help and a button that discards, `width` wide. */
 async function draw(width: number): Promise<void> {
@@ -69,7 +79,9 @@ async function draw(width: number): Promise<void> {
     props: {
       key: `payment-${String(width)}`,
       title: TITLE,
-      aside: ASIDE,
+      get aside() {
+        return aside;
+      },
       help: HELP,
       discard: {
         label: 'Delete',
@@ -114,6 +126,7 @@ async function hintOnHover(): Promise<string | undefined> {
 }
 
 afterEach(async () => {
+  aside = ASIDE;
   await userEvent.unhover(document.body);
   if (component !== undefined) {
     void unmount(component);
@@ -170,5 +183,23 @@ describe('the heading of a section', () => {
   it('describes nothing beyond the name of its button', async () => {
     await draw(NARROW);
     expect(part('.control-section-toggle').hasAttribute('aria-describedby')).toBe(false);
+  });
+});
+
+describe('the heading of a section whose summary changes', () => {
+  it('measures again once the summary grows at the same width', async () => {
+    aside = SHORT;
+    await draw(MIDDLE);
+    expect(isCut(part('.section__aside'))).toBe(false);
+    expect(await hintOnHover()).toBeUndefined();
+    await userEvent.unhover(document.body);
+
+    aside = LONGER;
+    flushSync();
+    await tick();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    flushSync();
+    expect(isCut(part('.section__aside'))).toBe(true);
+    expect(await hintOnHover()).toContain(LONGER);
   });
 });

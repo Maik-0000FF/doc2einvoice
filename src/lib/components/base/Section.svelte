@@ -31,7 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // so that their lines end at the same place.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import type { Snippet } from 'svelte';
+  import { type Snippet, tick } from 'svelte';
 
   import Trash from '@lucide/svelte/icons/trash';
 
@@ -151,28 +151,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the title fits, the summary not      | the title whole, the summary cut  |
   // |                                      | short                             |
   // | the title alone does not fit         | the title cut short, no summary   |
-  let lineElement = $state<HTMLElement>();
+  // None before the line is drawn, and null once it is gone.
+  let lineElement = $state<HTMLElement | null>();
   let cut = $state(false);
   let titleYields = $state(false);
 
+  function measure(): void {
+    const line = lineElement;
+    if (line === undefined || line === null) {
+      return;
+    }
+    const titleText = line.querySelector<HTMLElement>(TITLE);
+    if (titleText !== null) {
+      // The whole title needs its own width from where it starts; the
+      // width it has now may be cut, the width of its text never is.
+      const start = titleText.getBoundingClientRect().left - line.getBoundingClientRect().left;
+      const end = line.clientWidth - Number.parseFloat(getComputedStyle(line).paddingRight);
+      titleYields = start + titleText.scrollWidth > end;
+    }
+    cut = [...line.querySelectorAll<HTMLElement>(CUTTABLE)].some(
+      (each) => each.scrollWidth > each.clientWidth,
+    );
+  }
+
+  // Measured again whenever the room of the line changes, and whenever its
+  // text does: a summary that grows while the draft is changed, or a title
+  // in another language, at the same width.
   $effect(() => {
     const line = lineElement;
-    if (line === undefined || typeof ResizeObserver === 'undefined') {
+    if (line === undefined || line === null || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
-    const measure = (): void => {
-      const title = line.querySelector<HTMLElement>(TITLE);
-      if (title !== null) {
-        // The whole title needs its own width from where it starts; the
-        // width it has now may be cut, the width of its text never is.
-        const start = title.getBoundingClientRect().left - line.getBoundingClientRect().left;
-        const end = line.clientWidth - Number.parseFloat(getComputedStyle(line).paddingRight);
-        titleYields = start + title.scrollWidth > end;
-      }
-      cut = [...line.querySelectorAll<HTMLElement>(CUTTABLE)].some(
-        (each) => each.scrollWidth > each.clientWidth,
-      );
-    };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(line);
@@ -182,6 +191,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
   // What the hint of a line cut short says: the title, and the summary below.
   const hint = $derived(aside === undefined ? title : `${title}\n${aside}`);
+  // The text the line was measured with last; another text is measured once
+  // it is drawn.
+  let measuredText: string | undefined;
+  $effect(() => {
+    if (hint !== measuredText) {
+      measuredText = hint;
+      void tick().then(measure);
+    }
+  });
   let root = $state<HTMLElement>();
   // Open until the user closes it, and again once it is opened from outside.
   const open = $derived(sectionOpen(key));
