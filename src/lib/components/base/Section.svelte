@@ -31,7 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // so that their lines end at the same place.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import type { Snippet } from 'svelte';
+  import { type Snippet, tick } from 'svelte';
 
   import Trash from '@lucide/svelte/icons/trash';
 
@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import FieldHelp from './FieldHelp.svelte';
   import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
+  import Tooltip from './Tooltip.svelte';
 
   const {
     key,
@@ -134,8 +135,75 @@ SPDX-License-Identifier: GPL-3.0-or-later
     children: Snippet;
   } = $props();
 
+  /** The parts of the line that are cut short where room lacks. */
+  const TITLE = '.section__title';
+  const CUTTABLE = '.section__title, .section__aside';
+
   const id = $props.id();
   let headElement = $state<HTMLElement>();
+  // The line of the heading, whether it cut its title or summary short
+  // (only then does its hint say them in full), and whether the title alone
+  // is wider than the line, so that the summary goes and the title yields.
+  //
+  // | Room of the line                     | Shown                             |
+  // | ------------------------------------ | --------------------------------- |
+  // | title and summary fit                | both whole                        |
+  // | the title fits, the summary not      | the title whole, the summary cut  |
+  // |                                      | short                             |
+  // | the title alone does not fit         | the title cut short, no summary   |
+  // None before the line is drawn, and null once it is gone.
+  let lineElement = $state<HTMLElement | null>();
+  let cut = $state(false);
+  let titleYields = $state(false);
+
+  function measure(): void {
+    const line = lineElement;
+    if (line === undefined || line === null) {
+      return;
+    }
+    const titleText = line.querySelector<HTMLElement>(TITLE);
+    if (titleText !== null) {
+      // The whole title needs its own width from where it starts; the
+      // width it has now may be cut, the width of its text never is.
+      const start = titleText.getBoundingClientRect().left - line.getBoundingClientRect().left;
+      const end = line.clientWidth - Number.parseFloat(getComputedStyle(line).paddingRight);
+      titleYields = start + titleText.scrollWidth > end;
+    }
+    // A title that yields is cut short, also while this measuring still sees
+    // it whole: it is cut only once the line is drawn for it to yield.
+    cut =
+      titleYields ||
+      [...line.querySelectorAll<HTMLElement>(CUTTABLE)].some(
+        (each) => each.scrollWidth > each.clientWidth,
+      );
+  }
+
+  // Measured again whenever the room of the line changes, and whenever its
+  // text does: a summary that grows while the draft is changed, or a title
+  // in another language, at the same width.
+  $effect(() => {
+    const line = lineElement;
+    if (line === undefined || line === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(line);
+    return () => {
+      watch.disconnect();
+    };
+  });
+  // What the hint of a line cut short says: the title, and the summary below.
+  const hint = $derived(aside === undefined ? title : `${title}\n${aside}`);
+  // The text the line was measured with last; another text is measured once
+  // it is drawn.
+  let measuredText: string | undefined;
+  $effect(() => {
+    if (hint !== measuredText) {
+      measuredText = hint;
+      void tick().then(measure);
+    }
+  });
   let root = $state<HTMLElement>();
   // Open until the user closes it, and again once it is opened from outside.
   const open = $derived(sectionOpen(key));
@@ -159,24 +227,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
 >
   <div class="section__head" bind:this={headElement}>
     <svelte:element this={heading} class="section__heading">
-      <button
-        class="control-section-toggle"
-        data-control="item"
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onfocus={onenter}
-        onclick={() => {
-          setSectionOpen(key, !open);
-        }}
-      >
-        <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
-        <span class="section__title" id="{id}-title">{title}</span>
-        <span class="section__rule"></span>
-        {#if aside !== undefined}
-          <span class="section__aside">{aside}</span>
-        {/if}
-      </button>
+      <!-- The hint is for the eye alone: the button is named by its whole
+           text already, also where the line shows it cut short, so it
+           describes nothing more to assistive technology. -->
+      <Tooltip text={hint} wide atPointer quiet={!cut}>
+        <button
+          class="control-section-toggle"
+          class:control-section-toggle--narrow={titleYields}
+          data-control="item"
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onfocus={onenter}
+          onclick={() => {
+            setSectionOpen(key, !open);
+          }}
+          bind:this={lineElement}
+        >
+          <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
+          <span class="section__title" id="{id}-title">{title}</span>
+          <span class="section__rule"></span>
+          {#if aside !== undefined}
+            <span class="section__aside">{aside}</span>
+          {/if}
+        </button>
+      </Tooltip>
     </svelte:element>
     {#if help !== undefined}
       <FieldHelp
@@ -233,7 +308,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .section__heading {
-    display: flex;
+    display: block;
     flex: 1;
     min-width: 0;
     margin: 0;
@@ -252,30 +327,54 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: var(--icon-size-mark);
   }
 
+  /* The line of the heading keeps to its room: what does not fit is cut
+     within it, so that it never runs over the mark of the help or the
+     button that discards the section beside it. */
   .control-section-toggle {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    flex: 1;
+    width: 100%;
     min-width: 0;
     height: var(--section-height);
     padding: 0 var(--space-xs);
+    overflow: hidden;
     border-style: none;
     border-radius: var(--radius-sm);
     text-align: start;
   }
 
+  /* Title and summary are cut short with "…" where room lacks, the hint of
+     the line then saying both in full. The rule between them goes first,
+     the summary next; the title stays whole, and yields only where it alone
+     is wider than the line: the summary is gone then. */
   .section__title,
   .section__aside {
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .section__title {
+    flex: none;
     font-weight: var(--font-weight-bold);
     letter-spacing: var(--section-tracking);
     text-transform: uppercase;
+  }
+
+  .section__aside {
+    flex: 0 1 auto;
+  }
+
+  .control-section-toggle--narrow .section__title {
+    flex: 0 1 auto;
+  }
+
+  .control-section-toggle--narrow .section__aside {
+    display: none;
   }
 
   .control-section-toggle :global(.app-icon) {
