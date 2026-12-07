@@ -215,6 +215,8 @@
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
+  /* The room around the text of an entry of a menu or an option of a list. */
+  --menu-item-padding: var(--space-xs) var(--space-md);
   /* A scroll bar takes its own room beside what scrolls (base.css): this
      wide, its thumb inset from the edges. */
   --scrollbar-size: 10px;

@@ -83,9 +83,12 @@ export function placeOver(
   return { left, top, height, above };
 }
 
+/** What the user scrolls with, as against the program scrolling: the wheel and a swipe. */
+export const SCROLLED_BY_USER = ['wheel', 'touchmove'] as const;
+
 /** Why an overlay closes, and whether the focus goes back to where it was opened. */
 export interface Closing {
-  readonly why: 'beside' | 'blur' | 'focus-left' | 'escape';
+  readonly why: 'beside' | 'blur' | 'focus-left' | 'escape' | 'scrolled';
   /** The focus goes back to the element that opened it: only after Escape. */
   readonly back: boolean;
 }

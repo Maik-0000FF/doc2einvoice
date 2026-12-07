@@ -3,7 +3,8 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one box over the content: the list of a menu, a hint, a help popover.
+  // The one box over the content: the list of a menu, the options of a
+  // choice list, a hint, a help popover.
   // Each of them is this element, so how such a box looks, on which layer it
   // lies, where it stands beside the element it belongs to (its anchor) and
   // what closes it are set here and nowhere else. What it holds, and what
@@ -16,9 +17,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                  | 0, 0; what is in it can take the focus   |
   // | no room for it below the anchor                  | shown above it                           |
   // | it would reach past the right edge of the window | moved left until it fits                 |
+  // | the options of a choice list                     | at least as wide as their list           |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | the wheel turned or a swipe behind an open menu  | closes, the focus staying where it is;   |
+  // | or the options of a list, with `onclose`         | the program scrolling does not close it  |
   // | its content scrolls                              | stays where it stands; the content keeps |
   // |                                                  | where it was scrolled to                 |
+  // | its content is scrolled past its end             | nothing behind it scrolls on             |
   // | a scrolled area ends below the anchor            | not cut off: it stands in the window     |
   // | the window, the frame or its anchor change size  | placed again                             |
   // | a menu or popover fits neither below nor above   | on the side with more room, cut to that  |
@@ -45,7 +50,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
 
-  import { type Align, type Closing, closeOnLeave, type Placed, placeOver } from './overlay.ts';
+  import {
+    type Align,
+    type Closing,
+    closeOnLeave,
+    type Placed,
+    placeOver,
+    SCROLLED_BY_USER,
+  } from './overlay.ts';
   import { scrollArea } from './scroll-area.ts';
 
   let {
@@ -63,7 +75,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ...rest
   }: {
     /** What it is: which layer it lies on, and how it looks. */
-    kind: 'menu' | 'popover' | 'tooltip';
+    kind: 'menu' | 'list' | 'popover' | 'tooltip';
     open: boolean;
     /** The element it stands beside. */
     anchor: HTMLElement | undefined;
@@ -107,6 +119,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const to = anchor;
     const cut = cuts;
+    const fits = kind === 'list';
     const measure = (): void => {
       // The cut is taken off to measure the frame's own height; the content
       // keeps where it was scrolled to, which the browser would otherwise
@@ -116,6 +129,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       const content: HTMLElement | null | undefined = element;
       const scrolled = content instanceof HTMLElement ? content.scrollTop : 0;
       box.style.maxHeight = '';
+      if (fits) {
+        box.style.minWidth = `${String(to.offsetWidth)}px`;
+      }
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
       const placed = placeOver(
@@ -133,10 +149,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       place = { ...placed, top: placed.top - gap };
     };
-    // Scrolling within the frame moves nothing it stands beside.
+    // Scrolling within the frame moves nothing it stands beside, and every
+    // other scrolling moves the frame along with its anchor. The user
+    // turning the wheel or swiping behind an open menu or list closes it
+    // instead, as in common programs; scrolling by the program itself, such
+    // as a view that keeps its page, does not.
+    const outside = (event: Event): boolean =>
+      !(event.target instanceof Node && box.contains(event.target));
     const onscroll = (event: Event): void => {
-      if (!(event.target instanceof Node && box.contains(event.target))) {
+      if (outside(event)) {
         measure();
+      }
+    };
+    const closes = kind === 'menu' || kind === 'list' ? onclose : undefined;
+    const onturn = (event: Event): void => {
+      if (closes !== undefined && outside(event)) {
+        closes({ why: 'scrolled', back: false });
       }
     };
 
@@ -148,10 +176,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sizes?.observe(to);
     window.addEventListener('scroll', onscroll, { capture: true, passive: true });
     window.addEventListener('resize', measure);
+    for (const turn of SCROLLED_BY_USER) {
+      window.addEventListener(turn, onturn, { capture: true, passive: true });
+    }
     return () => {
       sizes?.disconnect();
       window.removeEventListener('scroll', onscroll, { capture: true });
       window.removeEventListener('resize', measure);
+      for (const turn of SCROLLED_BY_USER) {
+        window.removeEventListener(turn, onturn, { capture: true });
+      }
     };
   });
 
@@ -229,6 +263,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
     margin: 0;
     list-style: none;
+    /* Scrolling within keeps to the box, also at its ends, as in the lists
+       and menus of common programs: nothing behind it scrolls on. */
+    overscroll-behavior: contain;
   }
 
   .overlay--menu {
@@ -238,8 +275,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-shadow: var(--menu-shadow);
   }
 
-  .overlay__content--menu {
+  .overlay__content--menu,
+  .overlay__content--list {
     padding: var(--space-xs) 0;
+  }
+
+  /* The options of a choice list: as a menu, and as wide as their list at
+     least, which is set where the box is placed. */
+  .overlay--list {
+    z-index: var(--layer-menu);
+    margin-top: var(--space-xxs);
+    box-shadow: var(--menu-shadow);
   }
 
   .overlay--popover {

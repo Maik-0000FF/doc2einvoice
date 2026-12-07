@@ -181,24 +181,33 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
-  it('is not held by the focus a click gives, and goes when the pointer leaves', () => {
+  it('goes at once on a press of the pointer, and stays gone until the pointer comes again', () => {
     const drawn = button();
 
     pointer(drawn.wrapper, 'pointerenter');
-    pointer(drawn.control, 'pointerdown');
-    focus(drawn.control, 'focusin');
     wait(HOVER_PAUSE);
     expect(shown(drawn)).toBe(true);
-    pointer(drawn.wrapper, 'pointerleave');
-
+    pointer(drawn.control, 'pointerdown');
     expect(shown(drawn)).toBe(false);
+    // Neither the focus of the click nor resting longer brings it back.
+    focus(drawn.control, 'focusin');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(false);
+
+    focus(drawn.control, 'focusout', document.body);
+    pointer(drawn.wrapper, 'pointerleave');
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
   });
 
   it('is shown for a later keyboard focus after a click that brought no focus', () => {
     const drawn = button();
 
+    pointer(drawn.wrapper, 'pointerenter');
     pointer(drawn.hint, 'pointerdown');
     pointer(drawn.hint, 'pointerup');
+    pointer(drawn.wrapper, 'pointerleave');
     focus(drawn.control, 'focusin');
     wait(FOCUS_PAUSE);
 

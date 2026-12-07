@@ -92,6 +92,8 @@ import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
+import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
@@ -961,18 +963,26 @@ describe('InvoiceDraft and the scheme of a value', () => {
     read: null,
     problems: ['missing'],
   };
-  const schemeChoice = (): HTMLSelectElement | null =>
-    target.querySelector<HTMLSelectElement>(
-      `select[aria-label^="${i18n.t('draft.scheme.label', { term: 'BT-49' })}"]`,
+  const schemeChoice = (): HTMLButtonElement | null =>
+    target.querySelector<HTMLButtonElement>(
+      `[${SELECT_ATTRIBUTE}][aria-label^="${i18n.t('draft.scheme.label', { term: 'BT-49' })}"]`,
     );
 
-  async function choose(control: HTMLSelectElement, value: string): Promise<void> {
-    control.value = value;
-    control.dispatchEvent(new Event('change', { bubbles: true }));
-    flushSync();
-    await tick();
+  async function choose(control: HTMLButtonElement, value: string): Promise<void> {
+    await chooseIn(control, value);
     await vi.runAllTimersAsync();
     flushSync();
+  }
+
+  /** The options of the choice of a scheme, opened to read them. */
+  function schemeOptions(): HTMLElement[] {
+    const control = schemeChoice();
+    if (control === null) {
+      return [];
+    }
+    control.click();
+    flushSync();
+    return optionsOf(control);
   }
 
   async function drawWith(slot: DraftSlot): Promise<void> {
@@ -985,10 +995,11 @@ describe('InvoiceDraft and the scheme of a value', () => {
 
   it('offers the schemes of its list before the value, the common ones first and named', async () => {
     await drawWith(ADDRESS);
-    const options = [...(schemeChoice()?.options ?? [])].map((option) => option.value);
+    const shown = schemeOptions();
+    const options = shown.map((option) => option.dataset['value']);
     expect(options.slice(0, 3)).toEqual(['', 'EM', '0204']);
     expect(options).toContain('9930');
-    expect(schemeChoice()?.options[1]?.textContent).toBe(
+    expect(shown[1]?.textContent.trim()).toBe(
       i18n.t('draft.scheme.named', {
         code: 'EM',
         name: i18n.t('draft.scheme.electronicAddress.EM'),
