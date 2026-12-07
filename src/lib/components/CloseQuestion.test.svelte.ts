@@ -16,7 +16,7 @@ const NAME = 'invoice-2026-12.pdf';
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
-let asked = $state<readonly string[]>();
+let asked = $state<readonly { key: number; name: string }[]>();
 // What was answered, in order.
 let answered: string[];
 
@@ -46,11 +46,17 @@ beforeEach(() => {
       get asked() {
         return asked;
       },
-      set asked(next: readonly string[] | undefined) {
+      set asked(next: readonly { key: number; name: string }[] | undefined) {
         asked = next;
       },
-      onsave: () => {
-        answered.push('save');
+      onsave: (keys: readonly number[]) => {
+        answered.push(`save ${keys.join(' ')}`);
+      },
+      onsaverow: (key: number) => {
+        answered.push(`save row ${String(key)}`);
+      },
+      ondiscardrow: (key: number) => {
+        answered.push(`discard row ${String(key)}`);
       },
       ondiscard: () => {
         answered.push('discard');
@@ -74,29 +80,29 @@ afterEach(() => {
 describe('CloseQuestion', () => {
   it('asks only while a draft is named, by its name', () => {
     expect(dialog()).toBeNull();
-    asked = [NAME];
+    asked = [{ key: 1, name: NAME }];
     flushSync();
     expect(dialog()?.textContent).toContain(i18n.t('app.closeDraft.title', { name: NAME }));
   });
 
   it('saves by Save, and is gone', () => {
-    asked = [NAME];
+    asked = [{ key: 1, name: NAME }];
     flushSync();
     press(i18n.t('app.closeDraft.save'));
-    expect(answered).toEqual(['save']);
+    expect(answered).toEqual(['save 1']);
     expect(asked).toBeUndefined();
   });
 
   it('saves by Enter while the focus rests on the question itself', () => {
-    asked = [NAME];
+    asked = [{ key: 1, name: NAME }];
     flushSync();
     dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     flushSync();
-    expect(answered).toEqual(['save']);
+    expect(answered).toEqual(['save 1']);
   });
 
   it("goes on without saving by Don't save", () => {
-    asked = [NAME];
+    asked = [{ key: 1, name: NAME }];
     flushSync();
     press(i18n.t('app.closeDraft.discard'));
     expect(answered).toEqual(['discard']);
@@ -104,7 +110,7 @@ describe('CloseQuestion', () => {
   });
 
   it("sets Don't save apart on the left, then Cancel before Save, on every system", () => {
-    asked = [NAME];
+    asked = [{ key: 1, name: NAME }];
     flushSync();
     const start = document.querySelector('dialog[open] .dialog__actions-start');
     expect(start?.textContent.trim()).toBe(i18n.t('app.closeDraft.discard'));
@@ -118,22 +124,47 @@ describe('CloseQuestion', () => {
     ]);
   });
 
-  it('lists several drafts once, and saves them all by Save all', () => {
+  it('lists several drafts, ticked, and saves only those still ticked', () => {
     const other = 'invoice-2026-11.pdf';
-    asked = [NAME, other];
+    asked = [
+      { key: 1, name: NAME },
+      { key: 2, name: other },
+    ];
     flushSync();
-    const text = dialog()?.textContent ?? '';
-    expect(text).toContain(i18n.t('app.closeDrafts.title', { count: 2 }));
-    expect(
-      [...document.querySelectorAll('dialog[open] li')].map((each) => each.textContent),
-    ).toEqual([NAME, other]);
-    press(i18n.t('app.closeDrafts.save'));
-    expect(answered).toEqual(['save']);
+    expect(dialog()?.textContent).toContain(i18n.t('app.closeDrafts.title', { count: 2 }));
+    const ticks = [
+      ...document.querySelectorAll<HTMLButtonElement>('dialog[open] [role="checkbox"]'),
+    ];
+    expect(ticks.map((each) => each.getAttribute('aria-checked'))).toEqual(['true', 'true']);
+    ticks[1]?.click();
+    flushSync();
+    const save = [
+      ...document.querySelectorAll<HTMLButtonElement>('dialog[open] .dialog__actions button'),
+    ].at(-1);
+    save?.click();
+    flushSync();
+    expect(answered).toEqual(['save 1']);
     expect(asked).toBeUndefined();
   });
 
+  it('saves or discards a single row at once, and keeps asking', () => {
+    asked = [
+      { key: 1, name: NAME },
+      { key: 2, name: 'invoice-2026-11.pdf' },
+    ];
+    flushSync();
+    press(i18n.t('app.closeDrafts.discardRow'));
+    const rowSave = document.querySelector<HTMLButtonElement>(
+      'dialog[open] .close-question__row button.control-button--small',
+    );
+    rowSave?.click();
+    flushSync();
+    expect(answered).toEqual(['discard row 1', 'save row 1']);
+    expect(asked).toHaveLength(2);
+  });
+
   it('reports Cancel, and nothing else', () => {
-    asked = [NAME];
+    asked = [{ key: 1, name: NAME }];
     flushSync();
     press(i18n.t('app.closeDraft.cancel'));
     expect(answered).toEqual(['cancel']);

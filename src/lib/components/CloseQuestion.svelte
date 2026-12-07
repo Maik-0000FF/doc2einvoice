@@ -8,52 +8,87 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // in one order on every system: "Cancel" before "Save", as the guidelines
   // of GNOME set a cancelling button before the one that does the work, and
   // "Don't save" apart on the left, away from the two that lose nothing, as
-  // the earlier guidelines of Apple set it.
+  // the earlier guidelines of Apple set it. Several drafts are listed one row
+  // each, as the model lists them: a tick that says whether it is saved, all
+  // ticked at first, and two buttons that save or discard that one at once.
   //
   // | Done                                   | The question, and its owner     |
   // | -------------------------------------- | ------------------------------- |
-  // | one name is given                      | shown, naming that draft        |
-  // | several names are given                | shown, listing them; "Save"     |
-  // |                                        | saves them all                  |
-  // | "Save", or Enter                       | gone; the owner saves, and goes |
-  // |                                        | on only once all are saved      |
+  // | one draft is given                     | shown, naming that draft        |
+  // | several drafts are given               | shown, a row for each, ticked   |
+  // | "Save", or Enter                       | gone; the owner saves the       |
+  // |                                        | ticked ones and loses the rest  |
+  // | "Save" or "Don't save" of a row        | the owner saves or discards     |
+  // |                                        | that one; it asks again about   |
+  // |                                        | those left                      |
   // | "Don't save"                           | gone; the owner goes on, the    |
   // |                                        | changes lost                    |
   // | "Cancel", Escape, the ×                | gone; the owner does nothing    |
+  import { SvelteSet } from 'svelte/reactivity';
+
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
   import Button from './base/Button.svelte';
+  import Checkbox from './base/Checkbox.svelte';
   import Dialog from './base/Dialog.svelte';
   import Note from './base/Note.svelte';
+
+  /** A draft asked about. */
+  interface Asked {
+    readonly key: number;
+    readonly name: string;
+  }
 
   let {
     asked = $bindable(),
     onsave,
+    onsaverow,
+    ondiscardrow,
     ondiscard,
     oncancel,
   }: {
-    /** The names of the drafts asked about; none while nothing is asked. */
-    asked?: readonly string[] | undefined;
-    /** The user said to save the drafts first. */
-    onsave: () => void;
+    /** The drafts asked about; none while nothing is asked. */
+    asked?: readonly Asked[] | undefined;
+    /** The user said to save the drafts named, and to lose the others. */
+    onsave: (keys: readonly number[]) => void;
+    /** The user said to save the draft named now. */
+    onsaverow: (key: number) => void;
+    /** The user said to lose the changes of the draft named. */
+    ondiscardrow: (key: number) => void;
     /** The user said to go on without saving. */
     ondiscard: () => void;
     /** The user cancelled: by its button, Escape or the ×. */
     oncancel: () => void;
   } = $props();
 
+  // The drafts not ticked; a draft asked about is ticked unless unticked.
+  const unticked = new SvelteSet<number>();
+
   // One draft is named in the title; several are listed below it.
   const several = $derived(asked !== undefined && asked.length > 1);
   const title = $derived(
     several
       ? i18n.t('app.closeDrafts.title', { count: asked?.length ?? 0 })
-      : i18n.t('app.closeDraft.title', { name: asked?.[0] ?? '' }),
+      : i18n.t('app.closeDraft.title', { name: asked?.[0]?.name ?? '' }),
   );
+
+  /** The drafts ticked to be saved. */
+  function ticked(): number[] {
+    return (asked ?? []).map((each) => each.key).filter((key) => !unticked.has(key));
+  }
 
   /** Closes the question, then does what was chosen. */
   function answer(then: () => void): void {
     asked = undefined;
+    unticked.clear();
     then();
+  }
+
+  function save(): void {
+    const keys = ticked();
+    answer(() => {
+      onsave(keys);
+    });
   }
 </script>
 
@@ -62,23 +97,55 @@ SPDX-License-Identifier: GPL-3.0-or-later
     () => asked !== undefined,
     (open) => {
       if (!open && asked !== undefined) {
-        asked = undefined;
-        oncancel();
+        answer(oncancel);
       }
     }
   }
   {title}
   closeLabel={i18n.t('app.closeDraft.cancel')}
-  onenter={() => {
-    answer(onsave);
-  }}
+  onenter={save}
 >
   {#if several}
-    <ul class="close-question__names">
-      {#each asked ?? [] as name, at (at)}
-        <li>{name}</li>
+    <div class="close-question__rows">
+      {#each asked ?? [] as draft (draft.key)}
+        <div class="close-question__row">
+          <Checkbox
+            label={draft.name}
+            bind:checked={
+              () => !unticked.has(draft.key),
+              (on: boolean) => {
+                if (on) {
+                  unticked.delete(draft.key);
+                } else {
+                  unticked.add(draft.key);
+                }
+              }
+            }
+          />
+          <span class="close-question__row-actions">
+            <Button
+              size="small"
+              hint={i18n.t('app.closeDrafts.saveRowHint', { name: draft.name })}
+              onclick={() => {
+                onsaverow(draft.key);
+              }}
+            >
+              {i18n.t('app.closeDraft.save')}
+            </Button>
+            <Button
+              size="small"
+              hint={i18n.t('app.closeDrafts.discardRowHint', { name: draft.name })}
+              onclick={() => {
+                unticked.delete(draft.key);
+                ondiscardrow(draft.key);
+              }}
+            >
+              {i18n.t('app.closeDrafts.discardRow')}
+            </Button>
+          </span>
+        </div>
       {/each}
-    </ul>
+    </div>
   {/if}
   <Note tone="warning">{i18n.t('app.closeDraft.text')}</Note>
   {#snippet actionsStart()}
@@ -98,20 +165,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     >
       {i18n.t('app.closeDraft.cancel')}
     </Button>
-    <Button
-      emphasis="primary"
-      onclick={() => {
-        answer(onsave);
-      }}
-    >
-      {i18n.t(several ? 'app.closeDrafts.save' : 'app.closeDraft.save')}
+    <Button emphasis="primary" onclick={save}>
+      {i18n.t('app.closeDraft.save')}
     </Button>
   {/snippet}
 </Dialog>
 
 <style>
-  .close-question__names {
-    margin: 0;
-    padding-left: var(--space-lg);
+  .close-question__rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+  }
+
+  .close-question__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+  }
+
+  .close-question__row-actions {
+    display: flex;
+    flex: none;
+    gap: var(--space-xs);
   }
 </style>

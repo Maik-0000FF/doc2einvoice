@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
+  import TabPanel from '#lib/components/base/TabPanel.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import StartPage from '#lib/components/StartPage.svelte';
@@ -250,6 +251,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function showTab(id: number): void {
     tabs = shown(tabs, id);
     startAsked = false;
+    openError = undefined;
   }
 
   /** Opens a tab for a document just read or checked, after the one shown. */
@@ -451,46 +453,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
-  // The names of the drafts whose changes are asked about; none while
-  // nothing is.
-  let closeAsked = $state<readonly string[]>();
-  // What waits for the answer to that question; none while nothing is asked.
-  let leaving: LeaveGuard | undefined;
+  // The drafts whose changes are asked about, by their identifiers and
+  // names; none while nothing is.
+  let closeAsked = $state<readonly { key: number; name: string }[]>();
+  // What waits for the answer to that question (leave.ts).
+  const leaving = new LeaveGuard((keys) => {
+    closeAsked =
+      keys.length === 0
+        ? undefined
+        : keys.map((key) => ({
+            key,
+            name: tabs.list.find((tab) => tab.id === key)?.openName ?? '',
+          }));
+  });
 
   /**
    * Does `then`, which lets go of the drafts named, unless one of them has
    * changes that are not saved: the user is asked first, once for all of
-   * them (leave.ts). What is typed and not sent yet is sent before.
+   * them. A draft is shown while it is saved, as a dialog may ask where.
    */
   async function unlessLost(ids: readonly number[], then: () => void): Promise<void> {
-    const parts = ids
-      .map((id) => ({ id, part: draftParts[id] }))
-      .filter((each): each is { id: number; part: DraftActions } => each.part !== undefined);
-    const changed = (): typeof parts => parts.filter((each) => each.part.changed());
-    const guard = new LeaveGuard({
-      settle: async () => {
-        for (const each of parts) {
-          await each.part.settle();
-        }
-      },
-      changed: () => changed().length > 0,
-      ask: () => {
-        closeAsked = changed().map(
-          (each) => tabs.list.find((tab) => tab.id === each.id)?.openName ?? '',
-        );
-      },
-      save: async () => {
-        for (const each of changed()) {
-          showTab(each.id);
-          if (!(await each.part.save(false))) {
-            return false;
-          }
-        }
-        return true;
-      },
+    const stakes = ids.flatMap((id) => {
+      const part = draftParts[id];
+      return part === undefined
+        ? []
+        : [
+            {
+              key: id,
+              settle: () => part.settle(),
+              changed: () => part.changed(),
+              save: async () => {
+                showTab(id);
+                return part.save(false);
+              },
+            },
+          ];
     });
-    leaving = guard;
-    await guard.unlessLost(then);
+    await leaving.unlessLost(stakes, then);
   }
 
   /** Closes the tab of the document named; a draft with changes asks first. */
@@ -506,6 +505,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         checkParts[id]?.close();
       }
       tabs = closed(tabs, id);
+      openError = undefined;
     });
   }
 
@@ -670,32 +670,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#if openError !== undefined && !startShown}
         <Note tone="danger" size="body" long role="alert">{openError}</Note>
       {/if}
-      {#each tabs.list as tab (tab.id)}
-        <div class="tab" class:tab--hidden={tab.id !== tabs.active}>
-          {#if tab.kind === 'draft'}
-            <InvoiceDraft
-              bind:this={draftParts[tab.id]}
-              initial={tab.initial}
-              bind:pdfShown={tab.pdfShown}
-              bind:outlineRoom={tab.outlineRoom}
-              bind:showing={tab.showing}
-              bind:openName={tab.openName}
-              bind:unsaved={tab.unsaved}
-              bind:standard={tab.standard}
-              bind:status={tab.status}
-              bind:additions={tab.additions}
-              covered={startShown || tab.id !== tabs.active}
-            />
-          {:else}
-            <InvoiceCheck
-              bind:this={checkParts[tab.id]}
-              id={tab.id}
-              initial={tab.initial}
-              bind:openName={tab.openName}
-            />
-          {/if}
-        </div>
-      {/each}
+      <div class="tabs">
+        {#each tabs.list as tab (tab.id)}
+          <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+            {#if tab.kind === 'draft'}
+              <InvoiceDraft
+                bind:this={draftParts[tab.id]}
+                initial={tab.initial}
+                bind:pdfShown={tab.pdfShown}
+                bind:outlineRoom={tab.outlineRoom}
+                bind:showing={tab.showing}
+                bind:openName={tab.openName}
+                bind:unsaved={tab.unsaved}
+                bind:standard={tab.standard}
+                bind:status={tab.status}
+                bind:additions={tab.additions}
+                covered={startShown || tab.id !== tabs.active}
+              />
+            {:else}
+              <InvoiceCheck
+                bind:this={checkParts[tab.id]}
+                id={tab.id}
+                initial={tab.initial}
+                bind:openName={tab.openName}
+              />
+            {/if}
+          </TabPanel>
+        {/each}
+      </div>
     </main>
     <!-- The state of the draft seen: its problems as a menu that leads to
          each, or, where there are none, what becomes of it. -->
@@ -730,14 +732,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <SettingsDialog bind:open={settingsOpen} />
   <CloseQuestion
     bind:asked={closeAsked}
-    onsave={() => {
-      void leaving?.save();
+    onsave={(keys: readonly number[]) => {
+      void leaving.save(keys);
+    }}
+    onsaverow={(key: number) => {
+      void leaving.saveOne(key);
+    }}
+    ondiscardrow={(key: number) => {
+      leaving.discardOne(key);
     }}
     ondiscard={() => {
-      leaving?.discard();
+      leaving.discard();
     }}
     oncancel={() => {
-      leaving?.cancel();
+      leaving.cancel();
     }}
   />
 {:catch error}
@@ -766,19 +774,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* A tab takes the room of the work, as the work did before tabs. */
-  .tab {
-    display: flex;
+  /* The tabs lie on each other in one cell, and take the room of the work,
+     as the work did before tabs. */
+  .tabs {
+    display: grid;
     flex: 1 1 auto;
-    flex-direction: column;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     width: 100%;
     min-height: 0;
-  }
-
-  /* The tabs not shown stay loaded, so that each keeps its view. */
-  .tab--hidden {
-    display: none;
   }
 
   /* Below the start page the work holds only its notes, if any. */
