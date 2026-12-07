@@ -3,7 +3,8 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one box over the content: the list of a menu, a hint, a help popover.
+  // The one box over the content: the list of a menu, the options of a
+  // choice list, a hint, a help popover.
   // Each of them is this element, so how such a box looks, on which layer it
   // lies, where it stands beside the element it belongs to (its anchor) and
   // what closes it are set here and nowhere else. What it holds, and what
@@ -16,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                  | 0, 0; what is in it can take the focus   |
   // | no room for it below the anchor                  | shown above it                           |
   // | it would reach past the right edge of the window | moved left until it fits                 |
+  // | the options of a choice list                     | at least as wide as their list           |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
   // | its content scrolls                              | stays where it stands; the content keeps |
   // |                                                  | where it was scrolled to                 |
@@ -63,7 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ...rest
   }: {
     /** What it is: which layer it lies on, and how it looks. */
-    kind: 'menu' | 'popover' | 'tooltip';
+    kind: 'menu' | 'list' | 'popover' | 'tooltip';
     open: boolean;
     /** The element it stands beside. */
     anchor: HTMLElement | undefined;
@@ -107,6 +109,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const to = anchor;
     const cut = cuts;
+    const fits = kind === 'list';
     const measure = (): void => {
       // The cut is taken off to measure the frame's own height; the content
       // keeps where it was scrolled to, which the browser would otherwise
@@ -116,6 +119,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       const content: HTMLElement | null | undefined = element;
       const scrolled = content instanceof HTMLElement ? content.scrollTop : 0;
       box.style.maxHeight = '';
+      if (fits) {
+        box.style.minWidth = `${String(to.offsetWidth)}px`;
+      }
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
       const placed = placeOver(
@@ -238,8 +244,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-shadow: var(--menu-shadow);
   }
 
-  .overlay__content--menu {
+  .overlay__content--menu,
+  .overlay__content--list {
     padding: var(--space-xs) 0;
+  }
+
+  /* The options of a choice list: as a menu, and as wide as their list at
+     least, which is set where the box is placed. */
+  .overlay--list {
+    z-index: var(--layer-menu);
+    margin-top: var(--space-xxs);
+    box-shadow: var(--menu-shadow);
   }
 
   .overlay--popover {

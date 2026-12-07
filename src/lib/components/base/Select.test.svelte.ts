@@ -11,13 +11,27 @@
 // | disables the list, enables it again unchanged  | the choice          | the old value    |
 // | disables the list, takes it over, enables it   | the choice          | the choice       |
 // | changes the value without a choice being made  | -                   | the new value    |
-// | a value that is no option (only a script can   | -                   | not reported,    |
-// | put one into the list)                         |                     | the old value    |
+// | the value shown chosen again                   | -                   | not reported,    |
+// |                                                |                     | the old value    |
+//
+// How it is operated, after the ARIA pattern "select-only combobox" (the
+// keys themselves are tested in select.test.ts):
+//
+// | What happens                         | The list                                |
+// | ------------------------------------ | --------------------------------------- |
+// | click on the list                    | opens, the option chosen marked         |
+// | click on it again                    | closes                                  |
+// | ArrowDown, then ArrowDown and Enter  | opens, chooses the next, focus back     |
+// | Escape while open                    | closes, nothing chosen, the key goes no |
+// |                                      | further                                 |
+// | disabled while open                  | closes                                  |
+// | disabled, a click                    | stays closed                            |
 
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import Select from './Select.svelte';
+import { chooseIn, optionsOf, selectIn } from './select-testing.ts';
 
 // `mount` does not carry the type parameter of a component, so its values are
 // plain strings here.
@@ -30,7 +44,6 @@ const OPTIONS: readonly { value: Fruit; label: string }[] = [
 
 const OLD: Fruit = 'apple';
 const CHOICE: Fruit = 'pear';
-const NO_OPTION = 'plum';
 
 interface Owner {
   value: Fruit;
@@ -44,7 +57,7 @@ let component: ReturnType<typeof mount> | undefined;
 let reported: Fruit[];
 
 // Draws the list for an owner whose value and state each case changes.
-function setup(): { control: HTMLSelectElement; owner: Owner } {
+function setup(): { control: HTMLButtonElement; owner: Owner } {
   const owner: Owner = $state({ value: OLD, disabled: false, answer: () => undefined });
   component = mount(Select, {
     target,
@@ -64,22 +77,17 @@ function setup(): { control: HTMLSelectElement; owner: Owner } {
     },
   });
   flushSync();
-  const control = target.querySelector('select');
-  if (control === null) {
-    throw new Error('the list was not drawn');
-  }
-  return { control, owner };
+  return { control: selectIn(target), owner };
 }
 
-// Chooses as the user would, then waits until the list has settled.
-async function choose(control: HTMLSelectElement, value: string): Promise<void> {
-  control.value = value;
-  // As in a browser, the event rises to the document, where Svelte listens.
-  control.dispatchEvent(new Event('change', { bubbles: true }));
+function press(control: HTMLElement, key: string): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  control.dispatchEvent(event);
   flushSync();
-  await tick();
-  flushSync();
+  return event;
 }
+
+const isOpen = (control: HTMLElement): boolean => control.getAttribute('aria-expanded') === 'true';
 
 beforeEach(() => {
   target = document.createElement('div');
@@ -95,20 +103,20 @@ afterEach(() => {
   target.remove();
 });
 
-describe('Select', () => {
+describe('Select and its owner', () => {
   it('shows a choice the owner takes over', async () => {
     const { control, owner } = setup();
     owner.answer = (choice) => {
       owner.value = choice;
     };
-    await choose(control, CHOICE);
+    await chooseIn(control, CHOICE);
     expect(reported).toEqual([CHOICE]);
     expect(control.value).toBe(CHOICE);
   });
 
   it('withdraws a choice the owner refuses', async () => {
     const { control } = setup();
-    await choose(control, CHOICE);
+    await chooseIn(control, CHOICE);
     expect(reported).toEqual([CHOICE]);
     expect(control.value).toBe(OLD);
   });
@@ -118,7 +126,7 @@ describe('Select', () => {
     owner.answer = () => {
       owner.disabled = true;
     };
-    await choose(control, CHOICE);
+    await chooseIn(control, CHOICE);
     expect(control.disabled).toBe(true);
     expect(control.value).toBe(CHOICE);
 
@@ -132,7 +140,7 @@ describe('Select', () => {
     owner.answer = () => {
       owner.disabled = true;
     };
-    await choose(control, CHOICE);
+    await chooseIn(control, CHOICE);
 
     owner.value = CHOICE;
     owner.disabled = false;
@@ -147,11 +155,86 @@ describe('Select', () => {
     expect(control.value).toBe(CHOICE);
   });
 
-  it('does not report a value that is no option', async () => {
+  it('does not report the value shown chosen again', async () => {
     const { control } = setup();
-    await choose(control, NO_OPTION);
+    await chooseIn(control, OLD);
     expect(reported).toEqual([]);
     expect(control.value).toBe(OLD);
+  });
+});
+
+describe('Select as it is operated', () => {
+  it('opens on a click with the option chosen marked, and closes on another', () => {
+    const { control } = setup();
+    control.click();
+    flushSync();
+    expect(isOpen(control)).toBe(true);
+    expect(optionsOf(control).map((option) => option.getAttribute('aria-selected'))).toEqual([
+      'true',
+      'false',
+    ]);
+    control.click();
+    flushSync();
+    expect(isOpen(control)).toBe(false);
+  });
+
+  it('opens with ArrowDown, goes on with it and chooses with Enter, the focus back', async () => {
+    const { control, owner } = setup();
+    owner.answer = (choice) => {
+      owner.value = choice;
+    };
+    control.focus();
+    press(control, 'ArrowDown');
+    expect(isOpen(control)).toBe(true);
+    expect(document.activeElement).toBe(optionsOf(control)[0]);
+    press(optionsOf(control)[0] ?? control, 'ArrowDown');
+    expect(document.activeElement).toBe(optionsOf(control)[1]);
+    press(optionsOf(control)[1] ?? control, 'Enter');
+    await tick();
+    flushSync();
+    expect(isOpen(control)).toBe(false);
+    expect(reported).toEqual([CHOICE]);
+    expect(document.activeElement).toBe(control);
+  });
+
+  it('closes on Escape, chooses nothing, and lets the key go no further', () => {
+    const { control } = setup();
+    let reachedAround = false;
+    const around = (): void => {
+      reachedAround = true;
+    };
+    document.body.addEventListener('keydown', around);
+    control.click();
+    flushSync();
+    const event = press(optionsOf(control)[1] ?? control, 'Escape');
+    document.body.removeEventListener('keydown', around);
+    expect(isOpen(control)).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+    expect(reachedAround).toBe(false);
+    expect(reported).toEqual([]);
+    expect(document.activeElement).toBe(control);
+  });
+
+  it('closes once it is disabled, and does not open while disabled', () => {
+    const { control, owner } = setup();
+    control.click();
+    flushSync();
+    owner.disabled = true;
+    flushSync();
+    expect(isOpen(control)).toBe(false);
+    control.click();
+    press(control, 'ArrowDown');
+    expect(isOpen(control)).toBe(false);
+  });
+
+  it('is named as a combobox with a list box', () => {
+    const { control } = setup();
+    expect(control.getAttribute('role')).toBe('combobox');
+    expect(control.getAttribute('aria-haspopup')).toBe('listbox');
+    control.click();
+    flushSync();
+    const list = document.getElementById(control.getAttribute('aria-controls') ?? '');
+    expect(list?.getAttribute('role')).toBe('listbox');
   });
 });
 
@@ -161,43 +244,45 @@ describe('Select with short texts', () => {
     { value: 'pear', label: 'Pear' },
   ];
 
-  function drawShort(value: string, disabled = false): void {
+  function drawShort(value: string): HTMLButtonElement {
     component = mount(Select, {
       target,
-      props: { id: 'short', options: SHORT_OPTIONS, value, disabled, onchange: () => undefined },
+      props: { id: 'short', options: SHORT_OPTIONS, value, onchange: () => undefined },
     });
     flushSync();
+    return selectIn(target);
   }
 
-  const shown = (): Element | null => target.querySelector('.select__short');
+  const text = (control: HTMLElement): string | null | undefined =>
+    control.querySelector('.select__text')?.textContent;
 
-  it('shows the short text of the value while closed, and every full text in the list', () => {
-    drawShort('apple');
-    expect(shown()?.textContent).toBe('Apple');
-    expect(shown()?.getAttribute('aria-hidden')).toBe('true');
-    expect([...target.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+  it('shows the short text of the value while closed, and every full text open', () => {
+    const control = drawShort('apple');
+    expect(text(control)).toBe('Apple');
+    control.click();
+    flushSync();
+    expect(optionsOf(control).map((option) => option.textContent.trim())).toEqual([
       'Apple, a fruit of the rose family',
       'Pear',
     ]);
   });
 
-  it('shows the text of a value without a short one as the list shows it', () => {
-    drawShort('pear');
-    expect(shown()).toBeNull();
+  it('shows the text of a value without a short one in full', () => {
+    expect(text(drawShort('pear'))).toBe('Pear');
   });
 
-  it('sets a list without short texts in no frame of its own', () => {
-    component = mount(Select, {
-      target,
-      props: { id: 'plain', options: OPTIONS, value: OLD, onchange: () => undefined },
-    });
-    flushSync();
-    expect(target.querySelector('select')?.parentElement).toBe(target);
-    expect(target.querySelector('.select')).toBeNull();
+  it('takes the room it stands in, where options have short texts', () => {
+    drawShort('apple');
+    expect(target.querySelector('.select--fill')).not.toBeNull();
+    expect(target.querySelectorAll('.select__sizer')).toHaveLength(0);
   });
 
-  it('draws the short text as disabled as the list', () => {
-    drawShort('apple', true);
-    expect(shown()?.classList.contains('select__short--disabled')).toBe(true);
+  it('is as wide as its widest option, where none has a short text', () => {
+    setup();
+    expect(target.querySelector('.select--fill')).toBeNull();
+    expect([...target.querySelectorAll('.select__sizer')].map((each) => each.textContent)).toEqual([
+      'Apple',
+      'Pear',
+    ]);
   });
 });

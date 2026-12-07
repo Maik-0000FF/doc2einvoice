@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What a key does to a choice list (Select.svelte), after the ARIA pattern
+// "select-only combobox": the focus stays on the list itself, the keys open
+// its options, go through them, choose one or close it again.
+
+import type { KeyPress } from './actions.ts';
+
+/** How many options Page Up and Page Down go by, as the ARIA pattern says. */
+export const PAGE_STEP = 10;
+
+export interface SelectState {
+  readonly open: boolean;
+  /** The position of the option the keys are on while open; the one chosen while closed. */
+  readonly at: number;
+}
+
+/** What the list does about a key. */
+export type SelectOutcome =
+  /** Nothing: the key is left to the window. */
+  | { readonly kind: 'none' }
+  /** Taken, nothing changes. */
+  | { readonly kind: 'stay' }
+  /** Opens, or moves the keys, to the option `at`. */
+  | { readonly kind: 'move'; readonly at: number }
+  /**
+   * Chooses the option `at` and closes; with `onward`, the focus moves on
+   * as Tab moves it, else it stays on the list.
+   */
+  | { readonly kind: 'choose'; readonly at: number; readonly onward: boolean }
+  /** Closes without a choice, the focus staying on the list. */
+  | { readonly kind: 'close' };
+
+/**
+ * What a key does to the list.
+ *
+ * | List   | Key                            | Outcome                                   |
+ * | ------ | ------------------------------ | ----------------------------------------- |
+ * | closed | ArrowDown, ArrowUp, Enter,     | open, the keys on the option chosen       |
+ * |        | Space, Alt+ArrowDown           |                                           |
+ * | closed | Home / End                     | open, the keys on the first / last        |
+ * | closed | a letter                       | open, the keys on the next option after   |
+ * |        |                                | the one chosen that starts with it, round |
+ * | closed | a letter no option starts with | stay                                      |
+ * | closed | any other                      | none                                      |
+ * | any    | the list has no option         | none                                      |
+ * | open   | ArrowDown / ArrowUp            | next / previous; stay at the last / first |
+ * | open   | PageDown / PageUp              | ten on / back, at most to the last /      |
+ * |        |                                | first                                     |
+ * | open   | Home / End                     | first / last                              |
+ * | open   | Enter, Space, Alt+ArrowUp      | choose the option, close                  |
+ * | open   | Tab, Shift+Tab                 | choose the option, close, the focus moves |
+ * |        |                                | on                                        |
+ * | open   | Escape                         | close, nothing chosen                     |
+ * | open   | a letter                       | the next option starting with it, round;  |
+ * |        |                                | stay if none does                         |
+ * | open   | ArrowLeft, ArrowRight, any     | stay                                      |
+ * |        | other without a modifier       |                                           |
+ * | any    | with Ctrl or Command, or Alt   | none: the keys of the window              |
+ * |        | with another than an arrow     |                                           |
+ * | any    | `at` outside the options       | taken as the nearest one                  |
+ */
+export function selectKey(
+  pressed: KeyPress,
+  state: SelectState,
+  labels: readonly string[],
+): SelectOutcome {
+  const count = labels.length;
+  if (pressed.ctrlKey || pressed.metaKey || count === 0) {
+    return { kind: 'none' };
+  }
+  const { key } = pressed;
+  const last = count - 1;
+  const at = Math.min(Math.max(state.at, 0), last);
+  if (pressed.altKey) {
+    if (!state.open && key === 'ArrowDown') {
+      return { kind: 'move', at };
+    }
+    return state.open && key === 'ArrowUp'
+      ? { kind: 'choose', at, onward: false }
+      : { kind: 'none' };
+  }
+  if (!state.open) {
+    switch (key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+      case 'Enter':
+      case ' ':
+        return { kind: 'move', at };
+      case 'Home':
+        return { kind: 'move', at: 0 };
+      case 'End':
+        return { kind: 'move', at: last };
+      default:
+        return key.length === 1 ? startingWith(key, at, labels) : { kind: 'none' };
+    }
+  }
+  switch (key) {
+    case 'ArrowDown':
+      return { kind: 'move', at: Math.min(at + 1, last) };
+    case 'ArrowUp':
+      return { kind: 'move', at: Math.max(at - 1, 0) };
+    case 'PageDown':
+      return { kind: 'move', at: Math.min(at + PAGE_STEP, last) };
+    case 'PageUp':
+      return { kind: 'move', at: Math.max(at - PAGE_STEP, 0) };
+    case 'Home':
+      return { kind: 'move', at: 0 };
+    case 'End':
+      return { kind: 'move', at: last };
+    case 'Enter':
+    case ' ':
+      return { kind: 'choose', at, onward: false };
+    case 'Tab':
+      return { kind: 'choose', at, onward: true };
+    case 'Escape':
+      return { kind: 'close' };
+    default:
+      return key.length === 1 ? startingWith(key, at, labels) : { kind: 'stay' };
+  }
+}
+
+/** The next option after `at` whose text starts with the letter, going round. */
+function startingWith(letter: string, at: number, labels: readonly string[]): SelectOutcome {
+  const wanted = letter.toLocaleLowerCase();
+  for (let step = 1; step <= labels.length; step += 1) {
+    const position = (at + step) % labels.length;
+    if (labels[position]?.toLocaleLowerCase().startsWith(wanted) === true) {
+      return { kind: 'move', at: position };
+    }
+  }
+  return { kind: 'stay' };
+}
+
+/** What marks the control of a choice list, for the parts that find it by its kind. */
+export const SELECT_ATTRIBUTE = 'data-select';
