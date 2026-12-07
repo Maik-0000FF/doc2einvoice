@@ -19,6 +19,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the options of a choice list                     | at least as wide as their list           |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | its anchor scrolled out of what the areas around | closes where `onclose` is given; else    |
+  // | it show                                          | not shown until the anchor is seen again |
   // | the wheel turned or a swipe behind an open menu  | closes, the focus staying where it is;   |
   // | or the options of a list, with `onclose`         | the program scrolling does not close it  |
   // | its content scrolls                              | stays where it stands; the content keeps |
@@ -52,9 +54,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import {
     type Align,
+    clipsAround,
     type Closing,
     closeOnLeave,
     COVERING_ATTRIBUTE,
+    inSight,
     type Placed,
     placeOver,
     SCROLLED_BY_USER,
@@ -135,13 +139,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
-      const placed = placeOver(
-        to.getBoundingClientRect(),
-        own,
-        gap,
-        { width: window.innerWidth, height: window.innerHeight },
-        align,
-      );
+      const anchorBox = to.getBoundingClientRect();
+      const shown = { width: window.innerWidth, height: window.innerHeight };
+      // An anchor scrolled out of what the areas around it show has nothing
+      // beside it to stand at: a box that can be closed closes, a hint is
+      // not shown until its anchor is seen again.
+      if (!inSight(anchorBox, clipsAround(to), shown)) {
+        place = undefined;
+        onclose?.({ why: 'out-of-sight', back: false });
+        return;
+      }
+      const placed = placeOver(anchorBox, own, gap, shown, align);
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
       }
