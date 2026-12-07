@@ -141,6 +141,12 @@ afterEach(() => {
 });
 
 describe('TextField', () => {
+  it('checks no spelling and offers no earlier entries of the system', () => {
+    const { field } = setup();
+    expect(field.getAttribute('spellcheck')).toBe('false');
+    expect(field.getAttribute('autocomplete')).toBe('off');
+  });
+
   it('reports a text on Enter and shows what the owner takes over', async () => {
     const { field, owner } = setup();
     owner.answer = takesOver(owner);

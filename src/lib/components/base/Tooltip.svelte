@@ -49,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     wide = false,
     atPointer = false,
     quiet = false,
+    id: given,
     children,
   }: {
     text: string;
@@ -65,11 +66,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * already: a hint on top would say it twice.
      */
     quiet?: boolean;
+    /**
+     * The identifier of the hint, where an element outside the control names
+     * it in `aria-describedby`, as a row of a tree whose label alone shows it.
+     */
+    id?: string | undefined;
     /** Draws the control; it is given the identifier of the hint to name in `aria-describedby`. */
     children: Snippet<[string]>;
   } = $props();
 
-  const id = $props.id();
+  const ownId = $props.id();
+  const id = $derived(given ?? ownId);
 
   let hovered = $state(false);
   // The focus is in the control, and it came from the keyboard.

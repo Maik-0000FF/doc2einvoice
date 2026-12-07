@@ -54,6 +54,12 @@
 // | a click on the arrow of a row             | the row takes the focus           |
 // | a right click on a row offering nothing   | the row takes the focus as the    |
 // |                                           | browser gives it                  |
+// | a row with a hint                         | the hint is the program's, no     |
+// |                                           | `title`; the row names it as its  |
+// |                                           | description                       |
+// | the pointer resting on its name           | the hint shows                    |
+// | the row narrow                            | the name cut short, its mark      |
+// |                                           | still within the row              |
 //
 // The window losing the focus cannot be brought about here: a headless
 // browser has no window of its own to lose it. The event of the window is
@@ -67,6 +73,8 @@ import type { MenuEntry } from './menu.ts';
 import { SCROLL_AREA_ATTRIBUTE } from './scroll-area.ts';
 import type { TreeRow } from './tree.ts';
 import Tree from './Tree.svelte';
+import { HOVER_DELAY_TOKEN } from './tooltip.ts';
+import { SUBPIXEL } from './layout-testing.ts';
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
@@ -445,5 +453,50 @@ describe('the tree', () => {
     rows = [];
     await settled();
     expect(left).toBe(1);
+  });
+});
+
+describe('the hint of a row', () => {
+  const LONG = 'Electronic address of the buyer, as the scheme names it';
+  const HINT = `${LONG} (BT-49)`;
+  /** A tree as narrow as an outline made small. */
+  const NARROW = 160;
+
+  beforeEach(() => {
+    rows = [{ ...row(LONG, '!'), hint: HINT }];
+    target.style.width = `${String(NARROW)}px`;
+    flushSync();
+    for (const each of target.querySelectorAll<HTMLElement>('.tooltip')) {
+      each.style.setProperty(HOVER_DELAY_TOKEN, '0ms');
+    }
+  });
+
+  it('is drawn by the program, and the row names it as its description', () => {
+    const drawn = rowNamed(LONG);
+    expect(drawn.hasAttribute('title')).toBe(false);
+    const described = document.getElementById(drawn.getAttribute('aria-describedby') ?? '');
+    expect(described?.getAttribute('role')).toBe('tooltip');
+    expect(described?.textContent.trim()).toBe(HINT);
+  });
+
+  it('shows while the pointer rests on the name', async () => {
+    await userEvent.hover(rowNamed(LONG).querySelector<HTMLElement>('.tree__label') ?? target);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settled();
+    expect(document.querySelector('.overlay--tooltip.overlay--shown')?.textContent.trim()).toBe(
+      HINT,
+    );
+    await userEvent.unhover(document.body);
+  });
+
+  it('leaves the name cut short in a narrow row, its mark beside it', async () => {
+    await settled();
+    const drawn = rowNamed(LONG);
+    const label = drawn.querySelector<HTMLElement>('.tree__label');
+    const aside = drawn.querySelector<HTMLElement>('.tree__aside');
+    expect(label === null ? false : label.scrollWidth > label.clientWidth).toBe(true);
+    expect(aside?.getBoundingClientRect().right ?? Infinity).toBeLessThanOrEqual(
+      drawn.getBoundingClientRect().right + SUBPIXEL,
+    );
   });
 });

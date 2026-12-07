@@ -98,6 +98,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { asksForMenu, MAIN_BUTTON } from './pointer.ts';
   import { scrollIntoArea } from './scroll-area.ts';
   import { rowName, treeKey, type TreeRow } from './tree.ts';
+  import Tooltip from './Tooltip.svelte';
 
   const {
     label,
@@ -147,6 +148,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** Told where the tree had the focus to hand on and no row is left to take it. */
     onleave?: (() => void) | undefined;
   } = $props();
+
+  // Names the hint of each row, which its label shows, for the row to name it.
+  const treeId = $props.id();
+  const hintOf = (position: number): string => `${treeId}-hint-${String(position)}`;
 
   // The menu at the row it was opened at: the key and the element of that
   // row, the row and the menu as they were then, which name it once the
@@ -453,6 +458,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
+{#snippet labelOf(row: TreeRow<Id>)}
+  <span class="tree__label">
+    {#if row.found === undefined}
+      {row.label}
+    {:else}
+      {row.label.slice(0, row.found.start)}<mark class="tree__found">
+        {row.label.slice(row.found.start, row.found.end)}
+      </mark>{row.label.slice(row.found.end)}
+    {/if}
+  </span>
+{/snippet}
+
 <!-- The keys of the rows reach the tree here. -->
 <ul class="tree" role="tree" aria-label={label} bind:this={list} {onkeydown}>
   {#each rows as row, position (row.key)}
@@ -470,7 +487,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       aria-expanded={row.expandable ? row.open : undefined}
       aria-selected={row.key === selected}
       tabindex={position === at ? 0 : -1}
-      title={row.hint}
+      aria-describedby={row.hint === undefined ? undefined : hintOf(position)}
       style:--tree-depth={row.depth}
       onfocus={() => {
         standOn(position);
@@ -519,15 +536,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {:else}
         <span class="tree__arrow"></span>
       {/if}
-      <span class="tree__label">
-        {#if row.found === undefined}
-          {row.label}
-        {:else}
-          {row.label.slice(0, row.found.start)}<mark class="tree__found">
-            {row.label.slice(row.found.start, row.found.end)}
-          </mark>{row.label.slice(row.found.end)}
-        {/if}
-      </span>
+      {#if row.hint === undefined}
+        {@render labelOf(row)}
+      {:else}
+        <!-- The hint stands at the label, where the pointer rests on the
+             name; the row names it as its description. -->
+        <Tooltip text={row.hint} id={hintOf(position)} wide atPointer>
+          {@render labelOf(row)}
+        </Tooltip>
+      {/if}
       {#if row.aside !== undefined}
         <span class="tree__aside" class:tree__aside--warns={row.warns === true}>{row.aside}</span>
       {/if}
@@ -613,8 +630,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: inherit;
   }
 
+  /* The hint around a label takes its place in the row, so that the label
+     is still cut short where the row is too narrow. */
+  .control-tree-row > :global(.tooltip) {
+    flex: 1;
+    min-width: 0;
+  }
+
   /* A name longer than the row is cut short; the hint says it in full. */
   .tree__label {
+    display: block;
     flex: 1;
     min-width: 0;
     overflow: hidden;
