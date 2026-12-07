@@ -11,12 +11,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type AppActionState,
     type AppActionStates,
     type ViewSwitch,
+    APP_ACTIONS,
     UNSAVED_MARK,
     viewSwitchChange,
     viewSwitchOn,
   } from '#lib/app/actions.ts';
-  import { NO_TABS, type Tabs, activeDocument, closed, opened, shown } from '#lib/app/documents.ts';
+  import {
+    NO_TABS,
+    type Tabs,
+    activeDocument,
+    closed,
+    cycled,
+    moved,
+    opened,
+    shown,
+    tabChoices,
+    type TabChoice,
+  } from '#lib/app/documents.ts';
   import { settings } from '#lib/app/settings.svelte.ts';
+  import { keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { refusalMessage } from '#lib/check/summary.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
   import AppBar from '#lib/components/AppBar.svelte';
@@ -38,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Addition } from '#lib/draft/additions.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
@@ -405,6 +419,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open: { available: true, running: reading },
     check: { available: true, running: checking },
     close: { available: workspaceOpen, running: false },
+    // The tabs go round once there are two to go between, and not while the
+    // start page covers them.
+    nextTab: { available: tabs.list.length > 1 && !startShown, running: false },
+    previousTab: { available: tabs.list.length > 1 && !startShown, running: false },
     // A draft is saved where it is seen; a check holds nothing to save.
     save: { available: draftShowing && !startShown, running: false },
     saveAs: { available: draftShowing && !startShown, running: false },
@@ -492,21 +510,73 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await leaving.unlessLost(stakes, then);
   }
 
-  /** Closes the tab of the document named; a draft with changes asks first. */
-  function closeTab(id: number): void {
-    const tab = tabs.list.find((each) => each.id === id);
-    if (tab === undefined) {
-      return;
-    }
-    void unlessLost(tab.kind === 'draft' ? [id] : [], () => {
-      if (tab.kind === 'draft') {
-        draftParts[id]?.close();
-      } else {
-        checkParts[id]?.close();
+  /**
+   * Closes the tabs of the documents named; drafts with changes are asked
+   * about first, once for all of them. Cancelled, none is closed.
+   */
+  function closeTabs(ids: readonly number[]): void {
+    const closing = tabs.list.filter((tab) => ids.includes(tab.id));
+    const drafts = closing.filter((tab) => tab.kind === 'draft').map((tab) => tab.id);
+    void unlessLost(drafts, () => {
+      for (const tab of closing) {
+        if (tab.kind === 'draft') {
+          draftParts[tab.id]?.close();
+        } else {
+          checkParts[tab.id]?.close();
+        }
+        tabs = closed(tabs, tab.id);
       }
-      tabs = closed(tabs, id);
       openError = undefined;
     });
+  }
+
+  /** Closes the tab of the document named; a draft with changes asks first. */
+  function closeTab(id: number): void {
+    closeTabs([id]);
+  }
+
+  // What each entry of the menu of a tab is called, and the action whose
+  // keys it names.
+  const TAB_CHOICES: Readonly<Record<TabChoice, { label: MessageKey; action?: AppAction }>> = {
+    save: { label: 'app.save', action: 'save' },
+    saveAs: { label: 'app.saveAs', action: 'saveAs' },
+    close: { label: 'app.close', action: 'close' },
+    closeOthers: { label: 'app.closeOtherTabs' },
+    closeAll: { label: 'app.closeAllTabs' },
+  };
+
+  /** The entries of the menu of the tab of a document. */
+  function tabMenuOf(id: number): MenuEntry<TabChoice>[] {
+    const say = (key: MessageKey, values?: MessageValues): string => i18n.t(key, values);
+    return tabChoices(tabs, id).map((choice) => {
+      const { label, action } = TAB_CHOICES[choice];
+      return {
+        kind: 'item',
+        id: choice,
+        label: i18n.t(label),
+        keys: action === undefined ? undefined : keysOf(APP_ACTIONS[action], say, MAC_OS),
+        disabled: false,
+      };
+    });
+  }
+
+  /** Does what was chosen in the menu of the tab of a document. */
+  function chooseInTab(id: number, choice: TabChoice): void {
+    switch (choice) {
+      case 'save':
+      case 'saveAs':
+        showTab(id);
+        void draftParts[id]?.save(choice === 'saveAs');
+        return;
+      case 'close':
+        closeTab(id);
+        return;
+      case 'closeOthers':
+        closeTabs(tabs.list.filter((tab) => tab.id !== id).map((tab) => tab.id));
+        return;
+      case 'closeAll':
+        closeTabs(tabs.list.map((tab) => tab.id));
+    }
   }
 
   // The parts of the checks, by their identifiers.
@@ -581,6 +651,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'togglePdf':
         shownDraft()?.togglePdf();
         return;
+      case 'nextTab':
+        tabs = cycled(tabs, true);
+        return;
+      case 'previousTab':
+        tabs = cycled(tabs, false);
+        return;
       case 'close':
         if (active !== undefined) {
           closeTab(active.id);
@@ -634,6 +710,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }))}
       ondocument={showTab}
       onclosedocument={closeTab}
+      {tabMenuOf}
+      ontabmenu={chooseInTab}
+      onmovedocument={(key: number, place: number) => {
+        tabs = moved(tabs, key, place);
+      }}
       onadd={(places: Addition) => {
         void shownDraft()?.add(places);
       }}

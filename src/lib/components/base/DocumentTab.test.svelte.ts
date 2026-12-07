@@ -4,7 +4,7 @@
 // The tabs of the open documents, row by row of their table (DocumentTab.svelte).
 
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DocumentTab from './DocumentTab.svelte';
 
@@ -30,13 +30,33 @@ function tab(): HTMLElement {
 const button = (name: string): HTMLButtonElement | null =>
   target.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 
+// What the row measures itself with; jsdom has none, and lays out nothing.
+const measured: (() => void)[] = [];
+
 beforeEach(() => {
+  measured.length = 0;
+  // Nor does it capture a pointer.
+  HTMLElement.prototype.setPointerCapture = (): void => undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        measured.push(callback);
+      }
+      observe(): void {
+        // Nothing is laid out to watch.
+      }
+      disconnect(): void {
+        // Nothing is watched.
+      }
+    },
+  );
   on = true;
   mark = undefined;
   done = [];
   target = document.createElement('div');
   document.body.append(target);
-  component = mount(DocumentTab<number>, {
+  component = mount(DocumentTab, {
     target,
     props: {
       get tabs() {
@@ -48,8 +68,17 @@ beforeEach(() => {
       label: 'Open files',
       startLabel: START,
       startHint: 'Shows the start page.',
-      onselect: (key: number) => done.push(key === 1 ? 'select' : `select ${String(key)}`),
-      onclose: (key: number) => done.push(key === 1 ? 'close' : `close ${String(key)}`),
+      moreLabel: (count: number) => `${String(count)} more`,
+      moreHint: 'Show the tabs that do not fit in the bar',
+      menuOf: (key: string | number) => [
+        { kind: 'item' as const, id: `close ${String(key)}`, label: 'Close', disabled: false },
+      ],
+      onmenu: (key: string | number, choice: unknown) =>
+        done.push(`menu ${String(key)} ${String(choice)}`),
+      onmove: (key: string | number, place: number) =>
+        done.push(`move ${String(key)} ${String(place)}`),
+      onselect: (key: string | number) => done.push(key === 1 ? 'select' : `select ${String(key)}`),
+      onclose: (key: string | number) => done.push(key === 1 ? 'close' : `close ${String(key)}`),
       onstart: () => done.push('start'),
     },
   });
@@ -57,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   if (component !== undefined) {
     void unmount(component);
     component = undefined;
@@ -126,6 +156,53 @@ describe('DocumentTab', () => {
     tab().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     tab().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     expect(done).toEqual(['select 2', 'select']);
+  });
+
+  it('opens the menu of a tab by a right click, and reports the entry chosen', () => {
+    const second = [...target.querySelectorAll<HTMLElement>('[role="tab"]')][1];
+    second?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    const entry = document.querySelector<HTMLElement>('[role="menuitem"]');
+    expect(entry?.textContent).toContain('Close');
+    entry?.click();
+    flushSync();
+    expect(done).toEqual(['menu 2 close 2']);
+  });
+
+  it('opens the menu of a tab by the context key as well', () => {
+    tab().dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+    flushSync();
+    expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
+  });
+
+  it('moves a tab dragged past the next one there, and chooses none', () => {
+    for (const each of target.querySelectorAll<HTMLElement>('[role="tab"]')) {
+      Object.defineProperty(each, 'offsetWidth', { value: 100 });
+    }
+    const bar = target.querySelector('.document-tabs');
+    if (bar !== null) {
+      Object.defineProperty(bar, 'clientWidth', { value: 1000 });
+    }
+    for (const measure of measured) {
+      measure();
+    }
+    flushSync();
+    tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
+    tab().dispatchEvent(new PointerEvent('pointermove', { clientX: 130, bubbles: true }));
+    flushSync();
+    tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 130, bubbles: true }));
+    tab().click();
+    flushSync();
+    expect(done).toEqual(['move 1 1']);
+  });
+
+  it('puts a dragged tab back on Escape', () => {
+    tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
+    tab().dispatchEvent(new PointerEvent('pointermove', { clientX: 130, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 130, bubbles: true }));
+    flushSync();
+    expect(done).toEqual([]);
   });
 
   it('opens the start page by "+"', () => {

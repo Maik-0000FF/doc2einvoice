@@ -96,3 +96,85 @@ export function activeDocument<Document extends OpenDocument>(
 ): Document | undefined {
   return tabs.list.find((each) => each.id === tabs.active);
 }
+
+/**
+ * The tabs with the tab of `id` moved to `place` in the row, as a tab
+ * dragged there is; the one shown stays shown.
+ *
+ * | Moved                                | Row afterwards                        |
+ * | ------------------------------------ | ------------------------------------- |
+ * | to another place                     | the tab there, the others in order    |
+ * | to its own place                     | unchanged                             |
+ * | past the end                         | at the end                            |
+ * | a tab not open                       | unchanged                             |
+ */
+export function moved<Document extends OpenDocument>(
+  tabs: Tabs<Document>,
+  id: number,
+  place: number,
+): Tabs<Document> {
+  const at = placeOf(tabs, id);
+  const document = tabs.list[at];
+  if (document === undefined || at === place) {
+    return tabs;
+  }
+  const others = tabs.list.filter((each) => each.id !== id);
+  const to = Math.min(Math.max(place, 0), others.length);
+  return {
+    list: [...others.slice(0, to), document, ...others.slice(to)],
+    active: tabs.active,
+  };
+}
+
+/**
+ * The tab shown after the next (`forward`) or the one before, round from the
+ * last to the first, as Ctrl+Tab and Ctrl+Shift+Tab go.
+ *
+ * | Tabs                                 | Shown afterwards                      |
+ * | ------------------------------------ | ------------------------------------- |
+ * | fewer than two                       | unchanged                             |
+ * | forward, from the last               | the first                             |
+ * | back, from the first                 | the last                              |
+ * | otherwise                            | the neighbour on that side            |
+ */
+export function cycled<Document extends OpenDocument>(
+  tabs: Tabs<Document>,
+  forward: boolean,
+): Tabs<Document> {
+  const count = tabs.list.length;
+  if (count < 2) {
+    return tabs;
+  }
+  const at = Math.max(placeOf(tabs, tabs.active), 0);
+  const next = tabs.list[(at + (forward ? 1 : count - 1)) % count];
+  return { list: tabs.list, active: next?.id };
+}
+
+/** What the menu of a tab offers, in the order it lists them. */
+export type TabChoice = 'save' | 'saveAs' | 'close' | 'closeOthers' | 'closeAll';
+
+/**
+ * The entries of the menu of the tab of `id`, in their order: saving first,
+ * as it is done before closing, then closing that tab, the others, all.
+ *
+ * | Tab                                  | Entries                               |
+ * | ------------------------------------ | ------------------------------------- |
+ * | a draft                              | save, save as, close, close the       |
+ * |                                      | others, close all                     |
+ * | a check                              | close, close the others, close all:   |
+ * |                                      | a check holds nothing to save         |
+ * | the only tab                         | without closing the others            |
+ * | a tab not open                       | none                                  |
+ */
+export function tabChoices(tabs: Tabs, id: number): TabChoice[] {
+  const tab = tabs.list.find((each) => each.id === id);
+  if (tab === undefined) {
+    return [];
+  }
+  return [
+    ...(tab.kind === 'draft' ? (['save', 'saveAs'] as const) : []),
+    'close',
+    ...(tabs.list.length > 1 ? (['closeOthers'] as const) : []),
+    'closeAll',
+  ];
+}

@@ -18,6 +18,7 @@ import {
   type AppActionStates,
   appActionOfKey,
   FILE_MENU,
+  KEY_ONLY_ACTIONS,
   RIBBON,
   type ViewSwitch,
   viewSwitchChange,
@@ -49,6 +50,8 @@ const ALL_READY: AppActionStates = {
   markFrame: READY,
   outline: READY,
   close: READY,
+  nextTab: READY,
+  previousTab: READY,
   standardEn16931: READY,
   standardXRechnung: READY,
   settings: READY,
@@ -120,12 +123,13 @@ describe('the tables of the window', () => {
     ...FILE_MENU.filter((entry) => entry !== 'separator' && entry !== 'recent'),
   ];
 
-  it('give every action placed a button', () => {
+  it('give every action placed a button, and every one without a place its keys', () => {
     expect(placed.every((action) => APP_ACTIONS[action].button !== undefined)).toBe(true);
+    expect(KEY_ONLY_ACTIONS.every((action) => APP_ACTIONS[action].keys.length > 0)).toBe(true);
   });
 
   it('place every action somewhere', () => {
-    expect(new Set(placed)).toEqual(new Set(Object.keys(APP_ACTIONS)));
+    expect(new Set([...placed, ...KEY_ONLY_ACTIONS])).toEqual(new Set(Object.keys(APP_ACTIONS)));
   });
 
   it('name the tab of the ribbon each menu stands on', () => {
