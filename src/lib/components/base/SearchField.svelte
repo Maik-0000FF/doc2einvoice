@@ -77,6 +77,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-describedby={aside === undefined ? undefined : asideId}
     spellcheck="false"
     autocomplete="off"
+    autocorrect="off"
+    autocapitalize="off"
     onkeydown={keydown}
   />
   {#if aside !== undefined}

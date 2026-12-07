@@ -414,9 +414,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 {#snippet control(describedBy: string | undefined)}
-  <!-- No spelling of the system is checked, nor are its earlier entries
-       offered: invoice numbers and identifiers are no words, and both would
-       draw underlines and lists of the system, not of the program. -->
+  <!-- No spelling of the system is checked or corrected, nor are its earlier
+       entries offered: invoice numbers and identifiers are no words, and each
+       would change them or draw underlines and lists of the system. -->
   <input
     bind:this={input}
     class="control-text-field field-box"
@@ -439,6 +439,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value={text}
     spellcheck="false"
     autocomplete="off"
+    autocorrect="off"
+    autocapitalize="off"
     {disabled}
     oninput={(event) => {
       text = event.currentTarget.value;
