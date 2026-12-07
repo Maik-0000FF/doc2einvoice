@@ -7,10 +7,10 @@ import type { CheckOutcome } from './bindings/CheckOutcome.ts';
 import type { ProfileKind } from './bindings/ProfileKind.ts';
 
 // Names of the commands as registered by the application core.
-const CHECK_INVOICE_COMMAND = 'check_invoice';
-const CHECK_INVOICE_AGAIN_COMMAND = 'check_invoice_again';
-const CHECK_START_FILE_COMMAND = 'check_start_file';
-const CLOSE_CHECK_COMMAND = 'close_check';
+export const CHECK_INVOICE_COMMAND = 'check_invoice';
+export const CHECK_INVOICE_AGAIN_COMMAND = 'check_invoice_again';
+export const CHECK_START_FILE_COMMAND = 'check_start_file';
+export const CLOSE_CHECK_COMMAND = 'close_check';
 
 /**
  * Lets the user choose an invoice file and checks it. The application core
