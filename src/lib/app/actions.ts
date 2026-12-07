@@ -3,7 +3,8 @@
 
 // What the window can do, once: the file menu, the ribbon, the keys and the
 // hints are all taken from here. A new action is one entry in `APP_ACTIONS`
-// and one place in `RIBBON`, `FILE_MENU`, `START_TILES` or `KEY_ONLY_ACTIONS`, or several.
+// and one place in `RIBBON`, `FILE_MENU`, `START_TILES` or
+// `KEY_ONLY_ACTIONS`, or several.
 
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FileText from '@lucide/svelte/icons/file-text';

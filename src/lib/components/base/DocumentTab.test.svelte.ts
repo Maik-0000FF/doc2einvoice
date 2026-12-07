@@ -188,7 +188,9 @@ describe('DocumentTab', () => {
     }
     flushSync();
     tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
-    tab().dispatchEvent(new PointerEvent('pointermove', { clientX: 130, bubbles: true }));
+    tab().dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 130, buttons: 1, bubbles: true }),
+    );
     flushSync();
     tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 130, bubbles: true }));
     tab().click();
@@ -198,11 +200,37 @@ describe('DocumentTab', () => {
 
   it('puts a dragged tab back on Escape', () => {
     tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
-    tab().dispatchEvent(new PointerEvent('pointermove', { clientX: 130, bubbles: true }));
+    tab().dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 130, buttons: 1, bubbles: true }),
+    );
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 130, bubbles: true }));
     flushSync();
     expect(done).toEqual([]);
+  });
+
+  it('ends a drag whose press was lost, and moves nothing', () => {
+    tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
+    tab().dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 130, buttons: 0, bubbles: true }),
+    );
+    tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 130, bubbles: true }));
+    flushSync();
+    expect(done).toEqual([]);
+  });
+
+  it('chooses a tab again on the next press, though no click followed the drag', () => {
+    tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
+    tab().dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 130, buttons: 1, bubbles: true }),
+    );
+    tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 130, bubbles: true }));
+    done.length = 0;
+    tab().dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
+    tab().dispatchEvent(new PointerEvent('pointerup', { clientX: 10, bubbles: true }));
+    tab().click();
+    flushSync();
+    expect(done).toEqual(['select']);
   });
 
   it('opens the start page by "+"', () => {

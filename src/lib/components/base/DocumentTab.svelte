@@ -262,10 +262,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return 0;
   }
 
+  // What the pointer does to a tab:
+  //
+  // | Pointer                                   | Done                          |
+  // | ----------------------------------------- | ----------------------------- |
+  // | pressed on a tab                          | the tab holds the pointer, so |
+  // |                                           | that letting go anywhere ends |
+  // |                                           | the press there               |
+  // | moved less than the threshold, let go     | a click: the tab is shown     |
+  // | moved past the threshold                  | dragged; the others make room |
+  // | let go after a drag                       | moved there; the click that   |
+  // |                                           | follows chooses nothing       |
+  // | moved with no button held (the press was  | the drag ends, nothing moved  |
+  // | lost)                                     |                               |
+  // | pressed again                             | a click lost after a drag is  |
+  // |                                           | forgotten                     |
   function onpointerdown(event: PointerEvent, index: number): void {
+    dragEnded = false;
     if (event.button !== MAIN_BUTTON || onmove === undefined) {
       return;
     }
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     drag = { from: index, startX: event.clientX, offset: 0, moved: false };
   }
 
@@ -273,11 +290,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (drag === undefined) {
       return;
     }
+    if (event.buttons === 0) {
+      drag = undefined;
+      return;
+    }
     const offset = event.clientX - drag.startX;
     const moved = drag.moved || Math.abs(offset) >= DRAG_THRESHOLD;
-    if (moved && !drag.moved) {
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    }
     drag = { ...drag, offset, moved };
   }
 
