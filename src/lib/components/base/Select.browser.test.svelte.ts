@@ -14,8 +14,9 @@
 // |                                       | the window, and they scroll within;   |
 // |                                       | past their end nothing behind them    |
 // |                                       | scrolls on                            |
-// | the page behind the open options      | the options close                     |
-// | scrolled                              |                                       |
+// | the wheel turned behind the open      | the options close                     |
+// | options                               |                                       |
+// | the program scrolling behind them     | they stay open and follow the list    |
 // | Space or Enter on the closed list     | it opens and stays open, the focus on |
 // |                                       | the option chosen                     |
 // | the pointer on the list until its     | the hint gone once it opens, and over |
@@ -229,7 +230,8 @@ describe('the choice list opened by a key', () => {
 });
 
 describe('the open choice list and what is behind it', () => {
-  it('closes once what is behind its options scrolls', async () => {
+  /** Draws the list over a page taller than the window, and opens it. */
+  async function openOverTallPage(): Promise<HTMLButtonElement> {
     const control = draw(OPTIONS, 'width');
     const tall = document.createElement('div');
     tall.style.height = `${String(window.innerHeight * 3)}px`;
@@ -238,10 +240,34 @@ describe('the open choice list and what is behind it', () => {
     control.click();
     await laidOut();
     expect(control.getAttribute('aria-expanded')).toBe('true');
+    return control;
+  }
+
+  afterEach(() => {
+    window.scrollTo(0, 0);
+  });
+
+  it('closes once the wheel is turned behind its options', async () => {
+    const control = await openOverTallPage();
+    document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }));
+    await laidOut();
+    expect(control.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('stays open and follows the list where the program scrolls behind it', async () => {
+    const control = await openOverTallPage();
     window.scrollBy(0, window.innerHeight);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await laidOut();
-    expect(control.getAttribute('aria-expanded')).toBe('false');
-    window.scrollTo(0, 0);
+    expect(control.getAttribute('aria-expanded')).toBe('true');
+    const box = optionsBox(control);
+    expect(box.top).toBeGreaterThanOrEqual(control.getBoundingClientRect().bottom - SUBPIXEL);
+  });
+
+  it('stays open where the wheel is turned over its options', async () => {
+    const control = await openOverTallPage();
+    optionsOf(control)[0]?.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }));
+    await laidOut();
+    expect(control.getAttribute('aria-expanded')).toBe('true');
   });
 });

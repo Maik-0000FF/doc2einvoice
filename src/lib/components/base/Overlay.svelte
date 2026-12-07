@@ -18,9 +18,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | no room for it below the anchor                  | shown above it                           |
   // | it would reach past the right edge of the window | moved left until it fits                 |
   // | the options of a choice list                     | at least as wide as their list           |
-  // | the page or an area around the anchor scrolls    | follows the anchor; a menu or the        |
-  // |                                                  | options of a list with `onclose` close   |
-  // |                                                  | instead, the focus staying where it is   |
+  // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | the wheel turned or a swipe behind an open menu  | closes, the focus staying where it is;   |
+  // | or the options of a list, with `onclose`         | the program scrolling does not close it  |
   // | its content scrolls                              | stays where it stands; the content keeps |
   // |                                                  | where it was scrolled to                 |
   // | its content is scrolled past its end             | nothing behind it scrolls on             |
@@ -142,20 +142,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       place = { ...placed, top: placed.top - gap };
     };
-    // Scrolling within the frame moves nothing it stands beside. Scrolling
-    // behind an open menu or list closes it, as in common programs; another
-    // box follows its anchor.
-    const closes = kind === 'menu' || kind === 'list' ? onclose : undefined;
+    // Scrolling within the frame moves nothing it stands beside, and every
+    // other scrolling moves the frame along with its anchor. The user
+    // turning the wheel or swiping behind an open menu or list closes it
+    // instead, as in common programs; scrolling by the program itself, such
+    // as a view that keeps its page, does not.
+    const outside = (event: Event): boolean =>
+      !(event.target instanceof Node && box.contains(event.target));
     const onscroll = (event: Event): void => {
-      if (event.target instanceof Node && box.contains(event.target)) {
-        return;
-      }
-      if (closes === undefined) {
+      if (outside(event)) {
         measure();
-      } else {
+      }
+    };
+    const closes = kind === 'menu' || kind === 'list' ? onclose : undefined;
+    const onturn = (event: Event): void => {
+      if (closes !== undefined && outside(event)) {
         closes({ why: 'scrolled', back: false });
       }
     };
+    /** What the user scrolls with: the wheel and a swipe. */
+    const TURNS = ['wheel', 'touchmove'] as const;
 
     measure();
     // Not every document has it (the one of the tests does not); there the
@@ -165,10 +171,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sizes?.observe(to);
     window.addEventListener('scroll', onscroll, { capture: true, passive: true });
     window.addEventListener('resize', measure);
+    for (const turn of TURNS) {
+      window.addEventListener(turn, onturn, { capture: true, passive: true });
+    }
     return () => {
       sizes?.disconnect();
       window.removeEventListener('scroll', onscroll, { capture: true });
       window.removeEventListener('resize', measure);
+      for (const turn of TURNS) {
+        window.removeEventListener(turn, onturn, { capture: true });
+      }
     };
   });
 

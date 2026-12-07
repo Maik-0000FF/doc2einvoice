@@ -8,8 +8,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // are those of the ARIA pattern "select-only combobox" (select.ts); the
   // focus goes onto the option the keys are on, as in a menu, and back onto
   // the list once it closes. Where its options stand and what else closes
-  // them (a click beside them, the focus leaving, scrolling behind them) are
-  // those of every box over the content (Overlay.svelte).
+  // them (a click beside them, the focus leaving, the wheel turned behind
+  // them) are those of every box over the content (Overlay.svelte).
   //
   // It shows the value its owner holds: a choice is reported, and it stays
   // shown only if the owner takes it over. An owner that disables the control
@@ -24,8 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the option chosen chosen again       | closes, nothing reported          |
   // | click beside the open options        | closes, focus stays where it went |
   // | the focus leaves, the window loses it | closes                           |
-  // | what is behind the open options      | closes, focus stays where it is   |
-  // | scrolls                              |                                   |
+  // | the wheel turned or a swipe behind   | closes, focus stays where it is;  |
+  // | the open options                     | the program scrolling keeps it    |
   // | characters typed within a pause      | the keys on the first option      |
   // |                                      | starting with them (select.ts)    |
   // | Escape while open                    | closes, focus back, nothing       |
