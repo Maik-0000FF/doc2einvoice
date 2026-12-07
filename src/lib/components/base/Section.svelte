@@ -36,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './Button.svelte';
+  import Tooltip from './Tooltip.svelte';
   import Icon from './Icon.svelte';
   import FieldHelp from './FieldHelp.svelte';
   import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
@@ -136,6 +137,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const id = $props.id();
   let headElement = $state<HTMLElement>();
+  // The summary beside the title, and whether the line cut it short: only
+  // then does its hint say it in full.
+  let asideElement = $state<HTMLElement>();
+  let asideCut = $state(false);
+
+  $effect(() => {
+    const element = asideElement;
+    if (element === undefined || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const measure = (): void => {
+      asideCut = element.scrollWidth > element.clientWidth;
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+    };
+  });
   let root = $state<HTMLElement>();
   // Open until the user closes it, and again once it is opened from outside.
   const open = $derived(sectionOpen(key));
@@ -159,24 +180,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
 >
   <div class="section__head" bind:this={headElement}>
     <svelte:element this={heading} class="section__heading">
-      <button
-        class="control-section-toggle"
-        data-control="item"
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onfocus={onenter}
-        onclick={() => {
-          setSectionOpen(key, !open);
-        }}
-      >
-        <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
-        <span class="section__title" id="{id}-title">{title}</span>
-        <span class="section__rule"></span>
-        {#if aside !== undefined}
-          <span class="section__aside">{aside}</span>
-        {/if}
-      </button>
+      {#snippet toggle(describedBy: string | undefined)}
+        <button
+          class="control-section-toggle"
+          data-control="item"
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-describedby={describedBy}
+          onfocus={onenter}
+          onclick={() => {
+            setSectionOpen(key, !open);
+          }}
+        >
+          <Icon drawing={open ? ChevronDown : ChevronRight} size="xs" />
+          <span class="section__title" id="{id}-title">{title}</span>
+          <span class="section__rule"></span>
+          {#if aside !== undefined}
+            <span class="section__aside" bind:this={asideElement}>{aside}</span>
+          {/if}
+        </button>
+      {/snippet}
+      {#if aside === undefined}
+        {@render toggle(undefined)}
+      {:else}
+        <!-- The summary in full, where the line cut it short. -->
+        <Tooltip text={aside} wide atPointer quiet={!asideCut}>
+          {#snippet children(describedBy: string)}{@render toggle(describedBy)}{/snippet}
+        </Tooltip>
+      {/if}
     </svelte:element>
     {#if help !== undefined}
       <FieldHelp
@@ -233,7 +265,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .section__heading {
-    display: flex;
+    display: block;
     flex: 1;
     min-width: 0;
     margin: 0;
@@ -252,14 +284,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: var(--icon-size-mark);
   }
 
+  /* The line of the heading keeps to its room: what does not fit is cut
+     within it, so that it never runs over the mark of the help or the
+     button that discards the section beside it. */
   .control-section-toggle {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    flex: 1;
+    width: 100%;
     min-width: 0;
     height: var(--section-height);
     padding: 0 var(--space-xs);
+    overflow: hidden;
     border-style: none;
     border-radius: var(--radius-sm);
     text-align: start;
@@ -267,15 +303,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .section__title,
   .section__aside {
-    flex: none;
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
+    white-space: nowrap;
   }
 
+  /* The title stays whole; the summary gives way first, cut short with
+     "…", its hint saying it in full; the rule between them goes first of
+     all. */
   .section__title {
+    flex: none;
     font-weight: var(--font-weight-bold);
     letter-spacing: var(--section-tracking);
     text-transform: uppercase;
+  }
+
+  .section__aside {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .control-section-toggle :global(.app-icon) {

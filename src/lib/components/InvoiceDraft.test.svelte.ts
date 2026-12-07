@@ -882,7 +882,7 @@ describe('InvoiceDraft and saving it', () => {
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {
-    return target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    return target.querySelector<HTMLButtonElement>('h3 [aria-expanded]');
   }
 
   it('opens a section closed in one draft again in the next', async () => {
@@ -1240,7 +1240,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     answers.push(drafted(64, 1, [READ_NUMBER]));
     mountDraft();
     await readNext();
-    const invoice = target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    const invoice = target.querySelector<HTMLButtonElement>('h3 [aria-expanded]');
     invoice?.click();
     flushSync();
     expect(invoice?.getAttribute('aria-expanded')).toBe('false');
@@ -1496,7 +1496,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   it('closes and opens every section in the form and the outline from the head', async () => {
     await drawWith(97, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const headings = (): (string | null)[] =>
-      [...target.querySelectorAll('h3 > [aria-expanded]')].map((each) =>
+      [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
         each.getAttribute('aria-expanded'),
       );
     const press = (name: string): void => {
