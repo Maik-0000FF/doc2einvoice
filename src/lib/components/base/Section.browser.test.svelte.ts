@@ -114,16 +114,43 @@ function part(selector: string): HTMLElement {
 
 const isCut = (element: HTMLElement): boolean => element.scrollWidth > element.clientWidth;
 
+/** How many frames a hint is waited for: the line is measured as it is drawn. */
+const FRAMES_FOR_A_HINT = 10;
+
+/** The text of the hint shown, if one is. */
+function shownHint(): string | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
+    (each) => each.closest('.overlay')?.classList.contains(SHOWN) === true,
+  )?.textContent;
+}
+
 /** The hint of the line, as the pointer rests on it; none where none shows. */
 async function hintOnHover(): Promise<string | undefined> {
+  await pointAt(part('.control-section-toggle'));
+  for (let frame = 0; frame < FRAMES_FOR_A_HINT; frame += 1) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    flushSync();
+    const hint = shownHint();
+    if (hint !== undefined) {
+      return hint;
+    }
+  }
+  return undefined;
+}
+
+/** What a failure says of the line where no hint showed, to find out why. */
+function whyNoHint(): string {
   const line = part('.control-section-toggle');
-  await pointAt(line);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  flushSync();
-  const hint = [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
-    (each) => each.closest('.overlay')?.classList.contains(SHOWN) === true,
-  );
-  return hint?.textContent;
+  const box = line.getBoundingClientRect();
+  const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return JSON.stringify({
+    covering: document.querySelectorAll('[data-covering]').length,
+    narrow: line.classList.contains('control-section-toggle--narrow'),
+    titleCut: isCut(part('.section__title')),
+    hints: [...document.querySelectorAll('.overlay--tooltip')].map((each) => each.className),
+    under: under?.className,
+    focus: document.activeElement?.className,
+  });
 }
 
 afterEach(async () => {
@@ -149,6 +176,7 @@ describe('the heading of a section', () => {
     expect(isCut(part('.section__title'))).toBe(false);
     expect(isCut(part('.section__aside'))).toBe(true);
     const hint = await hintOnHover();
+    expect(hint, whyNoHint()).toBeDefined();
     expect(hint).toContain(TITLE);
     expect(hint).toContain(ASIDE);
   });
@@ -157,14 +185,14 @@ describe('the heading of a section', () => {
     await draw(NARROWEST);
     expect(part('.section__aside').getClientRects()).toHaveLength(0);
     expect(isCut(part('.section__title'))).toBe(true);
-    expect(await hintOnHover()).toContain(TITLE);
+    expect(await hintOnHover(), whyNoHint()).toContain(TITLE);
   });
 
   it('gives the hint of a title cut short also where there is no summary', async () => {
     aside = undefined;
     await draw(NARROWEST);
     expect(isCut(part('.section__title'))).toBe(true);
-    expect(await hintOnHover()).toBe(TITLE);
+    expect(await hintOnHover(), whyNoHint()).toBe(TITLE);
   });
 
   it('ends the line before the mark of the help and the button that discards', async () => {
@@ -208,6 +236,6 @@ describe('the heading of a section whose summary changes', () => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     flushSync();
     expect(isCut(part('.section__aside'))).toBe(true);
-    expect(await hintOnHover()).toContain(LONGER);
+    expect(await hintOnHover(), whyNoHint()).toContain(LONGER);
   });
 });
