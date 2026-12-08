@@ -411,13 +411,23 @@ impl Backups {
     /// |           | draft is saved or closed, as its only copy              |
     ///
     /// A backup that is gone, or held by a running program, is answered as
-    /// gone; one that cannot be read stays where it is.
+    /// gone; one that cannot be read stays where it is. Where another window
+    /// holds the draft file it was saved to (`held_elsewhere`), the draft is
+    /// taken up without it: saving asks for a file, and never writes over
+    /// that window's work.
     #[must_use]
-    pub fn recover(&self, session: &DraftSession, id: &str, switched_on: bool) -> DraftOutcome {
+    pub fn recover(
+        &self,
+        session: &DraftSession,
+        id: &str,
+        switched_on: bool,
+        held_elsewhere: impl Fn(&Path) -> bool,
+    ) -> DraftOutcome {
         let Some(found) = self.found(id) else {
             return DraftOutcome::Gone;
         };
-        let outcome = recover_file(session, &found.path, found.saved_as, found.read_only);
+        let saved_as = found.saved_as.filter(|path| !held_elsewhere(path));
+        let outcome = recover_file(session, &found.path, saved_as, found.read_only);
         let DraftOutcome::Drafted { draft } = &outcome else {
             return outcome;
         };
@@ -891,7 +901,7 @@ mod tests {
             .map(|entry| entry.id.clone())
             .ok_or_else(|| std::io::Error::other("no backup left"))?;
         let session = DraftSession::default();
-        let DraftOutcome::Drafted { draft } = later.recover(&session, &id, true) else {
+        let DraftOutcome::Drafted { draft } = later.recover(&session, &id, true, |_| false) else {
             return Err(std::io::Error::other("not recovered"));
         };
         assert!(draft.read_only);
@@ -911,13 +921,48 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_draft_whose_file_another_window_holds_is_taken_up_without_it() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let theirs = folder.path().join("theirs.d2e");
+        std::fs::write(&theirs, b"draft of another window")?;
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let ended_session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&ended_session, Some(&pdf)) else {
+            return Err(std::io::Error::other("no draft"));
+        };
+        let drafted = DocumentId::from_number(draft.id);
+        let held = ended_session
+            .held(drafted)
+            .ok_or_else(|| std::io::Error::other("no draft"))?;
+        let ended = Backups::open(Some(folder.path().join("backups")));
+        ended.write(drafted, &saved_of(&held), Some(&theirs), false)?;
+        drop(ended);
+
+        let later = Backups::open(Some(folder.path().join("backups")));
+        let id = later
+            .left()
+            .first()
+            .map(|entry| entry.id.clone())
+            .ok_or_else(|| std::io::Error::other("no backup left"))?;
+        let session = DraftSession::default();
+        let outcome = later.recover(&session, &id, true, |path| path == theirs);
+        let DraftOutcome::Drafted { draft } = outcome else {
+            return Err(std::io::Error::other("not recovered"));
+        };
+        assert_eq!(draft.saved_name, None, "saving asks for a file");
+        assert!(session.lockable().is_empty());
+        Ok(())
+    }
+
     // The table of Backups::recover, row by row.
     #[test]
     fn a_recovered_draft_is_backed_up_at_once_before_the_backup_left_goes() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let (id, session) = left_behind(folder.path())?;
         let backups = Backups::open(Some(folder.path().join("backups")));
-        let outcome = backups.recover(&session, &id, true);
+        let outcome = backups.recover(&session, &id, true, |_| false);
         assert!(matches!(outcome, DraftOutcome::Drafted { .. }));
         assert_eq!(backups.left(), Vec::new());
         // The own backup is written: a program after this one finds it.
@@ -932,7 +977,8 @@ mod tests {
         let folder = TempDir::new()?;
         let (id, session) = left_behind(folder.path())?;
         let backups = Backups::open(Some(folder.path().join("backups")));
-        let DraftOutcome::Drafted { draft } = backups.recover(&session, &id, false) else {
+        let DraftOutcome::Drafted { draft } = backups.recover(&session, &id, false, |_| false)
+        else {
             unreachable!("the backup left behind holds a draft")
         };
         let recovered = DocumentId::from_number(draft.id);
@@ -1041,7 +1087,7 @@ mod tests {
         let folder = TempDir::new()?;
         let backups = Backups::open(Some(folder.path().to_path_buf()));
         assert_eq!(
-            backups.recover(&DraftSession::default(), "none", true),
+            backups.recover(&DraftSession::default(), "none", true, |_| false),
             DraftOutcome::Gone
         );
         Ok(())

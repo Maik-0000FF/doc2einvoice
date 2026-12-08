@@ -67,16 +67,26 @@ pub enum DraftOutcome {
         asked: u64,
         /// The name of the draft file, without its directory.
         name: String,
-        /// The computer it is open on.
-        host: String,
-        /// The user it is open for; empty where the lock does not say.
-        user: String,
-        /// The version of the program it is open in.
-        app: String,
-        /// When it was opened there, in seconds since 1970.
-        #[ts(type = "number")]
-        opened: u64,
+        /// Who holds it, as its lock says; none where the lock cannot be
+        /// read.
+        holder: Option<LockHolder>,
     },
+}
+
+/// Who holds a draft file open, as its lock says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LockHolder {
+    /// The computer it is open on; empty where that computer has no name.
+    pub host: String,
+    /// The user it is open for; empty where the lock does not say.
+    pub user: String,
+    /// The version of the program it is open in.
+    pub app: String,
+    /// When it was opened there, in seconds since 1970.
+    #[ts(type = "number")]
+    pub opened: u64,
 }
 
 /// What the user answered to a draft file open in another window.

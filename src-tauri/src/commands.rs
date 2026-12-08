@@ -37,12 +37,12 @@ use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
-use crate::drafting::lock::{self, AskedOpens, Locks};
+use crate::drafting::lock::{self, AskedOpens, Holder, Locks};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::view::{
-    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
     OpenElsewhereAnswer, SaveFailure, SaveOutcome,
 };
 use crate::file;
@@ -302,9 +302,13 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
     off_the_event_loop(
         move || {
             let switched_on = app.state::<SettingsStore>().settings().auto_backup;
-            let outcome =
-                app.state::<Backups>()
-                    .recover(&app.state::<DraftSession>(), &id, switched_on);
+            let now = lock::now_secs();
+            let outcome = app.state::<Backups>().recover(
+                &app.state::<DraftSession>(),
+                &id,
+                switched_on,
+                |path| matches!(lock::holder(&normalized(path), now), Holder::Elsewhere(_)),
+            );
             keep_locks(&app);
             outcome
         },
@@ -862,10 +866,12 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default(),
-                    host: held.host,
-                    user: held.user,
-                    app: held.app,
-                    opened: held.opened,
+                    holder: held.map(|lock| LockHolder {
+                        host: lock.host,
+                        user: lock.user,
+                        app: lock.app,
+                        opened: lock.opened,
+                    }),
                 };
             }
         }

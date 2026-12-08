@@ -8,19 +8,18 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import type { LockHolder } from '#lib/ipc/bindings/LockHolder.ts';
 import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
 import type { OpenElsewhere } from '#lib/ipc/draft-invoice.ts';
 
 import OpenElsewhereQuestion from './OpenElsewhereQuestion.svelte';
 
+const LOCK: LockHolder = { host: 'OFFICE-PC', user: 'clerk', app: '0.1.0', opened: 1_800_000_000 };
 const HOLDER: OpenElsewhere = {
   kind: 'openElsewhere',
   asked: 7,
   name: 'invoice.d2e',
-  host: 'OFFICE-PC',
-  user: 'clerk',
-  app: '0.1.0',
-  opened: 1_800_000_000,
+  holder: LOCK,
 };
 
 let target: HTMLElement;
@@ -80,7 +79,7 @@ describe('OpenElsewhereQuestion', () => {
   });
 
   it('names the computer alone where the lock names no user', () => {
-    asked = { ...HOLDER, user: '' };
+    asked = { ...HOLDER, holder: { ...LOCK, user: '' } };
     flushSync();
     const text = dialog()?.textContent ?? '';
     expect(text).toContain('OFFICE-PC');
@@ -88,10 +87,18 @@ describe('OpenElsewhereQuestion', () => {
   });
 
   it('says so in its language where the computer has no name', () => {
-    asked = { ...HOLDER, host: '' };
+    asked = { ...HOLDER, holder: { ...LOCK, host: '' } };
     flushSync();
     expect(dialog()?.textContent ?? '').toContain(
       i18n.t('draft.elsewhere.who', { host: i18n.t('draft.elsewhere.unnamedHost'), user: 'clerk' }),
+    );
+  });
+
+  it('says the file seems open where its lock could not be read', () => {
+    asked = { ...HOLDER, holder: null };
+    flushSync();
+    expect(dialog()?.textContent ?? '').toContain(
+      i18n.t('draft.elsewhere.unknown', { name: 'invoice.d2e' }),
     );
   });
 

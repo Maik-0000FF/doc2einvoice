@@ -10,6 +10,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Done                                   | The question, and its owner        |
   // | -------------------------------------- | ---------------------------------- |
   // | a draft file is asked about            | shown, naming it and its holder    |
+  // | the same, its lock could not be read   | shown, saying it seems open        |
   // | Open read-only, the answer offered     | gone; told to open it read-only    |
   // | first                                  |                                    |
   // | Open anyway                            | gone; told to open it as any other |
@@ -33,15 +34,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onanswer: (answer: OpenElsewhereAnswer) => void;
   } = $props();
 
-  // Who holds the file: the computer, with the user where the lock names one.
-  // A computer without a name is said so in the language shown.
+  // Who holds the file, where its lock could be read: the computer, with the
+  // user where the lock names one. A computer without a name is said so in
+  // the language shown.
+  const holder = $derived(asked?.holder ?? undefined);
   const host = $derived(
-    asked?.host === '' ? i18n.t('draft.elsewhere.unnamedHost') : (asked?.host ?? ''),
+    holder?.host === '' ? i18n.t('draft.elsewhere.unnamedHost') : (holder?.host ?? ''),
   );
   const who = $derived(
-    asked === undefined || asked.user === ''
+    holder === undefined || holder.user === ''
       ? host
-      : i18n.t('draft.elsewhere.who', { host, user: asked.user }),
+      : i18n.t('draft.elsewhere.who', { host, user: holder.user }),
+  );
+
+  // What the question says: who holds the file, or that its lock could not
+  // be read.
+  const text = $derived(
+    holder === undefined
+      ? i18n.t('draft.elsewhere.unknown', { name: asked?.name ?? '' })
+      : i18n.t('draft.elsewhere.text', {
+          name: asked?.name ?? '',
+          when: formatAgo(holder.opened, nowInSeconds(), i18n.locale),
+          who,
+          app: holder.app,
+        }),
   );
 
   function answer(given: OpenElsewhereAnswer): void {
@@ -65,14 +81,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   title={i18n.t('draft.elsewhere.title', { name: asked?.name ?? '' })}
   closeLabel={i18n.t('draft.discard.cancel')}
 >
-  <Note tone="warning">
-    {i18n.t('draft.elsewhere.text', {
-      name: asked?.name ?? '',
-      when: asked === undefined ? '' : formatAgo(asked.opened, nowInSeconds(), i18n.locale),
-      who,
-      app: asked?.app ?? '',
-    })}
-  </Note>
+  <Note tone="warning">{text}</Note>
   {#snippet actions()}
     <Button
       onclick={() => {

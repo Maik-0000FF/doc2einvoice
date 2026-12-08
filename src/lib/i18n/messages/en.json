@@ -456,6 +456,7 @@
   "draft.elsewhere.text": "{name} was opened {when} on {who} (version {app}). If you both save, one of you loses work. Open it read-only to look at it without saving over it.",
   "draft.elsewhere.who": "{host} ({user})",
   "draft.elsewhere.unnamedHost": "a computer without a name",
+  "draft.elsewhere.unknown": "{name} seems to be open in another window: its lock file could not be read. If you both save, one of you loses work. Open it read-only to look at it without saving over it.",
   "draft.elsewhere.readOnly": "Open read-only",
   "draft.elsewhere.anyway": "Open anyway",
   "draft.readOnly": "Opened read-only: Save asks for a new file.",

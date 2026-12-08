@@ -456,6 +456,7 @@
   "draft.elsewhere.text": "{name} wurde {when} auf {who} geöffnet (Version {app}). Wenn Sie beide speichern, verliert einer von Ihnen Arbeit. Öffnen Sie die Datei schreibgeschützt, um sie anzusehen, ohne sie zu überschreiben.",
   "draft.elsewhere.who": "{host} ({user})",
   "draft.elsewhere.unnamedHost": "einem Computer ohne Namen",
+  "draft.elsewhere.unknown": "{name} scheint in einem anderen Fenster geöffnet zu sein: Die Sperrdatei ließ sich nicht lesen. Wenn Sie beide speichern, verliert einer von Ihnen Arbeit. Öffnen Sie die Datei schreibgeschützt, um sie anzusehen, ohne sie zu überschreiben.",
   "draft.elsewhere.readOnly": "Schreibgeschützt öffnen",
   "draft.elsewhere.anyway": "Trotzdem öffnen",
   "draft.readOnly": "Schreibgeschützt geöffnet: Speichern fragt nach einer neuen Datei.",
