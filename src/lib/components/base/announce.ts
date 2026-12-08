@@ -18,6 +18,8 @@
 // | a text is said                         | emptied, then given it on the next |
 // |                                        | frame, so that the same text twice |
 // |                                        | is read twice                      |
+// | a text said right after another, not   | that one written over: it may not  |
+// | read yet                               | be read                            |
 // | the page has no document (tests        | nothing                            |
 // | without one)                           |                                    |
 

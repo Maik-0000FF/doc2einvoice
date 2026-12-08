@@ -501,14 +501,15 @@ describe('saving all drafts', () => {
   /** The region the interface says things to assistive technology in. */
   const announcer = (): Element | null => document.querySelector(`.${ANNOUNCER_CLASS}`);
 
-  // What one case said is not read as said in another, though the timers
-  // that take lines away may be faked.
+  // What one case said is not read as said in another: a text still to come
+  // is said on the next frame, so the region is emptied after it.
   beforeEach(() => {
     announcer()?.replaceChildren();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
+    await new Promise((frame) => requestAnimationFrame(frame));
     announcer()?.replaceChildren();
   });
 
@@ -541,6 +542,7 @@ describe('saving all drafts', () => {
       reasons: i18n.t('app.saveAllNoFile'),
     });
     await expect.poll(bar).not.toContain(savedAllText());
+    await expect.poll(() => announcer()?.textContent).toBe(left);
     // The first while is over; the second is not.
     vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2 + 1);
     await settled();
