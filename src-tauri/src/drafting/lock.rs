@@ -684,9 +684,10 @@ impl Locks {
     }
 
     /// Removes every lock held, and writes none from now on: the program
-    /// ends. Waits until `until` at most, as far as a thread can be started,
-    /// for a lock being written and for the removing, which is done apart so
-    /// that a share that hangs does not keep the program from ending.
+    /// ends. Waits until `until` at most, for a lock being written and for
+    /// the removing, which is done apart so that a share that hangs does not
+    /// keep the program from ending; where no thread can be started, it is
+    /// done here, and one removal that hangs is waited for.
     pub fn let_go_all(&self, until: Instant) {
         self.let_go_all_by(until, true, remove);
     }
