@@ -247,7 +247,7 @@ impl Clock {
 /// | a backup of it being written just then      | finished, then handed on to   |
 /// |                                             | be removed by the thread that |
 /// |                                             | wrote it                      |
-/// | the window closed ([`Self::end_within`])    | none written from then, a     |
+/// | the program ends ([`Self::end_within`])     | none written from then, a     |
 /// |                                             | draft recovered meanwhile     |
 /// |                                             | neither; waits for a backup   |
 /// |                                             | being written and for every   |
@@ -450,7 +450,13 @@ impl Backups {
         self.hand(self.removal_of(draft));
     }
 
-    /// Ends the backups: the window closes, and what it held was saved, or
+    /// Whether the backups were ended ([`Self::end_within`]).
+    #[must_use]
+    pub fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+
+    /// Ends the backups: the program ends, and what it held was saved, or
     /// the user said not to. None is written from now on, not even of a
     /// draft recovered meanwhile; those of the drafts held are stopped
     /// ([`Self::stop_soon`]). Waits, at most `within` in all, until no backup
