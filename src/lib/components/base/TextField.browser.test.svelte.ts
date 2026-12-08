@@ -47,9 +47,6 @@ import { FIELD_MARK_ATTRIBUTE, TAKEN_TIME_TOKEN } from './field-mark.ts';
 import TextField from './TextField.svelte';
 
 const TAKEN = 'Value applied.';
-/** The line said last to assistive technology: each is a line of its own. */
-const lastSaid = (): string | undefined =>
-  document.querySelector(`.${ANNOUNCER_CLASS}`)?.lastElementChild?.textContent;
 const START = 'RE-1';
 const NEW = 'RE-2';
 /** How long the tick stays in these tests, set as the style sets it: long
@@ -184,7 +181,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     expect(mark()).toBe('taken');
     expect([field().selectionStart, field().selectionEnd]).toEqual([NEW.length, NEW.length]);
-    await expect.poll(lastSaid).toBe(TAKEN);
+    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
 
   it('ticks without selecting where leaving the field reported a value taken', async () => {
@@ -267,7 +264,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    await expect.poll(lastSaid).toBe(TAKEN);
+    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
   });
 
   it('reports nothing as given up at Escape while it waits and nothing was typed', async () => {

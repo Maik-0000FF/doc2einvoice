@@ -15,29 +15,14 @@
 // |                                        | region they meet with its text     |
 // |                                        | already in it, they do not read    |
 // | a text said before that                | the region made then               |
-// | a text is said                         | given it as a line of its own in a |
-// |                                        | task of its own: readers read what |
-// |                                        | is added, so the same text twice   |
+// | a text is said                         | emptied, then given it on the next |
+// |                                        | frame, so that the same text twice |
 // |                                        | is read twice                      |
-// | two texts said one right after the     | both lines: the first is not       |
-// | other, as a value taken and then all   | written over before it is read     |
-// | drafts saved                           |                                    |
-// | a line said `ANNOUNCED_FOR_MS` before  | taken away: the region does not    |
-// |                                        | grow                               |
-// | the region gone when a line comes, as  | made anew; the line comes a task   |
-// | after the page was loaded again        | later, so that it is read          |
 // | the page has no document (tests        | nothing                            |
 // | without one)                           |                                    |
 
 /** The class that keeps the region unseen but read (base.css). */
 export const ANNOUNCER_CLASS = 'announcer';
-
-/**
- * How long a line said stays in the region: far longer than a reader takes
- * to come to it, so that none is lost, short enough that the region stays
- * small.
- */
-export const ANNOUNCED_FOR_MS = 10_000;
 
 let region: HTMLElement | undefined;
 
@@ -47,9 +32,6 @@ function regionOf(document: Document): HTMLElement {
     region.className = ANNOUNCER_CLASS;
     region.setAttribute('role', 'status');
     region.setAttribute('aria-live', 'polite');
-    // Only the line added is read, not the region anew: a status is atomic
-    // unless it says otherwise.
-    region.setAttribute('aria-atomic', 'false');
     document.body.append(region);
   }
   return region;
@@ -62,40 +44,14 @@ export function prepareAnnouncer(): void {
   }
 }
 
-/** Says a text to assistive technology, politely, after what was said before. */
+/** Says a text to assistive technology, politely. */
 export function announce(text: string): void {
   if (typeof document === 'undefined') {
     return;
   }
-  const line = document.createElement('p');
-  line.textContent = text;
-  // The region is made now where it is not there, so that readers know it
-  // before the line comes. A task of its own, not a frame: frames stop while
-  // the window is hidden, timers are only slowed down, so what was said
-  // meanwhile does not come all at once when it is shown.
-  regionOf(document);
-  setTimeout(() => {
-    say(line);
-  });
-}
-
-/**
- * Puts a line into the region, and takes it away after `ANNOUNCED_FOR_MS`.
- * Where the region had to be made anew meanwhile, as after the page was
- * loaded again, the line comes a task later: a line that comes with its
- * region is not read.
- */
-function say(line: HTMLElement): void {
-  const known = region?.isConnected === true;
   const place = regionOf(document);
-  if (!known) {
-    setTimeout(() => {
-      say(line);
-    });
-    return;
-  }
-  place.append(line);
-  setTimeout(() => {
-    line.remove();
-  }, ANNOUNCED_FOR_MS);
+  place.textContent = '';
+  requestAnimationFrame(() => {
+    place.textContent = text;
+  });
 }

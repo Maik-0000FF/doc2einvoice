@@ -518,8 +518,8 @@ describe('saving all drafts', () => {
     expect(done).toEqual(['save 1']);
     expect(dialog()).toBeNull();
     await expect.poll(bar).toContain(savedAllText());
-    // Said to assistive technology as well, as the line said last.
-    await expect.poll(() => announcer()?.lastElementChild?.textContent).toBe(savedAllText());
+    // Said to assistive technology as well.
+    await expect.poll(() => announcer()?.textContent).toBe(savedAllText());
     // Another tab shown: what was said may not hold for it any more.
     await userEvent.keyboard('{Control>}{Tab}{/Control}');
     await settled();

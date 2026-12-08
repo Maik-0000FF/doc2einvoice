@@ -966,6 +966,8 @@ describe('InvoiceDraft and saving it', () => {
       answers.push({ kind: 'drafted', draft: SAVED_FILE });
       prepare({ target, props: { busy: true } });
       await readNext();
+      // The draft is shown, with changes: only the window keeps it busy.
+      expect(target.querySelector('.draft--open')).not.toBeNull();
       const part = component as unknown as {
         saveQuietly: () => Promise<SaveAllResult>;
         save: (choose: boolean) => Promise<boolean>;
