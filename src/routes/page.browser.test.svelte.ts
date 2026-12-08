@@ -461,6 +461,38 @@ describe('the question before the window closes', () => {
   });
 });
 
+describe('saving all drafts', () => {
+  it('saves each draft with changes and a draft file, and names those left', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', true, 'first.d2e') },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', true) },
+      { kind: 'drafted', draft: draftOf(3, 'third.pdf', false, 'third.d2e') },
+    );
+    await openDraft();
+    await openDraft();
+    await openDraft();
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.saveAll'),
+    );
+    if (button === undefined) {
+      throw new Error('no button to save all');
+    }
+    await userEvent.click(button);
+    await settled();
+    expect(done).toEqual(['save 1']);
+    expect(dialog()).toBeNull();
+    await expect
+      .poll(() => document.querySelector('footer [role="status"]')?.textContent)
+      .toBe(
+        i18n.t('app.saveAllSavedSkipped', {
+          names: 'first.d2e',
+          skipped: 1,
+          reasons: i18n.t('app.saveAllNoFile'),
+        }),
+      );
+  });
+});
+
 describe('the window as it starts', () => {
   it('lets go of what the core holds before it opens anything', () => {
     const release = calls.indexOf(RELEASE_DOCUMENTS_COMMAND);

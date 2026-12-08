@@ -40,7 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
-  import { draftRefusalMessage } from '#lib/draft/summary.ts';
+  import { draftRefusalMessage, savedAllMessage, type SaveAllResult } from '#lib/draft/summary.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
@@ -53,7 +53,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Addition } from '#lib/draft/additions.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
-  import type { MessageKey } from '#lib/i18n/translate.ts';
+  import { together, type MessageKey } from '#lib/i18n/translate.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
@@ -98,6 +98,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let libraries = $state<Promise<LibraryNotices | null>>();
   // Set if the window could not be closed; the detail is the core's own text.
   let closeFailure = $state<string>();
+  // What the status bar says of the last time all drafts were saved, until
+  // the next action; none before.
+  let notice = $state<Message>();
+  // Whether all drafts are being saved just now.
+  let savingAll = $state(false);
 
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
@@ -106,6 +111,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
     save: (choose: boolean) => Promise<boolean>;
+    saveQuietly: () => Promise<SaveAllResult>;
     changed: () => boolean;
     close: () => void;
     add: (places: Addition) => Promise<void>;
@@ -453,6 +459,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // A draft is saved where it is seen; a check holds nothing to save.
     save: { available: draftShowing && !startShown, running: false },
     saveAs: { available: draftShowing && !startShown, running: false },
+    // Every draft open is saved, whichever tab is shown, the start page too.
+    saveAll: {
+      available: tabs.list.some((tab) => tab.kind === 'draft'),
+      running: savingAll,
+    },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
@@ -657,7 +668,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
     discardBackup(entry.id).catch(() => undefined);
   }
 
+  // The state of the draft seen in the status bar; none on the start page
+  // or for a check.
+  const barStatus = $derived(
+    activeDraft !== undefined && !startShown ? activeDraft.status : undefined,
+  );
+
+  /**
+   * Saves every draft open with changes to its draft file, one after the
+   * other, in the order of the tabs, without asking; the status bar says
+   * what came of it (`savedAllMessage`).
+   */
+  async function saveAll(): Promise<void> {
+    if (savingAll) {
+      return;
+    }
+    savingAll = true;
+    const results: SaveAllResult[] = [];
+    try {
+      for (const tab of tabs.list) {
+        const part = tab.kind === 'draft' ? draftParts[tab.id] : undefined;
+        if (part !== undefined) {
+          results.push(await part.saveQuietly());
+        }
+      }
+    } finally {
+      savingAll = false;
+    }
+    notice = savedAllMessage(
+      results,
+      (names) => together(i18n.locale, names),
+      (key) => i18n.t(key),
+    );
+  }
+
   function act(action: AppAction): void {
+    notice = undefined;
     switch (action) {
       case 'start':
         startAsked = true;
@@ -673,6 +719,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'saveAs':
         void shownDraft()?.save(true);
+        return;
+      case 'saveAll':
+        void saveAll();
         return;
       case 'togglePdf':
         shownDraft()?.togglePdf();
@@ -808,22 +857,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </main>
     <!-- The state of the draft seen: its problems as a menu that leads to
          each, or, where there are none, what becomes of it. -->
-    {#if activeDraft !== undefined && !startShown && activeDraft.status !== undefined}
-      {@const status = activeDraft.status}
-      <StatusBar label={i18n.t('app.statusBar')} tone={statusTone(status)}>
-        {#if status.problems.length > 0}
-          <Menu
-            label={problemCounts(status)}
-            icon={status.errors > 0 ? CircleAlert : TriangleAlert}
-            size="small"
-            hint={i18n.t('app.problemsHint')}
-            entries={status.problems}
-            onchoose={(target: ProblemTarget) => {
-              void shownDraft()?.showProblem(target);
-            }}
-          />
-        {:else}
-          <span>{status.text}</span>
+    <!-- What saving all came to stands before what the draft shown says,
+         whether a draft is shown or not. -->
+    {#if barStatus !== undefined || notice !== undefined}
+      {@const status = barStatus}
+      <StatusBar
+        label={i18n.t('app.statusBar')}
+        tone={status === undefined ? 'neutral' : statusTone(status)}
+      >
+        {#if notice !== undefined}
+          <span role="status">{said(notice)}</span>
+        {/if}
+        {#if status !== undefined}
+          {#if status.problems.length > 0}
+            <Menu
+              label={problemCounts(status)}
+              icon={status.errors > 0 ? CircleAlert : TriangleAlert}
+              size="small"
+              hint={i18n.t('app.problemsHint')}
+              entries={status.problems}
+              onchoose={(target: ProblemTarget) => {
+                void shownDraft()?.showProblem(target);
+              }}
+            />
+          {:else}
+            <span>{status.text}</span>
+          {/if}
         {/if}
       </StatusBar>
     {/if}

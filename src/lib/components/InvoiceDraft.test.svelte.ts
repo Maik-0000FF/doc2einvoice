@@ -87,6 +87,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
+import type { SaveAllResult } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -920,6 +921,52 @@ describe('InvoiceDraft and saving it', () => {
       await saveAnswering(draft, i18n.t('draft.discard.cancel'));
       expect(savesChoosing).toEqual([false]);
       expect(unsaved).toBe(true);
+    });
+  });
+
+  // The table of InvoiceDraft.saveQuietly, row by row.
+  describe('saved with all the others', () => {
+    const SAVED_FILE: Draft = { ...changedDraft(), savedName: 'invoice.d2e' };
+
+    /** Saves the draft shown quietly, and what that came to. */
+    async function quietly(opened: Draft): Promise<SaveAllResult> {
+      await shown(opened);
+      return (component as unknown as { saveQuietly: () => Promise<SaveAllResult> }).saveQuietly();
+    }
+
+    it('leaves a draft without changes', async () => {
+      expect(await quietly({ ...SAVED_FILE, unsaved: false })).toEqual({ kind: 'unchanged' });
+      expect(savesChoosing).toEqual([]);
+    });
+
+    it('leaves a read-only draft and one without draft file, without asking', async () => {
+      expect(await quietly({ ...SAVED_FILE, readOnly: true })).toEqual({
+        kind: 'skipped',
+        reason: 'readOnly',
+      });
+      expect(await quietly(changedDraft())).toEqual({ kind: 'skipped', reason: 'noFile' });
+      expect(savesChoosing).toEqual([]);
+    });
+
+    it('saves to its draft file without a dialog', async () => {
+      saveAnswer = () =>
+        Promise.resolve({ kind: 'saved', draft: { ...SAVED_FILE, unsaved: false } });
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'saved', name: 'invoice.d2e' });
+      expect(savesChoosing).toEqual([false]);
+      expect(savesOverwriting).toEqual([false]);
+    });
+
+    it('leaves a draft file changed elsewhere, without asking', async () => {
+      saveAnswer = () => Promise.resolve({ kind: 'changedElsewhere' });
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'skipped', reason: 'changedElsewhere' });
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it('says a draft could not be saved', async () => {
+      saveAnswer = () => Promise.resolve({ kind: 'failed', reason: 'unwritable' });
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'failed' });
+      flushSync();
+      expect(target.querySelector('[role="alert"]')).not.toBeNull();
     });
   });
 

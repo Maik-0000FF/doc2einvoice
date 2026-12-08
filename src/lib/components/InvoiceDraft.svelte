@@ -115,6 +115,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ALL_CODES,
     codeListOf,
     SAVE_FAILURE_TEXT,
+    type SaveAllResult,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
@@ -1407,6 +1408,63 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return false;
     }
     return saveTo(current.draft.id, choose, false);
+  }
+
+  /**
+   * Saves the draft shown to its draft file without asking anything, for
+   * saving all, with what is typed and not sent yet.
+   *
+   * | The draft                                   | Comes to                  |
+   * | ------------------------------------------- | ------------------------- |
+   * | none, busy, or without changes              | unchanged                 |
+   * | read-only                                   | skipped: read-only        |
+   * | never saved, no draft file                  | skipped: no draft file    |
+   * | its draft file changed elsewhere since      | skipped: changed on disk  |
+   * | saved                                       | saved, under its name     |
+   * | not saved: the file could not be written    | failed; the note says why |
+   * | its tab closed meanwhile, or a dialog       | unchanged                 |
+   * | cancelled                                   |                           |
+   */
+  export async function saveQuietly(): Promise<SaveAllResult> {
+    if (shown === undefined || busy) {
+      return { kind: 'unchanged' };
+    }
+    await settle();
+    const current = shownNow()?.draft;
+    if (current?.unsaved !== true) {
+      return { kind: 'unchanged' };
+    }
+    if (current.readOnly) {
+      return { kind: 'skipped', reason: 'readOnly' };
+    }
+    if (current.savedName === null) {
+      return { kind: 'skipped', reason: 'noFile' };
+    }
+    let outcome: SaveOutcome;
+    try {
+      outcome = await sendInTurn(() => saveDraft(current.id, false));
+    } catch {
+      saveFailure = 'internal';
+      return { kind: 'failed' };
+    }
+    switch (outcome.kind) {
+      case 'saved': {
+        saveFailure = undefined;
+        const now = shownNow();
+        if (now?.draft.id === current.id && now.draft.revision <= outcome.draft.revision) {
+          shown = { ...now, draft: outcome.draft };
+        }
+        return { kind: 'saved', name: outcome.draft.savedName ?? current.savedName };
+      }
+      case 'changedElsewhere':
+        return { kind: 'skipped', reason: 'changedElsewhere' };
+      case 'failed':
+        saveFailure = outcome.reason;
+        return { kind: 'failed' };
+      case 'cancelled':
+      case 'closed':
+        return { kind: 'unchanged' };
+    }
   }
 
   // Saves the draft named and shows what came of it; asks before it writes

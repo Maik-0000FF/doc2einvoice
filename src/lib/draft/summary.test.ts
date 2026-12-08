@@ -30,6 +30,8 @@ import {
   systemNamedListOf,
   PROBLEM_KEYS,
   problemTone,
+  savedAllMessage,
+  type SaveAllResult,
 } from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
@@ -384,5 +386,48 @@ describe('isSystemNamedList', () => {
     ['toString', false],
   ])('says whether the system names %s: %s', (list, named) => {
     expect(isSystemNamedList(list)).toBe(named);
+  });
+});
+
+// The table of savedAllMessage, row by row.
+describe('savedAllMessage', () => {
+  const list = (names: readonly string[]): string => names.join(' + ');
+  const name = (key: string): string => key;
+  const SAVED_A: SaveAllResult = { kind: 'saved', name: 'a.d2e' };
+  const SAVED_B: SaveAllResult = { kind: 'saved', name: 'b.d2e' };
+  const NO_FILE: SaveAllResult = { kind: 'skipped', reason: 'noFile' };
+  const READ_ONLY: SaveAllResult = { kind: 'skipped', reason: 'readOnly' };
+  const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
+
+  it.each<[string, readonly SaveAllResult[], unknown]>([
+    ['none saved, none left', [UNCHANGED], { name: 'app.saveAllNothing' }],
+    [
+      'the files saved to',
+      [SAVED_A, UNCHANGED, SAVED_B],
+      { name: 'app.saveAllSaved', values: { names: 'a.d2e + b.d2e' } },
+    ],
+    [
+      'how many left, each reason once',
+      [NO_FILE, READ_ONLY, NO_FILE],
+      {
+        name: 'app.saveAllNoneSaved',
+        values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllReadOnly' },
+      },
+    ],
+    [
+      'the files saved to and how many left',
+      [SAVED_A, READ_ONLY],
+      {
+        name: 'app.saveAllSavedSkipped',
+        values: { names: 'a.d2e', skipped: 1, reasons: 'app.saveAllReadOnly' },
+      },
+    ],
+    [
+      'how many failed, whatever else',
+      [SAVED_A, NO_FILE, { kind: 'failed' }, { kind: 'failed' }],
+      { name: 'app.saveAllFailed', values: { failed: 2 } },
+    ],
+  ])('says %s', (_case, results, message) => {
+    expect(savedAllMessage(results, list, name)).toEqual(message);
   });
 });

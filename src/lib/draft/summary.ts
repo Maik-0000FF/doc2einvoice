@@ -438,3 +438,58 @@ export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
   heldElsewhere: 'app.saveHeldElsewhere',
   internal: 'app.saveInternal',
 };
+
+/** Why saving all left a draft with changes unsaved, without asking. */
+export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
+
+/** What saving all came to for one draft. */
+export type SaveAllResult =
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'saved'; readonly name: string }
+  | { readonly kind: 'skipped'; readonly reason: SaveAllSkip }
+  | { readonly kind: 'failed' };
+
+/** The name of each reason a draft was left unsaved. */
+export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
+  noFile: 'app.saveAllNoFile',
+  readOnly: 'app.saveAllReadOnly',
+  changedElsewhere: 'app.saveAllChangedElsewhere',
+};
+
+/**
+ * What the status bar says once all drafts were saved, from what came of
+ * each; `list` joins names the way the language does, `name` names a reason.
+ * Each reason is named once, in the order first met.
+ *
+ * | Saved | Left unsaved | Failed | Says                                       |
+ * | ----- | ------------ | ------ | ------------------------------------------ |
+ * | none  | none         | none   | all are saved already                      |
+ * | some  | none         | none   | the files saved to                         |
+ * | none  | some         | none   | none saved; how many left, and why         |
+ * | some  | some         | none   | the files saved to; how many left, and why |
+ * | any   | any          | some   | how many could not be saved                |
+ */
+export function savedAllMessage(
+  results: readonly SaveAllResult[],
+  list: (names: readonly string[]) => string,
+  name: (key: MessageKey) => string,
+): Message {
+  const saved = results.flatMap((result) => (result.kind === 'saved' ? [result.name] : []));
+  const skipped = results.flatMap((result) => (result.kind === 'skipped' ? [result.reason] : []));
+  const failed = results.filter((result) => result.kind === 'failed').length;
+  if (failed > 0) {
+    return { name: 'app.saveAllFailed', values: { failed } };
+  }
+  const reasons = list([...new Set(skipped)].map((reason) => name(SAVE_ALL_SKIP_TEXT[reason])));
+  if (saved.length === 0) {
+    return skipped.length === 0
+      ? { name: 'app.saveAllNothing' }
+      : { name: 'app.saveAllNoneSaved', values: { skipped: skipped.length, reasons } };
+  }
+  return skipped.length === 0
+    ? { name: 'app.saveAllSaved', values: { names: list(saved) } }
+    : {
+        name: 'app.saveAllSavedSkipped',
+        values: { names: list(saved), skipped: skipped.length, reasons },
+      };
+}
