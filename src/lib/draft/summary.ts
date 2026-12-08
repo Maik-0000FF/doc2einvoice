@@ -435,5 +435,6 @@ export function isSystemNamedList(list: string): list is SystemNamedCodeList {
 export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
   unwritable: 'app.saveFailed',
   openElsewhere: 'app.saveOpenElsewhere',
+  heldElsewhere: 'app.saveHeldElsewhere',
   internal: 'app.saveInternal',
 };

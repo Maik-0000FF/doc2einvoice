@@ -32,17 +32,18 @@ use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
-use crate::documents::DocumentId;
+use crate::documents::{DocumentId, normalized};
 use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
+use crate::drafting::lock::{self, AskedOpens, Holder, Locks};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::view::{
-    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
-    SaveFailure, SaveOutcome,
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
+    OpenElsewhereAnswer, SaveFailure, SaveOutcome,
 };
 use crate::file;
 use crate::notices;
@@ -301,8 +302,15 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
     off_the_event_loop(
         move || {
             let switched_on = app.state::<SettingsStore>().settings().auto_backup;
-            app.state::<Backups>()
-                .recover(&app.state::<DraftSession>(), &id, switched_on)
+            let now = lock::now_secs();
+            let outcome = app.state::<Backups>().recover(
+                &app.state::<DraftSession>(),
+                &id,
+                switched_on,
+                |path| matches!(lock::holder(&normalized(path), now), Holder::Elsewhere(_)),
+            );
+            keep_locks(&app);
+            outcome
         },
         DRAFT_LOST,
     )
@@ -321,15 +329,30 @@ pub fn discard_backup(app: AppHandle, id: String) {
 
 /// Lets go of the draft named: its tab was closed. Nothing of it is kept,
 /// its backup neither. A draft not held is left as it is.
+///
+/// | Done right after the tab was closed          | Comes of it           |
+/// | -------------------------------------------- | --------------------- |
+/// | its file opened again                        | read anew: the draft  |
+/// |                                              | was let go before     |
+/// | the program ends                             | its backup is gone:   |
+/// |                                              | the work thrown away  |
+/// |                                              | is not offered again  |
+/// | the draft file lies on a share that hangs    | the window goes on:   |
+/// |                                              | only the lock waits   |
+///
+/// A command without `async` runs on the main thread, one after the other
+/// as the window sends them: the backup is stopped and the draft let go
+/// before any later request of the window is taken up. The backup lies in
+/// the data folder of the program; only the lock beside the draft file,
+/// which may lie on a share, is removed apart.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the framework hands a command its arguments only by value"
-)]
 pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
     app.state::<Backups>().stop(id);
     app.state::<DraftSession>().let_go(id);
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        keep_locks(&app);
+    }));
 }
 
 /// Closes the window that asks, the same way the close button of its frame
@@ -441,7 +464,7 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
                 Chosen::NoPath => None,
                 Chosen::File(path) => Some(path),
             };
-            open_draft(&app, path.as_deref())
+            open_draft(&app, path.as_deref(), Opening::Asking)
         },
         DRAFT_LOST,
     )
@@ -459,6 +482,8 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
 /// | changed elsewhere since                  | yes         | saved there, over it         |
 /// | gone since                               | any         | saved there: it is put back  |
 /// | none, or `choose`                        | any         | saved to the file chosen; the dialog asks before it replaces one |
+/// | one the draft was opened read-only from  | any         | saved to the file chosen, offered as `copy_name` |
+/// | chosen: one another window holds, not the draft's own (opened all the same) | any | failed: held elsewhere; nothing written |
 #[tauri::command]
 pub async fn save_draft(
     app: AppHandle,
@@ -466,32 +491,42 @@ pub async fn save_draft(
     draft: u64,
     choose: bool,
     overwrite: bool,
+    copy_name: Option<String>,
 ) -> SaveOutcome {
     off_the_event_loop(
         move || {
             let session = app.state::<DraftSession>();
             let id = DocumentId::from_number(draft);
-            let Some((known, stamp, file_name)) = session.change(id, |held| {
+            let Some((known, stamp, file_name, read_only)) = session.change(id, |held| {
                 (
                     held.saved_as.clone(),
                     held.saved_stamp,
                     held.file_name.clone(),
+                    held.read_only,
                 )
             }) else {
                 return SaveOutcome::Closed;
             };
-            let path = match known {
-                Some(path) if !choose => {
+            let path = match known.clone() {
+                Some(path) if !choose && !read_only => {
                     if !overwrite && file::changed_since(&path, stamp.as_ref()) {
                         return SaveOutcome::ChangedElsewhere;
                     }
                     path
                 }
                 _ => {
-                    let suggested = Path::new(&file_name)
-                        .with_extension(saved::EXTENSION)
-                        .to_string_lossy()
-                        .into_owned();
+                    // The name of a copy may hold a dot of its own: the
+                    // extension is put after it, not in place of what
+                    // follows that dot.
+                    let suggested = copy_name.filter(|_| read_only).map_or_else(
+                        || {
+                            Path::new(&file_name)
+                                .with_extension(saved::EXTENSION)
+                                .to_string_lossy()
+                                .into_owned()
+                        },
+                        |name| format!("{name}.{}", saved::EXTENSION),
+                    );
                     match choose_draft_file(&app, &window, &suggested) {
                         Chosen::Nothing => return SaveOutcome::Cancelled,
                         Chosen::NoPath => {
@@ -503,10 +538,24 @@ pub async fn save_draft(
                     }
                 }
             };
+            // Another window's work is never saved over by choice: only a
+            // draft opened all the same keeps saving to its own draft file.
+            let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
+            if !own
+                && matches!(
+                    lock::holder(&normalized(&path), lock::now_secs()),
+                    Holder::Elsewhere(_)
+                )
+            {
+                return SaveOutcome::Failed {
+                    reason: SaveFailure::HeldElsewhere,
+                };
+            }
             let outcome = drafting::save_draft(&session, id, &path);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
                 app.state::<Backups>().draft_saved(id);
+                keep_locks(&app);
             }
             outcome
         },
@@ -671,7 +720,7 @@ pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
     off_the_event_loop(
         move || match app.state::<RecentFiles>().path_of(id) {
             Some((RecentKind::Pdf | RecentKind::Draft, path)) if path.is_file() => {
-                open_draft(&app, Some(&path))
+                open_draft(&app, Some(&path), Opening::Asking)
             }
             _ => DraftOutcome::Gone,
         },
@@ -783,11 +832,45 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
     .await
 }
 
-/// Reads the invoice on a PDF into a draft held beside the others. A file a
-/// draft came of, even one without any value found, is noted as opened;
-/// one that was refused is not. Every way to read a PDF goes through here.
-fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
-    let outcome = drafting::draft_file(&app.state::<DraftSession>(), path);
+/// Reads the invoice on a PDF, or the draft of a draft file, into a draft
+/// held beside the others. A file a draft came of, even one without any
+/// value found, is noted as opened; one that was refused is not. Every way
+/// the user opens a file to draft goes through here.
+///
+/// | The file                                         | Answer               |
+/// | ------------------------------------------------ | -------------------- |
+/// | open in a tab of this window                     | open: that tab       |
+/// | a file another window holds a lock on, whatever  | open elsewhere: kept |
+/// | its name, also reached by a link                 | to be asked about,   |
+/// |                                                  | nothing read         |
+/// | the same, answered already (`Opening::Answered`) | read; read-only      |
+/// |                                                  | where answered so    |
+/// | any other                                        | read                 |
+fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
+    let session = app.state::<DraftSession>();
+    // Whether another window holds the file is looked at where it lies once
+    // links are followed, as its lock is kept, whatever the file is named:
+    // beside a PDF no lock is ever written.
+    if let (Opening::Asking, Some(path)) = (opening, path)
+        && session.open_at(path).is_none()
+        && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
+    {
+        return DraftOutcome::OpenElsewhere {
+            asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
+            name: path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            holder: held.map(|lock| LockHolder {
+                host: lock.host,
+                user: lock.user,
+                app: lock.app,
+                opened: lock.opened,
+            }),
+        };
+    }
+    let read_only = matches!(opening, Opening::Answered { read_only: true });
+    let outcome = drafting::draft_file_as(&session, path, read_only);
     if let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path) {
         let kind = if draft.saved_name.is_some() {
             RecentKind::Draft
@@ -795,8 +878,53 @@ fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
             RecentKind::Pdf
         };
         note_opened(app, kind, path);
+        keep_locks(app);
     }
     outcome
+}
+
+/// Whether opening a file asks first where another window holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    /// Asks: the user opened the file just now.
+    Asking,
+    /// Asked and answered: opened, read-only or not.
+    Answered { read_only: bool },
+}
+
+/// Opens the draft file asked about as `asked`, as the user answered: read-only,
+/// all the same, or not at all. A request answered already, or never made,
+/// is answered as gone.
+#[tauri::command]
+pub async fn answer_open_elsewhere(
+    app: AppHandle,
+    asked: u64,
+    answer: OpenElsewhereAnswer,
+) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let Some(path) = app.state::<AskedOpens>().take(asked) else {
+                return DraftOutcome::Gone;
+            };
+            let read_only = match answer {
+                OpenElsewhereAnswer::Cancel => return DraftOutcome::Cancelled,
+                OpenElsewhereAnswer::ReadOnly => true,
+                OpenElsewhereAnswer::Anyway => false,
+            };
+            open_draft(&app, Some(&path), Opening::Answered { read_only })
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// Holds a lock beside each draft file a draft held may be saved to, and
+/// none beside another ([`Locks::keep`]). Called every
+/// [`backup::TICK`](crate::drafting::backup::TICK) and whenever a draft is
+/// opened, saved or closed.
+pub fn keep_locks<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Locks>()
+        .keep(&app.state::<DraftSession>().lockable(), lock::now_secs());
 }
 
 /// Checks an invoice. A file that was checked, whatever the result, is noted
@@ -852,15 +980,21 @@ pub fn close_check(app: AppHandle, check: u64) {
 /// Lets go of every draft and check the core holds: the window has just
 /// started and holds none of them, as after it was loaded anew. Their
 /// backups are not removed: a draft with changes not saved is offered again
-/// at the next start, as after a failure.
+/// at the next start, as after a failure. Their locks go, and the questions
+/// about draft files open elsewhere that the window before never answered.
+/// Done off the event loop, as closing a draft is.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the framework hands a command its arguments only by value"
-)]
-pub fn release_documents(app: AppHandle) {
-    app.state::<DraftSession>().let_go_all();
-    app.state::<CheckSession>().let_go_all();
+pub async fn release_documents(app: AppHandle) {
+    off_the_event_loop(
+        move || {
+            app.state::<DraftSession>().let_go_all();
+            app.state::<CheckSession>().let_go_all();
+            app.state::<AskedOpens>().forget_all();
+            keep_locks(&app);
+        },
+        (),
+    )
+    .await;
 }
 
 /// The address scheme the window loads the pages of a draft from: `page`,

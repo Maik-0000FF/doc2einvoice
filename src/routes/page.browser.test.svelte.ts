@@ -136,6 +136,7 @@ function draftOf(
     pagesDrawable: true,
     unsaved,
     savedName,
+    readOnly: false,
   };
 }
 

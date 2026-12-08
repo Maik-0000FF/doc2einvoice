@@ -77,4 +77,8 @@ unsaved: boolean,
  * The name of the draft file it was saved to or opened from last,
  * without its directory; none while it was never saved.
  */
-savedName: string | null, };
+savedName: string | null, 
+/**
+ * Whether the draft was opened read-only: saving asks for a new file.
+ */
+readOnly: boolean, };

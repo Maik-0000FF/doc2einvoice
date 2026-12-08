@@ -58,6 +58,48 @@ pub enum DraftOutcome {
     /// the entry is not in the list. Nothing was read, and the drafts held
     /// stay as they were.
     Gone,
+    /// The draft file is open in another window, here or on another
+    /// computer. Nothing was read: the user is asked whether to open it
+    /// read-only, all the same, or not at all.
+    OpenElsewhere {
+        /// What names the request in the answer; the path stays in the core.
+        #[ts(type = "number")]
+        asked: u64,
+        /// The name of the draft file, without its directory.
+        name: String,
+        /// Who holds it, as its lock says; none where the lock cannot be
+        /// read.
+        holder: Option<LockHolder>,
+    },
+}
+
+/// Who holds a draft file open, as its lock says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LockHolder {
+    /// The computer it is open on; empty where that computer has no name.
+    pub host: String,
+    /// The user it is open for; empty where the lock does not say.
+    pub user: String,
+    /// The version of the program it is open in.
+    pub app: String,
+    /// When it was opened there, in seconds since 1970.
+    #[ts(type = "number")]
+    pub opened: u64,
+}
+
+/// What the user answered to a draft file open in another window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OpenElsewhereAnswer {
+    /// Open it to look at: saving asks for a new file.
+    ReadOnly,
+    /// Open it as any other draft file.
+    Anyway,
+    /// Do not open it.
+    Cancel,
 }
 
 /// Why no draft was made from a file.
@@ -199,6 +241,8 @@ pub struct InvoiceDraft {
     /// The name of the draft file it was saved to or opened from last,
     /// without its directory; none while it was never saved.
     pub saved_name: Option<String>,
+    /// Whether the draft was opened read-only: saving asks for a new file.
+    pub read_only: bool,
 }
 
 impl InvoiceDraft {
@@ -324,6 +368,7 @@ impl InvoiceDraft {
                 .as_ref()
                 .and_then(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned()),
+            read_only: held.read_only,
         }
     }
 }
@@ -673,6 +718,9 @@ pub enum SaveFailure {
     /// Another draft held was opened from the file or saved to it last: two
     /// tabs would hold one file.
     OpenElsewhere,
+    /// Another window, here or on another computer, holds the file chosen
+    /// open: its work is not saved over.
+    HeldElsewhere,
     /// Saving failed for a reason that lies in the program.
     Internal,
 }

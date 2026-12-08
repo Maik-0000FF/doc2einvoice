@@ -108,6 +108,8 @@ let saveAnswer: (overwrite: boolean) => Promise<SaveOutcome> = () =>
 const savesChoosing: boolean[] = [];
 // Whether each save said to write over a draft file changed elsewhere.
 const savesOverwriting: boolean[] = [];
+// The name each save offered a copy under; none for a draft not read-only.
+const savesCopyNames: (string | null)[] = [];
 
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
@@ -121,9 +123,15 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   },
   recoverBackup: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
-  saveDraft: (_draft: number, choose: boolean, overwrite = false): Promise<SaveOutcome> => {
+  saveDraft: (
+    _draft: number,
+    choose: boolean,
+    overwrite = false,
+    copyName: string | null = null,
+  ): Promise<SaveOutcome> => {
     savesChoosing.push(choose);
     savesOverwriting.push(overwrite);
+    savesCopyNames.push(copyName);
     return saveAnswer(overwrite);
   },
 }));
@@ -236,6 +244,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pagesDrawable: true,
     unsaved: false,
     savedName: null,
+    readOnly: false,
   };
   return { kind: 'drafted', draft };
 }
@@ -806,6 +815,7 @@ describe('InvoiceDraft and saving it', () => {
     saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
     savesOverwriting.length = 0;
     savesChoosing.length = 0;
+    savesCopyNames.length = 0;
   });
 
   /** The draft shown, with changes not saved; it is the one the core holds. */
@@ -817,8 +827,10 @@ describe('InvoiceDraft and saving it', () => {
     return { ...outcome.draft, revision: 2, unsaved: true };
   }
 
-  async function shown(): Promise<{ save: (choose: boolean) => Promise<void> }> {
-    answers.push({ kind: 'drafted', draft: changedDraft() });
+  async function shown(
+    opened: Draft = changedDraft(),
+  ): Promise<{ save: (choose: boolean) => Promise<void> }> {
+    answers.push({ kind: 'drafted', draft: opened });
     prepare({
       target,
       props: {
@@ -908,6 +920,40 @@ describe('InvoiceDraft and saving it', () => {
       await saveAnswering(draft, i18n.t('draft.discard.cancel'));
       expect(savesChoosing).toEqual([false]);
       expect(unsaved).toBe(true);
+    });
+  });
+
+  describe('opened read-only', () => {
+    const READ_ONLY: Draft = {
+      ...changedDraft(),
+      savedName: 'invoice.v2.d2e',
+      readOnly: true,
+    };
+
+    it('says so, and offers a copy of its draft file when saved', async () => {
+      const draft = await shown(READ_ONLY);
+      expect(target.textContent).toContain(i18n.t('draft.readOnly'));
+      saveAnswer = () =>
+        Promise.resolve({
+          kind: 'saved',
+          draft: { ...READ_ONLY, unsaved: false, savedName: 'copy.d2e', readOnly: false },
+        });
+      await draft.save(false);
+      flushSync();
+      expect(savesCopyNames).toEqual([i18n.t('draft.copyName', { name: 'invoice.v2' })]);
+      expect(target.textContent).not.toContain(i18n.t('draft.readOnly'));
+    });
+
+    it('offers a copy of its PDF where it was taken up without its draft file', async () => {
+      const draft = await shown({ ...READ_ONLY, savedName: null, fileName: 'invoice-95.pdf' });
+      await draft.save(false);
+      expect(savesCopyNames).toEqual([i18n.t('draft.copyName', { name: 'invoice-95' })]);
+    });
+
+    it('offers no copy for a draft not read-only', async () => {
+      const draft = await shown();
+      await draft.save(false);
+      expect(savesCopyNames).toEqual([null]);
     });
   });
 

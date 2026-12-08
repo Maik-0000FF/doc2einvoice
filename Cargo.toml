@@ -27,6 +27,8 @@ doc2einvoice-pdf = { path = "crates/doc2einvoice-pdf" }
 doc2einvoice-schematron = { path = "crates/doc2einvoice-schematron" }
 doc2einvoice-syntax = { path = "crates/doc2einvoice-syntax" }
 doc2einvoice-validation = { path = "crates/doc2einvoice-validation" }
+# The name of the computer a lock beside a draft file was written on.
+gethostname = "1.1"
 # The PDF interpreter, pinned exactly: it is young, and where it places a
 # character decides what the reader finds on a page. A new version is taken
 # only together with a new run of the reading tests.
@@ -63,6 +65,10 @@ spdx = "0.13"
 # Tells which languages the operating system prefers, for the texts the core
 # shows without the user interface.
 sys-locale = "0.3"
+# Whether the process that wrote the lock beside a draft file still runs, and
+# what tells it from a later one that took over its number: only the part
+# about processes is taken in.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror = "2"
 # Reads the policy of the dependencies and the settings of the list of
 # libraries, and writes the configuration of the tool that reads the licences.

@@ -11,12 +11,15 @@
 //! - [`conversion`]: what the draft makes as an invoice, after every change.
 //! - [`pages`]: the pages of the file, drawn for the view beside the draft.
 //! - [`view`]: the draft as data for the interface.
+//! - [`lock`]: the lock beside a draft file open, so that two windows never
+//!   save over each other unasked.
 
 pub mod backup;
 pub mod conversion;
 pub mod demands;
 pub mod document;
 pub mod edit;
+pub mod lock;
 pub mod pages;
 pub mod saved;
 pub mod session;
@@ -55,6 +58,14 @@ use crate::file;
 /// | the same time                                | later reading is let go        |
 #[must_use]
 pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
+    draft_file_as(session, path, false)
+}
+
+/// Reads a file as [`draft_file`] does, opened read-only where `read_only`
+/// says so: another window holds the draft file, and the draft is never
+/// saved over it.
+#[must_use]
+pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: bool) -> DraftOutcome {
     let Some(path) = path else {
         return DraftOutcome::Refused {
             refusal: DraftRefusal::Unreadable,
@@ -65,7 +76,7 @@ pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
     }
     let id = DocumentId::next();
     match drafted(path) {
-        Ok(held) => held_as(session, id, held, Some(path)),
+        Ok(held) => held_as(session, id, Held { read_only, ..held }, Some(path)),
         Err(refusal) => DraftOutcome::Refused { refusal },
     }
 }
@@ -351,11 +362,14 @@ pub fn saved_of(held: &Held) -> Saved {
 /// | one another draft held stands for   | without one: two tabs never hold one   |
 /// |                                     | file, and the work backed up is shown  |
 /// |                                     | all the same; saving asks for a file   |
+/// | one it was opened read-only from    | read-only again: saving asks for a     |
+/// |                                     | file, never writes over that one       |
 #[must_use]
 pub fn recover_file(
     session: &DraftSession,
     backup: &Path,
     saved_as: Option<PathBuf>,
+    read_only: bool,
 ) -> DraftOutcome {
     let id = DocumentId::next();
     let mut held = match drafted(backup) {
@@ -363,6 +377,7 @@ pub fn recover_file(
         Err(refusal) => return DraftOutcome::Refused { refusal },
     };
     held.saved_as = saved_as;
+    held.read_only = read_only;
     held.count_change();
     let draft = described(id, &held);
     match session.hold(id, held, None) {
@@ -1000,7 +1015,7 @@ mod tests {
 
         // Taken up beside the draft held: a backup is no file the user chose.
         let DraftOutcome::Drafted { draft } =
-            recover_file(&session, &backup, Some(saved_as.clone()))
+            recover_file(&session, &backup, Some(saved_as.clone()), false)
         else {
             unreachable!("the backup was just written")
         };
@@ -1070,7 +1085,7 @@ mod tests {
         let _saved = save_draft(&session, id, &saved_as);
 
         let DraftOutcome::Drafted { draft } =
-            recover_file(&session, &backup, Some(saved_as.clone()))
+            recover_file(&session, &backup, Some(saved_as.clone()), false)
         else {
             unreachable!("the backup was just written")
         };

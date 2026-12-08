@@ -63,6 +63,7 @@ fn start_backups(app: &tauri::App) {
         loop {
             std::thread::sleep(drafting::backup::TICK);
             commands::back_up(&handle);
+            commands::keep_locks(&handle);
         }
     });
 }
@@ -92,6 +93,8 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(commands::StartFile::new(file))
         .manage(checking::session::CheckSession::default())
         .manage(drafting::session::DraftSession::default())
+        .manage(drafting::lock::Locks::default())
+        .manage(drafting::lock::AskedOpens::default())
         .manage(drafting::pages::DrawingTurns::default())
         .manage(commands::CloseGuard::default())
         .on_window_event(|window, event| {
@@ -106,6 +109,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         )
         .invoke_handler(tauri::generate_handler![
             commands::add_draft_place,
+            commands::answer_open_elsewhere,
             commands::app_info,
             commands::check_invoice,
             commands::check_invoice_again,
@@ -176,15 +180,17 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
     // first: it is asked about as closing the window is, while the window is
     // there to ask. An end the program asks for itself, with a code, is not;
     // nor one after the last window is gone, which nothing could answer.
-    let _status = app.run_return(|app, event| {
-        if let tauri::RunEvent::ExitRequested {
+    // However the program ends, the locks beside the draft files it held are
+    // removed, within a short wait: where a share hangs, the program ends
+    // without them, and the locks it leaves go stale.
+    let _status = app.run_return(|app, event| match event {
+        tauri::RunEvent::ExitRequested {
             code: None, api, ..
-        } = event
-            && !app.webview_windows().is_empty()
-            && commands::keeps_open(app)
-        {
+        } if !app.webview_windows().is_empty() && commands::keeps_open(app) => {
             api.prevent_exit();
         }
+        tauri::RunEvent::Exit => app.state::<drafting::lock::Locks>().let_go_all(),
+        _ => {}
     });
 
     Ok(if watch.web_view_lost() {
