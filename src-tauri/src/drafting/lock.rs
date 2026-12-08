@@ -616,6 +616,9 @@ pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 /// |                                              | removing goes on    |
 /// |                                              | apart, those left   |
 /// |                                              | go stale            |
+/// | the program ends, and no thread can be       | removed on this     |
+/// | started                                      | thread, waiting for |
+/// |                                              | a share that hangs  |
 ///
 /// A lock in a file holds only as far as the file system lets a look and a
 /// write be one step, which a plain or shared file system does not: whether
@@ -704,13 +707,23 @@ impl Locks {
         if held.is_empty() {
             return;
         }
+        let paths: Vec<PathBuf> = held.into_keys().collect();
+        let apart = paths.clone();
         let (removed, done) = mpsc::channel();
-        std::thread::spawn(move || {
-            for path in held.keys() {
+        let started = std::thread::Builder::new().spawn(move || {
+            for path in &apart {
                 removing(path);
             }
             let _told = removed.send(());
         });
+        if started.is_err() {
+            // No thread could be started: removed here, the program waiting
+            // for a share that hangs.
+            for path in &paths {
+                removing(path);
+            }
+            return;
+        }
         let _waited = done.recv_timeout(until.saturating_duration_since(Instant::now()));
     }
 

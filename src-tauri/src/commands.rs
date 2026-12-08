@@ -293,15 +293,22 @@ pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
 /// returns once both are done: each has the whole time it is given, and
 /// neither goes without where the other takes it all.
 ///
-/// | Meanwhile                      | Done                                  |
-/// | ------------------------------ | ------------------------------------- |
-/// | both quick                     | both                                  |
-/// | `here` takes its whole time    | `apart` all the same, meanwhile       |
-/// | `apart` takes its whole time   | `here` all the same, meanwhile        |
-/// | no thread can be started       | `apart`, then `here`, on this thread: |
-/// |                                | one after the other, but both         |
-/// | `apart` fails in the program   | `here` all the same                   |
+/// | Meanwhile                    | Done                                    |
+/// | ---------------------------- | --------------------------------------- |
+/// | both quick                   | both                                    |
+/// | `here` takes its whole time  | `apart` all the same, meanwhile         |
+/// | `apart` takes its whole time | `here` all the same, meanwhile          |
+/// | no thread can be started     | `here`, then `apart`, on this thread:   |
+/// |                              | `apart` has only what `here` left of    |
+/// |                              | its time                                |
+/// | either fails in the program  | the other all the same                  |
 fn at_once(apart: impl FnOnce() + Send, here: impl FnOnce()) {
+    at_once_by(true, apart, here);
+}
+
+/// [`at_once`], starting a thread only where `starts`, so that a test can
+/// stand for a system that starts none.
+fn at_once_by(starts: bool, apart: impl FnOnce() + Send, here: impl FnOnce()) {
     let waiting = Mutex::new(Some(apart));
     let take = || {
         waiting
@@ -310,21 +317,34 @@ fn at_once(apart: impl FnOnce() + Send, here: impl FnOnce()) {
             .take()
     };
     std::thread::scope(|scope| {
-        let started = std::thread::Builder::new().spawn_scoped(scope, || {
-            if let Some(apart) = take() {
-                apart();
+        let started = starts
+            .then(|| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, || {
+                        if let Some(apart) = take() {
+                            despite_failure(apart);
+                        }
+                    })
+                    .ok()
+            })
+            .flatten();
+        despite_failure(here);
+        match started {
+            Some(started) => {
+                let _done = started.join();
             }
-        });
-        if started.is_err()
-            && let Some(apart) = take()
-        {
-            apart();
-        }
-        here();
-        if let Ok(started) = started {
-            let _done = started.join();
+            None => {
+                if let Some(apart) = take() {
+                    despite_failure(apart);
+                }
+            }
         }
     });
+}
+
+/// Does `side`, and goes on where it fails in the program.
+fn despite_failure(side: impl FnOnce()) {
+    let _done = catch_unwind(AssertUnwindSafe(side));
 }
 
 /// How things stand as the program ends, as far as its backups go.
@@ -1357,13 +1377,14 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
 
     use super::{
         AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
-        at_once, preview, status, with_draft_extension,
+        at_once, at_once_by, preview, status, with_draft_extension,
     };
 
     // The table of at_end, row by row.
@@ -1393,19 +1414,25 @@ mod tests {
     }
 
     /// How long a side of `at_once` waits at most for the other.
-    const PATIENCE: Duration = Duration::from_secs(10);
+    const OTHER_SIDE_WAIT: Duration = Duration::from_secs(10);
 
-    /// Waits until `flag` is set, `PATIENCE` at most; answers whether it was.
+    /// Waits until `flag` is set, `OTHER_SIDE_WAIT` at most; answers whether
+    /// it was.
     fn waited_for(flag: &AtomicBool) -> bool {
-        let until = Instant::now() + PATIENCE;
+        let until = Instant::now() + OTHER_SIDE_WAIT;
         while !flag.load(Ordering::SeqCst) && Instant::now() < until {
             std::thread::sleep(crate::drafting::lock::LET_GO_POLL);
         }
         flag.load(Ordering::SeqCst)
     }
 
-    // Each side is done while the other waits for it: one after the other,
-    // the first would wait in vain.
+    /// A side that fails in the program.
+    fn failing() {
+        std::panic::resume_unwind(Box::new(()));
+    }
+
+    // The table of at_once, row by row. Each side is done while the other
+    // waits for it: one after the other, the first would wait in vain.
     #[test]
     fn either_is_done_while_the_other_takes_its_whole_time() {
         let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
@@ -1423,6 +1450,47 @@ mod tests {
             || here_done.store(true, Ordering::SeqCst),
         );
         assert!(apart_saw, "the backups did not end while the locks waited");
+    }
+
+    #[test]
+    fn without_a_thread_here_is_done_first_then_apart() {
+        let order = Mutex::new(Vec::new());
+        at_once_by(
+            false,
+            || {
+                order
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("apart");
+            },
+            || {
+                order
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("here");
+            },
+        );
+        assert_eq!(
+            order.into_inner().unwrap_or_else(PoisonError::into_inner),
+            ["here", "apart"]
+        );
+    }
+
+    #[test]
+    fn either_side_is_done_where_the_other_fails() {
+        for starts in [true, false] {
+            let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
+            at_once_by(starts, failing, || here_done.store(true, Ordering::SeqCst));
+            at_once_by(starts, || apart_done.store(true, Ordering::SeqCst), failing);
+            assert!(
+                here_done.load(Ordering::SeqCst),
+                "here skipped, starts {starts}"
+            );
+            assert!(
+                apart_done.load(Ordering::SeqCst),
+                "apart skipped, starts {starts}"
+            );
+        }
     }
 
     // The backups and the locks wait until one moment, not each a while.
