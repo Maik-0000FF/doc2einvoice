@@ -37,7 +37,7 @@ use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
-use crate::drafting::lock::{self, AskedOpens, Holder, Locks};
+use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
@@ -732,10 +732,13 @@ pub async fn save_draft(
             // Another window's work is never saved over by choice: only a
             // draft opened all the same keeps saving to its own draft file.
             let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
+            // Its lock is taken before saving, in one step: of two windows
+            // saving to one file at the same moment, only one does.
             if !own
                 && matches!(
-                    lock::holder(&normalized(&path), lock::now_secs()),
-                    Holder::Elsewhere(_)
+                    app.state::<Locks>()
+                        .take(&normalized(&path), lock::now_secs()),
+                    Took::Held(_)
                 )
             {
                 return SaveOutcome::Failed {
@@ -1036,32 +1039,38 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// |                                                  | nothing read         |
 /// | the same, answered already (`Opening::Answered`) | read; read-only      |
 /// |                                                  | where answered so    |
+/// | a draft file another window took at the very     | open elsewhere: let  |
+/// | same moment, once read                           | go again, to be      |
+/// |                                                  | asked about          |
 /// | any other                                        | read                 |
 fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
     let session = app.state::<DraftSession>();
     // Whether another window holds the file is looked at where it lies once
     // links are followed, as its lock is kept, whatever the file is named:
     // beside a PDF no lock is ever written.
-    if let (Opening::Asking, Some(path)) = (opening, path)
-        && session.open_at(path).is_none()
+    let asking =
+        opening == Opening::Asking && path.is_some_and(|path| session.open_at(path).is_none());
+    if asking
+        && let Some(path) = path
         && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
     {
-        return DraftOutcome::OpenElsewhere {
-            asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
-            name: path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            holder: held.map(|lock| LockHolder {
-                host: lock.host,
-                user: lock.user,
-                app: lock.app,
-                opened: lock.opened,
-            }),
-        };
+        return open_elsewhere(app, path, held);
     }
     let read_only = matches!(opening, Opening::Answered { read_only: true });
     let outcome = drafting::draft_file_as(&session, path, read_only);
+    // The lock of a draft file is taken at once, in one step: another
+    // window that opened the same file at the very same moment holds it,
+    // and this one asks after all.
+    if asking
+        && let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path)
+        && draft.saved_name.is_some()
+        && let Took::Held(held) = app
+            .state::<Locks>()
+            .take(&normalized(path), lock::now_secs())
+    {
+        session.let_go(DocumentId::from_number(draft.id));
+        return open_elsewhere(app, path, held);
+    }
     if let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path) {
         let kind = if draft.saved_name.is_some() {
             RecentKind::Draft
@@ -1072,6 +1081,24 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
         keep_locks(app);
     }
     outcome
+}
+
+/// The answer to opening the draft file at `path` that another window
+/// holds, as its lock `held` names it: kept to be asked about.
+fn open_elsewhere(app: &AppHandle, path: &Path, held: Option<lock::Lock>) -> DraftOutcome {
+    DraftOutcome::OpenElsewhere {
+        asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        holder: held.map(|lock| LockHolder {
+            host: lock.host,
+            user: lock.user,
+            app: lock.app,
+            opened: lock.opened,
+        }),
+    }
 }
 
 /// Whether opening a file asks first where another window holds it.
