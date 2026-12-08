@@ -280,8 +280,8 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 struct Ending {
     /// The user interface was lost.
     lost: bool,
-    /// The backups ended already.
-    ended: bool,
+    /// The end was waited for already, the backups ended or kept.
+    settled: bool,
     /// The drafts held, and whether the user answered the question about
     /// them.
     drafts: Drafts,
@@ -308,16 +308,17 @@ enum AtEnd {
     /// of tabs closed before are removed, waited for a while
     /// ([`Backups::settled_within`]).
     Keep,
-    /// Nothing more: they ended already, and were waited for.
+    /// Nothing more: the end was waited for already, by the window closed.
     Done,
 }
 
 /// What becomes of the backups as the program ends, by the window closed or
 /// otherwise, as by Command and Q on macOS: the same either way.
 ///
-/// | User interface | Ended already | Drafts held      | Backups               |
+/// | User interface | Waited for    | Drafts held      | Backups               |
 /// | -------------- | ------------- | ---------------- | --------------------- |
-/// | any            | yes           | any              | done: not waited for  |
+/// | any            | yes           | any              | done: as they were    |
+/// |                |               |                  | left, not waited for  |
 /// |                |               |                  | twice                 |
 /// | lost           | no            | any              | kept: the only copy;  |
 /// |                |               |                  | those of tabs closed  |
@@ -334,7 +335,7 @@ enum AtEnd {
 /// That the user interface was lost is noticed on Linux only; elsewhere a
 /// window that does not answer keeps the backups as unanswered.
 fn at_end(standing: Ending) -> AtEnd {
-    if standing.ended {
+    if standing.settled {
         AtEnd::Done
     } else if standing.lost || standing.drafts == Drafts::Unanswered {
         AtEnd::Keep
@@ -361,7 +362,7 @@ pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     };
     let standing = Ending {
         lost: app.state::<web_view::Watch>().web_view_lost(),
-        ended: backups.has_ended(),
+        settled: backups.has_settled(),
         drafts,
     };
     let _settled = match at_end(standing) {
@@ -1301,17 +1302,17 @@ mod tests {
     // The table of at_end, row by row.
     #[test]
     fn the_backups_end_only_where_nothing_unanswered_is_lost() {
-        let at = |lost, ended, drafts| {
+        let at = |lost, settled, drafts| {
             at_end(Ending {
                 lost,
-                ended,
+                settled,
                 drafts,
             })
         };
         let all = [Drafts::None, Drafts::Answered, Drafts::Unanswered];
         for drafts in all {
             for lost in [false, true] {
-                assert_eq!(at(lost, true, drafts), AtEnd::Done, "ended already");
+                assert_eq!(at(lost, true, drafts), AtEnd::Done, "waited for already");
             }
             assert_eq!(at(true, false, drafts), AtEnd::Keep, "interface lost");
         }

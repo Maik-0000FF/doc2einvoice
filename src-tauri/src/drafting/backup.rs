@@ -253,6 +253,10 @@ impl Clock {
 /// |                                             | being written and for every   |
 /// |                                             | removal asked for before, a   |
 /// |                                             | while at most                 |
+/// | the program ends and keeps them, as the     | those of the drafts held      |
+/// | only copy ([`Self::settled_within`])        | stay; waits the same for      |
+/// |                                             | those of tabs closed to go    |
+/// | the end waited for a second time            | not waited for again          |
 /// | a tab closed, the window right after        | the same: the window waits    |
 /// |                                             | for both                      |
 /// | the data folder hangs                       | writing and removing wait;    |
@@ -283,6 +287,8 @@ pub struct Backups {
     stopped: Mutex<BTreeSet<DocumentId>>,
     /// The program ends: no backup is written any more.
     ended: AtomicBool,
+    /// The end of the program was waited for already ([`Self::settled_within`]).
+    settled: AtomicBool,
     /// Where the removals of backups stopped are handed to the thread that
     /// removes them; none without a folder, or where no thread could be
     /// started.
@@ -368,6 +374,7 @@ impl Backups {
             clocks: Mutex::new(BTreeMap::new()),
             stopped: Mutex::new(BTreeSet::new()),
             ended: AtomicBool::new(false),
+            settled: AtomicBool::new(false),
             remover,
             locks: Mutex::new(BTreeMap::new()),
             kept_left: Mutex::new(BTreeMap::new()),
@@ -450,10 +457,11 @@ impl Backups {
         self.hand(self.removal_of(draft));
     }
 
-    /// Whether the backups were ended ([`Self::end_within`]).
+    /// Whether the end of the program was waited for already, the backups
+    /// ended or kept ([`Self::settled_within`]): it is not waited for twice.
     #[must_use]
-    pub fn has_ended(&self) -> bool {
-        self.ended.load(Ordering::SeqCst)
+    pub fn has_settled(&self) -> bool {
+        self.settled.load(Ordering::SeqCst)
     }
 
     /// Ends the backups: the program ends, and what it held was saved, or
@@ -480,11 +488,24 @@ impl Backups {
     }
 
     /// Waits, at most `within` in all, until no backup is being written any
-    /// more and every removal handed before is done, without stopping any:
-    /// the program ends and leaves the backups of the drafts it holds, but
-    /// not those of tabs closed. Returns whether all were done in time.
+    /// more and every removal handed before is done, without stopping any.
+    /// Where the program ends and keeps the backups of the drafts it holds,
+    /// as the only copy, those of tabs closed go all the same; where it ends
+    /// them ([`Self::end_within`]), theirs go too. Waits once: a second time,
+    /// it answers at once ([`Self::has_settled`]). Returns whether all were
+    /// done in time.
+    ///
+    /// | Asked                                       | Waits                 |
+    /// | ------------------------------------------- | --------------------- |
+    /// | the first time, nothing to wait for         | not                   |
+    /// | the first time, a backup written or removed | until done, `within`  |
+    /// |                                             | at most               |
+    /// | again                                       | not                   |
     #[must_use]
     pub fn settled_within(&self, within: Duration) -> bool {
+        if self.settled.swap(true, Ordering::SeqCst) {
+            return true;
+        }
         let until = Instant::now() + within;
         loop {
             match self.clocks.try_lock() {
@@ -1267,7 +1288,9 @@ mod tests {
             drop(held_by_a_write);
             assert_eq!(closing.join().ok(), Some(true));
         });
-        // Written on a folder that hangs: the window gives up after the while.
+        // Written on a folder that hangs, another run: the window gives up
+        // after the while.
+        let backups = Backups::open(None);
         let hanging = backups
             .clocks
             .lock()
@@ -1280,6 +1303,50 @@ mod tests {
         });
         drop(hanging);
         assert_eq!(ended, Some(false));
+    }
+
+    #[test]
+    fn the_end_keeps_the_backups_held_and_waits_once() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("backups");
+        let backups = Backups::open(Some(inner.clone()));
+        let program_only = std::fs::read_dir(&inner)?.count();
+        let (kept, closed) = (DocumentId::next(), DocumentId::next());
+        backups.write(kept, &saved(), None, false)?;
+        backups.write(closed, &saved(), None, false)?;
+        let with_both = std::fs::read_dir(&inner)?.count();
+        backups.stop_soon(closed);
+        // The one held stays, the one of the tab closed goes.
+        assert!(backups.settled_within(PATIENCE));
+        let left = std::fs::read_dir(&inner)?.count();
+        assert!(left > program_only && left < with_both);
+        assert!(!backups.is_stopped(kept), "a backup held was stopped");
+        // Waited for once: a second time answers at once, held or not.
+        assert!(backups.has_settled());
+        let hanging = backups
+            .clocks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(backups.settled_within(PATIENCE));
+        drop(hanging);
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_gives_up_after_its_while_where_a_backup_is_written() {
+        let backups = Backups::open(None);
+        let hanging = backups
+            .clocks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let settled = std::thread::scope(|scope| {
+            scope
+                .spawn(|| backups.settled_within(SHORT_WAIT))
+                .join()
+                .ok()
+        });
+        drop(hanging);
+        assert_eq!(settled, Some(false));
     }
 
     #[test]
