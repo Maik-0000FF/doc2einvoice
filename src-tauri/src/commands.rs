@@ -264,8 +264,9 @@ fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: In
 }
 
 /// Keeps the window open where it is to ask first ([`keeps_open`]). A
-/// window that closes leaves no backup behind: what it held was saved, or
-/// the user said not to.
+/// window that closes ends the backups as [`at_end`] says: what it held
+/// was saved, or the user said not to; where the user interface was lost
+/// or nobody answered, they stay as the only copy.
 pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     if keeps_open(window.app_handle()) {
         api.prevent_close();
@@ -303,9 +304,12 @@ enum AtEnd {
     /// They end ([`Backups::end_within`]): none written from then, those of
     /// the drafts held removed, and every removal waited for a while.
     End,
-    /// They stay as they are, to be offered at the next start, or because
-    /// they ended already.
-    Leave,
+    /// Those of the drafts held stay, to be offered at the next start; those
+    /// of tabs closed before are removed, waited for a while
+    /// ([`Backups::settled_within`]).
+    Keep,
+    /// Nothing more: they ended already, and were waited for.
+    Done,
 }
 
 /// What becomes of the backups as the program ends, by the window closed or
@@ -313,39 +317,41 @@ enum AtEnd {
 ///
 /// | User interface | Ended already | Drafts held      | Backups               |
 /// | -------------- | ------------- | ---------------- | --------------------- |
-/// | lost           | any           | any              | left: the only copy   |
-/// | there          | yes           | any              | left: not waited for  |
+/// | any            | yes           | any              | done: not waited for  |
 /// |                |               |                  | twice                 |
-/// | there          | no            | some, unanswered | left: the only copy,  |
+/// | lost           | no            | any              | kept: the only copy;  |
+/// |                |               |                  | those of tabs closed  |
+/// |                |               |                  | removed               |
+/// | there          | no            | some, unanswered | kept: the only copy,  |
 /// |                |               |                  | as where the window   |
-/// |                |               |                  | hangs                 |
+/// |                |               |                  | hangs; those of tabs  |
+/// |                |               |                  | closed removed        |
 /// | there          | no            | some, answered   | end: saved or thrown  |
 /// |                |               |                  | away                  |
 /// | there          | no            | none             | end: what tabs closed |
 /// |                |               |                  | left is removed       |
 ///
 /// That the user interface was lost is noticed on Linux only; elsewhere a
-/// window that does not answer leaves the backups as unanswered.
+/// window that does not answer keeps the backups as unanswered.
 fn at_end(standing: Ending) -> AtEnd {
-    if standing.lost || standing.ended || standing.drafts == Drafts::Unanswered {
-        AtEnd::Leave
+    if standing.ended {
+        AtEnd::Done
+    } else if standing.lost || standing.drafts == Drafts::Unanswered {
+        AtEnd::Keep
     } else {
         AtEnd::End
     }
 }
 
-/// Ends the backups as the program ends, where [`at_end`] says so: none is
-/// written from then; the window waits for a backup being written and for
-/// the removal of those of the drafts it held, and of a tab closed right
-/// before, no longer than [`lock::LET_GO_WAIT`], so that a data folder that
-/// hangs does not keep it open. A backup not removed in time is offered
-/// again at the next start.
+/// Ends the backups as the program ends, as [`at_end`] says: where they end,
+/// none is written from then; the window waits for a backup being written
+/// and for the removals handed on, as of a tab closed right before, no
+/// longer than [`lock::LET_GO_WAIT`], so that a data folder that hangs does
+/// not keep it open. A backup not removed in time is offered again at the
+/// next start.
 pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     let session = app.state::<DraftSession>();
-    let lost = app
-        .try_state::<web_view::Watch>()
-        .is_some_and(|watch| watch.web_view_lost());
     let drafts = if !session.holds() {
         Drafts::None
     } else if app.state::<CloseGuard>().allowed.load(Ordering::SeqCst) {
@@ -354,13 +360,15 @@ pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
         Drafts::Unanswered
     };
     let standing = Ending {
-        lost,
+        lost: app.state::<web_view::Watch>().web_view_lost(),
         ended: backups.has_ended(),
         drafts,
     };
-    if at_end(standing) == AtEnd::End {
-        let _removed = backups.end_within(&session, lock::LET_GO_WAIT);
-    }
+    let _settled = match at_end(standing) {
+        AtEnd::End => backups.end_within(&session, lock::LET_GO_WAIT),
+        AtEnd::Keep => backups.settled_within(lock::LET_GO_WAIT),
+        AtEnd::Done => true,
+    };
 }
 
 /// Looks at each draft held and backs it up, or removes its backup, as it is
@@ -422,15 +430,15 @@ pub fn discard_backup(app: AppHandle, id: String) {
 /// | -------------------------------------------- | --------------------- |
 /// | its file opened again                        | read anew: the draft  |
 /// |                                              | was let go before     |
-/// | the window is closed                         | its backup is gone,   |
-/// |                                              | the work thrown away  |
-/// |                                              | not offered again;    |
+/// | the program ends, its window closed or not,  | its backup is gone,   |
+/// | as by Command and Q on macOS                 | the work thrown away  |
+/// |                                              | not offered again,    |
+/// |                                              | whatever `at_end`     |
+/// |                                              | says of the others;   |
 /// |                                              | where the data folder |
 /// |                                              | hangs, it is left and |
 /// |                                              | offered, as `Backups` |
 /// |                                              | says                  |
-/// | the program ends without its window closed,  | the same: its backup  |
-/// | as by Command and Q on macOS                 | is gone               |
 /// | a backup is being written just then, or the  | the window goes on:   |
 /// | data folder or the share of the draft file   | the backup is stopped |
 /// | hangs                                        | at once, its files    |
@@ -1302,14 +1310,14 @@ mod tests {
         };
         let all = [Drafts::None, Drafts::Answered, Drafts::Unanswered];
         for drafts in all {
-            for ended in [false, true] {
-                assert_eq!(at(true, ended, drafts), AtEnd::Leave, "interface lost");
+            for lost in [false, true] {
+                assert_eq!(at(lost, true, drafts), AtEnd::Done, "ended already");
             }
-            assert_eq!(at(false, true, drafts), AtEnd::Leave, "ended already");
+            assert_eq!(at(true, false, drafts), AtEnd::Keep, "interface lost");
         }
         assert_eq!(
             at(false, false, Drafts::Unanswered),
-            AtEnd::Leave,
+            AtEnd::Keep,
             "not answered"
         );
         assert_eq!(at(false, false, Drafts::Answered), AtEnd::End, "answered");

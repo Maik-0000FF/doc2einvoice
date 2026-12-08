@@ -203,7 +203,7 @@ impl Clock {
         }
     }
 
-    /// Stops backing up the draft named: it was let go, or the window closes.
+    /// Stops backing up the draft named: it was let go, or the program ends.
     /// A draft held later is backed up as any.
     pub fn stop(&mut self, draft: Option<DocumentId>) {
         *self = Self {
@@ -281,7 +281,7 @@ pub struct Backups {
     /// The drafts held whose backups were stopped: none of them is written
     /// again. Locked only to look and to note; a draft let go leaves it.
     stopped: Mutex<BTreeSet<DocumentId>>,
-    /// The window closes: no backup is written any more.
+    /// The program ends: no backup is written any more.
     ended: AtomicBool,
     /// Where the removals of backups stopped are handed to the thread that
     /// removes them; none without a folder, or where no thread could be
@@ -476,6 +476,15 @@ impl Backups {
         for draft in session.ids() {
             self.stop_soon(draft);
         }
+        self.settled_within(within)
+    }
+
+    /// Waits, at most `within` in all, until no backup is being written any
+    /// more and every removal handed before is done, without stopping any:
+    /// the program ends and leaves the backups of the drafts it holds, but
+    /// not those of tabs closed. Returns whether all were done in time.
+    #[must_use]
+    pub fn settled_within(&self, within: Duration) -> bool {
         let until = Instant::now() + within;
         loop {
             match self.clocks.try_lock() {
