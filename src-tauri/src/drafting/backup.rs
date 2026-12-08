@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -255,6 +255,10 @@ pub struct Backups {
     /// removed yet ([`Self::stop_soon`]). Locked only to look and to note,
     /// never while a file is written.
     stopping: Mutex<BTreeSet<DocumentId>>,
+    /// Whether a thread removes the files of the backups stopped just now
+    /// ([`Self::take_removing`]): one at a time, so that none waits behind
+    /// another on a data folder that hangs.
+    removing: AtomicBool,
     /// The lock beside each backup of this program that is written.
     locks: Mutex<BTreeMap<DocumentId, File>>,
     /// The backups left behind whose drafts were recovered while backups
@@ -285,6 +289,7 @@ impl Backups {
             _lock: lock,
             clocks: Mutex::new(BTreeMap::new()),
             stopping: Mutex::new(BTreeSet::new()),
+            removing: AtomicBool::new(false),
             locks: Mutex::new(BTreeMap::new()),
             kept_left: Mutex::new(BTreeMap::new()),
         };
@@ -378,6 +383,26 @@ impl Backups {
         }
     }
 
+    /// Takes the turn to remove the files of the backups stopped, apart from
+    /// the thread that asks; `false` while another has it, which removes
+    /// these as well ([`Self::remove_all_stopped`]).
+    pub fn take_removing(&self) -> bool {
+        !self.removing.swap(true, Ordering::SeqCst)
+    }
+
+    /// Removes the files of the backups stopped, also of those stopped while
+    /// it does, then gives the turn back: for the thread that took it
+    /// ([`Self::take_removing`]).
+    pub fn remove_all_stopped(&self) {
+        loop {
+            self.remove_stopped();
+            self.removing.store(false, Ordering::SeqCst);
+            if self.stopping().is_empty() || !self.take_removing() {
+                return;
+            }
+        }
+    }
+
     /// Removes the backups of all drafts held for good, and waits for it.
     pub fn stop_all(&self, session: &DraftSession) {
         self.stop_all_soon(session);
@@ -401,8 +426,9 @@ impl Backups {
     /// Looks at each draft held and backs it up, or removes its backup, as
     /// its clock says ([`Clock::look`]). The backup of a draft no longer
     /// held but never stopped is kept. All is done under the lock of the
-    /// clocks: a backup stopped meanwhile ([`Self::stop`]) is never written
-    /// after it.
+    /// clocks, after any removal of backups stopped ([`Self::remove_stopped`]);
+    /// a backup stopped meanwhile ([`Self::stop_soon`]) is never written, as
+    /// [`Self::write_held`] looks whether it is.
     pub fn tick(&self, session: &DraftSession, switched_on: bool) {
         let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
         let held = session.ids();
@@ -412,10 +438,6 @@ impl Backups {
         clocks.retain(|draft, _| held.contains(draft));
         let now = Instant::now();
         for draft in held {
-            // Stopped while the clocks were waited for: never written again.
-            if self.is_stopping(draft) {
-                continue;
-            }
             let clock = clocks.entry(draft).or_default();
             let seen = session
                 .standing(draft)
@@ -432,9 +454,13 @@ impl Backups {
         }
     }
 
-    /// Writes the backup of the draft named as it is held now. Returns
-    /// whether it was written.
+    /// Writes the backup of the draft named as it is held now, unless it was
+    /// stopped. Returns whether it was written.
     fn write_held(&self, session: &DraftSession, draft: DocumentId) -> bool {
+        // Stopped, also while the clocks were waited for: never written again.
+        if self.is_stopping(draft) {
+            return false;
+        }
         session.held(draft).is_some_and(|held| {
             self.write(
                 draft,
@@ -1061,11 +1087,21 @@ mod tests {
         assert!(backups.write_now(&session, id));
 
         backups.stop_soon(id);
-        // Still held, as while the window closes: not written again.
+        // Still held, as while the window closes, and due at once: not
+        // written again.
         let _changed = session.change(id, Held::count_change);
+        assert!(
+            !backups.write_now(&session, id),
+            "a backup stopped was written"
+        );
         backups.tick(&session, true);
         let written = std::fs::read_dir(&inner)?.count();
-        backups.remove_stopped();
+        // Only one thread at a time removes them apart.
+        assert!(backups.take_removing());
+        assert!(!backups.take_removing());
+        backups.remove_all_stopped();
+        assert!(backups.take_removing(), "the turn is given back");
+        backups.remove_all_stopped();
         assert!(
             std::fs::read_dir(&inner)?.count() < written,
             "its files went"

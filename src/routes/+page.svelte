@@ -569,9 +569,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       for (const tab of closing) {
         if (tab.kind === 'draft') {
           // A file read after waits for the core to let go of this draft.
-          const closing = draftParts[tab.id]?.close();
-          if (closing !== undefined) {
-            void readInTurn(() => closing);
+          const letGo = draftParts[tab.id]?.close();
+          if (letGo !== undefined) {
+            void readInTurn(() => letGo);
           }
         } else {
           checkParts[tab.id]?.close();

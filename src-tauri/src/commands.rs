@@ -278,12 +278,17 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 /// closes, and a data folder that hangs does not keep it open. A backup not
 /// removed in time is offered again at the next start.
 fn end_backups<R: Runtime>(app: &AppHandle<R>) {
-    app.state::<Backups>()
-        .stop_all_soon(&app.state::<DraftSession>());
+    let backups = app.state::<Backups>();
+    backups.stop_all_soon(&app.state::<DraftSession>());
+    // A thread that removes them already, as one stuck on that folder,
+    // takes these too: none is started behind it.
+    if !backups.take_removing() {
+        return;
+    }
     let (removed, done) = std::sync::mpsc::channel();
     let removing = app.clone();
     std::thread::spawn(move || {
-        removing.state::<Backups>().remove_stopped();
+        removing.state::<Backups>().remove_all_stopped();
         let _told = removed.send(());
     });
     let _waited = done.recv_timeout(lock::LET_GO_WAIT);
@@ -366,8 +371,11 @@ pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
     app.state::<Backups>().stop_soon(id);
     app.state::<DraftSession>().let_go(id);
+    let removes = app.state::<Backups>().take_removing();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Backups>().remove_stopped();
+        if removes {
+            app.state::<Backups>().remove_all_stopped();
+        }
         keep_locks(&app);
     }));
 }
@@ -420,7 +428,8 @@ pub fn close_asked_heard(window: WebviewWindow) {
     reason = "the framework hands a command its window only by value"
 )]
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
-    end_backups(window.app_handle());
+    // The backups are stopped where the window really closes
+    // (`on_close_requested`): one that stays open goes on being backed up.
     window
         .app_handle()
         .state::<CloseGuard>()
