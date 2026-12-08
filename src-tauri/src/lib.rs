@@ -107,6 +107,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         .manage(drafting::lock::AskedOpens::default())
         .manage(drafting::pages::DrawingTurns::default())
         .manage(commands::CloseGuard::default())
+        .manage(watch.clone())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 commands::on_close_requested(window, api);
@@ -204,8 +205,9 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
 ///
 /// However the program ends, the locks beside the draft files it held are
 /// removed, within a short wait: where a share hangs, the program ends
-/// without them, and the locks it leaves go stale. The backups end where the
-/// window is closed, not here.
+/// without them, and the locks it leaves go stale. The backups end here as
+/// where the window is closed, as [`commands::end_backups`] decides: once,
+/// and never where they are the only copy of work not answered for.
 fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     match event {
         tauri::RunEvent::ExitRequested {
@@ -213,7 +215,10 @@ fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
         } if !app.webview_windows().is_empty() && commands::keeps_open(app) => {
             api.prevent_exit();
         }
-        tauri::RunEvent::Exit => app.state::<drafting::lock::Locks>().let_go_all(),
+        tauri::RunEvent::Exit => {
+            commands::end_backups(app);
+            app.state::<drafting::lock::Locks>().let_go_all();
+        }
         _ => {}
     }
 }
