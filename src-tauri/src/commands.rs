@@ -344,13 +344,16 @@ pub fn discard_backup(app: AppHandle, id: String) {
 /// | -------------------------------------------- | --------------------- |
 /// | its file opened again                        | read anew: the draft  |
 /// |                                              | was let go before     |
-/// | the program ends                             | its backup is gone,   |
+/// | the window is closed                         | its backup is gone,   |
 /// |                                              | the work thrown away  |
 /// |                                              | not offered again;    |
 /// |                                              | where the data folder |
 /// |                                              | hangs, it is left and |
 /// |                                              | offered, as `Backups` |
 /// |                                              | says                  |
+/// | the program ends without its window closed,  | its backup may be     |
+/// | as by Command and Q on macOS                 | left and offered: not |
+/// |                                              | waited for yet        |
 /// | a backup is being written just then, or the  | the window goes on:   |
 /// | data folder or the share of the draft file   | the backup is stopped |
 /// | hangs                                        | at once, its files    |

@@ -1237,14 +1237,13 @@ mod tests {
     fn the_window_waits_for_a_backup_being_written_a_while_at_most() {
         let backups = Backups::open(None);
         let session = DraftSession::default();
-        let long = PATIENCE;
         std::thread::scope(|scope| {
             // A backup being written holds the clocks: the window waits.
             let held_by_a_write = backups
                 .clocks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let closing = scope.spawn(|| backups.end_within(&session, long));
+            let closing = scope.spawn(|| backups.end_within(&session, PATIENCE));
             std::thread::sleep(A_MOMENT);
             assert!(
                 !closing.is_finished(),
