@@ -1308,13 +1308,21 @@ mod tests {
     fn the_end_keeps_the_backups_held_stops_writing_and_waits_once() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let inner = folder.path().join("backups");
+        let pdf = folder.path().join("kept.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        let kept = DocumentId::from_number(draft.id);
+        let _changed = session.change(kept, Held::count_change);
         let backups = Backups::open(Some(inner.clone()));
-        let (kept, closed) = (DocumentId::next(), DocumentId::next());
-        backups.write(kept, &saved(), None, false)?;
+        let closed = DocumentId::next();
+        assert!(backups.write_now(&session, kept));
         backups.write(closed, &saved(), None, false)?;
         backups.stop_soon(closed);
         let exist = |draft| files_of(&inner, &backups.own_name(draft)).map(|path| path.exists());
-        assert!(backups.end(&DraftSession::default(), true, Instant::now() + PATIENCE));
+        assert!(backups.end(&session, true, Instant::now() + PATIENCE));
         // The one held stays whole, the one of the tab closed goes.
         assert_eq!(exist(kept), [true; 3], "the backup held was not kept whole");
         assert_eq!(
@@ -1328,14 +1336,17 @@ mod tests {
             !backups.unless_stopped(kept, || true),
             "a backup was written after the end"
         );
-        // Begun once: a second time it does nothing, at once, held or not.
+        // Begun once: asked again to end, with the draft still held, it does
+        // nothing, at once: the backup held is neither stopped nor removed.
         assert!(backups.end_began());
         let hanging = backups
             .clocks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert!(backups.end(&DraftSession::default(), false, Instant::now() + PATIENCE));
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
         drop(hanging);
+        assert!(!backups.is_stopped(kept), "asked again, the end stopped it");
+        assert!(backups.removed(None));
         assert_eq!(exist(kept), [true; 3], "asked again, the end removed it");
         Ok(())
     }

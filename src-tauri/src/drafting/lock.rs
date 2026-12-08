@@ -571,9 +571,10 @@ pub fn remove(path: &Path) {
 }
 
 /// How long the program waits at its end, in all, for what it leaves
-/// behind, counted from when the end began: for the backups of the drafts
-/// it held, as one being written and their removal, and for its locks, as a
-/// lock another thread is writing and their removal on a share that hangs.
+/// behind, counted from when the end began: at the same time for the
+/// backups of the drafts it held, as one being written and their removal,
+/// and for its locks, as a lock another thread is writing and their removal
+/// on a share that hangs.
 /// It ends all the same then; the locks it leaves go stale, and a backup
 /// left is offered again.
 pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
@@ -600,15 +601,19 @@ pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 /// | the lock cannot be written                   | the draft stays     |
 /// |                                              | open without one    |
 /// | the program ends ([`Self::let_go_all`])      | all removed; none   |
-/// |                                              | written after       |
+/// |                                              | written after;      |
+/// |                                              | waits no longer     |
+/// |                                              | than the time       |
+/// |                                              | given, that of the  |
+/// |                                              | whole end           |
 /// | the program ends, nothing held               | ends at once        |
-/// | the program ends while a lock is written     | ends after waiting  |
-/// | (`keep` hangs on a share) for longer than    | so long; none       |
-/// | the time given                               | written after,      |
+/// | the program ends while a lock is written     | ends at the time    |
+/// | (`keep` hangs on a share) past the time      | given; none         |
+/// | given                                        | written after,      |
 /// |                                              | those left go stale |
-/// | the program ends while removing a lock hangs | ends after waiting  |
-/// | for longer than what is left of the time     | so long; the        |
-/// | given                                        | removing goes on    |
+/// | the program ends while removing a lock hangs | ends at the time    |
+/// | past the time given                          | given; the          |
+/// |                                              | removing goes on    |
 /// |                                              | apart, those left   |
 /// |                                              | go stale            |
 ///

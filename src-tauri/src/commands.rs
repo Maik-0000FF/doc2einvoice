@@ -264,15 +264,33 @@ fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: In
 }
 
 /// Keeps the window open where it is to ask first ([`keeps_open`]). A
-/// window that closes ends the backups as [`at_end`] says: what it held
-/// was saved, or the user said not to; where the user interface was lost
-/// or nobody answered, they stay as the only copy.
+/// window that closes ends the program ([`end_program`]): the backups as
+/// [`at_end`] says, removed where what it held was saved or the user said
+/// not to, kept as the only copy where the user interface was lost or
+/// nobody answered.
 pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     if keeps_open(window.app_handle()) {
         api.prevent_close();
     } else {
-        end_backups(window.app_handle());
+        end_program(window.app_handle());
     }
+}
+
+/// Ends what the program leaves behind as it ends, by the window closed or
+/// otherwise: the locks beside the draft files held are let go and the
+/// backups end ([`end_backups`]) at the same time, so that each has the whole
+/// wait of the end ([`EndBy`]) and neither goes without where the other took
+/// it. Asked again, as by the end of the run after the window closed,
+/// neither waits again.
+pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
+    let until = app.state::<EndBy>().until();
+    let locks = app.state::<lock::Locks>();
+    let locks = locks.inner();
+    std::thread::scope(|scope| {
+        let letting_go = scope.spawn(|| locks.let_go_all(until));
+        end_backups(app);
+        let _let_go = letting_go.join();
+    });
 }
 
 /// How things stand as the program ends, as far as its backups go.
@@ -345,8 +363,9 @@ fn at_end(standing: Ending) -> AtEnd {
 }
 
 /// When the program ends at the latest, once its end began: the backups
-/// and the locks are waited for until then, in all, not each for a while of
-/// its own ([`lock::LET_GO_WAIT`]).
+/// and the locks, let go at the same time ([`end_program`]), are waited for
+/// until then, in all, not each for a while of its own after the other
+/// ([`lock::LET_GO_WAIT`]).
 #[derive(Debug, Default)]
 pub struct EndBy(OnceLock<Instant>);
 

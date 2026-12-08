@@ -204,12 +204,12 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
 /// ask. An end the program asks for itself, with a code, is not; nor one
 /// after the last window is gone, which nothing could answer.
 ///
-/// However the program ends, the locks beside the draft files it held are
-/// removed, within the one wait of the whole end ([`commands::EndBy`]): where
-/// a share hangs, the program ends without them, and the locks it leaves go
-/// stale. The backups end here as
-/// where the window is closed, as [`commands::end_backups`] decides: once,
-/// and never where they are the only copy of work not answered for.
+/// However the program ends, it ends here as where the window is closed
+/// ([`commands::end_program`]), once: the locks beside the draft files it
+/// held are removed and the backups end at the same time, within the one
+/// wait of the whole end ([`commands::EndBy`]). Where a share hangs, the
+/// program ends without the locks, which go stale; the backups never go
+/// where they are the only copy of work not answered for.
 fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     match event {
         tauri::RunEvent::ExitRequested {
@@ -218,9 +218,7 @@ fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
             api.prevent_exit();
         }
         tauri::RunEvent::Exit => {
-            commands::end_backups(app);
-            app.state::<drafting::lock::Locks>()
-                .let_go_all(app.state::<commands::EndBy>().until());
+            commands::end_program(app);
         }
         _ => {}
     }
