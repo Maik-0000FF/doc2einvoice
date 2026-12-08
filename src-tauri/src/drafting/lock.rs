@@ -684,9 +684,9 @@ impl Locks {
     }
 
     /// Removes every lock held, and writes none from now on: the program
-    /// ends. Waits until `until` at most, for a lock being written and for
-    /// the removing, which is done apart so that a share that hangs does
-    /// not keep the program from ending.
+    /// ends. Waits until `until` at most, as far as a thread can be started,
+    /// for a lock being written and for the removing, which is done apart so
+    /// that a share that hangs does not keep the program from ending.
     pub fn let_go_all(&self, until: Instant) {
         self.let_go_all_by(until, true, remove);
     }
@@ -1241,7 +1241,7 @@ mod tests {
     #[test]
     fn without_a_thread_the_locks_are_removed_here_until_the_time_given() -> io::Result<()> {
         /// How long removing a lock takes on a slow share.
-        const SLOW: Duration = Duration::from_millis(200);
+        const SLOW: Duration = Duration::from_secs(1);
         /// Removing a lock on a slow share.
         fn slow(path: &Path) {
             std::thread::sleep(SLOW);
@@ -1272,6 +1272,11 @@ mod tests {
         locks.keep(&drafts, now_secs());
         locks.let_go_all_by(Instant::now() + SLOW / 2, false, slow);
         assert_eq!(left(), drafts.len() - 1);
+        // The time over before the first: none removed, all left.
+        let locks = Locks::default();
+        locks.keep(&drafts, now_secs());
+        locks.let_go_all_by(Instant::now(), false, slow);
+        assert_eq!(left(), drafts.len());
         Ok(())
     }
 
