@@ -280,9 +280,9 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     backups.stop_all_soon(&app.state::<DraftSession>());
-    // Waits for every removal asked for before as well, as that of a tab
-    // closed right before.
-    let _removed = backups.removed_within(lock::LET_GO_WAIT);
+    // Waits for a backup being written as well, and for every removal asked
+    // for before, as that of a tab closed right before.
+    let _removed = backups.settled_within(lock::LET_GO_WAIT);
 }
 
 /// Looks at each draft held and backs it up, or removes its backup, as it is

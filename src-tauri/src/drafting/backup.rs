@@ -440,6 +440,32 @@ impl Backups {
         self.removed(Some(within))
     }
 
+    /// Waits, at most `within` in all, until no backup is being written any
+    /// more and every removal handed before is done: a backup stopped while
+    /// it was written is handed on to be removed once written, and goes as
+    /// well. Returns whether all were done in time.
+    ///
+    /// | Meanwhile                                   | Waits                 |
+    /// | ------------------------------------------- | --------------------- |
+    /// | nothing written, nothing to remove          | not                   |
+    /// | a backup being written                      | until it is written,  |
+    /// |                                             | then until removed    |
+    /// | the data folder hangs                       | `within`, no longer   |
+    #[must_use]
+    pub fn settled_within(&self, within: Duration) -> bool {
+        let until = Instant::now() + within;
+        loop {
+            match self.clocks.try_lock() {
+                Ok(_) | Err(std::sync::TryLockError::Poisoned(_)) => break,
+                Err(std::sync::TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(super::lock::LET_GO_POLL);
+                }
+                Err(std::sync::TryLockError::WouldBlock) => return false,
+            }
+        }
+        self.removed(Some(until.saturating_duration_since(Instant::now())))
+    }
+
     /// Waits until every removal handed before is done, at most `within`
     /// where one is given.
     fn removed(&self, within: Option<Duration>) -> bool {
@@ -1163,6 +1189,38 @@ mod tests {
     /// The backups of this program that a program started later finds.
     fn found_later(folder: &std::path::Path) -> usize {
         Backups::open(Some(folder.to_path_buf())).left().len()
+    }
+
+    #[test]
+    fn the_window_waits_for_a_backup_being_written_a_while_at_most() {
+        let backups = Backups::open(None);
+        let short = Duration::from_millis(200);
+        std::thread::scope(|scope| {
+            // A backup being written holds the clocks.
+            let held_by_a_write = backups
+                .clocks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let closing = scope.spawn(|| backups.settled_within(short));
+            std::thread::sleep(short / 4);
+            assert!(
+                !closing.is_finished(),
+                "did not wait for the backup written"
+            );
+            drop(held_by_a_write);
+            assert_eq!(closing.join().ok(), Some(true));
+        });
+        std::thread::scope(|scope| {
+            let hanging = backups
+                .clocks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let closing = scope.spawn(|| backups.settled_within(short));
+            std::thread::sleep(short * 2);
+            assert!(closing.is_finished(), "waited longer than told");
+            drop(hanging);
+            assert_eq!(closing.join().ok(), Some(false));
+        });
     }
 
     #[test]

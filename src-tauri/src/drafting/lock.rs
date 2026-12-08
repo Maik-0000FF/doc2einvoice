@@ -578,7 +578,7 @@ pub fn remove(path: &Path) {
 pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
 
 /// How often it looks again meanwhile.
-const LET_GO_POLL: Duration = Duration::from_millis(20);
+pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 
 /// The locks this program holds, one for each draft file a draft held was
 /// opened from or saved to, except a draft opened read-only. Draft files are
