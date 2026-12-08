@@ -459,6 +459,13 @@ export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
 /** What stands between the parts of what the status bar says once all drafts were saved. */
 export const SAVED_ALL_SEPARATOR = '; ';
 
+/**
+ * How long what the status bar says once all drafts were saved stands there:
+ * long enough to read a line, short enough not to stand beside what came
+ * after it.
+ */
+export const SAVED_ALL_NOTICE_MS = 8000;
+
 /** What the status bar says once all drafts were saved, part by part. */
 export interface SavedAll {
   /** The parts, in the order they are said. */

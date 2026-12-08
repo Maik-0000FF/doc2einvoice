@@ -1416,7 +1416,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
    *
    * | The draft                                   | Comes to                  |
    * | ------------------------------------------- | ------------------------- |
-   * | none, the window busy, or without changes   | unchanged                 |
+   * | none, the window busy as for saving it      | unchanged                 |
+   * | alone, or without changes                   |                           |
    * | read-only                                   | skipped: read-only        |
    * | never saved, no draft file                  | skipped: no draft file    |
    * | its draft file changed elsewhere since      | skipped: changed on disk  |

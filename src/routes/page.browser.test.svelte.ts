@@ -36,7 +36,7 @@ import type { InvokeArgs } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
@@ -44,7 +44,8 @@ import { followKeyboard } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
-import { SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
+import { ANNOUNCER_CLASS } from '#lib/components/base/announce.ts';
+import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
@@ -463,7 +464,18 @@ describe('the question before the window closes', () => {
 });
 
 describe('saving all drafts', () => {
-  it('saves each draft with changes and a draft file, and names those left', async () => {
+  /** What the status bar says, or nothing where it is not there. */
+  const bar = (): string => document.querySelector('footer')?.textContent ?? '';
+
+  /** What saving all says of the drafts opened by `openThree`. */
+  const savedAllText = (): string =>
+    [
+      i18n.t('app.saveAllSaved', { names: 'first.d2e' }),
+      i18n.t('app.saveAllSkipped', { skipped: 1, reasons: i18n.t('app.saveAllNoFile') }),
+    ].join(SAVED_ALL_SEPARATOR);
+
+  /** Opens a draft saved, one never saved and one without changes. */
+  async function openThree(): Promise<void> {
     toOpen.push(
       { kind: 'drafted', draft: draftOf(1, 'first.pdf', true, 'first.d2e') },
       { kind: 'drafted', draft: draftOf(2, 'second.pdf', true) },
@@ -472,6 +484,10 @@ describe('saving all drafts', () => {
     await openDraft();
     await openDraft();
     await openDraft();
+  }
+
+  /** Saves all, as the button of the ribbon does. */
+  async function saveAll(): Promise<void> {
     const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (each) => each.textContent.trim() === i18n.t('app.saveAll'),
     );
@@ -480,20 +496,60 @@ describe('saving all drafts', () => {
     }
     await userEvent.click(button);
     await settled();
+  }
+
+  /** The region the interface says things to assistive technology in. */
+  const announcer = (): Element | null => document.querySelector(`.${ANNOUNCER_CLASS}`);
+
+  // What one case said is not read as said in another: a text still to come
+  // is said on the next frame, so the region is emptied after it.
+  beforeEach(() => {
+    announcer()?.replaceChildren();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await new Promise((frame) => requestAnimationFrame(frame));
+    announcer()?.replaceChildren();
+  });
+
+  it('saves each draft with changes and a draft file, and names those left', async () => {
+    await openThree();
+    await saveAll();
     expect(done).toEqual(['save 1']);
     expect(dialog()).toBeNull();
-    await expect
-      .poll(() => document.querySelector('footer [role="status"]')?.textContent)
-      .toBe(
-        [
-          i18n.t('app.saveAllSaved', { names: 'first.d2e' }),
-          i18n.t('app.saveAllSkipped', { skipped: 1, reasons: i18n.t('app.saveAllNoFile') }),
-        ].join(SAVED_ALL_SEPARATOR),
-      );
+    await expect.poll(bar).toContain(savedAllText());
+    // Said to assistive technology as well.
+    await expect.poll(() => announcer()?.textContent).toBe(savedAllText());
     // Another tab shown: what was said may not hold for it any more.
     await userEvent.keyboard('{Control>}{Tab}{/Control}');
     await settled();
-    expect(document.querySelector('footer [role="status"]')).toBeNull();
+    expect(bar()).not.toContain(savedAllText());
+  });
+
+  it('says it for a while, and a second time for the while anew', async () => {
+    await openThree();
+    // Only the timers of the notice are faked, once the drafts are open; the
+    // real time that passes meanwhile is far less than half its while.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    await saveAll();
+    await expect.poll(bar).toContain(savedAllText());
+    vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2);
+    await saveAll();
+    // The second says only what is left: the first draft is saved now.
+    const left = i18n.t('app.saveAllSkipped', {
+      skipped: 1,
+      reasons: i18n.t('app.saveAllNoFile'),
+    });
+    await expect.poll(bar).not.toContain(savedAllText());
+    await expect.poll(() => announcer()?.textContent).toBe(left);
+    // The first while is over; the second is not.
+    vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2 + 1);
+    await settled();
+    expect(bar()).toContain(left);
+    vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS);
+    await settled();
+    expect(bar()).not.toContain(left);
   });
 });
 
