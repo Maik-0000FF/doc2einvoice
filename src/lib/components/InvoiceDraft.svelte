@@ -1416,18 +1416,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
    *
    * | The draft                                   | Comes to                  |
    * | ------------------------------------------- | ------------------------- |
-   * | none, busy, or without changes              | unchanged                 |
+   * | none, or without changes                    | unchanged                 |
+   * | busy with a change that is not answered yet | skipped: being changed    |
    * | read-only                                   | skipped: read-only        |
    * | never saved, no draft file                  | skipped: no draft file    |
    * | its draft file changed elsewhere since      | skipped: changed on disk  |
    * | saved                                       | saved, under its name     |
-   * | not saved: the file could not be written    | failed; the note says why |
-   * | its tab closed meanwhile, or a dialog       | unchanged                 |
-   * | cancelled                                   |                           |
+   * | not saved, or the core not reached          | failed, under its name;   |
+   * |                                             | the note says why         |
+   * | its tab closed meanwhile                    | unchanged                 |
    */
   export async function saveQuietly(): Promise<SaveAllResult> {
-    if (shown === undefined || busy) {
+    if (shown === undefined) {
       return { kind: 'unchanged' };
+    }
+    if (busy) {
+      return shown.draft.unsaved ? { kind: 'skipped', reason: 'busy' } : { kind: 'unchanged' };
     }
     await settle();
     const current = shownNow()?.draft;
@@ -1440,52 +1444,50 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (current.savedName === null) {
       return { kind: 'skipped', reason: 'noFile' };
     }
-    let outcome: SaveOutcome;
-    try {
-      outcome = await sendInTurn(() => saveDraft(current.id, false));
-    } catch {
-      saveFailure = 'internal';
-      return { kind: 'failed' };
-    }
+    const outcome = await sent(current.id, false, false);
     switch (outcome.kind) {
-      case 'saved': {
-        saveFailure = undefined;
-        const now = shownNow();
-        if (now?.draft.id === current.id && now.draft.revision <= outcome.draft.revision) {
-          shown = { ...now, draft: outcome.draft };
-        }
+      case 'saved':
         return { kind: 'saved', name: outcome.draft.savedName ?? current.savedName };
-      }
       case 'changedElsewhere':
         return { kind: 'skipped', reason: 'changedElsewhere' };
       case 'failed':
-        saveFailure = outcome.reason;
-        return { kind: 'failed' };
+        return { kind: 'failed', name: current.savedName };
       case 'cancelled':
       case 'closed':
         return { kind: 'unchanged' };
     }
   }
 
-  // Saves the draft named and shows what came of it; asks before it writes
-  // over a draft file changed elsewhere.
-  async function saveTo(sentFor: number, choose: boolean, overwrite: boolean): Promise<boolean> {
+  // Sends the draft named to be saved and shows what came of it, the one way
+  // both saving and saving all take: the draft as saved, unless a later
+  // change was answered meanwhile, or a note why it was not. A core that
+  // cannot be reached is answered as a failure of the program.
+  async function sent(sentFor: number, choose: boolean, overwrite: boolean): Promise<SaveOutcome> {
     let outcome: SaveOutcome;
     try {
       outcome = await sendInTurn(() => saveDraft(sentFor, choose, overwrite, copyName()));
     } catch {
-      saveFailure = 'internal';
-      return false;
+      outcome = { kind: 'failed', reason: 'internal' };
     }
-    switch (outcome.kind) {
-      case 'saved': {
-        saveFailure = undefined;
-        const now = shownNow();
-        if (now?.draft.id === sentFor && now.draft.revision <= outcome.draft.revision) {
-          shown = { ...now, draft: outcome.draft };
-        }
-        return true;
+    if (outcome.kind === 'saved') {
+      saveFailure = undefined;
+      const now = shownNow();
+      if (now?.draft.id === sentFor && now.draft.revision <= outcome.draft.revision) {
+        shown = { ...now, draft: outcome.draft };
       }
+    } else if (outcome.kind === 'failed') {
+      saveFailure = outcome.reason;
+    }
+    return outcome;
+  }
+
+  // Saves the draft named and shows what came of it; asks before it writes
+  // over a draft file changed elsewhere.
+  async function saveTo(sentFor: number, choose: boolean, overwrite: boolean): Promise<boolean> {
+    const outcome = await sent(sentFor, choose, overwrite);
+    switch (outcome.kind) {
+      case 'saved':
+        return true;
       case 'changedElsewhere':
         switch (await askAboutChangedFile(shownNow()?.draft.savedName ?? '')) {
           case 'overwrite':
@@ -1497,8 +1499,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }
         return false;
       case 'failed':
-        saveFailure = outcome.reason;
-        return false;
       case 'cancelled':
       case 'closed':
         return false;

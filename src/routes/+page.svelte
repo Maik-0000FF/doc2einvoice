@@ -40,7 +40,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
-  import { draftRefusalMessage, savedAllMessage, type SaveAllResult } from '#lib/draft/summary.ts';
+  import {
+    draftRefusalMessage,
+    SAVED_ALL_SEPARATOR,
+    savedAllMessage,
+    type SaveAllResult,
+    type SavedAll,
+  } from '#lib/draft/summary.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
@@ -98,9 +104,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let libraries = $state<Promise<LibraryNotices | null>>();
   // Set if the window could not be closed; the detail is the core's own text.
   let closeFailure = $state<string>();
-  // What the status bar says of the last time all drafts were saved, until
-  // the next action; none before.
-  let notice = $state<Message>();
+  // What the status bar says of the last time all drafts were saved, with the
+  // standing of the tabs it was said for; none before, and none after the
+  // next action.
+  let notice = $state<{ readonly said: SavedAll; readonly at: string }>();
   // Whether all drafts are being saved just now.
   let savingAll = $state(false);
 
@@ -148,11 +155,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const active = $derived(activeDocument(tabs));
   const activeDraft = $derived(active?.kind === 'draft' ? active : undefined);
   // The parts that do the actions of each draft, by its identifier. They are
-  // asked, not watched: a plain record, not state.
-  const draftParts: Record<number, DraftActions | undefined> = {};
+  // asked, not watched: a plain record, not state. Svelte sets the part of a
+  // tab closed to null.
+  const draftParts: Record<number, DraftActions | null | undefined> = {};
   /** The part of the draft shown, if a draft is. */
   const shownDraft = (): DraftActions | undefined =>
-    activeDraft === undefined ? undefined : draftParts[activeDraft.id];
+    activeDraft === undefined ? undefined : (draftParts[activeDraft.id] ?? undefined);
 
   // The counts of the status bar: values still lacking and values that are
   // wrong, each only where there is one.
@@ -530,7 +538,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    */
   async function unlessLost(ids: readonly number[], then: () => void): Promise<void> {
     const stakes = ids.flatMap((id) => {
-      const part = draftParts[id];
+      const part = draftParts[id] ?? undefined;
       return part === undefined
         ? []
         : [
@@ -687,19 +695,51 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const results: SaveAllResult[] = [];
     try {
       for (const tab of tabs.list) {
-        const part = tab.kind === 'draft' ? draftParts[tab.id] : undefined;
-        if (part !== undefined) {
+        const part = tab.kind === 'draft' ? (draftParts[tab.id] ?? undefined) : undefined;
+        if (part === undefined) {
+          continue;
+        }
+        try {
           results.push(await part.saveQuietly());
+        } catch {
+          results.push({ kind: 'failed', name: tab.openName ?? tab.initial.fileName });
         }
       }
     } finally {
       savingAll = false;
     }
-    notice = savedAllMessage(
-      results,
-      (names) => together(i18n.locale, names),
-      (key) => i18n.t(key),
-    );
+    // Said once the tabs show what was saved: a change after makes it stale.
+    await tick();
+    notice = {
+      said: savedAllMessage(
+        results,
+        (names) => together(i18n.locale, names),
+        (key) => i18n.t(key),
+      ),
+      at: standing(),
+    };
+  }
+
+  // What the tabs stand at: which is shown, and which have changes not
+  // saved. A notice said for another standing may be wrong now: a draft
+  // changed, saved another way, or another tab is shown.
+  function standing(): string {
+    return JSON.stringify([
+      active?.id ?? null,
+      tabs.list.map((tab) => [tab.id, tab.kind === 'draft' && tab.unsaved]),
+    ]);
+  }
+
+  // The notice while it still holds.
+  const heldNotice = $derived(notice?.at === standing() ? notice.said : undefined);
+
+  // The tone of the status bar: what is worst of the notice and the draft.
+  function barTone(status: DraftStatus | undefined): 'neutral' | 'success' | 'warning' | 'danger' {
+    const noticed = heldNotice?.tone ?? 'neutral';
+    const drafted = status === undefined ? 'neutral' : statusTone(status);
+    return noticed === 'danger' || (noticed === 'warning' && drafted !== 'danger')
+      ? noticed
+      : drafted;
   }
 
   function act(action: AppAction): void {
@@ -859,14 +899,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
          each, or, where there are none, what becomes of it. -->
     <!-- What saving all came to stands before what the draft shown says,
          whether a draft is shown or not. -->
-    {#if barStatus !== undefined || notice !== undefined}
+    {#if barStatus !== undefined || heldNotice !== undefined}
       {@const status = barStatus}
-      <StatusBar
-        label={i18n.t('app.statusBar')}
-        tone={status === undefined ? 'neutral' : statusTone(status)}
-      >
-        {#if notice !== undefined}
-          <span role="status">{said(notice)}</span>
+      <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
+        {#if heldNotice !== undefined}
+          <span role="status">{heldNotice.parts.map(said).join(SAVED_ALL_SEPARATOR)}</span>
         {/if}
         {#if status !== undefined}
           {#if status.problems.length > 0}

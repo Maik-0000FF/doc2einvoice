@@ -440,56 +440,69 @@ export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
 };
 
 /** Why saving all left a draft with changes unsaved, without asking. */
-export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
+export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere' | 'busy';
 
 /** What saving all came to for one draft. */
 export type SaveAllResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'saved'; readonly name: string }
   | { readonly kind: 'skipped'; readonly reason: SaveAllSkip }
-  | { readonly kind: 'failed' };
+  | { readonly kind: 'failed'; readonly name: string };
 
 /** The name of each reason a draft was left unsaved. */
 export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
   noFile: 'app.saveAllNoFile',
   readOnly: 'app.saveAllReadOnly',
   changedElsewhere: 'app.saveAllChangedElsewhere',
+  busy: 'app.saveAllBusy',
 };
+
+/** What parts the parts of what the status bar says once all drafts were saved. */
+export const SAVED_ALL_SEPARATOR = '; ';
+
+/** What the status bar says once all drafts were saved, part by part. */
+export interface SavedAll {
+  /** The parts, in the order they are said. */
+  readonly parts: readonly Message[];
+  /** The tone of the bar: what went worst. */
+  readonly tone: 'neutral' | 'warning' | 'danger';
+}
 
 /**
  * What the status bar says once all drafts were saved, from what came of
  * each; `list` joins names the way the language does, `name` names a reason.
  * Each reason is named once, in the order first met.
  *
- * | Saved | Left unsaved | Failed | Says                                       |
- * | ----- | ------------ | ------ | ------------------------------------------ |
- * | none  | none         | none   | all are saved already                      |
- * | some  | none         | none   | the files saved to                         |
- * | none  | some         | none   | none saved; how many left, and why         |
- * | some  | some         | none   | the files saved to; how many left, and why |
- * | any   | any          | some   | how many could not be saved                |
+ * | Came of the drafts               | Parts said                       | Tone    |
+ * | -------------------------------- | -------------------------------- | ------- |
+ * | nothing to save                  | all are saved already            | neutral |
+ * | some saved                       | the files saved to               | neutral |
+ * | some left unsaved                | how many, and why                | warning |
+ * | some could not be saved          | the files not saved              | danger  |
+ * | any of these at once             | each, in the order above         | worst   |
  */
 export function savedAllMessage(
   results: readonly SaveAllResult[],
   list: (names: readonly string[]) => string,
   name: (key: MessageKey) => string,
-): Message {
+): SavedAll {
   const saved = results.flatMap((result) => (result.kind === 'saved' ? [result.name] : []));
   const skipped = results.flatMap((result) => (result.kind === 'skipped' ? [result.reason] : []));
-  const failed = results.filter((result) => result.kind === 'failed').length;
-  if (failed > 0) {
-    return { name: 'app.saveAllFailed', values: { failed } };
+  const failed = results.flatMap((result) => (result.kind === 'failed' ? [result.name] : []));
+  const parts: Message[] = [];
+  if (saved.length > 0) {
+    parts.push({ name: 'app.saveAllSaved', values: { names: list(saved) } });
   }
-  const reasons = list([...new Set(skipped)].map((reason) => name(SAVE_ALL_SKIP_TEXT[reason])));
-  if (saved.length === 0) {
-    return skipped.length === 0
-      ? { name: 'app.saveAllNothing' }
-      : { name: 'app.saveAllNoneSaved', values: { skipped: skipped.length, reasons } };
+  if (skipped.length > 0) {
+    const reasons = list([...new Set(skipped)].map((reason) => name(SAVE_ALL_SKIP_TEXT[reason])));
+    parts.push({ name: 'app.saveAllSkipped', values: { skipped: skipped.length, reasons } });
   }
-  return skipped.length === 0
-    ? { name: 'app.saveAllSaved', values: { names: list(saved) } }
-    : {
-        name: 'app.saveAllSavedSkipped',
-        values: { names: list(saved), skipped: skipped.length, reasons },
-      };
+  if (failed.length > 0) {
+    parts.push({ name: 'app.saveAllFailed', values: { names: list(failed) } });
+  }
+  if (parts.length === 0) {
+    parts.push({ name: 'app.saveAllNothing' });
+  }
+  const tone = failed.length > 0 ? 'danger' : skipped.length > 0 ? 'warning' : 'neutral';
+  return { parts, tone };
 }

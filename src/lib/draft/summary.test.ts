@@ -32,6 +32,7 @@ import {
   problemTone,
   savedAllMessage,
   type SaveAllResult,
+  type SavedAll,
 } from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
@@ -396,36 +397,44 @@ describe('savedAllMessage', () => {
   const SAVED_A: SaveAllResult = { kind: 'saved', name: 'a.d2e' };
   const SAVED_B: SaveAllResult = { kind: 'saved', name: 'b.d2e' };
   const NO_FILE: SaveAllResult = { kind: 'skipped', reason: 'noFile' };
-  const READ_ONLY: SaveAllResult = { kind: 'skipped', reason: 'readOnly' };
+  const BUSY: SaveAllResult = { kind: 'skipped', reason: 'busy' };
+  const FAILED_C: SaveAllResult = { kind: 'failed', name: 'c.d2e' };
   const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
 
-  it.each<[string, readonly SaveAllResult[], unknown]>([
-    ['none saved, none left', [UNCHANGED], { name: 'app.saveAllNothing' }],
+  it.each<[string, readonly SaveAllResult[], SavedAll]>([
+    ['nothing to save', [UNCHANGED], { parts: [{ name: 'app.saveAllNothing' }], tone: 'neutral' }],
     [
       'the files saved to',
       [SAVED_A, UNCHANGED, SAVED_B],
-      { name: 'app.saveAllSaved', values: { names: 'a.d2e + b.d2e' } },
+      {
+        parts: [{ name: 'app.saveAllSaved', values: { names: 'a.d2e + b.d2e' } }],
+        tone: 'neutral',
+      },
     ],
     [
       'how many left, each reason once',
-      [NO_FILE, READ_ONLY, NO_FILE],
+      [NO_FILE, BUSY, NO_FILE],
       {
-        name: 'app.saveAllNoneSaved',
-        values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllReadOnly' },
+        parts: [
+          {
+            name: 'app.saveAllSkipped',
+            values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllBusy' },
+          },
+        ],
+        tone: 'warning',
       },
     ],
     [
-      'the files saved to and how many left',
-      [SAVED_A, READ_ONLY],
+      'each at once, in order, with the worst tone',
+      [FAILED_C, NO_FILE, SAVED_A],
       {
-        name: 'app.saveAllSavedSkipped',
-        values: { names: 'a.d2e', skipped: 1, reasons: 'app.saveAllReadOnly' },
+        parts: [
+          { name: 'app.saveAllSaved', values: { names: 'a.d2e' } },
+          { name: 'app.saveAllSkipped', values: { skipped: 1, reasons: 'app.saveAllNoFile' } },
+          { name: 'app.saveAllFailed', values: { names: 'c.d2e' } },
+        ],
+        tone: 'danger',
       },
-    ],
-    [
-      'how many failed, whatever else',
-      [SAVED_A, NO_FILE, { kind: 'failed' }, { kind: 'failed' }],
-      { name: 'app.saveAllFailed', values: { failed: 2 } },
     ],
   ])('says %s', (_case, results, message) => {
     expect(savedAllMessage(results, list, name)).toEqual(message);
