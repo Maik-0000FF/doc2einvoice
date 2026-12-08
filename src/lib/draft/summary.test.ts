@@ -397,7 +397,7 @@ describe('savedAllMessage', () => {
   const SAVED_A: SaveAllResult = { kind: 'saved', name: 'a.d2e' };
   const SAVED_B: SaveAllResult = { kind: 'saved', name: 'b.d2e' };
   const NO_FILE: SaveAllResult = { kind: 'skipped', reason: 'noFile' };
-  const BUSY: SaveAllResult = { kind: 'skipped', reason: 'busy' };
+  const READ_ONLY: SaveAllResult = { kind: 'skipped', reason: 'readOnly' };
   const FAILED_C: SaveAllResult = { kind: 'failed', name: 'c.d2e' };
   const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
 
@@ -413,12 +413,12 @@ describe('savedAllMessage', () => {
     ],
     [
       'how many left, each reason once',
-      [NO_FILE, BUSY, NO_FILE],
+      [NO_FILE, READ_ONLY, NO_FILE],
       {
         parts: [
           {
             name: 'app.saveAllSkipped',
-            values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllBusy' },
+            values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllReadOnly' },
           },
         ],
         tone: 'warning',

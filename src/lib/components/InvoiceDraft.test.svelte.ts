@@ -962,15 +962,6 @@ describe('InvoiceDraft and saving it', () => {
       expect(document.querySelector('dialog[open]')).toBeNull();
     });
 
-    it('leaves a draft with changes while the window keeps it busy', async () => {
-      answers.push({ kind: 'drafted', draft: SAVED_FILE });
-      prepare({ target, props: { busy: true } });
-      await readNext();
-      const part = component as unknown as { saveQuietly: () => Promise<SaveAllResult> };
-      expect(await part.saveQuietly()).toEqual({ kind: 'skipped', reason: 'busy' });
-      expect(savesChoosing).toEqual([]);
-    });
-
     it('says a draft could not be saved', async () => {
       saveAnswer = () => Promise.resolve({ kind: 'failed', reason: 'unwritable' });
       expect(await quietly(SAVED_FILE)).toEqual({ kind: 'failed', name: 'invoice.d2e' });

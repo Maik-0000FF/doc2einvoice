@@ -104,10 +104,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let libraries = $state<Promise<LibraryNotices | null>>();
   // Set if the window could not be closed; the detail is the core's own text.
   let closeFailure = $state<string>();
-  // What the status bar says of the last time all drafts were saved, with the
-  // standing of the tabs it was said for; none before, and none after the
-  // next action.
-  let notice = $state<{ readonly said: SavedAll; readonly at: string }>();
+  // How long a notice stands in the status bar: long enough to read a line,
+  // short enough not to stand beside what came after it.
+  const NOTICE_MS = 8000;
+  // What the status bar says of the last time all drafts were saved, for a
+  // short while (`notify`); none before.
+  let notice = $state<SavedAll>();
   // Whether all drafts are being saved just now.
   let savingAll = $state(false);
 
@@ -702,40 +704,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
         try {
           results.push(await part.saveQuietly());
         } catch {
+          // The name the tab shows is that of its draft file where it has
+          // one, as every other name of the notice.
           results.push({ kind: 'failed', name: tab.openName ?? tab.initial.fileName });
         }
       }
     } finally {
       savingAll = false;
     }
-    // Said once the tabs show what was saved: a change after makes it stale.
-    await tick();
-    notice = {
-      said: savedAllMessage(
+    notify(
+      savedAllMessage(
         results,
         (names) => together(i18n.locale, names),
         (key) => i18n.t(key),
       ),
-      at: standing(),
-    };
+    );
   }
 
-  // What the tabs stand at: which is shown, and which have changes not
-  // saved. A notice said for another standing may be wrong now: a draft
-  // changed, saved another way, or another tab is shown.
-  function standing(): string {
-    return JSON.stringify([
-      active?.id ?? null,
-      tabs.list.map((tab) => [tab.id, tab.kind === 'draft' && tab.unsaved]),
-    ]);
+  /**
+   * Shows a notice in the status bar for `NOTICE_MS`, as the status
+   * bars of desktop programs do, in place of one shown before. The next
+   * action and another tab shown take it away at once: it is gone then, not
+   * only hidden, and does not come back.
+   */
+  function notify(said: SavedAll): void {
+    clearTimeout(noticeTimer);
+    notice = said;
+    noticeTimer = setTimeout(() => {
+      notice = undefined;
+    }, NOTICE_MS);
   }
 
-  // The notice while it still holds.
-  const heldNotice = $derived(notice?.at === standing() ? notice.said : undefined);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Another tab shown takes the notice away.
+  let noticedTab: number | undefined;
+  $effect(() => {
+    const shownTab = active?.id;
+    if (shownTab !== noticedTab) {
+      noticedTab = shownTab;
+      notice = undefined;
+    }
+  });
 
   // The tone of the status bar: what is worst of the notice and the draft.
   function barTone(status: DraftStatus | undefined): 'neutral' | 'success' | 'warning' | 'danger' {
-    const noticed = heldNotice?.tone ?? 'neutral';
+    const noticed = notice?.tone ?? 'neutral';
     const drafted = status === undefined ? 'neutral' : statusTone(status);
     return noticed === 'danger' || (noticed === 'warning' && drafted !== 'danger')
       ? noticed
@@ -899,11 +913,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
          each, or, where there are none, what becomes of it. -->
     <!-- What saving all came to stands before what the draft shown says,
          whether a draft is shown or not. -->
-    {#if barStatus !== undefined || heldNotice !== undefined}
+    {#if barStatus !== undefined || notice !== undefined}
       {@const status = barStatus}
       <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
-        {#if heldNotice !== undefined}
-          <span role="status">{heldNotice.parts.map(said).join(SAVED_ALL_SEPARATOR)}</span>
+        {#if notice !== undefined}
+          <span role="status">{notice.parts.map(said).join(SAVED_ALL_SEPARATOR)}</span>
         {/if}
         {#if status !== undefined}
           {#if status.problems.length > 0}
