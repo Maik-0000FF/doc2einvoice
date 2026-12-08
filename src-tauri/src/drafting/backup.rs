@@ -247,16 +247,17 @@ impl Clock {
 /// | a backup of it being written just then      | finished, then handed on to   |
 /// |                                             | be removed by the thread that |
 /// |                                             | wrote it                      |
-/// | the program ends ([`Self::end_within`])     | none written from then, a     |
+/// | the program ends ([`Self::end`])            | none written from then, a     |
 /// |                                             | draft recovered meanwhile     |
 /// |                                             | neither; waits for a backup   |
 /// |                                             | being written and for every   |
 /// |                                             | removal asked for before, a   |
 /// |                                             | while at most                 |
-/// | the program ends and keeps them, as the     | those of the drafts held      |
-/// | only copy ([`Self::settled_within`])        | stay; waits the same for      |
-/// |                                             | those of tabs closed to go    |
-/// | the end waited for a second time            | not waited for again          |
+/// | the program ends and keeps them, as the     | none written from then; those |
+/// | only copy                                   | of the drafts held stay;      |
+/// |                                             | waits the same for those of   |
+/// |                                             | tabs closed to go             |
+/// | the end asked for a second time             | nothing: not waited for again |
 /// | a tab closed, the window right after        | the same: the window waits    |
 /// |                                             | for both                      |
 /// | the data folder hangs                       | writing and removing wait;    |
@@ -285,10 +286,12 @@ pub struct Backups {
     /// The drafts held whose backups were stopped: none of them is written
     /// again. Locked only to look and to note; a draft let go leaves it.
     stopped: Mutex<BTreeSet<DocumentId>>,
-    /// The program ends: no backup is written any more.
-    ended: AtomicBool,
-    /// The end of the program was waited for already ([`Self::settled_within`]).
-    settled: AtomicBool,
+    /// The program ends: no backup is written any more, whether those of the
+    /// drafts held go or stay.
+    writing_ended: AtomicBool,
+    /// The end of the program began ([`Self::end`]), noted as its wait
+    /// begins.
+    end_began: AtomicBool,
     /// Where the removals of backups stopped are handed to the thread that
     /// removes them; none without a folder, or where no thread could be
     /// started.
@@ -373,8 +376,8 @@ impl Backups {
             _lock: lock,
             clocks: Mutex::new(BTreeMap::new()),
             stopped: Mutex::new(BTreeSet::new()),
-            ended: AtomicBool::new(false),
-            settled: AtomicBool::new(false),
+            writing_ended: AtomicBool::new(false),
+            end_began: AtomicBool::new(false),
             remover,
             locks: Mutex::new(BTreeMap::new()),
             kept_left: Mutex::new(BTreeMap::new()),
@@ -457,56 +460,45 @@ impl Backups {
         self.hand(self.removal_of(draft));
     }
 
-    /// Whether the end of the program was waited for already, the backups
-    /// ended or kept ([`Self::settled_within`]): it is not waited for twice.
-    #[must_use]
-    pub fn has_settled(&self) -> bool {
-        self.settled.load(Ordering::SeqCst)
-    }
-
-    /// Ends the backups: the program ends, and what it held was saved, or
-    /// the user said not to. None is written from now on, not even of a
-    /// draft recovered meanwhile; those of the drafts held are stopped
-    /// ([`Self::stop_soon`]). Waits, at most `within` in all, until no backup
-    /// is being written any more and every removal handed before is done.
-    /// Returns whether all were done in time; one done in the very last
-    /// moment may be answered as not done.
+    /// Ends the backups: the program ends. Asked once, as it may be asked by
+    /// the window closed and by the end of the run both; a second time it
+    /// does nothing, as the end began already ([`Self::end_began`]).
     ///
-    /// | Meanwhile                                   | Waits                 |
-    /// | ------------------------------------------- | --------------------- |
-    /// | nothing written, nothing to remove          | not                   |
-    /// | a backup being written                      | until it is written,  |
-    /// |                                             | then until removed    |
-    /// | the data folder hangs                       | `within`, no longer   |
-    #[must_use]
-    pub fn end_within(&self, session: &DraftSession, within: Duration) -> bool {
-        self.ended.store(true, Ordering::SeqCst);
-        for draft in session.ids() {
-            self.stop_soon(draft);
-        }
-        self.settled_within(within)
-    }
-
-    /// Waits, at most `within` in all, until no backup is being written any
-    /// more and every removal handed before is done, without stopping any.
-    /// Where the program ends and keeps the backups of the drafts it holds,
-    /// as the only copy, those of tabs closed go all the same; where it ends
-    /// them ([`Self::end_within`]), theirs go too. Waits once: a second time,
-    /// it answers at once ([`Self::has_settled`]). Returns whether all were
-    /// done in time.
+    /// Writing stops first either way: none is written from now on, not
+    /// even of a draft recovered meanwhile, and a backup cut off by the end
+    /// of the process is not left beside a note that does not match it.
+    /// Where the drafts held are not kept (`keep` false), as they were saved
+    /// or the user said not to, their backups are stopped
+    /// ([`Self::stop_soon`]); kept, they stay as the only copy. Then it waits,
+    /// until `until` at most, for a backup being written and for every
+    /// removal handed on, also those of tabs closed before. Returns whether
+    /// all were done in time; one done in the very last moment may be
+    /// answered as not done.
     ///
-    /// | Asked                                       | Waits                 |
-    /// | ------------------------------------------- | --------------------- |
-    /// | the first time, nothing to wait for         | not                   |
-    /// | the first time, a backup written or removed | until done, `within`  |
-    /// |                                             | at most               |
-    /// | again                                       | not                   |
+    /// | Asked                                     | Done                    |
+    /// | ----------------------------------------- | ----------------------- |
+    /// | the first time, nothing written or to     | writing stopped; waits  |
+    /// | remove                                    | not                     |
+    /// | the first time, a backup being written    | writing stopped; waits  |
+    /// |                                           | until it is written,    |
+    /// |                                           | then until removed      |
+    /// | the first time, the drafts held kept      | theirs stay; those of   |
+    /// |                                           | tabs closed go, waited  |
+    /// |                                           | for                     |
+    /// | the first time, the data folder hangs     | waits until `until`, no |
+    /// |                                           | longer                  |
+    /// | again                                     | nothing, at once        |
     #[must_use]
-    pub fn settled_within(&self, within: Duration) -> bool {
-        if self.settled.swap(true, Ordering::SeqCst) {
+    pub fn end(&self, session: &DraftSession, keep: bool, until: Instant) -> bool {
+        if self.end_began.swap(true, Ordering::SeqCst) {
             return true;
         }
-        let until = Instant::now() + within;
+        self.writing_ended.store(true, Ordering::SeqCst);
+        if !keep {
+            for draft in session.ids() {
+                self.stop_soon(draft);
+            }
+        }
         loop {
             match self.clocks.try_lock() {
                 Ok(_) | Err(TryLockError::Poisoned(_)) => break,
@@ -517,6 +509,13 @@ impl Backups {
             }
         }
         self.removed(Some(until.saturating_duration_since(Instant::now())))
+    }
+
+    /// Whether the end of the program began already ([`Self::end`]), noted
+    /// as its wait begins: it is not waited for twice.
+    #[must_use]
+    pub fn end_began(&self) -> bool {
+        self.end_began.load(Ordering::SeqCst)
     }
 
     /// Waits until every removal handed before is done, at most `within`
@@ -570,9 +569,9 @@ impl Backups {
         }
     }
 
-    /// Whether the backup of the draft named was stopped, or all are.
+    /// Whether the backup of the draft named was stopped.
     fn is_stopped(&self, draft: DocumentId) -> bool {
-        self.ended.load(Ordering::SeqCst) || self.stopped().contains(&draft)
+        self.stopped().contains(&draft)
     }
 
     fn stopped(&self) -> std::sync::MutexGuard<'_, BTreeSet<DocumentId>> {
@@ -636,13 +635,13 @@ impl Backups {
     ///
     /// | The draft                                | Done                      |
     /// | ---------------------------------------- | ------------------------- |
-    /// | stopped, or all ended                    | nothing written           |
+    /// | stopped, or the program ends             | nothing written           |
     /// | stopped while its backup was written     | what was written handed   |
     /// |                                          | on to be removed: none    |
     /// |                                          | is left                   |
     /// | held, not stopped                        | written                   |
     fn unless_stopped(&self, draft: DocumentId, write: impl FnOnce() -> bool) -> bool {
-        if self.is_stopped(draft) {
+        if self.writing_ended.load(Ordering::SeqCst) || self.is_stopped(draft) {
             return false;
         }
         let written = write();
@@ -934,7 +933,7 @@ mod tests {
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::{Backups, Clock, Due, LONGEST_UNBACKED, QUIET};
+    use super::{Backups, Clock, Due, LONGEST_UNBACKED, QUIET, files_of};
     use crate::documents::DocumentId;
     use crate::drafting::saved::Saved;
     use crate::drafting::session::{DraftSession, Held};
@@ -1279,7 +1278,7 @@ mod tests {
                 .clocks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let closing = scope.spawn(|| backups.end_within(&session, PATIENCE));
+            let closing = scope.spawn(|| backups.end(&session, false, Instant::now() + PATIENCE));
             std::thread::sleep(A_MOMENT);
             assert!(
                 !closing.is_finished(),
@@ -1297,7 +1296,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let ended = std::thread::scope(|scope| {
             scope
-                .spawn(|| backups.end_within(&session, SHORT_WAIT))
+                .spawn(|| backups.end(&session, false, Instant::now() + SHORT_WAIT))
                 .join()
                 .ok()
         });
@@ -1306,29 +1305,49 @@ mod tests {
     }
 
     #[test]
-    fn the_end_keeps_the_backups_held_and_waits_once() -> std::io::Result<()> {
+    fn the_end_keeps_the_backups_held_stops_writing_and_waits_once() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let inner = folder.path().join("backups");
+        let pdf = folder.path().join("kept.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        let kept = DocumentId::from_number(draft.id);
+        let _changed = session.change(kept, Held::count_change);
         let backups = Backups::open(Some(inner.clone()));
-        let program_only = std::fs::read_dir(&inner)?.count();
-        let (kept, closed) = (DocumentId::next(), DocumentId::next());
-        backups.write(kept, &saved(), None, false)?;
+        let closed = DocumentId::next();
+        assert!(backups.write_now(&session, kept));
         backups.write(closed, &saved(), None, false)?;
-        let with_both = std::fs::read_dir(&inner)?.count();
         backups.stop_soon(closed);
-        // The one held stays, the one of the tab closed goes.
-        assert!(backups.settled_within(PATIENCE));
-        let left = std::fs::read_dir(&inner)?.count();
-        assert!(left > program_only && left < with_both);
+        let exist = |draft| files_of(&inner, &backups.own_name(draft)).map(|path| path.exists());
+        assert!(backups.end(&session, true, Instant::now() + PATIENCE));
+        // The one held stays whole, the one of the tab closed goes.
+        assert_eq!(exist(kept), [true; 3], "the backup held was not kept whole");
+        assert_eq!(
+            exist(closed),
+            [false; 3],
+            "the backup of a tab closed stayed"
+        );
+        // Nothing is written from then, though it was kept.
         assert!(!backups.is_stopped(kept), "a backup held was stopped");
-        // Waited for once: a second time answers at once, held or not.
-        assert!(backups.has_settled());
+        assert!(
+            !backups.unless_stopped(kept, || true),
+            "a backup was written after the end"
+        );
+        // Begun once: asked again to end, with the draft still held, it does
+        // nothing, at once: the backup held is neither stopped nor removed.
+        assert!(backups.end_began());
         let hanging = backups
             .clocks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert!(backups.settled_within(PATIENCE));
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
         drop(hanging);
+        assert!(!backups.is_stopped(kept), "asked again, the end stopped it");
+        assert!(backups.removed(None));
+        assert_eq!(exist(kept), [true; 3], "asked again, the end removed it");
         Ok(())
     }
 
@@ -1339,14 +1358,14 @@ mod tests {
             .clocks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let settled = std::thread::scope(|scope| {
+        let ended = std::thread::scope(|scope| {
             scope
-                .spawn(|| backups.settled_within(SHORT_WAIT))
+                .spawn(|| backups.end(&DraftSession::default(), true, Instant::now() + SHORT_WAIT))
                 .join()
                 .ok()
         });
         drop(hanging);
-        assert_eq!(settled, Some(false));
+        assert_eq!(ended, Some(false));
     }
 
     #[test]
@@ -1386,7 +1405,7 @@ mod tests {
     fn no_backup_is_written_once_the_window_closes_a_draft_recovered_neither() {
         let backups = Backups::open(None);
         let id = DocumentId::next();
-        assert!(backups.end_within(&DraftSession::default(), PATIENCE));
+        assert!(backups.end(&DraftSession::default(), false, Instant::now() + PATIENCE));
         assert!(
             !backups.unless_stopped(id, || true),
             "written after the end"
@@ -1419,7 +1438,7 @@ mod tests {
         // The tab of the first closed, the window right after.
         backups.stop_soon(first);
         session.let_go(first);
-        assert!(backups.end_within(&session, PATIENCE));
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
         assert_eq!(std::fs::read_dir(&inner)?.count(), program_only);
         Ok(())
     }
@@ -1539,7 +1558,7 @@ mod tests {
         for id in session.ids() {
             assert!(backups.write_now(&session, id));
         }
-        assert!(backups.end_within(&session, PATIENCE));
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
         drop(backups);
         assert_eq!(found_later(&inner), 0);
         Ok(())

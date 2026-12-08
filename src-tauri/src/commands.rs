@@ -13,8 +13,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
@@ -264,15 +264,88 @@ fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: In
 }
 
 /// Keeps the window open where it is to ask first ([`keeps_open`]). A
-/// window that closes ends the backups as [`at_end`] says: what it held
-/// was saved, or the user said not to; where the user interface was lost
-/// or nobody answered, they stay as the only copy.
+/// window that closes ends the program ([`end_program`]): the backups as
+/// [`at_end`] says, removed where what it held was saved or the user said
+/// not to, kept as the only copy where the user interface was lost or
+/// nobody answered.
 pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     if keeps_open(window.app_handle()) {
         api.prevent_close();
     } else {
-        end_backups(window.app_handle());
+        end_program(window.app_handle());
     }
+}
+
+/// Ends what the program leaves behind as it ends, by the window closed or
+/// otherwise: the locks beside the draft files held are let go and the
+/// backups end (`end_backups`) at the same time (`at_once`), so that each
+/// has the whole wait of the end ([`EndBy`]) and neither goes without where
+/// the other took it, as far as a thread can be started. Asked again, as by
+/// the end of the run after the window closed, neither waits again.
+pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
+    let until = app.state::<EndBy>().until();
+    let locks = app.state::<lock::Locks>();
+    let locks = locks.inner();
+    at_once(|| locks.let_go_all(until), || end_backups(app));
+}
+
+/// Does `apart` on a thread of its own while `here` is done on this one, and
+/// returns once both are done: as far as a thread can be started, each has
+/// the whole time it is given, and neither goes without where the other
+/// takes it all.
+///
+/// | Meanwhile                    | Done                                    |
+/// | ---------------------------- | --------------------------------------- |
+/// | both quick                   | both                                    |
+/// | `here` takes its whole time  | `apart` all the same, meanwhile         |
+/// | `apart` takes its whole time | `here` all the same, meanwhile          |
+/// | no thread can be started     | `here`, then `apart`, on this thread:   |
+/// |                              | `apart` has only what `here` left of    |
+/// |                              | its time                                |
+/// | either fails in the program  | the other all the same                  |
+fn at_once(apart: impl FnOnce() + Send, here: impl FnOnce()) {
+    at_once_by(true, apart, here);
+}
+
+/// [`at_once`], starting a thread only where `starts`, so that a test can
+/// stand for a system that starts none.
+fn at_once_by(starts: bool, apart: impl FnOnce() + Send, here: impl FnOnce()) {
+    let waiting = Mutex::new(Some(apart));
+    let take = || {
+        waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    };
+    std::thread::scope(|scope| {
+        let started = starts
+            .then(|| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, || {
+                        if let Some(apart) = take() {
+                            despite_failure(apart);
+                        }
+                    })
+                    .ok()
+            })
+            .flatten();
+        despite_failure(here);
+        match started {
+            Some(started) => {
+                let _done = started.join();
+            }
+            None => {
+                if let Some(apart) = take() {
+                    despite_failure(apart);
+                }
+            }
+        }
+    });
+}
+
+/// Does `side`, and goes on where it fails in the program.
+fn despite_failure(side: impl FnOnce()) {
+    let _done = catch_unwind(AssertUnwindSafe(side));
 }
 
 /// How things stand as the program ends, as far as its backups go.
@@ -280,8 +353,8 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 struct Ending {
     /// The user interface was lost.
     lost: bool,
-    /// The end was waited for already, the backups ended or kept.
-    settled: bool,
+    /// The end of the backups began already, by the window closed.
+    began: bool,
     /// The drafts held, and whether the user answered the question about
     /// them.
     drafts: Drafts,
@@ -301,25 +374,25 @@ enum Drafts {
 /// What becomes of the backups as the program ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AtEnd {
-    /// They end ([`Backups::end_within`]): none written from then, those of
-    /// the drafts held removed, and every removal waited for a while.
+    /// They end ([`Backups::end`]): none written from then, those of the
+    /// drafts held removed, and every removal waited for a while.
     End,
-    /// Those of the drafts held stay, to be offered at the next start; those
-    /// of tabs closed before are removed, waited for a while
-    /// ([`Backups::settled_within`]).
+    /// None written from then; those of the drafts held stay, to be offered
+    /// at the next start; those of tabs closed before are removed, waited
+    /// for a while ([`Backups::end`], keeping them).
     Keep,
-    /// Nothing more: the end was waited for already, by the window closed.
+    /// Nothing more: the end began already, by the window closed.
     Done,
 }
 
 /// What becomes of the backups as the program ends, by the window closed or
 /// otherwise, as by Command and Q on macOS: the same either way.
 ///
-/// | User interface | Waited for    | Drafts held      | Backups               |
+/// | User interface | Begun         | Drafts held      | Backups               |
 /// | -------------- | ------------- | ---------------- | --------------------- |
-/// | any            | yes           | any              | done: as they were    |
-/// |                |               |                  | left, not waited for  |
-/// |                |               |                  | twice                 |
+/// | any            | yes           | any              | done: as the first    |
+/// |                |               |                  | end left them, not    |
+/// |                |               |                  | waited for twice      |
 /// | lost           | no            | any              | kept: the only copy;  |
 /// |                |               |                  | those of tabs closed  |
 /// |                |               |                  | removed               |
@@ -335,7 +408,7 @@ enum AtEnd {
 /// That the user interface was lost is noticed on Linux only; elsewhere a
 /// window that does not answer keeps the backups as unanswered.
 fn at_end(standing: Ending) -> AtEnd {
-    if standing.settled {
+    if standing.began {
         AtEnd::Done
     } else if standing.lost || standing.drafts == Drafts::Unanswered {
         AtEnd::Keep
@@ -344,13 +417,26 @@ fn at_end(standing: Ending) -> AtEnd {
     }
 }
 
-/// Ends the backups as the program ends, as [`at_end`] says: where they end,
-/// none is written from then; the window waits for a backup being written
-/// and for the removals handed on, as of a tab closed right before, no
-/// longer than [`lock::LET_GO_WAIT`], so that a data folder that hangs does
-/// not keep it open. A backup not removed in time is offered again at the
-/// next start.
-pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
+/// When the program ends at the latest, once its end began: the backups
+/// and the locks, let go at the same time ([`end_program`]), are waited for
+/// until then, in all, not each for a while of its own after the other. The
+/// whole wait is [`lock::LET_GO_WAIT`] long.
+#[derive(Debug, Default)]
+pub struct EndBy(OnceLock<Instant>);
+
+impl EndBy {
+    /// The moment the end is waited for until, set the first time asked.
+    pub fn until(&self) -> Instant {
+        *self.0.get_or_init(|| Instant::now() + lock::LET_GO_WAIT)
+    }
+}
+
+/// Ends the backups as the program ends, as [`at_end`] says: either way none
+/// is written from then; the window waits for a backup being written and for
+/// the removals handed on, as of a tab closed right before, no longer than
+/// [`EndBy`] says, so that a data folder that hangs does not keep it open. A
+/// backup not removed in time is offered again at the next start.
+fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     let session = app.state::<DraftSession>();
     let drafts = if !session.holds() {
@@ -362,12 +448,13 @@ pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     };
     let standing = Ending {
         lost: app.state::<web_view::Watch>().web_view_lost(),
-        settled: backups.has_settled(),
+        began: backups.end_began(),
         drafts,
     };
-    let _settled = match at_end(standing) {
-        AtEnd::End => backups.end_within(&session, lock::LET_GO_WAIT),
-        AtEnd::Keep => backups.settled_within(lock::LET_GO_WAIT),
+    let until = app.state::<EndBy>().until();
+    let _ended = match at_end(standing) {
+        AtEnd::End => backups.end(&session, false, until),
+        AtEnd::Keep => backups.end(&session, true, until),
         AtEnd::Done => true,
     };
 }
@@ -1290,29 +1377,31 @@ pub async fn copy_text(app: AppHandle, text: String) -> bool {
 mod tests {
     use std::io;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
 
     use super::{
-        AtEnd, Drafts, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end, preview,
-        status, with_draft_extension,
+        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
+        at_once, at_once_by, preview, status, with_draft_extension,
     };
 
     // The table of at_end, row by row.
     #[test]
     fn the_backups_end_only_where_nothing_unanswered_is_lost() {
-        let at = |lost, settled, drafts| {
+        let at = |lost, began, drafts| {
             at_end(Ending {
                 lost,
-                settled,
+                began,
                 drafts,
             })
         };
         let all = [Drafts::None, Drafts::Answered, Drafts::Unanswered];
         for drafts in all {
             for lost in [false, true] {
-                assert_eq!(at(lost, true, drafts), AtEnd::Done, "waited for already");
+                assert_eq!(at(lost, true, drafts), AtEnd::Done, "begun already");
             }
             assert_eq!(at(true, false, drafts), AtEnd::Keep, "interface lost");
         }
@@ -1323,6 +1412,95 @@ mod tests {
         );
         assert_eq!(at(false, false, Drafts::Answered), AtEnd::End, "answered");
         assert_eq!(at(false, false, Drafts::None), AtEnd::End, "none held");
+    }
+
+    /// How long a side of `at_once` waits at most for the other.
+    const OTHER_SIDE_WAIT: Duration = Duration::from_secs(10);
+
+    /// Waits until `flag` is set, `OTHER_SIDE_WAIT` at most; answers whether
+    /// it was.
+    fn waited_for(flag: &AtomicBool) -> bool {
+        let until = Instant::now() + OTHER_SIDE_WAIT;
+        while !flag.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(crate::drafting::lock::LET_GO_POLL);
+        }
+        flag.load(Ordering::SeqCst)
+    }
+
+    /// A side that fails in the program.
+    fn failing() {
+        std::panic::resume_unwind(Box::new(()));
+    }
+
+    // The table of at_once, row by row. Each side is done while the other
+    // waits for it: one after the other, the first would wait in vain.
+    #[test]
+    fn either_is_done_while_the_other_takes_its_whole_time() {
+        let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (mut here_saw, mut apart_saw) = (false, false);
+        at_once(
+            || apart_done.store(true, Ordering::SeqCst),
+            || here_saw = waited_for(&apart_done),
+        );
+        assert!(
+            here_saw,
+            "the locks were not let go while the backups waited"
+        );
+        at_once(
+            || apart_saw = waited_for(&here_done),
+            || here_done.store(true, Ordering::SeqCst),
+        );
+        assert!(apart_saw, "the backups did not end while the locks waited");
+    }
+
+    #[test]
+    fn without_a_thread_here_is_done_first_then_apart() {
+        let order = Mutex::new(Vec::new());
+        at_once_by(
+            false,
+            || {
+                order
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("apart");
+            },
+            || {
+                order
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("here");
+            },
+        );
+        assert_eq!(
+            order.into_inner().unwrap_or_else(PoisonError::into_inner),
+            ["here", "apart"]
+        );
+    }
+
+    #[test]
+    fn either_side_is_done_where_the_other_fails() {
+        for starts in [true, false] {
+            let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
+            at_once_by(starts, failing, || here_done.store(true, Ordering::SeqCst));
+            at_once_by(starts, || apart_done.store(true, Ordering::SeqCst), failing);
+            assert!(
+                here_done.load(Ordering::SeqCst),
+                "here skipped, starts {starts}"
+            );
+            assert!(
+                apart_done.load(Ordering::SeqCst),
+                "apart skipped, starts {starts}"
+            );
+        }
+    }
+
+    // The backups and the locks wait until one moment, not each a while.
+    #[test]
+    fn the_end_is_waited_for_until_one_moment() {
+        let end = EndBy::default();
+        let first = end.until();
+        std::thread::sleep(Duration::from_millis(1));
+        assert_eq!(end.until(), first);
     }
 
     #[test]
