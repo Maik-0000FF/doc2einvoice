@@ -13,8 +13,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
@@ -280,8 +280,8 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 struct Ending {
     /// The user interface was lost.
     lost: bool,
-    /// The end was waited for already, the backups ended or kept.
-    settled: bool,
+    /// The end of the backups began already, by the window closed.
+    began: bool,
     /// The drafts held, and whether the user answered the question about
     /// them.
     drafts: Drafts,
@@ -301,25 +301,25 @@ enum Drafts {
 /// What becomes of the backups as the program ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AtEnd {
-    /// They end ([`Backups::end_within`]): none written from then, those of
-    /// the drafts held removed, and every removal waited for a while.
+    /// They end ([`Backups::end`]): none written from then, those of the
+    /// drafts held removed, and every removal waited for a while.
     End,
-    /// Those of the drafts held stay, to be offered at the next start; those
-    /// of tabs closed before are removed, waited for a while
-    /// ([`Backups::settled_within`]).
+    /// None written from then; those of the drafts held stay, to be offered
+    /// at the next start; those of tabs closed before are removed, waited
+    /// for a while ([`Backups::end`], keeping them).
     Keep,
-    /// Nothing more: the end was waited for already, by the window closed.
+    /// Nothing more: the end began already, by the window closed.
     Done,
 }
 
 /// What becomes of the backups as the program ends, by the window closed or
 /// otherwise, as by Command and Q on macOS: the same either way.
 ///
-/// | User interface | Waited for    | Drafts held      | Backups               |
+/// | User interface | Begun         | Drafts held      | Backups               |
 /// | -------------- | ------------- | ---------------- | --------------------- |
-/// | any            | yes           | any              | done: as they were    |
-/// |                |               |                  | left, not waited for  |
-/// |                |               |                  | twice                 |
+/// | any            | yes           | any              | done: as the first    |
+/// |                |               |                  | end left them, not    |
+/// |                |               |                  | waited for twice      |
 /// | lost           | no            | any              | kept: the only copy;  |
 /// |                |               |                  | those of tabs closed  |
 /// |                |               |                  | removed               |
@@ -335,7 +335,7 @@ enum AtEnd {
 /// That the user interface was lost is noticed on Linux only; elsewhere a
 /// window that does not answer keeps the backups as unanswered.
 fn at_end(standing: Ending) -> AtEnd {
-    if standing.settled {
+    if standing.began {
         AtEnd::Done
     } else if standing.lost || standing.drafts == Drafts::Unanswered {
         AtEnd::Keep
@@ -344,12 +344,24 @@ fn at_end(standing: Ending) -> AtEnd {
     }
 }
 
-/// Ends the backups as the program ends, as [`at_end`] says: where they end,
-/// none is written from then; the window waits for a backup being written
-/// and for the removals handed on, as of a tab closed right before, no
-/// longer than [`lock::LET_GO_WAIT`], so that a data folder that hangs does
-/// not keep it open. A backup not removed in time is offered again at the
-/// next start.
+/// When the program ends at the latest, once its end began: the backups
+/// and the locks are waited for until then, in all, not each for a while of
+/// its own ([`lock::LET_GO_WAIT`]).
+#[derive(Debug, Default)]
+pub struct EndBy(OnceLock<Instant>);
+
+impl EndBy {
+    /// The moment the end is waited for until, set the first time asked.
+    pub fn until(&self) -> Instant {
+        *self.0.get_or_init(|| Instant::now() + lock::LET_GO_WAIT)
+    }
+}
+
+/// Ends the backups as the program ends, as [`at_end`] says: either way none
+/// is written from then; the window waits for a backup being written and for
+/// the removals handed on, as of a tab closed right before, no longer than
+/// [`EndBy`] says, so that a data folder that hangs does not keep it open. A
+/// backup not removed in time is offered again at the next start.
 pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     let session = app.state::<DraftSession>();
@@ -362,12 +374,13 @@ pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     };
     let standing = Ending {
         lost: app.state::<web_view::Watch>().web_view_lost(),
-        settled: backups.has_settled(),
+        began: backups.end_began(),
         drafts,
     };
-    let _settled = match at_end(standing) {
-        AtEnd::End => backups.end_within(&session, lock::LET_GO_WAIT),
-        AtEnd::Keep => backups.settled_within(lock::LET_GO_WAIT),
+    let until = app.state::<EndBy>().until();
+    let _ended = match at_end(standing) {
+        AtEnd::End => backups.end(&session, false, until),
+        AtEnd::Keep => backups.end(&session, true, until),
         AtEnd::Done => true,
     };
 }
@@ -1295,24 +1308,24 @@ mod tests {
     use tauri::http::StatusCode;
 
     use super::{
-        AtEnd, Drafts, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end, preview,
-        status, with_draft_extension,
+        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
+        preview, status, with_draft_extension,
     };
 
     // The table of at_end, row by row.
     #[test]
     fn the_backups_end_only_where_nothing_unanswered_is_lost() {
-        let at = |lost, settled, drafts| {
+        let at = |lost, began, drafts| {
             at_end(Ending {
                 lost,
-                settled,
+                began,
                 drafts,
             })
         };
         let all = [Drafts::None, Drafts::Answered, Drafts::Unanswered];
         for drafts in all {
             for lost in [false, true] {
-                assert_eq!(at(lost, true, drafts), AtEnd::Done, "waited for already");
+                assert_eq!(at(lost, true, drafts), AtEnd::Done, "begun already");
             }
             assert_eq!(at(true, false, drafts), AtEnd::Keep, "interface lost");
         }
@@ -1323,6 +1336,15 @@ mod tests {
         );
         assert_eq!(at(false, false, Drafts::Answered), AtEnd::End, "answered");
         assert_eq!(at(false, false, Drafts::None), AtEnd::End, "none held");
+    }
+
+    // The backups and the locks wait until one moment, not each a while.
+    #[test]
+    fn the_end_is_waited_for_until_one_moment() {
+        let end = EndBy::default();
+        let first = end.until();
+        std::thread::sleep(Duration::from_millis(1));
+        assert_eq!(end.until(), first);
     }
 
     #[test]

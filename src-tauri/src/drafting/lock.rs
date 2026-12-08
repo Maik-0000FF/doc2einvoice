@@ -570,12 +570,12 @@ pub fn remove(path: &Path) {
     }
 }
 
-/// How long the program waits at its end for each of what it leaves behind,
-/// one after the other: for its locks, as a lock another thread is writing
-/// and their removal on a share that hangs, and for the backups of the
-/// drafts it held, as one being written and their removal. It ends all the
-/// same then; the locks it leaves go stale, and a backup left is offered
-/// again.
+/// How long the program waits at its end, in all, for what it leaves
+/// behind, counted from when the end began: for the backups of the drafts
+/// it held, as one being written and their removal, and for its locks, as a
+/// lock another thread is writing and their removal on a share that hangs.
+/// It ends all the same then; the locks it leaves go stale, and a backup
+/// left is offered again.
 pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
 
 /// How often it looks again meanwhile.
@@ -604,11 +604,11 @@ pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 /// | the program ends, nothing held               | ends at once        |
 /// | the program ends while a lock is written     | ends after waiting  |
 /// | (`keep` hangs on a share) for longer than    | so long; none       |
-/// | [`LET_GO_WAIT`]                              | written after,      |
+/// | the time given                               | written after,      |
 /// |                                              | those left go stale |
 /// | the program ends while removing a lock hangs | ends after waiting  |
-/// | for longer than what is left of              | so long; the        |
-/// | [`LET_GO_WAIT`]                              | removing goes on    |
+/// | for longer than what is left of the time     | so long; the        |
+/// | given                                        | removing goes on    |
 /// |                                              | apart, those left   |
 /// |                                              | go stale            |
 ///
@@ -673,18 +673,17 @@ impl Locks {
     }
 
     /// Removes every lock held, and writes none from now on: the program
-    /// ends. Waits no longer than [`LET_GO_WAIT`] in all, for a lock being
-    /// written and for the removing, which is done apart so that a share
-    /// that hangs does not keep the program from ending.
-    pub fn let_go_all(&self) {
-        self.let_go_all_by(remove);
+    /// ends. Waits until `until` at most, for a lock being written and for
+    /// the removing, which is done apart so that a share that hangs does
+    /// not keep the program from ending.
+    pub fn let_go_all(&self, until: Instant) {
+        self.let_go_all_by(until, remove);
     }
 
     /// [`Self::let_go_all`] with `removing` removing each lock, so that a
     /// test can make it hang.
-    fn let_go_all_by(&self, removing: fn(&Path)) {
+    fn let_go_all_by(&self, until: Instant, removing: fn(&Path)) {
         self.ended.store(true, Ordering::SeqCst);
-        let until = Instant::now() + LET_GO_WAIT;
         let held = loop {
             match self.holding.try_lock() {
                 Ok(mut holding) => break std::mem::take(&mut holding.held),
@@ -1099,7 +1098,7 @@ mod tests {
         locks.keep(&BTreeSet::from([one.clone()]), later);
         assert!(read(&two).is_none());
 
-        locks.let_go_all();
+        locks.let_go_all(Instant::now() + LET_GO_WAIT);
         assert!(read(&one).is_none());
         Ok(())
     }
@@ -1115,7 +1114,7 @@ mod tests {
         assert_eq!(read(&draft), Some(other));
         locks.keep(&BTreeSet::from([draft.clone()]), now + STALE_SECS + 1);
         assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
-        locks.let_go_all();
+        locks.let_go_all(Instant::now() + LET_GO_WAIT);
         assert!(read(&draft).is_none());
         Ok(())
     }
@@ -1196,7 +1195,7 @@ mod tests {
         let locks = Locks::default();
         locks.keep(&BTreeSet::from([draft]), now_secs());
         std::thread::scope(|scope| {
-            let ending = scope.spawn(|| locks.let_go_all_by(hanging));
+            let ending = scope.spawn(|| locks.let_go_all_by(Instant::now() + LET_GO_WAIT, hanging));
             let give_up = Instant::now() + LET_GO_WAIT * 2;
             while !ending.is_finished() && Instant::now() < give_up {
                 std::thread::sleep(LET_GO_POLL);
@@ -1218,7 +1217,7 @@ mod tests {
         std::thread::scope(|scope| {
             // Another thread writes a lock and does not come back.
             let writing = locks.holding();
-            let ending = scope.spawn(|| locks.let_go_all());
+            let ending = scope.spawn(|| locks.let_go_all(Instant::now() + LET_GO_WAIT));
             let give_up = Instant::now() + LET_GO_WAIT * 3;
             while !ending.is_finished() && Instant::now() < give_up {
                 std::thread::sleep(LET_GO_POLL);
@@ -1270,7 +1269,7 @@ mod tests {
         let now = now_secs();
         let locks = Locks::default();
         locks.keep(&BTreeSet::from([draft.clone()]), now);
-        locks.let_go_all();
+        locks.let_go_all(Instant::now() + LET_GO_WAIT);
         assert!(read(&draft).is_none());
         locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);
         assert!(
