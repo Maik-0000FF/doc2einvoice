@@ -280,8 +280,8 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 /// otherwise: the locks beside the draft files held are let go and the
 /// backups end (`end_backups`) at the same time (`at_once`), so that each
 /// has the whole wait of the end ([`EndBy`]) and neither goes without where
-/// the other took it. Asked again, as by the end of the run after the window
-/// closed, neither waits again.
+/// the other took it, as far as a thread can be started. Asked again, as by
+/// the end of the run after the window closed, neither waits again.
 pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
     let until = app.state::<EndBy>().until();
     let locks = app.state::<lock::Locks>();
@@ -290,8 +290,9 @@ pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Does `apart` on a thread of its own while `here` is done on this one, and
-/// returns once both are done: each has the whole time it is given, and
-/// neither goes without where the other takes it all.
+/// returns once both are done: as far as a thread can be started, each has
+/// the whole time it is given, and neither goes without where the other
+/// takes it all.
 ///
 /// | Meanwhile                    | Done                                    |
 /// | ---------------------------- | --------------------------------------- |

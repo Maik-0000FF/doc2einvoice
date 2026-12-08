@@ -617,8 +617,11 @@ pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 /// |                                              | apart, those left   |
 /// |                                              | go stale            |
 /// | the program ends, and no thread can be       | removed on this     |
-/// | started                                      | thread, waiting for |
-/// |                                              | a share that hangs  |
+/// | started                                      | thread, until the   |
+/// |                                              | time given; those   |
+/// |                                              | left go stale; one  |
+/// |                                              | removal that hangs  |
+/// |                                              | is waited for       |
 ///
 /// A lock in a file holds only as far as the file system lets a look and a
 /// write be one step, which a plain or shared file system does not: whether
@@ -685,12 +688,13 @@ impl Locks {
     /// the removing, which is done apart so that a share that hangs does
     /// not keep the program from ending.
     pub fn let_go_all(&self, until: Instant) {
-        self.let_go_all_by(until, remove);
+        self.let_go_all_by(until, true, remove);
     }
 
     /// [`Self::let_go_all`] with `removing` removing each lock, so that a
-    /// test can make it hang.
-    fn let_go_all_by(&self, until: Instant, removing: fn(&Path)) {
+    /// test can make it hang, and starting a thread only where `starts`, so
+    /// that a test can stand for a system that starts none.
+    fn let_go_all_by(&self, until: Instant, starts: bool, removing: fn(&Path)) {
         self.ended.store(true, Ordering::SeqCst);
         let held = loop {
             match self.holding.try_lock() {
@@ -710,16 +714,23 @@ impl Locks {
         let paths: Vec<PathBuf> = held.into_keys().collect();
         let apart = paths.clone();
         let (removed, done) = mpsc::channel();
-        let started = std::thread::Builder::new().spawn(move || {
-            for path in &apart {
-                removing(path);
-            }
-            let _told = removed.send(());
-        });
-        if started.is_err() {
-            // No thread could be started: removed here, the program waiting
-            // for a share that hangs.
+        let started = starts
+            && std::thread::Builder::new()
+                .spawn(move || {
+                    for path in &apart {
+                        removing(path);
+                    }
+                    let _told = removed.send(());
+                })
+                .is_ok();
+        if !started {
+            // No thread could be started: removed here, one after the other,
+            // until the time given; those left then go stale. A removal that
+            // hangs on a share cannot be left, and is waited for.
             for path in &paths {
+                if Instant::now() >= until {
+                    break;
+                }
                 removing(path);
             }
             return;
@@ -1213,7 +1224,8 @@ mod tests {
         let locks = Locks::default();
         locks.keep(&BTreeSet::from([draft]), now_secs());
         std::thread::scope(|scope| {
-            let ending = scope.spawn(|| locks.let_go_all_by(Instant::now() + LET_GO_WAIT, hanging));
+            let ending =
+                scope.spawn(|| locks.let_go_all_by(Instant::now() + LET_GO_WAIT, true, hanging));
             let give_up = Instant::now() + LET_GO_WAIT * 2;
             while !ending.is_finished() && Instant::now() < give_up {
                 std::thread::sleep(LET_GO_POLL);
@@ -1223,6 +1235,43 @@ mod tests {
                 "did not end while removing a lock hung"
             );
         });
+        Ok(())
+    }
+
+    #[test]
+    fn without_a_thread_the_locks_are_removed_here_until_the_time_given() -> io::Result<()> {
+        /// How long removing a lock takes on a slow share.
+        const SLOW: Duration = Duration::from_millis(200);
+        /// Removing a lock on a slow share.
+        fn slow(path: &Path) {
+            std::thread::sleep(SLOW);
+            remove(path);
+        }
+        let folders = [
+            tempfile::tempdir()?,
+            tempfile::tempdir()?,
+            tempfile::tempdir()?,
+        ];
+        let drafts: BTreeSet<PathBuf> = folders
+            .iter()
+            .map(|folder| folder.path().join(DRAFT))
+            .collect();
+        let left = || {
+            drafts
+                .iter()
+                .filter(|draft| lock_path(draft).exists())
+                .count()
+        };
+        // Time for all: all removed.
+        let locks = Locks::default();
+        locks.keep(&drafts, now_secs());
+        locks.let_go_all_by(Instant::now() + SLOW * 10, false, slow);
+        assert_eq!(left(), 0);
+        // Time for the first only: the rest is left to go stale.
+        let locks = Locks::default();
+        locks.keep(&drafts, now_secs());
+        locks.let_go_all_by(Instant::now() + SLOW / 2, false, slow);
+        assert_eq!(left(), drafts.len() - 1);
         Ok(())
     }
 
