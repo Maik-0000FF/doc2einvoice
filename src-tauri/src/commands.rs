@@ -528,32 +528,25 @@ pub async fn save_draft(
                     }
                 }
             };
-            // A file chosen is claimed before it is written: another
-            // window's work is never saved over by choice, and one that
-            // opens the file at the same moment finds it held. Only a draft
-            // opened all the same keeps saving to its own draft file.
+            // Another window's work is never saved over by choice: only a
+            // draft opened all the same keeps saving to its own draft file.
             let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
-            let locks = app.state::<Locks>();
-            let claimed = if own {
-                None
-            } else {
-                match locks.claim(&normalized(&path), lock::now_secs()) {
-                    Ok(claim) => Some(claim),
-                    Err(_) => {
-                        return SaveOutcome::Failed {
-                            reason: SaveFailure::HeldElsewhere,
-                        };
-                    }
-                }
-            };
+            if !own
+                && matches!(
+                    lock::holder(&normalized(&path), lock::now_secs()),
+                    Holder::Elsewhere(_)
+                )
+            {
+                return SaveOutcome::Failed {
+                    reason: SaveFailure::HeldElsewhere,
+                };
+            }
             let outcome = drafting::save_draft(&session, id, &path);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
                 app.state::<Backups>().draft_saved(id);
+                keep_locks(&app);
             }
-            // A claim for a file not saved to goes.
-            drop(claimed);
-            keep_locks(&app);
             outcome
         },
         SAVE_LOST,
@@ -845,40 +838,31 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// | any other                                        | read                 |
 fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
     let session = app.state::<DraftSession>();
-    // A draft file is claimed before it is read, where it lies once links
-    // are followed, as its lock is kept: two windows that open it at the
-    // same moment never both get it. A file of another kind is never
-    // locked; one renamed from a draft file is locked once it is held. The
-    // claim lasts until the draft is held, so that the lock is not let go
-    // of while the file is read.
-    let locks = app.state::<Locks>();
-    let mut claimed = None;
+    // Whether another window holds a draft file is looked at where it lies
+    // once links are followed, as its lock is kept. A file of another kind
+    // is never locked; one renamed from a draft file is locked once it is
+    // held.
     if let (Opening::Asking, Some(path)) = (opening, path)
         && session.open_at(path).is_none()
         && is_draft_file_name(path)
+        && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
     {
-        match locks.claim(&normalized(path), lock::now_secs()) {
-            Ok(claim) => claimed = Some(claim),
-            Err(held) => {
-                return DraftOutcome::OpenElsewhere {
-                    asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
-                    name: path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                    holder: held.map(|lock| LockHolder {
-                        host: lock.host,
-                        user: lock.user,
-                        app: lock.app,
-                        opened: lock.opened,
-                    }),
-                };
-            }
-        }
+        return DraftOutcome::OpenElsewhere {
+            asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
+            name: path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            holder: held.map(|lock| LockHolder {
+                host: lock.host,
+                user: lock.user,
+                app: lock.app,
+                opened: lock.opened,
+            }),
+        };
     }
     let read_only = matches!(opening, Opening::Answered { read_only: true });
     let outcome = drafting::draft_file_as(&session, path, read_only);
-    drop(claimed);
     if let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path) {
         let kind = if draft.saved_name.is_some() {
             RecentKind::Draft
@@ -886,9 +870,8 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
             RecentKind::Pdf
         };
         note_opened(app, kind, path);
+        keep_locks(app);
     }
-    // A claim for a file that was refused, or is held in another tab, goes.
-    keep_locks(app);
     outcome
 }
 

@@ -47,7 +47,7 @@ static PENDING_FILES: AtomicU64 = AtomicU64::new(0);
 
 /// Where a file is written before it takes its place: beside it, under a
 /// name no other write has, of this program or of another one running.
-pub(crate) fn pending_beside(path: &Path) -> PathBuf {
+fn pending_beside(path: &Path) -> PathBuf {
     let count = PENDING_FILES.fetch_add(1, Ordering::Relaxed);
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(

@@ -403,7 +403,11 @@ pub enum Found {
     /// Something that could not be read as a lock: not a file, too large,
     /// garbled, empty, or not readable just now. Who holds the draft file
     /// is not known.
-    Unreadable,
+    Unreadable {
+        /// When it was written last, in seconds since 1970; none where
+        /// that is not known.
+        modified: Option<u64>,
+    },
 }
 
 /// What stands at the place of the lock beside the draft file at `path`.
@@ -417,8 +421,8 @@ pub enum Found {
 /// | a file that holds no lock (empty, garbled)   | unreadable        |
 /// | a symbolic link, a folder, a device, a pipe  | unreadable, not   |
 /// |                                              | opened            |
-/// | a file that may not be read, or a failure of | unreadable        |
-/// | the disk or the share while it is looked at  |                   |
+/// | a file that may not be read, or a failure of | unreadable, its   |
+/// | the disk or the share while it is looked at  | time if known     |
 /// | a file swapped for anything else between the | judged by what    |
 /// | look and the opening                         | was opened        |
 #[must_use]
@@ -427,16 +431,23 @@ pub fn look(path: &Path) -> Found {
     let meta = match fs::symlink_metadata(&place) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Found::Nothing,
-        Err(_) => return Found::Unreadable,
+        Err(_) => return Found::Unreadable { modified: None },
+    };
+    let unreadable = Found::Unreadable {
+        modified: meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|since| since.as_secs()),
     };
     if !meta.is_file() || meta.len() > MAX_LOCK_BYTES {
-        return Found::Unreadable;
+        return unreadable;
     }
     let Ok(opened) = File::open(&place) else {
-        return Found::Unreadable;
+        return unreadable;
     };
     if !opened.metadata().is_ok_and(|meta| meta.is_file()) {
-        return Found::Unreadable;
+        return unreadable;
     }
     let mut bytes = Vec::new();
     if opened
@@ -445,9 +456,9 @@ pub fn look(path: &Path) -> Found {
         .is_err()
         || bytes.len() as u64 > MAX_LOCK_BYTES
     {
-        return Found::Unreadable;
+        return unreadable;
     }
-    serde_json::from_slice(&bytes).map_or(Found::Unreadable, Found::Lock)
+    serde_json::from_slice(&bytes).map_or(unreadable, Found::Lock)
 }
 
 /// The lock beside the draft file at `path`, if a readable one is there.
@@ -455,31 +466,46 @@ pub fn look(path: &Path) -> Found {
 pub fn read(path: &Path) -> Option<Lock> {
     match look(path) {
         Found::Lock(lock) => Some(lock),
-        Found::Nothing | Found::Unreadable => None,
+        Found::Nothing | Found::Unreadable { .. } => None,
     }
 }
 
 /// Who holds the draft file, as its lock says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holder {
-    /// Nobody: no lock, or one left behind ([`LockStatus::Stale`]).
+    /// Nobody: no lock, or one left behind.
     Nobody,
     /// This process.
     Mine(Lock),
     /// Another window: the one its lock names, or one that is not known
-    /// where the lock cannot be read. What is not known to be left behind
-    /// holds the draft file.
+    /// where the lock cannot be read.
     Elsewhere(Option<Lock>),
 }
 
-/// Who holds the draft file at `path` at `now`. Whether a late lock is left
-/// behind, its status says, so that a window on a computer that was asleep
-/// keeps its draft file.
+/// Who holds the draft file at `path` at `now`.
+///
+/// | At the place of the lock                     | Holder            |
+/// | -------------------------------------------- | ----------------- |
+/// | nothing                                      | nobody            |
+/// | this process's lock                          | this process      |
+/// | a lock left behind ([`LockStatus::Stale`])   | nobody            |
+/// | a late lock of a process that still runs, as | elsewhere: its    |
+/// | on a computer that was asleep                | status says so    |
+/// | any other lock                               | elsewhere, named  |
+/// | something unreadable, written in the last    | elsewhere, not    |
+/// | [`STALE_SECS`] or at a time not known        | named             |
+/// | something unreadable, older, as a lock half  | nobody: left      |
+/// | written when the power failed                | behind, never     |
+/// |                                              | keeping the file  |
+/// |                                              | locked for good   |
 #[must_use]
 pub fn holder(path: &Path, now: u64) -> Holder {
     match look(path) {
         Found::Nothing => Holder::Nobody,
-        Found::Unreadable => Holder::Elsewhere(None),
+        Found::Unreadable {
+            modified: Some(modified),
+        } if now.saturating_sub(modified) > STALE_SECS => Holder::Nobody,
+        Found::Unreadable { .. } => Holder::Elsewhere(None),
         Found::Lock(lock) if lock.is_mine() => Holder::Mine(lock),
         Found::Lock(lock) if matches!(lock.status(now), LockStatus::Stale(_)) => Holder::Nobody,
         Found::Lock(lock) => Holder::Elsewhere(Some(lock)),
@@ -525,51 +551,6 @@ pub fn write(path: &Path, lock: &Lock) -> std::io::Result<()> {
     file::write_whole(&place, &bytes)
 }
 
-/// What linking a lock into its place came to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Linked {
-    /// The lock is in its place, whole, and no other window put one there.
-    Yes,
-    /// Something stands at the place already.
-    Taken,
-    /// Linking failed otherwise: the file system makes no links, or the
-    /// disk or the share failed. What stands at the place is not known.
-    Failed,
-}
-
-/// Puts `lock` in its place beside the draft file at `path` where nothing
-/// stands there: written whole beside the place first, then linked into it,
-/// which only one of several windows doing so at once can.
-///
-/// | The place of the lock, and its folder        | Linked             |
-/// | -------------------------------------------- | ------------------ |
-/// | nothing                                      | yes: whole at once |
-/// | anything                                     | taken: nothing     |
-/// |                                              | changed            |
-/// | linking fails otherwise                      | failed: nothing    |
-/// |                                              | written there      |
-/// | the folder is gone, unfit, may not be        | the error: nothing |
-/// | written to, or the disk is full              | left behind        |
-fn link_new(path: &Path, lock: &Lock) -> std::io::Result<Linked> {
-    let place = lock_path(path);
-    if let Some(unfit) = unfit_place(&place) {
-        return Err(unfit);
-    }
-    let bytes = serde_json::to_vec_pretty(lock).map_err(std::io::Error::other)?;
-    let beside = file::pending_beside(&place);
-    if let Err(error) = fs::write(&beside, &bytes) {
-        let _removed = fs::remove_file(&beside);
-        return Err(error);
-    }
-    let linked = fs::hard_link(&beside, &place);
-    let _removed = fs::remove_file(&beside);
-    Ok(match linked {
-        Ok(()) => Linked::Yes,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Linked::Taken,
-        Err(_) => Linked::Failed,
-    })
-}
-
 /// Removes this process's lock on the draft file at `path`; another
 /// window's lock stays.
 pub fn remove(path: &Path) {
@@ -579,63 +560,33 @@ pub fn remove(path: &Path) {
 }
 
 /// The locks this program holds, one for each draft file a draft held was
-/// opened from or saved to, except a draft opened read-only, and one for
-/// each draft file being opened or saved to just now. Draft files are named
-/// as [`crate::documents::normalized`] names them, so that a file reached by
-/// a link is locked and looked up where it lies.
+/// opened from or saved to, except a draft opened read-only. Draft files are
+/// named as [`crate::documents::normalized`] names them, so that a file
+/// reached by a link is locked and looked up where it lies.
 ///
-/// What is not known to be left behind holds its draft file: a lock is
-/// never removed or written over unless it was read and judged so.
+/// | Looked at ([`Self::keep`])                   | Done                |
+/// | -------------------------------------------- | ------------------- |
+/// | a draft file newly wanted                    | its lock written at |
+/// |                                              | once                |
+/// | a draft file wanted, refresh due             | its lock written    |
+/// |                                              | again               |
+/// | a draft file wanted, another window holds it | its lock left as it |
+/// | (opened all the same), or its lock cannot be | is until it is      |
+/// | read                                         | left behind, then   |
+/// |                                              | taken               |
+/// | a draft file no longer wanted                | its lock removed    |
+/// | the lock cannot be written                   | the draft stays     |
+/// |                                              | open without one    |
+/// | the program ends ([`Self::let_go_all`])      | all removed; none   |
+/// |                                              | written after       |
 ///
-/// Claiming ([`Self::claim`]), before the file is read or written:
-///
-/// | The place of the lock                        | Claim                 |
-/// | -------------------------------------------- | --------------------- |
-/// | nothing                                      | the lock linked in,   |
-/// |                                              | whole; claimed        |
-/// | nothing, two windows at once                 | one links it in; the  |
-/// |                                              | other finds its lock: |
-/// |                                              | refused               |
-/// | this window's own lock                       | claimed; written      |
-/// |                                              | again as opened then  |
-/// | another window's lock that holds             | refused with it       |
-/// | something that cannot be read               | refused, holder not   |
-/// |                                              | known                 |
-/// | a lock left behind                           | written over;         |
-/// |                                              | claimed               |
-/// | linking fails, the place found free or a     | written over;         |
-/// | lock there left behind                       | claimed               |
-/// | linking fails, a lock there that holds, or   | refused               |
-/// | something that cannot be read                |                       |
-/// | no lock can be written (unfit, folder gone   | claimed without a     |
-/// | or not writable, disk full), none holds      | lock: the draft opens |
-/// | the same, a lock there holds or is           | refused               |
-/// | unreadable                                   |                       |
-/// | the program ends                             | claimed, nothing      |
-/// |                                              | written               |
-///
-/// Where nothing is linked, as for a lock left behind or on a file system
-/// without links, the lock is written over, not linked in: two windows that
-/// take the same place at the very same moment there are not told apart.
-/// That is the limit of a lock in a file: it holds only as far as the file
-/// system offers an operation that cannot be split.
-///
-/// A claim lasts as long as its [`Claimed`]: the draft file is kept locked
-/// while it is read or written, whatever [`Self::keep`] is told meanwhile,
-/// and from then on as long as it is wanted.
-///
-/// Keeping ([`Self::keep`]):
-///
-/// | The draft file                               | Done                  |
-/// | -------------------------------------------- | --------------------- |
-/// | newly wanted, nobody holds it, or this one   | its lock written      |
-/// | wanted, refresh due, nobody else holds it    | written again         |
-/// | wanted, another window holds it (opened all  | its lock left until   |
-/// | the same), or its lock cannot be read        | stale, then taken     |
-/// | claimed just now, not wanted yet             | kept                  |
-/// | neither wanted nor claimed                   | its lock removed      |
-/// | the program ends ([`Self::let_go_all`])      | all removed; none     |
-/// |                                              | written after         |
+/// A lock in a file holds only as far as the file system lets a look and a
+/// write be one step, which a plain or shared file system does not: whether
+/// another window holds a draft file is looked at when it is opened, and
+/// its lock is written once it is held. Two windows that open one file at
+/// the very same moment, or take one lock left behind at once, are not told
+/// apart. What saving over a file another window wrote meanwhile would
+/// lose, the question before saving over a file changed elsewhere catches.
 #[derive(Debug, Default)]
 pub struct Locks(Mutex<Holding>);
 
@@ -643,56 +594,15 @@ pub struct Locks(Mutex<Holding>);
 struct Holding {
     /// Each draft file held, with when it was opened.
     held: BTreeMap<PathBuf, u64>,
-    /// How many claims of each draft file are still being opened or saved.
-    claimed: BTreeMap<PathBuf, usize>,
     /// When the locks were written again last.
     refreshed: u64,
     /// The program ends: no lock is written any more.
     ended: bool,
 }
 
-/// A claim of a draft file: kept locked while it lasts.
-#[derive(Debug)]
-pub struct Claimed<'locks> {
-    locks: &'locks Locks,
-    path: PathBuf,
-}
-
-impl Drop for Claimed<'_> {
-    fn drop(&mut self) {
-        let mut holding = self.locks.holding();
-        if let Some(count) = holding.claimed.get_mut(&self.path) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                holding.claimed.remove(&self.path);
-            }
-        }
-    }
-}
-
 impl Locks {
-    /// Takes the lock of the draft file at `path` at `now`, before it is
-    /// read or written, unless another window holds it.
-    ///
-    /// # Errors
-    ///
-    /// The lock of the window that holds the draft file; none where what
-    /// stands at its place cannot be read.
-    pub fn claim(&self, path: &Path, now: u64) -> Result<Claimed<'_>, Option<Box<Lock>>> {
-        let mut holding = self.holding();
-        if !holding.ended {
-            let opened = take(path, now)?;
-            holding.held.entry(path.to_path_buf()).or_insert(opened);
-        }
-        *holding.claimed.entry(path.to_path_buf()).or_default() += 1;
-        Ok(Claimed {
-            locks: self,
-            path: path.to_path_buf(),
-        })
-    }
-
-    /// Holds a lock for each of the draft files `wanted` and each claimed,
-    /// and none for another, as at `now`.
+    /// Holds a lock for each of the draft files `wanted`, and none for
+    /// another, as at `now`.
     pub fn keep(&self, wanted: &BTreeSet<PathBuf>, now: u64) {
         let mut holding = self.holding();
         if holding.ended {
@@ -702,17 +612,16 @@ impl Locks {
         if refresh {
             holding.refreshed = now;
         }
-        let Holding { held, claimed, .. } = &mut *holding;
-        held.retain(|path, _| {
-            let keep = wanted.contains(path) || claimed.contains_key(path);
+        holding.held.retain(|path, _| {
+            let keep = wanted.contains(path);
             if !keep {
                 remove(path);
             }
             keep
         });
-        for path in wanted.iter().chain(claimed.keys()) {
-            let new = !held.contains_key(path);
-            let opened = *held.entry(path.clone()).or_insert(now);
+        for path in wanted {
+            let new = !holding.held.contains_key(path);
+            let opened = *holding.held.entry(path.clone()).or_insert(now);
             if (new || refresh) && !matches!(holder(path, now), Holder::Elsewhere(_)) {
                 let _written = write(
                     path,
@@ -740,44 +649,6 @@ impl Locks {
     /// table: no work is done under it that could leave it half changed.
     fn holding(&self) -> MutexGuard<'_, Holding> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// Takes the place of the lock of the draft file at `path` for this
-/// process at `now`, as the table of [`Locks`] says. Answers when the draft
-/// file counts as opened: then, or as its own lock says.
-///
-/// # Errors
-///
-/// The lock of the window that holds the draft file; none where what stands
-/// at its place cannot be read.
-fn take(path: &Path, now: u64) -> Result<u64, Option<Box<Lock>>> {
-    let mine = Lock::mine(now);
-    let linked = link_new(path, &mine);
-    if matches!(linked, Ok(Linked::Yes)) {
-        return Ok(now);
-    }
-    match holder(path, now) {
-        Holder::Elsewhere(other) => Err(other.map(Box::new)),
-        Holder::Mine(own) => {
-            let _written = write(
-                path,
-                &Lock {
-                    refreshed: now,
-                    ..own.clone()
-                },
-            );
-            Ok(own.opened)
-        }
-        Holder::Nobody => {
-            // Left behind, or free where nothing could be linked: written
-            // over. Where no lock can be written at all, the draft opens
-            // without one.
-            if linked.is_ok() {
-                let _written = write(path, &mine);
-            }
-            Ok(now)
-        }
     }
 }
 
@@ -1082,15 +953,18 @@ mod tests {
         let place = lock_path(&draft);
         assert_eq!(look(&draft), Found::Nothing);
         fs::write(&place, b"")?;
-        assert_eq!(look(&draft), Found::Unreadable, "empty");
+        assert!(matches!(look(&draft), Found::Unreadable { .. }), "empty");
         fs::write(&place, b"{garbled")?;
-        assert_eq!(look(&draft), Found::Unreadable, "garbled");
+        assert!(matches!(look(&draft), Found::Unreadable { .. }), "garbled");
         let large = vec![b' '; usize::try_from(MAX_LOCK_BYTES + 1).map_err(io::Error::other)?];
         fs::write(&place, large)?;
-        assert_eq!(look(&draft), Found::Unreadable, "too large");
+        assert!(
+            matches!(look(&draft), Found::Unreadable { .. }),
+            "too large"
+        );
         fs::remove_file(&place)?;
         fs::create_dir(&place)?;
-        assert_eq!(look(&draft), Found::Unreadable, "a folder");
+        assert!(matches!(look(&draft), Found::Unreadable { .. }), "a folder");
         assert!(
             write(&draft, &Lock::mine(now_secs())).is_err(),
             "a folder is not replaced"
@@ -1194,108 +1068,46 @@ mod tests {
         );
     }
 
-    /// What a claim answered, without the claim itself.
-    fn claimed(locks: &Locks, draft: &Path, now: u64) -> Result<(), Option<Box<Lock>>> {
-        locks.claim(draft, now).map(drop)
-    }
-
+    // The table of holder, row by row.
     #[test]
-    fn a_lock_is_linked_into_a_free_place_only() -> io::Result<()> {
-        let (folder, draft) = draft_in_folder()?;
+    fn something_unreadable_holds_until_it_is_old() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        fs::write(lock_path(&draft), b"")?;
         let now = now_secs();
-        assert_eq!(link_new(&draft, &Lock::mine(now))?, Linked::Yes);
-        let other = elsewhere(Lock::mine(now));
-        assert_eq!(link_new(&draft, &other)?, Linked::Taken);
-        assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
-        // Nothing is left beside it.
-        assert_eq!(file::left_pending(folder.path())?, Vec::<PathBuf>::new());
+        assert_eq!(holder(&draft, now), Holder::Elsewhere(None), "just written");
+        assert_eq!(
+            holder(&draft, now + STALE_SECS + REFRESH_SECS),
+            Holder::Nobody,
+            "half written when the power failed"
+        );
         Ok(())
     }
 
     #[test]
-    fn a_lock_not_linked_leaves_nothing_behind() -> io::Result<()> {
-        let folder = tempfile::tempdir()?;
-        let draft = folder.path().join("gone").join(DRAFT);
-        assert!(link_new(&draft, &Lock::mine(now_secs())).is_err());
-        assert_eq!(file::left_pending(folder.path())?, Vec::<PathBuf>::new());
-        Ok(())
-    }
-
-    // The table of Locks, claiming row by row.
-    #[test]
-    fn a_draft_file_is_claimed_unless_another_window_holds_it() -> io::Result<()> {
+    fn a_lock_left_behind_is_taken_and_one_that_holds_is_left() -> io::Result<()> {
         let (_folder, draft) = draft_in_folder()?;
         let now = now_secs();
         let locks = Locks::default();
-        assert_eq!(claimed(&locks, &draft, now), Ok(()));
-        assert!(read(&draft).is_some_and(|lock| lock.is_mine() && lock.opened == now));
-        // Its own lock: claimed again, as opened then.
-        assert_eq!(claimed(&locks, &draft, now + REFRESH_SECS), Ok(()));
-        assert!(read(&draft).is_some_and(|lock| lock.opened == now));
-
-        // Another window's lock that holds refuses the claim, with that lock.
-        let other = elsewhere(Lock::mine(now));
-        write(&draft, &other)?;
-        assert_eq!(
-            claimed(&locks, &draft, now),
-            Err(Some(Box::new(other.clone())))
-        );
-        assert_eq!(read(&draft), Some(other));
-        Ok(())
-    }
-
-    #[test]
-    fn a_lock_left_behind_is_written_over() -> io::Result<()> {
-        let (_folder, draft) = draft_in_folder()?;
-        let now = now_secs();
         let dead = Lock {
             pid: NO_SUCH_PID,
             ..theirs(now)
         };
         write(&draft, &dead)?;
-        assert_eq!(claimed(&Locks::default(), &draft, now), Ok(()));
+        locks.keep(&BTreeSet::from([draft.clone()]), now);
         assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
-        Ok(())
-    }
 
-    #[test]
-    fn what_cannot_be_read_holds_and_is_never_written_over() -> io::Result<()> {
-        let (_folder, draft) = draft_in_folder()?;
-        let now = now_secs();
-        let locks = Locks::default();
-        for left in [&b"{garbled"[..], b""] {
-            fs::write(lock_path(&draft), left)?;
-            assert_eq!(claimed(&locks, &draft, now), Err(None));
-            locks.keep(&BTreeSet::from([draft.clone()]), now);
-            assert_eq!(fs::read(lock_path(&draft))?, left, "left as it was");
-        }
-        Ok(())
-    }
+        let other = elsewhere(Lock::mine(now));
+        write(&draft, &other)?;
+        locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);
+        assert_eq!(read(&draft), Some(other));
 
-    #[test]
-    fn a_claim_where_no_lock_can_be_written_opens_without_one() -> io::Result<()> {
-        let folder = tempfile::tempdir()?;
-        let draft = folder.path().join("gone").join(DRAFT);
-        assert_eq!(claimed(&Locks::default(), &draft, now_secs()), Ok(()));
-        assert_eq!(read(&draft), None);
-        Ok(())
-    }
-
-    #[test]
-    fn a_draft_file_being_opened_keeps_its_lock() -> io::Result<()> {
-        let (_folder, draft) = draft_in_folder()?;
-        let now = now_secs();
-        let locks = Locks::default();
-        let claim = locks
-            .claim(&draft, now)
-            .map_err(|_| io::Error::other("refused"))?;
-        // Kept while it is read, though no draft wants it yet.
-        locks.keep(&BTreeSet::new(), now);
-        assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
-        drop(claim);
-        // Read and refused: no draft wants it, and its lock goes.
-        locks.keep(&BTreeSet::new(), now);
-        assert_eq!(read(&draft), None);
+        fs::write(lock_path(&draft), b"{garbled")?;
+        locks.keep(&BTreeSet::from([draft.clone()]), now + 2 * REFRESH_SECS);
+        assert_eq!(
+            fs::read(lock_path(&draft))?,
+            b"{garbled",
+            "not known to be left"
+        );
         Ok(())
     }
 
@@ -1308,7 +1120,6 @@ mod tests {
         locks.let_go_all();
         assert!(read(&draft).is_none());
         locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);
-        assert_eq!(claimed(&locks, &draft, now), Ok(()));
         assert!(
             read(&draft).is_none(),
             "the thread that keeps locks came late"
