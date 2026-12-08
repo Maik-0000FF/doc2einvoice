@@ -1448,13 +1448,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The name a copy of a draft opened read-only is offered under: that of
-  // its draft file, marked as a copy. None for any other draft.
+  // its draft file, or of its PDF where it was taken up without one, marked
+  // as a copy. None for any other draft.
   function copyName(): string | null {
     const now = shownNow()?.draft;
-    if (now?.readOnly !== true || now.savedName === null) {
+    if (now?.readOnly !== true) {
       return null;
     }
-    return i18n.t('draft.copyName', { name: withoutExtension(now.savedName) });
+    return i18n.t('draft.copyName', { name: withoutExtension(now.savedName ?? now.fileName) });
   }
 
   // The draft file asked about while its question is open, and what is told

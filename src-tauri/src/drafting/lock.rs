@@ -25,9 +25,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
@@ -132,7 +132,9 @@ pub enum ProcessState {
     Unknown,
 }
 
-/// Why a lock holds its draft file no longer.
+/// Why a lock holds its draft file no longer. The program itself only asks
+/// whether a lock is left behind; the reasons name each row of the table of
+/// [`Lock::status_by`], so that its tests say which rule decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaleReason {
     /// Not written again for [`STALE_SECS`], or dated that far ahead: the
@@ -498,13 +500,22 @@ pub enum Holder {
 /// | written when the power failed                | behind, never     |
 /// |                                              | keeping the file  |
 /// |                                              | locked for good   |
+/// | something unreadable, dated further ahead    | nobody: a wrong   |
+/// | than [`STALE_SECS`]                          | clock never keeps |
+/// |                                              | a file locked     |
 #[must_use]
 pub fn holder(path: &Path, now: u64) -> Holder {
-    match look(path) {
+    holder_of(look(path), now)
+}
+
+/// Who holds a draft file whose lock is `found`, at `now`, as the table of
+/// [`holder`] says.
+fn holder_of(found: Found, now: u64) -> Holder {
+    match found {
         Found::Nothing => Holder::Nobody,
         Found::Unreadable {
             modified: Some(modified),
-        } if now.saturating_sub(modified) > STALE_SECS => Holder::Nobody,
+        } if now.abs_diff(modified) > STALE_SECS => Holder::Nobody,
         Found::Unreadable { .. } => Holder::Elsewhere(None),
         Found::Lock(lock) if lock.is_mine() => Holder::Mine(lock),
         Found::Lock(lock) if matches!(lock.status(now), LockStatus::Stale(_)) => Holder::Nobody,
@@ -559,6 +570,14 @@ pub fn remove(path: &Path) {
     }
 }
 
+/// How long the program waits at its end for the locks while another
+/// thread writes one, as on a share that hangs: it ends all the same then,
+/// and the locks it leaves go stale.
+const LET_GO_WAIT: Duration = Duration::from_secs(2);
+
+/// How often it looks again meanwhile.
+const LET_GO_POLL: Duration = Duration::from_millis(20);
+
 /// The locks this program holds, one for each draft file a draft held was
 /// opened from or saved to, except a draft opened read-only. Draft files are
 /// named as [`crate::documents::normalized`] names them, so that a file
@@ -568,8 +587,8 @@ pub fn remove(path: &Path) {
 /// | -------------------------------------------- | ------------------- |
 /// | a draft file newly wanted                    | its lock written at |
 /// |                                              | once                |
-/// | a draft file wanted, refresh due             | its lock written    |
-/// |                                              | again               |
+/// | a draft file wanted, refresh due, also after | its lock written    |
+/// | the clock was set back                       | again               |
 /// | a draft file wanted, another window holds it | its lock left as it |
 /// | (opened all the same), or its lock cannot be | is until it is      |
 /// | read                                         | left behind, then   |
@@ -579,6 +598,10 @@ pub fn remove(path: &Path) {
 /// |                                              | open without one    |
 /// | the program ends ([`Self::let_go_all`])      | all removed; none   |
 /// |                                              | written after       |
+/// | the program ends while a lock is written for | it ends after       |
+/// | longer than [`LET_GO_WAIT`]                  | waiting so long;    |
+/// |                                              | none written after, |
+/// |                                              | those left go stale |
 ///
 /// A lock in a file holds only as far as the file system lets a look and a
 /// write be one step, which a plain or shared file system does not: whether
@@ -588,7 +611,12 @@ pub fn remove(path: &Path) {
 /// apart. What saving over a file another window wrote meanwhile would
 /// lose, the question before saving over a file changed elsewhere catches.
 #[derive(Debug, Default)]
-pub struct Locks(Mutex<Holding>);
+pub struct Locks {
+    holding: Mutex<Holding>,
+    /// The program ends: no lock is written any more. Apart from the table,
+    /// so that it is said at once even while a lock is being written.
+    ended: AtomicBool,
+}
 
 #[derive(Debug, Default)]
 struct Holding {
@@ -596,8 +624,6 @@ struct Holding {
     held: BTreeMap<PathBuf, u64>,
     /// When the locks were written again last.
     refreshed: u64,
-    /// The program ends: no lock is written any more.
-    ended: bool,
 }
 
 impl Locks {
@@ -605,10 +631,10 @@ impl Locks {
     /// another, as at `now`.
     pub fn keep(&self, wanted: &BTreeSet<PathBuf>, now: u64) {
         let mut holding = self.holding();
-        if holding.ended {
+        if self.has_ended() {
             return;
         }
-        let refresh = now.saturating_sub(holding.refreshed) >= REFRESH_SECS;
+        let refresh = now.abs_diff(holding.refreshed) >= REFRESH_SECS;
         if refresh {
             holding.refreshed = now;
         }
@@ -622,7 +648,10 @@ impl Locks {
         for path in wanted {
             let new = !holding.held.contains_key(path);
             let opened = *holding.held.entry(path.clone()).or_insert(now);
-            if (new || refresh) && !matches!(holder(path, now), Holder::Elsewhere(_)) {
+            if (new || refresh)
+                && !self.has_ended()
+                && !matches!(holder(path, now), Holder::Elsewhere(_))
+            {
                 let _written = write(
                     path,
                     &Lock {
@@ -635,20 +664,34 @@ impl Locks {
     }
 
     /// Removes every lock held, and writes none from now on: the program
-    /// ends.
+    /// ends. Waits no longer than [`LET_GO_WAIT`] for a lock being written.
     pub fn let_go_all(&self) {
-        let mut holding = self.holding();
-        holding.ended = true;
+        self.ended.store(true, Ordering::SeqCst);
+        let until = Instant::now() + LET_GO_WAIT;
+        let mut holding = loop {
+            match self.holding.try_lock() {
+                Ok(holding) => break holding,
+                Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(LET_GO_POLL);
+                }
+                Err(TryLockError::WouldBlock) => return,
+            }
+        };
         for path in holding.held.keys() {
             remove(path);
         }
         holding.held.clear();
     }
 
+    fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+
     /// The draft files held, also after a thread failed while it held the
     /// table: no work is done under it that could leave it half changed.
     fn holding(&self) -> MutexGuard<'_, Holding> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.holding.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -1080,6 +1123,61 @@ mod tests {
             Holder::Nobody,
             "half written when the power failed"
         );
+        // Dated far ahead by a wrong clock: never locked for good.
+        let ahead = UNIX_EPOCH + Duration::from_secs(now + STALE_SECS + REFRESH_SECS);
+        File::options()
+            .write(true)
+            .open(lock_path(&draft))?
+            .set_modified(ahead)?;
+        assert_eq!(holder(&draft, now), Holder::Nobody, "dated far ahead");
+        // Written at a time not known: held.
+        assert_eq!(
+            holder_of(Found::Unreadable { modified: None }, now),
+            Holder::Elsewhere(None)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn something_unreadable_and_old_is_written_over() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        fs::write(lock_path(&draft), b"{garbled")?;
+        let later = now_secs() + STALE_SECS + REFRESH_SECS;
+        Locks::default().keep(&BTreeSet::from([draft.clone()]), later);
+        assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_lock_is_written_again_after_the_clock_was_set_back() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        locks.keep(&BTreeSet::from([draft.clone()]), now);
+        let back = now - REFRESH_SECS;
+        locks.keep(&BTreeSet::from([draft.clone()]), back);
+        assert!(read(&draft).is_some_and(|lock| lock.refreshed == back));
+        Ok(())
+    }
+
+    #[test]
+    fn the_program_ends_without_waiting_long_for_a_lock_being_written() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        locks.keep(&BTreeSet::from([draft.clone()]), now);
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            let writing = locks.holding();
+            scope.spawn(|| locks.let_go_all());
+            std::thread::sleep(LET_GO_WAIT + LET_GO_WAIT);
+            drop(writing);
+        });
+        assert!(started.elapsed() < LET_GO_WAIT * 3);
+        // It ended without removing the lock, which goes stale; none is
+        // written after.
+        locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);
+        assert!(read(&draft).is_some_and(|lock| lock.refreshed == now));
         Ok(())
     }
 

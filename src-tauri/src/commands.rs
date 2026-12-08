@@ -328,21 +328,21 @@ pub fn discard_backup(app: AppHandle, id: String) {
 }
 
 /// Lets go of the draft named: its tab was closed. Nothing of it is kept,
-/// its backup neither. A draft not held is left as it is. Its lock is
-/// removed off the event loop: a draft file on a slow share does not hold up
+/// its backup neither. A draft not held is left as it is.
+///
+/// The draft is let go at once, before any request the window sends after:
+/// a file opened again right after its tab was closed is read anew, not
+/// answered with the tab just closed. Its backup and its lock are removed
+/// off the event loop, so that a draft file on a slow share does not hold up
 /// the window.
 #[tauri::command]
-pub async fn close_draft(app: AppHandle, draft: u64) {
-    off_the_event_loop(
-        move || {
-            let id = DocumentId::from_number(draft);
-            app.state::<Backups>().stop(id);
-            app.state::<DraftSession>().let_go(id);
-            keep_locks(&app);
-        },
-        (),
-    )
-    .await;
+pub fn close_draft(app: AppHandle, draft: u64) {
+    let id = DocumentId::from_number(draft);
+    app.state::<DraftSession>().let_go(id);
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Backups>().stop(id);
+        keep_locks(&app);
+    }));
 }
 
 /// Closes the window that asks, the same way the close button of its frame
@@ -830,21 +830,19 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
 /// | The file                                         | Answer               |
 /// | ------------------------------------------------ | -------------------- |
 /// | open in a tab of this window                     | open: that tab       |
-/// | a draft file another window holds a lock on      | open elsewhere: kept |
-/// |                                                  | to be asked about,   |
+/// | a file another window holds a lock on, whatever  | open elsewhere: kept |
+/// | its name, also reached by a link                 | to be asked about,   |
 /// |                                                  | nothing read         |
 /// | the same, answered already (`Opening::Answered`) | read; read-only      |
 /// |                                                  | where answered so    |
 /// | any other                                        | read                 |
 fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
     let session = app.state::<DraftSession>();
-    // Whether another window holds a draft file is looked at where it lies
-    // once links are followed, as its lock is kept. A file of another kind
-    // is never locked; one renamed from a draft file is locked once it is
-    // held.
+    // Whether another window holds the file is looked at where it lies once
+    // links are followed, as its lock is kept, whatever the file is named:
+    // beside a PDF no lock is ever written.
     if let (Opening::Asking, Some(path)) = (opening, path)
         && session.open_at(path).is_none()
-        && is_draft_file_name(path)
         && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
     {
         return DraftOutcome::OpenElsewhere {
@@ -873,12 +871,6 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
         keep_locks(app);
     }
     outcome
-}
-
-/// Whether the file at `path` is named as a draft file is.
-fn is_draft_file_name(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(saved::EXTENSION))
 }
 
 /// Whether opening a file asks first where another window holds it.

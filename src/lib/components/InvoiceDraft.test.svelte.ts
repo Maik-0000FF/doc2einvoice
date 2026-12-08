@@ -944,6 +944,12 @@ describe('InvoiceDraft and saving it', () => {
       expect(target.textContent).not.toContain(i18n.t('draft.readOnly'));
     });
 
+    it('offers a copy of its PDF where it was taken up without its draft file', async () => {
+      const draft = await shown({ ...READ_ONLY, savedName: null, fileName: 'invoice-95.pdf' });
+      await draft.save(false);
+      expect(savesCopyNames).toEqual([i18n.t('draft.copyName', { name: 'invoice-95' })]);
+    });
+
     it('offers no copy for a draft not read-only', async () => {
       const draft = await shown();
       await draft.save(false);
