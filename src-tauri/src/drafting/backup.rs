@@ -30,7 +30,7 @@
 //! |                                             | with backups off, that one  |
 //! |                                             | kept until saved or closed  |
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -229,8 +229,11 @@ impl Clock {
 /// | ------------------------------------------- | ----------------------------- |
 /// | several, with changes not saved             | one for each, written as its  |
 /// |                                             | own clock says                |
-/// | one closed                                  | its backup removed, the       |
-/// |                                             | others as they were           |
+/// | one closed                                  | its backup stopped at once,   |
+/// |                                             | none written after; its files |
+/// |                                             | removed apart, after one      |
+/// |                                             | being written; the others as  |
+/// |                                             | they were                     |
 /// | one let go without being stopped: lost by a | its backup kept, with its     |
 /// | failure of the program                      | lock, to be offered at the    |
 /// |                                             | next start                    |
@@ -248,6 +251,10 @@ pub struct Backups {
     _lock: Option<File>,
     /// When each draft held is to be backed up.
     clocks: Mutex<BTreeMap<DocumentId, Clock>>,
+    /// The drafts whose backups were stopped and whose files are not
+    /// removed yet ([`Self::stop_soon`]). Locked only to look and to note,
+    /// never while a file is written.
+    stopping: Mutex<BTreeSet<DocumentId>>,
     /// The lock beside each backup of this program that is written.
     locks: Mutex<BTreeMap<DocumentId, File>>,
     /// The backups left behind whose drafts were recovered while backups
@@ -277,6 +284,7 @@ impl Backups {
             own,
             _lock: lock,
             clocks: Mutex::new(BTreeMap::new()),
+            stopping: Mutex::new(BTreeSet::new()),
             locks: Mutex::new(BTreeMap::new()),
             kept_left: Mutex::new(BTreeMap::new()),
         };
@@ -334,22 +342,55 @@ impl Backups {
         write_private(&folder.join(file_name(&own, NOTE_EXTENSION)), &note)
     }
 
-    /// Removes the backup of the draft named for good: under the lock of the
-    /// clocks, so that a backup due at the same moment is not written after
-    /// it, and none of that draft is written later.
+    /// Removes the backup of the draft named for good, and waits for it
+    /// ([`Self::stop_soon`], then [`Self::remove_stopped`]).
     pub fn stop(&self, draft: DocumentId) {
-        let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
-        clocks.entry(draft).or_default().stop(Some(draft));
-        self.remove_own(draft);
-        self.discard_kept_left(draft);
+        self.stop_soon(draft);
+        self.remove_stopped();
     }
 
-    /// Removes the backups of all drafts held for good: the window closes,
-    /// and what it held was saved, or the user said not to.
-    pub fn stop_all(&self, session: &DraftSession) {
-        for draft in session.ids() {
-            self.stop(draft);
+    /// Stops the backup of the draft named at once, without waiting for one
+    /// being written meanwhile: none of it is written from now on. Its files
+    /// stay until [`Self::remove_stopped`].
+    pub fn stop_soon(&self, draft: DocumentId) {
+        self.stopping().insert(draft);
+    }
+
+    /// Removes the files of the backups stopped: under the lock of the
+    /// clocks, so after a backup being written at the same moment, and none
+    /// of those drafts is written later.
+    pub fn remove_stopped(&self) {
+        let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
+        let stopped = std::mem::take(&mut *self.stopping());
+        for draft in stopped {
+            clocks.entry(draft).or_default().stop(Some(draft));
+            self.remove_own(draft);
+            self.discard_kept_left(draft);
         }
+    }
+
+    /// Stops the backups of all drafts held at once ([`Self::stop_soon`]):
+    /// the window closes, and what it held was saved, or the user said not
+    /// to. Their files are removed by [`Self::remove_stopped`].
+    pub fn stop_all_soon(&self, session: &DraftSession) {
+        for draft in session.ids() {
+            self.stop_soon(draft);
+        }
+    }
+
+    /// Removes the backups of all drafts held for good, and waits for it.
+    pub fn stop_all(&self, session: &DraftSession) {
+        self.stop_all_soon(session);
+        self.remove_stopped();
+    }
+
+    /// Whether the backup of the draft named was stopped.
+    fn is_stopping(&self, draft: DocumentId) -> bool {
+        self.stopping().contains(&draft)
+    }
+
+    fn stopping(&self) -> std::sync::MutexGuard<'_, BTreeSet<DocumentId>> {
+        self.stopping.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The draft named was saved: a backup left behind kept for it goes.
@@ -371,6 +412,10 @@ impl Backups {
         clocks.retain(|draft, _| held.contains(draft));
         let now = Instant::now();
         for draft in held {
+            // Stopped while the clocks were waited for: never written again.
+            if self.is_stopping(draft) {
+                continue;
+            }
             let clock = clocks.entry(draft).or_default();
             let seen = session
                 .standing(draft)
@@ -998,6 +1043,37 @@ mod tests {
     /// The backups of this program that a program started later finds.
     fn found_later(folder: &std::path::Path) -> usize {
         Backups::open(Some(folder.to_path_buf())).left().len()
+    }
+
+    #[test]
+    fn a_backup_stopped_at_once_is_never_written_and_its_files_go_apart() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("backups");
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        let id = DocumentId::from_number(draft.id);
+        let _changed = session.change(id, Held::count_change);
+        let backups = Backups::open(Some(inner.clone()));
+        assert!(backups.write_now(&session, id));
+
+        backups.stop_soon(id);
+        // Still held, as while the window closes: not written again.
+        let _changed = session.change(id, Held::count_change);
+        backups.tick(&session, true);
+        let written = std::fs::read_dir(&inner)?.count();
+        backups.remove_stopped();
+        assert!(
+            std::fs::read_dir(&inner)?.count() < written,
+            "its files went"
+        );
+        session.let_go(id);
+        drop(backups);
+        assert_eq!(found_later(&inner), 0, "nothing left to be offered");
+        Ok(())
     }
 
     #[test]

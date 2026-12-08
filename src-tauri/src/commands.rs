@@ -269,10 +269,24 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
     if keeps_open(window.app_handle()) {
         api.prevent_close();
     } else {
-        let app = window.app_handle();
-        app.state::<Backups>()
-            .stop_all(&app.state::<DraftSession>());
+        end_backups(window.app_handle());
     }
+}
+
+/// Stops the backups of all drafts held at once and removes their files
+/// apart, waiting for that no longer than [`lock::LET_GO_WAIT`]: the window
+/// closes, and a data folder that hangs does not keep it open. A backup not
+/// removed in time is offered again at the next start.
+fn end_backups<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Backups>()
+        .stop_all_soon(&app.state::<DraftSession>());
+    let (removed, done) = std::sync::mpsc::channel();
+    let removing = app.clone();
+    std::thread::spawn(move || {
+        removing.state::<Backups>().remove_stopped();
+        let _told = removed.send(());
+    });
+    let _waited = done.recv_timeout(lock::LET_GO_WAIT);
 }
 
 /// Looks at each draft held and backs it up, or removes its backup, as it is
@@ -337,20 +351,23 @@ pub fn discard_backup(app: AppHandle, id: String) {
 /// | the program ends                             | its backup is gone:   |
 /// |                                              | the work thrown away  |
 /// |                                              | is not offered again  |
-/// | the draft file lies on a share that hangs    | the window goes on:   |
-/// |                                              | only the lock waits   |
+/// | a backup is being written just then, or the  | the window goes on:   |
+/// | data folder or the share of the draft file   | the backup is stopped |
+/// | hangs                                        | at once, its files    |
+/// |                                              | and the lock are      |
+/// |                                              | removed apart         |
 ///
-/// A command without `async` runs on the main thread, one after the other
-/// as the window sends them: the backup is stopped and the draft let go
-/// before any later request of the window is taken up. The backup lies in
-/// the data folder of the program; only the lock beside the draft file,
-/// which may lie on a share, is removed apart.
+/// Neither waits on the main thread: the backup is only marked stopped and
+/// the draft let go there; removing files is done apart. Which of the
+/// requests of the window comes first is left open by the web view, so the
+/// window has the next reading of a file wait for the closing.
 #[tauri::command]
 pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
-    app.state::<Backups>().stop(id);
+    app.state::<Backups>().stop_soon(id);
     app.state::<DraftSession>().let_go(id);
     drop(tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Backups>().remove_stopped();
         keep_locks(&app);
     }));
 }
@@ -403,9 +420,7 @@ pub fn close_asked_heard(window: WebviewWindow) {
     reason = "the framework hands a command its window only by value"
 )]
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle();
-    app.state::<Backups>()
-        .stop_all(&app.state::<DraftSession>());
+    end_backups(window.app_handle());
     window
         .app_handle()
         .state::<CloseGuard>()
