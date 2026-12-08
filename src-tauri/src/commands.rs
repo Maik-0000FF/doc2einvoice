@@ -280,18 +280,9 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     backups.stop_all_soon(&app.state::<DraftSession>());
-    // A thread that removes them already, as one stuck on that folder,
-    // takes these too: none is started behind it.
-    if !backups.take_removing() {
-        return;
-    }
-    let (removed, done) = std::sync::mpsc::channel();
-    let removing = app.clone();
-    std::thread::spawn(move || {
-        removing.state::<Backups>().remove_all_stopped();
-        let _told = removed.send(());
-    });
-    let _waited = done.recv_timeout(lock::LET_GO_WAIT);
+    // Waits for every removal asked for before as well, as that of a tab
+    // closed right before.
+    let _removed = backups.removed_within(lock::LET_GO_WAIT);
 }
 
 /// Looks at each draft held and backs it up, or removes its backup, as it is
@@ -371,11 +362,7 @@ pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
     app.state::<Backups>().stop_soon(id);
     app.state::<DraftSession>().let_go(id);
-    let removes = app.state::<Backups>().take_removing();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        if removes {
-            app.state::<Backups>().remove_all_stopped();
-        }
         keep_locks(&app);
     }));
 }
