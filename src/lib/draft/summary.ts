@@ -438,3 +438,70 @@ export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
   heldElsewhere: 'app.saveHeldElsewhere',
   internal: 'app.saveInternal',
 };
+
+/** Why saving all left a draft with changes unsaved, without asking. */
+export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
+
+/** What saving all came to for one draft. */
+export type SaveAllResult =
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'saved'; readonly name: string }
+  | { readonly kind: 'skipped'; readonly reason: SaveAllSkip }
+  | { readonly kind: 'failed'; readonly name: string };
+
+/** The name of each reason a draft was left unsaved. */
+export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
+  noFile: 'app.saveAllNoFile',
+  readOnly: 'app.saveAllReadOnly',
+  changedElsewhere: 'app.saveAllChangedElsewhere',
+};
+
+/** What stands between the parts of what the status bar says once all drafts were saved. */
+export const SAVED_ALL_SEPARATOR = '; ';
+
+/** What the status bar says once all drafts were saved, part by part. */
+export interface SavedAll {
+  /** The parts, in the order they are said. */
+  readonly parts: readonly Message[];
+  /** The tone of the bar: what went worst. */
+  readonly tone: 'neutral' | 'warning' | 'danger';
+}
+
+/**
+ * What the status bar says once all drafts were saved, from what came of
+ * each; `list` joins names the way the language does, `name` names a reason.
+ * Each reason is named once, in the order first met.
+ *
+ * | Came of the drafts               | Parts said                       | Tone    |
+ * | -------------------------------- | -------------------------------- | ------- |
+ * | nothing to save                  | all are saved already            | neutral |
+ * | some saved                       | the files saved to               | neutral |
+ * | some left unsaved                | how many, and why                | warning |
+ * | some could not be saved          | the files not saved              | danger  |
+ * | any of these at once             | each, in the order above         | worst   |
+ */
+export function savedAllMessage(
+  results: readonly SaveAllResult[],
+  list: (names: readonly string[]) => string,
+  name: (key: MessageKey) => string,
+): SavedAll {
+  const saved = results.flatMap((result) => (result.kind === 'saved' ? [result.name] : []));
+  const skipped = results.flatMap((result) => (result.kind === 'skipped' ? [result.reason] : []));
+  const failed = results.flatMap((result) => (result.kind === 'failed' ? [result.name] : []));
+  const parts: Message[] = [];
+  if (saved.length > 0) {
+    parts.push({ name: 'app.saveAllSaved', values: { names: list(saved) } });
+  }
+  if (skipped.length > 0) {
+    const reasons = list([...new Set(skipped)].map((reason) => name(SAVE_ALL_SKIP_TEXT[reason])));
+    parts.push({ name: 'app.saveAllSkipped', values: { skipped: skipped.length, reasons } });
+  }
+  if (failed.length > 0) {
+    parts.push({ name: 'app.saveAllFailed', values: { names: list(failed) } });
+  }
+  if (parts.length === 0) {
+    parts.push({ name: 'app.saveAllNothing' });
+  }
+  const tone = failed.length > 0 ? 'danger' : skipped.length > 0 ? 'warning' : 'neutral';
+  return { parts, tone };
+}

@@ -218,3 +218,17 @@ export function isGroupIdentifier(identifier: string): boolean {
 export function either(locale: Locale, names: readonly string[]): string {
   return new Intl.ListFormat([locale], { type: 'disjunction' }).format(names);
 }
+
+/**
+ * Names joined as a list in the given language, as "a, b and c".
+ *
+ * | Names             | Joined (English)   |
+ * | ----------------- | ------------------ |
+ * | none              | empty              |
+ * | `a`               | `a`                |
+ * | `a`, `b`          | `a and b`          |
+ * | `a`, `b`, `c`     | `a, b, and c`      |
+ */
+export function together(locale: Locale, names: readonly string[]): string {
+  return new Intl.ListFormat([locale], { type: 'conjunction' }).format(names);
+}

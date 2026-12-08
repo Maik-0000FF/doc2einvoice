@@ -46,6 +46,7 @@ const STATES: AppActionStates = {
   check: READY,
   save: READY,
   saveAs: READY,
+  saveAll: READY,
   togglePdf: { available: false, running: false, pressed: false },
   pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
@@ -157,6 +158,7 @@ describe('AppBar', () => {
       'Open PDF',
       'Save',
       'Save as',
+      'Save all',
       'Check XML',
       'EN 16931',
       'XRechnung',
@@ -320,13 +322,13 @@ describe('AppBar', () => {
     flushSync();
     const entries = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const names = entries.map((entry) => entry.textContent.trim());
-    // Start page, Open, Save, Save as, Check, Close, then the files opened
-    // last.
-    expect(names.slice(6, 8)).toEqual(['march.pdf', 'gone.xml']);
-    expect(entries[7]?.getAttribute('aria-disabled')).toBe('true');
+    // Start page, Open, Save, Save as, Save all, Check, Close, then the
+    // files opened last.
+    expect(names.slice(7, 9)).toEqual(['march.pdf', 'gone.xml']);
+    expect(entries[8]?.getAttribute('aria-disabled')).toBe('true');
     const heading = target.querySelector('.menu__heading');
     expect(heading?.textContent.trim()).toBe('Opened recently');
-    entries[6]?.click();
+    entries[7]?.click();
     flushSync();
     expect(reported).toEqual([4]);
   });

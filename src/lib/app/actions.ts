@@ -7,6 +7,7 @@
 // `KEY_ONLY_ACTIONS`, or several.
 
 import FileCheck from '@lucide/svelte/icons/file-check';
+import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 import FileText from '@lucide/svelte/icons/file-text';
 import Highlighter from '@lucide/svelte/icons/highlighter';
 import House from '@lucide/svelte/icons/house';
@@ -48,6 +49,7 @@ export type AppAction =
   | 'check'
   | 'save'
   | 'saveAs'
+  | 'saveAll'
   | 'close'
   | 'nextTab'
   | 'previousTab'
@@ -180,8 +182,14 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     keys: commandLetter('s'),
   },
   saveAs: {
-    button: { icon: SaveAll, label: 'app.saveAs', hint: 'app.saveAsHint' },
+    button: { icon: FilePenLine, label: 'app.saveAs', hint: 'app.saveAsHint' },
     keys: shiftedCommandLetter('s'),
+  },
+  // Without keys, as in the programs this one follows; editors that have
+  // keys for it take a sequence of two.
+  saveAll: {
+    button: { icon: SaveAll, label: 'app.saveAll', hint: 'app.saveAllHint' },
+    keys: [],
   },
   // Ctrl and W, as a document is closed in editors and browsers.
   close: {
@@ -334,7 +342,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     label: 'app.tabInvoice',
     groups: [
       // A file is opened, then saved; checking an XML is a work of its own.
-      { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'check'] },
+      { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'] },
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
@@ -362,6 +370,7 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
   'open',
   'save',
   'saveAs',
+  'saveAll',
   'check',
   'close',
   'separator',

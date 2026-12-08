@@ -13,6 +13,7 @@ import {
   either,
   isGroupIdentifier,
   systemCodeName,
+  together,
   DESCRIPTIONS,
   fill,
   GROUP_NAMES,
@@ -178,7 +179,7 @@ describe('systemCodeName', () => {
   });
 });
 
-// The tables of either and isGroupIdentifier (translate.ts), row by row.
+// The tables of either, together and isGroupIdentifier (translate.ts), row by row.
 describe('either', () => {
   it.each([
     [[], ''],
@@ -187,6 +188,17 @@ describe('either', () => {
     [['a', 'b', 'c'], 'a, b, or c'],
   ])('joins %j as %j in English', (names, joined) => {
     expect(either('en', names)).toBe(joined);
+  });
+});
+
+describe('together', () => {
+  it.each([
+    [[], ''],
+    [['a'], 'a'],
+    [['a', 'b'], 'a and b'],
+    [['a', 'b', 'c'], 'a, b, and c'],
+  ])('joins %j as %j in English', (names, joined) => {
+    expect(together('en', names)).toBe(joined);
   });
 });
 

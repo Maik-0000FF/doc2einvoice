@@ -44,6 +44,7 @@ const ALL_READY: AppActionStates = {
   check: READY,
   save: READY,
   saveAs: READY,
+  saveAll: READY,
   togglePdf: READY,
   pdfRight: READY,
   markFill: READY,
@@ -64,6 +65,7 @@ const NO_DRAFT: AppActionStates = {
   togglePdf: { available: false, running: false },
   save: { available: false, running: false },
   saveAs: { available: false, running: false },
+  saveAll: { available: false, running: false },
 };
 
 describe('appActionOfKey', () => {

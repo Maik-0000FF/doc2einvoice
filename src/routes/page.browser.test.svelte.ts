@@ -44,6 +44,7 @@ import { followKeyboard } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
+import { SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
@@ -458,6 +459,41 @@ describe('the question before the window closes', () => {
     expect(dialog()).toBeNull();
     expect(done).toEqual([]);
     expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
+});
+
+describe('saving all drafts', () => {
+  it('saves each draft with changes and a draft file, and names those left', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', true, 'first.d2e') },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', true) },
+      { kind: 'drafted', draft: draftOf(3, 'third.pdf', false, 'third.d2e') },
+    );
+    await openDraft();
+    await openDraft();
+    await openDraft();
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.saveAll'),
+    );
+    if (button === undefined) {
+      throw new Error('no button to save all');
+    }
+    await userEvent.click(button);
+    await settled();
+    expect(done).toEqual(['save 1']);
+    expect(dialog()).toBeNull();
+    await expect
+      .poll(() => document.querySelector('footer [role="status"]')?.textContent)
+      .toBe(
+        [
+          i18n.t('app.saveAllSaved', { names: 'first.d2e' }),
+          i18n.t('app.saveAllSkipped', { skipped: 1, reasons: i18n.t('app.saveAllNoFile') }),
+        ].join(SAVED_ALL_SEPARATOR),
+      );
+    // Another tab shown: what was said may not hold for it any more.
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(document.querySelector('footer [role="status"]')).toBeNull();
   });
 });
 

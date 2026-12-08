@@ -30,6 +30,9 @@ import {
   systemNamedListOf,
   PROBLEM_KEYS,
   problemTone,
+  savedAllMessage,
+  type SaveAllResult,
+  type SavedAll,
 } from './summary.ts';
 
 // One of every reason no invoice is read from a file. A reason the core gains
@@ -384,5 +387,56 @@ describe('isSystemNamedList', () => {
     ['toString', false],
   ])('says whether the system names %s: %s', (list, named) => {
     expect(isSystemNamedList(list)).toBe(named);
+  });
+});
+
+// The table of savedAllMessage, row by row.
+describe('savedAllMessage', () => {
+  const list = (names: readonly string[]): string => names.join(' + ');
+  const name = (key: string): string => key;
+  const SAVED_A: SaveAllResult = { kind: 'saved', name: 'a.d2e' };
+  const SAVED_B: SaveAllResult = { kind: 'saved', name: 'b.d2e' };
+  const NO_FILE: SaveAllResult = { kind: 'skipped', reason: 'noFile' };
+  const READ_ONLY: SaveAllResult = { kind: 'skipped', reason: 'readOnly' };
+  const FAILED_C: SaveAllResult = { kind: 'failed', name: 'c.d2e' };
+  const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
+
+  it.each<[string, readonly SaveAllResult[], SavedAll]>([
+    ['nothing to save', [UNCHANGED], { parts: [{ name: 'app.saveAllNothing' }], tone: 'neutral' }],
+    [
+      'the files saved to',
+      [SAVED_A, UNCHANGED, SAVED_B],
+      {
+        parts: [{ name: 'app.saveAllSaved', values: { names: 'a.d2e + b.d2e' } }],
+        tone: 'neutral',
+      },
+    ],
+    [
+      'how many left, each reason once',
+      [NO_FILE, READ_ONLY, NO_FILE],
+      {
+        parts: [
+          {
+            name: 'app.saveAllSkipped',
+            values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllReadOnly' },
+          },
+        ],
+        tone: 'warning',
+      },
+    ],
+    [
+      'each at once, in order, with the worst tone',
+      [FAILED_C, NO_FILE, SAVED_A],
+      {
+        parts: [
+          { name: 'app.saveAllSaved', values: { names: 'a.d2e' } },
+          { name: 'app.saveAllSkipped', values: { skipped: 1, reasons: 'app.saveAllNoFile' } },
+          { name: 'app.saveAllFailed', values: { names: 'c.d2e' } },
+        ],
+        tone: 'danger',
+      },
+    ],
+  ])('says %s', (_case, results, message) => {
+    expect(savedAllMessage(results, list, name)).toEqual(message);
   });
 });
