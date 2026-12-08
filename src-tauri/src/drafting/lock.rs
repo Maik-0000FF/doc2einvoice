@@ -570,11 +570,12 @@ pub fn remove(path: &Path) {
     }
 }
 
-/// How long the program waits at its end, in all, for what it leaves behind:
-/// for a lock another thread is writing and for removing its locks, as on a
-/// share that hangs, and for removing the backups of the drafts it held. It
-/// ends all the same then; the locks it leaves go stale, and a backup left
-/// is offered again.
+/// How long the program waits at its end for each of what it leaves behind,
+/// one after the other: for its locks, as a lock another thread is writing
+/// and their removal on a share that hangs, and for the backups of the
+/// drafts it held, as one being written and their removal. It ends all the
+/// same then; the locks it leaves go stale, and a backup left is offered
+/// again.
 pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
 
 /// How often it looks again meanwhile.
