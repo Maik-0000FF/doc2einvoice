@@ -447,5 +447,8 @@
   "textMenu.cut": "Ausschneiden",
   "textMenu.copy": "Kopieren",
   "textMenu.paste": "Einfügen",
-  "textMenu.selectAll": "Alles auswählen"
+  "textMenu.selectAll": "Alles auswählen",
+  "draft.changed.title": "{name} wurde auf dem Datenträger geändert",
+  "draft.changed.text": "{name} wurde seit dem Öffnen oder letzten Speichern von einem anderen Programm oder Computer geändert. „Überschreiben“ ersetzt diese Änderungen durch Ihre; „Speichern unter“ behält beide.",
+  "draft.changed.overwrite": "Überschreiben"
 }

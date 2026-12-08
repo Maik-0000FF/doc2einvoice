@@ -267,6 +267,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.added = added;
     held.profile = profile;
     held.saved_as = Some(path.to_path_buf());
+    held.saved_stamp = file::stamp_holding(path, bytes);
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => held.with_original(original),
         None => held,
@@ -309,15 +310,16 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         Reserved::Closed => return SaveOutcome::Closed,
     }
     let saved = saved_of(&held);
-    let written = saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes));
-    if written.is_err() {
+    let written =
+        saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes).map(|()| bytes));
+    let Ok(bytes) = written else {
         session.release(id);
         return SaveOutcome::Failed {
             reason: SaveFailure::Unwritable,
         };
-    }
+    };
     session
-        .saved_to(id, path, held.revision)
+        .saved_to(id, path, held.revision, file::stamp_holding(path, &bytes))
         .map_or(SaveOutcome::Closed, |now| SaveOutcome::Saved {
             draft: described(id, &now),
         })
@@ -739,7 +741,10 @@ mod tests {
     fn saved_state(outcome: &SaveOutcome) -> Option<(bool, Option<String>)> {
         match outcome {
             SaveOutcome::Saved { draft } => Some((draft.unsaved, draft.saved_name.clone())),
-            SaveOutcome::Cancelled | SaveOutcome::Closed | SaveOutcome::Failed { .. } => None,
+            SaveOutcome::ChangedElsewhere
+            | SaveOutcome::Cancelled
+            | SaveOutcome::Closed
+            | SaveOutcome::Failed { .. } => None,
         }
     }
 
@@ -1008,6 +1013,47 @@ mod tests {
             Some(saved_as.clone())
         );
         assert_eq!(session.open_at(&saved_as), Some(recovered));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_knows_its_file_as_saved_and_sees_it_changed_elsewhere() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved_as = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &saved_as);
+        let stamp = session.held(id).and_then(|held| held.saved_stamp);
+        assert_eq!(
+            stamp,
+            crate::file::stamp_holding(&saved_as, &std::fs::read(&saved_as)?)
+        );
+        assert!(!crate::file::changed_since(&saved_as, stamp.as_ref()));
+
+        std::fs::write(&saved_as, b"written by another program")?;
+        assert!(crate::file::changed_since(&saved_as, stamp.as_ref()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_opened_from_its_file_knows_the_file_as_it_was_read() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved_as = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &saved_as);
+        session.let_go(id);
+
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&saved_as)) else {
+            unreachable!("the draft file was just written")
+        };
+        let opened = DocumentId::from_number(draft.id);
+        assert_eq!(
+            session.held(opened).and_then(|held| held.saved_stamp),
+            crate::file::stamp_holding(&saved_as, &std::fs::read(&saved_as)?)
+        );
         Ok(())
     }
 

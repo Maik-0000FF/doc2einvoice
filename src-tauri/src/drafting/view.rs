@@ -646,6 +646,10 @@ pub enum SaveOutcome {
         /// The draft after it was saved.
         draft: InvoiceDraft,
     },
+    /// The draft file was changed by another program, window or computer
+    /// since the draft was opened from it or saved to it last; nothing was
+    /// written. Saving over it is asked for anew.
+    ChangedElsewhere,
     /// The user closed the file dialog without choosing a file.
     Cancelled,
     /// The draft named is not held any more: its tab was closed. Nothing

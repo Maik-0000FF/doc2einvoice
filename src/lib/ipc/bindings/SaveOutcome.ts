@@ -9,7 +9,7 @@ export type SaveOutcome = { "kind": "saved",
 /**
  * The draft after it was saved.
  */
-draft: InvoiceDraft, } | { "kind": "cancelled" } | { "kind": "closed" } | { "kind": "failed", 
+draft: InvoiceDraft, } | { "kind": "changedElsewhere" } | { "kind": "cancelled" } | { "kind": "closed" } | { "kind": "failed", 
 /**
  * Why not.
  */
