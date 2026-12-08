@@ -11,6 +11,7 @@
 //! holds for a file the program was started with: the interface asks for its
 //! check, not for its name.
 
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -488,14 +489,23 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
             let switched_on = app.state::<SettingsStore>().settings().auto_backup;
             let now = lock::now_secs();
             let locks = app.state::<Locks>();
+            let taken = RefCell::new(Vec::new());
             // The lock of the draft file it was saved to is taken in one step,
-            // as where a draft file is opened.
+            // as where a draft file is opened, and held until it is taken up.
             let outcome = app.state::<Backups>().recover(
                 &app.state::<DraftSession>(),
                 &id,
                 switched_on,
-                |path| matches!(locks.take(&normalized(path), now), Took::Held(_)),
+                |path| {
+                    let path = normalized(path);
+                    let held = matches!(locks.take(&path, now), Took::Held(_));
+                    taken.borrow_mut().push(path);
+                    held
+                },
             );
+            for path in taken.into_inner() {
+                locks.settle(&path);
+            }
             keep_locks(&app);
             outcome
         },
@@ -754,6 +764,7 @@ pub async fn save_draft(
                 app.state::<Backups>().draft_saved(id);
             }
             // Saved, the lock taken is kept; not saved, it goes at once.
+            app.state::<Locks>().settle(&normalized(&path));
             keep_locks(&app);
             outcome
         },
@@ -1082,6 +1093,7 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
             RecentKind::Pdf
         };
         note_opened(app, kind, path);
+        app.state::<Locks>().settle(&normalized(path));
         keep_locks(app);
     }
     outcome

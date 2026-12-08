@@ -593,6 +593,8 @@ pub enum Took {
 /// |                                              | nothing stood     |
 /// | a lock left behind, changed when read again  | held: another     |
 /// |                                              | window took it    |
+/// | a lock left behind, gone when read again     | written as where  |
+/// |                                              | nothing stood     |
 /// | a link, or the folder gone, or writing       | held where        |
 /// | refused, as a folder that may not be written | [`holder`] says   |
 /// | to or a share that makes no file in one step | another window    |
@@ -600,7 +602,11 @@ pub enum Took {
 /// |                                              | the error         |
 /// | a failure while writing                      | the same; what    |
 /// |                                              | was begun is      |
-/// |                                              | taken away        |
+/// |                                              | taken away; where |
+/// |                                              | it cannot be, it  |
+/// |                                              | counts as another |
+/// |                                              | window's until it |
+/// |                                              | is old            |
 ///
 /// Writing only where nothing stands is one step on a local disk; over NFS
 /// from version 3 and over SMB the protocols promise it, though a server
@@ -639,8 +645,11 @@ fn taking(path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
     match holder_of(found.clone(), now) {
         Holder::Mine(_) => write(path, lock).map(|()| Took::Taken),
         Holder::Elsewhere(held) => Ok(Took::Held(held)),
-        Holder::Nobody if look(path) != found => Ok(Took::Held(read(path))),
         Holder::Nobody => {
+            let again = look(path);
+            if again != found && again != Found::Nothing {
+                return Ok(Took::Held(read(path)));
+            }
             match fs::remove_file(&place) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -687,7 +696,8 @@ pub fn remove(path: &Path) {
 /// left is offered again.
 pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
 
-/// How often it looks again meanwhile.
+/// How often a wait for the table of locks held, or for the end, looks
+/// again meanwhile.
 pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 
 /// How long a draft file opened or saved to waits for the table of locks
@@ -756,6 +766,10 @@ pub struct Locks {
 struct Holding {
     /// Each draft file held, with when it was opened.
     held: BTreeMap<PathBuf, u64>,
+    /// The draft files whose locks were taken ([`Locks::take`]) for a draft
+    /// not yet saved to or taken up from them: held though no draft wants
+    /// them yet, until [`Locks::settle`].
+    pending: BTreeSet<PathBuf>,
     /// When the locks were written again last.
     refreshed: u64,
 }
@@ -772,8 +786,9 @@ impl Locks {
         if refresh {
             holding.refreshed = now;
         }
-        holding.held.retain(|path, _| {
-            let keep = wanted.contains(path);
+        let Holding { held, pending, .. } = &mut *holding;
+        held.retain(|path, _| {
+            let keep = wanted.contains(path) || pending.contains(path);
             if !keep {
                 remove(path);
             }
@@ -798,14 +813,17 @@ impl Locks {
     }
 
     /// Takes the lock of the draft file at `path` at once, as a draft is
-    /// opened from it or saved to it ([`take`]), and holds it from then.
-    /// Answers whether another window holds it; failing to write the lock,
-    /// or a program that ends, never keeps the draft file from opening.
+    /// opened from it or saved to it ([`take`]), and holds it from then,
+    /// though no draft wants it yet, until [`Self::settle`]: the locks kept
+    /// meanwhile do not let it go before the draft is saved to it. Answers
+    /// whether another window holds it; failing to write the lock, or a
+    /// program that ends, never keeps the draft file from opening.
     ///
     /// The table of locks held is waited for no longer than [`TAKE_WAIT`],
     /// as it is held while the locks are written again, which a share that
     /// hangs keeps waiting: then whether another window holds the file is
-    /// only looked at, and its lock written as the locks are kept next.
+    /// only looked at, and its lock written as the locks are kept next, not
+    /// in one step; two windows at that very moment are not told apart.
     pub fn take(&self, path: &Path, now: u64) -> Took {
         let Some(mut holding) = self.holding_until(Instant::now() + TAKE_WAIT) else {
             return match holder(path, now) {
@@ -825,9 +843,17 @@ impl Locks {
             Ok(Took::Held(held)) => Took::Held(held),
             Ok(Took::Taken) | Err(_) => {
                 holding.held.entry(path.to_path_buf()).or_insert(now);
+                holding.pending.insert(path.to_path_buf());
                 Took::Taken
             }
         }
+    }
+
+    /// The draft taken for `path` ([`Self::take`]) was saved to it, taken
+    /// up from it, or not: its lock is held from now on only while a draft
+    /// wants it, as the locks kept next say.
+    pub fn settle(&self, path: &Path) {
+        self.holding().pending.remove(path);
     }
 
     /// The table of locks held, waited for until `until` at most; also after
@@ -1587,6 +1613,32 @@ mod tests {
         Ok(())
     }
 
+    // Saving to a draft file takes its lock first; the locks kept meanwhile,
+    // with no draft wanting it yet, do not let it go until it is settled.
+    #[test]
+    fn a_lock_taken_for_saving_stays_until_it_is_settled() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        assert_eq!(locks.take(&draft, now), Took::Taken);
+        locks.keep(&BTreeSet::new(), now + REFRESH_SECS);
+        assert!(
+            read(&draft).is_some_and(|lock| lock.is_mine()),
+            "let go while saving"
+        );
+        // Saved: wanted from then, and kept.
+        locks.settle(&draft);
+        locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);
+        assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
+        // Not saved: let go once settled.
+        let (_other_folder, other) = draft_in_folder()?;
+        assert_eq!(locks.take(&other, now), Took::Taken);
+        locks.settle(&other);
+        locks.keep(&BTreeSet::from([draft]), now + REFRESH_SECS);
+        assert_eq!(read(&other), None);
+        Ok(())
+    }
+
     #[test]
     fn of_two_taking_a_new_lock_at_once_only_one_writes_it() -> io::Result<()> {
         let (_folder, draft) = draft_in_folder()?;
@@ -1613,9 +1665,11 @@ mod tests {
         let locks = Locks::default();
         assert_eq!(locks.take(&draft, now), Took::Taken);
         assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
-        // Held from then: kept as it is, removed once no longer wanted.
+        // Held from then: kept as it is, removed once settled and no longer
+        // wanted.
         locks.keep(&BTreeSet::from([draft.clone()]), now);
         assert!(read(&draft).is_some_and(|lock| lock.is_mine()));
+        locks.settle(&draft);
         locks.keep(&BTreeSet::new(), now);
         assert_eq!(read(&draft), None);
         let other = elsewhere(Lock::mine(now));

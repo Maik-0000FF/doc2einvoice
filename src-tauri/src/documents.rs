@@ -54,16 +54,22 @@ impl DocumentId {
 /// | ----------------------------------------- | --------------------------- |
 /// | of a file that is there                   | the file, links followed    |
 /// | of a file not written yet, in a folder    | the folder, links followed, |
-/// | that is there                             | with the name of the file:  |
-/// |                                           | the same once it is written |
+/// | that is there, also a bare name in the    | with the name of the file:  |
+/// | folder worked in                          | the same once it is written |
+/// | of a link that leads nowhere              | the same: the link, not     |
+/// |                                           | followed                    |
 /// | of a file in a folder that is not there,  | as it is, made absolute     |
-/// | or with no name of a file                 | where it can be             |
+/// | or ending in `..`                         | where it can be             |
 #[must_use]
 pub fn normalized(path: &Path) -> PathBuf {
     if let Ok(followed) = path.canonicalize() {
         return followed;
     }
-    if let (Some(folder), Some(name)) = (path.parent(), path.file_name())
+    let folder = match path.parent() {
+        Some(folder) if folder.as_os_str().is_empty() => Some(Path::new(".")),
+        folder => folder,
+    };
+    if let (Some(folder), Some(name)) = (folder, path.file_name())
         && let Ok(folder) = folder.canonicalize()
     {
         return folder.join(name);
@@ -81,6 +87,7 @@ pub fn same_file(one: &Path, other: &Path) -> bool {
 mod tests {
     use std::fs;
     use std::io;
+    use std::path::Path;
 
     use tempfile::TempDir;
 
@@ -99,6 +106,12 @@ mod tests {
         assert_eq!(before, inner.canonicalize()?.join("new.d2e"));
         let nowhere = folder.path().join("gone").join("new.d2e");
         assert_eq!(normalized(&nowhere), nowhere);
+        // A bare name lies in the folder worked in.
+        let bare = Path::new("not-written-yet.d2e");
+        assert_eq!(
+            normalized(bare),
+            std::env::current_dir()?.canonicalize()?.join(bare)
+        );
         Ok(())
     }
 
