@@ -117,7 +117,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     SAVE_FAILURE_TEXT,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
-  import { joinParts } from '#lib/i18n/format.ts';
+  import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
@@ -1391,6 +1391,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | closed            | nothing changes: its tab is being closed        |
    * | failed            | a note why; the draft stays as it was, unsaved  |
    *
+   * A draft opened read-only is saved to a file the user chooses, offered
+   * under the name of its draft file marked as a copy; once saved there, it
+   * is read-only no more.
+   *
    * Returns whether the draft was saved.
    */
   export async function save(choose: boolean): Promise<boolean> {
@@ -1410,7 +1414,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   async function saveTo(sentFor: number, choose: boolean, overwrite: boolean): Promise<boolean> {
     let outcome: SaveOutcome;
     try {
-      outcome = await sendInTurn(() => saveDraft(sentFor, choose, overwrite));
+      outcome = await sendInTurn(() => saveDraft(sentFor, choose, overwrite, copyName()));
     } catch {
       saveFailure = 'internal';
       return false;
@@ -1441,6 +1445,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'closed':
         return false;
     }
+  }
+
+  // The name a copy of a draft opened read-only is offered under: that of
+  // its draft file, marked as a copy. None for any other draft.
+  function copyName(): string | null {
+    const now = shownNow()?.draft;
+    if (now?.readOnly !== true || now.savedName === null) {
+      return null;
+    }
+    return i18n.t('draft.copyName', { name: withoutExtension(now.savedName) });
   }
 
   // The draft file asked about while its question is open, and what is told
@@ -2061,6 +2075,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note tone="danger" size="body" long role="alert">
       {i18n.t(SAVE_FAILURE_TEXT[saveFailure])}
     </Note>
+  {/if}
+  <!-- Stands as long as the draft is read-only: saving it once to a file of
+       its own ends that. -->
+  {#if draft?.readOnly === true}
+    <Note tone="warning" size="body" long role="status">{i18n.t('draft.readOnly')}</Note>
   {/if}
 
   {#if draft !== undefined}

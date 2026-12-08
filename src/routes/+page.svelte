@@ -1,4 +1,6 @@
 <!--
+  // | open        | the question whether to open it read-only, anyway or   |
+  // | elsewhere   | not; the answer is read like any file asked for        |
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -35,6 +37,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
   import RecoveryQuestion from '#lib/components/RecoveryQuestion.svelte';
+  import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
+  import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
@@ -66,9 +70,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
   import { LeaveGuard } from '#lib/app/leave.ts';
   import {
+    answerOpenElsewhere,
     backupsLeft,
     discardBackup,
     draftInvoice,
+    type OpenElsewhere,
     recoverBackup,
     releaseDocuments,
   } from '#lib/ipc/draft-invoice.ts';
@@ -290,6 +296,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | refused     | the reason, on the start page or above the tabs        |
   // | gone        | that the file is no longer there, the same way         |
   // | failed      | the text of the core, the same way                     |
+  // | open        | the question whether to open it read-only, anyway or   |
+  // | elsewhere   | not; the answer is read like any file asked for        |
   async function read(request: () => Promise<DraftOutcome>): Promise<void> {
     reads += 1;
     try {
@@ -329,8 +337,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'gone':
         openError = i18n.t('draft.gone');
+        return;
+      case 'openElsewhere':
+        openError = undefined;
+        // A question still open for another file is cancelled: one is
+        // asked at a time.
+        answerElsewhere?.('cancel');
+        elsewhereAsked = outcome;
+        answerElsewhere = (answer: OpenElsewhereAnswer) => {
+          void read(() => answerOpenElsewhere(outcome.asked, answer));
+        };
     }
   }
+
+  // The draft file another window holds, while its question is open, and
+  // what is told the answer. Every answer, Cancel too, goes to the core,
+  // which lets go of the file it kept to be asked about.
+  let elsewhereAsked = $state<OpenElsewhere>();
+  let answerElsewhere: ((answer: OpenElsewhereAnswer) => void) | undefined;
 
   // A request that resolves to nothing had nothing to check, as the start
   // of the program without a file.
@@ -813,6 +837,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     now={backupsAskedAt}
     onrecover={recover}
     ondiscard={discardLeft}
+  />
+  <OpenElsewhereQuestion
+    bind:asked={elsewhereAsked}
+    onanswer={(answer: OpenElsewhereAnswer) => {
+      const told = answerElsewhere;
+      answerElsewhere = undefined;
+      told?.(answer);
+    }}
   />
   <SettingsDialog bind:open={settingsOpen} />
   <CloseQuestion

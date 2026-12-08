@@ -57,6 +57,7 @@ standard-text = [
   "objc2-encode",
   "objc2-exception-helper",
   "objc2-foundation",
+  "objc2-io-kit",
   "objc2-quartz-core",
   "objc2-web-kit",
   "regexml",

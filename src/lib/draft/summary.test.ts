@@ -216,6 +216,7 @@ describe('the texts of the conversion', () => {
       pagesDrawable: true,
       unsaved: false,
       savedName: null,
+      readOnly: false,
     };
     const slot = {
       number: 1,

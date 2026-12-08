@@ -89,6 +89,22 @@ struct Note {
     name: String,
     /// The draft file the draft was saved to or opened from last, if any.
     saved_as: Option<PathBuf>,
+    /// Whether the draft was opened read-only: taken up, it stays so, and
+    /// is never saved over the draft file another window held. A note
+    /// written before this was kept says nothing, and the draft was not.
+    #[serde(default)]
+    read_only: bool,
+}
+
+/// A backup left by a program that ended, as recovery takes it up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// Where the backup lies.
+    pub path: PathBuf,
+    /// The draft file the draft is to be saved to, if any.
+    pub saved_as: Option<PathBuf>,
+    /// Whether the draft was opened read-only.
+    pub read_only: bool,
 }
 
 /// A backup left by a program that ended without removing it, as the
@@ -293,6 +309,7 @@ impl Backups {
         id: DocumentId,
         draft: &saved::Saved,
         saved_as: Option<&Path>,
+        read_only: bool,
     ) -> io::Result<()> {
         let folder = self.folder()?;
         let own = self.own_name(id);
@@ -309,6 +326,7 @@ impl Backups {
         let note = Note {
             name,
             saved_as: saved_as.map(Path::to_path_buf),
+            read_only,
         };
         let note = serde_json::to_vec(&note).map_err(io::Error::other)?;
         let backup = folder.join(file_name(&own, saved::EXTENSION));
@@ -373,8 +391,13 @@ impl Backups {
     /// whether it was written.
     fn write_held(&self, session: &DraftSession, draft: DocumentId) -> bool {
         session.held(draft).is_some_and(|held| {
-            self.write(draft, &saved_of(&held), held.saved_as.as_deref())
-                .is_ok()
+            self.write(
+                draft,
+                &saved_of(&held),
+                held.saved_as.as_deref(),
+                held.read_only,
+            )
+            .is_ok()
         })
     }
 
@@ -391,10 +414,10 @@ impl Backups {
     /// gone; one that cannot be read stays where it is.
     #[must_use]
     pub fn recover(&self, session: &DraftSession, id: &str, switched_on: bool) -> DraftOutcome {
-        let Some((path, saved_as)) = self.found(id) else {
+        let Some(found) = self.found(id) else {
             return DraftOutcome::Gone;
         };
-        let outcome = recover_file(session, &path, saved_as);
+        let outcome = recover_file(session, &found.path, found.saved_as, found.read_only);
         let DraftOutcome::Drafted { draft } = &outcome else {
             return outcome;
         };
@@ -493,20 +516,24 @@ impl Backups {
         left
     }
 
-    /// Where the backup named lies, and the draft file it is to be saved to,
-    /// if it is one left by a program that is not running any more. A draft
-    /// file saved since the backup was written is not written over unasked:
-    /// the draft is then saved to a file the user chooses.
+    /// Where the backup named lies, the draft file it is to be saved to and
+    /// whether it was opened read-only, if it is one left by a program that
+    /// is not running any more. A draft file saved since the backup was
+    /// written is not written over unasked: the draft is then saved to a
+    /// file the user chooses.
     #[must_use]
-    pub fn found(&self, id: &str) -> Option<(PathBuf, Option<PathBuf>)> {
+    pub fn found(&self, id: &str) -> Option<Found> {
         let folder = self.folder().ok()?;
         let entry = self.left().into_iter().find(|entry| entry.id == id)?;
         let note = read_note(folder, &entry.id);
-        Some((
-            folder.join(file_name(&entry.id, saved::EXTENSION)),
-            note.and_then(|note| note.saved_as)
+        let read_only = note.as_ref().is_some_and(|note| note.read_only);
+        Some(Found {
+            path: folder.join(file_name(&entry.id, saved::EXTENSION)),
+            saved_as: note
+                .and_then(|note| note.saved_as)
                 .filter(|_| !entry.saved_newer),
-        ))
+            read_only,
+        })
     }
 
     /// Removes a backup left by a program that is not running any more.
@@ -724,7 +751,7 @@ mod tests {
     fn a_backup_of_a_program_still_running_is_not_offered() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let running = Backups::open(Some(folder.path().to_path_buf()));
-        running.write(DRAFT, &saved(), None)?;
+        running.write(DRAFT, &saved(), None, false)?;
         let other = Backups::open(Some(folder.path().to_path_buf()));
         assert_eq!(other.left(), Vec::new());
         Ok(())
@@ -735,7 +762,7 @@ mod tests {
         let folder = TempDir::new()?;
         let ended = Backups::open(Some(folder.path().to_path_buf()));
         let saved_as = folder.path().join("invoice.d2e");
-        ended.write(DRAFT, &saved(), Some(&saved_as))?;
+        ended.write(DRAFT, &saved(), Some(&saved_as), false)?;
         drop(ended);
 
         let later = Backups::open(Some(folder.path().to_path_buf()));
@@ -747,7 +774,7 @@ mod tests {
         assert_eq!(entry.name, "invoice.d2e");
         assert!(!entry.saved_newer);
         assert_eq!(
-            later.found(&entry.id).map(|(_, saved)| saved),
+            later.found(&entry.id).map(|found| found.saved_as),
             Some(Some(saved_as))
         );
 
@@ -761,7 +788,7 @@ mod tests {
         let folder = TempDir::new()?;
         let ended = Backups::open(Some(folder.path().join("backups")));
         let saved_as = folder.path().join("invoice.d2e");
-        ended.write(DRAFT, &saved(), Some(&saved_as))?;
+        ended.write(DRAFT, &saved(), Some(&saved_as), false)?;
         drop(ended);
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&saved_as, b"saved later")?;
@@ -773,7 +800,7 @@ mod tests {
         assert!(left.iter().all(|entry| {
             later
                 .found(&entry.id)
-                .is_some_and(|(_, saved)| saved.is_none())
+                .is_some_and(|found| found.saved_as.is_none())
         }));
         Ok(())
     }
@@ -786,7 +813,7 @@ mod tests {
         let folder = TempDir::new()?;
         let inner = folder.path().join("backups");
         let backups = Backups::open(Some(inner.clone()));
-        backups.write(DRAFT, &saved(), None)?;
+        backups.write(DRAFT, &saved(), None, false)?;
         let mode = |path: &std::path::Path| {
             std::fs::metadata(path).map(|meta| meta.permissions().mode() & 0o777)
         };
@@ -804,7 +831,7 @@ mod tests {
     fn the_own_backup_is_removed_and_none_is_left() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let backups = Backups::open(Some(folder.path().to_path_buf()));
-        backups.write(DRAFT, &saved(), None)?;
+        backups.write(DRAFT, &saved(), None, false)?;
         backups.remove_own(DRAFT);
         drop(backups);
         let later = Backups::open(Some(folder.path().to_path_buf()));
@@ -826,7 +853,7 @@ mod tests {
             .held(drafted)
             .ok_or_else(|| std::io::Error::other("no draft"))?;
         let ended = Backups::open(Some(folder.join("backups")));
-        ended.write(drafted, &saved_of(&held), None)?;
+        ended.write(drafted, &saved_of(&held), None, false)?;
         drop(ended);
         let later = Backups::open(Some(folder.join("backups")));
         let id = later
@@ -836,6 +863,52 @@ mod tests {
             .ok_or_else(|| std::io::Error::other("no backup left"))?;
         drop(later);
         Ok((id, DraftSession::default()))
+    }
+
+    #[test]
+    fn a_draft_opened_read_only_is_taken_up_read_only() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let theirs = folder.path().join("theirs.d2e");
+        std::fs::write(&theirs, b"draft of another window")?;
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let ended_session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&ended_session, Some(&pdf)) else {
+            return Err(std::io::Error::other("no draft"));
+        };
+        let drafted = DocumentId::from_number(draft.id);
+        let held = ended_session
+            .held(drafted)
+            .ok_or_else(|| std::io::Error::other("no draft"))?;
+        let ended = Backups::open(Some(folder.path().join("backups")));
+        ended.write(drafted, &saved_of(&held), Some(&theirs), true)?;
+        drop(ended);
+
+        let later = Backups::open(Some(folder.path().join("backups")));
+        let id = later
+            .left()
+            .first()
+            .map(|entry| entry.id.clone())
+            .ok_or_else(|| std::io::Error::other("no backup left"))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = later.recover(&session, &id, true) else {
+            return Err(std::io::Error::other("not recovered"));
+        };
+        assert!(draft.read_only);
+        // Not locked, and backed up read-only again.
+        assert!(session.lockable().is_empty());
+        let recovered = DocumentId::from_number(draft.id);
+        assert!(session.held(recovered).is_some_and(|held| held.read_only));
+        drop(later);
+        let after = Backups::open(Some(folder.path().join("backups")));
+        let again = after
+            .left()
+            .first()
+            .and_then(|entry| after.found(&entry.id))
+            .ok_or_else(|| std::io::Error::other("no backup written"))?;
+        assert!(again.read_only);
+        assert_eq!(std::fs::read(&theirs)?, b"draft of another window");
+        Ok(())
     }
 
     // The table of Backups::recover, row by row.

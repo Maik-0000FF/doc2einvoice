@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { breakablePath, formatAgo, formatDate } from './format.ts';
+import { breakablePath, formatAgo, formatDate, withoutExtension } from './format.ts';
 
 describe('formatDate', () => {
   it('writes a date the way the language does', () => {
@@ -79,5 +79,17 @@ describe('breakablePath', () => {
     ['x.pdf', 'x.pdf'],
   ])('lets %s break only after its separators', (path, breakable) => {
     expect(breakablePath(path)).toBe(breakable);
+  });
+});
+
+describe('withoutExtension', () => {
+  it.each([
+    ['invoice.d2e', 'invoice'],
+    ['invoice.v2.d2e', 'invoice.v2'],
+    ['invoice', 'invoice'],
+    ['.d2e', '.d2e'],
+    ['', ''],
+  ])('names %s without its extension', (name, stem) => {
+    expect(withoutExtension(name)).toBe(stem);
   });
 });

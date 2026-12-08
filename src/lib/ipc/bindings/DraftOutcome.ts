@@ -17,4 +17,28 @@ refusal: DraftRefusal, } | { "kind": "open",
 /**
  * The identifier of that draft.
  */
-id: number, } | { "kind": "gone" };
+id: number, } | { "kind": "gone" } | { "kind": "openElsewhere", 
+/**
+ * What names the request in the answer; the path stays in the core.
+ */
+asked: number, 
+/**
+ * The name of the draft file, without its directory.
+ */
+name: string, 
+/**
+ * The computer it is open on.
+ */
+host: string, 
+/**
+ * The user it is open for; empty where the lock does not say.
+ */
+user: string, 
+/**
+ * The version of the program it is open in.
+ */
+app: string, 
+/**
+ * When it was opened there, in seconds since 1970.
+ */
+opened: number, };
