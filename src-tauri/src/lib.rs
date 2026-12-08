@@ -50,7 +50,8 @@ pub enum Ending {
 
 /// Opens the backups of drafts, in a folder of their own in the data folder
 /// (without one, nothing is backed up), and looks at the drafts held every
-/// tick from then on.
+/// tick from then on. The locks beside the draft files are kept on a
+/// thread of their own.
 fn start_backups(app: &tauri::App) {
     let folder = app
         .path()
@@ -58,11 +59,20 @@ fn start_backups(app: &tauri::App) {
         .ok()
         .map(|folder| folder.join(drafting::backup::BACKUP_FOLDER));
     app.manage(drafting::backup::Backups::open(folder));
+    // Backups and the locks beside the draft files are kept each on a thread
+    // of its own: a data folder that hangs keeps no lock from being written
+    // again, and a share that hangs no backup.
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(drafting::backup::TICK);
             commands::back_up(&handle);
+        }
+    });
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(drafting::backup::TICK);
             commands::keep_locks(&handle);
         }
     });

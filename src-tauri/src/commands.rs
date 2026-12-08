@@ -273,16 +273,16 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
     }
 }
 
-/// Stops the backups of all drafts held at once and removes their files
-/// apart, waiting for that no longer than [`lock::LET_GO_WAIT`]: the window
-/// closes, and a data folder that hangs does not keep it open. A backup not
-/// removed in time is offered again at the next start.
+/// Ends the backups ([`Backups::end_within`]): the window closes. None is
+/// written from then; the window waits for a backup being written and for
+/// the removal of those of the drafts it held, and of a tab closed right
+/// before, no longer than [`lock::LET_GO_WAIT`], so that a data folder that
+/// hangs does not keep it open. A backup not removed in time is offered
+/// again at the next start.
 fn end_backups<R: Runtime>(app: &AppHandle<R>) {
-    let backups = app.state::<Backups>();
-    backups.stop_all_soon(&app.state::<DraftSession>());
-    // Waits for a backup being written as well, and for every removal asked
-    // for before, as that of a tab closed right before.
-    let _removed = backups.settled_within(lock::LET_GO_WAIT);
+    let _removed = app
+        .state::<Backups>()
+        .end_within(&app.state::<DraftSession>(), lock::LET_GO_WAIT);
 }
 
 /// Looks at each draft held and backs it up, or removes its backup, as it is
@@ -344,9 +344,13 @@ pub fn discard_backup(app: AppHandle, id: String) {
 /// | -------------------------------------------- | --------------------- |
 /// | its file opened again                        | read anew: the draft  |
 /// |                                              | was let go before     |
-/// | the program ends                             | its backup is gone:   |
+/// | the program ends                             | its backup is gone,   |
 /// |                                              | the work thrown away  |
-/// |                                              | is not offered again  |
+/// |                                              | not offered again;    |
+/// |                                              | where the data folder |
+/// |                                              | hangs, it is left and |
+/// |                                              | offered, as `Backups` |
+/// |                                              | says                  |
 /// | a backup is being written just then, or the  | the window goes on:   |
 /// | data folder or the share of the draft file   | the backup is stopped |
 /// | hangs                                        | at once, its files    |
