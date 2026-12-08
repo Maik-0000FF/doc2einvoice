@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
 
   import {
     type AppAction,
@@ -42,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
     draftRefusalMessage,
+    SAVED_ALL_NOTICE_MS,
     SAVED_ALL_SEPARATOR,
     savedAllMessage,
     type SaveAllResult,
@@ -58,6 +59,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
   import { joinParts } from '#lib/i18n/format.ts';
+  import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
   import type { Message } from '#lib/file/summary.ts';
@@ -104,9 +106,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let libraries = $state<Promise<LibraryNotices | null>>();
   // Set if the window could not be closed; the detail is the core's own text.
   let closeFailure = $state<string>();
-  // How long a notice stands in the status bar: long enough to read a line,
-  // short enough not to stand beside what came after it.
-  const NOTICE_MS = 8000;
   // What the status bar says of the last time all drafts were saved, for a
   // short while (`notify`); none before.
   let notice = $state<SavedAll>();
@@ -566,6 +565,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const closing = tabs.list.filter((tab) => ids.includes(tab.id));
     const drafts = closing.filter((tab) => tab.kind === 'draft').map((tab) => tab.id);
     void unlessLost(drafts, () => {
+      notice = undefined;
       for (const tab of closing) {
         if (tab.kind === 'draft') {
           // A file read after waits for the core to let go of this draft.
@@ -726,20 +726,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Shows a notice in the status bar for `NOTICE_MS`, as the status
-   * bars of desktop programs do, in place of one shown before. The next
-   * action and another tab shown take it away at once: it is gone then, not
-   * only hidden, and does not come back.
+   * Shows a notice in the status bar for `SAVED_ALL_NOTICE_MS`, as the
+   * status bars of desktop programs do, in place of one shown before, and
+   * says it to assistive technology (`announce`). The next action, another
+   * tab shown and a tab closed take it away at once: it is gone then, not
+   * only hidden, and does not come back. A change typed into a draft
+   * meanwhile does not: the notice may stand beside it for its few seconds.
    */
-  function notify(said: SavedAll): void {
+  function notify(told: SavedAll): void {
     clearTimeout(noticeTimer);
-    notice = said;
+    notice = told;
+    announce(told.parts.map(said).join(SAVED_ALL_SEPARATOR));
     noticeTimer = setTimeout(() => {
       notice = undefined;
-    }, NOTICE_MS);
+    }, SAVED_ALL_NOTICE_MS);
   }
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  // A window let go leaves no notice to come.
+  onDestroy(() => {
+    clearTimeout(noticeTimer);
+  });
 
   // Another tab shown takes the notice away.
   let noticedTab: number | undefined;
@@ -921,7 +928,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {@const status = barStatus}
       <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
         {#if notice !== undefined}
-          <span role="status">{notice.parts.map(said).join(SAVED_ALL_SEPARATOR)}</span>
+          <span>{notice.parts.map(said).join(SAVED_ALL_SEPARATOR)}</span>
         {/if}
         {#if status !== undefined}
           {#if status.problems.length > 0}
