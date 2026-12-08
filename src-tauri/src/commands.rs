@@ -279,7 +279,7 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 /// before, no longer than [`lock::LET_GO_WAIT`], so that a data folder that
 /// hangs does not keep it open. A backup not removed in time is offered
 /// again at the next start.
-fn end_backups<R: Runtime>(app: &AppHandle<R>) {
+pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let _removed = app
         .state::<Backups>()
         .end_within(&app.state::<DraftSession>(), lock::LET_GO_WAIT);

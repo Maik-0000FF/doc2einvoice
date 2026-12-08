@@ -269,7 +269,8 @@ impl Clock {
 /// so a data folder that hangs never lets them go stale.
 #[derive(Debug)]
 pub struct Backups {
-    /// The folder of the backups; none where the program has no data folder.
+    /// The folder of the backups; none where the program has no data folder,
+    /// or no thread to remove backups.
     folder: Option<PathBuf>,
     /// What the names of the backups of this program begin with.
     own: String,
@@ -339,7 +340,8 @@ fn start_remover() -> Option<mpsc::Sender<Removal>> {
 
 impl Backups {
     /// The backups in `folder`, the folder made and this program's lock taken.
-    /// Without a folder, or where it cannot be made, nothing is backed up.
+    /// Without a folder, where it cannot be made, or where no thread can be
+    /// started to remove backups, nothing is backed up.
     #[must_use]
     pub fn open(folder: Option<PathBuf>) -> Self {
         let started = SystemTime::now()
@@ -352,8 +354,13 @@ impl Backups {
         let lock = folder
             .as_ref()
             .and_then(|folder| take_lock(&folder.join(file_name(&own, LOCK_EXTENSION))).ok());
-        let folder = folder.filter(|_| lock.is_some());
-        let remover = folder.as_ref().and_then(|_| start_remover());
+        // Without a thread to remove them, nothing is written that could not
+        // be removed again: work thrown away is never offered.
+        let remover = folder
+            .as_ref()
+            .filter(|_| lock.is_some())
+            .and_then(|_| start_remover());
+        let folder = folder.filter(|_| remover.is_some());
         let backups = Self {
             folder,
             own,
@@ -905,6 +912,13 @@ mod tests {
     /// than it takes, so that a slow machine never fails a test.
     const PATIENCE: Duration = Duration::from_mins(1);
 
+    /// How long a test lets a thread run before it looks whether it waits.
+    const A_MOMENT: Duration = Duration::from_millis(50);
+
+    /// How long the end of the backups is let wait where a test makes it
+    /// give up.
+    const SHORT_WAIT: Duration = Duration::from_millis(50);
+
     fn saved() -> Saved {
         Saved {
             file_name: "invoice.pdf".to_owned(),
@@ -1231,7 +1245,7 @@ mod tests {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let closing = scope.spawn(|| backups.end_within(&session, long));
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(A_MOMENT);
             assert!(
                 !closing.is_finished(),
                 "did not wait for the backup written"
@@ -1246,7 +1260,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let ended = std::thread::scope(|scope| {
             scope
-                .spawn(|| backups.end_within(&session, Duration::from_millis(50)))
+                .spawn(|| backups.end_within(&session, SHORT_WAIT))
                 .join()
                 .ok()
         });

@@ -186,26 +186,43 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
 
     // The status the event loop names is not looked at: how the run ended is
     // what the watch saw.
-    // Command and Q on macOS ends the program without closing the window
-    // first: it is asked about as closing the window is, while the window is
-    // there to ask. An end the program asks for itself, with a code, is not;
-    // nor one after the last window is gone, which nothing could answer.
-    // However the program ends, the locks beside the draft files it held are
-    // removed, within a short wait: where a share hangs, the program ends
-    // without them, and the locks it leaves go stale.
-    let _status = app.run_return(|app, event| match event {
-        tauri::RunEvent::ExitRequested {
-            code: None, api, ..
-        } if !app.webview_windows().is_empty() && commands::keeps_open(app) => {
-            api.prevent_exit();
-        }
-        tauri::RunEvent::Exit => app.state::<drafting::lock::Locks>().let_go_all(),
-        _ => {}
-    });
+    let ending = watch.clone();
+    let _status = app.run_return(move |app, event| on_run_event(app, &event, &ending));
 
     Ok(if watch.web_view_lost() {
         Ending::WebViewLost
     } else {
         Ending::Closed
     })
+}
+
+/// What the program does on an event of its run.
+///
+/// Command and Q on macOS ends the program without closing the window first:
+/// it is asked about as closing the window is, while the window is there to
+/// ask. An end the program asks for itself, with a code, is not; nor one
+/// after the last window is gone, which nothing could answer.
+///
+/// However the program ends, the locks beside the draft files it held are
+/// removed, within a short wait: where a share hangs, the program ends
+/// without them, and the locks it leaves go stale. The backups end with it
+/// as well, also where no window was closed first, as by Command and Q on
+/// macOS: what was asked about before is saved or thrown away. Not where the
+/// user interface was lost: then the backups are the only copy of the work,
+/// and are offered at the next start.
+fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent, watch: &web_view::Watch) {
+    match event {
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } if !app.webview_windows().is_empty() && commands::keeps_open(app) => {
+            api.prevent_exit();
+        }
+        tauri::RunEvent::Exit => {
+            if !watch.web_view_lost() {
+                commands::end_backups(app);
+            }
+            app.state::<drafting::lock::Locks>().let_go_all();
+        }
+        _ => {}
+    }
 }
