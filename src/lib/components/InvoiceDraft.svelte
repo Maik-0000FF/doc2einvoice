@@ -1530,16 +1530,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * Closes the draft: nothing is shown any more, and the core lets go of
    * it, its backup with it. Its tab goes with it.
    *
-   * Not waited for: the core takes the request up on its main thread before
-   * any the window sends after it, so a file opened again right away is read
-   * anew.
+   * Answers once the core let go of it: the web view leaves open which of
+   * two requests comes first, so a file opened again right after waits for
+   * this, and is read anew. A core that cannot be reached is not waited for
+   * longer.
    */
-  export function close(): void {
-    if (shown !== undefined) {
-      closeDraft(shown.draft.id).catch(() => undefined);
-    }
+  export function close(): Promise<void> {
+    const closing =
+      shown === undefined ? Promise.resolve() : closeDraft(shown.draft.id).catch(() => undefined);
     saveFailure = undefined;
     shown = undefined;
+    return closing;
   }
 
   /** Writes the draft to another invoice standard; not while there is none or a change rests. */

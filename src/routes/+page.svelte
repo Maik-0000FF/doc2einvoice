@@ -122,7 +122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     save: (choose: boolean) => Promise<boolean>;
     saveQuietly: () => Promise<SaveAllResult>;
     changed: () => boolean;
-    close: () => void;
+    close: () => Promise<void>;
     add: (places: Addition) => Promise<void>;
   }
 
@@ -568,7 +568,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     void unlessLost(drafts, () => {
       for (const tab of closing) {
         if (tab.kind === 'draft') {
-          draftParts[tab.id]?.close();
+          // A file read after waits for the core to let go of this draft.
+          const letGo = draftParts[tab.id]?.close();
+          if (letGo !== undefined) {
+            void readInTurn(() => letGo);
+          }
         } else {
           checkParts[tab.id]?.close();
         }

@@ -570,13 +570,15 @@ pub fn remove(path: &Path) {
     }
 }
 
-/// How long the program waits at its end for the locks while another
-/// thread writes one, as on a share that hangs: it ends all the same then,
-/// and the locks it leaves go stale.
-const LET_GO_WAIT: Duration = Duration::from_secs(2);
+/// How long the program waits at its end, in all, for what it leaves behind:
+/// for a lock another thread is writing and for removing its locks, as on a
+/// share that hangs, and for removing the backups of the drafts it held. It
+/// ends all the same then; the locks it leaves go stale, and a backup left
+/// is offered again.
+pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
 
 /// How often it looks again meanwhile.
-const LET_GO_POLL: Duration = Duration::from_millis(20);
+pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 
 /// The locks this program holds, one for each draft file a draft held was
 /// opened from or saved to, except a draft opened read-only. Draft files are
@@ -674,6 +676,12 @@ impl Locks {
     /// written and for the removing, which is done apart so that a share
     /// that hangs does not keep the program from ending.
     pub fn let_go_all(&self) {
+        self.let_go_all_by(remove);
+    }
+
+    /// [`Self::let_go_all`] with `removing` removing each lock, so that a
+    /// test can make it hang.
+    fn let_go_all_by(&self, removing: fn(&Path)) {
         self.ended.store(true, Ordering::SeqCst);
         let until = Instant::now() + LET_GO_WAIT;
         let held = loop {
@@ -694,7 +702,7 @@ impl Locks {
         let (removed, done) = mpsc::channel();
         std::thread::spawn(move || {
             for path in held.keys() {
-                remove(path);
+                removing(path);
             }
             let _told = removed.send(());
         });
@@ -1178,6 +1186,29 @@ mod tests {
     }
 
     #[test]
+    fn the_program_ends_without_waiting_long_for_a_lock_being_removed() -> io::Result<()> {
+        /// Removing a lock on a share that hangs.
+        fn hanging(_: &Path) {
+            std::thread::sleep(LET_GO_WAIT * 3);
+        }
+        let (_folder, draft) = draft_in_folder()?;
+        let locks = Locks::default();
+        locks.keep(&BTreeSet::from([draft]), now_secs());
+        std::thread::scope(|scope| {
+            let ending = scope.spawn(|| locks.let_go_all_by(hanging));
+            let give_up = Instant::now() + LET_GO_WAIT * 2;
+            while !ending.is_finished() && Instant::now() < give_up {
+                std::thread::sleep(LET_GO_POLL);
+            }
+            assert!(
+                ending.is_finished(),
+                "did not end while removing a lock hung"
+            );
+        });
+        Ok(())
+    }
+
+    #[test]
     fn the_program_ends_without_waiting_long_for_a_lock_being_written() -> io::Result<()> {
         let (_folder, draft) = draft_in_folder()?;
         let now = now_secs();
@@ -1193,7 +1224,7 @@ mod tests {
             }
             assert!(
                 ending.is_finished(),
-                "ended while the lock was still written"
+                "did not end while the lock was still written"
             );
             drop(writing);
         });
