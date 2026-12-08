@@ -440,7 +440,7 @@ export const SAVE_FAILURE_TEXT: Readonly<Record<SaveFailure, MessageKey>> = {
 };
 
 /** Why saving all left a draft with changes unsaved, without asking. */
-export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere' | 'busy';
+export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
 
 /** What saving all came to for one draft. */
 export type SaveAllResult =
@@ -454,7 +454,6 @@ export const SAVE_ALL_SKIP_TEXT: Readonly<Record<SaveAllSkip, MessageKey>> = {
   noFile: 'app.saveAllNoFile',
   readOnly: 'app.saveAllReadOnly',
   changedElsewhere: 'app.saveAllChangedElsewhere',
-  busy: 'app.saveAllBusy',
 };
 
 /** What stands between the parts of what the status bar says once all drafts were saved. */

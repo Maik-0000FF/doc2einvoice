@@ -1417,7 +1417,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | The draft                                   | Comes to                  |
    * | ------------------------------------------- | ------------------------- |
    * | none, or without changes                    | unchanged                 |
-   * | kept busy by the window, with changes       | skipped: busy             |
    * | read-only                                   | skipped: read-only        |
    * | never saved, no draft file                  | skipped: no draft file    |
    * | its draft file changed elsewhere since      | skipped: changed on disk  |
@@ -1429,11 +1428,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   export async function saveQuietly(): Promise<SaveAllResult> {
     if (shown === undefined) {
       return { kind: 'unchanged' };
-    }
-    // Not saved while the window keeps the draft busy, as saving it alone is
-    // not; named as left where it has changes.
-    if (busy) {
-      return shown.draft.unsaved ? { kind: 'skipped', reason: 'busy' } : { kind: 'unchanged' };
     }
     await settle();
     const current = shownNow()?.draft;

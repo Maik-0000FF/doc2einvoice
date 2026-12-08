@@ -498,8 +498,18 @@ describe('saving all drafts', () => {
     await settled();
   }
 
+  /** The region the interface says things to assistive technology in. */
+  const announcer = (): Element | null => document.querySelector(`.${ANNOUNCER_CLASS}`);
+
+  // What one case said is not read as said in another, though the timers
+  // that take lines away may be faked.
+  beforeEach(() => {
+    announcer()?.replaceChildren();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
+    announcer()?.replaceChildren();
   });
 
   it('saves each draft with changes and a draft file, and names those left', async () => {
@@ -508,10 +518,8 @@ describe('saving all drafts', () => {
     expect(done).toEqual(['save 1']);
     expect(dialog()).toBeNull();
     await expect.poll(bar).toContain(savedAllText());
-    // Said to assistive technology as well.
-    await expect
-      .poll(() => document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? '')
-      .toContain(savedAllText());
+    // Said to assistive technology as well, as the line said last.
+    await expect.poll(() => announcer()?.lastElementChild?.textContent).toBe(savedAllText());
     // Another tab shown: what was said may not hold for it any more.
     await userEvent.keyboard('{Control>}{Tab}{/Control}');
     await settled();

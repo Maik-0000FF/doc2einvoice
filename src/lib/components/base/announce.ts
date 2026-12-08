@@ -15,8 +15,8 @@
 // |                                        | region they meet with its text     |
 // |                                        | already in it, they do not read    |
 // | a text said before that                | the region made then               |
-// | a text is said                         | given it as a line of its own on   |
-// |                                        | the next frame: readers read what  |
+// | a text is said                         | given it as a line of its own in a |
+// |                                        | task of its own: readers read what |
 // |                                        | is added, so the same text twice   |
 // |                                        | is read twice                      |
 // | two texts said one right after the     | both lines: the first is not       |
@@ -45,6 +45,9 @@ function regionOf(document: Document): HTMLElement {
     region.className = ANNOUNCER_CLASS;
     region.setAttribute('role', 'status');
     region.setAttribute('aria-live', 'polite');
+    // Only the line added is read, not the region anew: a status is atomic
+    // unless it says otherwise.
+    region.setAttribute('aria-atomic', 'false');
     document.body.append(region);
   }
   return region;
@@ -62,11 +65,13 @@ export function announce(text: string): void {
   if (typeof document === 'undefined') {
     return;
   }
-  const place = regionOf(document);
   const line = document.createElement('p');
-  requestAnimationFrame(() => {
+  // A task of its own, not a frame: frames stop while the window is hidden,
+  // and what was said meanwhile would come all at once when it is shown.
+  // The region is looked up then, in case it was made anew meanwhile.
+  setTimeout(() => {
     line.textContent = text;
-    place.append(line);
+    regionOf(document).append(line);
     setTimeout(() => {
       line.remove();
     }, ANNOUNCED_FOR_MS);

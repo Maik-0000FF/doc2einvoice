@@ -84,7 +84,6 @@
   "app.saveAllNoFile": "ohne Entwurfsdatei",
   "app.saveAllReadOnly": "schreibgeschützt",
   "app.saveAllChangedElsewhere": "auf dem Datenträger geändert",
-  "app.saveAllBusy": "gerade beschäftigt",
   "app.saveFailed": "Der Entwurf konnte nicht gespeichert werden: Die Datei ließ sich nicht schreiben. Die bisherige Datei ist unverändert.",
   "app.saveInternal": "Der Entwurf konnte nicht gespeichert werden: Das Speichern ist im Programm gescheitert. Die Eingaben bleiben erhalten.",
   "app.saveOpenElsewhere": "Der Entwurf wurde nicht gespeichert: Die gewählte Datei ist in einem anderen Tab geöffnet. Wählen Sie einen anderen Dateinamen oder schließen Sie zuerst den anderen Tab.",

@@ -84,7 +84,6 @@
   "app.saveAllNoFile": "no draft file",
   "app.saveAllReadOnly": "read-only",
   "app.saveAllChangedElsewhere": "changed on disk",
-  "app.saveAllBusy": "busy",
   "app.saveFailed": "The draft could not be saved: the file could not be written. The file before is unchanged.",
   "app.saveInternal": "The draft could not be saved: saving failed in the program. The entries are kept.",
   "app.saveOpenElsewhere": "The draft was not saved: the chosen file is open in another tab. Choose a different file name, or close the other tab first.",
