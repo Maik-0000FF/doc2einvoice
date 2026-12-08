@@ -1475,6 +1475,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /**
    * Closes the draft: nothing is shown any more, and the core lets go of
    * it, its backup with it. Its tab goes with it.
+   *
+   * Not waited for: the core takes the request up on its main thread before
+   * any the window sends after it, so a file opened again right away is read
+   * anew.
    */
   export function close(): void {
     if (shown !== undefined) {

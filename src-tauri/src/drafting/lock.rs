@@ -26,7 +26,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -598,10 +598,16 @@ const LET_GO_POLL: Duration = Duration::from_millis(20);
 /// |                                              | open without one    |
 /// | the program ends ([`Self::let_go_all`])      | all removed; none   |
 /// |                                              | written after       |
-/// | the program ends while a lock is written for | it ends after       |
-/// | longer than [`LET_GO_WAIT`]                  | waiting so long;    |
-/// |                                              | none written after, |
+/// | the program ends, nothing held               | ends at once        |
+/// | the program ends while a lock is written     | ends after waiting  |
+/// | (`keep` hangs on a share) for longer than    | so long; none       |
+/// | [`LET_GO_WAIT`]                              | written after,      |
 /// |                                              | those left go stale |
+/// | the program ends while removing a lock hangs | ends after waiting  |
+/// | for longer than what is left of              | so long; the        |
+/// | [`LET_GO_WAIT`]                              | removing goes on    |
+/// |                                              | apart, those left   |
+/// |                                              | go stale            |
 ///
 /// A lock in a file holds only as far as the file system lets a look and a
 /// write be one step, which a plain or shared file system does not: whether
@@ -664,24 +670,35 @@ impl Locks {
     }
 
     /// Removes every lock held, and writes none from now on: the program
-    /// ends. Waits no longer than [`LET_GO_WAIT`] for a lock being written.
+    /// ends. Waits no longer than [`LET_GO_WAIT`] in all, for a lock being
+    /// written and for the removing, which is done apart so that a share
+    /// that hangs does not keep the program from ending.
     pub fn let_go_all(&self) {
         self.ended.store(true, Ordering::SeqCst);
         let until = Instant::now() + LET_GO_WAIT;
-        let mut holding = loop {
+        let held = loop {
             match self.holding.try_lock() {
-                Ok(holding) => break holding,
-                Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+                Ok(mut holding) => break std::mem::take(&mut holding.held),
+                Err(TryLockError::Poisoned(poisoned)) => {
+                    break std::mem::take(&mut poisoned.into_inner().held);
+                }
                 Err(TryLockError::WouldBlock) if Instant::now() < until => {
                     std::thread::sleep(LET_GO_POLL);
                 }
                 Err(TryLockError::WouldBlock) => return,
             }
         };
-        for path in holding.held.keys() {
-            remove(path);
+        if held.is_empty() {
+            return;
         }
-        holding.held.clear();
+        let (removed, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            for path in held.keys() {
+                remove(path);
+            }
+            let _told = removed.send(());
+        });
+        let _waited = done.recv_timeout(until.saturating_duration_since(Instant::now()));
     }
 
     fn has_ended(&self) -> bool {
@@ -1166,14 +1183,20 @@ mod tests {
         let now = now_secs();
         let locks = Locks::default();
         locks.keep(&BTreeSet::from([draft.clone()]), now);
-        let started = Instant::now();
         std::thread::scope(|scope| {
+            // Another thread writes a lock and does not come back.
             let writing = locks.holding();
-            scope.spawn(|| locks.let_go_all());
-            std::thread::sleep(LET_GO_WAIT + LET_GO_WAIT);
+            let ending = scope.spawn(|| locks.let_go_all());
+            let give_up = Instant::now() + LET_GO_WAIT * 3;
+            while !ending.is_finished() && Instant::now() < give_up {
+                std::thread::sleep(LET_GO_POLL);
+            }
+            assert!(
+                ending.is_finished(),
+                "ended while the lock was still written"
+            );
             drop(writing);
         });
-        assert!(started.elapsed() < LET_GO_WAIT * 3);
         // It ended without removing the lock, which goes stale; none is
         // written after.
         locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);

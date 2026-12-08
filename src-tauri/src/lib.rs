@@ -180,7 +180,9 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
     // first: it is asked about as closing the window is, while the window is
     // there to ask. An end the program asks for itself, with a code, is not;
     // nor one after the last window is gone, which nothing could answer.
-    // However the program ends, the locks beside the draft files it held go.
+    // However the program ends, the locks beside the draft files it held are
+    // removed, within a short wait: where a share hangs, the program ends
+    // without them, and the locks it leaves go stale.
     let _status = app.run_return(|app, event| match event {
         tauri::RunEvent::ExitRequested {
             code: None, api, ..

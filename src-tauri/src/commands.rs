@@ -330,17 +330,27 @@ pub fn discard_backup(app: AppHandle, id: String) {
 /// Lets go of the draft named: its tab was closed. Nothing of it is kept,
 /// its backup neither. A draft not held is left as it is.
 ///
-/// The draft is let go at once, before any request the window sends after:
-/// a file opened again right after its tab was closed is read anew, not
-/// answered with the tab just closed. Its backup and its lock are removed
-/// off the event loop, so that a draft file on a slow share does not hold up
-/// the window.
+/// | Done right after the tab was closed          | Comes of it           |
+/// | -------------------------------------------- | --------------------- |
+/// | its file opened again                        | read anew: the draft  |
+/// |                                              | was let go before     |
+/// | the program ends                             | its backup is gone:   |
+/// |                                              | the work thrown away  |
+/// |                                              | is not offered again  |
+/// | the draft file lies on a share that hangs    | the window goes on:   |
+/// |                                              | only the lock waits   |
+///
+/// A command without `async` runs on the main thread, one after the other
+/// as the window sends them: the backup is stopped and the draft let go
+/// before any later request of the window is taken up. The backup lies in
+/// the data folder of the program; only the lock beside the draft file,
+/// which may lie on a share, is removed apart.
 #[tauri::command]
 pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
+    app.state::<Backups>().stop(id);
     app.state::<DraftSession>().let_go(id);
     drop(tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Backups>().stop(id);
         keep_locks(&app);
     }));
 }
