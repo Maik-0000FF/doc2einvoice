@@ -14,7 +14,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
@@ -278,18 +278,52 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
 
 /// Ends what the program leaves behind as it ends, by the window closed or
 /// otherwise: the locks beside the draft files held are let go and the
-/// backups end ([`end_backups`]) at the same time, so that each has the whole
-/// wait of the end ([`EndBy`]) and neither goes without where the other took
-/// it. Asked again, as by the end of the run after the window closed,
-/// neither waits again.
+/// backups end (`end_backups`) at the same time (`at_once`), so that each
+/// has the whole wait of the end ([`EndBy`]) and neither goes without where
+/// the other took it. Asked again, as by the end of the run after the window
+/// closed, neither waits again.
 pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
     let until = app.state::<EndBy>().until();
     let locks = app.state::<lock::Locks>();
     let locks = locks.inner();
+    at_once(|| locks.let_go_all(until), || end_backups(app));
+}
+
+/// Does `apart` on a thread of its own while `here` is done on this one, and
+/// returns once both are done: each has the whole time it is given, and
+/// neither goes without where the other takes it all.
+///
+/// | Meanwhile                      | Done                                  |
+/// | ------------------------------ | ------------------------------------- |
+/// | both quick                     | both                                  |
+/// | `here` takes its whole time    | `apart` all the same, meanwhile       |
+/// | `apart` takes its whole time   | `here` all the same, meanwhile        |
+/// | no thread can be started       | `apart`, then `here`, on this thread: |
+/// |                                | one after the other, but both         |
+/// | `apart` fails in the program   | `here` all the same                   |
+fn at_once(apart: impl FnOnce() + Send, here: impl FnOnce()) {
+    let waiting = Mutex::new(Some(apart));
+    let take = || {
+        waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    };
     std::thread::scope(|scope| {
-        let letting_go = scope.spawn(|| locks.let_go_all(until));
-        end_backups(app);
-        let _let_go = letting_go.join();
+        let started = std::thread::Builder::new().spawn_scoped(scope, || {
+            if let Some(apart) = take() {
+                apart();
+            }
+        });
+        if started.is_err()
+            && let Some(apart) = take()
+        {
+            apart();
+        }
+        here();
+        if let Ok(started) = started {
+            let _done = started.join();
+        }
     });
 }
 
@@ -364,8 +398,8 @@ fn at_end(standing: Ending) -> AtEnd {
 
 /// When the program ends at the latest, once its end began: the backups
 /// and the locks, let go at the same time ([`end_program`]), are waited for
-/// until then, in all, not each for a while of its own after the other
-/// ([`lock::LET_GO_WAIT`]).
+/// until then, in all, not each for a while of its own after the other. The
+/// whole wait is [`lock::LET_GO_WAIT`] long.
 #[derive(Debug, Default)]
 pub struct EndBy(OnceLock<Instant>);
 
@@ -381,7 +415,7 @@ impl EndBy {
 /// the removals handed on, as of a tab closed right before, no longer than
 /// [`EndBy`] says, so that a data folder that hangs does not keep it open. A
 /// backup not removed in time is offered again at the next start.
-pub fn end_backups<R: Runtime>(app: &AppHandle<R>) {
+fn end_backups<R: Runtime>(app: &AppHandle<R>) {
     let backups = app.state::<Backups>();
     let session = app.state::<DraftSession>();
     let drafts = if !session.holds() {
@@ -1322,13 +1356,14 @@ pub async fn copy_text(app: AppHandle, text: String) -> bool {
 mod tests {
     use std::io;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
 
     use super::{
         AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
-        preview, status, with_draft_extension,
+        at_once, preview, status, with_draft_extension,
     };
 
     // The table of at_end, row by row.
@@ -1355,6 +1390,39 @@ mod tests {
         );
         assert_eq!(at(false, false, Drafts::Answered), AtEnd::End, "answered");
         assert_eq!(at(false, false, Drafts::None), AtEnd::End, "none held");
+    }
+
+    /// How long a side of `at_once` waits at most for the other.
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    /// Waits until `flag` is set, `PATIENCE` at most; answers whether it was.
+    fn waited_for(flag: &AtomicBool) -> bool {
+        let until = Instant::now() + PATIENCE;
+        while !flag.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(crate::drafting::lock::LET_GO_POLL);
+        }
+        flag.load(Ordering::SeqCst)
+    }
+
+    // Each side is done while the other waits for it: one after the other,
+    // the first would wait in vain.
+    #[test]
+    fn either_is_done_while_the_other_takes_its_whole_time() {
+        let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (mut here_saw, mut apart_saw) = (false, false);
+        at_once(
+            || apart_done.store(true, Ordering::SeqCst),
+            || here_saw = waited_for(&apart_done),
+        );
+        assert!(
+            here_saw,
+            "the locks were not let go while the backups waited"
+        );
+        at_once(
+            || apart_saw = waited_for(&here_done),
+            || here_done.store(true, Ordering::SeqCst),
+        );
+        assert!(apart_saw, "the backups did not end while the locks waited");
     }
 
     // The backups and the locks wait until one moment, not each a while.
