@@ -565,7 +565,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const closing = tabs.list.filter((tab) => ids.includes(tab.id));
     const drafts = closing.filter((tab) => tab.kind === 'draft').map((tab) => tab.id);
     void unlessLost(drafts, () => {
-      notice = undefined;
+      dismissNotice();
       for (const tab of closing) {
         if (tab.kind === 'draft') {
           // A file read after waits for the core to let go of this draft.
@@ -734,19 +734,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * meanwhile does not: the notice may stand beside it for its few seconds.
    */
   function notify(told: SavedAll): void {
-    clearTimeout(noticeTimer);
+    dismissNotice();
     notice = told;
-    announce(told.parts.map(said).join(SAVED_ALL_SEPARATOR));
-    noticeTimer = setTimeout(() => {
-      notice = undefined;
-    }, SAVED_ALL_NOTICE_MS);
+    announce(noticeText(told));
+    noticeTimer = setTimeout(dismissNotice, SAVED_ALL_NOTICE_MS);
+  }
+
+  /** The text of a notice, as the status bar shows it and a reader says it. */
+  function noticeText(told: SavedAll): string {
+    return told.parts.map(said).join(SAVED_ALL_SEPARATOR);
+  }
+
+  /** Takes the notice away, and its time with it. */
+  function dismissNotice(): void {
+    clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+    notice = undefined;
   }
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   // A window let go leaves no notice to come.
-  onDestroy(() => {
-    clearTimeout(noticeTimer);
-  });
+  onDestroy(dismissNotice);
 
   // Another tab shown takes the notice away.
   let noticedTab: number | undefined;
@@ -754,7 +762,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const shownTab = active?.id;
     if (shownTab !== noticedTab) {
       noticedTab = shownTab;
-      notice = undefined;
+      dismissNotice();
     }
   });
 
@@ -768,7 +776,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function act(action: AppAction): void {
-    notice = undefined;
+    dismissNotice();
     switch (action) {
       case 'start':
         startAsked = true;
@@ -928,7 +936,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {@const status = barStatus}
       <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
         {#if notice !== undefined}
-          <span>{notice.parts.map(said).join(SAVED_ALL_SEPARATOR)}</span>
+          <span>{noticeText(notice)}</span>
         {/if}
         {#if status !== undefined}
           {#if status.problems.length > 0}

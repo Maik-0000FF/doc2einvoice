@@ -44,6 +44,7 @@ import { followKeyboard } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
+import { ANNOUNCER_CLASS } from '#lib/components/base/announce.ts';
 import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
@@ -467,7 +468,7 @@ describe('saving all drafts', () => {
   const bar = (): string => document.querySelector('footer')?.textContent ?? '';
 
   /** What saving all says of the drafts opened by `openThree`. */
-  const SAID = (): string =>
+  const savedAllText = (): string =>
     [
       i18n.t('app.saveAllSaved', { names: 'first.d2e' }),
       i18n.t('app.saveAllSkipped', { skipped: 1, reasons: i18n.t('app.saveAllNoFile') }),
@@ -506,18 +507,24 @@ describe('saving all drafts', () => {
     await saveAll();
     expect(done).toEqual(['save 1']);
     expect(dialog()).toBeNull();
-    await expect.poll(bar).toContain(SAID());
+    await expect.poll(bar).toContain(savedAllText());
+    // Said to assistive technology as well.
+    await expect
+      .poll(() => document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? '')
+      .toContain(savedAllText());
     // Another tab shown: what was said may not hold for it any more.
     await userEvent.keyboard('{Control>}{Tab}{/Control}');
     await settled();
-    expect(bar()).not.toContain(SAID());
+    expect(bar()).not.toContain(savedAllText());
   });
 
   it('says it for a while, and a second time for the while anew', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     await openThree();
+    // Only the timers of the notice are faked, once the drafts are open; the
+    // real time that passes meanwhile is far less than half its while.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     await saveAll();
-    await expect.poll(bar).toContain(SAID());
+    await expect.poll(bar).toContain(savedAllText());
     vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2);
     await saveAll();
     // The second says only what is left: the first draft is saved now.
@@ -525,7 +532,7 @@ describe('saving all drafts', () => {
       skipped: 1,
       reasons: i18n.t('app.saveAllNoFile'),
     });
-    await expect.poll(bar).not.toContain(SAID());
+    await expect.poll(bar).not.toContain(savedAllText());
     // The first while is over; the second is not.
     vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2 + 1);
     await settled();
