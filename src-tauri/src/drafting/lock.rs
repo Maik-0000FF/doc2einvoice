@@ -593,21 +593,39 @@ pub enum Took {
 /// |                                              | nothing stood     |
 /// | a lock left behind, changed when read again  | held: another     |
 /// |                                              | window took it    |
-/// | a link, or the folder gone                   | the error         |
-/// | a failure while writing                      | the error; what   |
+/// | a link, or the folder gone, or writing       | held where        |
+/// | refused, as a folder that may not be written | [`holder`] says   |
+/// | to or a share that makes no file in one step | another window    |
+/// |                                              | holds it; else    |
+/// |                                              | the error         |
+/// | a failure while writing                      | the same; what    |
 /// |                                              | was begun is      |
 /// |                                              | taken away        |
 ///
 /// Writing only where nothing stands is one step on a local disk; over NFS
 /// from version 3 and over SMB the protocols promise it, though a server
-/// may not keep that promise. Between reading a lock left behind again and
-/// removing it, another window that takes it is not told apart: a plain file
-/// system offers no step that looks and removes at once.
+/// may not keep that promise. A folder a sync service keeps alike on several
+/// computers brings another computer's lock only later, if at all: two
+/// computers may take one draft file there. Between
+/// reading a lock left behind again and removing it, another window that
+/// takes it is not told apart: a plain file system offers no step that looks
+/// and removes at once. On a share whose clock is wrong by more than
+/// [`STALE_SECS`], a lock just being written, read unfinished, is taken for
+/// one left behind.
 ///
 /// # Errors
 ///
 /// Why the lock was not written.
 pub fn take(path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
+    taking(path, lock, now).or_else(|error| match holder(path, now) {
+        Holder::Elsewhere(held) => Ok(Took::Held(held)),
+        Holder::Nobody | Holder::Mine(_) => Err(error),
+    })
+}
+
+/// [`take`] before a failure is looked at again: the steps, each ending in
+/// the error where it fails.
+fn taking(path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
     let place = lock_path(path);
     if let Some(unfit) = unfit_place(&place) {
         return Err(unfit);
@@ -671,6 +689,11 @@ pub const LET_GO_WAIT: Duration = Duration::from_secs(2);
 
 /// How often it looks again meanwhile.
 pub const LET_GO_POLL: Duration = Duration::from_millis(20);
+
+/// How long a draft file opened or saved to waits for the table of locks
+/// held, while the locks are written again: long enough for a local disk,
+/// short enough that a share that hangs does not hold up the window.
+pub const TAKE_WAIT: Duration = Duration::from_millis(500);
 
 /// The locks this program holds, one for each draft file a draft held was
 /// opened from or saved to, except a draft opened read-only. Draft files are
@@ -778,8 +801,18 @@ impl Locks {
     /// opened from it or saved to it ([`take`]), and holds it from then.
     /// Answers whether another window holds it; failing to write the lock,
     /// or a program that ends, never keeps the draft file from opening.
+    ///
+    /// The table of locks held is waited for no longer than [`TAKE_WAIT`],
+    /// as it is held while the locks are written again, which a share that
+    /// hangs keeps waiting: then whether another window holds the file is
+    /// only looked at, and its lock written as the locks are kept next.
     pub fn take(&self, path: &Path, now: u64) -> Took {
-        let mut holding = self.holding();
+        let Some(mut holding) = self.holding_until(Instant::now() + TAKE_WAIT) else {
+            return match holder(path, now) {
+                Holder::Elsewhere(held) => Took::Held(held),
+                Holder::Nobody | Holder::Mine(_) => Took::Taken,
+            };
+        };
         if self.has_ended() {
             return Took::Taken;
         }
@@ -793,6 +826,22 @@ impl Locks {
             Ok(Took::Taken) | Err(_) => {
                 holding.held.entry(path.to_path_buf()).or_insert(now);
                 Took::Taken
+            }
+        }
+    }
+
+    /// The table of locks held, waited for until `until` at most; also after
+    /// a thread failed while it held it, as no work is done under it that
+    /// could leave it half changed.
+    fn holding_until(&self, until: Instant) -> Option<MutexGuard<'_, Holding>> {
+        loop {
+            match self.holding.try_lock() {
+                Ok(holding) => return Some(holding),
+                Err(TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+                Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(LET_GO_POLL);
+                }
+                Err(TryLockError::WouldBlock) => return None,
             }
         }
     }
@@ -811,18 +860,11 @@ impl Locks {
     /// that a test can stand for a system that starts none.
     fn let_go_all_by(&self, until: Instant, starts: bool, removing: fn(&Path)) {
         self.ended.store(true, Ordering::SeqCst);
-        let held = loop {
-            match self.holding.try_lock() {
-                Ok(mut holding) => break std::mem::take(&mut holding.held),
-                Err(TryLockError::Poisoned(poisoned)) => {
-                    break std::mem::take(&mut poisoned.into_inner().held);
-                }
-                Err(TryLockError::WouldBlock) if Instant::now() < until => {
-                    std::thread::sleep(LET_GO_POLL);
-                }
-                Err(TryLockError::WouldBlock) => return,
-            }
+        let Some(mut holding) = self.holding_until(until) else {
+            return;
         };
+        let held = std::mem::take(&mut holding.held);
+        drop(holding);
         if held.is_empty() {
             return;
         }
@@ -1485,6 +1527,63 @@ mod tests {
         )?;
         assert_eq!(take(&draft, &later, now)?, Took::Taken);
         assert_eq!(read(&draft), Some(later));
+        Ok(())
+    }
+
+    #[test]
+    fn something_unreadable_and_old_is_taken_over() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let garbled = lock_path(&draft);
+        fs::write(&garbled, b"{garbled")?;
+        let long_ago = SystemTime::now() - Duration::from_secs(STALE_SECS * 2);
+        File::options()
+            .write(true)
+            .open(&garbled)?
+            .set_modified(long_ago)?;
+        let mine = Lock::mine(now);
+        assert_eq!(take(&draft, &mine, now)?, Took::Taken);
+        assert_eq!(read(&draft), Some(mine));
+        Ok(())
+    }
+
+    #[test]
+    fn a_lock_not_written_is_held_where_another_window_holds_it() -> io::Result<()> {
+        let (folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        // The folder gone: nobody holds it, the error.
+        let gone = folder.path().join("gone").join(DRAFT);
+        assert!(take(&gone, &Lock::mine(now), now).is_err());
+        // Something else but a file at the place of the lock, written just
+        // now: held by one not known, not written over.
+        fs::create_dir(lock_path(&draft))?;
+        assert_eq!(take(&draft, &Lock::mine(now), now)?, Took::Held(None));
+        assert!(lock_path(&draft).is_dir());
+        Ok(())
+    }
+
+    #[test]
+    fn the_window_only_looks_where_the_table_of_locks_is_held_long() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let other = elsewhere(Lock::mine(now));
+        write(&draft, &other)?;
+        std::thread::scope(|scope| {
+            // Another thread writes the locks again on a share that hangs.
+            let writing = locks.holding();
+            let taking = scope.spawn(|| locks.take(&draft, now));
+            let taken = taking.join().ok();
+            drop(writing);
+            assert_eq!(taken, Some(Took::Held(Some(other.clone()))));
+        });
+        // Nobody holds it: answered as taken, written as the locks are kept.
+        fs::remove_file(lock_path(&draft))?;
+        let writing = locks.holding();
+        let taken = std::thread::scope(|scope| scope.spawn(|| locks.take(&draft, now)).join().ok());
+        drop(writing);
+        assert_eq!(taken, Some(Took::Taken));
+        assert_eq!(read(&draft), None, "written without the table");
         Ok(())
     }
 

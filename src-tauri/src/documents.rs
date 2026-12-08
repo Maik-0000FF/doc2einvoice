@@ -47,14 +47,28 @@ impl DocumentId {
 }
 
 /// The path a file is told apart by: with links followed and `.` and `..`
-/// gone, so that two ways to the same file name it alike. A path that cannot
-/// be followed, as of a file not written yet, is taken as it is, made
-/// absolute where it can be.
+/// gone, so that two ways to the same file name it alike, before it is
+/// written and after.
+///
+/// | The path                                  | Told apart by               |
+/// | ----------------------------------------- | --------------------------- |
+/// | of a file that is there                   | the file, links followed    |
+/// | of a file not written yet, in a folder    | the folder, links followed, |
+/// | that is there                             | with the name of the file:  |
+/// |                                           | the same once it is written |
+/// | of a file in a folder that is not there,  | as it is, made absolute     |
+/// | or with no name of a file                 | where it can be             |
 #[must_use]
 pub fn normalized(path: &Path) -> PathBuf {
-    path.canonicalize()
-        .or_else(|_| std::path::absolute(path))
-        .unwrap_or_else(|_| path.to_path_buf())
+    if let Ok(followed) = path.canonicalize() {
+        return followed;
+    }
+    if let (Some(folder), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(folder) = folder.canonicalize()
+    {
+        return folder.join(name);
+    }
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Whether two paths lead to the same file, as [`normalized`] tells them.
@@ -70,7 +84,23 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{DocumentId, same_file};
+    use super::{DocumentId, normalized, same_file};
+
+    // The table of normalized, row by row.
+    #[test]
+    fn a_file_is_told_apart_alike_before_it_is_written_and_after() -> io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("inner");
+        fs::create_dir(&inner)?;
+        let roundabout = inner.join("..").join("inner").join("new.d2e");
+        let before = normalized(&roundabout);
+        fs::write(inner.join("new.d2e"), b"")?;
+        assert_eq!(before, normalized(&roundabout));
+        assert_eq!(before, inner.canonicalize()?.join("new.d2e"));
+        let nowhere = folder.path().join("gone").join("new.d2e");
+        assert_eq!(normalized(&nowhere), nowhere);
+        Ok(())
+    }
 
     #[test]
     fn every_document_is_named_once() {

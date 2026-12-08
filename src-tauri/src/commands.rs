@@ -487,11 +487,14 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
         move || {
             let switched_on = app.state::<SettingsStore>().settings().auto_backup;
             let now = lock::now_secs();
+            let locks = app.state::<Locks>();
+            // The lock of the draft file it was saved to is taken in one step,
+            // as where a draft file is opened.
             let outcome = app.state::<Backups>().recover(
                 &app.state::<DraftSession>(),
                 &id,
                 switched_on,
-                |path| matches!(lock::holder(&normalized(path), now), Holder::Elsewhere(_)),
+                |path| matches!(locks.take(&normalized(path), now), Took::Held(_)),
             );
             keep_locks(&app);
             outcome
@@ -749,8 +752,9 @@ pub async fn save_draft(
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
                 app.state::<Backups>().draft_saved(id);
-                keep_locks(&app);
             }
+            // Saved, the lock taken is kept; not saved, it goes at once.
+            keep_locks(&app);
             outcome
         },
         SAVE_LOST,
