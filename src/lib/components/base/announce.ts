@@ -24,6 +24,8 @@
 // | drafts saved                           |                                    |
 // | a line said `ANNOUNCED_FOR_MS` before  | taken away: the region does not    |
 // |                                        | grow                               |
+// | the region gone when a line comes, as  | made anew; the line comes a task   |
+// | after the page was loaded again        | later, so that it is read          |
 // | the page has no document (tests        | nothing                            |
 // | without one)                           |                                    |
 
@@ -66,14 +68,34 @@ export function announce(text: string): void {
     return;
   }
   const line = document.createElement('p');
-  // A task of its own, not a frame: frames stop while the window is hidden,
-  // and what was said meanwhile would come all at once when it is shown.
-  // The region is looked up then, in case it was made anew meanwhile.
+  line.textContent = text;
+  // The region is made now where it is not there, so that readers know it
+  // before the line comes. A task of its own, not a frame: frames stop while
+  // the window is hidden, timers are only slowed down, so what was said
+  // meanwhile does not come all at once when it is shown.
+  regionOf(document);
   setTimeout(() => {
-    line.textContent = text;
-    regionOf(document).append(line);
-    setTimeout(() => {
-      line.remove();
-    }, ANNOUNCED_FOR_MS);
+    say(line);
   });
+}
+
+/**
+ * Puts a line into the region, and takes it away after `ANNOUNCED_FOR_MS`.
+ * Where the region had to be made anew meanwhile, as after the page was
+ * loaded again, the line comes a task later: a line that comes with its
+ * region is not read.
+ */
+function say(line: HTMLElement): void {
+  const known = region?.isConnected === true;
+  const place = regionOf(document);
+  if (!known) {
+    setTimeout(() => {
+      say(line);
+    });
+    return;
+  }
+  place.append(line);
+  setTimeout(() => {
+    line.remove();
+  }, ANNOUNCED_FOR_MS);
 }

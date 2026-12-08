@@ -184,7 +184,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     expect(mark()).toBe('taken');
     expect([field().selectionStart, field().selectionEnd]).toEqual([NEW.length, NEW.length]);
-    expect(lastSaid()).toBe(TAKEN);
+    await expect.poll(lastSaid).toBe(TAKEN);
   });
 
   it('ticks without selecting where leaving the field reported a value taken', async () => {
@@ -267,7 +267,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    expect(lastSaid()).toBe(TAKEN);
+    await expect.poll(lastSaid).toBe(TAKEN);
   });
 
   it('reports nothing as given up at Escape while it waits and nothing was typed', async () => {
