@@ -87,6 +87,14 @@ describe('OpenElsewhereQuestion', () => {
     expect(text).not.toContain('OFFICE-PC ()');
   });
 
+  it('says so in its language where the computer has no name', () => {
+    asked = { ...HOLDER, host: '' };
+    flushSync();
+    expect(dialog()?.textContent ?? '').toContain(
+      i18n.t('draft.elsewhere.who', { host: i18n.t('draft.elsewhere.unnamedHost'), user: 'clerk' }),
+    );
+  });
+
   it.each<[string, OpenElsewhereAnswer]>([
     ['draft.elsewhere.readOnly', 'readOnly'],
     ['draft.elsewhere.anyway', 'anyway'],

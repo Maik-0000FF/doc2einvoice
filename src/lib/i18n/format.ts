@@ -67,7 +67,7 @@ export function breakablePath(path: string): string {
 const EXTENSION_SEPARATOR = '.';
 
 /**
- * The name of a file without its extension: what follows its last dot.
+ * The name of a file without its extension: what precedes its last dot.
  *
  * | Name             | Result                               |
  * | ---------------- | ------------------------------------ |

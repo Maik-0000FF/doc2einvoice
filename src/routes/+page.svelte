@@ -1,6 +1,4 @@
 <!--
-  // | open        | the question whether to open it read-only, anyway or   |
-  // | elsewhere   | not; the answer is read like any file asked for        |
 SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->

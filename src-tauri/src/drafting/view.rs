@@ -708,6 +708,9 @@ pub enum SaveFailure {
     /// Another draft held was opened from the file or saved to it last: two
     /// tabs would hold one file.
     OpenElsewhere,
+    /// Another window, here or on another computer, holds the file chosen
+    /// open: its work is not saved over.
+    HeldElsewhere,
     /// Saving failed for a reason that lies in the program.
     Internal,
 }

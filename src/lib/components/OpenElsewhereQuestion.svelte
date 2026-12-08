@@ -34,10 +34,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   // Who holds the file: the computer, with the user where the lock names one.
+  // A computer without a name is said so in the language shown.
+  const host = $derived(
+    asked?.host === '' ? i18n.t('draft.elsewhere.unnamedHost') : (asked?.host ?? ''),
+  );
   const who = $derived(
     asked === undefined || asked.user === ''
-      ? (asked?.host ?? '')
-      : i18n.t('draft.elsewhere.who', { host: asked.host, user: asked.user }),
+      ? host
+      : i18n.t('draft.elsewhere.who', { host, user: asked.user }),
   );
 
   function answer(given: OpenElsewhereAnswer): void {
