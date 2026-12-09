@@ -506,7 +506,6 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
             for path in taken.into_inner() {
                 locks.settle(&path);
             }
-            keep_locks(&app);
             outcome
         },
         DRAFT_LOST,
@@ -551,13 +550,15 @@ pub fn discard_backup(app: AppHandle, id: String) {
 /// requests of the window comes first is left open by the web view, so the
 /// window has the next reading of a file wait for the closing.
 #[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
 pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
     app.state::<Backups>().stop_soon(id);
     app.state::<DraftSession>().let_go(id);
-    drop(tauri::async_runtime::spawn_blocking(move || {
-        keep_locks(&app);
-    }));
+    app.state::<Locks>().wake();
 }
 
 /// Closes the window that asks, the same way the close button of its frame
@@ -765,7 +766,6 @@ pub async fn save_draft(
             }
             // Saved, the lock taken is kept; not saved, it goes at once.
             app.state::<Locks>().settle(&normalized(&path));
-            keep_locks(&app);
             outcome
         },
         SAVE_LOST,
@@ -1094,7 +1094,6 @@ fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOu
         };
         note_opened(app, kind, path);
         app.state::<Locks>().settle(&normalized(path));
-        keep_locks(app);
     }
     outcome
 }
@@ -1153,9 +1152,10 @@ pub async fn answer_open_elsewhere(
 }
 
 /// Holds a lock beside each draft file a draft held may be saved to, and
-/// none beside another ([`Locks::keep`]). Called every
-/// [`backup::TICK`](crate::drafting::backup::TICK) and whenever a draft is
-/// opened, saved or closed.
+/// none beside another ([`Locks::keep`]). Called only by the thread that keeps
+/// the locks, every [`backup::TICK`](crate::drafting::backup::TICK) and at
+/// once when it is woken ([`Locks::wake`]), as a draft is opened, saved or
+/// closed: a share that hangs never holds up the window.
 pub fn keep_locks<R: Runtime>(app: &AppHandle<R>) {
     app.state::<Locks>()
         .keep(&app.state::<DraftSession>().lockable(), lock::now_secs());
@@ -1224,7 +1224,7 @@ pub async fn release_documents(app: AppHandle) {
             app.state::<DraftSession>().let_go_all();
             app.state::<CheckSession>().let_go_all();
             app.state::<AskedOpens>().forget_all();
-            keep_locks(&app);
+            app.state::<Locks>().wake();
         },
         (),
     )
