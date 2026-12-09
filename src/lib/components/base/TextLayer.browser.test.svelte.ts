@@ -48,8 +48,10 @@ const TEXT: PageText = {
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 
-/** Lays the text of the tests over a page shown `scale` pixels to a point,
- * once its words are measured in the font of the layer. */
+/**
+ * Lays the text of the tests over a page shown `scale` pixels to a point,
+ * once its words are measured in the font of the layer.
+ */
 async function draw(scale: number): Promise<HTMLElement> {
   target = document.createElement('div');
   target.style.position = 'relative';
