@@ -1390,7 +1390,7 @@ mod tests {
         // only the one handed on once written takes what was written.
         let looked = std::sync::Barrier::new(2);
         let stopped = std::sync::Barrier::new(2);
-        let wrote = std::thread::scope(|scope| {
+        let outcome = std::thread::scope(|scope| {
             let writing = scope.spawn(|| {
                 backups.unless_stopped(id, || {
                     looked.wait();
@@ -1406,7 +1406,7 @@ mod tests {
             stopped.wait();
             (first_done, writing.join().ok())
         });
-        let (first_done, wrote) = wrote;
+        let (first_done, wrote) = outcome;
         assert!(first_done, "the first removal is done");
         assert_eq!(wrote, Some(false));
         assert!(backups.removed(PATIENCE));
