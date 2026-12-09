@@ -410,6 +410,7 @@ mod tests {
                 right: left + FONT,
                 baseline,
                 font_size: FONT,
+                extent: None,
             }],
         }
     }

@@ -42,6 +42,7 @@ use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
+use crate::drafting::text::PageText;
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
     OpenElsewhereAnswer, SaveFailure, SaveOutcome,
@@ -521,6 +522,24 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
 )]
 pub fn discard_backup(app: AppHandle, id: String) {
     app.state::<Backups>().discard(&id);
+}
+
+/// The text of a page of the draft named, counted from 0, to lay over the
+/// drawn page so that it can be selected; asked for the pages in view only.
+/// None for a draft not held, or a page it does not have; a page without
+/// text has no lines.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+#[must_use]
+pub fn page_text(app: AppHandle, draft: u64, page: usize) -> Option<PageText> {
+    app.state::<DraftSession>()
+        .change(DocumentId::from_number(draft), |held| {
+            held.text.get(page).cloned()
+        })
+        .flatten()
 }
 
 /// Lets go of the draft named: its tab was closed. Nothing of it is kept,

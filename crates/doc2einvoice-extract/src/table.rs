@@ -311,6 +311,7 @@ pub mod printed {
                     right,
                     baseline,
                     font_size: FONT,
+                    extent: None,
                 };
                 at = right + GAP;
                 word

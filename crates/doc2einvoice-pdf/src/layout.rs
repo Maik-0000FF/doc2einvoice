@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 
-use crate::glyph::{Glyph, Page};
+use crate::glyph::{Extent, Glyph, Page};
 
 /// Characters whose baselines are at most this far apart stand on one line.
 const SAME_LINE_EM: f64 = 0.25;
@@ -77,6 +77,9 @@ pub struct Word {
     pub baseline: f64,
     /// Size of the largest font in the word.
     pub font_size: f64,
+    /// How far the fonts of its characters reach above and below the
+    /// baseline, all of them together; none where no font says.
+    pub extent: Option<Extent>,
 }
 
 /// Words on one baseline that no column gap separates. Never empty.
@@ -336,8 +339,13 @@ fn lines(glyphs: Vec<&Glyph>) -> (Vec<Line>, usize) {
                 right: glyph.x,
                 baseline: glyph.y,
                 font_size: glyph.font_size,
+                extent: None,
             });
             word.text.push_str(&visible);
+            word.extent = match (word.extent, glyph.extent) {
+                (Some(word), Some(glyph)) => Some(word.union(glyph)),
+                (word, glyph) => word.or(glyph),
+            };
             word.right = word.right.max(glyph.x + width_of(glyph));
             word.font_size = word.font_size.max(glyph.font_size);
             line.right = line.right.max(word.right);
