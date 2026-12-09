@@ -377,6 +377,10 @@
 
   /* What a search found in a list, as on a page: the yellow of the highlighter. */
   --color-search-found: var(--color-mark-yellow-fill);
+
+  /* Text selected on a page of the PDF, as in common PDF viewers: the blue of
+     the highlighter, seen through, on the paper whatever the appearance. */
+  --color-pdf-selection: var(--color-mark-blue-fill);
 }
 
 :root[data-theme='dark'] {

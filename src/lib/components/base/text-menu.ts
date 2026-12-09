@@ -91,14 +91,21 @@ export function textEntries(
     selectAll: value !== '' && !whole,
   };
   const changes: ReadonlySet<TextEdit> = new Set(['cut', 'paste']);
-  return TEXT_EDITS.filter((edit) => !(readOnly && changes.has(edit))).map((edit) => ({
+  return TEXT_EDITS.filter((edit) => !(readOnly && changes.has(edit))).map((edit) =>
+    entryOf(edit, !usable[edit], say, macOS),
+  );
+}
+
+/** The entry of an edit, as every menu of text shows it. */
+function entryOf(edit: TextEdit, disabled: boolean, say: Say, macOS: boolean): MenuEntry<TextEdit> {
+  return {
     kind: 'item',
     id: edit,
     label: say(EDITS[edit].label),
     icon: EDITS[edit].icon,
     keys: keysOf(EDITS[edit].action, say, macOS),
-    disabled: !usable[edit],
-  }));
+    disabled,
+  };
 }
 
 /**
@@ -152,4 +159,17 @@ export function edited(edit: TextEdit, field: FieldText, pasted = ''): Edited {
     case 'selectAll':
       return { value, start: 0, end: value.length };
   }
+}
+
+/**
+ * The menu of the text laid over a page of the PDF (PdfView.svelte), the
+ * same entries as those of a field for what can be done with text that is
+ * read only: Copy, usable while text is selected.
+ */
+export function pageTextEntries(
+  selected: boolean,
+  say: Say,
+  macOS: boolean,
+): MenuEntry<TextEdit>[] {
+  return [entryOf('copy', !selected, say, macOS)];
 }

@@ -272,6 +272,7 @@
   "draft.pdf.failed": "Diese Seite konnte nicht gezeichnet werden.",
   "draft.pdf.undrawable": "Die Seiten dieser PDF können nicht angezeigt werden.",
   "draft.pdf.view": "Seiten der PDF",
+  "draft.pdf.textMenu": "Text der Seite",
   "draft.pdf.tools": "Werkzeuge der PDF-Ansicht",
   "draft.pdf.split": "Breite der PDF neben dem Formular",
   "draft.pdf.zoom": "Zoom",
