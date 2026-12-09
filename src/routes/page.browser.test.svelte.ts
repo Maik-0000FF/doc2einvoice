@@ -44,7 +44,7 @@ import { followKeyboard } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
-import { ANNOUNCER_CLASS } from '#lib/components/base/announce.ts';
+import { ANNOUNCER_CLASS, announced } from '#lib/components/base/announce.ts';
 import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
@@ -501,16 +501,16 @@ describe('saving all drafts', () => {
   /** The region the interface says things to assistive technology in. */
   const announcer = (): Element | null => document.querySelector(`.${ANNOUNCER_CLASS}`);
 
-  // What one case said is not read as said in another: a text still to come
-  // is said on the next frame, so the region is emptied after it.
-  beforeEach(() => {
-    announcer()?.replaceChildren();
-  });
-
+  // What one case said is not read as said in another: all of it is written
+  // and gone before the next begins. Texts are written in turn by timers;
+  // where a case faked them, they are let run out before the real ones come
+  // back, so that none is left waiting on a timer that never fires.
   afterEach(async () => {
+    if (vi.isFakeTimers()) {
+      vi.runAllTimers();
+    }
     vi.useRealTimers();
-    await new Promise((frame) => requestAnimationFrame(frame));
-    announcer()?.replaceChildren();
+    await announced();
   });
 
   it('saves each draft with changes and a draft file, and names those left', async () => {
