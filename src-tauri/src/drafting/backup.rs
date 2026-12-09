@@ -244,9 +244,9 @@ impl Clock {
 /// | a tab closed                                | none of its backup written    |
 /// |                                             | from then; its files removed  |
 /// |                                             | apart; the window waits not   |
-/// | a backup of it being written just then      | finished, then handed on to   |
-/// |                                             | be removed by the thread that |
-/// |                                             | wrote it                      |
+/// | a backup of it being written just then      | finished by the thread that   |
+/// |                                             | writes it, then handed on to  |
+/// |                                             | the thread that removes       |
 /// | the program ends ([`Self::end`])            | none written from then, a     |
 /// |                                             | draft recovered meanwhile     |
 /// |                                             | neither; waits for a backup   |
@@ -268,10 +268,11 @@ impl Clock {
 /// |                                             | offered again; the next are   |
 /// |                                             | removed                       |
 ///
-/// The clocks are held while a backup is written: all backups lie in one
-/// folder, and one that hangs keeps all of them from being written in any
-/// case. The locks beside the draft files are kept on a thread of their own,
-/// so a data folder that hangs never lets them go stale.
+/// The clocks are held while a backup is written, and while one is removed
+/// as backups are switched off: all backups lie in one folder, and one that
+/// hangs keeps all of them from being written or removed in any case. The
+/// locks beside the draft files are kept on a thread of their own, so a data
+/// folder that hangs never lets them go stale.
 #[derive(Debug)]
 pub struct Backups {
     /// The folder of the backups; none where the program has no data folder,
@@ -445,11 +446,12 @@ impl Backups {
         write_private(&folder.join(file_name(&own, NOTE_EXTENSION)), &note)
     }
 
-    /// Removes the backup of the draft named for good, and waits for it.
+    /// Removes the backup of the draft named for good, and waits for it, as
+    /// long as a test waits for anything.
     #[cfg(test)]
     pub fn stop(&self, draft: DocumentId) {
         self.stop_soon(draft);
-        let _removed = self.removed(None);
+        let _removed = self.removed(tests::PATIENCE);
     }
 
     /// Stops the backup of the draft named at once, without waiting for one
@@ -508,7 +510,7 @@ impl Backups {
                 Err(TryLockError::WouldBlock) => return false,
             }
         }
-        self.removed(Some(until.saturating_duration_since(Instant::now())))
+        self.removed(until.saturating_duration_since(Instant::now()))
     }
 
     /// Whether the end of the program began already ([`Self::end`]), noted
@@ -518,9 +520,8 @@ impl Backups {
         self.end_began.load(Ordering::SeqCst)
     }
 
-    /// Waits until every removal handed before is done, at most `within`
-    /// where one is given.
-    fn removed(&self, within: Option<Duration>) -> bool {
+    /// Waits until every removal handed before is done, at most `within`.
+    fn removed(&self, within: Duration) -> bool {
         let Some(remover) = &self.remover else {
             return true;
         };
@@ -528,10 +529,7 @@ impl Backups {
         if remover.send(Removal::Done(told)).is_err() {
             return false;
         }
-        match within {
-            Some(within) => done.recv_timeout(within).is_ok(),
-            None => done.recv().is_ok(),
-        }
+        done.recv_timeout(within).is_ok()
     }
 
     /// The files of the backup of the draft named, and of the backup left
@@ -945,10 +943,7 @@ mod tests {
 
     /// How long a test waits for the thread that removes backups: far longer
     /// than it takes, so that a slow machine never fails a test.
-    const PATIENCE: Duration = Duration::from_mins(1);
-
-    /// How long a test lets a thread run before it looks whether it waits.
-    const A_MOMENT: Duration = Duration::from_millis(50);
+    pub(super) const PATIENCE: Duration = Duration::from_mins(1);
 
     /// How long the end of the backups is let wait where a test makes it
     /// give up.
@@ -1279,7 +1274,11 @@ mod tests {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let closing = scope.spawn(|| backups.end(&session, false, Instant::now() + PATIENCE));
-            std::thread::sleep(A_MOMENT);
+            // Once the end began, it cannot finish while the clocks are
+            // held, short of its while: no time decides this.
+            while !backups.end_began() {
+                std::thread::yield_now();
+            }
             assert!(
                 !closing.is_finished(),
                 "did not wait for the backup written"
@@ -1346,7 +1345,7 @@ mod tests {
         assert!(backups.end(&session, false, Instant::now() + PATIENCE));
         drop(hanging);
         assert!(!backups.is_stopped(kept), "asked again, the end stopped it");
-        assert!(backups.removed(None));
+        assert!(backups.removed(PATIENCE));
         assert_eq!(exist(kept), [true; 3], "asked again, the end removed it");
         Ok(())
     }
@@ -1385,14 +1384,32 @@ mod tests {
         let backups = Backups::open(Some(inner.clone()));
         let program_only = std::fs::read_dir(&inner)?.count();
         let id = DocumentId::next();
-        let wrote = backups.unless_stopped(id, || {
-            let written = backups.write(id, &saved(), None, false).is_ok();
-            // Stopped by the window while it was written.
+        // The tick writes on one thread; the window stops it on another, after
+        // the tick looked whether it was stopped and before it writes: the
+        // removal the window hands on is done before anything is written, and
+        // only the one handed on once written takes what was written.
+        let looked = std::sync::Barrier::new(2);
+        let stopped = std::sync::Barrier::new(2);
+        let outcome = std::thread::scope(|scope| {
+            let writing = scope.spawn(|| {
+                backups.unless_stopped(id, || {
+                    looked.wait();
+                    stopped.wait();
+                    backups.write(id, &saved(), None, false).is_ok()
+                })
+            });
+            looked.wait();
             backups.stop_soon(id);
-            written
+            // Asserted once the writing thread was let go, so that a failure
+            // never leaves it waiting.
+            let first_done = backups.removed(PATIENCE);
+            stopped.wait();
+            (first_done, writing.join().ok())
         });
-        assert!(!wrote);
-        assert!(backups.removed(Some(PATIENCE)));
+        let (first_done, wrote) = outcome;
+        assert!(first_done, "the first removal is done");
+        assert_eq!(wrote, Some(false));
+        assert!(backups.removed(PATIENCE));
         assert_eq!(
             std::fs::read_dir(&inner)?.count(),
             program_only,
@@ -1470,7 +1487,7 @@ mod tests {
         );
         backups.tick(&session, true);
         // Removed apart; the window waits for it, a while at most.
-        assert!(backups.removed(Some(PATIENCE)));
+        assert!(backups.removed(PATIENCE));
         assert_eq!(
             std::fs::read_dir(&inner)?.count(),
             program_only,
