@@ -18,13 +18,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a word written wider or narrower in  | stretched or squeezed to its    |
   // | the font of the layer than printed   | printed width                   |
   // | no means to measure a word           | as wide as the font writes it   |
+  // | the font of the layer not loaded yet | measured once it is loaded      |
   // | text selected and copied             | words, spaces and line breaks,  |
   // |                                      | an empty line between blocks    |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
   import {
     MEASURED_SIZE,
-    measurerOf,
+    measurerWhenLoaded,
     stretchOf,
     textPieces,
     WORD_SEPARATOR,
@@ -50,7 +51,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   class="text-layer"
   {@attach (layer: HTMLElement) => {
-    widthOf = measurerOf(getComputedStyle(layer).fontFamily);
+    let kept = true;
+    void measurerWhenLoaded(getComputedStyle(layer).fontFamily).then((measure) => {
+      if (kept) {
+        widthOf = measure;
+      }
+    });
+    return () => {
+      kept = false;
+    };
   }}
 >
   <!-- The pieces of a page never change order. -->

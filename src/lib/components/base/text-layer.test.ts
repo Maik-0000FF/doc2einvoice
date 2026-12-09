@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
-import { stretchOf, textPieces } from './text-layer.ts';
+import { measurerWhenLoaded, stretchOf, textPieces } from './text-layer.ts';
 
 /** A word of the tests, its box in points. */
 const word = (text: string, left: number) => ({ text, left, top: 10, width: 20, height: 12 });
@@ -64,5 +66,46 @@ describe('stretchOf', () => {
     expect(stretchOf(30, 0)).toBe(1);
     expect(stretchOf(30, Number.NaN)).toBe(1);
     expect(stretchOf(Number.POSITIVE_INFINITY, 20)).toBe(1);
+  });
+});
+
+describe('measurerWhenLoaded', () => {
+  // The window of the tests has no fonts to load: a test gives it some.
+  const loadsWith = (load: () => Promise<FontFace[]>): void => {
+    Object.defineProperty(document, 'fonts', { value: { load }, configurable: true });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'fonts');
+  });
+
+  it('measures only once the font is loaded', async () => {
+    let loaded: (() => void) | undefined;
+    const load = vi.fn(
+      () =>
+        new Promise<FontFace[]>((resolve) => {
+          loaded = () => {
+            resolve([]);
+          };
+        }),
+    );
+    loadsWith(load);
+    const drawn = vi.spyOn(document, 'createElement');
+    const measuring = measurerWhenLoaded('Inter');
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledOnce();
+    expect(drawn).not.toHaveBeenCalledWith('canvas');
+    loaded?.();
+    await measuring;
+    expect(drawn).toHaveBeenCalledWith('canvas');
+  });
+
+  it('measures what is there where loading the font fails', async () => {
+    const load = vi.fn(() => Promise.reject(new Error('no font')));
+    loadsWith(load);
+    const drawn = vi.spyOn(document, 'createElement');
+    await measurerWhenLoaded('Inter');
+    expect(drawn).toHaveBeenCalledWith('canvas');
   });
 });

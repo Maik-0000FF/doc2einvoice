@@ -48,8 +48,9 @@ const TEXT: PageText = {
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 
-/** Lays the text of the tests over a page shown `scale` pixels to a point. */
-function draw(scale: number): HTMLElement {
+/** Lays the text of the tests over a page shown `scale` pixels to a point,
+ * once its words are measured in the font of the layer. */
+async function draw(scale: number): Promise<HTMLElement> {
   target = document.createElement('div');
   target.style.position = 'relative';
   target.style.width = `${String(PAGE.width * scale)}px`;
@@ -57,6 +58,12 @@ function draw(scale: number): HTMLElement {
   document.body.append(target);
   component = mount(TextLayer, { target, props: { text: TEXT, scale } });
   flushSync();
+  // The words are measured once the font is loaded: the first is then as
+  // wide as printed.
+  const first = TEXT.lines[0]?.words[0]?.width ?? 0;
+  await expect
+    .poll(() => Math.abs((boxes(target)[0]?.width ?? 0) - first * scale))
+    .toBeLessThan(SUBPIXEL);
   return target;
 }
 
@@ -84,8 +91,8 @@ afterEach(() => {
 });
 
 describe('the text laid over a drawn page', () => {
-  it('stands each word over its printed box, as wide as printed', () => {
-    const page = draw(1);
+  it('stands each word over its printed box, as wide as printed', async () => {
+    const page = await draw(1);
     const placed = boxes(page);
     expect(placed.map((each) => each.text)).toEqual(['Invoice', '4711', 'Total', 'EUR']);
     const printed = TEXT.lines.flatMap((line) => line.words);
@@ -97,14 +104,14 @@ describe('the text laid over a drawn page', () => {
     });
   });
 
-  it('grows every box with the page shown larger', () => {
-    const placed = boxes(draw(2));
+  it('grows every box with the page shown larger', async () => {
+    const placed = boxes(await draw(2));
     expect(Math.abs((placed[0]?.left ?? 0) - 40)).toBeLessThan(SUBPIXEL);
     expect(Math.abs((placed[0]?.width ?? 0) - 120)).toBeLessThan(SUBPIXEL);
   });
 
-  it('copies words with spaces, lines with breaks and an empty line between blocks', () => {
-    const page = draw(1);
+  it('copies words with spaces, lines with breaks and an empty line between blocks', async () => {
+    const page = await draw(1);
     const selection = window.getSelection();
     selection?.selectAllChildren(page);
     // What follows the last word differs between the engines, and is not

@@ -93,3 +93,18 @@ export function measurerOf(font: string): ((word: string) => number) | undefined
 
 /** What stands between two words of a line when they are copied. */
 export const WORD_SEPARATOR = ' ';
+
+/**
+ * A measurer of words in `font` ([`measurerOf`]) once that font is loaded:
+ * measured before, the words would keep the widths of the font that stands
+ * in for it for as long as the window is open. Where the page cannot tell
+ * whether it is loaded, or loading fails, it measures what is there.
+ */
+export async function measurerWhenLoaded(
+  font: string,
+): Promise<((word: string) => number) | undefined> {
+  if (typeof document.fonts === 'object' && typeof document.fonts.load === 'function') {
+    await document.fonts.load(`${String(MEASURED_SIZE)}px ${font}`).catch(() => []);
+  }
+  return measurerOf(font);
+}
