@@ -501,15 +501,19 @@ describe('saving all drafts', () => {
   /** The region the interface says things to assistive technology in. */
   const announcer = (): Element | null => document.querySelector(`.${ANNOUNCER_CLASS}`);
 
-  // What one case said is not read as said in another: a text still to come
-  // is said on the next frame, so the region is emptied after it.
+  // What one case said is not read as said in another: the region is emptied
+  // before each. Texts are written in turn by timers; where a case faked
+  // them, they are let run out before the real ones come back, so that none
+  // is left waiting on a timer that never fires.
   beforeEach(() => {
     announcer()?.replaceChildren();
   });
 
-  afterEach(async () => {
+  afterEach(() => {
+    if (vi.isFakeTimers()) {
+      vi.runAllTimers();
+    }
     vi.useRealTimers();
-    await new Promise((frame) => requestAnimationFrame(frame));
     announcer()?.replaceChildren();
   });
 
