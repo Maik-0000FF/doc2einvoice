@@ -505,3 +505,16 @@ impl Device<'_> for Collector {
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use super::font_shares;
+
+    // The row of the table of font_shares that no font embedded in a file
+    // reaches: the others are read from files in tests/fonts.rs.
+    #[test]
+    fn data_that_is_no_font_tells_no_reach() {
+        assert_eq!(font_shares(b"not a font"), None);
+        assert_eq!(font_shares(&[]), None);
+    }
+}

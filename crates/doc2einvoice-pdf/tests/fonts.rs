@@ -18,10 +18,17 @@
 //! | an amount filled and another outlined over it        | both are read                     |
 //! | a character the file maps to a very long text        | not kept, counted as unreadable   |
 //! | a character the file maps to a ligature              | kept with its letters             |
+//! | a TrueType font embedded in the file                 | each character reaches as far as  |
+//! |                                                      | the font says, at its size        |
+//! | an embedded font that says it reaches three times    | no reach: the font is damaged     |
+//! | its size                                             |                                   |
+//! | an embedded font without units per em                | no reach                          |
 
 mod support;
 
-use doc2einvoice_pdf::{Glyph, PageLayout, PdfError, Word, read};
+use std::fmt::Write as _;
+
+use doc2einvoice_pdf::{Extent, Glyph, PageLayout, PdfError, Word, read};
 use support::{FIRST_EXTRA_OBJECT, FONT_SIZE, pdf, pdf_with_font, stream, text_at};
 
 const X: f64 = 50.0;
@@ -201,5 +208,229 @@ fn a_character_mapped_to_a_ligature_is_kept() -> Result<(), PdfError> {
 
     let kept: Vec<&str> = pages[0].glyphs.iter().map(|g| g.text.as_str()).collect();
     assert_eq!(kept, ["ffi"]);
+    Ok(())
+}
+
+/// The units per em of the font made for the tests.
+const UNITS_PER_EM: u16 = 1000;
+/// How far that font says it reaches above and below its baseline, in its
+/// units: shares no common font has, so that a reader taking any other
+/// value is found out.
+const ASCENDER: i16 = 937;
+const DESCENDER: i16 = -281;
+
+/// A TrueType font of two glyphs, an empty one and a square for the letter
+/// A, that says it reaches `ascender` above and `descender` below its
+/// baseline, at `units_per_em`: the smallest font a PDF can embed and a
+/// reader draws, made here so that the test sets what it reads.
+fn true_type(units_per_em: u16, ascender: i16, descender: i16) -> Vec<u8> {
+    let tables: [(&[u8; 4], Vec<u8>); 8] = [
+        (b"cmap", character_map()),
+        (b"glyf", square()),
+        (b"head", header(units_per_em)),
+        (b"hhea", horizontal_header(ascender, descender)),
+        (b"hmtx", horizontal_metrics()),
+        (b"loca", locations()),
+        (b"maxp", maximum_profile()),
+        (b"post", postscript()),
+    ];
+    let mut font = Vec::new();
+    be32(&mut font, 0x0001_0000);
+    for value in [8, 128, 3, 0] {
+        be16(&mut font, value);
+    }
+    let mut offset = 12 + 16 * tables.len();
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        font.extend_from_slice(*tag);
+        be32(&mut font, 0);
+        be32(&mut font, u32::try_from(offset).unwrap_or(0));
+        be32(&mut font, u32::try_from(data.len()).unwrap_or(0));
+        let mut padded = data.clone();
+        padded.resize(data.len().next_multiple_of(4), 0);
+        offset += padded.len();
+        body.extend_from_slice(&padded);
+    }
+    font.extend_from_slice(&body);
+    font
+}
+
+fn be16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn be32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes());
+}
+
+/// A signed value as the bits a font writes it with.
+const fn signed(value: i16) -> u16 {
+    u16::from_ne_bytes(value.to_ne_bytes())
+}
+
+/// The square of the letter A: four points on the curve, from the origin
+/// anticlockwise.
+fn square() -> Vec<u8> {
+    let mut glyph = Vec::new();
+    for value in [1, 0, 0, 500, 700, 3, 0] {
+        be16(&mut glyph, value);
+    }
+    glyph.extend_from_slice(&[0x01; 4]);
+    for delta in [0_i16, 500, 0, -500, 0, 0, 700, 0] {
+        be16(&mut glyph, signed(delta));
+    }
+    glyph
+}
+
+fn header(units_per_em: u16) -> Vec<u8> {
+    let mut head = Vec::new();
+    be32(&mut head, 0x0001_0000);
+    be32(&mut head, 0x0001_0000);
+    be32(&mut head, 0);
+    be32(&mut head, 0x5F0F_3CF5);
+    be16(&mut head, 0);
+    be16(&mut head, units_per_em);
+    head.extend_from_slice(&[0; 16]);
+    for value in [0, 0, 500, 700, 0, 8, 2, 0, 0] {
+        be16(&mut head, value);
+    }
+    head
+}
+
+fn horizontal_header(ascender: i16, descender: i16) -> Vec<u8> {
+    let mut hhea = Vec::new();
+    be32(&mut hhea, 0x0001_0000);
+    for value in [
+        signed(ascender),
+        signed(descender),
+        0,
+        600,
+        0,
+        0,
+        500,
+        1,
+        0,
+        0,
+    ] {
+        be16(&mut hhea, value);
+    }
+    hhea.extend_from_slice(&[0; 10]);
+    be16(&mut hhea, 2);
+    hhea
+}
+
+fn maximum_profile() -> Vec<u8> {
+    let mut profile = Vec::new();
+    be32(&mut profile, 0x0001_0000);
+    be16(&mut profile, 2);
+    for value in [4, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0] {
+        be16(&mut profile, value);
+    }
+    profile
+}
+
+fn horizontal_metrics() -> Vec<u8> {
+    let mut metrics = Vec::new();
+    for value in [600, 0, 600, 0] {
+        be16(&mut metrics, value);
+    }
+    metrics
+}
+
+/// One byte for each code of the Macintosh roman encoding: A is glyph 1.
+fn character_map() -> Vec<u8> {
+    let mut table = Vec::new();
+    for value in [0, 1, 1, 0] {
+        be16(&mut table, value);
+    }
+    be32(&mut table, 12);
+    for value in [0, 262, 0] {
+        be16(&mut table, value);
+    }
+    let mut codes = [0_u8; 256];
+    codes[usize::from(b'A')] = 1;
+    table.extend_from_slice(&codes);
+    table
+}
+
+/// Where each glyph begins, in halves of bytes: the empty one, then the
+/// square.
+fn locations() -> Vec<u8> {
+    let half = u16::try_from(square().len() / 2).unwrap_or(0);
+    let mut table = Vec::new();
+    for value in [0, 0, half] {
+        be16(&mut table, value);
+    }
+    table
+}
+
+fn postscript() -> Vec<u8> {
+    let mut table = Vec::new();
+    be32(&mut table, 0x0003_0000);
+    table.extend_from_slice(&[0; 28]);
+    table
+}
+
+/// That font embedded in the file as the font of the page, its bytes written
+/// as hexadecimal digits so that the file stays text.
+fn embedded(font_file: &[u8]) -> (String, Vec<String>) {
+    let font = format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Testsquare /Encoding /WinAnsiEncoding \
+         /FirstChar 65 /LastChar 65 /Widths [600] /FontDescriptor {FIRST_EXTRA_OBJECT} 0 R >>"
+    );
+    let descriptor = format!(
+        "<< /Type /FontDescriptor /FontName /Testsquare /Flags 32 /FontBBox [0 0 500 700] \
+         /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 \
+         /FontFile2 {} 0 R >>",
+        FIRST_EXTRA_OBJECT + 1
+    );
+    let hex = font_file.iter().fold(String::new(), |mut hex, byte| {
+        // Writing to a string cannot fail.
+        let _ = write!(hex, "{byte:02X}");
+        hex
+    });
+    let file = format!(
+        "<< /Length {} /Length1 {} /Filter /ASCIIHexDecode >>\nstream\n{hex}>\nendstream",
+        hex.len() + 1,
+        font_file.len()
+    );
+    (font, vec![descriptor, file])
+}
+
+/// The reach of the characters of a page drawn with the letter A of `font`.
+fn reach_with(font_file: &[u8]) -> Result<Vec<Option<Extent>>, PdfError> {
+    let (font, extra) = embedded(font_file);
+    let pages = read(&pdf_with_font(&text_at(X, Y, "AA"), &font, &extra))?;
+    Ok(pages[0].glyphs.iter().map(|glyph| glyph.extent).collect())
+}
+
+#[test]
+fn a_character_of_an_embedded_font_reaches_as_far_as_the_font_says() -> Result<(), PdfError> {
+    let reach = reach_with(&true_type(UNITS_PER_EM, ASCENDER, DESCENDER))?;
+    let scale = FONT_SIZE / f64::from(UNITS_PER_EM);
+    assert_eq!(reach.len(), 2, "{reach:?}");
+    for extent in reach {
+        let extent = extent.ok_or(PdfError::Invalid)?;
+        assert!((extent.above - f64::from(ASCENDER) * scale).abs() < TOLERANCE);
+        assert!((extent.below + f64::from(DESCENDER) * scale).abs() < TOLERANCE);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_font_that_says_it_reaches_three_times_its_size_is_not_believed() -> Result<(), PdfError> {
+    let three_times = i16::try_from(3 * UNITS_PER_EM).unwrap_or(i16::MAX);
+    assert_eq!(
+        reach_with(&true_type(UNITS_PER_EM, three_times, DESCENDER))?,
+        [None, None]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_font_without_units_per_em_tells_no_reach() -> Result<(), PdfError> {
+    let reach = reach_with(&true_type(0, ASCENDER, DESCENDER))?;
+    assert_eq!(reach.len(), 2, "both characters are read");
+    assert!(reach.iter().all(Option::is_none), "{reach:?}");
     Ok(())
 }
