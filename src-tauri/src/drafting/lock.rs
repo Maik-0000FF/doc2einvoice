@@ -1172,16 +1172,14 @@ impl Locks {
     }
 
     /// Waits until the thread that keeps the locks is woken, or `longest`
-    /// is over, whichever comes first.
+    /// is over, whichever comes first; a waiting that ends early without a
+    /// wake, as a condition variable allows, is waited through.
     pub fn wait(&self, longest: Duration) {
-        let mut woken = self.woken();
-        if !*woken {
-            woken = self
-                .waking
-                .wait_timeout(woken, longest)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
-        }
+        let mut woken = self
+            .waking
+            .wait_timeout_while(self.woken(), longest, |woken| !*woken)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
         *woken = false;
     }
 
