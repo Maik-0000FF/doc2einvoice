@@ -219,8 +219,6 @@ export interface OutlineMenuParts {
   readonly additions: (section: FormSection) => readonly MenuEntry<Addition>[];
   /** Whether a section is an occurrence that can be deleted whole. */
   readonly discardable: (section: FormSection) => boolean;
-  /** Whether nothing can be done now, as while a change is sent. */
-  readonly busy: boolean;
   /** The names of the entries in the language shown. */
   readonly names: {
     readonly discard: string;
@@ -246,13 +244,12 @@ export interface OutlineMenuParts {
  * | a field                                  | restoring it and deleting it, each  |
  * |                                          | disabled where the field's own      |
  * |                                          | button is                           |
- * | any, while busy                          | as above, every entry disabled      |
  */
 export function outlineEntries(
   target: OutlineTarget,
   parts: OutlineMenuParts,
 ): MenuEntry<OutlineChoice>[] {
-  const { busy, names } = parts;
+  const { names } = parts;
   if (target.kind === 'field') {
     const { slot } = target;
     return [
@@ -260,21 +257,20 @@ export function outlineEntries(
         kind: 'item',
         id: { kind: 'restore' },
         label: names.restore,
-        disabled: busy || !restorable(slot),
+        disabled: !restorable(slot),
       },
       {
         kind: 'item',
         id: { kind: 'remove' },
         label: names.remove,
-        disabled: busy || !removable(slot),
+        disabled: !removable(slot),
       },
     ];
   }
-  const added = mapEntries(
-    parts.additions(target.section),
-    (places): OutlineChoice => ({ kind: 'add', places }),
-    busy,
-  );
+  const added = mapEntries(parts.additions(target.section), (places): OutlineChoice => ({
+    kind: 'add',
+    places,
+  }));
   // Only an entry that can be chosen counts: a heading or an empty group
   // offers nothing.
   const offers = itemsOf(added).length > 0;
@@ -287,7 +283,7 @@ export function outlineEntries(
     kind: 'item',
     id: { kind: 'discard' },
     label: names.discard,
-    disabled: busy,
+    disabled: false,
   };
   return offers ? [...added, { kind: 'separator' }, discard] : [discard];
 }

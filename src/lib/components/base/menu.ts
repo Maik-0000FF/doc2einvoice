@@ -55,19 +55,13 @@ export function itemsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuItem<Id>[] {
 
 /**
  * The entries with what each item stands for turned into another kind, as
- * where a menu holds the entries of another among its own; every item
- * disabled where `disabled` says so, as while nothing can be done.
+ * where a menu holds the entries of another among its own.
  */
 export function mapEntries<From, To>(
   entries: readonly MenuEntry<From>[],
   to: (id: From) => To,
-  disabled = false,
 ): MenuEntry<To>[] {
-  const item = (each: MenuItem<From>): MenuItem<To> => ({
-    ...each,
-    id: to(each.id),
-    disabled: disabled || each.disabled,
-  });
+  const item = (each: MenuItem<From>): MenuItem<To> => ({ ...each, id: to(each.id) });
   return entries.map((entry): MenuEntry<To> => {
     switch (entry.kind) {
       case 'item':

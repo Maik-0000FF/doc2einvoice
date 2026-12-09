@@ -108,7 +108,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           /** The name of the button, such as "Discard Invoice line 3". */
           readonly label: string;
           readonly hint: string;
-          readonly disabled: boolean;
           readonly onclick: () => void;
         }
       | undefined;
@@ -266,13 +265,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <span class="section__help-place"></span>
     {/if}
     {#if discard !== undefined}
-      <Button
-        icon={Trash}
-        label={discard.label}
-        hint={discard.hint}
-        disabled={discard.disabled}
-        onclick={discard.onclick}
-      />
+      <Button icon={Trash} label={discard.label} hint={discard.hint} onclick={discard.onclick} />
     {:else if keepsDiscardPlace}
       <span class="section__discard-place"></span>
     {/if}
