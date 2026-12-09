@@ -1386,8 +1386,8 @@ mod tests {
         let id = DocumentId::next();
         // The tick writes on one thread; the window stops it on another, after
         // the tick looked whether it was stopped and before it writes: the
-        // removal the window hands on finds nothing yet, and only the one
-        // handed on once written takes what was written.
+        // removal the window hands on is done before anything is written, and
+        // only the one handed on once written takes what was written.
         let looked = std::sync::Barrier::new(2);
         let stopped = std::sync::Barrier::new(2);
         let wrote = std::thread::scope(|scope| {
@@ -1400,9 +1400,14 @@ mod tests {
             });
             looked.wait();
             backups.stop_soon(id);
+            // Asserted once the writing thread was let go, so that a failure
+            // never leaves it waiting.
+            let first_done = backups.removed(PATIENCE);
             stopped.wait();
-            writing.join().ok()
+            (first_done, writing.join().ok())
         });
+        let (first_done, wrote) = wrote;
+        assert!(first_done, "the first removal is done");
         assert_eq!(wrote, Some(false));
         assert!(backups.removed(PATIENCE));
         assert_eq!(
