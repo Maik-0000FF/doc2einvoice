@@ -233,7 +233,6 @@ describe('outlineEntries', () => {
   const parts = (part: Partial<OutlineMenuParts> = {}): OutlineMenuParts => ({
     additions: () => ADDITION,
     discardable: () => false,
-    busy: false,
     names: NAMES,
     ...part,
   });
@@ -308,14 +307,5 @@ describe('outlineEntries', () => {
     expect(disabled({ entries: [VALUE], read: [VALUE] })).toEqual([false, false]);
     expect(disabled({})).toEqual([true, true]);
     expect(disabled({ added: true })).toEqual([true, false]);
-  });
-
-  it('disables every entry while busy', () => {
-    const entries = outlineEntries(
-      sectionOf('invoice/BG-25#1'),
-      parts({ discardable: () => true, busy: true }),
-    );
-
-    expect(itemsOf(entries).every((item) => item.disabled)).toBe(true);
   });
 });

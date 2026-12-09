@@ -130,7 +130,6 @@ describe('Section', () => {
       discard: {
         label: 'Discard Theme',
         hint: 'Discards it.',
-        disabled: false,
         onclick: () => {
           pressed += 1;
         },

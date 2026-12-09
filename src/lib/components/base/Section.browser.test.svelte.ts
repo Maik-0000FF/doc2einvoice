@@ -91,7 +91,6 @@ async function draw(width: number): Promise<void> {
       discard: {
         label: 'Delete',
         hint: 'Delete the group',
-        disabled: false,
         onclick: () => undefined,
       },
       children: ROWS,

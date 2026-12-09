@@ -185,7 +185,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     initial,
-    busy = false,
     pdfShown = $bindable(true),
     outlineRoom = $bindable(true),
     showing = $bindable(false),
@@ -201,11 +200,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * reads the file and makes a draft of its own for each, shown in a tab.
      */
     initial: InvoiceDraftData;
-    /**
-     * Something the window does keeps the draft from being changed
-     * meanwhile; its fields and buttons rest.
-     */
-    busy?: boolean;
     /** The pages are shown beside the form until the user hides them. */
     pdfShown?: boolean;
     /**
@@ -927,7 +921,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         additions: (section: FormSection) =>
           additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label)),
         discardable: canDiscard,
-        busy,
         names: {
           discard: i18n.t('draft.outline.discard'),
           remove: i18n.t('draft.outline.remove'),
@@ -1028,7 +1021,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return {
       label: i18n.t('draft.discard.label', { section: title }),
       hint: i18n.t('draft.discard.hint', { section: title }),
-      disabled: busy,
       onclick: () => {
         askToDiscard(section, within, title);
       },
@@ -1399,7 +1391,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * Returns whether the draft was saved.
    */
   export async function save(choose: boolean): Promise<boolean> {
-    if (shown === undefined || busy) {
+    if (shown === undefined) {
       return false;
     }
     await settle();
@@ -1416,8 +1408,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    *
    * | The draft                                   | Comes to                  |
    * | ------------------------------------------- | ------------------------- |
-   * | none, the window busy as for saving it      | unchanged                 |
-   * | alone, or without changes                   |                           |
+   * | none, or one without changes                | unchanged                 |
    * | read-only                                   | skipped: read-only        |
    * | never saved, no draft file                  | skipped: no draft file    |
    * | its draft file changed elsewhere since      | skipped: changed on disk  |
@@ -1427,7 +1418,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | its tab closed meanwhile                    | unchanged                 |
    */
   export async function saveQuietly(): Promise<SaveAllResult> {
-    if (shown === undefined || busy) {
+    if (shown === undefined) {
       return { kind: 'unchanged' };
     }
     await settle();
@@ -1544,9 +1535,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return closing;
   }
 
-  /** Writes the draft to another invoice standard; not while there is none or a change rests. */
+  /** Writes the draft to another invoice standard; not while there is none. */
   export function chooseStandard(profile: ProfileKind): void {
-    if (draft !== undefined && !busy) {
+    if (draft !== undefined) {
       void changeProfile(profile);
     }
   }
@@ -1961,7 +1952,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           label={i18n.t('draft.scheme.label', { term: termOf(slot) })}
           value={schemeFor(slot)?.identifier ?? ''}
           options={schemes}
-          disabled={busy || !slot.settable}
+          disabled={!slot.settable}
           hint={i18n.t('draft.scheme.hint')}
           onchange={(code: string) => {
             chooseScheme(slot, code);
@@ -1991,7 +1982,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }}
       hint={hintOf(slot)}
       suggestions={suggestionsFor(slot)}
-      disabled={busy || !slot.settable}
+      disabled={!slot.settable}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -2031,7 +2022,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#if takeOverOf(slot, candidate) !== 'none'}
         <Button
           icon={Check}
-          disabled={busy || !slot.settable || takeOverOf(slot, candidate) === 'taken'}
+          disabled={!slot.settable || takeOverOf(slot, candidate) === 'taken'}
           hint={i18n.t('draft.hint.takeOver')}
           label={i18n.t('draft.action.takeOver.label', {
             value: candidate.text,
@@ -2095,7 +2086,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <div class="draft__actions">
     <Button
       icon={RotateCcw}
-      disabled={busy || !restorable(slot)}
+      disabled={!restorable(slot)}
       hint={i18n.t('draft.hint.restore')}
       label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
       onclick={() => {
@@ -2104,7 +2095,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
     <Button
       icon={Trash}
-      disabled={busy || !removable(slot)}
+      disabled={!removable(slot)}
       hint={removeHint(slot)}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
@@ -2131,7 +2122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <svelte:window {onkeydown} />
 
-<section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
+<section class="draft" class:draft--open={draft !== undefined}>
   {#if saveFailure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t(SAVE_FAILURE_TEXT[saveFailure])}
