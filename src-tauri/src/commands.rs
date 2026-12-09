@@ -687,6 +687,8 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
 /// | changed elsewhere since                  | yes         | saved there, over it         |
 /// | gone since                               | any         | saved there: it is put back  |
 /// | none, or `choose`                        | any         | saved to the file chosen; the dialog asks before it replaces one |
+/// | `choose`, its own draft file chosen, changed elsewhere since | no | changed elsewhere; nothing written: the dialog only asks whether to replace it |
+/// | `choose`, its own draft file chosen, changed elsewhere since | yes | saved there, over it |
 /// | one the draft was opened read-only from  | any         | saved to the file chosen, offered as `copy_name` |
 /// | chosen: one another window holds, not the draft's own (opened all the same) | any | failed: held elsewhere; nothing written |
 #[tauri::command]
@@ -713,12 +715,7 @@ pub async fn save_draft(
                 return SaveOutcome::Closed;
             };
             let path = match known.clone() {
-                Some(path) if !choose && !read_only => {
-                    if !overwrite && file::changed_since(&path, stamp.as_ref()) {
-                        return SaveOutcome::ChangedElsewhere;
-                    }
-                    path
-                }
+                Some(path) if !choose && !read_only => path,
                 _ => {
                     // The name of a copy may hold a dot of its own: the
                     // extension is put after it, not in place of what
@@ -746,6 +743,9 @@ pub async fn save_draft(
             // Another window's work is never saved over by choice: only a
             // draft opened all the same keeps saving to its own draft file.
             let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
+            if changed_unasked(&path, own, stamp.as_ref(), overwrite) {
+                return SaveOutcome::ChangedElsewhere;
+            }
             // Its lock is taken before saving, in one step: of two windows
             // saving to one file at the same moment, only one does.
             if !own
@@ -771,6 +771,29 @@ pub async fn save_draft(
         SAVE_LOST,
     )
     .await
+}
+
+/// Whether saving to `path` would write over the draft's own draft file
+/// changed elsewhere since `stamp` without asking first, by Save and by
+/// Save as alike: the dialog of Save as asks only whether to replace a file,
+/// not that another program or window changed it. Only the draft's own file
+/// is compared, as only its state is known; `overwrite` is the answer to the
+/// question.
+///
+/// | The file saved to                          | `overwrite` | Asked first |
+/// | ------------------------------------------- | ----------- | ----------- |
+/// | its own, as it was opened or saved last     | any         | no          |
+/// | its own, changed elsewhere since            | no          | yes         |
+/// | its own, changed elsewhere since            | yes         | no          |
+/// | its own, gone since                         | any         | no          |
+/// | another file, or a draft opened read-only   | any         | no          |
+fn changed_unasked(
+    path: &Path,
+    own: bool,
+    stamp: Option<&file::FileStamp>,
+    overwrite: bool,
+) -> bool {
+    own && !overwrite && file::changed_since(path, stamp)
 }
 
 /// Sets the value of the user at a place of the draft named: the business
@@ -1428,8 +1451,38 @@ mod tests {
 
     use super::{
         AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
-        at_once, at_once_by, preview, status, with_draft_extension,
+        at_once, at_once_by, changed_unasked, preview, status, with_draft_extension,
     };
+    use crate::file;
+
+    // The table of changed_unasked, row by row.
+    #[test]
+    fn the_own_draft_file_changed_elsewhere_is_asked_about_by_save_and_save_as() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("invoice.d2e");
+        std::fs::write(&path, b"as saved")?;
+        let stamp = file::stamp(&path);
+        assert!(
+            !changed_unasked(&path, true, stamp.as_ref(), false),
+            "as saved"
+        );
+        std::fs::write(&path, b"changed by another program")?;
+        assert!(
+            changed_unasked(&path, true, stamp.as_ref(), false),
+            "changed"
+        );
+        assert!(
+            !changed_unasked(&path, true, stamp.as_ref(), true),
+            "overwrite"
+        );
+        assert!(
+            !changed_unasked(&path, false, stamp.as_ref(), false),
+            "not its own"
+        );
+        std::fs::remove_file(&path)?;
+        assert!(!changed_unasked(&path, true, stamp.as_ref(), false), "gone");
+        Ok(())
+    }
 
     // The table of at_end, row by row.
     #[test]
