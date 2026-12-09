@@ -107,6 +107,40 @@ describe('the region things are said in', () => {
     expect(seen).toEqual(['', FIRST, '', FIRST, '']);
   });
 
+  it('says a text once that is said again while it waits', async () => {
+    module.prepareAnnouncer();
+    await watching();
+    module.announce(FIRST);
+    module.announce(SECOND);
+    module.announce(SECOND);
+    module.announce(THIRD);
+    module.announce(SECOND);
+    await pass(12);
+    expect(seen).toEqual(['', FIRST, '', SECOND, '', THIRD, '']);
+  });
+
+  it('tells when everything said is written and the region empty', async () => {
+    module.prepareAnnouncer();
+    await watching();
+    let done = false;
+    void module.announced().then(() => {
+      done = true;
+    });
+    await Promise.resolve();
+    expect(done).toBe(true);
+    done = false;
+    module.announce(FIRST);
+    module.announce(SECOND);
+    void module.announced().then(() => {
+      done = true;
+    });
+    await pass(3);
+    expect(done).toBe(false);
+    await pass(2);
+    expect(done).toBe(true);
+    expect(region()?.textContent).toBe('');
+  });
+
   it('queues a text said while another stands behind it', async () => {
     module.prepareAnnouncer();
     await watching();

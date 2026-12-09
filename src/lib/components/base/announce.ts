@@ -28,7 +28,12 @@
 // | stands                                 | in turn, in the order said         |
 // | a text stands                          | emptied after a gap, the next one  |
 // |                                        | written after another              |
-// | the same text said twice               | written twice, emptied between     |
+// | the same text said twice, the first    | written twice, emptied between     |
+// | written already                        |                                    |
+// | a text said that waits already, not    | dropped: a row of the same answer, |
+// | written yet                            | as fields taken one after another, |
+// |                                        | is said once and does not keep     |
+// |                                        | what comes after waiting           |
 // | said while the window is hidden        | written in turn all the same       |
 // | the region taken from the page         | made anew; what waits is written   |
 // |                                        | into it after a gap                |
@@ -43,8 +48,9 @@ export const ANNOUNCER_CLASS = 'announcer';
  * before its first text, a text before it is emptied, an empty region before
  * the next text. No standard names it; libraries that say things to readers
  * wait between a tenth of a second and a second. Half a second is longer
- * than the quarter of a second within which a reader drops the same text as
- * said twice, and short enough that a few texts in a row follow closely.
+ * than the quarter of a second within which Orca, the screen reader of the
+ * Linux desktops, drops the same text as said twice, and short enough that
+ * a few texts in a row follow closely.
  */
 export const ANNOUNCE_GAP_MS = 500;
 
@@ -55,6 +61,9 @@ let region: HTMLElement | undefined;
 
 /** Whether a step of the region is due: the queue is being worked off. */
 let stepping = false;
+
+/** Those waiting for the queue to be worked off ([`announced`]). */
+const idle: (() => void)[] = [];
 
 // The region, made where it is not on the page; whether it was made now.
 function regionOf(document: Document): { place: HTMLElement; made: boolean } {
@@ -85,6 +94,9 @@ function step(document: Document): void {
   const text = waiting.shift();
   if (text === undefined) {
     stepping = false;
+    for (const resolve of idle.splice(0)) {
+      resolve();
+    }
     return;
   }
   place.textContent = text;
@@ -105,13 +117,31 @@ export function prepareAnnouncer(): void {
   }
 }
 
-/** Says a text to assistive technology, politely, after those said before. */
+/**
+ * Says a text to assistive technology, politely, after those said before;
+ * not a second time while it waits already.
+ */
 export function announce(text: string): void {
   if (typeof document === 'undefined') {
     return;
   }
-  waiting.push(text);
+  if (!waiting.includes(text)) {
+    waiting.push(text);
+  }
   if (!stepping) {
     step(document);
   }
+}
+
+/**
+ * Resolves once everything said is written and the region is empty again,
+ * so that a test can begin where nothing an earlier one said comes after.
+ */
+export function announced(): Promise<void> {
+  if (!stepping) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    idle.push(resolve);
+  });
 }

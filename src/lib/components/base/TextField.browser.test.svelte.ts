@@ -42,7 +42,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
-import { ANNOUNCER_CLASS } from './announce.ts';
+import { ANNOUNCER_CLASS, announced } from './announce.ts';
 import { FIELD_MARK_ATTRIBUTE, TAKEN_TIME_TOKEN } from './field-mark.ts';
 import TextField from './TextField.svelte';
 
@@ -73,17 +73,14 @@ let movesOn = $state(false);
 let next: HTMLButtonElement;
 let readable = $state(true);
 
-// What the region things are said in holds: a text said comes in turn, after
-// those an earlier case said.
+// What the region things are said in holds: a text said comes in turn.
 const said = (): string | undefined =>
   document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? undefined;
 
-beforeEach(() => {
-  // What an earlier case said is not read as said in this one.
-  const region = document.querySelector(`.${ANNOUNCER_CLASS}`);
-  if (region !== null) {
-    region.textContent = '';
-  }
+beforeEach(async () => {
+  // What an earlier case said is not read as said in this one: all of it is
+  // written and gone before this one begins.
+  await announced();
   target = document.createElement('div');
   target.style.setProperty(TAKEN_TIME_TOKEN, TAKEN_TIME);
   document.body.append(target);
