@@ -942,9 +942,16 @@ describe('InvoiceDraft and saving it', () => {
     it('leaves a read-only draft and one without draft file, without asking', async () => {
       expect(await quietly({ ...SAVED_FILE, readOnly: true })).toEqual({
         kind: 'skipped',
+        name: 'invoice.d2e',
         reason: 'readOnly',
       });
-      expect(await quietly(changedDraft())).toEqual({ kind: 'skipped', reason: 'noFile' });
+      // Never saved: named as its tab names it, by its PDF.
+      const unsaved = changedDraft();
+      expect(await quietly(unsaved)).toEqual({
+        kind: 'skipped',
+        name: unsaved.fileName,
+        reason: 'noFile',
+      });
       expect(savesChoosing).toEqual([]);
     });
 
@@ -958,7 +965,11 @@ describe('InvoiceDraft and saving it', () => {
 
     it('leaves a draft file changed elsewhere, without asking', async () => {
       saveAnswer = () => Promise.resolve({ kind: 'changedElsewhere' });
-      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'skipped', reason: 'changedElsewhere' });
+      expect(await quietly(SAVED_FILE)).toEqual({
+        kind: 'skipped',
+        name: 'invoice.d2e',
+        reason: 'changedElsewhere',
+      });
       expect(document.querySelector('dialog[open]')).toBeNull();
     });
 

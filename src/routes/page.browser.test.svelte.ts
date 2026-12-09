@@ -467,12 +467,18 @@ describe('saving all drafts', () => {
   /** What the status bar says, or nothing where it is not there. */
   const bar = (): string => document.querySelector('footer')?.textContent ?? '';
 
+  /** What saving all says of the draft opened by `openThree` that was never saved. */
+  const skippedText = (): string =>
+    i18n.t('app.saveAllSkipped', {
+      names: i18n.t('app.saveAllSkippedItem', {
+        name: 'second.pdf',
+        reason: i18n.t('app.saveAllNoFile'),
+      }),
+    });
+
   /** What saving all says of the drafts opened by `openThree`. */
   const savedAllText = (): string =>
-    [
-      i18n.t('app.saveAllSaved', { names: 'first.d2e' }),
-      i18n.t('app.saveAllSkipped', { skipped: 1, reasons: i18n.t('app.saveAllNoFile') }),
-    ].join(SAVED_ALL_SEPARATOR);
+    [i18n.t('app.saveAllSaved', { names: 'first.d2e' }), skippedText()].join(SAVED_ALL_SEPARATOR);
 
   /** Opens a draft saved, one never saved and one without changes. */
   async function openThree(): Promise<void> {
@@ -537,10 +543,7 @@ describe('saving all drafts', () => {
     vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2);
     await saveAll();
     // The second says only what is left: the first draft is saved now.
-    const left = i18n.t('app.saveAllSkipped', {
-      skipped: 1,
-      reasons: i18n.t('app.saveAllNoFile'),
-    });
+    const left = skippedText();
     await expect.poll(bar).not.toContain(savedAllText());
     await expect.poll(() => announcer()?.textContent).toBe(left);
     // The first while is over; the second is not.

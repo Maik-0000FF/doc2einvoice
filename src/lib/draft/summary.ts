@@ -446,7 +446,7 @@ export type SaveAllSkip = 'noFile' | 'readOnly' | 'changedElsewhere';
 export type SaveAllResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'saved'; readonly name: string }
-  | { readonly kind: 'skipped'; readonly reason: SaveAllSkip }
+  | { readonly kind: 'skipped'; readonly name: string; readonly reason: SaveAllSkip }
   | { readonly kind: 'failed'; readonly name: string };
 
 /** The name of each reason a draft was left unsaved. */
@@ -476,32 +476,41 @@ export interface SavedAll {
 
 /**
  * What the status bar says once all drafts were saved, from what came of
- * each; `list` joins names the way the language does, `name` names a reason.
- * Each reason is named once, in the order first met.
+ * each; `list` joins names the way the language does, `say` says a text with
+ * its values. Each draft left unsaved is named with its reason, as its tab
+ * names it.
  *
  * | Came of the drafts               | Parts said                       | Tone    |
  * | -------------------------------- | -------------------------------- | ------- |
  * | nothing to save                  | all are saved already            | neutral |
  * | some saved                       | the files saved to               | neutral |
- * | some left unsaved                | how many, and why                | warning |
+ * | some left unsaved                | each by its name, and why        | warning |
  * | some could not be saved          | the files not saved              | danger  |
  * | any of these at once             | each, in the order above         | worst   |
  */
 export function savedAllMessage(
   results: readonly SaveAllResult[],
   list: (names: readonly string[]) => string,
-  name: (key: MessageKey) => string,
+  say: (key: MessageKey, values?: Readonly<Record<string, string>>) => string,
 ): SavedAll {
   const saved = results.flatMap((result) => (result.kind === 'saved' ? [result.name] : []));
-  const skipped = results.flatMap((result) => (result.kind === 'skipped' ? [result.reason] : []));
+  const skipped = results.flatMap((result) =>
+    result.kind === 'skipped'
+      ? [
+          say('app.saveAllSkippedItem', {
+            name: result.name,
+            reason: say(SAVE_ALL_SKIP_TEXT[result.reason]),
+          }),
+        ]
+      : [],
+  );
   const failed = results.flatMap((result) => (result.kind === 'failed' ? [result.name] : []));
   const parts: Message[] = [];
   if (saved.length > 0) {
     parts.push({ name: 'app.saveAllSaved', values: { names: list(saved) } });
   }
   if (skipped.length > 0) {
-    const reasons = list([...new Set(skipped)].map((reason) => name(SAVE_ALL_SKIP_TEXT[reason])));
-    parts.push({ name: 'app.saveAllSkipped', values: { skipped: skipped.length, reasons } });
+    parts.push({ name: 'app.saveAllSkipped', values: { names: list(skipped) } });
   }
   if (failed.length > 0) {
     parts.push({ name: 'app.saveAllFailed', values: { names: list(failed) } });

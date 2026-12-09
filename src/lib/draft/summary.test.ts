@@ -393,11 +393,14 @@ describe('isSystemNamedList', () => {
 // The table of savedAllMessage, row by row.
 describe('savedAllMessage', () => {
   const list = (names: readonly string[]): string => names.join(' + ');
-  const name = (key: string): string => key;
+  // A text with its values, as the tests read it: the key, and the values
+  // in brackets.
+  const say = (key: string, values?: Readonly<Record<string, string>>): string =>
+    values === undefined ? key : `${key}[${Object.values(values).join(' ')}]`;
   const SAVED_A: SaveAllResult = { kind: 'saved', name: 'a.d2e' };
   const SAVED_B: SaveAllResult = { kind: 'saved', name: 'b.d2e' };
-  const NO_FILE: SaveAllResult = { kind: 'skipped', reason: 'noFile' };
-  const READ_ONLY: SaveAllResult = { kind: 'skipped', reason: 'readOnly' };
+  const NO_FILE: SaveAllResult = { kind: 'skipped', name: 'scan.pdf', reason: 'noFile' };
+  const READ_ONLY: SaveAllResult = { kind: 'skipped', name: 'd.d2e', reason: 'readOnly' };
   const FAILED_C: SaveAllResult = { kind: 'failed', name: 'c.d2e' };
   const UNCHANGED: SaveAllResult = { kind: 'unchanged' };
 
@@ -412,13 +415,17 @@ describe('savedAllMessage', () => {
       },
     ],
     [
-      'how many left, each reason once',
-      [NO_FILE, READ_ONLY, NO_FILE],
+      'each left by its name and why',
+      [NO_FILE, READ_ONLY],
       {
         parts: [
           {
             name: 'app.saveAllSkipped',
-            values: { skipped: 3, reasons: 'app.saveAllNoFile + app.saveAllReadOnly' },
+            values: {
+              names:
+                'app.saveAllSkippedItem[scan.pdf app.saveAllNoFile] + ' +
+                'app.saveAllSkippedItem[d.d2e app.saveAllReadOnly]',
+            },
           },
         ],
         tone: 'warning',
@@ -430,13 +437,16 @@ describe('savedAllMessage', () => {
       {
         parts: [
           { name: 'app.saveAllSaved', values: { names: 'a.d2e' } },
-          { name: 'app.saveAllSkipped', values: { skipped: 1, reasons: 'app.saveAllNoFile' } },
+          {
+            name: 'app.saveAllSkipped',
+            values: { names: 'app.saveAllSkippedItem[scan.pdf app.saveAllNoFile]' },
+          },
           { name: 'app.saveAllFailed', values: { names: 'c.d2e' } },
         ],
         tone: 'danger',
       },
     ],
   ])('says %s', (_case, results, message) => {
-    expect(savedAllMessage(results, list, name)).toEqual(message);
+    expect(savedAllMessage(results, list, say)).toEqual(message);
   });
 });
