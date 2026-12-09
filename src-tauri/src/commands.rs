@@ -746,15 +746,7 @@ pub async fn save_draft(
             if changed_unasked(&path, own, stamp.as_ref(), overwrite) {
                 return SaveOutcome::ChangedElsewhere;
             }
-            // Its lock is taken before saving, in one step: of two windows
-            // saving to one file at the same moment, only one does.
-            if !own
-                && matches!(
-                    app.state::<Locks>()
-                        .take(&normalized(&path), lock::now_secs()),
-                    Took::Held(_)
-                )
-            {
+            if held_for_saving(&app.state::<Locks>(), &path, own, lock::now_secs()) {
                 return SaveOutcome::Failed {
                     reason: SaveFailure::HeldElsewhere,
                 };
@@ -771,6 +763,21 @@ pub async fn save_draft(
         SAVE_LOST,
     )
     .await
+}
+
+/// Whether another window holds the draft file at `path` chosen to save to,
+/// its lock taken for this window in one step where none does: of two
+/// windows saving to one file at the same moment, only one does. The
+/// draft's own draft file (`own`) is saved to as it is held, a draft opened
+/// all the same included, and not taken again.
+///
+/// | The file chosen                         | Held elsewhere | Its lock         |
+/// | --------------------------------------- | -------------- | ---------------- |
+/// | the draft's own                         | no             | left as it is    |
+/// | another, nobody holds it                | no             | taken: this one  |
+/// | another, another window holds it        | yes            | left: theirs     |
+fn held_for_saving(locks: &Locks, path: &Path, own: bool, now: u64) -> bool {
+    !own && matches!(locks.take(&normalized(path), now), Took::Held(_))
 }
 
 /// Whether saving to `path` would write over the draft's own draft file
@@ -1451,9 +1458,35 @@ mod tests {
 
     use super::{
         AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
-        at_once, at_once_by, changed_unasked, preview, status, with_draft_extension,
+        at_once, at_once_by, changed_unasked, held_for_saving, preview, status,
+        with_draft_extension,
     };
+    use crate::drafting::lock::testing::elsewhere;
+    use crate::drafting::lock::{self, Lock, Locks};
     use crate::file;
+
+    // The table of held_for_saving, row by row.
+    #[test]
+    fn a_file_another_window_holds_is_never_saved_to_by_choice() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let now = lock::now_secs();
+        let locks = Locks::default();
+        // The draft's own: not taken again, nothing written beside it.
+        let own = folder.path().join("own.d2e");
+        assert!(!held_for_saving(&locks, &own, true, now));
+        assert_eq!(lock::read(&own), None);
+        // Another that nobody holds: taken for this window.
+        let free = folder.path().join("free.d2e");
+        assert!(!held_for_saving(&locks, &free, false, now));
+        assert!(lock::read(&free).is_some_and(|lock| lock.is_mine()));
+        // Another that another computer holds: left as it is.
+        let held = folder.path().join("held.d2e");
+        let theirs = elsewhere(Lock::mine(now));
+        lock::write(&held, &theirs)?;
+        assert!(held_for_saving(&locks, &held, false, now));
+        assert_eq!(lock::read(&held), Some(theirs));
+        Ok(())
+    }
 
     // The table of changed_unasked, row by row.
     #[test]

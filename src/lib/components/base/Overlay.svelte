@@ -109,7 +109,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** That element; what is given beside the props (role, name, attachments) goes on it. */
     element?: HTMLElement | undefined;
     children: Snippet;
-  } & Omit<HTMLAttributes<HTMLElement>, 'children' | 'class' | 'style' | 'onclose'> = $props();
+  } & Omit<
+    HTMLAttributes<HTMLElement>,
+    // A hint of the system is never shown: the program draws its own.
+    'children' | 'class' | 'style' | 'onclose' | 'title'
+  > = $props();
 
   let place = $state<Placed>();
   // The frame outside, which stands in the window.
