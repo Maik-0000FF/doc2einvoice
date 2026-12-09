@@ -228,7 +228,10 @@ const MOST_TRUSTED_SHARE: f64 = 2.0;
 /// | The font file                                 | Shares                    |
 /// | --------------------------------------------- | ------------------------- |
 /// | TrueType or OpenType, with ascent and descent | read                      |
-/// | a bare CFF program, or data that is no font   | none                      |
+/// | a bare CFF program, or data that is no font   | none: neither is opened   |
+/// |                                               | as a font file            |
+/// | an ascent or a descent stored with the other  | read by its size, as the  |
+/// | sign, as some fonts do                        | font library reads it     |
 /// | no units per em, an ascent of zero            | none                      |
 /// | a share above [`MOST_TRUSTED_SHARE`], or not  | none: damaged             |
 /// | a finite number                               |                           |

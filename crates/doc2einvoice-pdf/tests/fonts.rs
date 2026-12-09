@@ -23,6 +23,10 @@
 //! | an embedded font that says it reaches three times    | no reach: the font is damaged     |
 //! | its size                                             |                                   |
 //! | an embedded font without units per em                | no reach                          |
+//! | an embedded font that says it reaches nothing above  | no reach                          |
+//! | its baseline                                         |                                   |
+//! | an embedded font whose descent has the wrong sign    | read by its size, as fonts that   |
+//! |                                                      | store it so are read              |
 
 mod support;
 
@@ -218,6 +222,11 @@ const UNITS_PER_EM: u16 = 1000;
 /// value is found out.
 const ASCENDER: i16 = 937;
 const DESCENDER: i16 = -281;
+/// The square of the letter A, in the units of the font, and how far the
+/// letter moves the next.
+const SQUARE_WIDTH: i16 = 500;
+const SQUARE_HEIGHT: i16 = 700;
+const ADVANCE: i16 = 600;
 
 /// A TrueType font of two glyphs, an empty one and a square for the letter
 /// A, that says it reaches `ascender` above and `descender` below its
@@ -272,11 +281,11 @@ const fn signed(value: i16) -> u16 {
 /// anticlockwise.
 fn square() -> Vec<u8> {
     let mut glyph = Vec::new();
-    for value in [1, 0, 0, 500, 700, 3, 0] {
+    for value in [1, 0, 0, signed(SQUARE_WIDTH), signed(SQUARE_HEIGHT), 3, 0] {
         be16(&mut glyph, value);
     }
     glyph.extend_from_slice(&[0x01; 4]);
-    for delta in [0_i16, 500, 0, -500, 0, 0, 700, 0] {
+    for delta in [0, SQUARE_WIDTH, 0, -SQUARE_WIDTH, 0, 0, SQUARE_HEIGHT, 0] {
         be16(&mut glyph, signed(delta));
     }
     glyph
@@ -291,7 +300,17 @@ fn header(units_per_em: u16) -> Vec<u8> {
     be16(&mut head, 0);
     be16(&mut head, units_per_em);
     head.extend_from_slice(&[0; 16]);
-    for value in [0, 0, 500, 700, 0, 8, 2, 0, 0] {
+    for value in [
+        0,
+        0,
+        signed(SQUARE_WIDTH),
+        signed(SQUARE_HEIGHT),
+        0,
+        8,
+        2,
+        0,
+        0,
+    ] {
         be16(&mut head, value);
     }
     head
@@ -304,10 +323,10 @@ fn horizontal_header(ascender: i16, descender: i16) -> Vec<u8> {
         signed(ascender),
         signed(descender),
         0,
-        600,
+        signed(ADVANCE),
         0,
         0,
-        500,
+        signed(SQUARE_WIDTH),
         1,
         0,
         0,
@@ -331,7 +350,7 @@ fn maximum_profile() -> Vec<u8> {
 
 fn horizontal_metrics() -> Vec<u8> {
     let mut metrics = Vec::new();
-    for value in [600, 0, 600, 0] {
+    for value in [signed(ADVANCE), 0, signed(ADVANCE), 0] {
         be16(&mut metrics, value);
     }
     metrics
@@ -376,11 +395,11 @@ fn postscript() -> Vec<u8> {
 fn embedded(font_file: &[u8]) -> (String, Vec<String>) {
     let font = format!(
         "<< /Type /Font /Subtype /TrueType /BaseFont /Testsquare /Encoding /WinAnsiEncoding \
-         /FirstChar 65 /LastChar 65 /Widths [600] /FontDescriptor {FIRST_EXTRA_OBJECT} 0 R >>"
+         /FirstChar 65 /LastChar 65 /Widths [{ADVANCE}] /FontDescriptor {FIRST_EXTRA_OBJECT} 0 R >>"
     );
     let descriptor = format!(
-        "<< /Type /FontDescriptor /FontName /Testsquare /Flags 32 /FontBBox [0 0 500 700] \
-         /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 \
+        "<< /Type /FontDescriptor /FontName /Testsquare /Flags 32 /FontBBox [0 0 {SQUARE_WIDTH} {SQUARE_HEIGHT}] \
+         /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight {SQUARE_HEIGHT} /StemV 80 \
          /FontFile2 {} 0 R >>",
         FIRST_EXTRA_OBJECT + 1
     );
@@ -432,5 +451,24 @@ fn a_font_without_units_per_em_tells_no_reach() -> Result<(), PdfError> {
     let reach = reach_with(&true_type(0, ASCENDER, DESCENDER))?;
     assert_eq!(reach.len(), 2, "both characters are read");
     assert!(reach.iter().all(Option::is_none), "{reach:?}");
+    Ok(())
+}
+
+#[test]
+fn a_font_that_reaches_nothing_above_its_baseline_tells_no_reach() -> Result<(), PdfError> {
+    assert_eq!(
+        reach_with(&true_type(UNITS_PER_EM, 0, DESCENDER))?,
+        [None, None]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_font_whose_descent_has_the_wrong_sign_is_read_by_its_size() -> Result<(), PdfError> {
+    let right = reach_with(&true_type(UNITS_PER_EM, ASCENDER, DESCENDER))?;
+    assert_eq!(
+        reach_with(&true_type(UNITS_PER_EM, ASCENDER, -DESCENDER))?,
+        right
+    );
     Ok(())
 }
