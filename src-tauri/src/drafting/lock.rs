@@ -801,6 +801,10 @@ pub trait LockFiles: Sync {
     fn write_again(&self, path: &Path, lock: &Lock, now: u64);
     /// Removes this process's lock of the draft file at `path` ([`remove`]).
     fn remove(&self, path: &Path);
+    /// Told just before the work on the draft file at `path` is marked, so
+    /// that a test can let the program end in that very moment; nothing is
+    /// done on the disk.
+    fn before_marking(&self, _path: &Path) {}
 }
 
 /// The files of the locks on the disk.
@@ -1010,6 +1014,7 @@ impl Locks {
             // Whether the program ends is asked under the table, which the
             // end takes only after it said so: work marked here is waited
             // for by the end, and none is marked after it.
+            files.before_marking(&path);
             let opened = {
                 let mut holding = self.holding();
                 if self.has_ended() {
@@ -2217,6 +2222,8 @@ mod tests {
     /// file hangs until it is let go, as on a share that hangs.
     struct Hanging {
         at: PathBuf,
+        /// Whether it hangs just before the work is marked, not in it.
+        marking: bool,
         reached: AtomicBool,
         open: Mutex<bool>,
         opened: Condvar,
@@ -2226,9 +2233,18 @@ mod tests {
         fn at(path: &Path) -> Self {
             Self {
                 at: path.to_path_buf(),
+                marking: false,
                 reached: AtomicBool::new(false),
                 open: Mutex::new(false),
                 opened: Condvar::new(),
+            }
+        }
+
+        /// Hangs just before the work on `path` is marked instead.
+        fn before_marking(path: &Path) -> Self {
+            Self {
+                marking: true,
+                ..Self::at(path)
             }
         }
 
@@ -2263,18 +2279,30 @@ mod tests {
 
     impl LockFiles for Hanging {
         fn take(&self, path: &Path, lock: &Lock, now: u64) -> io::Result<Took> {
-            self.hang(path);
+            if !self.marking {
+                self.hang(path);
+            }
             take(path, lock, now)
         }
 
         fn write_again(&self, path: &Path, lock: &Lock, now: u64) {
-            self.hang(path);
+            if !self.marking {
+                self.hang(path);
+            }
             OnDisk.write_again(path, lock, now);
         }
 
         fn remove(&self, path: &Path) {
-            self.hang(path);
+            if !self.marking {
+                self.hang(path);
+            }
             remove(path);
+        }
+
+        fn before_marking(&self, path: &Path) {
+            if self.marking {
+                self.hang(path);
+            }
         }
     }
 
@@ -2527,24 +2555,24 @@ mod tests {
     }
 
     #[test]
-    fn no_lock_is_written_in_a_round_that_goes_on_after_the_end() -> io::Result<()> {
-        let (_folder, share, later) = two_drafts()?;
+    fn no_lock_is_written_when_the_program_ends_just_before_its_work_is_marked() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
         let now = now_secs();
         let locks = Locks::default();
-        let files = Hanging::at(&share);
+        let files = Hanging::before_marking(&draft);
         std::thread::scope(|scope| {
-            let keeping = scope.spawn(|| {
-                locks.keep_by(&BTreeSet::from([share.clone(), later.clone()]), now, &files);
-            });
+            let keeping =
+                scope.spawn(|| locks.keep_by(&BTreeSet::from([draft.clone()]), now, &files));
             files.reached();
-            // The end comes while the round hangs before the later one, and
-            // its time is over before the share answers.
-            locks.let_go_all(Instant::now());
+            // The end comes after the round looked whether it ends, and
+            // before the work is marked: it finds nothing held or busy and
+            // removes nothing, so the round must not write after it.
+            locks.let_go_all(Instant::now() + LET_GO_WAIT);
             files.let_go();
             let _kept = keeping.join();
         });
-        assert!(!locked(&later), "written after the end");
-        assert!(!locks.holding().held.contains_key(&later));
+        assert!(!locked(&draft), "written after the end");
+        assert!(!locks.holding().held.contains_key(&draft));
         Ok(())
     }
 }
