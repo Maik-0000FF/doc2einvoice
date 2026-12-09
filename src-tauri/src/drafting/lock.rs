@@ -22,12 +22,12 @@
 //! Opening a draft file whose lock another window holds is asked about
 //! ([`holder`]): opened read-only, opened all the same, or not at all.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, mpsc};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -787,24 +787,102 @@ pub const LET_GO_POLL: Duration = Duration::from_millis(20);
 /// short enough that a share that hangs does not hold up the window.
 pub const TAKE_WAIT: Duration = Duration::from_millis(500);
 
+/// The work on the files of the locks, apart from what is decided about
+/// them, so that a test can make it hang on one draft file as a share does.
+pub trait LockFiles: Sync {
+    /// Takes the lock of the draft file at `path` ([`take`]).
+    ///
+    /// # Errors
+    ///
+    /// Why the lock was not written.
+    fn take(&self, path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took>;
+    /// Writes the lock of the draft file at `path` again, unless another
+    /// window holds it ([`write`]).
+    fn write_again(&self, path: &Path, lock: &Lock, now: u64);
+    /// Removes this process's lock of the draft file at `path` ([`remove`]).
+    fn remove(&self, path: &Path);
+}
+
+/// The files of the locks on the disk.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OnDisk;
+
+impl LockFiles for OnDisk {
+    fn take(&self, path: &Path, lock: &Lock, now: u64) -> std::io::Result<Took> {
+        take(path, lock, now)
+    }
+
+    fn write_again(&self, path: &Path, lock: &Lock, now: u64) {
+        if !matches!(holder(path, now), Holder::Elsewhere(_)) {
+            let _written = write(path, lock);
+        }
+    }
+
+    fn remove(&self, path: &Path) {
+        remove(path);
+    }
+}
+
 /// The locks this program holds, one for each draft file a draft held was
 /// opened from or saved to, except a draft opened read-only. Draft files are
 /// named as [`crate::documents::normalized`] names them, so that a file
 /// reached by a link is locked and looked up where it lies.
 ///
-/// | Looked at ([`Self::keep`])                   | Done                |
+/// The table of what is held is only ever held for a moment, never while a
+/// file is written: what is to be done is decided under it, the files are
+/// written apart, and a draft file whose lock is being written, taken or
+/// removed is marked busy meanwhile. The files are written by the thread
+/// that keeps the locks ([`Self::keep`]); the window only takes a lock as a
+/// draft is opened or saved ([`Self::take`]) and wakes that thread
+/// ([`Self::wake`]). A share that hangs so holds up only its own draft
+/// files.
+///
+/// | What happens                                 | Done                |
 /// | -------------------------------------------- | ------------------- |
-/// | a draft file newly wanted                    | its lock written at |
-/// |                                              | once                |
+/// | a draft file newly wanted                    | its lock written    |
+/// |                                              | as the thread is    |
+/// |                                              | woken               |
 /// | a draft file wanted, refresh due, also after | its lock written    |
 /// | the clock was set back                       | again               |
 /// | a draft file wanted, another window holds it | its lock left as it |
 /// | (opened all the same), or its lock cannot be | is until it is      |
 /// | read                                         | left behind, then   |
 /// |                                              | taken               |
-/// | a draft file no longer wanted                | its lock removed    |
+/// | a draft file no longer wanted, as its draft  | its lock removed    |
+/// | closes                                       | as the thread is    |
+/// |                                              | woken               |
 /// | the lock cannot be written                   | the draft stays     |
 /// |                                              | open without one    |
+/// | the lock of Q is written on a share that     | P taken at once, in |
+/// | hangs; the window takes P on a local disk    | one step            |
+/// | the same, P planned later in the same round  | P taken at once;    |
+/// |                                              | the work planned on |
+/// |                                              | it finds it taken   |
+/// | the lock of P is written on a share that     | waits up to         |
+/// | hangs; the window takes P                    | [`TAKE_WAIT`], then |
+/// |                                              | only looks; held    |
+/// |                                              | where nobody else   |
+/// |                                              | holds it            |
+/// | the lock of P is removed, slowly; the window | waits for the       |
+/// | takes P                                      | removing, then      |
+/// |                                              | takes it in one     |
+/// |                                              | step                |
+/// | the same, the removing longer than           | taken again at once |
+/// | [`TAKE_WAIT`]                                | once it ends, not   |
+/// |                                              | at the next refresh |
+/// | the window takes P while the thread keeps    | P left alone this   |
+/// | the locks                                    | round, then put     |
+/// |                                              | right               |
+/// | the thread keeps the locks while P is taken  | P not removed until |
+/// | for saving and no draft wants it yet         | it is settled       |
+/// | settled while the thread hangs on a share    | at once             |
+/// | the lock of Q hangs; the draft of P closes   | P removed once Q    |
+/// |                                              | answers: the work   |
+/// |                                              | is done in turn     |
+/// | the lock of Q hangs longer than              | the locks on other  |
+/// | [`STALE_SECS`]                               | shares are not      |
+/// |                                              | written again and   |
+/// |                                              | go stale            |
 /// | the program ends ([`Self::let_go_all`])      | all removed; none   |
 /// |                                              | written after;      |
 /// |                                              | waits no longer     |
@@ -812,10 +890,13 @@ pub const TAKE_WAIT: Duration = Duration::from_millis(500);
 /// |                                              | given, that of the  |
 /// |                                              | whole end           |
 /// | the program ends, nothing held               | ends at once        |
-/// | the program ends while a lock is written     | ends at the time    |
-/// | (`keep` hangs on a share) past the time      | given; none         |
-/// | given                                        | written after,      |
-/// |                                              | those left go stale |
+/// | the program ends while a lock is written,    | ends at the time    |
+/// | past the time given                          | given; that lock    |
+/// |                                              | goes stale          |
+/// | the program ends while a lock is written,    | that lock removed   |
+/// | done before the time given                   | after               |
+/// | the program ends while the window takes P    | P removed by the    |
+/// |                                              | window once taken   |
 /// | the program ends while removing a lock hangs | ends at the time    |
 /// | past the time given                          | given; the          |
 /// |                                              | removing goes on    |
@@ -839,9 +920,15 @@ pub const TAKE_WAIT: Duration = Duration::from_millis(500);
 #[derive(Debug, Default)]
 pub struct Locks {
     holding: Mutex<Holding>,
+    /// Told whenever a draft file stops being busy.
+    freed: Condvar,
     /// The program ends: no lock is written any more. Apart from the table,
     /// so that it is said at once even while a lock is being written.
     ended: AtomicBool,
+    /// Whether the thread that keeps the locks was woken since it last
+    /// looked, and what tells it.
+    woken: Mutex<bool>,
+    waking: Condvar,
 }
 
 #[derive(Debug, Default)]
@@ -852,45 +939,112 @@ struct Holding {
     /// not yet saved to or taken up from them: held though no draft wants
     /// them yet, until [`Locks::settle`].
     pending: BTreeSet<PathBuf>,
+    /// The draft files whose locks are being written, taken or removed just
+    /// now, apart from the table.
+    busy: BTreeSet<PathBuf>,
     /// When the locks were written again last.
     refreshed: u64,
+}
+
+/// What is done about the lock of one draft file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Work {
+    /// Taken, as it is newly wanted.
+    Take,
+    /// Written again, as a refresh is due.
+    Refresh,
+    /// Removed, as it is wanted no longer.
+    Remove,
+}
+
+impl Holding {
+    /// Whether `work` on `path` is still to be done, for the draft files
+    /// `wanted`: what the window did since it was planned may have done it,
+    /// or made it wrong.
+    fn still_due(&self, path: &Path, work: Work, wanted: &BTreeSet<PathBuf>) -> bool {
+        let wants = wanted.contains(path) || self.pending.contains(path);
+        match work {
+            Work::Take => wants,
+            Work::Refresh => wants && self.held.contains_key(path),
+            Work::Remove => !wants && self.held.contains_key(path),
+        }
+    }
 }
 
 impl Locks {
     /// Holds a lock for each of the draft files `wanted`, and none for
     /// another, as at `now`.
     pub fn keep(&self, wanted: &BTreeSet<PathBuf>, now: u64) {
-        let mut holding = self.holding();
-        if self.has_ended() {
-            return;
-        }
-        let refresh = now.abs_diff(holding.refreshed) >= REFRESH_SECS;
-        if refresh {
-            holding.refreshed = now;
-        }
-        let Holding { held, pending, .. } = &mut *holding;
-        held.retain(|path, _| {
-            let keep = wanted.contains(path) || pending.contains(path);
-            if !keep {
-                remove(path);
-            }
-            keep
-        });
-        for path in wanted {
-            let new = !holding.held.contains_key(path);
-            let opened = *holding.held.entry(path.clone()).or_insert(now);
+        self.keep_by(wanted, now, &OnDisk);
+    }
+
+    /// [`Self::keep`] with `files` doing the work on the files.
+    fn keep_by(&self, wanted: &BTreeSet<PathBuf>, now: u64, files: &impl LockFiles) {
+        let mut work: VecDeque<(PathBuf, Work)> = {
+            let mut holding = self.holding();
             if self.has_ended() {
                 return;
             }
+            let refresh = now.abs_diff(holding.refreshed) >= REFRESH_SECS;
+            if refresh {
+                holding.refreshed = now;
+            }
+            let removed = holding
+                .held
+                .keys()
+                .filter(|path| !wanted.contains(*path) && !holding.pending.contains(*path))
+                .map(|path| (path.clone(), Work::Remove));
+            let taken = wanted
+                .iter()
+                .filter(|path| !holding.held.contains_key(*path))
+                .map(|path| (path.clone(), Work::Take));
+            let written = wanted
+                .iter()
+                .filter(|path| refresh && holding.held.contains_key(*path))
+                .map(|path| (path.clone(), Work::Refresh));
+            removed.chain(taken).chain(written).collect()
+        };
+        while let Some((path, due)) = work.pop_front() {
+            if self.has_ended() {
+                return;
+            }
+            // Marked busy only now, and only where it is still to be done:
+            // work planned later is not held up by work that hangs before it.
+            let opened = {
+                let mut holding = self.holding();
+                if holding.busy.contains(&path) || !holding.still_due(&path, due, wanted) {
+                    continue;
+                }
+                holding.busy.insert(path.clone());
+                if due == Work::Remove {
+                    holding.held.remove(&path);
+                    0
+                } else {
+                    *holding.held.entry(path.clone()).or_insert(now)
+                }
+            };
             let lock = Lock {
                 refreshed: now,
                 ..Lock::mine(opened)
             };
-            if new {
-                let _took = take(path, &lock, now);
-            } else if refresh && !matches!(holder(path, now), Holder::Elsewhere(_)) {
-                let _written = write(path, &lock);
+            match due {
+                Work::Take => {
+                    let _took = files.take(&path, &lock, now);
+                }
+                Work::Refresh => files.write_again(&path, &lock, now),
+                Work::Remove => files.remove(&path),
             }
+            // Put right what the window did meanwhile: a lock removed that
+            // it holds again is taken again at once.
+            let mut holding = self.holding();
+            holding.busy.remove(&path);
+            if due == Work::Remove && holding.held.contains_key(&path) {
+                work.push_back((path, Work::Take));
+            } else if due != Work::Remove && holding.still_due(&path, Work::Remove, wanted) {
+                work.push_back((path, Work::Remove));
+            }
+            drop(holding);
+            self.freed.notify_all();
         }
     }
 
@@ -901,34 +1055,97 @@ impl Locks {
     /// whether another window holds it; failing to write the lock, or a
     /// program that ends, never keeps the draft file from opening.
     ///
-    /// The table of locks held is waited for no longer than [`TAKE_WAIT`],
-    /// as it is held while the locks are written again, which a share that
-    /// hangs keeps waiting: then whether another window holds the file is
-    /// only looked at, and its lock written as the locks are kept next, not
-    /// in one step; two windows at that very moment are not told apart.
+    /// Only work on this very draft file is waited for, no longer than
+    /// [`TAKE_WAIT`], as a share that hangs keeps it waiting: then whether
+    /// another window holds the file is only looked at, and its lock written
+    /// as soon as that work ends, not in one step; two windows at that very
+    /// moment are not told apart.
     pub fn take(&self, path: &Path, now: u64) -> Took {
-        let Some(mut holding) = self.holding_until(Instant::now() + TAKE_WAIT) else {
-            return match holder(path, now) {
-                Holder::Elsewhere(held) => Took::Held(held),
-                Holder::Nobody | Holder::Mine(_) => Took::Taken,
-            };
+        self.take_by(path, now, &OnDisk)
+    }
+
+    /// [`Self::take`] with `files` doing the work on the files.
+    fn take_by(&self, path: &Path, now: u64, files: &impl LockFiles) -> Took {
+        let until = Instant::now() + TAKE_WAIT;
+        let Some(opened) = self.claim(path, now, until) else {
+            return self.take_by_looking(path, now);
         };
         if self.has_ended() {
+            self.free(path);
             return Took::Taken;
         }
-        let opened = holding.held.get(path).copied().unwrap_or(now);
         let lock = Lock {
             refreshed: now,
             ..Lock::mine(opened)
         };
-        match take(path, &lock, now) {
+        let took = files.take(path, &lock, now);
+        let mut holding = self.holding();
+        holding.busy.remove(path);
+        // The program ended while the lock was written: it is not held, and
+        // removed here, as the end removes only those held.
+        let ended = self.has_ended();
+        if !ended && !matches!(took, Ok(Took::Held(_))) {
+            holding.held.entry(path.to_path_buf()).or_insert(now);
+            holding.pending.insert(path.to_path_buf());
+        }
+        drop(holding);
+        self.freed.notify_all();
+        if ended && matches!(took, Ok(Took::Taken)) {
+            files.remove(path);
+        }
+        self.wake();
+        match took {
             Ok(Took::Held(held)) => Took::Held(held),
-            Ok(Took::Taken) | Err(_) => {
-                holding.held.entry(path.to_path_buf()).or_insert(now);
-                holding.pending.insert(path.to_path_buf());
+            Ok(Took::Taken) | Err(_) => Took::Taken,
+        }
+    }
+
+    /// Marks the draft file at `path` busy for the window, once no other
+    /// work is done on it, waiting until `until` at most; when it was opened
+    /// as held, or `now`. None where the time is over first, or the table
+    /// cannot be had.
+    fn claim(&self, path: &Path, now: u64, until: Instant) -> Option<u64> {
+        let mut holding = self.holding_until(until)?;
+        loop {
+            if !holding.busy.contains(path) {
+                holding.busy.insert(path.to_path_buf());
+                return Some(holding.held.get(path).copied().unwrap_or(now));
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            holding = self
+                .freed
+                .wait_timeout(holding, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// Takes the draft file at `path` by looking only, where the work on it
+    /// hangs: held where nobody else holds it, so that its lock is written
+    /// once that work ends; never over another window's.
+    fn take_by_looking(&self, path: &Path, now: u64) -> Took {
+        match holder(path, now) {
+            Holder::Elsewhere(held) => Took::Held(held),
+            Holder::Nobody | Holder::Mine(_) => {
+                if let Some(mut holding) = self.holding_until(Instant::now() + TAKE_WAIT)
+                    && !self.has_ended()
+                {
+                    holding.held.entry(path.to_path_buf()).or_insert(now);
+                    holding.pending.insert(path.to_path_buf());
+                }
+                self.wake();
                 Took::Taken
             }
         }
+    }
+
+    /// Lets the draft file at `path` be worked on again.
+    fn free(&self, path: &Path) {
+        self.holding().busy.remove(path);
+        self.freed.notify_all();
     }
 
     /// The draft taken for `path` ([`Self::take`]) was saved to it, taken
@@ -936,6 +1153,28 @@ impl Locks {
     /// wants it, as the locks kept next say.
     pub fn settle(&self, path: &Path) {
         self.holding().pending.remove(path);
+        self.wake();
+    }
+
+    /// Wakes the thread that keeps the locks, so that it keeps them at
+    /// once: a draft opened, saved or closed.
+    pub fn wake(&self) {
+        *self.woken() = true;
+        self.waking.notify_all();
+    }
+
+    /// Waits until the thread that keeps the locks is woken, or `longest`
+    /// is over, whichever comes first.
+    pub fn wait(&self, longest: Duration) {
+        let mut woken = self.woken();
+        if !*woken {
+            woken = self
+                .waking
+                .wait_timeout(woken, longest)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *woken = false;
     }
 
     /// The table of locks held, waited for until `until` at most; also after
@@ -968,15 +1207,32 @@ impl Locks {
     /// that a test can stand for a system that starts none.
     fn let_go_all_by(&self, until: Instant, starts: bool, removing: fn(&Path)) {
         self.ended.store(true, Ordering::SeqCst);
+        self.wake();
         let Some(mut holding) = self.holding_until(until) else {
             return;
         };
         let held = std::mem::take(&mut holding.held);
+        // A lock being written is waited for, so that it is not written
+        // after it was removed; one that is not done by then goes stale.
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || !held.keys().any(|path| holding.busy.contains(path)) {
+                break;
+            }
+            holding = self
+                .freed
+                .wait_timeout(holding, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        let paths: Vec<PathBuf> = held
+            .into_keys()
+            .filter(|path| !holding.busy.contains(path))
+            .collect();
         drop(holding);
-        if held.is_empty() {
+        if paths.is_empty() {
             return;
         }
-        let paths: Vec<PathBuf> = held.into_keys().collect();
         let apart = paths.clone();
         let (removed, done) = mpsc::channel();
         let started = starts
@@ -1011,6 +1267,10 @@ impl Locks {
     /// table: no work is done under it that could leave it half changed.
     fn holding(&self) -> MutexGuard<'_, Holding> {
         self.holding.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn woken(&self) -> MutexGuard<'_, bool> {
+        self.woken.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -1948,5 +2208,318 @@ mod tests {
         write(&draft, &late)?;
         assert_eq!(holder(&draft, now), Holder::Elsewhere(Some(late)));
         Ok(())
+    }
+
+    /// The files of the locks on the disk, except that the work on one draft
+    /// file hangs until it is let go, as on a share that hangs.
+    struct Hanging {
+        at: PathBuf,
+        reached: AtomicBool,
+        open: Mutex<bool>,
+        opened: Condvar,
+    }
+
+    impl Hanging {
+        fn at(path: &Path) -> Self {
+            Self {
+                at: path.to_path_buf(),
+                reached: AtomicBool::new(false),
+                open: Mutex::new(false),
+                opened: Condvar::new(),
+            }
+        }
+
+        /// Hangs where `path` is the draft file it hangs at, until let go.
+        fn hang(&self, path: &Path) {
+            if path != self.at {
+                return;
+            }
+            self.reached.store(true, Ordering::SeqCst);
+            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+            while !*open {
+                open = self
+                    .opened
+                    .wait(open)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+
+        /// Waits until the work on its draft file hangs.
+        fn reached(&self) {
+            while !self.reached.load(Ordering::SeqCst) {
+                std::thread::sleep(LET_GO_POLL);
+            }
+        }
+
+        /// Lets the work go on.
+        fn let_go(&self) {
+            *self.open.lock().unwrap_or_else(PoisonError::into_inner) = true;
+            self.opened.notify_all();
+        }
+    }
+
+    impl LockFiles for Hanging {
+        fn take(&self, path: &Path, lock: &Lock, now: u64) -> io::Result<Took> {
+            self.hang(path);
+            take(path, lock, now)
+        }
+
+        fn write_again(&self, path: &Path, lock: &Lock, now: u64) {
+            self.hang(path);
+            OnDisk.write_again(path, lock, now);
+        }
+
+        fn remove(&self, path: &Path) {
+            self.hang(path);
+            remove(path);
+        }
+    }
+
+    /// Two draft files in one folder, `first` before `second` in the order
+    /// their work is planned in.
+    fn two_drafts() -> io::Result<(TempDir, PathBuf, PathBuf)> {
+        let folder = tempfile::tempdir()?;
+        let first = folder.path().join("a.d2e");
+        let second = folder.path().join("b.d2e");
+        Ok((folder, first, second))
+    }
+
+    /// Whether this process holds a lock beside `path`.
+    fn locked(path: &Path) -> bool {
+        read(path).is_some_and(|lock| lock.is_mine())
+    }
+
+    #[test]
+    fn a_share_that_hangs_holds_up_no_other_draft_file() -> io::Result<()> {
+        let (_folder, share, local) = two_drafts()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&share);
+        std::thread::scope(|scope| {
+            let keeping = scope.spawn(|| {
+                locks.keep_by(&BTreeSet::from([share.clone(), local.clone()]), now, &files);
+            });
+            files.reached();
+            // The local one is planned after the one that hangs.
+            let began = Instant::now();
+            assert_eq!(locks.take(&local, now), Took::Taken);
+            assert!(began.elapsed() < TAKE_WAIT, "{:?}", began.elapsed());
+            assert!(locked(&local));
+            // Saving it is settled at once as well.
+            let began = Instant::now();
+            locks.settle(&local);
+            assert!(began.elapsed() < TAKE_WAIT);
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        assert!(locked(&share) && locked(&local));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_file_whose_own_lock_hangs_is_looked_at_and_written_after() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let keeping =
+                scope.spawn(|| locks.keep_by(&BTreeSet::from([draft.clone()]), now, &files));
+            files.reached();
+            let began = Instant::now();
+            assert_eq!(locks.take(&draft, now), Took::Taken);
+            assert!(began.elapsed() >= TAKE_WAIT);
+            assert!(locks.holding().pending.contains(&draft));
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        assert!(locked(&draft));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_file_another_window_holds_is_not_held_while_its_lock_hangs() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let theirs = elsewhere(Lock::mine(now));
+        write(&draft, &theirs)?;
+        let locks = Locks::default();
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let keeping =
+                scope.spawn(|| locks.keep_by(&BTreeSet::from([draft.clone()]), now, &files));
+            files.reached();
+            assert_eq!(locks.take(&draft, now), Took::Held(Some(theirs.clone())));
+            assert!(!locks.holding().pending.contains(&draft));
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        assert_eq!(read(&draft), Some(theirs));
+        Ok(())
+    }
+
+    #[test]
+    fn a_lock_being_removed_is_waited_for_and_then_taken_in_one_step() -> io::Result<()> {
+        /// How long removing the lock takes on a slow share.
+        const SLOW: Duration = Duration::from_millis(100);
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        locks.keep(&BTreeSet::from([draft.clone()]), now);
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let keeping = scope.spawn(|| locks.keep_by(&BTreeSet::new(), now, &files));
+            files.reached();
+            scope.spawn(|| {
+                std::thread::sleep(SLOW);
+                files.let_go();
+            });
+            let began = Instant::now();
+            assert_eq!(locks.take(&draft, now), Took::Taken);
+            assert!(began.elapsed() >= SLOW && began.elapsed() < TAKE_WAIT);
+            let _kept = keeping.join();
+        });
+        assert!(locked(&draft));
+        Ok(())
+    }
+
+    #[test]
+    fn a_lock_removed_longer_than_the_window_waits_is_taken_again_once_removed() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        locks.keep(&BTreeSet::from([draft.clone()]), now);
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let keeping = scope.spawn(|| locks.keep_by(&BTreeSet::new(), now, &files));
+            files.reached();
+            assert_eq!(locks.take(&draft, now), Took::Taken);
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        // Removed, then taken again by the same round, not at a refresh.
+        assert!(locked(&draft));
+        Ok(())
+    }
+
+    #[test]
+    fn the_locks_are_kept_while_the_window_takes_one() -> io::Result<()> {
+        let (_folder, taken, other) = two_drafts()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&taken);
+        std::thread::scope(|scope| {
+            let taking = scope.spawn(|| locks.take_by(&taken, now, &files));
+            files.reached();
+            let began = Instant::now();
+            locks.keep(&BTreeSet::from([taken.clone(), other.clone()]), now);
+            assert!(began.elapsed() < TAKE_WAIT, "{:?}", began.elapsed());
+            assert!(locked(&other));
+            files.let_go();
+            assert_eq!(taking.join().ok(), Some(Took::Taken));
+        });
+        assert!(locked(&taken));
+        Ok(())
+    }
+
+    #[test]
+    fn a_closed_draft_waits_for_a_share_that_hangs_before_it() -> io::Result<()> {
+        let (_folder, share, closed) = two_drafts()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        locks.keep(&BTreeSet::from([closed.clone()]), now);
+        let files = Hanging::at(&share);
+        std::thread::scope(|scope| {
+            // The round that hangs began before the draft closed.
+            let keeping = scope.spawn(|| {
+                locks.keep_by(
+                    &BTreeSet::from([share.clone(), closed.clone()]),
+                    now,
+                    &files,
+                );
+            });
+            files.reached();
+            assert!(locked(&closed), "kept while the round hangs");
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        locks.keep(&BTreeSet::from([share.clone()]), now);
+        assert!(!locked(&closed), "removed once the share answers");
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_waits_for_a_lock_being_written_and_removes_it() -> io::Result<()> {
+        /// How long writing the lock takes on a slow share.
+        const SLOW: Duration = Duration::from_millis(200);
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let keeping =
+                scope.spawn(|| locks.keep_by(&BTreeSet::from([draft.clone()]), now, &files));
+            files.reached();
+            scope.spawn(|| {
+                std::thread::sleep(SLOW);
+                files.let_go();
+            });
+            locks.let_go_all(Instant::now() + LET_GO_WAIT);
+            let _kept = keeping.join();
+        });
+        assert!(!locked(&draft));
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_leaves_a_lock_written_past_its_time_to_go_stale() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let keeping =
+                scope.spawn(|| locks.keep_by(&BTreeSet::from([draft.clone()]), now, &files));
+            files.reached();
+            let began = Instant::now();
+            locks.let_go_all(Instant::now() + TAKE_WAIT);
+            assert!(began.elapsed() < LET_GO_WAIT);
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        // Written after the end, it goes stale; none is written again.
+        locks.keep(&BTreeSet::from([draft.clone()]), now + REFRESH_SECS);
+        assert!(read(&draft).is_some_and(|lock| lock.refreshed == now));
+        Ok(())
+    }
+
+    #[test]
+    fn a_lock_the_window_takes_as_the_program_ends_is_removed_by_it() -> io::Result<()> {
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&draft);
+        std::thread::scope(|scope| {
+            let taking = scope.spawn(|| locks.take_by(&draft, now, &files));
+            files.reached();
+            locks.let_go_all(Instant::now() + LET_GO_WAIT);
+            files.let_go();
+            assert_eq!(taking.join().ok(), Some(Took::Taken));
+        });
+        assert!(!locked(&draft));
+        Ok(())
+    }
+
+    #[test]
+    fn the_thread_that_keeps_the_locks_is_woken_at_once() {
+        let locks = Locks::default();
+        locks.wake();
+        let began = Instant::now();
+        locks.wait(LET_GO_WAIT);
+        assert!(began.elapsed() < TAKE_WAIT);
+        // Woken once, it waits again the next time.
+        let began = Instant::now();
+        locks.wait(TAKE_WAIT);
+        assert!(began.elapsed() >= TAKE_WAIT);
     }
 }

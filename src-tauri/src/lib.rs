@@ -72,7 +72,9 @@ fn start_backups(app: &tauri::App) {
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         loop {
-            std::thread::sleep(drafting::backup::TICK);
+            handle
+                .state::<drafting::lock::Locks>()
+                .wait(drafting::backup::TICK);
             commands::keep_locks(&handle);
         }
     });
