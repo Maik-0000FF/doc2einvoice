@@ -227,9 +227,12 @@ impl Lock {
     /// as a twin, by the start and program of its process; one renamed
     /// after a crash waits for the lock to go stale, as a copy from one
     /// image does, which keeps a running lock of such a copy from being
-    /// taken over. Where only one side has an identifier, as in a container
-    /// without one, the names decide as before, and two computers sharing a
-    /// name are taken for one: that is accepted.
+    /// taken over. A computer that had no name at the crash and has one
+    /// now, or the other way round, knows its lock at once; a copy without
+    /// a name is therefore taken for this computer: that is accepted. Where
+    /// only one side has an identifier, as in a container without one, the
+    /// names decide as before, and two computers sharing a name are taken
+    /// for one: that is accepted too.
     #[must_use]
     pub fn computer_by(&self, machine: Option<&str>, host: &str) -> Computer {
         let written = self.machine.as_deref().filter(|id| !id.is_empty());
