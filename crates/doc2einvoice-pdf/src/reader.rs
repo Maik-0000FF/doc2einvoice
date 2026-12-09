@@ -16,9 +16,10 @@
 //! limit on the size of the data keeps such a page within what a machine
 //! works off in reasonable time.
 
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use hayro_interpret::font::{Glyph as DrawnGlyph, GlyphRun};
+use hayro_interpret::font::{Glyph as DrawnGlyph, GlyphRun, OutlineGlyph};
 use hayro_interpret::hayro_cmap::BfString;
 use hayro_interpret::hayro_syntax::{LoadPdfError, Pdf};
 use hayro_interpret::kurbo::{Affine, BezPath, Point, Rect};
@@ -26,9 +27,11 @@ use hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, SoftMask, interpret_page,
 };
+use skrifa::instance::{LocationRef, Size};
+use skrifa::{FontRef, MetadataProvider};
 
 use crate::error::PdfError;
-use crate::glyph::{Glyph, Page};
+use crate::glyph::{Extent, Glyph, Page};
 use crate::layout::COLUMN_GAP_EM;
 
 /// Units per em in the coordinates the interpreter places a character in.
@@ -153,6 +156,8 @@ fn read_pages(data: &[u8], limits: Limits) -> Result<Vec<Page>, PdfError> {
     );
     let mut glyphs_left = limits.glyphs;
     let mut pages = Vec::with_capacity(page_count);
+    // The fonts are read once for the whole file: most pages share them.
+    let mut fonts = HashMap::new();
     for page in pdf.pages().iter() {
         let (width, height) = page.render_dimensions();
         let mut collector = Collector {
@@ -162,6 +167,7 @@ fn read_pages(data: &[u8], limits: Limits) -> Result<Vec<Page>, PdfError> {
             over_limit: false,
             unreadable: 0,
             filled: Vec::new(),
+            fonts: std::mem::take(&mut fonts),
         };
         let mut context = Context::new(
             Affine::IDENTITY,
@@ -177,6 +183,7 @@ fn read_pages(data: &[u8], limits: Limits) -> Result<Vec<Page>, PdfError> {
             });
         }
         glyphs_left = collector.glyphs_left;
+        fonts = collector.fonts;
         pages.push(Page {
             width: f64::from(width),
             height: f64::from(height),
@@ -199,11 +206,46 @@ struct Collector {
     unreadable: usize,
     /// The run before this one, if it was filled; else empty.
     filled: Vec<Drawn>,
+    /// How far each font reaches above and below the baseline, by its key,
+    /// read once from the font file; none where the file does not tell.
+    fonts: HashMap<u128, Option<Extent>>,
 }
 
 /// What tells one drawn character from another: where the file puts it and
 /// which text it stands for, if the file says so.
 type Drawn = (Point, Option<String>);
+
+/// The most a font may reach above or below its baseline to be believed, as
+/// a share of its size: no font made for text reaches twice its size, and a
+/// file that says so is damaged.
+const MOST_TRUSTED_SHARE: f64 = 2.0;
+
+/// How far a font reaches above and below its baseline, as shares of its
+/// size, as its embedded file says: the ascent and descent of its metrics,
+/// read the way text programs read them (the typographic values where the
+/// font asks for them, else those of its horizontal header).
+///
+/// | The font file                                 | Shares                    |
+/// | --------------------------------------------- | ------------------------- |
+/// | TrueType or OpenType, with ascent and descent | read                      |
+/// | a bare CFF program, or data that is no font   | none                      |
+/// | no units per em, an ascent of zero            | none                      |
+/// | a share above [`MOST_TRUSTED_SHARE`], or not  | none: damaged             |
+/// | a finite number                               |                           |
+fn font_shares(data: &[u8]) -> Option<Extent> {
+    let font = FontRef::new(data).ok()?;
+    let metrics = font.metrics(Size::unscaled(), LocationRef::default());
+    let units = f64::from(metrics.units_per_em);
+    if units <= 0.0 {
+        return None;
+    }
+    let shares = Extent {
+        above: f64::from(metrics.ascent) / units,
+        below: -f64::from(metrics.descent) / units,
+    };
+    let trusted = |share: f64| share.is_finite() && (0.0..=MOST_TRUSTED_SHARE).contains(&share);
+    (shares.above > 0.0 && trusted(shares.above) && trusted(shares.below)).then_some(shares)
+}
 
 /// The text the file gives for a drawn character.
 fn text_of(drawn: &DrawnGlyph<'_>) -> Option<String> {
@@ -221,6 +263,8 @@ struct Placed {
     rotation: f64,
     /// The width the font states, in thousandths of the font size.
     width: Option<f64>,
+    /// How far its shape reaches above and below the baseline.
+    extent: Option<Extent>,
 }
 
 impl Placed {
@@ -254,7 +298,7 @@ impl Collector {
     /// | its size is zero, or it has no extent along   | `None`: it has no         |
     /// | the baseline                                  | direction                 |
     fn place(
-        &self,
+        &mut self,
         drawn: &DrawnGlyph<'_>,
         text: Option<String>,
         placement: Affine,
@@ -278,9 +322,9 @@ impl Collector {
         if !usable {
             return None;
         }
-        let width = match drawn {
-            DrawnGlyph::Outline(outline) => outline.advance_width(),
-            DrawnGlyph::Type3(type3) => type3.advance_width(),
+        let (width, shares) = match drawn {
+            DrawnGlyph::Outline(outline) => (outline.advance_width(), self.shares_of(outline)),
+            DrawnGlyph::Type3(type3) => (type3.advance_width(), None),
         };
 
         Some(Placed {
@@ -289,7 +333,22 @@ impl Collector {
             font_size,
             rotation: along.y.atan2(along.x),
             width: width.map(f64::from),
+            extent: shares.map(|shares| Extent {
+                above: shares.above * font_size,
+                below: shares.below * font_size,
+            }),
         })
+    }
+
+    /// How far the font of a character reaches above and below the baseline,
+    /// as shares of its size, read once for each font ([`font_shares`]); none
+    /// for a font without a file of its own to read, as Type 1.
+    fn shares_of(&mut self, outline: &OutlineGlyph) -> Option<Extent> {
+        let font = outline.font_data()?;
+        *self
+            .fonts
+            .entry(font.cache_key)
+            .or_insert_with(|| font_shares((*font.data).as_ref()))
     }
 
     /// Keeps a character, unless the limit is reached.
@@ -433,6 +492,7 @@ impl Device<'_> for Collector {
                 advance,
                 font_size: character.font_size,
                 rotation: character.rotation,
+                extent: character.extent,
             });
         }
     }

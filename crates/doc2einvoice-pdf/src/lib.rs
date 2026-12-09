@@ -39,6 +39,6 @@ mod layout;
 mod reader;
 
 pub use error::PdfError;
-pub use glyph::{Glyph, Page};
+pub use glyph::{Extent, Glyph, Page};
 pub use layout::{Block, Line, PageLayout, Word};
 pub use reader::{Limits, read, read_within};

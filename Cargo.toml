@@ -40,6 +40,10 @@ machine-uid = "0.6"
 # character decides what the reader finds on a page. A new version is taken
 # only together with a new run of the reading tests.
 hayro-interpret = "=0.9.0"
+# Reads how far a font embedded in a PDF reaches above and below its
+# baseline, for the boxes of the words in the view; at the version the
+# interpreter uses.
+skrifa = "0.49"
 # Draws the pages of a PDF for the view beside the draft, from the same family
 # and version as the interpreter: what it draws lies where the reader places
 # a value.

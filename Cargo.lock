@@ -1092,6 +1092,7 @@ name = "doc2einvoice-pdf"
 version = "0.1.0"
 dependencies = [
  "hayro-interpret",
+ "skrifa 0.49.0",
  "thiserror 2.0.21",
 ]
 

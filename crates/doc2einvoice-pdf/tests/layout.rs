@@ -44,6 +44,7 @@ fn glyph(text: &str, x: f64, advance: f64) -> Glyph {
         advance,
         font_size: FONT_SIZE,
         rotation: 0.0,
+        extent: None,
     }
 }
 

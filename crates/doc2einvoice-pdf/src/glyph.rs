@@ -24,6 +24,32 @@ pub struct Glyph {
     pub font_size: f64,
     /// Angle of the baseline in radians. Zero is text running to the right.
     pub rotation: f64,
+    /// How far its font reaches above and below the baseline, at its size,
+    /// as the font file embedded in the PDF says; none where the font has no
+    /// file that says so, as Type 1 fonts, characters drawn by instructions
+    /// of the file (Type 3) and characters read by other means.
+    pub extent: Option<Extent>,
+}
+
+/// How far a font reaches above and below the baseline, in points, or as
+/// shares of its size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Extent {
+    /// Above the baseline.
+    pub above: f64,
+    /// Below the baseline.
+    pub below: f64,
+}
+
+impl Extent {
+    /// The extent that covers both.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            above: self.above.max(other.above),
+            below: self.below.max(other.below),
+        }
+    }
 }
 
 /// The characters of one page.
