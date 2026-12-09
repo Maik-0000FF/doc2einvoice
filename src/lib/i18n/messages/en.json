@@ -272,6 +272,7 @@
   "draft.pdf.failed": "This page could not be drawn.",
   "draft.pdf.undrawable": "The pages of this PDF cannot be shown.",
   "draft.pdf.view": "Pages of the PDF",
+  "draft.pdf.textMenu": "Page text",
   "draft.pdf.tools": "Tools of the PDF view",
   "draft.pdf.split": "Width of the PDF beside the form",
   "draft.pdf.zoom": "Zoom",
