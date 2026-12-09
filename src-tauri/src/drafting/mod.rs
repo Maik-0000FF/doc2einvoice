@@ -13,6 +13,7 @@
 //! - [`view`]: the draft as data for the interface.
 //! - [`lock`]: the lock beside a draft file open, so that two windows never
 //!   save over each other unasked.
+//! - [`machine`]: what tells this computer from another in such a lock.
 
 pub mod backup;
 pub mod conversion;
@@ -20,6 +21,7 @@ pub mod demands;
 pub mod document;
 pub mod edit;
 pub mod lock;
+pub mod machine;
 pub mod pages;
 pub mod saved;
 pub mod session;
