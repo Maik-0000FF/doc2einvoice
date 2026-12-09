@@ -720,7 +720,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       savedAllMessage(
         results,
         (names) => together(i18n.locale, names),
-        (key) => i18n.t(key),
+        (key, values) => i18n.t(key, values),
       ),
     );
   }

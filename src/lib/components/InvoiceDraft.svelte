@@ -1409,9 +1409,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | The draft                                   | Comes to                  |
    * | ------------------------------------------- | ------------------------- |
    * | none, or one without changes                | unchanged                 |
-   * | read-only                                   | skipped: read-only        |
-   * | never saved, no draft file                  | skipped: no draft file    |
-   * | its draft file changed elsewhere since      | skipped: changed on disk  |
+   * | read-only                                   | skipped: read-only, under |
+   * |                                             | the name of its tab       |
+   * | never saved, no draft file                  | skipped: no draft file,   |
+   * |                                             | under the name of its PDF |
+   * | its draft file changed elsewhere since      | skipped: changed on disk, |
+   * |                                             | under its name            |
    * | saved                                       | saved, under its name     |
    * | not saved, or the core not reached          | failed, under its name;   |
    * |                                             | the note says why         |
@@ -1427,17 +1430,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return { kind: 'unchanged' };
     }
     if (current.readOnly) {
-      return { kind: 'skipped', reason: 'readOnly' };
+      return { kind: 'skipped', name: current.savedName ?? current.fileName, reason: 'readOnly' };
     }
     if (current.savedName === null) {
-      return { kind: 'skipped', reason: 'noFile' };
+      return { kind: 'skipped', name: current.fileName, reason: 'noFile' };
     }
     const outcome = await sent(current.id, false, false);
     switch (outcome.kind) {
       case 'saved':
         return { kind: 'saved', name: outcome.draft.savedName ?? current.savedName };
       case 'changedElsewhere':
-        return { kind: 'skipped', reason: 'changedElsewhere' };
+        return { kind: 'skipped', name: current.savedName, reason: 'changedElsewhere' };
       case 'failed':
         return { kind: 'failed', name: current.savedName };
       case 'cancelled':
