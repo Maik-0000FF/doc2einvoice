@@ -1316,22 +1316,40 @@ impl AskedOpens {
     }
 }
 
+/// What the tests of this module and of others write as another computer's.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::Lock;
+
+    /// The name of another computer.
+    pub const OTHER_HOST: &str = "OFFICE-PC";
+
+    /// The identifier of another computer, as a lock holds it.
+    pub const OTHER_MACHINE: &str = "0123456789abcdef0123456789abcdef";
+
+    /// The same lock, written on another computer: another name, and
+    /// another identifier where it has one.
+    #[must_use]
+    pub fn elsewhere(lock: Lock) -> Lock {
+        Lock {
+            host: OTHER_HOST.to_owned(),
+            machine: lock.machine.as_ref().map(|_| OTHER_MACHINE.to_owned()),
+            ..lock
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
 
     use tempfile::TempDir;
 
+    use super::testing::{OTHER_HOST, OTHER_MACHINE, elsewhere};
     use super::*;
 
     /// A process number no process has: far above what any system hands out.
     const NO_SUCH_PID: u32 = u32::MAX - 7;
-
-    /// The name of another computer.
-    const OTHER_HOST: &str = "OFFICE-PC";
-
-    /// The identifier of another computer, as a lock holds it.
-    const OTHER_MACHINE: &str = "0123456789abcdef0123456789abcdef";
 
     /// The identifier and the name of this computer in the tests of
     /// [`Lock::computer_by`].
@@ -1362,16 +1380,6 @@ mod tests {
             process_started: Some(now - STARTED_AGO),
             process_exe: Some(PROGRAM.to_owned()),
             ..Lock::mine(now)
-        }
-    }
-
-    /// The same lock, written on another computer: another name, and
-    /// another identifier where it has one.
-    fn elsewhere(lock: Lock) -> Lock {
-        Lock {
-            host: OTHER_HOST.to_owned(),
-            machine: lock.machine.as_ref().map(|_| OTHER_MACHINE.to_owned()),
-            ..lock
         }
     }
 

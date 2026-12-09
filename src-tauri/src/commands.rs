@@ -1461,6 +1461,7 @@ mod tests {
         at_once, at_once_by, changed_unasked, held_for_saving, preview, status,
         with_draft_extension,
     };
+    use crate::drafting::lock::testing::elsewhere;
     use crate::drafting::lock::{self, Lock, Locks};
     use crate::file;
 
@@ -1480,11 +1481,7 @@ mod tests {
         assert!(lock::read(&free).is_some_and(|lock| lock.is_mine()));
         // Another that another computer holds: left as it is.
         let held = folder.path().join("held.d2e");
-        let theirs = Lock {
-            host: "OFFICE-PC".to_owned(),
-            machine: Some("0123456789abcdef0123456789abcdef".to_owned()),
-            ..Lock::mine(now)
-        };
+        let theirs = elsewhere(Lock::mine(now));
         lock::write(&held, &theirs)?;
         assert!(held_for_saving(&locks, &held, false, now));
         assert_eq!(lock::read(&held), Some(theirs));

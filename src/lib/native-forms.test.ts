@@ -17,6 +17,8 @@
 // | `<input type={…}>`, a type not written out     | no: it cannot be checked    |
 // | `title` on an element, also on                 | no: a hint of the system    |
 // | `<svelte:element>`                             |                             |
+// | `<svelte:element this="select">`, a tag        | as that element             |
+// | written out                                    |                             |
 // | `title` given to a component of the program    | yes: a prop, such as the    |
 // |                                                | name of a section           |
 // | `title` inside `<svg>`                         | yes: the name of a drawing, |
@@ -97,6 +99,24 @@ function nativeFormOf(
   return undefined;
 }
 
+/**
+ * The name of an element: a `<svelte:element>` whose tag is written out goes
+ * by that tag, one whose tag is an expression by `svelte:element`.
+ */
+function elementName(node: object & { name: unknown }): string {
+  const tag = 'tag' in node ? node.tag : undefined;
+  const written =
+    typeof tag === 'object' &&
+    tag !== null &&
+    'type' in tag &&
+    tag.type === 'Literal' &&
+    'value' in tag &&
+    typeof tag.value === 'string'
+      ? tag.value
+      : undefined;
+  return written ?? String(node.name);
+}
+
 /** Every native form in the markup, the inside of drawings left out. */
 function nativeFormsIn(node: unknown, file: string, found: Found[]): Found[] {
   if (Array.isArray(node)) {
@@ -111,7 +131,7 @@ function nativeFormsIn(node: unknown, file: string, found: Found[]): Found[] {
   const element =
     'type' in node && (node.type === 'RegularElement' || node.type === 'SvelteElement');
   if (element && 'name' in node) {
-    const name = String(node.name);
+    const name = elementName(node);
     if (name === 'svg') {
       return found;
     }
@@ -165,7 +185,8 @@ describe('the check of the native forms', () => {
       formsOf(
         '<select></select><datalist></datalist><input type="date" /><input type="number" />' +
           '<input type={kind} /><span title="x"></span>' +
-          '<svelte:element this={tag} title="x"></svelte:element>',
+          '<svelte:element this={tag} title="x"></svelte:element>' +
+          '<svelte:element this="datalist"></svelte:element>',
       ),
     ).toEqual([
       '<select>',
@@ -175,6 +196,7 @@ describe('the check of the native forms', () => {
       '<input> of a type not written out',
       'title on <span>',
       'title on <svelte:element>',
+      '<datalist>',
     ]);
   });
 
