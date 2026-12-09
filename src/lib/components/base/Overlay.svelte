@@ -3,7 +3,8 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one box over the content: the list of a menu, a hint, a help popover.
+  // The one box over the content: the list of a menu, the options of a
+  // choice list, a hint, a help popover.
   // Each of them is this element, so how such a box looks, on which layer it
   // lies, where it stands beside the element it belongs to (its anchor) and
   // what closes it are set here and nowhere else. What it holds, and what
@@ -16,9 +17,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                  | 0, 0; what is in it can take the focus   |
   // | no room for it below the anchor                  | shown above it                           |
   // | it would reach past the right edge of the window | moved left until it fits                 |
+  // | the options of a choice list                     | at least as wide as their list           |
   // | the page or an area around the anchor scrolls    | follows the anchor                       |
+  // | its anchor, or `seen`, scrolled out of what the  | closes where `onclose` is given, the     |
+  // | areas around it show                             | focus in it back without scrolling; else |
+  // |                                                  | not shown until the anchor is seen again |
+  // | the wheel turned or a swipe behind an open menu  | closes, the focus staying where it is;   |
+  // | or the options of a list, with `onclose`         | the program scrolling does not close it  |
   // | its content scrolls                              | stays where it stands; the content keeps |
   // |                                                  | where it was scrolled to                 |
+  // | its content is scrolled past its end             | nothing behind it scrolls on             |
   // | a scrolled area ends below the anchor            | not cut off: it stands in the window     |
   // | the window, the frame or its anchor change size  | placed again                             |
   // | a menu or popover fits neither below nor above   | on the side with more room, cut to that  |
@@ -45,13 +53,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
 
-  import { type Align, type Closing, closeOnLeave, type Placed, placeOver } from './overlay.ts';
+  import {
+    type Align,
+    clipsAround,
+    type Closing,
+    closeOnLeave,
+    COVERING_ATTRIBUTE,
+    inSight,
+    type Placed,
+    placeOver,
+    SCROLLED_BY_USER,
+  } from './overlay.ts';
   import { scrollArea } from './scroll-area.ts';
 
   let {
     kind,
     open,
     anchor,
+    seen,
     align = 'start',
     keep = false,
     around,
@@ -63,10 +82,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ...rest
   }: {
     /** What it is: which layer it lies on, and how it looks. */
-    kind: 'menu' | 'popover' | 'tooltip';
+    kind: 'menu' | 'list' | 'popover' | 'tooltip';
     open: boolean;
     /** The element it stands beside. */
     anchor: HTMLElement | undefined;
+    /**
+     * The element that has to be seen for the box to stay, where that is not
+     * the anchor: the mark a help was opened at, beside the field it stands
+     * at. The anchor by default.
+     */
+    seen?: HTMLElement | undefined;
     align?: Align;
     /** Stays in the document while closed, as a hint whose text describes its control. */
     keep?: boolean;
@@ -84,7 +109,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** That element; what is given beside the props (role, name, attachments) goes on it. */
     element?: HTMLElement | undefined;
     children: Snippet;
-  } & Omit<HTMLAttributes<HTMLElement>, 'children' | 'class' | 'style' | 'onclose'> = $props();
+  } & Omit<
+    HTMLAttributes<HTMLElement>,
+    // A hint of the system is never shown: the program draws its own.
+    'children' | 'class' | 'style' | 'onclose' | 'title'
+  > = $props();
 
   let place = $state<Placed>();
   // The frame outside, which stands in the window.
@@ -106,7 +135,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const to = anchor;
+    const seenBy = seen;
     const cut = cuts;
+    const fits = kind === 'list';
     const measure = (): void => {
       // The cut is taken off to measure the frame's own height; the content
       // keeps where it was scrolled to, which the browser would otherwise
@@ -116,15 +147,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
       const content: HTMLElement | null | undefined = element;
       const scrolled = content instanceof HTMLElement ? content.scrollTop : 0;
       box.style.maxHeight = '';
+      if (fits) {
+        box.style.minWidth = `${String(to.offsetWidth)}px`;
+      }
       const gap = Number.parseFloat(getComputedStyle(box).marginTop) || 0;
       const own = { width: box.offsetWidth, height: box.offsetHeight };
-      const placed = placeOver(
-        to.getBoundingClientRect(),
-        own,
-        gap,
-        { width: window.innerWidth, height: window.innerHeight },
-        align,
-      );
+      const anchorBox = to.getBoundingClientRect();
+      const shown = { width: window.innerWidth, height: window.innerHeight };
+      // An anchor scrolled out of what the areas around it show has nothing
+      // beside it to stand at: a box that can be closed closes, a hint is
+      // not shown until its anchor is seen again.
+      const watched = seenBy ?? to;
+      if (!inSight(watched.getBoundingClientRect(), clipsAround(watched), shown)) {
+        place = undefined;
+        // The focus in the box goes back, where it would else be left on
+        // nothing as the box goes.
+        const held = document.activeElement instanceof Node && box.contains(document.activeElement);
+        onclose?.({ why: 'out-of-sight', back: held });
+        return;
+      }
+      const placed = placeOver(anchorBox, own, gap, shown, align);
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
       }
@@ -133,10 +175,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       place = { ...placed, top: placed.top - gap };
     };
-    // Scrolling within the frame moves nothing it stands beside.
+    // Scrolling within the frame moves nothing it stands beside, and every
+    // other scrolling moves the frame along with its anchor. The user
+    // turning the wheel or swiping behind an open menu or list closes it
+    // instead, as in common programs; scrolling by the program itself, such
+    // as a view that keeps its page, does not.
+    const outside = (event: Event): boolean =>
+      !(event.target instanceof Node && box.contains(event.target));
     const onscroll = (event: Event): void => {
-      if (!(event.target instanceof Node && box.contains(event.target))) {
+      if (outside(event)) {
         measure();
+      }
+    };
+    const closes = kind === 'menu' || kind === 'list' ? onclose : undefined;
+    const onturn = (event: Event): void => {
+      if (closes !== undefined && outside(event)) {
+        closes({ why: 'scrolled', back: false });
       }
     };
 
@@ -148,10 +202,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sizes?.observe(to);
     window.addEventListener('scroll', onscroll, { capture: true, passive: true });
     window.addEventListener('resize', measure);
+    for (const turn of SCROLLED_BY_USER) {
+      window.addEventListener(turn, onturn, { capture: true, passive: true });
+    }
     return () => {
       sizes?.disconnect();
       window.removeEventListener('scroll', onscroll, { capture: true });
       window.removeEventListener('resize', measure);
+      for (const turn of SCROLLED_BY_USER) {
+        window.removeEventListener(turn, onturn, { capture: true });
+      }
     };
   });
 
@@ -172,6 +232,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class="overlay overlay--{kind}"
     class:overlay--open={open}
     class:overlay--shown={open && place !== undefined}
+    {...{ [COVERING_ATTRIBUTE]: open && (kind === 'menu' || kind === 'list') ? '' : undefined }}
     class:overlay--above={place?.above === true}
     style:left={place === undefined ? undefined : `${String(place.left)}px`}
     style:top={place === undefined ? undefined : `${String(place.top)}px`}
@@ -229,6 +290,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
     margin: 0;
     list-style: none;
+    /* Scrolling within keeps to the box, also at its ends, as in the lists
+       and menus of common programs: nothing behind it scrolls on. */
+    overscroll-behavior: contain;
   }
 
   .overlay--menu {
@@ -238,8 +302,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-shadow: var(--menu-shadow);
   }
 
-  .overlay__content--menu {
+  .overlay__content--menu,
+  .overlay__content--list {
     padding: var(--space-xs) 0;
+  }
+
+  /* The options of a choice list: as a menu, and as wide as their list at
+     least, which is set where the box is placed. */
+  .overlay--list {
+    z-index: var(--layer-menu);
+    margin-top: var(--space-xxs);
+    box-shadow: var(--menu-shadow);
   }
 
   .overlay--popover {

@@ -3,4 +3,4 @@
 /**
  * Why a draft was not saved.
  */
-export type SaveFailure = "unwritable" | "openElsewhere" | "internal";
+export type SaveFailure = "unwritable" | "openElsewhere" | "heldElsewhere" | "internal";

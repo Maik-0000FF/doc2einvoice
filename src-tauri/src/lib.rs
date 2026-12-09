@@ -50,7 +50,8 @@ pub enum Ending {
 
 /// Opens the backups of drafts, in a folder of their own in the data folder
 /// (without one, nothing is backed up), and looks at the drafts held every
-/// tick from then on.
+/// tick from then on. The locks beside the draft files are kept on a
+/// thread of their own.
 fn start_backups(app: &tauri::App) {
     let folder = app
         .path()
@@ -58,11 +59,23 @@ fn start_backups(app: &tauri::App) {
         .ok()
         .map(|folder| folder.join(drafting::backup::BACKUP_FOLDER));
     app.manage(drafting::backup::Backups::open(folder));
+    // Backups and the locks beside the draft files are kept each on a thread
+    // of its own: a data folder that hangs keeps no lock from being written
+    // again, and a share that hangs no backup.
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(drafting::backup::TICK);
             commands::back_up(&handle);
+        }
+    });
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        loop {
+            handle
+                .state::<drafting::lock::Locks>()
+                .wait(drafting::backup::TICK);
+            commands::keep_locks(&handle);
         }
     });
 }
@@ -86,13 +99,18 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
     let watch = web_view::Watch::default();
     let watch_at_setup = watch.clone();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(checking::service::ValidationService::start()?)
         .manage(commands::StartFile::new(file))
         .manage(checking::session::CheckSession::default())
         .manage(drafting::session::DraftSession::default())
+        .manage(drafting::lock::Locks::default())
+        .manage(drafting::lock::AskedOpens::default())
         .manage(drafting::pages::DrawingTurns::default())
         .manage(commands::CloseGuard::default())
+        .manage(commands::EndBy::default())
+        .manage(watch.clone())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 commands::on_close_requested(window, api);
@@ -105,6 +123,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
         )
         .invoke_handler(tauri::generate_handler![
             commands::add_draft_place,
+            commands::answer_open_elsewhere,
             commands::app_info,
             commands::check_invoice,
             commands::check_invoice_again,
@@ -115,8 +134,11 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_asked_heard,
             commands::backups_left,
             commands::recover_backup,
+            commands::release_documents,
             commands::discard_backup,
+            commands::clipboard_text,
             commands::close_check,
+            commands::copy_text,
             commands::close_draft,
             commands::set_window_title,
             commands::discard_draft_occurrence,
@@ -168,24 +190,38 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
 
     // The status the event loop names is not looked at: how the run ended is
     // what the watch saw.
-    // Command and Q on macOS ends the program without closing the window
-    // first: it is asked about as closing the window is, while the window is
-    // there to ask. An end the program asks for itself, with a code, is not;
-    // nor one after the last window is gone, which nothing could answer.
-    let _status = app.run_return(|app, event| {
-        if let tauri::RunEvent::ExitRequested {
-            code: None, api, ..
-        } = event
-            && !app.webview_windows().is_empty()
-            && commands::keeps_open(app)
-        {
-            api.prevent_exit();
-        }
-    });
+    let _status = app.run_return(|app, event| on_run_event(app, &event));
 
     Ok(if watch.web_view_lost() {
         Ending::WebViewLost
     } else {
         Ending::Closed
     })
+}
+
+/// What the program does on an event of its run.
+///
+/// Command and Q on macOS ends the program without closing the window first:
+/// it is asked about as closing the window is, while the window is there to
+/// ask. An end the program asks for itself, with a code, is not; nor one
+/// after the last window is gone, which nothing could answer.
+///
+/// However the program ends, it ends here as where the window is closed
+/// ([`commands::end_program`]), once: the locks beside the draft files it
+/// held are removed and the backups end at the same time, within the one
+/// wait of the whole end ([`commands::EndBy`]). Where a share hangs, the
+/// program ends without the locks, which go stale; the backups never go
+/// where they are the only copy of work not answered for.
+fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } if !app.webview_windows().is_empty() && commands::keeps_open(app) => {
+            api.prevent_exit();
+        }
+        tauri::RunEvent::Exit => {
+            commands::end_program(app);
+        }
+        _ => {}
+    }
 }

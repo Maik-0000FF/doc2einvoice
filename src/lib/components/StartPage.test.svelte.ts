@@ -44,6 +44,7 @@ const STATES: AppActionStates = {
   check: READY,
   save: READY,
   saveAs: READY,
+  saveAll: READY,
   togglePdf: { available: false, running: false },
   pdfRight: { available: false, running: false },
   markFill: { available: false, running: false },

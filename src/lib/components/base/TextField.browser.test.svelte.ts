@@ -42,7 +42,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
-import { ANNOUNCER_CLASS } from './announce.ts';
+import { ANNOUNCER_CLASS, announced } from './announce.ts';
 import { FIELD_MARK_ATTRIBUTE, TAKEN_TIME_TOKEN } from './field-mark.ts';
 import TextField from './TextField.svelte';
 
@@ -73,12 +73,14 @@ let movesOn = $state(false);
 let next: HTMLButtonElement;
 let readable = $state(true);
 
-beforeEach(() => {
-  // What an earlier case said is not read as said in this one.
-  const said = document.querySelector(`.${ANNOUNCER_CLASS}`);
-  if (said !== null) {
-    said.textContent = '';
-  }
+// What the region things are said in holds: a text said comes in turn.
+const said = (): string | undefined =>
+  document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent ?? undefined;
+
+beforeEach(async () => {
+  // What an earlier case said is not read as said in this one: all of it is
+  // written and gone before this one begins.
+  await announced();
   target = document.createElement('div');
   target.style.setProperty(TAKEN_TIME_TOKEN, TAKEN_TIME);
   document.body.append(target);
@@ -93,6 +95,8 @@ beforeEach(() => {
   component = mount(TextField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       get value() {
         return value;
       },
@@ -179,7 +183,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     expect(mark()).toBe('taken');
     expect([field().selectionStart, field().selectionEnd]).toEqual([NEW.length, NEW.length]);
-    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
+    await expect.poll(said).toBe(TAKEN);
   });
 
   it('ticks without selecting where leaving the field reported a value taken', async () => {
@@ -262,7 +266,7 @@ describe('TextField and what became of a value', () => {
     await settled();
     await settled();
     expect(mark()).toBe('taken');
-    expect(document.querySelector(`.${ANNOUNCER_CLASS}`)?.textContent).toBe(TAKEN);
+    await expect.poll(said).toBe(TAKEN);
   });
 
   it('reports nothing as given up at Escape while it waits and nothing was typed', async () => {

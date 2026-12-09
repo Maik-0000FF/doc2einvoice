@@ -6,6 +6,7 @@
 // control, and a field keeps the keys it needs itself.
 
 import type { KeyPress } from './actions.ts';
+import { SELECT_ATTRIBUTE } from './select.ts';
 
 /** What kind of control has the focus: a field keeps some keys. */
 export type ToolbarControl = 'button' | 'select' | 'text';
@@ -80,7 +81,7 @@ export function toolbarMove(pressed: KeyPress, focus: ToolbarFocus): number | un
 
 /** What kind of control an element of a toolbar is. */
 export function controlOf(element: Element): ToolbarControl {
-  if (element instanceof HTMLSelectElement) {
+  if (element.hasAttribute(SELECT_ATTRIBUTE)) {
     return 'select';
   }
   if (element instanceof HTMLInputElement) {

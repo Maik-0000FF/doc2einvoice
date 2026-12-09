@@ -87,11 +87,14 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
+import type { SaveAllResult } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
+import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
@@ -101,8 +104,13 @@ const answers: DraftOutcome[] = [];
 
 // What the core answers to saving, once a test sets it, and whether each
 // save asked for a file to be chosen, in order.
-let saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
+let saveAnswer: (overwrite: boolean) => Promise<SaveOutcome> = () =>
+  Promise.resolve({ kind: 'cancelled' });
 const savesChoosing: boolean[] = [];
+// Whether each save said to write over a draft file changed elsewhere.
+const savesOverwriting: boolean[] = [];
+// The name each save offered a copy under; none for a draft not read-only.
+const savesCopyNames: (string | null)[] = [];
 
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
@@ -116,9 +124,16 @@ vi.mock('#lib/ipc/draft-invoice.ts', () => ({
   },
   recoverBackup: (): Promise<DraftOutcome> =>
     Promise.resolve(answers.shift() ?? { kind: 'cancelled' }),
-  saveDraft: (_draft: number, choose: boolean): Promise<SaveOutcome> => {
+  saveDraft: (
+    _draft: number,
+    choose: boolean,
+    overwrite = false,
+    copyName: string | null = null,
+  ): Promise<SaveOutcome> => {
     savesChoosing.push(choose);
-    return saveAnswer();
+    savesOverwriting.push(overwrite);
+    savesCopyNames.push(copyName);
+    return saveAnswer(overwrite);
   },
 }));
 
@@ -230,6 +245,7 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pagesDrawable: true,
     unsaved: false,
     savedName: null,
+    readOnly: false,
   };
   return { kind: 'drafted', draft };
 }
@@ -798,7 +814,9 @@ describe('InvoiceDraft and saving it', () => {
 
   afterEach(() => {
     saveAnswer = (): Promise<SaveOutcome> => Promise.resolve({ kind: 'cancelled' });
+    savesOverwriting.length = 0;
     savesChoosing.length = 0;
+    savesCopyNames.length = 0;
   });
 
   /** The draft shown, with changes not saved; it is the one the core holds. */
@@ -810,8 +828,10 @@ describe('InvoiceDraft and saving it', () => {
     return { ...outcome.draft, revision: 2, unsaved: true };
   }
 
-  async function shown(): Promise<{ save: (choose: boolean) => Promise<void> }> {
-    answers.push({ kind: 'drafted', draft: changedDraft() });
+  async function shown(
+    opened: Draft = changedDraft(),
+  ): Promise<{ save: (choose: boolean) => Promise<void> }> {
+    answers.push({ kind: 'drafted', draft: opened });
     prepare({
       target,
       props: {
@@ -851,6 +871,150 @@ describe('InvoiceDraft and saving it', () => {
     expect(openName).toBe('invoice.d2e');
   });
 
+  describe('over a draft file changed elsewhere', () => {
+    const SAVED: SaveOutcome = {
+      kind: 'saved',
+      draft: { ...changedDraft(), unsaved: false, savedName: 'invoice.d2e' },
+    };
+
+    /** Saves, then gives the answer named to the question that comes. */
+    async function saveAnswering(
+      draft: { save: (choose: boolean) => Promise<void> },
+      answer: string,
+    ): Promise<void> {
+      // The core asks only about the file the draft has, not one chosen.
+      saveAnswer = (overwrite) =>
+        Promise.resolve(
+          overwrite || savesChoosing.at(-1) === true ? SAVED : { kind: 'changedElsewhere' },
+        );
+      const saving = draft.save(false);
+      await vi.waitFor(() => {
+        if (document.querySelector('dialog[open]') === null) {
+          throw new Error('no question yet');
+        }
+      });
+      const button = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
+        (each) => each.textContent.trim() === answer,
+      );
+      button?.click();
+      flushSync();
+      await saving;
+      flushSync();
+    }
+
+    it('asks, and writes over the file where the user says so', async () => {
+      const draft = await shown();
+      await saveAnswering(draft, i18n.t('draft.changed.overwrite'));
+      expect(savesOverwriting).toEqual([false, true]);
+      expect(unsaved).toBe(false);
+    });
+
+    it('asks for another file where the user saves as', async () => {
+      const draft = await shown();
+      await saveAnswering(draft, i18n.t('app.saveAs'));
+      expect(savesChoosing).toEqual([false, true]);
+      expect(savesOverwriting).toEqual([false, false]);
+    });
+
+    it('leaves the draft unsaved where the user cancels', async () => {
+      const draft = await shown();
+      await saveAnswering(draft, i18n.t('draft.discard.cancel'));
+      expect(savesChoosing).toEqual([false]);
+      expect(unsaved).toBe(true);
+    });
+  });
+
+  // The table of InvoiceDraft.saveQuietly, row by row.
+  describe('saved with all the others', () => {
+    const SAVED_FILE: Draft = { ...changedDraft(), savedName: 'invoice.d2e' };
+
+    /** Saves the draft shown quietly, and what that came to. */
+    async function quietly(opened: Draft): Promise<SaveAllResult> {
+      await shown(opened);
+      return (component as unknown as { saveQuietly: () => Promise<SaveAllResult> }).saveQuietly();
+    }
+
+    it('leaves a draft without changes', async () => {
+      expect(await quietly({ ...SAVED_FILE, unsaved: false })).toEqual({ kind: 'unchanged' });
+      expect(savesChoosing).toEqual([]);
+    });
+
+    it('leaves a read-only draft and one without draft file, without asking', async () => {
+      expect(await quietly({ ...SAVED_FILE, readOnly: true })).toEqual({
+        kind: 'skipped',
+        name: 'invoice.d2e',
+        reason: 'readOnly',
+      });
+      // Never saved: named as its tab names it, by its PDF.
+      const unsaved = changedDraft();
+      expect(await quietly(unsaved)).toEqual({
+        kind: 'skipped',
+        name: unsaved.fileName,
+        reason: 'noFile',
+      });
+      expect(savesChoosing).toEqual([]);
+    });
+
+    it('saves to its draft file without a dialog', async () => {
+      saveAnswer = () =>
+        Promise.resolve({ kind: 'saved', draft: { ...SAVED_FILE, unsaved: false } });
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'saved', name: 'invoice.d2e' });
+      expect(savesChoosing).toEqual([false]);
+      expect(savesOverwriting).toEqual([false]);
+    });
+
+    it('leaves a draft file changed elsewhere, without asking', async () => {
+      saveAnswer = () => Promise.resolve({ kind: 'changedElsewhere' });
+      expect(await quietly(SAVED_FILE)).toEqual({
+        kind: 'skipped',
+        name: 'invoice.d2e',
+        reason: 'changedElsewhere',
+      });
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it('says a draft could not be saved', async () => {
+      saveAnswer = () => Promise.resolve({ kind: 'failed', reason: 'unwritable' });
+      expect(await quietly(SAVED_FILE)).toEqual({ kind: 'failed', name: 'invoice.d2e' });
+      flushSync();
+      expect(target.querySelector('[role="alert"]')).not.toBeNull();
+    });
+  });
+
+  describe('opened read-only', () => {
+    const READ_ONLY: Draft = {
+      ...changedDraft(),
+      savedName: 'invoice.v2.d2e',
+      readOnly: true,
+    };
+
+    it('says so, and offers a copy of its draft file when saved', async () => {
+      const draft = await shown(READ_ONLY);
+      expect(target.textContent).toContain(i18n.t('draft.readOnly'));
+      saveAnswer = () =>
+        Promise.resolve({
+          kind: 'saved',
+          draft: { ...READ_ONLY, unsaved: false, savedName: 'copy.d2e', readOnly: false },
+        });
+      await draft.save(false);
+      flushSync();
+      expect(savesCopyNames).toEqual([i18n.t('draft.copyName', { name: 'invoice.v2' })]);
+      expect(target.textContent).not.toContain(i18n.t('draft.readOnly'));
+    });
+
+    it('offers a copy of its PDF where it was taken up without its draft file', async () => {
+      const draft = await shown({ ...READ_ONLY, savedName: null, fileName: 'invoice-95.pdf' });
+      await draft.save(false);
+      expect(savesCopyNames).toEqual([i18n.t('draft.copyName', { name: 'invoice-95' })]);
+    });
+
+    it('offers no copy for a draft not read-only', async () => {
+      const draft = await shown();
+      await draft.save(false);
+      expect(savesCopyNames).toEqual([null]);
+    });
+  });
+
   it('asks for a file where the user saves as', async () => {
     const draft = await shown();
     await draft.save(true);
@@ -882,7 +1046,7 @@ describe('InvoiceDraft and saving it', () => {
 describe('InvoiceDraft and its sections', () => {
   /** The heading of the section of the invoice itself. */
   function invoiceHeading(): HTMLButtonElement | null {
-    return target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    return target.querySelector<HTMLButtonElement>('h3 [aria-expanded]');
   }
 
   it('opens a section closed in one draft again in the next', async () => {
@@ -961,18 +1125,26 @@ describe('InvoiceDraft and the scheme of a value', () => {
     read: null,
     problems: ['missing'],
   };
-  const schemeChoice = (): HTMLSelectElement | null =>
-    target.querySelector<HTMLSelectElement>(
-      `select[aria-label^="${i18n.t('draft.scheme.label', { term: 'BT-49' })}"]`,
+  const schemeChoice = (): HTMLButtonElement | null =>
+    target.querySelector<HTMLButtonElement>(
+      `[${SELECT_ATTRIBUTE}][aria-label^="${i18n.t('draft.scheme.label', { term: 'BT-49' })}"]`,
     );
 
-  async function choose(control: HTMLSelectElement, value: string): Promise<void> {
-    control.value = value;
-    control.dispatchEvent(new Event('change', { bubbles: true }));
-    flushSync();
-    await tick();
+  async function choose(control: HTMLButtonElement, value: string): Promise<void> {
+    await chooseIn(control, value);
     await vi.runAllTimersAsync();
     flushSync();
+  }
+
+  /** The options of the choice of a scheme, opened to read them. */
+  function schemeOptions(): HTMLElement[] {
+    const control = schemeChoice();
+    if (control === null) {
+      return [];
+    }
+    control.click();
+    flushSync();
+    return optionsOf(control);
   }
 
   async function drawWith(slot: DraftSlot): Promise<void> {
@@ -985,10 +1157,11 @@ describe('InvoiceDraft and the scheme of a value', () => {
 
   it('offers the schemes of its list before the value, the common ones first and named', async () => {
     await drawWith(ADDRESS);
-    const options = [...(schemeChoice()?.options ?? [])].map((option) => option.value);
+    const shown = schemeOptions();
+    const options = shown.map((option) => option.dataset['value']);
     expect(options.slice(0, 3)).toEqual(['', 'EM', '0204']);
     expect(options).toContain('9930');
-    expect(schemeChoice()?.options[1]?.textContent).toBe(
+    expect(shown[1]?.textContent.trim()).toBe(
       i18n.t('draft.scheme.named', {
         code: 'EM',
         name: i18n.t('draft.scheme.electronicAddress.EM'),
@@ -1240,7 +1413,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     answers.push(drafted(64, 1, [READ_NUMBER]));
     mountDraft();
     await readNext();
-    const invoice = target.querySelector<HTMLButtonElement>('h3 > [aria-expanded]');
+    const invoice = target.querySelector<HTMLButtonElement>('h3 [aria-expanded]');
     invoice?.click();
     flushSync();
     expect(invoice?.getAttribute('aria-expanded')).toBe('false');
@@ -1496,7 +1669,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   it('closes and opens every section in the form and the outline from the head', async () => {
     await drawWith(97, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const headings = (): (string | null)[] =>
-      [...target.querySelectorAll('h3 > [aria-expanded]')].map((each) =>
+      [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
         each.getAttribute('aria-expanded'),
       );
     const press = (name: string): void => {

@@ -5,7 +5,11 @@ import { invoke } from '@tauri-apps/api/core';
 
 import type { BackupEntry } from './bindings/BackupEntry.ts';
 import type { DraftOutcome } from './bindings/DraftOutcome.ts';
+import type { OpenElsewhereAnswer } from './bindings/OpenElsewhereAnswer.ts';
 import type { SaveOutcome } from './bindings/SaveOutcome.ts';
+
+/** A draft file another window holds, as the core names it and its holder. */
+export type OpenElsewhere = Extract<DraftOutcome, { kind: 'openElsewhere' }>;
 
 // Names of the commands as registered by the application core.
 export const DRAFT_INVOICE_COMMAND = 'draft_invoice';
@@ -14,6 +18,8 @@ export const BACKUPS_LEFT_COMMAND = 'backups_left';
 export const RECOVER_BACKUP_COMMAND = 'recover_backup';
 export const DISCARD_BACKUP_COMMAND = 'discard_backup';
 export const CLOSE_DRAFT_COMMAND = 'close_draft';
+export const RELEASE_DOCUMENTS_COMMAND = 'release_documents';
+export const ANSWER_OPEN_ELSEWHERE_COMMAND = 'answer_open_elsewhere';
 
 /**
  * Lets the user choose a PDF and reads the invoice on its pages. The
@@ -27,9 +33,28 @@ export function draftInvoice(): Promise<DraftOutcome> {
 /**
  * Saves the draft named to its draft file, or, where it has none or `choose`
  * asks for another, to a file the user chooses in a dialog of the core.
+ * Where its draft file was changed elsewhere since, nothing is written
+ * unless `overwrite` says to write over it. A draft opened read-only is
+ * always saved to a file the user chooses, offered as `copyName`.
  */
-export function saveDraft(draft: number, choose: boolean): Promise<SaveOutcome> {
-  return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, { draft, choose });
+export function saveDraft(
+  draft: number,
+  choose: boolean,
+  overwrite = false,
+  copyName: string | null = null,
+): Promise<SaveOutcome> {
+  return invoke<SaveOutcome>(SAVE_DRAFT_COMMAND, { draft, choose, overwrite, copyName });
+}
+
+/**
+ * Opens the draft file asked about as `asked`, another window holding it,
+ * as the user answered: read-only, all the same, or not at all.
+ */
+export function answerOpenElsewhere(
+  asked: number,
+  answer: OpenElsewhereAnswer,
+): Promise<DraftOutcome> {
+  return invoke<DraftOutcome>(ANSWER_OPEN_ELSEWHERE_COMMAND, { asked, answer });
 }
 
 /** The backups left by programs that ended without removing them, the newest first. */
@@ -50,4 +75,13 @@ export function discardBackup(id: string): Promise<void> {
 /** Lets go of the draft named in the core: its tab was closed. */
 export function closeDraft(draft: number): Promise<void> {
   return invoke<undefined>(CLOSE_DRAFT_COMMAND, { draft });
+}
+
+/**
+ * Tells the core that the window holds no document, drafts and checks
+ * alike, as it does when it starts: the core lets go of all it still holds
+ * from a window loaded before, keeping their backups.
+ */
+export function releaseDocuments(): Promise<void> {
+  return invoke<undefined>(RELEASE_DOCUMENTS_COMMAND);
 }

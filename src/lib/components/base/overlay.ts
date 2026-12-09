@@ -83,10 +83,16 @@ export function placeOver(
   return { left, top, height, above };
 }
 
+/** What the user scrolls with, as against the program scrolling: the wheel and a swipe. */
+export const SCROLLED_BY_USER = ['wheel', 'touchmove'] as const;
+
 /** Why an overlay closes, and whether the focus goes back to where it was opened. */
 export interface Closing {
-  readonly why: 'beside' | 'blur' | 'focus-left' | 'escape';
-  /** The focus goes back to the element that opened it: only after Escape. */
+  readonly why: 'beside' | 'blur' | 'focus-left' | 'escape' | 'scrolled' | 'out-of-sight';
+  /**
+   * The focus goes back to the element that opened it: after Escape, and
+   * where it was in the overlay as its anchor went out of sight.
+   */
   readonly back: boolean;
 }
 
@@ -153,4 +159,93 @@ export function closeOnLeave(
     around.removeEventListener('focusout', onfocusout);
     around.removeEventListener('keydown', onkeydown);
   };
+}
+
+/**
+ * What an open menu or the open options of a list carry (Overlay.svelte):
+ * no hint shows while one is open (Tooltip.svelte), as in common programs,
+ * so that none lies over what is being chosen.
+ */
+export const COVERING_ATTRIBUTE = 'data-covering';
+
+/** Whether a menu or the options of a list are open in the page. */
+export function somethingCovers(): boolean {
+  return document.querySelector(`[${COVERING_ATTRIBUTE}]`) !== null;
+}
+
+/**
+ * Whether any part of an anchor is seen: within the window and within each
+ * area around it that cuts off what reaches past it (`clips`). An overlay
+ * whose anchor is not seen does not stand beside it any more. An anchor
+ * without a width or a height is a line or a point, seen where it lies,
+ * the edges of an area included: a document without layout gives every box
+ * that size, and nothing there is taken for scrolled away.
+ *
+ * | Anchor (left, top, w × h) | Clips                          | Window    | Seen |
+ * | ------------------------- | ------------------------------ | --------- | ---- |
+ * | 10, 100, 50 × 20          | none                           | 800 × 600 | yes  |
+ * | 10, 100, 50 × 20          | 0, 50, 400 × 300               | 800 × 600 | yes  |
+ * | 10, 40, 50 × 20           | 0, 50, 400 × 300: half in it   | 800 × 600 | yes  |
+ * | 10, 20, 50 × 20           | 0, 50, 400 × 300: above it     | 800 × 600 | no   |
+ * | 10, 30, 50 × 20           | 0, 50, 400 × 300: touches only | 800 × 600 | no   |
+ * | 10, 360, 50 × 20          | 0, 50, 400 × 300: below it     | 800 × 600 | no   |
+ * | 420, 100, 50 × 20         | 0, 50, 400 × 300: beside it    | 800 × 600 | no   |
+ * | 10, 100, 50 × 20          | 0, 0, 800 × 600 and            | 800 × 600 | no   |
+ * |                           | 0, 200, 400 × 100: out of the  |           |      |
+ * |                           | inner one                      |           |      |
+ * | 10, 700, 50 × 20          | none                           | 800 × 600 | no   |
+ * | -60, 100, 50 × 20         | none                           | 800 × 600 | no   |
+ * | 10, 100, 0 × 0: a point   | 0, 50, 400 × 300               | 800 × 600 | yes  |
+ * | 10, 20, 0 × 0: a point    | 0, 50, 400 × 300: above it     | 800 × 600 | no   |
+ * | 0, 0, 0 × 0: no layout    | 0, 0, 0 × 0                    | 800 × 600 | yes  |
+ */
+export function inSight(anchor: ScreenBox, clips: readonly ScreenBox[], window: Size): boolean {
+  const view: ScreenBox = { left: 0, top: 0, width: window.width, height: window.height };
+  return [view, ...clips].every(
+    (clip) =>
+      seenAlong(anchor.left, anchor.width, clip.left, clip.width) &&
+      seenAlong(anchor.top, anchor.height, clip.top, clip.height),
+  );
+}
+
+/**
+ * Whether a stretch along one axis lies in another, in part: a stretch with
+ * a length where they overlap, one without where it lies within, its ends
+ * included.
+ */
+function seenAlong(start: number, length: number, from: number, extent: number): boolean {
+  const end = from + extent;
+  return length > 0 ? start < end && start + length > from : start >= from && start <= end;
+}
+
+/**
+ * The inner boxes of the areas around an element that cut off what reaches
+ * past them: every element above it whose overflow is not visible, as an
+ * area that scrolls, without its border and its bars.
+ */
+export function clipsAround(element: Element): ScreenBox[] {
+  const clips: ScreenBox[] = [];
+  for (let at = element.parentElement; at !== null; at = at.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    if (overflowX !== 'visible' || overflowY !== 'visible') {
+      // Only what lies within its border and beside its bar is seen.
+      const box = at.getBoundingClientRect();
+      clips.push({
+        left: box.left + at.clientLeft,
+        top: box.top + at.clientTop,
+        width: at.clientWidth,
+        height: at.clientHeight,
+      });
+    }
+  }
+  return clips;
+}
+
+/**
+ * Whether the focus goes back without scrolling to where it goes: after the
+ * anchor went out of sight as something scrolled, bringing it back into
+ * sight would undo that scrolling.
+ */
+export function backInPlace(closing: Closing): boolean {
+  return closing.why === 'out-of-sight';
 }

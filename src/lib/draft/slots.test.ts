@@ -99,6 +99,7 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     pagesDrawable: true,
     unsaved: false,
     savedName: null,
+    readOnly: false,
     ...part,
   };
 }

@@ -11,12 +11,17 @@
 //! - [`conversion`]: what the draft makes as an invoice, after every change.
 //! - [`pages`]: the pages of the file, drawn for the view beside the draft.
 //! - [`view`]: the draft as data for the interface.
+//! - [`lock`]: the lock beside a draft file open, so that two windows never
+//!   save over each other unasked.
+//! - [`machine`]: what tells this computer from another in such a lock.
 
 pub mod backup;
 pub mod conversion;
 pub mod demands;
 pub mod document;
 pub mod edit;
+pub mod lock;
+pub mod machine;
 pub mod pages;
 pub mod saved;
 pub mod session;
@@ -55,6 +60,14 @@ use crate::file;
 /// | the same time                                | later reading is let go        |
 #[must_use]
 pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
+    draft_file_as(session, path, false)
+}
+
+/// Reads a file as [`draft_file`] does, opened read-only where `read_only`
+/// says so: another window holds the draft file, and the draft is never
+/// saved over it.
+#[must_use]
+pub fn draft_file_as(session: &DraftSession, path: Option<&Path>, read_only: bool) -> DraftOutcome {
     let Some(path) = path else {
         return DraftOutcome::Refused {
             refusal: DraftRefusal::Unreadable,
@@ -65,7 +78,7 @@ pub fn draft_file(session: &DraftSession, path: Option<&Path>) -> DraftOutcome {
     }
     let id = DocumentId::next();
     match drafted(path) {
-        Ok(held) => held_as(session, id, held, Some(path)),
+        Ok(held) => held_as(session, id, Held { read_only, ..held }, Some(path)),
         Err(refusal) => DraftOutcome::Refused { refusal },
     }
 }
@@ -267,6 +280,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.added = added;
     held.profile = profile;
     held.saved_as = Some(path.to_path_buf());
+    held.saved_stamp = file::stamp_holding(path, bytes);
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => held.with_original(original),
         None => held,
@@ -309,15 +323,16 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
         Reserved::Closed => return SaveOutcome::Closed,
     }
     let saved = saved_of(&held);
-    let written = saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes));
-    if written.is_err() {
+    let written =
+        saved::write(&saved).and_then(|bytes| file::write_whole(path, &bytes).map(|()| bytes));
+    let Ok(bytes) = written else {
         session.release(id);
         return SaveOutcome::Failed {
             reason: SaveFailure::Unwritable,
         };
-    }
+    };
     session
-        .saved_to(id, path, held.revision)
+        .saved_to(id, path, held.revision, file::stamp_holding(path, &bytes))
         .map_or(SaveOutcome::Closed, |now| SaveOutcome::Saved {
             draft: described(id, &now),
         })
@@ -349,11 +364,14 @@ pub fn saved_of(held: &Held) -> Saved {
 /// | one another draft held stands for   | without one: two tabs never hold one   |
 /// |                                     | file, and the work backed up is shown  |
 /// |                                     | all the same; saving asks for a file   |
+/// | one it was opened read-only from    | read-only again: saving asks for a     |
+/// |                                     | file, never writes over that one       |
 #[must_use]
 pub fn recover_file(
     session: &DraftSession,
     backup: &Path,
     saved_as: Option<PathBuf>,
+    read_only: bool,
 ) -> DraftOutcome {
     let id = DocumentId::next();
     let mut held = match drafted(backup) {
@@ -361,6 +379,7 @@ pub fn recover_file(
         Err(refusal) => return DraftOutcome::Refused { refusal },
     };
     held.saved_as = saved_as;
+    held.read_only = read_only;
     held.count_change();
     let draft = described(id, &held);
     match session.hold(id, held, None) {
@@ -739,7 +758,10 @@ mod tests {
     fn saved_state(outcome: &SaveOutcome) -> Option<(bool, Option<String>)> {
         match outcome {
             SaveOutcome::Saved { draft } => Some((draft.unsaved, draft.saved_name.clone())),
-            SaveOutcome::Cancelled | SaveOutcome::Closed | SaveOutcome::Failed { .. } => None,
+            SaveOutcome::ChangedElsewhere
+            | SaveOutcome::Cancelled
+            | SaveOutcome::Closed
+            | SaveOutcome::Failed { .. } => None,
         }
     }
 
@@ -995,7 +1017,7 @@ mod tests {
 
         // Taken up beside the draft held: a backup is no file the user chose.
         let DraftOutcome::Drafted { draft } =
-            recover_file(&session, &backup, Some(saved_as.clone()))
+            recover_file(&session, &backup, Some(saved_as.clone()), false)
         else {
             unreachable!("the backup was just written")
         };
@@ -1012,6 +1034,47 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_knows_its_file_as_saved_and_sees_it_changed_elsewhere() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved_as = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &saved_as);
+        let stamp = session.held(id).and_then(|held| held.saved_stamp);
+        assert_eq!(
+            stamp,
+            crate::file::stamp_holding(&saved_as, &std::fs::read(&saved_as)?)
+        );
+        assert!(!crate::file::changed_since(&saved_as, stamp.as_ref()));
+
+        std::fs::write(&saved_as, b"written by another program")?;
+        assert!(crate::file::changed_since(&saved_as, stamp.as_ref()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_opened_from_its_file_knows_the_file_as_it_was_read() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let saved_as = directory.path().join("invoice.d2e");
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let _saved = save_draft(&session, id, &saved_as);
+        session.let_go(id);
+
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&saved_as)) else {
+            unreachable!("the draft file was just written")
+        };
+        let opened = DocumentId::from_number(draft.id);
+        assert_eq!(
+            session.held(opened).and_then(|held| held.saved_stamp),
+            crate::file::stamp_holding(&saved_as, &std::fs::read(&saved_as)?)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_recovered_draft_whose_file_is_open_in_another_tab_is_taken_up_without_it() -> io::Result<()>
     {
         let directory = TempDir::new()?;
@@ -1024,7 +1087,7 @@ mod tests {
         let _saved = save_draft(&session, id, &saved_as);
 
         let DraftOutcome::Drafted { draft } =
-            recover_file(&session, &backup, Some(saved_as.clone()))
+            recover_file(&session, &backup, Some(saved_as.clone()), false)
         else {
             unreachable!("the backup was just written")
         };

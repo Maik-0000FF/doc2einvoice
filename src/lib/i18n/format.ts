@@ -63,6 +63,26 @@ export function breakablePath(path: string): string {
   return path.replace(PATH_SEPARATOR, `$1${LINE_BREAK_CHANCE}`);
 }
 
+/** What parts the name of a file from its extension. */
+const EXTENSION_SEPARATOR = '.';
+
+/**
+ * The name of a file without its extension: what precedes its last dot.
+ *
+ * | Name             | Result                               |
+ * | ---------------- | ------------------------------------ |
+ * | `invoice.d2e`    | `invoice`                            |
+ * | `invoice.v2.d2e` | `invoice.v2`                         |
+ * | `invoice`        | `invoice`                            |
+ * | `.d2e`           | `.d2e`: a name that is only a dot    |
+ * |                  | and an extension stays as it is      |
+ * | `` (empty)       | empty                                |
+ */
+export function withoutExtension(name: string): string {
+  const dot = name.lastIndexOf(EXTENSION_SEPARATOR);
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_DAY = 86_400;

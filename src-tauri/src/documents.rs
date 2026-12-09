@@ -47,14 +47,34 @@ impl DocumentId {
 }
 
 /// The path a file is told apart by: with links followed and `.` and `..`
-/// gone, so that two ways to the same file name it alike. A path that cannot
-/// be followed, as of a file not written yet, is taken as it is, made
-/// absolute where it can be.
+/// gone, so that two ways to the same file name it alike, before it is
+/// written and after.
+///
+/// | The path                                  | Told apart by               |
+/// | ----------------------------------------- | --------------------------- |
+/// | of a file that is there                   | the file, links followed    |
+/// | of a file not written yet, in a folder    | the folder, links followed, |
+/// | that is there, also a bare name in the    | with the name of the file:  |
+/// | folder worked in                          | the same once it is written |
+/// | of a link that leads nowhere              | the same: the link, not     |
+/// |                                           | followed                    |
+/// | of a file in a folder that is not there,  | as it is, made absolute     |
+/// | or ending in `..`                         | where it can be             |
 #[must_use]
 pub fn normalized(path: &Path) -> PathBuf {
-    path.canonicalize()
-        .or_else(|_| std::path::absolute(path))
-        .unwrap_or_else(|_| path.to_path_buf())
+    if let Ok(followed) = path.canonicalize() {
+        return followed;
+    }
+    let folder = match path.parent() {
+        Some(folder) if folder.as_os_str().is_empty() => Some(Path::new(".")),
+        folder => folder,
+    };
+    if let (Some(folder), Some(name)) = (folder, path.file_name())
+        && let Ok(folder) = folder.canonicalize()
+    {
+        return folder.join(name);
+    }
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Whether two paths lead to the same file, as [`normalized`] tells them.
@@ -67,10 +87,33 @@ pub fn same_file(one: &Path, other: &Path) -> bool {
 mod tests {
     use std::fs;
     use std::io;
+    use std::path::Path;
 
     use tempfile::TempDir;
 
-    use super::{DocumentId, same_file};
+    use super::{DocumentId, normalized, same_file};
+
+    // The table of normalized, row by row.
+    #[test]
+    fn a_file_is_told_apart_alike_before_it_is_written_and_after() -> io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("inner");
+        fs::create_dir(&inner)?;
+        let roundabout = inner.join("..").join("inner").join("new.d2e");
+        let before = normalized(&roundabout);
+        fs::write(inner.join("new.d2e"), b"")?;
+        assert_eq!(before, normalized(&roundabout));
+        assert_eq!(before, inner.canonicalize()?.join("new.d2e"));
+        let nowhere = folder.path().join("gone").join("new.d2e");
+        assert_eq!(normalized(&nowhere), nowhere);
+        // A bare name lies in the folder worked in.
+        let bare = Path::new("not-written-yet.d2e");
+        assert_eq!(
+            normalized(bare),
+            std::env::current_dir()?.canonicalize()?.join(bare)
+        );
+        Ok(())
+    }
 
     #[test]
     fn every_document_is_named_once() {

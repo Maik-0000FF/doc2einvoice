@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PdfView from './PdfView.svelte';
 
 import type { PageMark } from './pdf-view.ts';
+import { selectIn } from './select-testing.ts';
 
 /** Every page in these tests is a square of this many points, the view this wide at first. */
 const SIDE = 100;
@@ -239,7 +240,7 @@ describe('PdfView', () => {
 
   it('zooms one step with Ctrl and +, and back to the page width with Ctrl and 0', async () => {
     const pages = element('.pdf-view__scroller', HTMLElement);
-    const zoom = element('select', HTMLSelectElement);
+    const zoom = selectIn(target);
     expect(zoom.value).toBe('width');
     press(pages, '+', true);
     await tick();
@@ -282,7 +283,7 @@ describe('PdfView', () => {
     flushSync();
     await tick();
     expect(wheel.defaultPrevented).toBe(true);
-    expect(element('select', HTMLSelectElement).value).not.toBe('width');
+    expect(selectIn(target).value).not.toBe('width');
   });
 
   it('keeps the page at the top when the view gets narrower at page width', async () => {

@@ -10,7 +10,9 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { KEYBOARD_ATTRIBUTE } from './focus.ts';
 import Button from './Button.svelte';
+import { COVERING_ATTRIBUTE } from './overlay.ts';
 import TextField from './TextField.svelte';
 import Tooltip from './Tooltip.svelte';
 import { millisecondsOf } from '#lib/styles/time.ts';
@@ -102,12 +104,16 @@ function reaches(drawn: Drawn, name: string): { reached: boolean; event: Keyboar
 }
 
 beforeEach(() => {
+  // The focus these tests give comes from the keyboard, as the window keeps
+  // it (focus.ts); a test of the pointer says so itself.
+  document.documentElement.setAttribute(KEYBOARD_ATTRIBUTE, '');
   vi.useFakeTimers();
   target = document.createElement('div');
   document.body.append(target);
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
   if (component !== undefined) {
     void unmount(component);
     component = undefined;
@@ -156,6 +162,33 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
+  it('is not shown while a menu or the options of a list are open', () => {
+    const drawn = button();
+    const menu = document.createElement('div');
+    menu.setAttribute(COVERING_ATTRIBUTE, '');
+    document.body.append(menu);
+
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(false);
+
+    menu.remove();
+    pointer(drawn.wrapper, 'pointerleave');
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
+  });
+
+  it('is not shown for a focus given back while the pointer was used last', () => {
+    document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
+    const drawn = button();
+
+    focus(drawn.control, 'focusin');
+    wait(FOCUS_PAUSE);
+
+    expect(shown(drawn)).toBe(false);
+  });
+
   it('is never shown when the pointer leaves before the pause is over', () => {
     const drawn = button();
 
@@ -181,24 +214,33 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
-  it('is not held by the focus a click gives, and goes when the pointer leaves', () => {
+  it('goes at once on a press of the pointer, and stays gone until the pointer comes again', () => {
     const drawn = button();
 
     pointer(drawn.wrapper, 'pointerenter');
-    pointer(drawn.control, 'pointerdown');
-    focus(drawn.control, 'focusin');
     wait(HOVER_PAUSE);
     expect(shown(drawn)).toBe(true);
-    pointer(drawn.wrapper, 'pointerleave');
-
+    pointer(drawn.control, 'pointerdown');
     expect(shown(drawn)).toBe(false);
+    // Neither the focus of the click nor resting longer brings it back.
+    focus(drawn.control, 'focusin');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(false);
+
+    focus(drawn.control, 'focusout', document.body);
+    pointer(drawn.wrapper, 'pointerleave');
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
   });
 
   it('is shown for a later keyboard focus after a click that brought no focus', () => {
     const drawn = button();
 
+    pointer(drawn.wrapper, 'pointerenter');
     pointer(drawn.hint, 'pointerdown');
     pointer(drawn.hint, 'pointerup');
+    pointer(drawn.wrapper, 'pointerleave');
     focus(drawn.control, 'focusin');
     wait(FOCUS_PAUSE);
 
@@ -289,6 +331,8 @@ describe('Tooltip at a text field', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         value: 'RE-1',
         label: 'Invoice number',
         hint: HINT,

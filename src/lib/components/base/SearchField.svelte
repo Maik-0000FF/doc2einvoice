@@ -21,7 +21,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | screen reader says it with it     |
   import Search from '@lucide/svelte/icons/search';
 
+  import type { Say } from './actions.ts';
+  import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
   import Icon from './Icon.svelte';
+  import TextMenu from './TextMenu.svelte';
 
   let {
     value = $bindable(''),
@@ -29,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeholder = label,
     aside,
     onkeydown,
+    say,
   }: {
     /** The text searched for. */
     value?: string;
@@ -40,6 +44,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aside?: string | undefined;
     /** A key the field does not take itself, such as an arrow down to a list. */
     onkeydown?: ((event: KeyboardEvent) => void) | undefined;
+    /** How the field gets the texts of its menu. */
+    say: Say;
   } = $props();
 
   let input = $state<HTMLInputElement>();
@@ -75,10 +81,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-label={label}
     {placeholder}
     aria-describedby={aside === undefined ? undefined : asideId}
-    spellcheck="false"
-    autocomplete="off"
+    {...NO_SYSTEM_TEXT_HELP}
     onkeydown={keydown}
   />
+  <TextMenu field={input} {say} />
   {#if aside !== undefined}
     <span class="search-field__aside" id={asideId}>{aside}</span>
   {/if}

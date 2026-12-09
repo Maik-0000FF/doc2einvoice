@@ -6,6 +6,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
 import SearchField from './SearchField.svelte';
 
 const LABEL = 'Search outline';
@@ -52,6 +53,8 @@ beforeEach(() => {
   component = mount(SearchField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       get value() {
         return value;
       },
@@ -79,6 +82,12 @@ afterEach(() => {
 });
 
 describe('SearchField', () => {
+  it('takes nothing of the system for what is typed', () => {
+    for (const [name, value] of Object.entries(NO_SYSTEM_TEXT_HELP)) {
+      expect(field().getAttribute(name)).toBe(value);
+    }
+  });
+
   it('is a search box named by its label, which it shows while empty without another text', () => {
     expect(field().getAttribute('role')).toBe('searchbox');
     expect(field().getAttribute('aria-label')).toBe(LABEL);
@@ -90,7 +99,7 @@ describe('SearchField', () => {
     document.body.append(other);
     const shorter = mount(SearchField, {
       target: other,
-      props: { label: LABEL, placeholder: 'Search' },
+      props: { label: LABEL, placeholder: 'Search', say: String },
     });
     flushSync();
     const input = other.querySelector('input');

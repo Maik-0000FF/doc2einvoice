@@ -19,6 +19,7 @@ use super::edit::Slot;
 use super::pages::Original;
 use super::view::DraftPage;
 use crate::documents::{DocumentId, normalized};
+use crate::file::FileStamp;
 
 /// A draft with the file it was read from, and what the user changed of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +57,14 @@ pub struct Held {
     /// file last; that of a draft just read while it was never saved. A
     /// draft of another revision has changes that are not saved.
     pub saved_revision: u64,
+    /// What the draft file was like when the draft was opened from it or
+    /// saved to it last; none where that is not known, as for a draft taken
+    /// up from its backup.
+    pub saved_stamp: Option<FileStamp>,
+    /// Whether the draft was opened read-only: another window held its
+    /// draft file. It is never saved over that file and holds no lock on
+    /// it; saving asks for a new file, and the draft is its own from then.
+    pub read_only: bool,
 }
 
 impl Held {
@@ -80,6 +89,8 @@ impl Held {
             revision: FIRST_REVISION,
             saved_as: None,
             saved_revision: FIRST_REVISION,
+            saved_stamp: None,
+            read_only: false,
         }
     }
 
@@ -276,9 +287,15 @@ impl DraftSession {
     /// Notes that the draft named was saved to the draft file at `path`, as
     /// it was at `revision`: it stands for that file from now on in place of
     /// the one it reserved, and has no changes that are not saved unless it
-    /// was changed since. Answers the draft as it is now; nothing if it is
-    /// not held.
-    pub fn saved_to(&self, id: DocumentId, path: &Path, revision: u64) -> Option<Held> {
+    /// was changed since; `stamp` is what the file is like as written.
+    /// Answers the draft as it is now; nothing if it is not held.
+    pub fn saved_to(
+        &self,
+        id: DocumentId,
+        path: &Path,
+        revision: u64,
+        stamp: Option<FileStamp>,
+    ) -> Option<Held> {
         let normalized = normalized(path);
         {
             let mut drafts = self.drafts();
@@ -289,8 +306,27 @@ impl DraftSession {
         self.change(id, |held| {
             held.saved_as = Some(path.to_path_buf());
             held.saved_revision = revision;
+            held.saved_stamp = stamp;
+            // Saved to a file of its own: the draft is no longer read-only.
+            held.read_only = false;
             held.clone()
         })
+    }
+
+    /// The draft files the drafts held stand for and may be saved to: each
+    /// one's draft file, except that of a draft opened read-only. The table
+    /// is not held while the drafts are looked at.
+    #[must_use]
+    pub fn lockable(&self) -> BTreeSet<PathBuf> {
+        let kept: Vec<_> = self
+            .drafts()
+            .values()
+            .filter_map(|entry| Some((Arc::clone(&entry.draft), entry.saved_as.clone()?)))
+            .collect();
+        kept.into_iter()
+            .filter(|(draft, _)| draft.lock().is_ok_and(|held| !held.read_only))
+            .map(|(_, path)| path)
+            .collect()
     }
 
     /// Whether any draft is held: closing the window may lose what was
@@ -304,6 +340,12 @@ impl DraftSession {
     #[must_use]
     pub fn ids(&self) -> Vec<DocumentId> {
         self.drafts().keys().copied().collect()
+    }
+
+    /// Lets go of every draft held: the window holds none of them any more.
+    /// Their backups are not stopped here, and stay to be offered again.
+    pub fn let_go_all(&self) {
+        self.drafts().clear();
     }
 
     /// Lets go of the draft named: its tab was closed. One not held is
@@ -402,7 +444,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{DraftSession, FIRST_REVISION, Held, Reserved};
-    use crate::documents::DocumentId;
+    use crate::documents::{DocumentId, normalized};
     use crate::drafting::conversion::DEFAULT_PROFILE;
 
     fn held(file_name: &str) -> Held {
@@ -455,6 +497,14 @@ mod tests {
         let _changed = session.change(first, Held::count_change);
         assert_eq!(session.standing(first), Some((1, true)));
         assert_eq!(session.standing(second), Some((FIRST_REVISION, false)));
+    }
+
+    #[test]
+    fn every_draft_is_let_go_at_once() {
+        let (session, ids) = holding(&["first.pdf", "second.pdf"]);
+        session.let_go_all();
+        assert!(!session.holds());
+        assert!(ids.iter().all(|id| changed_name(&session, *id).is_none()));
     }
 
     #[test]
@@ -513,11 +563,50 @@ mod tests {
         assert_eq!(session.hold(id, held("invoice.pdf"), Some(&pdf)), Ok(()));
         assert_eq!(session.open_at(&saved), None);
 
-        let _saved = session.saved_to(id, &saved, FIRST_REVISION);
+        let _saved = session.saved_to(id, &saved, FIRST_REVISION, None);
         assert_eq!(session.open_at(&saved), Some(id));
         // Saving another draft there would leave two tabs for one file.
         assert_eq!(session.reserve(other, &saved), Reserved::Taken(id));
         assert_eq!(session.reserve(id, &saved), Reserved::Yes);
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_draft_file_that_may_be_saved_to_is_locked() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let own = directory.path().join("own.d2e");
+        let theirs = directory.path().join("theirs.d2e");
+        let copy = directory.path().join("copy.d2e");
+        for file in [&own, &theirs] {
+            fs::write(file, b"draft")?;
+        }
+        let session = DraftSession::default();
+        let (never_saved, saved, read_only) =
+            (DocumentId::next(), DocumentId::next(), DocumentId::next());
+        assert_eq!(session.hold(never_saved, held("new.pdf"), None), Ok(()));
+        let saved_draft = Held {
+            saved_as: Some(own.clone()),
+            ..held("own.pdf")
+        };
+        assert_eq!(session.hold(saved, saved_draft, Some(&own)), Ok(()));
+        let read_only_draft = Held {
+            saved_as: Some(theirs.clone()),
+            read_only: true,
+            ..held("theirs.pdf")
+        };
+        assert_eq!(
+            session.hold(read_only, read_only_draft, Some(&theirs)),
+            Ok(())
+        );
+        assert_eq!(session.lockable(), [normalized(&own)].into());
+
+        // Saved to a file of its own, the read-only draft is one no more.
+        let now = session.saved_to(read_only, &copy, FIRST_REVISION, None);
+        assert!(now.is_some_and(|held| !held.read_only));
+        assert_eq!(
+            session.lockable(),
+            [normalized(&own), normalized(&copy)].into()
+        );
         Ok(())
     }
 
@@ -539,7 +628,7 @@ mod tests {
         assert_eq!(session.open_at(&new), None);
         assert_eq!(session.reserve(second, &new), Reserved::Yes);
         // Written: the draft stands for it, and the reservation is gone.
-        let _saved = session.saved_to(second, &new, FIRST_REVISION);
+        let _saved = session.saved_to(second, &new, FIRST_REVISION, None);
         assert_eq!(session.reserve(first, &new), Reserved::Taken(second));
         assert_eq!(
             session.reserve(DocumentId::next(), &directory.path().join("other.d2e")),

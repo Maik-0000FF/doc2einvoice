@@ -15,8 +15,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the pointer enters the control                   | shown after the pause for hovering     |
   // | the pointer moves from the control onto the hint | stays                                  |
   // | the pointer leaves control and hint              | gone, unless the keyboard focus is in it |
-  // | the keyboard focus enters the control            | shown after the pause for focus        |
-  // | a click puts the focus into the control          | not shown for the focus; gone once the pointer leaves |
+  // | the keyboard focus enters the control, the       | shown after the pause for focus        |
+  // | keyboard used last (focus.ts)                    |                                        |
+  // | the focus is given to the control by a part that | not shown                              |
+  // | closes, the pointer used last                    |                                        |
+  // | the pointer is pressed on the control or the hint | gone, as in common programs, until    |
+  // |                                                  | pointer and focus have both left: no  |
+  // |                                                  | hint lies over the list or menu it opens |
+  // | a click puts the focus into the control          | not shown for the focus               |
   // | a click brings no focus, the keyboard focuses later | shown after the pause for focus     |
   // | pressed inside, let go outside, the keyboard focuses later | shown after the pause for focus |
   // | the focus leaves the control                     | gone, unless the pointer is on it      |
@@ -26,6 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | any other key while it is shown or about to be   | gone; the key goes on to the control   |
   // | the control is disabled, the pointer enters      | shown: the pointer is caught around it |
   // | `quiet` set, whatever happens                    | not shown; gone at once if shown       |
+  // | a menu or the options of a list open as the      | not shown; shown when pointer or focus |
+  // | pause ends                                       | come again after it closed             |
   // | there is no room, it would reach past the window, | as every box over the content          |
   // | the page scrolls, an area ends below the control | (Overlay.svelte)                       |
   // | always                                           | the control is described by the hint   |
@@ -39,6 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { millisecondsOf } from '#lib/styles/time.ts';
 
   import Overlay from './Overlay.svelte';
+  import { keyboardInUse } from './focus.ts';
+  import { somethingCovers } from './overlay.ts';
   import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
 
   const {
@@ -46,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     wide = false,
     atPointer = false,
     quiet = false,
+    id: given,
     children,
   }: {
     text: string;
@@ -62,11 +73,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * already: a hint on top would say it twice.
      */
     quiet?: boolean;
+    /**
+     * The identifier of the hint, where an element outside the control names
+     * it in `aria-describedby`, as a row of a tree whose label alone shows it.
+     */
+    id?: string | undefined;
     /** Draws the control; it is given the identifier of the hint to name in `aria-describedby`. */
     children: Snippet<[string]>;
   } = $props();
 
-  const id = $props.id();
+  const ownId = $props.id();
+  const id = $derived(given ?? ownId);
 
   let hovered = $state(false);
   // The focus is in the control, and it came from the keyboard.
@@ -96,7 +113,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const token = untrack(() => hovered) ? HOVER_DELAY_TOKEN : FOCUS_DELAY_TOKEN;
     const pause = millisecondsOf(getComputedStyle(around).getPropertyValue(token));
     const timer = setTimeout(() => {
-      visible = true;
+      // No hint over an open menu or list: it shows once pointer or focus
+      // come to its control again after that is closed.
+      if (!somethingCovers()) {
+        visible = true;
+      }
     }, pause);
     return () => {
       clearTimeout(timer);
@@ -138,6 +159,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }}
   onpointerdown={() => {
     pressed = true;
+    dismissed = true;
   }}
   onpointerup={() => {
     // The focus of a click comes when the button is pressed. A press that
@@ -147,9 +169,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pressed = false;
   }}
   onfocusin={() => {
-    // A click focuses the control as well; only a focus from the keyboard
-    // shows the hint for as long as it stays.
-    focused = !pressed;
+    // A click focuses the control as well, and so does a part that gives the
+    // focus back as it closes; only a focus while the keyboard is in use
+    // shows the hint for as long as it stays (focus.ts).
+    focused = !pressed && keyboardInUse();
     pressed = false;
   }}
   onfocusout={(event) => {

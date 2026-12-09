@@ -26,6 +26,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
 import TextField from './TextField.svelte';
 
 const OLD = 'RE-1';
@@ -53,6 +54,8 @@ function setup(): { field: HTMLInputElement; owner: Owner } {
   component = mount(TextField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       label: 'Invoice number',
       get value() {
         return owner.value;
@@ -141,6 +144,13 @@ afterEach(() => {
 });
 
 describe('TextField', () => {
+  it('checks and corrects no spelling, and offers no earlier entries of the system', () => {
+    const { field } = setup();
+    for (const [name, value] of Object.entries(NO_SYSTEM_TEXT_HELP)) {
+      expect(field.getAttribute(name)).toBe(value);
+    }
+  });
+
   it('reports a text on Enter and shows what the owner takes over', async () => {
     const { field, owner } = setup();
     owner.answer = takesOver(owner);
@@ -302,6 +312,8 @@ describe('TextField with a shown form', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         label: 'Amount',
         get value() {
           return owner.value;
@@ -367,6 +379,8 @@ describe('TextField when what was typed is given up', () => {
     component = mount(TextField, {
       target,
       props: {
+        // The menu names its entries by their keys.
+        say: String,
         label: 'Amount',
         value: OLD,
         onrevert: (how: string) => {

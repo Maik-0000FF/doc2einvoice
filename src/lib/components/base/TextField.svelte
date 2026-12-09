@@ -113,12 +113,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                           | would lie over the list                   |
   import { tick } from 'svelte';
 
+  import type { Say } from './actions.ts';
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
-  import { FIELD_VALUE_ATTRIBUTE } from './fields.ts';
+  import { FIELD_VALUE_ATTRIBUTE, NO_SYSTEM_TEXT_HELP } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
+  import TextMenu from './TextMenu.svelte';
   import Tooltip from './Tooltip.svelte';
 
   const {
@@ -127,6 +129,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     placeholder,
     hint,
+    say,
     disabled = false,
     show = (shown: string): string => shown,
     read = (typed: string): { value: string } => ({ value: typed }),
@@ -151,6 +154,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       | undefined;
     /** What the field shows while it is empty: an example of the form a value takes. */
     placeholder?: string | undefined;
+    /** How the field gets the texts of its menu. */
+    say: Say;
     /** What belongs into the field, shown as a hint on hover and focus. */
     hint?: string | undefined;
     disabled?: boolean;
@@ -434,6 +439,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-describedby={describedBy}
     {placeholder}
     value={text}
+    {...NO_SYSTEM_TEXT_HELP}
     {disabled}
     oninput={(event) => {
       text = event.currentTarget.value;
@@ -483,6 +489,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }}
   />
+  <TextMenu field={input} {say} />
   {#if taken !== undefined}
     <FieldMark bind:this={markView} sending={waiting !== undefined} />
   {/if}
@@ -501,6 +508,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kind="menu"
       tag="ul"
       open={shownList}
+      escape={false}
+      onclose={() => {
+        // Turned away from, or its field scrolled out of sight: the list
+        // closes, and typing opens it again. Escape is the field's own.
+        listOpen = false;
+      }}
       anchor={input}
       {around}
       bind:element={list}

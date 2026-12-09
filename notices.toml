@@ -41,6 +41,7 @@ targets = [
 standard-text = [
   "alloc-stdlib",
   "block2",
+  "clipboard-win",
   "dispatch2",
   "dlopen2",
   "dlopen2_derive",
@@ -52,9 +53,11 @@ standard-text = [
   "objc2",
   "objc2-app-kit",
   "objc2-core-foundation",
+  "objc2-core-graphics",
   "objc2-encode",
   "objc2-exception-helper",
   "objc2-foundation",
+  "objc2-io-kit",
   "objc2-quartz-core",
   "objc2-web-kit",
   "regexml",
@@ -103,7 +106,7 @@ license = "Apache-2.0"
 file = "LICENSE"
 
 [[clarify]]
-libraries = ["tauri-plugin-dialog", "tauri-plugin-fs"]
+libraries = ["tauri-plugin-clipboard-manager", "tauri-plugin-dialog", "tauri-plugin-fs"]
 license = "MIT"
 file = "LICENSE_MIT"
 

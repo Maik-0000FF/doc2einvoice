@@ -35,6 +35,12 @@
  * pointer shows it is busy. Hover, focus and on never look the same, so a
  * row under the pointer, the row of the keyboard and the row chosen are told
  * apart, as the model does.
+ *
+ * Focus of the keyboard is `:focus-visible`, and any focus while the keyboard
+ * was used last (`:where(:root[data-keyboard]) …:focus`, focus.ts): an engine
+ * decides for itself when a focus counts as one of the keyboard, and one
+ * draws none where the keys move it by a script after a click. Each rule
+ * names both; `:where` keeps the weight of the selector that of the first.
  */
 
 [data-control] {
@@ -54,7 +60,9 @@
 [data-control]:is(:hover, :focus-visible, :has(:focus-visible)):not(
     :disabled,
     [aria-disabled='true']
-  ) {
+  ),
+:where(:root[data-keyboard])
+  [data-control]:is(:focus, :has(:focus)):not(:disabled, [aria-disabled='true']) {
   --control-lit: 1;
 }
 
@@ -86,7 +94,9 @@
    or of the rail, the ground of hover and a line inside, so that it is told
    apart from the row under the pointer and from the row chosen. */
 [data-control='item']:is(:focus-visible, :has(:focus-visible)),
-[data-control='page']:focus-visible {
+[data-control='page']:focus-visible,
+:where(:root[data-keyboard]) [data-control='item']:is(:focus, :has(:focus)),
+:where(:root[data-keyboard]) [data-control='page']:focus {
   outline: none;
   background: var(--color-hover);
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
@@ -95,11 +105,14 @@
 /* Inside a row, the element that opens it shows the focus through the row;
    another control in it, such as its menu, keeps its own ring. */
 [data-control='item'] :focus-visible:not([data-control]),
-[data-control='on-rail']:focus-visible {
+[data-control='on-rail']:focus-visible,
+:where(:root[data-keyboard]) [data-control='item'] :focus:not([data-control]),
+:where(:root[data-keyboard]) [data-control='on-rail']:focus {
   outline: none;
 }
 
-[data-control='on-rail']:focus-visible {
+[data-control='on-rail']:focus-visible,
+:where(:root[data-keyboard]) [data-control='on-rail']:focus {
   background: var(--color-rail-hover);
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
 }
@@ -159,7 +172,8 @@
 
 /* The focus of a checkbox is a thin ring in the accent around the box, as
    the model draws it, rather than the wide ring of base.css. */
-[data-control='check']:focus-visible {
+[data-control='check']:focus-visible,
+:where(:root[data-keyboard]) [data-control='check']:focus {
   outline: var(--border-width) solid var(--color-accent);
 }
 
@@ -193,7 +207,8 @@
   cursor: col-resize;
 }
 
-[data-control='gutter']:is(:hover, :focus-visible, [data-dragging]) {
+[data-control='gutter']:is(:hover, :focus-visible, [data-dragging]),
+:where(:root[data-keyboard]) [data-control='gutter']:focus {
   background: var(--color-accent-soft);
 }
 
@@ -232,7 +247,9 @@
    work takes it when the start page goes back to it, to keep the place of
    the keyboard; neither is a control, so neither shows a ring. */
 dialog:focus-visible,
-[data-focus-target]:focus-visible {
+[data-focus-target]:focus-visible,
+:where(:root[data-keyboard]) dialog:focus,
+:where(:root[data-keyboard]) [data-focus-target]:focus {
   outline: none;
 }
 
@@ -248,6 +265,7 @@ dialog:focus-visible,
    and while what it opens is open, as the model draws it. */
 [data-control='mark']:hover:not(:disabled),
 [data-control='mark']:focus-visible,
+:where(:root[data-keyboard]) [data-control='mark']:focus,
 [data-control='mark'][aria-expanded='true'] {
   color: var(--color-text);
 }

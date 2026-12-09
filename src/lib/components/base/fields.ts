@@ -7,10 +7,26 @@
 // outside, such as a menu that adds one or a list that leads to one, goes
 // through here, so that how a field is found is said once.
 
+import { SELECT_ATTRIBUTE } from './select.ts';
+
 /** What finds the fields within an element. */
 const FIELD = '[data-field]';
 /** What finds the control of a field. */
-const FIELD_CONTROL = 'input, select, textarea';
+const FIELD_CONTROL = `input, textarea, [${SELECT_ATTRIBUTE}]`;
+
+/**
+ * What a text field of the program takes nothing of the system for: no
+ * spelling is checked or corrected, no first letter made capital, and no
+ * earlier entries are offered. Invoice numbers and identifiers are no words,
+ * and each of these would change them or draw underlines and lists of the
+ * system. Set on every text field (TextField.svelte, SearchField.svelte).
+ */
+export const NO_SYSTEM_TEXT_HELP = {
+  spellcheck: 'false',
+  autocomplete: 'off',
+  autocorrect: 'off',
+  autocapitalize: 'off',
+} as const;
 
 /**
  * What marks the control a field takes its value in (TextField.svelte). A

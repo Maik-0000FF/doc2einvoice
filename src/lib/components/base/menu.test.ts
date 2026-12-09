@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
 import {
-  itemsOf,
   mapEntries,
   type MenuEntry,
   type MenuItemInfo,
@@ -94,10 +93,5 @@ describe('mapEntries', () => {
         items: [{ kind: 'item', id: '#2', label: 'Two', disabled: true }],
       },
     ]);
-  });
-
-  it('disables every item where told', () => {
-    const items = itemsOf(mapEntries(ENTRIES, (id) => id, true));
-    expect(items.map((each) => each.disabled)).toEqual([true, true]);
   });
 });

@@ -7,6 +7,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { KEYBOARD_ATTRIBUTE } from './focus.ts';
 import TextField from './TextField.svelte';
 import { FOCUS_DELAY_TOKEN } from './tooltip.ts';
 
@@ -41,6 +42,8 @@ function setup(
   component = mount(TextField, {
     target,
     props: {
+      // The menu names its entries by their keys.
+      say: String,
       label: 'Unit',
       value: 'C62',
       hint,
@@ -84,6 +87,9 @@ function marked(): string | undefined {
 }
 
 beforeEach(() => {
+  // The focus these tests give comes from the keyboard, as the window keeps
+  // it (focus.ts); a test of the pointer says so itself.
+  document.documentElement.setAttribute(KEYBOARD_ATTRIBUTE, '');
   reported = [];
   reverted = [];
   target = document.createElement('div');
@@ -92,6 +98,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
   if (component !== undefined) {
     void unmount(component);
   }

@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
 
   import {
     type AppAction,
@@ -35,10 +35,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import AppBar from '#lib/components/AppBar.svelte';
   import CloseQuestion from '#lib/components/CloseQuestion.svelte';
   import RecoveryQuestion from '#lib/components/RecoveryQuestion.svelte';
+  import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
+  import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
-  import { draftRefusalMessage } from '#lib/draft/summary.ts';
+  import {
+    draftRefusalMessage,
+    SAVED_ALL_NOTICE_MS,
+    SAVED_ALL_SEPARATOR,
+    savedAllMessage,
+    type SaveAllResult,
+    type SavedAll,
+  } from '#lib/draft/summary.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
@@ -50,8 +59,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
   import { joinParts } from '#lib/i18n/format.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
-  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+  import { announce } from '#lib/components/base/announce.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
+  import { together, type MessageKey } from '#lib/i18n/translate.ts';
   import type { Message } from '#lib/file/summary.ts';
   import { fetchAppInfo } from '#lib/ipc/app-info.ts';
   import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
@@ -66,10 +76,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
   import { LeaveGuard } from '#lib/app/leave.ts';
   import {
+    answerOpenElsewhere,
     backupsLeft,
     discardBackup,
     draftInvoice,
+    type OpenElsewhere,
     recoverBackup,
+    releaseDocuments,
   } from '#lib/ipc/draft-invoice.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import { nowInSeconds } from '#lib/i18n/format.ts';
@@ -93,6 +106,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let libraries = $state<Promise<LibraryNotices | null>>();
   // Set if the window could not be closed; the detail is the core's own text.
   let closeFailure = $state<string>();
+  // What the status bar says of the last time all drafts were saved, for a
+  // short while (`notify`); none before.
+  let notice = $state<SavedAll>();
+  // Whether all drafts are being saved just now.
+  let savingAll = $state(false);
 
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
@@ -101,8 +119,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
     save: (choose: boolean) => Promise<boolean>;
+    saveQuietly: () => Promise<SaveAllResult>;
     changed: () => boolean;
-    close: () => void;
+    close: () => Promise<void>;
     add: (places: Addition) => Promise<void>;
   }
 
@@ -137,11 +156,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const active = $derived(activeDocument(tabs));
   const activeDraft = $derived(active?.kind === 'draft' ? active : undefined);
   // The parts that do the actions of each draft, by its identifier. They are
-  // asked, not watched: a plain record, not state.
-  const draftParts: Record<number, DraftActions | undefined> = {};
+  // asked, not watched: a plain record, not state. Svelte sets the part of a
+  // tab closed to null.
+  const draftParts: Record<number, DraftActions | null | undefined> = {};
   /** The part of the draft shown, if a draft is. */
   const shownDraft = (): DraftActions | undefined =>
-    activeDraft === undefined ? undefined : draftParts[activeDraft.id];
+    activeDraft === undefined ? undefined : (draftParts[activeDraft.id] ?? undefined);
 
   // The counts of the status bar: values still lacking and values that are
   // wrong, each only where there is one.
@@ -289,6 +309,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | refused     | the reason, on the start page or above the tabs        |
   // | gone        | that the file is no longer there, the same way         |
   // | failed      | the text of the core, the same way                     |
+  // | open        | the question whether to open it read-only, anyway or   |
+  // | elsewhere   | not; the answer is read like any file asked for        |
   async function read(request: () => Promise<DraftOutcome>): Promise<void> {
     reads += 1;
     try {
@@ -328,8 +350,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'gone':
         openError = i18n.t('draft.gone');
+        return;
+      case 'openElsewhere':
+        openError = undefined;
+        // A question still open for another file is cancelled: one is
+        // asked at a time.
+        answerElsewhere?.('cancel');
+        elsewhereAsked = outcome;
+        answerElsewhere = (answer: OpenElsewhereAnswer) => {
+          void read(() => answerOpenElsewhere(outcome.asked, answer));
+        };
     }
   }
+
+  // The draft file another window holds, while its question is open, and
+  // what is told the answer. Every answer, Cancel too, goes to the core,
+  // which lets go of the file it kept to be asked about.
+  let elsewhereAsked = $state<OpenElsewhere>();
+  let answerElsewhere: ((answer: OpenElsewhereAnswer) => void) | undefined;
 
   // A request that resolves to nothing had nothing to check, as the start
   // of the program without a file.
@@ -363,6 +401,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // A window that starts holds no document: the core lets go of what it still
+  // holds from a window loaded before, first of all, so that no file counts
+  // as open without a tab. A core that cannot be told keeps what it holds.
+  void readInTurn(releaseDocuments).catch(() => undefined);
   // Asked once, when the window comes up.
   void check(checkStartFile).finally(() => {
     starting = false;
@@ -426,6 +468,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // A draft is saved where it is seen; a check holds nothing to save.
     save: { available: draftShowing && !startShown, running: false },
     saveAs: { available: draftShowing && !startShown, running: false },
+    // Every draft open is saved, whichever tab is shown, the start page too.
+    saveAll: {
+      available: tabs.list.some((tab) => tab.kind === 'draft'),
+      running: savingAll,
+    },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
@@ -492,7 +539,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    */
   async function unlessLost(ids: readonly number[], then: () => void): Promise<void> {
     const stakes = ids.flatMap((id) => {
-      const part = draftParts[id];
+      const part = draftParts[id] ?? undefined;
       return part === undefined
         ? []
         : [
@@ -518,9 +565,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const closing = tabs.list.filter((tab) => ids.includes(tab.id));
     const drafts = closing.filter((tab) => tab.kind === 'draft').map((tab) => tab.id);
     void unlessLost(drafts, () => {
+      dismissNotice();
       for (const tab of closing) {
         if (tab.kind === 'draft') {
-          draftParts[tab.id]?.close();
+          // A file read after waits for the core to let go of this draft.
+          const letGo = draftParts[tab.id]?.close();
+          if (letGo !== undefined) {
+            void readInTurn(() => letGo);
+          }
         } else {
           checkParts[tab.id]?.close();
         }
@@ -547,7 +599,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /** The entries of the menu of the tab of a document. */
   function tabMenuOf(id: number): MenuEntry<TabChoice>[] {
-    const say = (key: MessageKey, values?: MessageValues): string => i18n.t(key, values);
     return tabChoices(tabs, id).map((choice) => {
       const { label, action } = TAB_CHOICES[choice];
       return {
@@ -631,7 +682,101 @@ SPDX-License-Identifier: GPL-3.0-or-later
     discardBackup(entry.id).catch(() => undefined);
   }
 
+  // The state of the draft seen in the status bar; none on the start page
+  // or for a check.
+  const barStatus = $derived(
+    activeDraft !== undefined && !startShown ? activeDraft.status : undefined,
+  );
+
+  /**
+   * Saves every draft open with changes to its draft file, one after the
+   * other, in the order of the tabs, without asking; the status bar says
+   * what came of it (`savedAllMessage`).
+   */
+  async function saveAll(): Promise<void> {
+    if (savingAll) {
+      return;
+    }
+    savingAll = true;
+    const results: SaveAllResult[] = [];
+    try {
+      for (const tab of tabs.list) {
+        const part = tab.kind === 'draft' ? (draftParts[tab.id] ?? undefined) : undefined;
+        if (part === undefined) {
+          continue;
+        }
+        try {
+          results.push(await part.saveQuietly());
+        } catch {
+          // The name the tab shows is that of its draft file where it has
+          // one, as every other name of the notice.
+          results.push({ kind: 'failed', name: tab.openName ?? tab.initial.fileName });
+        }
+      }
+    } finally {
+      savingAll = false;
+    }
+    notify(
+      savedAllMessage(
+        results,
+        (names) => together(i18n.locale, names),
+        (key, values) => i18n.t(key, values),
+      ),
+    );
+  }
+
+  /**
+   * Shows a notice in the status bar for `SAVED_ALL_NOTICE_MS`, as the
+   * status bars of desktop programs do, in place of one shown before, and
+   * says it to assistive technology (`announce`). The next action, another
+   * tab shown and a tab closed take it away at once: it is gone then, not
+   * only hidden, and does not come back. A change typed into a draft
+   * meanwhile does not: the notice may stand beside it for its few seconds.
+   */
+  function notify(told: SavedAll): void {
+    dismissNotice();
+    notice = told;
+    announce(noticeText(told));
+    noticeTimer = setTimeout(dismissNotice, SAVED_ALL_NOTICE_MS);
+  }
+
+  /** The text of a notice, as the status bar shows it and a reader says it. */
+  function noticeText(told: SavedAll): string {
+    return told.parts.map(said).join(SAVED_ALL_SEPARATOR);
+  }
+
+  /** Takes the notice away, and its time with it. */
+  function dismissNotice(): void {
+    clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+    notice = undefined;
+  }
+
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  // A window let go leaves no notice to come.
+  onDestroy(dismissNotice);
+
+  // Another tab shown takes the notice away.
+  let noticedTab: number | undefined;
+  $effect(() => {
+    const shownTab = active?.id;
+    if (shownTab !== noticedTab) {
+      noticedTab = shownTab;
+      dismissNotice();
+    }
+  });
+
+  // The tone of the status bar: what is worst of the notice and the draft.
+  function barTone(status: DraftStatus | undefined): 'neutral' | 'success' | 'warning' | 'danger' {
+    const noticed = notice?.tone ?? 'neutral';
+    const drafted = status === undefined ? 'neutral' : statusTone(status);
+    return noticed === 'danger' || (noticed === 'warning' && drafted !== 'danger')
+      ? noticed
+      : drafted;
+  }
+
   function act(action: AppAction): void {
+    dismissNotice();
     switch (action) {
       case 'start':
         startAsked = true;
@@ -647,6 +792,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'saveAs':
         void shownDraft()?.save(true);
+        return;
+      case 'saveAll':
+        void saveAll();
         return;
       case 'togglePdf':
         shownDraft()?.togglePdf();
@@ -782,22 +930,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </main>
     <!-- The state of the draft seen: its problems as a menu that leads to
          each, or, where there are none, what becomes of it. -->
-    {#if activeDraft !== undefined && !startShown && activeDraft.status !== undefined}
-      {@const status = activeDraft.status}
-      <StatusBar label={i18n.t('app.statusBar')} tone={statusTone(status)}>
-        {#if status.problems.length > 0}
-          <Menu
-            label={problemCounts(status)}
-            icon={status.errors > 0 ? CircleAlert : TriangleAlert}
-            size="small"
-            hint={i18n.t('app.problemsHint')}
-            entries={status.problems}
-            onchoose={(target: ProblemTarget) => {
-              void shownDraft()?.showProblem(target);
-            }}
-          />
-        {:else}
-          <span>{status.text}</span>
+    <!-- What saving all came to stands before what the draft shown says,
+         whether a draft is shown or not. -->
+    {#if barStatus !== undefined || notice !== undefined}
+      {@const status = barStatus}
+      <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
+        {#if notice !== undefined}
+          <span>{noticeText(notice)}</span>
+        {/if}
+        {#if status !== undefined}
+          {#if status.problems.length > 0}
+            <Menu
+              label={problemCounts(status)}
+              icon={status.errors > 0 ? CircleAlert : TriangleAlert}
+              size="small"
+              hint={i18n.t('app.problemsHint')}
+              entries={status.problems}
+              onchoose={(target: ProblemTarget) => {
+                void shownDraft()?.showProblem(target);
+              }}
+            />
+          {:else}
+            <span>{status.text}</span>
+          {/if}
         {/if}
       </StatusBar>
     {/if}
@@ -809,6 +964,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     now={backupsAskedAt}
     onrecover={recover}
     ondiscard={discardLeft}
+  />
+  <OpenElsewhereQuestion
+    bind:asked={elsewhereAsked}
+    onanswer={(answer: OpenElsewhereAnswer) => {
+      const told = answerElsewhere;
+      answerElsewhere = undefined;
+      told?.(answer);
+    }}
   />
   <SettingsDialog bind:open={settingsOpen} />
   <CloseQuestion

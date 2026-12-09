@@ -115,10 +115,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ALL_CODES,
     codeListOf,
     SAVE_FAILURE_TEXT,
+    type SaveAllResult,
   } from '#lib/draft/summary.ts';
   import type { Message } from '#lib/file/summary.ts';
-  import { joinParts } from '#lib/i18n/format.ts';
-  import { i18n } from '#lib/i18n/i18n.svelte.ts';
+  import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
+  import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
@@ -131,7 +132,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
-  import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
+  import type { MessageKey } from '#lib/i18n/translate.ts';
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
@@ -154,6 +155,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
+  import ChangedFileQuestion, { type ChangedFileAnswer } from './ChangedFileQuestion.svelte';
   import DeleteQuestion from './DeleteQuestion.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
@@ -183,7 +185,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   let {
     initial,
-    busy = false,
     pdfShown = $bindable(true),
     outlineRoom = $bindable(true),
     showing = $bindable(false),
@@ -199,11 +200,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * reads the file and makes a draft of its own for each, shown in a tab.
      */
     initial: InvoiceDraftData;
-    /**
-     * Something the window does keeps the draft from being changed
-     * meanwhile; its fields and buttons rest.
-     */
-    busy?: boolean;
     /** The pages are shown beside the form until the user hides them. */
     pdfShown?: boolean;
     /**
@@ -612,7 +608,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The name of the filter button, and its hint with the keys that open it.
   const filterHint = $derived.by(() => {
     const hint = i18n.t('draft.filter.button');
-    const keys = keysOf(FORM_ACTIONS.filter, (key, values) => i18n.t(key, values), MAC_OS);
+    const keys = keysOf(FORM_ACTIONS.filter, say, MAC_OS);
     return keys === undefined ? hint : i18n.t('action.hintWithKeys', { hint, keys });
   });
 
@@ -925,7 +921,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         additions: (section: FormSection) =>
           additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label)),
         discardable: canDiscard,
-        busy,
         names: {
           discard: i18n.t('draft.outline.discard'),
           remove: i18n.t('draft.outline.remove'),
@@ -1026,7 +1021,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return {
       label: i18n.t('draft.discard.label', { section: title }),
       hint: i18n.t('draft.discard.hint', { section: title }),
-      disabled: busy,
       onclick: () => {
         askToDiscard(section, within, title);
       },
@@ -1379,18 +1373,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * file, or to one the user chooses where it has none or `choose` asks
    * for another. Saving waits for the changes sent before it.
    *
-   * | Answer       | Shown                                                |
-   * | ------------ | ---------------------------------------------------- |
-   * | saved        | the draft as saved, nothing unsaved, unless a later  |
-   * |              | change was answered meanwhile                        |
-   * | cancelled    | nothing changes                                      |
-   * | closed       | nothing changes: its tab is being closed             |
-   * | failed       | a note why; the draft stays as it was, unsaved       |
+   * | Answer            | Shown                                           |
+   * | ----------------- | ----------------------------------------------- |
+   * | saved             | the draft as saved, nothing unsaved, unless a   |
+   * |                   | later change was answered meanwhile             |
+   * | changed elsewhere | the question (ChangedFileQuestion.svelte):      |
+   * |                   | Overwrite saves over the file, Save as asks for |
+   * |                   | another, Cancel leaves the draft unsaved        |
+   * | cancelled         | nothing changes                                 |
+   * | closed            | nothing changes: its tab is being closed        |
+   * | failed            | a note why; the draft stays as it was, unsaved  |
+   *
+   * A draft opened read-only is saved to a file the user chooses, offered
+   * under the name of its draft file marked as a copy; once saved there, it
+   * is read-only no more.
    *
    * Returns whether the draft was saved.
    */
   export async function save(choose: boolean): Promise<boolean> {
-    if (shown === undefined || busy) {
+    if (shown === undefined) {
       return false;
     }
     await settle();
@@ -1398,47 +1399,148 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (current === undefined) {
       return false;
     }
-    const sentFor = current.draft.id;
+    return saveTo(current.draft.id, choose, false);
+  }
+
+  /**
+   * Saves the draft shown to its draft file without asking anything, for
+   * saving all, with what is typed and not sent yet.
+   *
+   * | The draft                                   | Comes to                  |
+   * | ------------------------------------------- | ------------------------- |
+   * | none, or one without changes                | unchanged                 |
+   * | read-only                                   | skipped: read-only, under |
+   * |                                             | the name of its tab       |
+   * | never saved, no draft file                  | skipped: no draft file,   |
+   * |                                             | under the name of its PDF |
+   * | its draft file changed elsewhere since      | skipped: changed on disk, |
+   * |                                             | under its name            |
+   * | saved                                       | saved, under its name     |
+   * | not saved, or the core not reached          | failed, under its name;   |
+   * |                                             | the note says why         |
+   * | its tab closed meanwhile                    | unchanged                 |
+   */
+  export async function saveQuietly(): Promise<SaveAllResult> {
+    if (shown === undefined) {
+      return { kind: 'unchanged' };
+    }
+    await settle();
+    const current = shownNow()?.draft;
+    if (current?.unsaved !== true) {
+      return { kind: 'unchanged' };
+    }
+    if (current.readOnly) {
+      return { kind: 'skipped', name: current.savedName ?? current.fileName, reason: 'readOnly' };
+    }
+    if (current.savedName === null) {
+      return { kind: 'skipped', name: current.fileName, reason: 'noFile' };
+    }
+    const outcome = await sent(current.id, false, false);
+    switch (outcome.kind) {
+      case 'saved':
+        return { kind: 'saved', name: outcome.draft.savedName ?? current.savedName };
+      case 'changedElsewhere':
+        return { kind: 'skipped', name: current.savedName, reason: 'changedElsewhere' };
+      case 'failed':
+        return { kind: 'failed', name: current.savedName };
+      case 'cancelled':
+      case 'closed':
+        return { kind: 'unchanged' };
+    }
+  }
+
+  // Sends the draft named to be saved and shows what came of it, the one way
+  // both saving and saving all take: the draft as saved, unless a later
+  // change was answered meanwhile, or a note why it was not. A core that
+  // cannot be reached is answered as a failure of the program.
+  async function sent(sentFor: number, choose: boolean, overwrite: boolean): Promise<SaveOutcome> {
     let outcome: SaveOutcome;
     try {
-      outcome = await sendInTurn(() => saveDraft(sentFor, choose));
+      outcome = await sendInTurn(() => saveDraft(sentFor, choose, overwrite, copyName()));
     } catch {
-      saveFailure = 'internal';
-      return false;
+      outcome = { kind: 'failed', reason: 'internal' };
     }
-    switch (outcome.kind) {
-      case 'saved': {
-        saveFailure = undefined;
-        const now = shownNow();
-        if (now?.draft.id === sentFor && now.draft.revision <= outcome.draft.revision) {
-          shown = { ...now, draft: outcome.draft };
-        }
-        return true;
+    if (outcome.kind === 'saved') {
+      saveFailure = undefined;
+      const now = shownNow();
+      if (now?.draft.id === sentFor && now.draft.revision <= outcome.draft.revision) {
+        shown = { ...now, draft: outcome.draft };
       }
-      case 'failed':
-        saveFailure = outcome.reason;
+    } else if (outcome.kind === 'failed') {
+      saveFailure = outcome.reason;
+    }
+    return outcome;
+  }
+
+  // Saves the draft named and shows what came of it; asks before it writes
+  // over a draft file changed elsewhere.
+  async function saveTo(sentFor: number, choose: boolean, overwrite: boolean): Promise<boolean> {
+    const outcome = await sent(sentFor, choose, overwrite);
+    switch (outcome.kind) {
+      case 'saved':
+        return true;
+      case 'changedElsewhere':
+        switch (await askAboutChangedFile(shownNow()?.draft.savedName ?? '')) {
+          case 'overwrite':
+            return saveTo(sentFor, false, true);
+          case 'saveAs':
+            return saveTo(sentFor, true, false);
+          case 'cancel':
+            return false;
+        }
         return false;
+      case 'failed':
       case 'cancelled':
       case 'closed':
         return false;
     }
   }
 
+  // The name a copy of a draft opened read-only is offered under: that of
+  // its draft file, or of its PDF where it was taken up without one, marked
+  // as a copy. None for any other draft.
+  function copyName(): string | null {
+    const now = shownNow()?.draft;
+    if (now?.readOnly !== true) {
+      return null;
+    }
+    return i18n.t('draft.copyName', { name: withoutExtension(now.savedName ?? now.fileName) });
+  }
+
+  // The draft file asked about while its question is open, and what is told
+  // the answer.
+  let changedFile = $state<string>();
+  let answerChanged: ((answer: ChangedFileAnswer) => void) | undefined;
+
+  // Asks what to do about a draft file changed elsewhere, and waits for the
+  // answer.
+  function askAboutChangedFile(name: string): Promise<ChangedFileAnswer> {
+    return new Promise((resolve) => {
+      answerChanged = resolve;
+      changedFile = name;
+    });
+  }
+
   /**
    * Closes the draft: nothing is shown any more, and the core lets go of
    * it, its backup with it. Its tab goes with it.
+   *
+   * Answers once the core let go of it: the web view leaves open which of
+   * two requests comes first, so a file opened again right after waits for
+   * this, and is read anew. A core that cannot be reached is not waited for
+   * longer.
    */
-  export function close(): void {
-    if (shown !== undefined) {
-      closeDraft(shown.draft.id).catch(() => undefined);
-    }
+  export function close(): Promise<void> {
+    const closing =
+      shown === undefined ? Promise.resolve() : closeDraft(shown.draft.id).catch(() => undefined);
     saveFailure = undefined;
     shown = undefined;
+    return closing;
   }
 
-  /** Writes the draft to another invoice standard; not while there is none or a change rests. */
+  /** Writes the draft to another invoice standard; not while there is none. */
   export function chooseStandard(profile: ProfileKind): void {
-    if (draft !== undefined && !busy) {
+    if (draft !== undefined) {
       void changeProfile(profile);
     }
   }
@@ -1614,7 +1716,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const helpHint = $derived(
     i18n.t('action.hintWithKeys', {
       hint: i18n.t('field.help.hint'),
-      keys: keysOf(fieldActions(MAC_OS).help, (key, values) => i18n.t(key, values), MAC_OS) ?? '',
+      keys: keysOf(fieldActions(MAC_OS).help, say, MAC_OS) ?? '',
     }),
   );
 
@@ -1853,7 +1955,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           label={i18n.t('draft.scheme.label', { term: termOf(slot) })}
           value={schemeFor(slot)?.identifier ?? ''}
           options={schemes}
-          disabled={busy || !slot.settable}
+          disabled={!slot.settable}
           hint={i18n.t('draft.scheme.hint')}
           onchange={(code: string) => {
             chooseScheme(slot, code);
@@ -1869,6 +1971,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet textControl(slot: DraftSlot, id: string)}
   {#key notationKey}
     <TextField
+      {say}
       {id}
       value={fieldText(slot)}
       placeholder={placeholderOf(slot)}
@@ -1882,7 +1985,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }}
       hint={hintOf(slot)}
       suggestions={suggestionsFor(slot)}
-      disabled={busy || !slot.settable}
+      disabled={!slot.settable}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -1922,7 +2025,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#if takeOverOf(slot, candidate) !== 'none'}
         <Button
           icon={Check}
-          disabled={busy || !slot.settable || takeOverOf(slot, candidate) === 'taken'}
+          disabled={!slot.settable || takeOverOf(slot, candidate) === 'taken'}
           hint={i18n.t('draft.hint.takeOver')}
           label={i18n.t('draft.action.takeOver.label', {
             value: candidate.text,
@@ -1986,7 +2089,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <div class="draft__actions">
     <Button
       icon={RotateCcw}
-      disabled={busy || !restorable(slot)}
+      disabled={!restorable(slot)}
       hint={i18n.t('draft.hint.restore')}
       label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
       onclick={() => {
@@ -1995,7 +2098,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     />
     <Button
       icon={Trash}
-      disabled={busy || !removable(slot)}
+      disabled={!removable(slot)}
       hint={removeHint(slot)}
       label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
       onclick={() => {
@@ -2005,6 +2108,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </div>
 {/snippet}
 
+<ChangedFileQuestion
+  bind:asked={changedFile}
+  onanswer={(answer: ChangedFileAnswer) => {
+    const told = answerChanged;
+    answerChanged = undefined;
+    told?.(answer);
+  }}
+/>
 <DeleteQuestion
   bind:asked
   ondelete={(confirmed: Question) => {
@@ -2014,11 +2125,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <svelte:window {onkeydown} />
 
-<section class="draft" class:draft--open={draft !== undefined} aria-busy={busy}>
+<section class="draft" class:draft--open={draft !== undefined}>
   {#if saveFailure !== undefined}
     <Note tone="danger" size="body" long role="alert">
       {i18n.t(SAVE_FAILURE_TEXT[saveFailure])}
     </Note>
+  {/if}
+  <!-- Stands as long as the draft is read-only: saving it once to a file of
+       its own ends that. -->
+  {#if draft?.readOnly === true}
+    <Note tone="warning" size="body" long role="status">{i18n.t('draft.readOnly')}</Note>
   {/if}
 
   {#if draft !== undefined}
@@ -2033,7 +2149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <PdfView
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
-              say={(key: MessageKey, values?: MessageValues) => i18n.t(key, values)}
+              {say}
               pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
               focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
               {focusedKey}
@@ -2409,6 +2525,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: center;
     gap: var(--space-sm);
+    min-height: var(--pane-head-height);
     padding-inline: var(--form-inset);
   }
 

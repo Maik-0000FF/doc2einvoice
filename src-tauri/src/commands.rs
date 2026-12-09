@@ -11,10 +11,11 @@
 //! holds for a file the program was started with: the interface asks for its
 //! check, not for its name.
 
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
@@ -23,6 +24,7 @@ use tauri::{
     AppHandle, CloseRequestApi, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder,
     WebviewWindow, Window,
 };
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::app_info::AppInfo;
@@ -31,23 +33,26 @@ use crate::checking::document::INVOICE_EXTENSION;
 use crate::checking::outcome::{CheckOutcome, ProfileKind, Refusal};
 use crate::checking::service::ValidationService;
 use crate::checking::session::CheckSession;
-use crate::documents::DocumentId;
+use crate::documents::{DocumentId, normalized};
 use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
 use crate::drafting::edit::{Change, Slot};
+use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::view::{
-    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence,
-    SaveFailure, SaveOutcome,
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
+    OpenElsewhereAnswer, SaveFailure, SaveOutcome,
 };
+use crate::file;
 use crate::notices;
 use crate::preview::{self, Previews};
 use crate::recent::{RecentEntry, RecentFiles, RecentKind};
 use crate::reveal;
 use crate::settings::{Settings, SettingsStore};
+use crate::web_view;
 
 /// The kind of file the dialog offers for a check, as it names it.
 const INVOICE_FILE_KIND: &str = "XML";
@@ -260,16 +265,199 @@ fn asks_first(held: bool, allowed: bool, unheard_since: Option<Instant>, now: In
 }
 
 /// Keeps the window open where it is to ask first ([`keeps_open`]). A
-/// window that closes leaves no backup behind: what it held was saved, or
-/// the user said not to.
+/// window that closes ends the program ([`end_program`]): the backups as
+/// [`at_end`] says, removed where what it held was saved or the user said
+/// not to, kept as the only copy where the user interface was lost or
+/// nobody answered.
 pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     if keeps_open(window.app_handle()) {
         api.prevent_close();
     } else {
-        let app = window.app_handle();
-        app.state::<Backups>()
-            .stop_all(&app.state::<DraftSession>());
+        end_program(window.app_handle());
     }
+}
+
+/// Ends what the program leaves behind as it ends, by the window closed or
+/// otherwise: the locks beside the draft files held are let go and the
+/// backups end (`end_backups`) at the same time (`at_once`), so that each
+/// has the whole wait of the end ([`EndBy`]) and neither goes without where
+/// the other took it, as far as a thread can be started. Asked again, as by
+/// the end of the run after the window closed, neither waits again.
+pub fn end_program<R: Runtime>(app: &AppHandle<R>) {
+    let until = app.state::<EndBy>().until();
+    let locks = app.state::<lock::Locks>();
+    let locks = locks.inner();
+    at_once(|| locks.let_go_all(until), || end_backups(app));
+}
+
+/// Does `apart` on a thread of its own while `here` is done on this one, and
+/// returns once both are done: as far as a thread can be started, each has
+/// the whole time it is given, and neither goes without where the other
+/// takes it all.
+///
+/// | Meanwhile                    | Done                                    |
+/// | ---------------------------- | --------------------------------------- |
+/// | both quick                   | both                                    |
+/// | `here` takes its whole time  | `apart` all the same, meanwhile         |
+/// | `apart` takes its whole time | `here` all the same, meanwhile          |
+/// | no thread can be started     | `here`, then `apart`, on this thread:   |
+/// |                              | `apart` has only what `here` left of    |
+/// |                              | its time                                |
+/// | either fails in the program  | the other all the same                  |
+fn at_once(apart: impl FnOnce() + Send, here: impl FnOnce()) {
+    at_once_by(true, apart, here);
+}
+
+/// [`at_once`], starting a thread only where `starts`, so that a test can
+/// stand for a system that starts none.
+fn at_once_by(starts: bool, apart: impl FnOnce() + Send, here: impl FnOnce()) {
+    let waiting = Mutex::new(Some(apart));
+    let take = || {
+        waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    };
+    std::thread::scope(|scope| {
+        let started = starts
+            .then(|| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, || {
+                        if let Some(apart) = take() {
+                            despite_failure(apart);
+                        }
+                    })
+                    .ok()
+            })
+            .flatten();
+        despite_failure(here);
+        match started {
+            Some(started) => {
+                let _done = started.join();
+            }
+            None => {
+                if let Some(apart) = take() {
+                    despite_failure(apart);
+                }
+            }
+        }
+    });
+}
+
+/// Does `side`, and goes on where it fails in the program.
+fn despite_failure(side: impl FnOnce()) {
+    let _done = catch_unwind(AssertUnwindSafe(side));
+}
+
+/// How things stand as the program ends, as far as its backups go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ending {
+    /// The user interface was lost.
+    lost: bool,
+    /// The end of the backups began already, by the window closed.
+    began: bool,
+    /// The drafts held, and whether the user answered the question about
+    /// them.
+    drafts: Drafts,
+}
+
+/// The drafts held as the program ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drafts {
+    /// None.
+    None,
+    /// Some, and the user answered: they were saved or thrown away.
+    Answered,
+    /// Some, and the user did not answer, as where the window hangs.
+    Unanswered,
+}
+
+/// What becomes of the backups as the program ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AtEnd {
+    /// They end ([`Backups::end`]): none written from then, those of the
+    /// drafts held removed, and every removal waited for a while.
+    End,
+    /// None written from then; those of the drafts held stay, to be offered
+    /// at the next start; those of tabs closed before are removed, waited
+    /// for a while ([`Backups::end`], keeping them).
+    Keep,
+    /// Nothing more: the end began already, by the window closed.
+    Done,
+}
+
+/// What becomes of the backups as the program ends, by the window closed or
+/// otherwise, as by Command and Q on macOS: the same either way.
+///
+/// | User interface | Begun         | Drafts held      | Backups               |
+/// | -------------- | ------------- | ---------------- | --------------------- |
+/// | any            | yes           | any              | done: as the first    |
+/// |                |               |                  | end left them, not    |
+/// |                |               |                  | waited for twice      |
+/// | lost           | no            | any              | kept: the only copy;  |
+/// |                |               |                  | those of tabs closed  |
+/// |                |               |                  | removed               |
+/// | there          | no            | some, unanswered | kept: the only copy,  |
+/// |                |               |                  | as where the window   |
+/// |                |               |                  | hangs; those of tabs  |
+/// |                |               |                  | closed removed        |
+/// | there          | no            | some, answered   | end: saved or thrown  |
+/// |                |               |                  | away                  |
+/// | there          | no            | none             | end: what tabs closed |
+/// |                |               |                  | left is removed       |
+///
+/// That the user interface was lost is noticed on Linux only; elsewhere a
+/// window that does not answer keeps the backups as unanswered.
+fn at_end(standing: Ending) -> AtEnd {
+    if standing.began {
+        AtEnd::Done
+    } else if standing.lost || standing.drafts == Drafts::Unanswered {
+        AtEnd::Keep
+    } else {
+        AtEnd::End
+    }
+}
+
+/// When the program ends at the latest, once its end began: the backups
+/// and the locks, let go at the same time ([`end_program`]), are waited for
+/// until then, in all, not each for a while of its own after the other. The
+/// whole wait is [`lock::LET_GO_WAIT`] long.
+#[derive(Debug, Default)]
+pub struct EndBy(OnceLock<Instant>);
+
+impl EndBy {
+    /// The moment the end is waited for until, set the first time asked.
+    pub fn until(&self) -> Instant {
+        *self.0.get_or_init(|| Instant::now() + lock::LET_GO_WAIT)
+    }
+}
+
+/// Ends the backups as the program ends, as [`at_end`] says: either way none
+/// is written from then; the window waits for a backup being written and for
+/// the removals handed on, as of a tab closed right before, no longer than
+/// [`EndBy`] says, so that a data folder that hangs does not keep it open. A
+/// backup not removed in time is offered again at the next start.
+fn end_backups<R: Runtime>(app: &AppHandle<R>) {
+    let backups = app.state::<Backups>();
+    let session = app.state::<DraftSession>();
+    let drafts = if !session.holds() {
+        Drafts::None
+    } else if app.state::<CloseGuard>().allowed.load(Ordering::SeqCst) {
+        Drafts::Answered
+    } else {
+        Drafts::Unanswered
+    };
+    let standing = Ending {
+        lost: app.state::<web_view::Watch>().web_view_lost(),
+        began: backups.end_began(),
+        drafts,
+    };
+    let until = app.state::<EndBy>().until();
+    let _ended = match at_end(standing) {
+        AtEnd::End => backups.end(&session, false, until),
+        AtEnd::Keep => backups.end(&session, true, until),
+        AtEnd::Done => true,
+    };
 }
 
 /// Looks at each draft held and backs it up, or removes its backup, as it is
@@ -299,8 +487,26 @@ pub async fn recover_backup(app: AppHandle, id: String) -> DraftOutcome {
     off_the_event_loop(
         move || {
             let switched_on = app.state::<SettingsStore>().settings().auto_backup;
-            app.state::<Backups>()
-                .recover(&app.state::<DraftSession>(), &id, switched_on)
+            let now = lock::now_secs();
+            let locks = app.state::<Locks>();
+            let taken = RefCell::new(Vec::new());
+            // The lock of the draft file it was saved to is taken in one step,
+            // as where a draft file is opened, and held until it is taken up.
+            let outcome = app.state::<Backups>().recover(
+                &app.state::<DraftSession>(),
+                &id,
+                switched_on,
+                |path| {
+                    let path = normalized(path);
+                    let held = matches!(locks.take(&path, now), Took::Held(_));
+                    taken.borrow_mut().push(path);
+                    held
+                },
+            );
+            for path in taken.into_inner() {
+                locks.settle(&path);
+            }
+            outcome
         },
         DRAFT_LOST,
     )
@@ -319,6 +525,30 @@ pub fn discard_backup(app: AppHandle, id: String) {
 
 /// Lets go of the draft named: its tab was closed. Nothing of it is kept,
 /// its backup neither. A draft not held is left as it is.
+///
+/// | Done right after the tab was closed          | Comes of it           |
+/// | -------------------------------------------- | --------------------- |
+/// | its file opened again                        | read anew: the draft  |
+/// |                                              | was let go before     |
+/// | the program ends, its window closed or not,  | its backup is gone,   |
+/// | as by Command and Q on macOS                 | the work thrown away  |
+/// |                                              | not offered again,    |
+/// |                                              | whatever `at_end`     |
+/// |                                              | says of the others;   |
+/// |                                              | where the data folder |
+/// |                                              | hangs, it is left and |
+/// |                                              | offered, as `Backups` |
+/// |                                              | says                  |
+/// | a backup is being written just then, or the  | the window goes on:   |
+/// | data folder or the share of the draft file   | the backup is stopped |
+/// | hangs                                        | at once, its files    |
+/// |                                              | and the lock are      |
+/// |                                              | removed apart         |
+///
+/// Neither waits on the main thread: the backup is only marked stopped and
+/// the draft let go there; removing files is done apart. Which of the
+/// requests of the window comes first is left open by the web view, so the
+/// window has the next reading of a file wait for the closing.
 #[tauri::command]
 #[expect(
     clippy::needless_pass_by_value,
@@ -326,8 +556,9 @@ pub fn discard_backup(app: AppHandle, id: String) {
 )]
 pub fn close_draft(app: AppHandle, draft: u64) {
     let id = DocumentId::from_number(draft);
-    app.state::<Backups>().stop(id);
+    app.state::<Backups>().stop_soon(id);
     app.state::<DraftSession>().let_go(id);
+    app.state::<Locks>().wake();
 }
 
 /// Closes the window that asks, the same way the close button of its frame
@@ -378,9 +609,8 @@ pub fn close_asked_heard(window: WebviewWindow) {
     reason = "the framework hands a command its window only by value"
 )]
 pub fn close_window_anyway(window: WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle();
-    app.state::<Backups>()
-        .stop_all(&app.state::<DraftSession>());
+    // The backups are stopped where the window really closes
+    // (`on_close_requested`): one that stays open goes on being backed up.
     window
         .app_handle()
         .state::<CloseGuard>()
@@ -439,7 +669,7 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
                 Chosen::NoPath => None,
                 Chosen::File(path) => Some(path),
             };
-            open_draft(&app, path.as_deref())
+            open_draft(&app, path.as_deref(), Opening::Asking)
         },
         DRAFT_LOST,
     )
@@ -449,29 +679,56 @@ pub async fn draft_invoice(app: AppHandle, window: WebviewWindow) -> DraftOutcom
 /// Saves the draft named: to the draft file it was saved to or opened from,
 /// or, where it has none or `choose` asks for another, to a file the user
 /// chooses. A file saved to is noted as opened.
+///
+/// | The draft file it has                    | `overwrite` | Outcome                      |
+/// |------------------------------------------|-------------|------------------------------|
+/// | as it was opened or saved last           | any         | saved there                  |
+/// | changed elsewhere since (`file::changed_since`) | no   | changed elsewhere; nothing written |
+/// | changed elsewhere since                  | yes         | saved there, over it         |
+/// | gone since                               | any         | saved there: it is put back  |
+/// | none, or `choose`                        | any         | saved to the file chosen; the dialog asks before it replaces one |
+/// | `choose`, its own draft file chosen, changed elsewhere since | no | changed elsewhere; nothing written: the dialog only asks whether to replace it |
+/// | `choose`, its own draft file chosen, changed elsewhere since | yes | saved there, over it |
+/// | one the draft was opened read-only from  | any         | saved to the file chosen, offered as `copy_name` |
+/// | chosen: one another window holds, not the draft's own (opened all the same) | any | failed: held elsewhere; nothing written |
 #[tauri::command]
 pub async fn save_draft(
     app: AppHandle,
     window: WebviewWindow,
     draft: u64,
     choose: bool,
+    overwrite: bool,
+    copy_name: Option<String>,
 ) -> SaveOutcome {
     off_the_event_loop(
         move || {
             let session = app.state::<DraftSession>();
             let id = DocumentId::from_number(draft);
-            let Some((known, file_name)) =
-                session.change(id, |held| (held.saved_as.clone(), held.file_name.clone()))
-            else {
+            let Some((known, stamp, file_name, read_only)) = session.change(id, |held| {
+                (
+                    held.saved_as.clone(),
+                    held.saved_stamp,
+                    held.file_name.clone(),
+                    held.read_only,
+                )
+            }) else {
                 return SaveOutcome::Closed;
             };
-            let path = match known {
-                Some(path) if !choose => path,
+            let path = match known.clone() {
+                Some(path) if !choose && !read_only => path,
                 _ => {
-                    let suggested = Path::new(&file_name)
-                        .with_extension(saved::EXTENSION)
-                        .to_string_lossy()
-                        .into_owned();
+                    // The name of a copy may hold a dot of its own: the
+                    // extension is put after it, not in place of what
+                    // follows that dot.
+                    let suggested = copy_name.filter(|_| read_only).map_or_else(
+                        || {
+                            Path::new(&file_name)
+                                .with_extension(saved::EXTENSION)
+                                .to_string_lossy()
+                                .into_owned()
+                        },
+                        |name| format!("{name}.{}", saved::EXTENSION),
+                    );
                     match choose_draft_file(&app, &window, &suggested) {
                         Chosen::Nothing => return SaveOutcome::Cancelled,
                         Chosen::NoPath => {
@@ -483,16 +740,67 @@ pub async fn save_draft(
                     }
                 }
             };
+            // Another window's work is never saved over by choice: only a
+            // draft opened all the same keeps saving to its own draft file.
+            let own = !read_only && known.as_deref().map(normalized) == Some(normalized(&path));
+            if changed_unasked(&path, own, stamp.as_ref(), overwrite) {
+                return SaveOutcome::ChangedElsewhere;
+            }
+            if held_for_saving(&app.state::<Locks>(), &path, own, lock::now_secs()) {
+                return SaveOutcome::Failed {
+                    reason: SaveFailure::HeldElsewhere,
+                };
+            }
             let outcome = drafting::save_draft(&session, id, &path);
             if matches!(outcome, SaveOutcome::Saved { .. }) {
                 note_opened(&app, RecentKind::Draft, &path);
                 app.state::<Backups>().draft_saved(id);
             }
+            // Saved, the lock taken is kept; not saved, it goes at once.
+            app.state::<Locks>().settle(&normalized(&path));
             outcome
         },
         SAVE_LOST,
     )
     .await
+}
+
+/// Whether another window holds the draft file at `path` chosen to save to,
+/// its lock taken for this window in one step where none does: of two
+/// windows saving to one file at the same moment, only one does. The
+/// draft's own draft file (`own`) is saved to as it is held, a draft opened
+/// all the same included, and not taken again.
+///
+/// | The file chosen                         | Held elsewhere | Its lock         |
+/// | --------------------------------------- | -------------- | ---------------- |
+/// | the draft's own                         | no             | left as it is    |
+/// | another, nobody holds it                | no             | taken: this one  |
+/// | another, another window holds it        | yes            | left: theirs     |
+fn held_for_saving(locks: &Locks, path: &Path, own: bool, now: u64) -> bool {
+    !own && matches!(locks.take(&normalized(path), now), Took::Held(_))
+}
+
+/// Whether saving to `path` would write over the draft's own draft file
+/// changed elsewhere since `stamp` without asking first, by Save and by
+/// Save as alike: the dialog of Save as asks only whether to replace a file,
+/// not that another program or window changed it. Only the draft's own file
+/// is compared, as only its state is known; `overwrite` is the answer to the
+/// question.
+///
+/// | The file saved to                          | `overwrite` | Asked first |
+/// | ------------------------------------------- | ----------- | ----------- |
+/// | its own, as it was opened or saved last     | any         | no          |
+/// | its own, changed elsewhere since            | no          | yes         |
+/// | its own, changed elsewhere since            | yes         | no          |
+/// | its own, gone since                         | any         | no          |
+/// | another file, or a draft opened read-only   | any         | no          |
+fn changed_unasked(
+    path: &Path,
+    own: bool,
+    stamp: Option<&file::FileStamp>,
+    overwrite: bool,
+) -> bool {
+    own && !overwrite && file::changed_since(path, stamp)
 }
 
 /// Sets the value of the user at a place of the draft named: the business
@@ -651,7 +959,7 @@ pub async fn draft_recent(app: AppHandle, id: u64) -> DraftOutcome {
     off_the_event_loop(
         move || match app.state::<RecentFiles>().path_of(id) {
             Some((RecentKind::Pdf | RecentKind::Draft, path)) if path.is_file() => {
-                open_draft(&app, Some(&path))
+                open_draft(&app, Some(&path), Opening::Asking)
             }
             _ => DraftOutcome::Gone,
         },
@@ -763,11 +1071,51 @@ pub async fn forget_all_recent(app: AppHandle) -> Vec<RecentEntry> {
     .await
 }
 
-/// Reads the invoice on a PDF into a draft held beside the others. A file a
-/// draft came of, even one without any value found, is noted as opened;
-/// one that was refused is not. Every way to read a PDF goes through here.
-fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
-    let outcome = drafting::draft_file(&app.state::<DraftSession>(), path);
+/// Reads the invoice on a PDF, or the draft of a draft file, into a draft
+/// held beside the others. A file a draft came of, even one without any
+/// value found, is noted as opened; one that was refused is not. Every way
+/// the user opens a file to draft goes through here.
+///
+/// | The file                                         | Answer               |
+/// | ------------------------------------------------ | -------------------- |
+/// | open in a tab of this window                     | open: that tab       |
+/// | a file another window holds a lock on, whatever  | open elsewhere: kept |
+/// | its name, also reached by a link                 | to be asked about,   |
+/// |                                                  | nothing read         |
+/// | the same, answered already (`Opening::Answered`) | read; read-only      |
+/// |                                                  | where answered so    |
+/// | a draft file another window took at the very     | open elsewhere: let  |
+/// | same moment, once read                           | go again, to be      |
+/// |                                                  | asked about          |
+/// | any other                                        | read                 |
+fn open_draft(app: &AppHandle, path: Option<&Path>, opening: Opening) -> DraftOutcome {
+    let session = app.state::<DraftSession>();
+    // Whether another window holds the file is looked at where it lies once
+    // links are followed, as its lock is kept, whatever the file is named:
+    // beside a PDF no lock is ever written.
+    let asking =
+        opening == Opening::Asking && path.is_some_and(|path| session.open_at(path).is_none());
+    if asking
+        && let Some(path) = path
+        && let Holder::Elsewhere(held) = lock::holder(&normalized(path), lock::now_secs())
+    {
+        return open_elsewhere(app, path, held);
+    }
+    let read_only = matches!(opening, Opening::Answered { read_only: true });
+    let outcome = drafting::draft_file_as(&session, path, read_only);
+    // The lock of a draft file is taken at once, in one step: another
+    // window that opened the same file at the very same moment holds it,
+    // and this one asks after all.
+    if asking
+        && let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path)
+        && draft.saved_name.is_some()
+        && let Took::Held(held) = app
+            .state::<Locks>()
+            .take(&normalized(path), lock::now_secs())
+    {
+        session.let_go(DocumentId::from_number(draft.id));
+        return open_elsewhere(app, path, held);
+    }
     if let (DraftOutcome::Drafted { draft }, Some(path)) = (&outcome, path) {
         let kind = if draft.saved_name.is_some() {
             RecentKind::Draft
@@ -775,8 +1123,72 @@ fn open_draft(app: &AppHandle, path: Option<&Path>) -> DraftOutcome {
             RecentKind::Pdf
         };
         note_opened(app, kind, path);
+        app.state::<Locks>().settle(&normalized(path));
     }
     outcome
+}
+
+/// The answer to opening the draft file at `path` that another window
+/// holds, as its lock `held` names it: kept to be asked about.
+fn open_elsewhere(app: &AppHandle, path: &Path, held: Option<lock::Lock>) -> DraftOutcome {
+    DraftOutcome::OpenElsewhere {
+        asked: app.state::<AskedOpens>().ask(path.to_path_buf()),
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        holder: held.map(|lock| LockHolder {
+            host: lock.host,
+            user: lock.user,
+            app: lock.app,
+            opened: lock.opened,
+        }),
+    }
+}
+
+/// Whether opening a file asks first where another window holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    /// Asks: the user opened the file just now.
+    Asking,
+    /// Asked and answered: opened, read-only or not.
+    Answered { read_only: bool },
+}
+
+/// Opens the draft file asked about as `asked`, as the user answered: read-only,
+/// all the same, or not at all. A request answered already, or never made,
+/// is answered as gone.
+#[tauri::command]
+pub async fn answer_open_elsewhere(
+    app: AppHandle,
+    asked: u64,
+    answer: OpenElsewhereAnswer,
+) -> DraftOutcome {
+    off_the_event_loop(
+        move || {
+            let Some(path) = app.state::<AskedOpens>().take(asked) else {
+                return DraftOutcome::Gone;
+            };
+            let read_only = match answer {
+                OpenElsewhereAnswer::Cancel => return DraftOutcome::Cancelled,
+                OpenElsewhereAnswer::ReadOnly => true,
+                OpenElsewhereAnswer::Anyway => false,
+            };
+            open_draft(&app, Some(&path), Opening::Answered { read_only })
+        },
+        DRAFT_LOST,
+    )
+    .await
+}
+
+/// Holds a lock beside each draft file a draft held may be saved to, and
+/// none beside another ([`Locks::keep`]). Called only by the thread that keeps
+/// the locks, every [`backup::TICK`](crate::drafting::backup::TICK) and at
+/// once when it is woken ([`Locks::wake`]), as a draft is opened, saved or
+/// closed: a share that hangs never holds up the window.
+pub fn keep_locks<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Locks>()
+        .keep(&app.state::<DraftSession>().lockable(), lock::now_secs());
 }
 
 /// Checks an invoice. A file that was checked, whatever the result, is noted
@@ -827,6 +1239,26 @@ pub async fn check_invoice_again(app: AppHandle, check: u64, profile: ProfileKin
 pub fn close_check(app: AppHandle, check: u64) {
     app.state::<CheckSession>()
         .let_go(DocumentId::from_number(check));
+}
+
+/// Lets go of every draft and check the core holds: the window has just
+/// started and holds none of them, as after it was loaded anew. Their
+/// backups are not removed: a draft with changes not saved is offered again
+/// at the next start, as after a failure. Their locks go, and the questions
+/// about draft files open elsewhere that the window before never answered.
+/// Done off the event loop, as closing a draft is.
+#[tauri::command]
+pub async fn release_documents(app: AppHandle) {
+    off_the_event_loop(
+        move || {
+            app.state::<DraftSession>().let_go_all();
+            app.state::<CheckSession>().let_go_all();
+            app.state::<AskedOpens>().forget_all();
+            app.state::<Locks>().wake();
+        },
+        (),
+    )
+    .await;
 }
 
 /// The address scheme the window loads the pages of a draft from: `page`,
@@ -997,17 +1429,208 @@ async fn off_the_event_loop<Outcome: Send + 'static>(
         .unwrap_or(lost)
 }
 
+/// The text on the clipboard of the system, for the menu of a text field to
+/// paste: the web view hands its clipboard to a script only on a paste of
+/// the keys. None where the clipboard holds no text or cannot be read. Read
+/// off the event loop: on Linux the reading waits for the program the
+/// clipboard belongs to.
+#[tauri::command]
+pub async fn clipboard_text(app: AppHandle) -> Option<String> {
+    off_the_event_loop(move || app.clipboard().read_text().ok(), None).await
+}
+
+/// Puts the text on the clipboard of the system, for the menu of a text
+/// field to cut or copy. Returns whether it is there.
+#[tauri::command]
+pub async fn copy_text(app: AppHandle, text: String) -> bool {
+    off_the_event_loop(move || app.clipboard().write_text(text).is_ok(), false).await
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use tauri::http::StatusCode;
 
     use super::{
-        PAGE_SCHEME, StartFile, answer_of, asks_first, preview, status, with_draft_extension,
+        AtEnd, Drafts, EndBy, Ending, PAGE_SCHEME, StartFile, answer_of, asks_first, at_end,
+        at_once, at_once_by, changed_unasked, held_for_saving, preview, status,
+        with_draft_extension,
     };
+    use crate::drafting::lock::testing::elsewhere;
+    use crate::drafting::lock::{self, Lock, Locks};
+    use crate::file;
+
+    // The table of held_for_saving, row by row.
+    #[test]
+    fn a_file_another_window_holds_is_never_saved_to_by_choice() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let now = lock::now_secs();
+        let locks = Locks::default();
+        // The draft's own: not taken again, nothing written beside it.
+        let own = folder.path().join("own.d2e");
+        assert!(!held_for_saving(&locks, &own, true, now));
+        assert_eq!(lock::read(&own), None);
+        // Another that nobody holds: taken for this window.
+        let free = folder.path().join("free.d2e");
+        assert!(!held_for_saving(&locks, &free, false, now));
+        assert!(lock::read(&free).is_some_and(|lock| lock.is_mine()));
+        // Another that another computer holds: left as it is.
+        let held = folder.path().join("held.d2e");
+        let theirs = elsewhere(Lock::mine(now));
+        lock::write(&held, &theirs)?;
+        assert!(held_for_saving(&locks, &held, false, now));
+        assert_eq!(lock::read(&held), Some(theirs));
+        Ok(())
+    }
+
+    // The table of changed_unasked, row by row.
+    #[test]
+    fn the_own_draft_file_changed_elsewhere_is_asked_about_by_save_and_save_as() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("invoice.d2e");
+        std::fs::write(&path, b"as saved")?;
+        let stamp = file::stamp(&path);
+        assert!(
+            !changed_unasked(&path, true, stamp.as_ref(), false),
+            "as saved"
+        );
+        std::fs::write(&path, b"changed by another program")?;
+        assert!(
+            changed_unasked(&path, true, stamp.as_ref(), false),
+            "changed"
+        );
+        assert!(
+            !changed_unasked(&path, true, stamp.as_ref(), true),
+            "overwrite"
+        );
+        assert!(
+            !changed_unasked(&path, false, stamp.as_ref(), false),
+            "not its own"
+        );
+        std::fs::remove_file(&path)?;
+        assert!(!changed_unasked(&path, true, stamp.as_ref(), false), "gone");
+        Ok(())
+    }
+
+    // The table of at_end, row by row.
+    #[test]
+    fn the_backups_end_only_where_nothing_unanswered_is_lost() {
+        let at = |lost, began, drafts| {
+            at_end(Ending {
+                lost,
+                began,
+                drafts,
+            })
+        };
+        let all = [Drafts::None, Drafts::Answered, Drafts::Unanswered];
+        for drafts in all {
+            for lost in [false, true] {
+                assert_eq!(at(lost, true, drafts), AtEnd::Done, "begun already");
+            }
+            assert_eq!(at(true, false, drafts), AtEnd::Keep, "interface lost");
+        }
+        assert_eq!(
+            at(false, false, Drafts::Unanswered),
+            AtEnd::Keep,
+            "not answered"
+        );
+        assert_eq!(at(false, false, Drafts::Answered), AtEnd::End, "answered");
+        assert_eq!(at(false, false, Drafts::None), AtEnd::End, "none held");
+    }
+
+    /// How long a side of `at_once` waits at most for the other.
+    const OTHER_SIDE_WAIT: Duration = Duration::from_secs(10);
+
+    /// Waits until `flag` is set, `OTHER_SIDE_WAIT` at most; answers whether
+    /// it was.
+    fn waited_for(flag: &AtomicBool) -> bool {
+        let until = Instant::now() + OTHER_SIDE_WAIT;
+        while !flag.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(crate::drafting::lock::LET_GO_POLL);
+        }
+        flag.load(Ordering::SeqCst)
+    }
+
+    /// A side that fails in the program.
+    fn failing() {
+        std::panic::resume_unwind(Box::new(()));
+    }
+
+    // The table of at_once, row by row. Each side is done while the other
+    // waits for it: one after the other, the first would wait in vain.
+    #[test]
+    fn either_is_done_while_the_other_takes_its_whole_time() {
+        let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (mut here_saw, mut apart_saw) = (false, false);
+        at_once(
+            || apart_done.store(true, Ordering::SeqCst),
+            || here_saw = waited_for(&apart_done),
+        );
+        assert!(
+            here_saw,
+            "the locks were not let go while the backups waited"
+        );
+        at_once(
+            || apart_saw = waited_for(&here_done),
+            || here_done.store(true, Ordering::SeqCst),
+        );
+        assert!(apart_saw, "the backups did not end while the locks waited");
+    }
+
+    #[test]
+    fn without_a_thread_here_is_done_first_then_apart() {
+        let order = Mutex::new(Vec::new());
+        at_once_by(
+            false,
+            || {
+                order
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("apart");
+            },
+            || {
+                order
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("here");
+            },
+        );
+        assert_eq!(
+            order.into_inner().unwrap_or_else(PoisonError::into_inner),
+            ["here", "apart"]
+        );
+    }
+
+    #[test]
+    fn either_side_is_done_where_the_other_fails() {
+        for starts in [true, false] {
+            let (apart_done, here_done) = (AtomicBool::new(false), AtomicBool::new(false));
+            at_once_by(starts, failing, || here_done.store(true, Ordering::SeqCst));
+            at_once_by(starts, || apart_done.store(true, Ordering::SeqCst), failing);
+            assert!(
+                here_done.load(Ordering::SeqCst),
+                "here skipped, starts {starts}"
+            );
+            assert!(
+                apart_done.load(Ordering::SeqCst),
+                "apart skipped, starts {starts}"
+            );
+        }
+    }
+
+    // The backups and the locks wait until one moment, not each a while.
+    #[test]
+    fn the_end_is_waited_for_until_one_moment() {
+        let end = EndBy::default();
+        let first = end.until();
+        std::thread::sleep(Duration::from_millis(1));
+        assert_eq!(end.until(), first);
+    }
 
     #[test]
     fn a_request_for_a_picture_is_answered_whatever_becomes_of_its_work() {

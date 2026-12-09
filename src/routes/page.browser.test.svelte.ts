@@ -36,24 +36,33 @@ import type { InvokeArgs } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { followKeyboard } from '#lib/components/base/focus.ts';
+import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
+import { refuseSystemMenus } from '#lib/components/base/menu.ts';
+import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
+import { ANNOUNCER_CLASS, announced } from '#lib/components/base/announce.ts';
+import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
+import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
 import { CHECK_INVOICE_COMMAND, CHECK_START_FILE_COMMAND } from '#lib/ipc/check-invoice.ts';
+import { CLIPBOARD_TEXT_COMMAND, COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 import { CLOSE_ASKED_EVENT, CLOSE_WINDOW_ANYWAY_COMMAND } from '#lib/ipc/close-window.ts';
 import {
   BACKUPS_LEFT_COMMAND,
   CLOSE_DRAFT_COMMAND,
   DRAFT_INVOICE_COMMAND,
+  RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
@@ -67,6 +76,25 @@ const SETTLE_ROUNDS = 5;
 // How far down a long check is scrolled, in pixels.
 const SCROLLED_DOWN = 400;
 
+/** A place of the draft with a value read, so that its form shows its filters. */
+const SLOT: DraftSlot = {
+  number: 1,
+  term: { identifier: 'BT-1', dataType: 'identifier' },
+  within: [],
+  path: [],
+  settable: true,
+  entries: [],
+  read: null,
+  added: false,
+  problems: [],
+  adjustment: null,
+};
+// The styles draw the focus of the keyboard by what was used last, as in the
+// window (+layout.svelte).
+afterAll(followKeyboard());
+// No menu of the web view opens, as in the window (+layout.svelte).
+afterAll(refuseSystemMenus());
+
 // The tabs of the open files, found by the name of their list in the
 // language shown.
 const documentTabs = (): string =>
@@ -75,6 +103,8 @@ const documentTabs = (): string =>
 /** The size of the window the page is drawn in, as a desktop window has it. */
 const WINDOW_WIDTH = 1280;
 const WINDOW_HEIGHT = 800;
+/** A window as wide as a large screen. */
+const WIDE_WINDOW_WIDTH = 1920;
 
 const APP_INFO: AppInfo = {
   name: 'doc2einvoice',
@@ -108,6 +138,7 @@ function draftOf(
     pagesDrawable: true,
     unsaved,
     savedName,
+    readOnly: false,
   };
 }
 
@@ -135,10 +166,21 @@ const toOpen: (DraftOutcome | CheckOutcome)[] = [];
 let drafts: Record<number, InvoiceDraft> = {};
 // What it was asked to do, in order.
 let done: string[];
+// Every command it was given, in order.
+let calls: string[];
+// What the clipboard of the system holds, and what was put on it, in order.
+let clipboard: string | null;
+let copied: string[];
 
 function core(command: string, payload?: InvokeArgs): unknown {
   const args = payload as Readonly<Record<string, unknown>> | undefined;
+  calls.push(command);
   switch (command) {
+    case CLIPBOARD_TEXT_COMMAND:
+      return clipboard;
+    case COPY_TEXT_COMMAND:
+      copied.push(String(args?.['text']));
+      return true;
     case APP_INFO_COMMAND:
       return APP_INFO;
     case RECENT_FILES_COMMAND:
@@ -247,6 +289,9 @@ async function closeTab(name: string): Promise<void> {
 
 beforeEach(async () => {
   done = [];
+  calls = [];
+  clipboard = null;
+  copied = [];
   drafts = {};
   toOpen.length = 0;
   settings.start(DEFAULT_SETTINGS);
@@ -418,6 +463,128 @@ describe('the question before the window closes', () => {
   });
 });
 
+describe('saving all drafts', () => {
+  /** What the status bar says, or nothing where it is not there. */
+  const bar = (): string => document.querySelector('footer')?.textContent ?? '';
+
+  /** What saving all says of the draft opened by `openThree` that was never saved. */
+  const skippedText = (): string =>
+    i18n.t('app.saveAllSkipped', {
+      names: i18n.t('app.saveAllSkippedItem', {
+        name: 'second.pdf',
+        reason: i18n.t('app.saveAllNoFile'),
+      }),
+    });
+
+  /** What saving all says of the drafts opened by `openThree`. */
+  const savedAllText = (): string =>
+    [i18n.t('app.saveAllSaved', { names: 'first.d2e' }), skippedText()].join(SAVED_ALL_SEPARATOR);
+
+  /** Opens a draft saved, one never saved and one without changes. */
+  async function openThree(): Promise<void> {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', true, 'first.d2e') },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', true) },
+      { kind: 'drafted', draft: draftOf(3, 'third.pdf', false, 'third.d2e') },
+    );
+    await openDraft();
+    await openDraft();
+    await openDraft();
+  }
+
+  /** Saves all, as the button of the ribbon does. */
+  async function saveAll(): Promise<void> {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (each) => each.textContent.trim() === i18n.t('app.saveAll'),
+    );
+    if (button === undefined) {
+      throw new Error('no button to save all');
+    }
+    await userEvent.click(button);
+    await settled();
+  }
+
+  /** The region the interface says things to assistive technology in. */
+  const announcer = (): Element | null => document.querySelector(`.${ANNOUNCER_CLASS}`);
+
+  // What one case said is not read as said in another: all of it is written
+  // and gone before the next begins. Texts are written in turn by timers;
+  // where a case faked them, they are let run out before the real ones come
+  // back, so that none is left waiting on a timer that never fires.
+  afterEach(async () => {
+    if (vi.isFakeTimers()) {
+      vi.runAllTimers();
+    }
+    vi.useRealTimers();
+    await announced();
+  });
+
+  it('saves each draft with changes and a draft file, and names those left', async () => {
+    await openThree();
+    await saveAll();
+    expect(done).toEqual(['save 1']);
+    expect(dialog()).toBeNull();
+    await expect.poll(bar).toContain(savedAllText());
+    // Said to assistive technology as well.
+    await expect.poll(() => announcer()?.textContent).toBe(savedAllText());
+    // Another tab shown: what was said may not hold for it any more.
+    await userEvent.keyboard('{Control>}{Tab}{/Control}');
+    await settled();
+    expect(bar()).not.toContain(savedAllText());
+  });
+
+  it('says it for a while, and a second time for the while anew', async () => {
+    await openThree();
+    // Only the timers of the notice are faked, once the drafts are open; the
+    // real time that passes meanwhile is far less than half its while.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    await saveAll();
+    await expect.poll(bar).toContain(savedAllText());
+    vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2);
+    await saveAll();
+    // The second says only what is left: the first draft is saved now.
+    const left = skippedText();
+    await expect.poll(bar).not.toContain(savedAllText());
+    await expect.poll(() => announcer()?.textContent).toBe(left);
+    // The first while is over; the second is not.
+    vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS / 2 + 1);
+    await settled();
+    expect(bar()).toContain(left);
+    vi.advanceTimersByTime(SAVED_ALL_NOTICE_MS);
+    await settled();
+    expect(bar()).not.toContain(left);
+  });
+});
+
+describe('the window as it starts', () => {
+  it('lets go of what the core holds before it opens anything', () => {
+    const release = calls.indexOf(RELEASE_DOCUMENTS_COMMAND);
+    expect(release).toBeGreaterThanOrEqual(0);
+    expect(release).toBeLessThan(calls.indexOf(CHECK_START_FILE_COMMAND));
+  });
+});
+
+describe('the heads of the columns of a draft', () => {
+  it('stand as high as each other, their buttons on one line', async () => {
+    // A window wide enough for the tools of the PDF to stand on one line.
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const heads = ['.outline-head', '.pdf-view__head', '.draft__filters'].map((selector) => {
+      const head = document.querySelector<HTMLElement>(selector);
+      if (head === null) {
+        throw new Error(`no ${selector}`);
+      }
+      return head.getBoundingClientRect();
+    });
+    const [first, ...others] = heads;
+    for (const each of others) {
+      expect(Math.abs(each.height - (first?.height ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+      expect(Math.abs(each.top - (first?.top ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+    }
+  });
+});
+
 describe('the view of each tab', () => {
   it('keeps where a tab was scrolled to while another is shown', async () => {
     toOpen.push(
@@ -442,5 +609,198 @@ describe('the view of each tab', () => {
     await settled();
     expect(panel()).toBe(long);
     expect(long.scrollTop).toBe(scrolled);
+  });
+});
+
+describe('the control the keys move to after a click', () => {
+  it('is drawn as the focus of the keyboard among the tabs', async () => {
+    toOpen.push(
+      { kind: 'drafted', draft: draftOf(1, 'first.pdf', false) },
+      { kind: 'drafted', draft: draftOf(2, 'second.pdf', false) },
+    );
+    await openDraft();
+    await openDraft();
+    await userEvent.click(tabNamed('first.pdf'));
+    await settled();
+    await userEvent.keyboard('{ArrowRight}');
+    await settled();
+    const on = document.activeElement;
+    expect(on?.closest('[role="tab"]')).toBe(tabNamed('second.pdf'));
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+
+  it('is drawn as the focus of the keyboard in the toolbar of the PDF', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    const first = document.querySelector<HTMLElement>('.pdf-view__head [role="toolbar"] button');
+    if (first === null) {
+      throw new Error('no toolbar of the PDF');
+    }
+    await userEvent.click(first);
+    await settled();
+    await userEvent.keyboard('{ArrowRight}');
+    await settled();
+    const on = document.activeElement;
+    expect(on).not.toBe(first);
+    expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+});
+
+describe('the menu of a text field', () => {
+  /** The field of the page in the toolbar of the PDF. */
+  async function pageField(): Promise<HTMLInputElement> {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    const field = document.querySelector<HTMLInputElement>('.pdf-view__head input');
+    if (field === null) {
+      throw new Error('no field of the page');
+    }
+    return field;
+  }
+
+  /** The entries of the open menu of the field, by name, and whether each can be chosen. */
+  function entries(): Record<string, boolean> {
+    const menu = document.querySelector(`[role="menu"][aria-label="${i18n.t('textMenu.label')}"]`);
+    return Object.fromEntries(
+      [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((entry) => [
+        entry.querySelector('.menu__label')?.textContent.trim() ?? '',
+        entry.getAttribute('aria-disabled') !== 'true',
+      ]),
+    );
+  }
+
+  function entryNamed(name: string): HTMLElement {
+    const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (entry) => entry.querySelector('.menu__label')?.textContent.trim() === name,
+    );
+    if (found === undefined) {
+      throw new Error(`no entry ${name}`);
+    }
+    return found;
+  }
+
+  it('opens in place of the one of the web view, with what can be done', async () => {
+    clipboard = '3';
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(entries()).toEqual({
+      [i18n.t('textMenu.cut')]: true,
+      [i18n.t('textMenu.copy')]: true,
+      [i18n.t('textMenu.paste')]: true,
+      [i18n.t('textMenu.selectAll')]: false,
+    });
+  });
+
+  it('pastes what the clipboard holds in place of what is selected', async () => {
+    clipboard = '3';
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.paste')));
+    await settled();
+    expect(field.value).toBe('3');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('takes a paste of the menu back on Ctrl+Z', async () => {
+    clipboard = '3';
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.paste')));
+    await settled();
+    expect(field.value).toBe('3');
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await settled();
+    expect(field.value).toBe('1');
+  });
+
+  it('cuts what is selected, and takes it back on Ctrl+Z', async () => {
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.cut')));
+    await settled();
+    expect([field.value, ...copied]).toEqual(['', '1']);
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await settled();
+    expect(field.value).toBe('1');
+  });
+
+  it('copies what is selected onto the clipboard', async () => {
+    const field = await pageField();
+    field.focus();
+    field.select();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.click(entryNamed(i18n.t('textMenu.copy')));
+    await settled();
+    expect(copied).toEqual(['1']);
+  });
+
+  it('offers no Paste where the clipboard holds no text', async () => {
+    const field = await pageField();
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(entries()[i18n.t('textMenu.paste')]).toBe(false);
+  });
+});
+
+describe('a right click beside every menu', () => {
+  it('opens no menu of the web view', () => {
+    const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(asked);
+    expect(asked.defaultPrevented).toBe(true);
+  });
+});
+
+describe('the help of a field in the form', () => {
+  /** Enough places for the form to scroll. */
+  const PLACES = 30;
+
+  it('closes once its mark is scrolled out of the form, though its field is still seen, and shows no hint after', async () => {
+    const slots = Array.from({ length: PLACES }, (_, index) => ({ ...SLOT, number: index + 1 }));
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots } });
+    await openDraft();
+    const form = document.querySelector<HTMLElement>('.draft__form');
+    const field = form?.querySelector<HTMLElement>('.field');
+    const mark = field?.querySelector<HTMLElement>('.control-mark');
+    if (
+      form === null ||
+      field === undefined ||
+      field === null ||
+      mark === undefined ||
+      mark === null
+    ) {
+      throw new Error('no field with a help');
+    }
+    await userEvent.click(mark);
+    await settled();
+    expect(mark.getAttribute('aria-expanded')).toBe('true');
+    for (const each of document.querySelectorAll<HTMLElement>('.tooltip')) {
+      each.style.setProperty(FOCUS_DELAY_TOKEN, '0ms');
+    }
+    // Just past the mark: the rest of its field is still seen.
+    form.scrollTop += mark.getBoundingClientRect().bottom - form.getBoundingClientRect().top + 1;
+    await settled();
+    await settled();
+    expect(field.getBoundingClientRect().bottom).toBeGreaterThan(form.getBoundingClientRect().top);
+    await expect.poll(() => mark.getAttribute('aria-expanded')).toBe('false');
+    // Scrolled back, the mark that has the focus again shows no hint: the
+    // pointer, not the keyboard, was used last.
+    form.scrollTop = 0;
+    await settled();
+    await settled();
+    expect(document.activeElement).toBe(mark);
+    expect(document.querySelector('.overlay--tooltip.overlay--shown')).toBeNull();
   });
 });

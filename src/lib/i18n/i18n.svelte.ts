@@ -101,3 +101,11 @@ export const i18n = {
     return formatDate(isoDate, locale);
   },
 };
+
+/**
+ * Says a message in the language shown: what a building block is given to
+ * get its texts by (`Say`, actions.ts), as it names no language itself.
+ */
+export function say(key: MessageKey, values?: MessageValues): string {
+  return i18n.t(key, values);
+}

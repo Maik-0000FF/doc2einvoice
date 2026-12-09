@@ -27,6 +27,15 @@ doc2einvoice-pdf = { path = "crates/doc2einvoice-pdf" }
 doc2einvoice-schematron = { path = "crates/doc2einvoice-schematron" }
 doc2einvoice-syntax = { path = "crates/doc2einvoice-syntax" }
 doc2einvoice-validation = { path = "crates/doc2einvoice-validation" }
+# The name of the computer a lock beside a draft file was written on.
+gethostname = "1.1"
+# What tells this computer from another in a lock beside a draft file: the
+# identifier of the computer, keyed with the identifier of the program so that
+# it is never written as it is.
+hmac = "0.13"
+# The identifier of the computer on macOS, the hardware UUID, which only a call
+# into the system gives.
+machine-uid = "0.6"
 # The PDF interpreter, pinned exactly: it is young, and where it places a
 # character decides what the reader finds on a page. A new version is taken
 # only together with a new run of the reading tests.
@@ -49,6 +58,8 @@ vat_id_validator = { version = "0.2", default-features = false }
 lopdf = { version = "0.47", default-features = false }
 # The XML Schema processor, pinned exactly like the XPath engine below.
 oxixml-schema = "=0.1.2"
+# The identifier of the computer on Windows, from the registry.
+winreg = "0.56"
 # Writes XML as a stream, escaping text and attribute values.
 quick-xml = "0.42"
 roxmltree = "0.20"
@@ -63,6 +74,10 @@ spdx = "0.13"
 # Tells which languages the operating system prefers, for the texts the core
 # shows without the user interface.
 sys-locale = "0.3"
+# Whether the process that wrote the lock beside a draft file still runs, and
+# what tells it from a later one that took over its number: only the part
+# about processes is taken in.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror = "2"
 # Reads the policy of the dependencies and the settings of the list of
 # libraries, and writes the configuration of the tool that reads the licences.

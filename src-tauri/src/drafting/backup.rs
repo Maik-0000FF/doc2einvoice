@@ -30,12 +30,13 @@
 //! |                                             | with backups off, that one  |
 //! |                                             | kept until saved or closed  |
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError, TryLockError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,22 @@ struct Note {
     name: String,
     /// The draft file the draft was saved to or opened from last, if any.
     saved_as: Option<PathBuf>,
+    /// Whether the draft was opened read-only: taken up, it stays so, and
+    /// is never saved over the draft file another window held. A note
+    /// written before this was kept says nothing, and the draft was not.
+    #[serde(default)]
+    read_only: bool,
+}
+
+/// A backup left by a program that ended, as recovery takes it up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// Where the backup lies.
+    pub path: PathBuf,
+    /// The draft file the draft is to be saved to, if any.
+    pub saved_as: Option<PathBuf>,
+    /// Whether the draft was opened read-only.
+    pub read_only: bool,
 }
 
 /// A backup left by a program that ended without removing it, as the
@@ -186,7 +203,7 @@ impl Clock {
         }
     }
 
-    /// Stops backing up the draft named: it was let go, or the window closes.
+    /// Stops backing up the draft named: it was let go, or the program ends.
     /// A draft held later is backed up as any.
     pub fn stop(&mut self, draft: Option<DocumentId>) {
         *self = Self {
@@ -213,18 +230,53 @@ impl Clock {
 /// | ------------------------------------------- | ----------------------------- |
 /// | several, with changes not saved             | one for each, written as its  |
 /// |                                             | own clock says                |
-/// | one closed                                  | its backup removed, the       |
-/// |                                             | others as they were           |
 /// | one let go without being stopped: lost by a | its backup kept, with its     |
 /// | failure of the program                      | lock, to be offered at the    |
 /// |                                             | next start                    |
-/// | the window closes                           | those of the drafts held      |
-/// |                                             | removed                       |
 /// | backups switched off                        | those of the drafts held      |
 /// |                                             | removed                       |
+///
+/// Stopping a backup ([`Self::stop_soon`]) never waits: its files are
+/// removed by a thread of their own, one removal after the other.
+///
+/// | Done                                        | Comes of it                   |
+/// | ------------------------------------------- | ----------------------------- |
+/// | a tab closed                                | none of its backup written    |
+/// |                                             | from then; its files removed  |
+/// |                                             | apart; the window waits not   |
+/// | a backup of it being written just then      | finished by the thread that   |
+/// |                                             | writes it, then handed on to  |
+/// |                                             | the thread that removes       |
+/// | the program ends ([`Self::end`])            | none written from then, a     |
+/// |                                             | draft recovered meanwhile     |
+/// |                                             | neither; waits for a backup   |
+/// |                                             | being written and for every   |
+/// |                                             | removal asked for before, a   |
+/// |                                             | while at most                 |
+/// | the program ends and keeps them, as the     | none written from then; those |
+/// | only copy                                   | of the drafts held stay;      |
+/// |                                             | waits the same for those of   |
+/// |                                             | tabs closed to go             |
+/// | the end asked for a second time             | nothing: not waited for again |
+/// | a tab closed, the window right after        | the same: the window waits    |
+/// |                                             | for both                      |
+/// | the data folder hangs                       | writing and removing wait;    |
+/// |                                             | the window closes after the   |
+/// |                                             | while; what is left is        |
+/// |                                             | offered at the next start     |
+/// | removing fails in the program               | that one is left, to be       |
+/// |                                             | offered again; the next are   |
+/// |                                             | removed                       |
+///
+/// The clocks are held while a backup is written, and while one is removed
+/// as backups are switched off: all backups lie in one folder, and one that
+/// hangs keeps all of them from being written or removed in any case. The
+/// locks beside the draft files are kept on a thread of their own, so a data
+/// folder that hangs never lets them go stale.
 #[derive(Debug)]
 pub struct Backups {
-    /// The folder of the backups; none where the program has no data folder.
+    /// The folder of the backups; none where the program has no data folder,
+    /// or no thread to remove backups.
     folder: Option<PathBuf>,
     /// What the names of the backups of this program begin with.
     own: String,
@@ -232,6 +284,19 @@ pub struct Backups {
     _lock: Option<File>,
     /// When each draft held is to be backed up.
     clocks: Mutex<BTreeMap<DocumentId, Clock>>,
+    /// The drafts held whose backups were stopped: none of them is written
+    /// again. Locked only to look and to note; a draft let go leaves it.
+    stopped: Mutex<BTreeSet<DocumentId>>,
+    /// The program ends: no backup is written any more, whether those of the
+    /// drafts held go or stay.
+    writing_ended: AtomicBool,
+    /// The end of the program began ([`Self::end`]), noted as its wait
+    /// begins.
+    end_began: AtomicBool,
+    /// Where the removals of backups stopped are handed to the thread that
+    /// removes them; none without a folder, or where no thread could be
+    /// started.
+    remover: Option<mpsc::Sender<Removal>>,
     /// The lock beside each backup of this program that is written.
     locks: Mutex<BTreeMap<DocumentId, File>>,
     /// The backups left behind whose drafts were recovered while backups
@@ -241,9 +306,52 @@ pub struct Backups {
     kept_left: Mutex<BTreeMap<DocumentId, (String, Option<File>)>>,
 }
 
+/// What the thread that removes backups is handed.
+#[derive(Debug)]
+enum Removal {
+    /// The files of a backup, with the locks to let go of first: a file held
+    /// open cannot be removed on every system.
+    Files {
+        locks: Vec<File>,
+        files: Vec<PathBuf>,
+    },
+    /// Says so once every removal handed before is done.
+    Done(mpsc::Sender<()>),
+}
+
+/// Removes what it is handed, one after the other, until no one can hand it
+/// anything any more. A removal that fails in the program is left; the next
+/// are done all the same.
+fn remove_apart(removals: &mpsc::Receiver<Removal>) {
+    for removal in removals {
+        let _done = catch_unwind(AssertUnwindSafe(|| match removal {
+            Removal::Files { locks, files } => {
+                drop(locks);
+                for file in files {
+                    let _removed = fs::remove_file(file);
+                }
+            }
+            Removal::Done(told) => {
+                let _told = told.send(());
+            }
+        }));
+    }
+}
+
+/// Starts the thread that removes backups, and answers where to hand it
+/// removals; none where no thread can be started.
+fn start_remover() -> Option<mpsc::Sender<Removal>> {
+    let (remover, removals) = mpsc::channel();
+    std::thread::Builder::new()
+        .spawn(move || remove_apart(&removals))
+        .ok()
+        .map(|_| remover)
+}
+
 impl Backups {
     /// The backups in `folder`, the folder made and this program's lock taken.
-    /// Without a folder, or where it cannot be made, nothing is backed up.
+    /// Without a folder, where it cannot be made, or where no thread can be
+    /// started to remove backups, nothing is backed up.
     #[must_use]
     pub fn open(folder: Option<PathBuf>) -> Self {
         let started = SystemTime::now()
@@ -256,11 +364,22 @@ impl Backups {
         let lock = folder
             .as_ref()
             .and_then(|folder| take_lock(&folder.join(file_name(&own, LOCK_EXTENSION))).ok());
+        // Without a thread to remove them, nothing is written that could not
+        // be removed again: work thrown away is never offered.
+        let remover = folder
+            .as_ref()
+            .filter(|_| lock.is_some())
+            .and_then(|_| start_remover());
+        let folder = folder.filter(|_| remover.is_some());
         let backups = Self {
-            folder: folder.filter(|_| lock.is_some()),
+            folder,
             own,
             _lock: lock,
             clocks: Mutex::new(BTreeMap::new()),
+            stopped: Mutex::new(BTreeSet::new()),
+            writing_ended: AtomicBool::new(false),
+            end_began: AtomicBool::new(false),
+            remover,
             locks: Mutex::new(BTreeMap::new()),
             kept_left: Mutex::new(BTreeMap::new()),
         };
@@ -293,14 +412,24 @@ impl Backups {
         id: DocumentId,
         draft: &saved::Saved,
         saved_as: Option<&Path>,
+        read_only: bool,
     ) -> io::Result<()> {
         let folder = self.folder()?;
         let own = self.own_name(id);
-        {
-            let mut locks = self.locks.lock().unwrap_or_else(PoisonError::into_inner);
-            if let std::collections::btree_map::Entry::Vacant(vacant) = locks.entry(id) {
-                vacant.insert(take_lock(&folder.join(file_name(&own, LOCK_EXTENSION)))?);
-            }
+        // The table of the locks is not held while a lock is taken: stopping
+        // a backup looks into it and never waits for the data folder.
+        let held = self
+            .locks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&id);
+        if !held {
+            let lock = take_lock(&folder.join(file_name(&own, LOCK_EXTENSION)))?;
+            self.locks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(id)
+                .or_insert(lock);
         }
         let name = saved_as.and_then(Path::file_name).map_or_else(
             || draft.file_name.clone(),
@@ -309,6 +438,7 @@ impl Backups {
         let note = Note {
             name,
             saved_as: saved_as.map(Path::to_path_buf),
+            read_only,
         };
         let note = serde_json::to_vec(&note).map_err(io::Error::other)?;
         let backup = folder.join(file_name(&own, saved::EXTENSION));
@@ -316,22 +446,134 @@ impl Backups {
         write_private(&folder.join(file_name(&own, NOTE_EXTENSION)), &note)
     }
 
-    /// Removes the backup of the draft named for good: under the lock of the
-    /// clocks, so that a backup due at the same moment is not written after
-    /// it, and none of that draft is written later.
+    /// Removes the backup of the draft named for good, and waits for it, as
+    /// long as a test waits for anything.
+    #[cfg(test)]
     pub fn stop(&self, draft: DocumentId) {
-        let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
-        clocks.entry(draft).or_default().stop(Some(draft));
-        self.remove_own(draft);
-        self.discard_kept_left(draft);
+        self.stop_soon(draft);
+        let _removed = self.removed(tests::PATIENCE);
     }
 
-    /// Removes the backups of all drafts held for good: the window closes,
-    /// and what it held was saved, or the user said not to.
-    pub fn stop_all(&self, session: &DraftSession) {
-        for draft in session.ids() {
-            self.stop(draft);
+    /// Stops the backup of the draft named at once, without waiting for one
+    /// being written meanwhile: none of it is written from now on, and its
+    /// files are handed to the thread that removes them.
+    pub fn stop_soon(&self, draft: DocumentId) {
+        self.stopped().insert(draft);
+        self.hand(self.removal_of(draft));
+    }
+
+    /// Ends the backups: the program ends. Asked once, as it may be asked by
+    /// the window closed and by the end of the run both; a second time it
+    /// does nothing, as the end began already ([`Self::end_began`]).
+    ///
+    /// Writing stops first either way: none is written from now on, not
+    /// even of a draft recovered meanwhile, and a backup cut off by the end
+    /// of the process is not left beside a note that does not match it.
+    /// Where the drafts held are not kept (`keep` false), as they were saved
+    /// or the user said not to, their backups are stopped
+    /// ([`Self::stop_soon`]); kept, they stay as the only copy. Then it waits,
+    /// until `until` at most, for a backup being written and for every
+    /// removal handed on, also those of tabs closed before. Returns whether
+    /// all were done in time; one done in the very last moment may be
+    /// answered as not done.
+    ///
+    /// | Asked                                     | Done                    |
+    /// | ----------------------------------------- | ----------------------- |
+    /// | the first time, nothing written or to     | writing stopped; waits  |
+    /// | remove                                    | not                     |
+    /// | the first time, a backup being written    | writing stopped; waits  |
+    /// |                                           | until it is written,    |
+    /// |                                           | then until removed      |
+    /// | the first time, the drafts held kept      | theirs stay; those of   |
+    /// |                                           | tabs closed go, waited  |
+    /// |                                           | for                     |
+    /// | the first time, the data folder hangs     | waits until `until`, no |
+    /// |                                           | longer                  |
+    /// | again                                     | nothing, at once        |
+    #[must_use]
+    pub fn end(&self, session: &DraftSession, keep: bool, until: Instant) -> bool {
+        if self.end_began.swap(true, Ordering::SeqCst) {
+            return true;
         }
+        self.writing_ended.store(true, Ordering::SeqCst);
+        if !keep {
+            for draft in session.ids() {
+                self.stop_soon(draft);
+            }
+        }
+        loop {
+            match self.clocks.try_lock() {
+                Ok(_) | Err(TryLockError::Poisoned(_)) => break,
+                Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(super::lock::LET_GO_POLL);
+                }
+                Err(TryLockError::WouldBlock) => return false,
+            }
+        }
+        self.removed(until.saturating_duration_since(Instant::now()))
+    }
+
+    /// Whether the end of the program began already ([`Self::end`]), noted
+    /// as its wait begins: it is not waited for twice.
+    #[must_use]
+    pub fn end_began(&self) -> bool {
+        self.end_began.load(Ordering::SeqCst)
+    }
+
+    /// Waits until every removal handed before is done, at most `within`.
+    fn removed(&self, within: Duration) -> bool {
+        let Some(remover) = &self.remover else {
+            return true;
+        };
+        let (told, done) = mpsc::channel();
+        if remover.send(Removal::Done(told)).is_err() {
+            return false;
+        }
+        done.recv_timeout(within).is_ok()
+    }
+
+    /// The files of the backup of the draft named, and of the backup left
+    /// behind kept for it, with their locks taken out of the tables.
+    fn removal_of(&self, draft: DocumentId) -> Removal {
+        let mut locks = Vec::new();
+        let mut files = Vec::new();
+        if let Ok(folder) = self.folder() {
+            locks.extend(
+                self.locks
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&draft),
+            );
+            files.extend(files_of(folder, &self.own_name(draft)));
+            let kept = self
+                .kept_left
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&draft);
+            if let Some((id, lock)) = kept {
+                locks.extend(lock);
+                files.extend(files_of(folder, &id));
+            }
+        }
+        Removal::Files { locks, files }
+    }
+
+    /// Hands a removal to the thread that removes backups. Without one,
+    /// nothing was ever written to remove; one that ended in a failure of
+    /// the program takes none, and what is left is offered again.
+    fn hand(&self, removal: Removal) {
+        if let Some(remover) = &self.remover {
+            let _handed = remover.send(removal);
+        }
+    }
+
+    /// Whether the backup of the draft named was stopped.
+    fn is_stopped(&self, draft: DocumentId) -> bool {
+        self.stopped().contains(&draft)
+    }
+
+    fn stopped(&self) -> std::sync::MutexGuard<'_, BTreeSet<DocumentId>> {
+        self.stopped.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The draft named was saved: a backup left behind kept for it goes.
@@ -341,9 +583,9 @@ impl Backups {
 
     /// Looks at each draft held and backs it up, or removes its backup, as
     /// its clock says ([`Clock::look`]). The backup of a draft no longer
-    /// held but never stopped is kept. All is done under the lock of the
-    /// clocks: a backup stopped meanwhile ([`Self::stop`]) is never written
-    /// after it.
+    /// held but never stopped is kept. A backup stopped ([`Self::stop_soon`])
+    /// is never written, as [`Self::write_held`] looks whether it is; a
+    /// draft let go leaves the stopped ones, as it is never written again.
     pub fn tick(&self, session: &DraftSession, switched_on: bool) {
         let mut clocks = self.clocks.lock().unwrap_or_else(PoisonError::into_inner);
         let held = session.ids();
@@ -351,6 +593,7 @@ impl Backups {
         // of the program: its backup is the only copy of that work, and is
         // kept, its lock with it, to be offered at the next start.
         clocks.retain(|draft, _| held.contains(draft));
+        self.stopped().retain(|draft| held.contains(draft));
         let now = Instant::now();
         for draft in held {
             let clock = clocks.entry(draft).or_default();
@@ -369,13 +612,42 @@ impl Backups {
         }
     }
 
-    /// Writes the backup of the draft named as it is held now. Returns
-    /// whether it was written.
+    /// Writes the backup of the draft named as it is held now, unless it was
+    /// stopped. Returns whether it was written.
     fn write_held(&self, session: &DraftSession, draft: DocumentId) -> bool {
-        session.held(draft).is_some_and(|held| {
-            self.write(draft, &saved_of(&held), held.saved_as.as_deref())
+        self.unless_stopped(draft, || {
+            session.held(draft).is_some_and(|held| {
+                self.write(
+                    draft,
+                    &saved_of(&held),
+                    held.saved_as.as_deref(),
+                    held.read_only,
+                )
                 .is_ok()
+            })
         })
+    }
+
+    /// Does `write` for the draft named unless its backup was stopped, and
+    /// answers whether it wrote.
+    ///
+    /// | The draft                                | Done                      |
+    /// | ---------------------------------------- | ------------------------- |
+    /// | stopped, or the program ends             | nothing written           |
+    /// | stopped while its backup was written     | what was written handed   |
+    /// |                                          | on to be removed: none    |
+    /// |                                          | is left                   |
+    /// | held, not stopped                        | written                   |
+    fn unless_stopped(&self, draft: DocumentId, write: impl FnOnce() -> bool) -> bool {
+        if self.writing_ended.load(Ordering::SeqCst) || self.is_stopped(draft) {
+            return false;
+        }
+        let written = write();
+        if self.is_stopped(draft) {
+            self.hand(self.removal_of(draft));
+            return false;
+        }
+        written
     }
 
     /// Takes up the draft the backup named holds, beside the drafts held.
@@ -388,13 +660,23 @@ impl Backups {
     /// |           | draft is saved or closed, as its only copy              |
     ///
     /// A backup that is gone, or held by a running program, is answered as
-    /// gone; one that cannot be read stays where it is.
+    /// gone; one that cannot be read stays where it is. Where another window
+    /// holds the draft file it was saved to (`held_elsewhere`), the draft is
+    /// taken up without it: saving asks for a file, and never writes over
+    /// that window's work.
     #[must_use]
-    pub fn recover(&self, session: &DraftSession, id: &str, switched_on: bool) -> DraftOutcome {
-        let Some((path, saved_as)) = self.found(id) else {
+    pub fn recover(
+        &self,
+        session: &DraftSession,
+        id: &str,
+        switched_on: bool,
+        held_elsewhere: impl Fn(&Path) -> bool,
+    ) -> DraftOutcome {
+        let Some(found) = self.found(id) else {
             return DraftOutcome::Gone;
         };
-        let outcome = recover_file(session, &path, saved_as);
+        let saved_as = found.saved_as.filter(|path| !held_elsewhere(path));
+        let outcome = recover_file(session, &found.path, saved_as, found.read_only);
         let DraftOutcome::Drafted { draft } = &outcome else {
             return outcome;
         };
@@ -493,20 +775,24 @@ impl Backups {
         left
     }
 
-    /// Where the backup named lies, and the draft file it is to be saved to,
-    /// if it is one left by a program that is not running any more. A draft
-    /// file saved since the backup was written is not written over unasked:
-    /// the draft is then saved to a file the user chooses.
+    /// Where the backup named lies, the draft file it is to be saved to and
+    /// whether it was opened read-only, if it is one left by a program that
+    /// is not running any more. A draft file saved since the backup was
+    /// written is not written over unasked: the draft is then saved to a
+    /// file the user chooses.
     #[must_use]
-    pub fn found(&self, id: &str) -> Option<(PathBuf, Option<PathBuf>)> {
+    pub fn found(&self, id: &str) -> Option<Found> {
         let folder = self.folder().ok()?;
         let entry = self.left().into_iter().find(|entry| entry.id == id)?;
         let note = read_note(folder, &entry.id);
-        Some((
-            folder.join(file_name(&entry.id, saved::EXTENSION)),
-            note.and_then(|note| note.saved_as)
+        let read_only = note.as_ref().is_some_and(|note| note.read_only);
+        Some(Found {
+            path: folder.join(file_name(&entry.id, saved::EXTENSION)),
+            saved_as: note
+                .and_then(|note| note.saved_as)
                 .filter(|_| !entry.saved_newer),
-        ))
+            read_only,
+        })
     }
 
     /// Removes a backup left by a program that is not running any more.
@@ -583,6 +869,12 @@ fn read_note(folder: &Path, id: &str) -> Option<Note> {
     serde_json::from_slice(&read.bytes).ok()
 }
 
+/// The files of the backup named: the draft file, the note and the lock.
+fn files_of(folder: &Path, id: &str) -> [PathBuf; 3] {
+    [saved::EXTENSION, NOTE_EXTENSION, LOCK_EXTENSION]
+        .map(|extension| folder.join(file_name(id, extension)))
+}
+
 fn remove_backup(folder: &Path, id: &str) {
     for extension in [saved::EXTENSION, NOTE_EXTENSION] {
         let _removed = fs::remove_file(folder.join(file_name(id, extension)));
@@ -639,7 +931,7 @@ mod tests {
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::{Backups, Clock, Due, LONGEST_UNBACKED, QUIET};
+    use super::{Backups, Clock, Due, LONGEST_UNBACKED, QUIET, files_of};
     use crate::documents::DocumentId;
     use crate::drafting::saved::Saved;
     use crate::drafting::session::{DraftSession, Held};
@@ -648,6 +940,14 @@ mod tests {
     use crate::drafting::{draft_file, saved_of};
 
     const DRAFT: DocumentId = DocumentId::from_number(1);
+
+    /// How long a test waits for the thread that removes backups: far longer
+    /// than it takes, so that a slow machine never fails a test.
+    pub(super) const PATIENCE: Duration = Duration::from_mins(1);
+
+    /// How long the end of the backups is let wait where a test makes it
+    /// give up.
+    const SHORT_WAIT: Duration = Duration::from_millis(50);
 
     fn saved() -> Saved {
         Saved {
@@ -724,7 +1024,7 @@ mod tests {
     fn a_backup_of_a_program_still_running_is_not_offered() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let running = Backups::open(Some(folder.path().to_path_buf()));
-        running.write(DRAFT, &saved(), None)?;
+        running.write(DRAFT, &saved(), None, false)?;
         let other = Backups::open(Some(folder.path().to_path_buf()));
         assert_eq!(other.left(), Vec::new());
         Ok(())
@@ -735,7 +1035,7 @@ mod tests {
         let folder = TempDir::new()?;
         let ended = Backups::open(Some(folder.path().to_path_buf()));
         let saved_as = folder.path().join("invoice.d2e");
-        ended.write(DRAFT, &saved(), Some(&saved_as))?;
+        ended.write(DRAFT, &saved(), Some(&saved_as), false)?;
         drop(ended);
 
         let later = Backups::open(Some(folder.path().to_path_buf()));
@@ -747,7 +1047,7 @@ mod tests {
         assert_eq!(entry.name, "invoice.d2e");
         assert!(!entry.saved_newer);
         assert_eq!(
-            later.found(&entry.id).map(|(_, saved)| saved),
+            later.found(&entry.id).map(|found| found.saved_as),
             Some(Some(saved_as))
         );
 
@@ -761,7 +1061,7 @@ mod tests {
         let folder = TempDir::new()?;
         let ended = Backups::open(Some(folder.path().join("backups")));
         let saved_as = folder.path().join("invoice.d2e");
-        ended.write(DRAFT, &saved(), Some(&saved_as))?;
+        ended.write(DRAFT, &saved(), Some(&saved_as), false)?;
         drop(ended);
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&saved_as, b"saved later")?;
@@ -773,7 +1073,7 @@ mod tests {
         assert!(left.iter().all(|entry| {
             later
                 .found(&entry.id)
-                .is_some_and(|(_, saved)| saved.is_none())
+                .is_some_and(|found| found.saved_as.is_none())
         }));
         Ok(())
     }
@@ -786,7 +1086,7 @@ mod tests {
         let folder = TempDir::new()?;
         let inner = folder.path().join("backups");
         let backups = Backups::open(Some(inner.clone()));
-        backups.write(DRAFT, &saved(), None)?;
+        backups.write(DRAFT, &saved(), None, false)?;
         let mode = |path: &std::path::Path| {
             std::fs::metadata(path).map(|meta| meta.permissions().mode() & 0o777)
         };
@@ -804,7 +1104,7 @@ mod tests {
     fn the_own_backup_is_removed_and_none_is_left() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let backups = Backups::open(Some(folder.path().to_path_buf()));
-        backups.write(DRAFT, &saved(), None)?;
+        backups.write(DRAFT, &saved(), None, false)?;
         backups.remove_own(DRAFT);
         drop(backups);
         let later = Backups::open(Some(folder.path().to_path_buf()));
@@ -826,7 +1126,7 @@ mod tests {
             .held(drafted)
             .ok_or_else(|| std::io::Error::other("no draft"))?;
         let ended = Backups::open(Some(folder.join("backups")));
-        ended.write(drafted, &saved_of(&held), None)?;
+        ended.write(drafted, &saved_of(&held), None, false)?;
         drop(ended);
         let later = Backups::open(Some(folder.join("backups")));
         let id = later
@@ -838,13 +1138,94 @@ mod tests {
         Ok((id, DraftSession::default()))
     }
 
+    #[test]
+    fn a_draft_opened_read_only_is_taken_up_read_only() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let theirs = folder.path().join("theirs.d2e");
+        std::fs::write(&theirs, b"draft of another window")?;
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let ended_session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&ended_session, Some(&pdf)) else {
+            return Err(std::io::Error::other("no draft"));
+        };
+        let drafted = DocumentId::from_number(draft.id);
+        let held = ended_session
+            .held(drafted)
+            .ok_or_else(|| std::io::Error::other("no draft"))?;
+        let ended = Backups::open(Some(folder.path().join("backups")));
+        ended.write(drafted, &saved_of(&held), Some(&theirs), true)?;
+        drop(ended);
+
+        let later = Backups::open(Some(folder.path().join("backups")));
+        let id = later
+            .left()
+            .first()
+            .map(|entry| entry.id.clone())
+            .ok_or_else(|| std::io::Error::other("no backup left"))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = later.recover(&session, &id, true, |_| false) else {
+            return Err(std::io::Error::other("not recovered"));
+        };
+        assert!(draft.read_only);
+        // Not locked, and backed up read-only again.
+        assert!(session.lockable().is_empty());
+        let recovered = DocumentId::from_number(draft.id);
+        assert!(session.held(recovered).is_some_and(|held| held.read_only));
+        drop(later);
+        let after = Backups::open(Some(folder.path().join("backups")));
+        let again = after
+            .left()
+            .first()
+            .and_then(|entry| after.found(&entry.id))
+            .ok_or_else(|| std::io::Error::other("no backup written"))?;
+        assert!(again.read_only);
+        assert_eq!(std::fs::read(&theirs)?, b"draft of another window");
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_whose_file_another_window_holds_is_taken_up_without_it() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let theirs = folder.path().join("theirs.d2e");
+        std::fs::write(&theirs, b"draft of another window")?;
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let ended_session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&ended_session, Some(&pdf)) else {
+            return Err(std::io::Error::other("no draft"));
+        };
+        let drafted = DocumentId::from_number(draft.id);
+        let held = ended_session
+            .held(drafted)
+            .ok_or_else(|| std::io::Error::other("no draft"))?;
+        let ended = Backups::open(Some(folder.path().join("backups")));
+        ended.write(drafted, &saved_of(&held), Some(&theirs), false)?;
+        drop(ended);
+
+        let later = Backups::open(Some(folder.path().join("backups")));
+        let id = later
+            .left()
+            .first()
+            .map(|entry| entry.id.clone())
+            .ok_or_else(|| std::io::Error::other("no backup left"))?;
+        let session = DraftSession::default();
+        let outcome = later.recover(&session, &id, true, |path| path == theirs);
+        let DraftOutcome::Drafted { draft } = outcome else {
+            return Err(std::io::Error::other("not recovered"));
+        };
+        assert_eq!(draft.saved_name, None, "saving asks for a file");
+        assert!(session.lockable().is_empty());
+        Ok(())
+    }
+
     // The table of Backups::recover, row by row.
     #[test]
     fn a_recovered_draft_is_backed_up_at_once_before_the_backup_left_goes() -> std::io::Result<()> {
         let folder = TempDir::new()?;
         let (id, session) = left_behind(folder.path())?;
         let backups = Backups::open(Some(folder.path().join("backups")));
-        let outcome = backups.recover(&session, &id, true);
+        let outcome = backups.recover(&session, &id, true, |_| false);
         assert!(matches!(outcome, DraftOutcome::Drafted { .. }));
         assert_eq!(backups.left(), Vec::new());
         // The own backup is written: a program after this one finds it.
@@ -859,7 +1240,8 @@ mod tests {
         let folder = TempDir::new()?;
         let (id, session) = left_behind(folder.path())?;
         let backups = Backups::open(Some(folder.path().join("backups")));
-        let DraftOutcome::Drafted { draft } = backups.recover(&session, &id, false) else {
+        let DraftOutcome::Drafted { draft } = backups.recover(&session, &id, false, |_| false)
+        else {
             unreachable!("the backup left behind holds a draft")
         };
         let recovered = DocumentId::from_number(draft.id);
@@ -879,6 +1261,242 @@ mod tests {
     /// The backups of this program that a program started later finds.
     fn found_later(folder: &std::path::Path) -> usize {
         Backups::open(Some(folder.to_path_buf())).left().len()
+    }
+
+    #[test]
+    fn the_window_waits_for_a_backup_being_written_a_while_at_most() {
+        let backups = Backups::open(None);
+        let session = DraftSession::default();
+        std::thread::scope(|scope| {
+            // A backup being written holds the clocks: the window waits.
+            let held_by_a_write = backups
+                .clocks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let closing = scope.spawn(|| backups.end(&session, false, Instant::now() + PATIENCE));
+            // Once the end began, it cannot finish while the clocks are
+            // held, short of its while: no time decides this.
+            while !backups.end_began() {
+                std::thread::yield_now();
+            }
+            assert!(
+                !closing.is_finished(),
+                "did not wait for the backup written"
+            );
+            drop(held_by_a_write);
+            assert_eq!(closing.join().ok(), Some(true));
+        });
+        // Written on a folder that hangs, another run: the window gives up
+        // after the while.
+        let backups = Backups::open(None);
+        let hanging = backups
+            .clocks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ended = std::thread::scope(|scope| {
+            scope
+                .spawn(|| backups.end(&session, false, Instant::now() + SHORT_WAIT))
+                .join()
+                .ok()
+        });
+        drop(hanging);
+        assert_eq!(ended, Some(false));
+    }
+
+    #[test]
+    fn the_end_keeps_the_backups_held_stops_writing_and_waits_once() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("backups");
+        let pdf = folder.path().join("kept.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        let kept = DocumentId::from_number(draft.id);
+        let _changed = session.change(kept, Held::count_change);
+        let backups = Backups::open(Some(inner.clone()));
+        let closed = DocumentId::next();
+        assert!(backups.write_now(&session, kept));
+        backups.write(closed, &saved(), None, false)?;
+        backups.stop_soon(closed);
+        let exist = |draft| files_of(&inner, &backups.own_name(draft)).map(|path| path.exists());
+        assert!(backups.end(&session, true, Instant::now() + PATIENCE));
+        // The one held stays whole, the one of the tab closed goes.
+        assert_eq!(exist(kept), [true; 3], "the backup held was not kept whole");
+        assert_eq!(
+            exist(closed),
+            [false; 3],
+            "the backup of a tab closed stayed"
+        );
+        // Nothing is written from then, though it was kept.
+        assert!(!backups.is_stopped(kept), "a backup held was stopped");
+        assert!(
+            !backups.unless_stopped(kept, || true),
+            "a backup was written after the end"
+        );
+        // Begun once: asked again to end, with the draft still held, it does
+        // nothing, at once: the backup held is neither stopped nor removed.
+        assert!(backups.end_began());
+        let hanging = backups
+            .clocks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
+        drop(hanging);
+        assert!(!backups.is_stopped(kept), "asked again, the end stopped it");
+        assert!(backups.removed(PATIENCE));
+        assert_eq!(exist(kept), [true; 3], "asked again, the end removed it");
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_gives_up_after_its_while_where_a_backup_is_written() {
+        let backups = Backups::open(None);
+        let hanging = backups
+            .clocks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ended = std::thread::scope(|scope| {
+            scope
+                .spawn(|| backups.end(&DraftSession::default(), true, Instant::now() + SHORT_WAIT))
+                .join()
+                .ok()
+        });
+        drop(hanging);
+        assert_eq!(ended, Some(false));
+    }
+
+    #[test]
+    fn a_draft_let_go_leaves_the_backups_stopped() {
+        let backups = Backups::open(None);
+        let id = DocumentId::next();
+        backups.stop_soon(id);
+        assert!(backups.is_stopped(id));
+        backups.tick(&DraftSession::default(), true);
+        assert!(backups.stopped().is_empty(), "the set grows no further");
+    }
+
+    #[test]
+    fn a_backup_stopped_while_it_is_written_is_removed_once_written() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("backups");
+        let backups = Backups::open(Some(inner.clone()));
+        let program_only = std::fs::read_dir(&inner)?.count();
+        let id = DocumentId::next();
+        // The tick writes on one thread; the window stops it on another, after
+        // the tick looked whether it was stopped and before it writes: the
+        // removal the window hands on is done before anything is written, and
+        // only the one handed on once written takes what was written.
+        let looked = std::sync::Barrier::new(2);
+        let stopped = std::sync::Barrier::new(2);
+        let outcome = std::thread::scope(|scope| {
+            let writing = scope.spawn(|| {
+                backups.unless_stopped(id, || {
+                    looked.wait();
+                    stopped.wait();
+                    backups.write(id, &saved(), None, false).is_ok()
+                })
+            });
+            looked.wait();
+            backups.stop_soon(id);
+            // Asserted once the writing thread was let go, so that a failure
+            // never leaves it waiting.
+            let first_done = backups.removed(PATIENCE);
+            stopped.wait();
+            (first_done, writing.join().ok())
+        });
+        let (first_done, wrote) = outcome;
+        assert!(first_done, "the first removal is done");
+        assert_eq!(wrote, Some(false));
+        assert!(backups.removed(PATIENCE));
+        assert_eq!(
+            std::fs::read_dir(&inner)?.count(),
+            program_only,
+            "none is left"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn no_backup_is_written_once_the_window_closes_a_draft_recovered_neither() {
+        let backups = Backups::open(None);
+        let id = DocumentId::next();
+        assert!(backups.end(&DraftSession::default(), false, Instant::now() + PATIENCE));
+        assert!(
+            !backups.unless_stopped(id, || true),
+            "written after the end"
+        );
+    }
+
+    #[test]
+    fn the_window_waits_for_a_tab_closed_right_before() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("backups");
+        let session = DraftSession::default();
+        let mut drafts = Vec::new();
+        for (name, number) in [("first.pdf", "RE-1"), ("second.pdf", "RE-2")] {
+            let pdf = folder.path().join(name);
+            std::fs::write(&pdf, pdf_of(&[&invoice_page(number)]))?;
+            let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+                unreachable!("the file is a PDF with text")
+            };
+            let id = DocumentId::from_number(draft.id);
+            let _changed = session.change(id, Held::count_change);
+            drafts.push(id);
+        }
+        let [first, second] = drafts[..] else {
+            unreachable!("two drafts are held")
+        };
+        let backups = Backups::open(Some(inner.clone()));
+        let program_only = std::fs::read_dir(&inner)?.count();
+        assert!(backups.write_now(&session, first));
+        assert!(backups.write_now(&session, second));
+        // The tab of the first closed, the window right after.
+        backups.stop_soon(first);
+        session.let_go(first);
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
+        assert_eq!(std::fs::read_dir(&inner)?.count(), program_only);
+        Ok(())
+    }
+
+    #[test]
+    fn a_backup_stopped_at_once_is_never_written_and_its_files_go_apart() -> std::io::Result<()> {
+        let folder = TempDir::new()?;
+        let inner = folder.path().join("backups");
+        let pdf = folder.path().join("invoice.pdf");
+        std::fs::write(&pdf, pdf_of(&[&invoice_page("RE-1")]))?;
+        let session = DraftSession::default();
+        let DraftOutcome::Drafted { draft } = draft_file(&session, Some(&pdf)) else {
+            unreachable!("the file is a PDF with text")
+        };
+        let id = DocumentId::from_number(draft.id);
+        let _changed = session.change(id, Held::count_change);
+        let backups = Backups::open(Some(inner.clone()));
+        let program_only = std::fs::read_dir(&inner)?.count();
+        assert!(backups.write_now(&session, id));
+        assert!(std::fs::read_dir(&inner)?.count() > program_only);
+
+        backups.stop_soon(id);
+        // Still held, as while the window closes, and due at once: not
+        // written again.
+        let _changed = session.change(id, Held::count_change);
+        assert!(
+            !backups.write_now(&session, id),
+            "a backup stopped was written"
+        );
+        backups.tick(&session, true);
+        // Removed apart; the window waits for it, a while at most.
+        assert!(backups.removed(PATIENCE));
+        assert_eq!(
+            std::fs::read_dir(&inner)?.count(),
+            program_only,
+            "its files went"
+        );
+        session.let_go(id);
+        drop(backups);
+        assert_eq!(found_later(&inner), 0, "nothing left to be offered");
+        Ok(())
     }
 
     #[test]
@@ -957,7 +1575,7 @@ mod tests {
         for id in session.ids() {
             assert!(backups.write_now(&session, id));
         }
-        backups.stop_all(&session);
+        assert!(backups.end(&session, false, Instant::now() + PATIENCE));
         drop(backups);
         assert_eq!(found_later(&inner), 0);
         Ok(())
@@ -968,7 +1586,7 @@ mod tests {
         let folder = TempDir::new()?;
         let backups = Backups::open(Some(folder.path().to_path_buf()));
         assert_eq!(
-            backups.recover(&DraftSession::default(), "none", true),
+            backups.recover(&DraftSession::default(), "none", true, |_| false),
             DraftOutcome::Gone
         );
         Ok(())

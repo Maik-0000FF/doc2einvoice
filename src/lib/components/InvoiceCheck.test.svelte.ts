@@ -11,6 +11,7 @@ import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { InvoiceCheck as Check } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 
+import { chooseIn, selectIn } from '#lib/components/base/select-testing.ts';
 import InvoiceCheck from './InvoiceCheck.svelte';
 
 /** What the core answers to the checks again, in order. */
@@ -61,13 +62,7 @@ async function settled(): Promise<void> {
 
 /** Chooses a profile in the result, as the user does. */
 async function chooseProfile(profile: ProfileKind): Promise<void> {
-  const control = target.querySelector('select');
-  if (control === null) {
-    throw new Error('the choice of the profile was not drawn');
-  }
-  control.value = profile;
-  // As in a browser, the event rises to the document, where Svelte listens.
-  control.dispatchEvent(new Event('change', { bubbles: true }));
+  await chooseIn(selectIn(target), profile);
   await settled();
 }
 
@@ -112,7 +107,7 @@ describe('InvoiceCheck in its tab', () => {
     answers.push({ kind: 'checked', id: ID, check: result('invoice.xml', 'xrechnung') });
     await chooseProfile('xrechnung');
     expect(checkedAgain).toEqual([{ check: ID, profile: 'xrechnung' }]);
-    expect(target.querySelector('select')?.value).toBe('xrechnung');
+    expect(selectIn(target).value).toBe('xrechnung');
   });
 
   it('keeps the result before, with the reason, where a check again is refused', async () => {
