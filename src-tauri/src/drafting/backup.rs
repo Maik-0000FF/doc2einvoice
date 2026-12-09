@@ -1384,20 +1384,21 @@ mod tests {
         let backups = Backups::open(Some(inner.clone()));
         let program_only = std::fs::read_dir(&inner)?.count();
         let id = DocumentId::next();
-        // The tick writes on one thread; the window stops it on another
-        // while it writes.
-        let written = std::sync::Barrier::new(2);
+        // The tick writes on one thread; the window stops it on another, after
+        // the tick looked whether it was stopped and before it writes: the
+        // removal the window hands on finds nothing yet, and only the one
+        // handed on once written takes what was written.
+        let looked = std::sync::Barrier::new(2);
         let stopped = std::sync::Barrier::new(2);
         let wrote = std::thread::scope(|scope| {
             let writing = scope.spawn(|| {
                 backups.unless_stopped(id, || {
-                    let done = backups.write(id, &saved(), None, false).is_ok();
-                    written.wait();
+                    looked.wait();
                     stopped.wait();
-                    done
+                    backups.write(id, &saved(), None, false).is_ok()
                 })
             });
-            written.wait();
+            looked.wait();
             backups.stop_soon(id);
             stopped.wait();
             writing.join().ok()
