@@ -7,16 +7,17 @@
 //! without a word.
 //!
 //! While a window holds a draft from a draft file, it keeps a small file
-//! beside it, `.~<file name>.lock` ([`lock_path`]): the computer, the user,
-//! the version of the program, its process and when the draft was opened and
-//! the lock last written again. The lock is written again every
-//! [`REFRESH_SECS`] and removed when the draft is closed, so one left by a
-//! crash or a lost connection goes stale ([`Lock::is_stale`]) and is ignored
-//! instead of keeping anyone out; so is one whose process has ended or whose
-//! process number another program took over ([`Lock::status`]). Failing to
-//! write a lock, as in a folder that may not be written to, never keeps a
-//! draft file from opening. What cannot be read as a lock holds the draft
-//! file: nothing is removed that was not read and judged left behind.
+//! beside it, `.~<file name>.lock` ([`lock_path`]): the computer, by its name
+//! and its identifier ([`super::machine`]), the user, the version of the
+//! program, its process and when the draft was opened and the lock last
+//! written again. The lock is written again every [`REFRESH_SECS`] and
+//! removed when the draft is closed, so one left by a crash or a lost
+//! connection goes stale ([`Lock::is_stale`]) and is ignored instead of
+//! keeping anyone out; so is one whose process has ended or whose process
+//! number another program took over ([`Lock::status`]). Failing to write a
+//! lock, as in a folder that may not be written to, never keeps a draft file
+//! from opening. What cannot be read as a lock holds the draft file: nothing
+//! is removed that was not read and judged left behind.
 //!
 //! Opening a draft file whose lock another window holds is asked about
 //! ([`holder`]): opened read-only, opened all the same, or not at all.
@@ -32,6 +33,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
+use super::machine;
 use crate::file;
 
 /// How often the lock of a draft file open is written again, in seconds.
@@ -107,6 +109,23 @@ pub struct Lock {
     /// The name of the program that wrote it, for the same purpose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_exe: Option<String>,
+    /// What tells the computer from another ([`machine::id`]), also where
+    /// its name is missing, changed or shared; none where the system does
+    /// not tell, or in a lock of an older version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+}
+
+/// On which computer a lock was written, as far as it tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Computer {
+    /// This one.
+    This,
+    /// Another one.
+    Other,
+    /// This one or another, both without a name and one of them without
+    /// an identifier: only the process it names can tell.
+    Unnamed,
 }
 
 /// What tells one process from a later one with the same number. What the
@@ -174,6 +193,42 @@ impl Lock {
             refreshed: opened,
             process_started: own.started,
             process_exe: own.exe.clone(),
+            machine: machine::id().map(str::to_owned),
+        }
+    }
+
+    /// On which computer the lock was written ([`Self::computer_by`] with
+    /// this computer's identifier and name).
+    #[must_use]
+    pub fn computer(&self) -> Computer {
+        self.computer_by(machine::id(), &host_name())
+    }
+
+    /// On which computer the lock was written, for a computer with the
+    /// identifier `machine` and the name `host`.
+    ///
+    /// | The identifiers of the lock and of this computer | The names       | Computer |
+    /// | ------------------------------------------------ | --------------- | -------- |
+    /// | both known, the same                             | any             | this     |
+    /// | both known, different                            | any             | other    |
+    /// | one or both unknown                              | the same, not   | this     |
+    /// |                                                  | empty           |          |
+    /// | one or both unknown                              | both empty      | unnamed  |
+    /// | one or both unknown                              | different, or   | other    |
+    /// |                                                  | one empty       |          |
+    ///
+    /// Where only one side has an identifier, as in a container without
+    /// one, the names decide as before, and two computers sharing a name
+    /// are taken for one: that is accepted.
+    #[must_use]
+    pub fn computer_by(&self, machine: Option<&str>, host: &str) -> Computer {
+        let written = self.machine.as_deref().filter(|id| !id.is_empty());
+        match (written, machine.filter(|id| !id.is_empty())) {
+            (Some(written), Some(own)) if written == own => Computer::This,
+            (Some(_), Some(_)) => Computer::Other,
+            _ if self.host != host => Computer::Other,
+            _ if host.is_empty() => Computer::Unnamed,
+            _ => Computer::This,
         }
     }
 
@@ -190,8 +245,9 @@ impl Lock {
     /// | The lock                                           | Status            |
     /// | -------------------------------------------------- | ----------------- |
     /// | this process's own                                 | live, not looked up |
-    /// | another computer or user, fresh                    | unknown, not looked up |
-    /// | another computer or user, expired or far ahead     | stale: expired    |
+    /// | not of this computer ([`Self::computer`]), or of   | unknown, not      |
+    /// | another user, fresh                                | looked up         |
+    /// | the same, expired or far ahead                     | stale: expired    |
     /// | this computer and user, no such process, fresh     | stale: dead process |
     /// | the same, expired                                  | stale: expired    |
     /// | the lookup cannot tell, fresh                      | unknown           |
@@ -213,9 +269,12 @@ impl Lock {
         }
         let expired = self.is_stale(now);
         // The processes of another user may be hidden from this one. A lock
-        // written on a computer without a name may come from any other such
-        // computer, and is never looked up here.
-        if self.host.is_empty() || self.host != host_name() || self.user != user_name() {
+        // that may come from another computer ([`Self::computer`]) is never
+        // looked up here. A program in a sandbox that sees the identifier of
+        // the computer but numbers its processes apart, as Flatpak does,
+        // would take a running lock of the system for one left behind, and
+        // the system one of the sandbox: the program is not built that way.
+        if self.computer() != Computer::This || self.user != user_name() {
             return if expired {
                 LockStatus::Stale(StaleReason::Expired)
             } else {
@@ -295,17 +354,23 @@ impl Lock {
             || self.refreshed.saturating_sub(now) > STALE_SECS
     }
 
-    /// Written by this process. On a computer without a name, its number
-    /// alone could be another nameless computer's: its start and program
-    /// must agree as well.
+    /// Written by this process: its number, on this computer, also after
+    /// the computer was given another name. Where only both missing names
+    /// tell the computer ([`Computer::Unnamed`]), its number alone could be
+    /// another such computer's: its start and program must agree as well.
     #[must_use]
     pub fn is_mine(&self) -> bool {
-        if self.pid != std::process::id() || self.host != host_name() {
+        if self.pid != std::process::id() {
             return false;
         }
-        let own = own_identity();
-        !self.host.is_empty()
-            || (self.process_started == own.started && self.process_exe == own.exe)
+        match self.computer() {
+            Computer::This => true,
+            Computer::Other => false,
+            Computer::Unnamed => {
+                let own = own_identity();
+                self.process_started == own.started && self.process_exe == own.exe
+            }
+        }
     }
 }
 
@@ -982,6 +1047,14 @@ mod tests {
     /// The name of another computer.
     const OTHER_HOST: &str = "OFFICE-PC";
 
+    /// The identifier of another computer, as a lock holds it.
+    const OTHER_MACHINE: &str = "0123456789abcdef0123456789abcdef";
+
+    /// The identifier and the name of this computer in the tests of
+    /// [`Lock::computer_by`].
+    const MACHINE: &str = "fedcba9876543210fedcba9876543210";
+    const HOST: &str = "WORKSHOP";
+
     /// The name of another user.
     const OTHER_USER: &str = "someone-else";
 
@@ -1009,10 +1082,12 @@ mod tests {
         }
     }
 
-    /// The same lock, written on another computer.
+    /// The same lock, written on another computer: another name, and
+    /// another identifier where it has one.
     fn elsewhere(lock: Lock) -> Lock {
         Lock {
             host: OTHER_HOST.to_owned(),
+            machine: lock.machine.as_ref().map(|_| OTHER_MACHINE.to_owned()),
             ..lock
         }
     }
@@ -1181,6 +1256,95 @@ mod tests {
             old.status_by(now, |_| ProcessState::Gone),
             LockStatus::Stale(StaleReason::DeadProcess)
         );
+    }
+
+    #[test]
+    fn the_computer_is_told_by_its_identifier_and_else_by_its_name() {
+        let written = |machine: Option<&str>, host: &str| Lock {
+            machine: machine.map(str::to_owned),
+            host: host.to_owned(),
+            ..Lock::mine(now_secs())
+        };
+        let ours = Some(MACHINE);
+        let other = Some(OTHER_MACHINE);
+        for (lock, machine, host, computer) in [
+            // Both identifiers: they decide, whatever the names.
+            (written(ours, HOST), ours, HOST, Computer::This),
+            (written(ours, OTHER_HOST), ours, HOST, Computer::This),
+            (written(ours, ""), ours, "", Computer::This),
+            (written(other, HOST), ours, HOST, Computer::Other),
+            (written(other, ""), ours, "", Computer::Other),
+            // One side without: the names decide.
+            (written(None, HOST), ours, HOST, Computer::This),
+            (written(ours, HOST), None, HOST, Computer::This),
+            (written(Some(""), HOST), ours, HOST, Computer::This),
+            (written(None, OTHER_HOST), ours, HOST, Computer::Other),
+            (written(ours, OTHER_HOST), None, HOST, Computer::Other),
+            (written(None, ""), ours, HOST, Computer::Other),
+            (written(None, HOST), ours, "", Computer::Other),
+            (written(None, ""), ours, "", Computer::Unnamed),
+            (written(None, ""), None, "", Computer::Unnamed),
+        ] {
+            assert_eq!(
+                lock.computer_by(machine, host),
+                computer,
+                "{lock:?} on {machine:?} {host:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_computer_given_another_name_keeps_and_lets_go_its_own_locks() -> io::Result<()> {
+        if machine::id().is_none() {
+            return Ok(());
+        }
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let renamed = Lock {
+            host: OTHER_HOST.to_owned(),
+            ..Lock::mine(now)
+        };
+        assert!(renamed.is_mine());
+        write(&draft, &renamed)?;
+        assert_eq!(holder(&draft, now), Holder::Mine(renamed));
+        remove(&draft);
+        assert_eq!(look(&draft), Found::Nothing, "removed as the draft closes");
+        // Left by a crash under the name before: its process is looked up.
+        let crashed = Lock {
+            host: OTHER_HOST.to_owned(),
+            pid: NO_SUCH_PID,
+            ..theirs(now)
+        };
+        assert_eq!(
+            crashed.status_by(now, |_| ProcessState::Gone),
+            LockStatus::Stale(StaleReason::DeadProcess)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn two_computers_of_one_name_are_told_apart() -> io::Result<()> {
+        if machine::id().is_none() {
+            return Ok(());
+        }
+        let (_folder, draft) = draft_in_folder()?;
+        let now = now_secs();
+        let theirs = Lock {
+            machine: Some(OTHER_MACHINE.to_owned()),
+            pid: NO_SUCH_PID,
+            ..theirs(now)
+        };
+        assert_eq!(theirs.status_by(now, never), LockStatus::Unknown);
+        let same_number = Lock {
+            machine: Some(OTHER_MACHINE.to_owned()),
+            ..Lock::mine(now)
+        };
+        assert!(!same_number.is_mine(), "the same number on the other one");
+        write(&draft, &theirs)?;
+        assert_eq!(holder(&draft, now), Holder::Elsewhere(Some(theirs.clone())));
+        remove(&draft);
+        assert_eq!(look(&draft), Found::Lock(theirs), "not removed");
+        Ok(())
     }
 
     #[test]
@@ -1695,13 +1859,25 @@ mod tests {
     }
 
     #[test]
-    fn a_lock_of_a_computer_without_a_name_is_another_computers() {
+    fn a_lock_of_a_computer_without_a_name_is_told_by_its_identifier() {
         let now = now_secs();
         let nameless = Lock {
             host: String::new(),
+            machine: None,
             ..theirs(now)
         };
         assert_eq!(nameless.status_by(now, never), LockStatus::Unknown);
+        if machine::id().is_some() {
+            let ours = Lock {
+                host: String::new(),
+                ..theirs(now)
+            };
+            assert_eq!(
+                ours.status_by(now, |_| ProcessState::Gone),
+                LockStatus::Stale(StaleReason::DeadProcess),
+                "left by a crash on this computer"
+            );
+        }
     }
 
     #[cfg(unix)]
