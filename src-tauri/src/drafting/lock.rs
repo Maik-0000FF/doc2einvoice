@@ -1005,13 +1005,16 @@ impl Locks {
             removed.chain(taken).chain(written).collect()
         };
         while let Some((path, due)) = work.pop_front() {
-            if self.has_ended() {
-                return;
-            }
             // Marked busy only now, and only where it is still to be done:
             // work planned later is not held up by work that hangs before it.
+            // Whether the program ends is asked under the table, which the
+            // end takes only after it said so: work marked here is waited
+            // for by the end, and none is marked after it.
             let opened = {
                 let mut holding = self.holding();
+                if self.has_ended() {
+                    return;
+                }
                 if holding.busy.contains(&path) || !holding.still_due(&path, due, wanted) {
                     continue;
                 }
@@ -2521,5 +2524,27 @@ mod tests {
         let began = Instant::now();
         locks.wait(TAKE_WAIT);
         assert!(began.elapsed() >= TAKE_WAIT);
+    }
+
+    #[test]
+    fn no_lock_is_written_in_a_round_that_goes_on_after_the_end() -> io::Result<()> {
+        let (_folder, share, later) = two_drafts()?;
+        let now = now_secs();
+        let locks = Locks::default();
+        let files = Hanging::at(&share);
+        std::thread::scope(|scope| {
+            let keeping = scope.spawn(|| {
+                locks.keep_by(&BTreeSet::from([share.clone(), later.clone()]), now, &files);
+            });
+            files.reached();
+            // The end comes while the round hangs before the later one, and
+            // its time is over before the share answers.
+            locks.let_go_all(Instant::now());
+            files.let_go();
+            let _kept = keeping.join();
+        });
+        assert!(!locked(&later), "written after the end");
+        assert!(!locks.holding().held.contains_key(&later));
+        Ok(())
     }
 }
