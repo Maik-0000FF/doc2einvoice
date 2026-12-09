@@ -21,14 +21,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the font of the layer not loaded yet | measured once it is loaded      |
   // | text selected and copied             | words, spaces and line breaks,  |
   // |                                      | an empty line between blocks    |
+  // | a selection drawn past a word into   | ending with that word, not the  |
+  // | empty paper, or drawn back over it   | rest of the page                |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
   import {
     MEASURED_SIZE,
+    keepSelectionToWords,
     measurerWhenLoaded,
     stretchOf,
     textPieces,
+    WORD_CLASS,
     WORD_SEPARATOR,
+    type PlacedWord,
   } from './text-layer.ts';
 
   const {
@@ -61,6 +66,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kept = false;
     };
   }}
+  {@attach (layer: HTMLElement) =>
+    keepSelectionToWords(layer, () =>
+      pieces.filter((piece): piece is PlacedWord => piece.kind === 'word'),
+    )}
 >
   <!-- The pieces of a page never change order. -->
   {#each pieces as piece, index (index)}
@@ -68,7 +77,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {@const written =
         widthOf === undefined ? 0 : (widthOf(piece.text) * piece.height) / MEASURED_SIZE}
       <span
-        class="text-layer__word"
+        class={WORD_CLASS}
         style:left="{piece.left}px"
         style:top="{piece.top}px"
         style:font-size="{piece.height}px"

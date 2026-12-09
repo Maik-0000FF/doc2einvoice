@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
-import { measurerWhenLoaded, stretchOf, textPieces } from './text-layer.ts';
+import {
+  caretOver,
+  measurerWhenLoaded,
+  type PlacedWord,
+  stretchOf,
+  textPieces,
+} from './text-layer.ts';
 
 /** A word of the tests, its box in points. */
 const word = (text: string, left: number) => ({ text, left, top: 10, width: 20, height: 12 });
@@ -49,6 +55,7 @@ describe('textPieces', () => {
     expect(first).toEqual({
       kind: 'word',
       text: 'Invoice',
+      line: 0,
       left: 20,
       top: 20,
       width: 40,
@@ -107,5 +114,46 @@ describe('measurerWhenLoaded', () => {
     const drawn = vi.spyOn(document, 'createElement');
     await measurerWhenLoaded('Inter');
     expect(drawn).toHaveBeenCalledWith('canvas');
+  });
+});
+
+// The table of caretOver, row by row, on two lines of two words each.
+describe('caretOver', () => {
+  const placed = (text: string, line: number, left: number, top: number): PlacedWord => ({
+    kind: 'word',
+    text,
+    line,
+    left,
+    top,
+    width: 20,
+    height: 10,
+  });
+  const WORDS = [
+    placed('Invoice', 0, 10, 10),
+    placed('4711', 0, 40, 10),
+    placed('Total', 1, 10, 30),
+    placed('EUR', 1, 40, 30),
+  ];
+
+  it('leaves a page without words to the engine', () => {
+    expect(caretOver([], 5, 5)).toBeUndefined();
+  });
+
+  it('ends right of a word with the last word before the point on its line', () => {
+    expect(caretOver(WORDS, 35, 15)).toEqual({ word: 0, atEnd: true });
+    expect(caretOver(WORDS, 90, 15)).toEqual({ word: 1, atEnd: true });
+  });
+
+  it('ends before the first word of a line at its start', () => {
+    expect(caretOver(WORDS, 2, 35)).toEqual({ word: 2, atEnd: false });
+  });
+
+  it('ends between two lines, or below the last, with the line above', () => {
+    expect(caretOver(WORDS, 15, 25)).toEqual({ word: 1, atEnd: true });
+    expect(caretOver(WORDS, 15, 90)).toEqual({ word: 3, atEnd: true });
+  });
+
+  it('ends above the first line at the start of the first word', () => {
+    expect(caretOver(WORDS, 50, 2)).toEqual({ word: 0, atEnd: false });
   });
 });

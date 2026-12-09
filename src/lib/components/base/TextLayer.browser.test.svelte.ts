@@ -13,12 +13,19 @@
 // | everything on the page selected         | words with spaces, lines with   |
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
+// | a selection drawn a little past a word  | ending with that word           |
+// | into empty paper                        |                                 |
+// | drawn far past the words of a line      | ending with its last word       |
+// | drawn past, then back over the paper    | taken back with the pointer     |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import { commands } from 'vitest/browser';
+
+import '../../../../tools/browser-commands.ts';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
@@ -119,5 +126,48 @@ describe('the text laid over a drawn page', () => {
     // What follows the last word differs between the engines, and is not
     // pasted anywhere it matters.
     expect(selection?.toString().trimEnd()).toBe('Invoice 4711\nTotal\n\nEUR');
+  });
+
+  /** The class that lets a test find the page to draw a selection over. */
+  const PAGE_OF_THE_TEST = 'page-of-the-test';
+
+  /** Draws a selection from `from` on the page through `path`, the button held. */
+  async function drawSelection(
+    from: { x: number; y: number },
+    path: { x: number; y: number }[],
+  ): Promise<string> {
+    const page = await draw(1);
+    page.classList.add(PAGE_OF_THE_TEST);
+    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path);
+    // The selection is put right before the next frame.
+    await new Promise((frame) => requestAnimationFrame(frame));
+    return window.getSelection()?.toString() ?? '';
+  }
+
+  // From the middle of the first word; its line lies from 20 to 32 points
+  // down, the word from 20 to 80 points across, the next from 90 to 105.
+  // Which letter of the word the middle falls on differs between the
+  // engines, so the selections are told by how they end.
+  const IN_INVOICE = { x: 50, y: 26 };
+
+  it('ends a selection drawn a little past a word with that word', async () => {
+    const selected = await drawSelection(IN_INVOICE, [{ x: 85, y: 26 }]);
+    expect(selected.trim()).toMatch(/ice$/u);
+    expect(selected).not.toContain('4711');
+  });
+
+  it('ends a selection drawn far past the words of a line with its last word', async () => {
+    const selected = await drawSelection(IN_INVOICE, [{ x: 250, y: 26 }]);
+    expect(selected.trim()).toMatch(/ice 4711$/u);
+    expect(selected).not.toContain('Total');
+  });
+
+  it('takes a selection back as it is drawn back over the paper', async () => {
+    const selected = await drawSelection(IN_INVOICE, [
+      { x: 250, y: 26 },
+      { x: 85, y: 26 },
+    ]);
+    expect(selected.trim()).toMatch(/ice$/u);
+    expect(selected).not.toContain('4711');
   });
 });
