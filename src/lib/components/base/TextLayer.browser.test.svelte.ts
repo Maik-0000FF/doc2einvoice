@@ -37,9 +37,13 @@
 // | drawn on, also to another line          | pointer                         |
 // | a press within selected text, however   | as the engine leaves it:        |
 // | the pointer moves                       | nothing selected, or as it was  |
-// | drawn fast along a line, the pointer    | the words of that line between  |
-// | told of beside a word, never in it      | taken as passed over, none of   |
-// |                                         | another line                    |
+// | drawn fast, the pointer told of at two  | the words on the straight way   |
+// | places and at none between              | between taken as passed over,   |
+// |                                         | none beside it                  |
+// | drawn fast from empty paper over words  | beginning where the way entered |
+// |                                         | the first of them               |
+// | the pointer resting on empty paper, the | as it was                       |
+// | button held                             |                                 |
 // | drawn off the page, between two pages,  | as it was                       |
 // | or over the paper of the next           |                                 |
 // | drawn on to a word of the next page     | ending in that word             |
@@ -48,7 +52,6 @@
 // | no place in a word told by the engine   | whole words, by the nearer side |
 // | another button pressed and let go while | drawn on as before              |
 // | drawing                                 |                                 |
-// | the layer taken away while drawing      | left as it is                   |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended, or      |                                 |
 // | after the window was left               |                                 |
@@ -65,6 +68,7 @@ import type { ElementPoint } from '../../../../tools/browser-commands.ts';
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { SUBPIXEL } from './layout-testing.ts';
+import { SECONDARY_BUTTON } from './pointer.ts';
 import { WORD_CLASS } from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
 
@@ -186,6 +190,19 @@ describe('the text laid over a drawn page', () => {
   /** The button pressed once where a selection begins. */
   const SINGLE_CLICK = 1;
 
+  /**
+   * How long the pointer rests in a test, in milliseconds: longer than an
+   * engine waits before it draws a selection on by itself under a pointer
+   * that rests with the button held.
+   */
+  const REST_MS = 200;
+
+  /** How often a test looks at what is selected while the pointer rests. */
+  const RESTS = 5;
+
+  /** How high a test makes the document so that it scrolls, in pixels. */
+  const SCROLLING_HEIGHT = 4000;
+
   /** The button pressed twice where a selection begins: a double click. */
   const DOUBLE_CLICK = 2;
 
@@ -228,6 +245,8 @@ describe('the text laid over a drawn page', () => {
   // its middle falls on differs between the engines, so the selections are
   // told by how they begin and end.
   const IN_INVOICE = { x: 50, y: 26 };
+  // The paper straight above that point.
+  const ABOVE_INVOICE = { x: 50, y: 5 };
   const IN_4711 = { x: 97, y: 26 };
   // A pixel on from there, within the same word.
   const A_PIXEL_ON_IN_4711 = { x: 98, y: 26 };
@@ -260,12 +279,10 @@ describe('the text laid over a drawn page', () => {
     y: point.y + PAGE.height + PAGE_GAP,
   });
 
-  // The buttons a mouse holds, as its events count them, and the right one
-  // as an event names it.
+  // The buttons a mouse holds, as its events count them.
   const NONE_HELD = 0;
   const LEFT_HELD = 1;
   const BOTH_HELD = 3;
-  const RIGHT_BUTTON = 2;
 
   /** What an event of the mouse at a point of a page at `origin` is made with. */
   const mouseOver =
@@ -423,28 +440,37 @@ describe('the text laid over a drawn page', () => {
     }
     const at = mouseOver(page.getBoundingClientRect());
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    const right = { button: RIGHT_BUTTON };
+    const right = { button: SECONDARY_BUTTON };
     first.dispatchEvent(new MouseEvent('mousedown', { ...at(IN_INVOICE, BOTH_HELD), ...right }));
     window.dispatchEvent(new MouseEvent('mouseup', { ...at(IN_INVOICE, LEFT_HELD), ...right }));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
   });
 
-  it('leaves the selection as it is once the layer is taken away while drawing', async () => {
+  it('leaves a selection as it was while the pointer rests on empty paper, the button held', async () => {
     const page = await draw(1);
-    const first = page.querySelector(`.${WORD_CLASS}`);
-    if (first === null) {
-      throw new Error('the page of the test has no word');
+    page.classList.add(PAGE_OF_THE_TEST);
+    // In a document that scrolls, an engine draws a selection on by itself
+    // while the button is held, also under a pointer that rests.
+    const below = document.createElement('div');
+    below.style.height = `${String(SCROLLING_HEIGHT)}px`;
+    document.body.append(below);
+    const path = [IN_4711, BELOW_THE_TEXT];
+    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, IN_INVOICE, path, SINGLE_CLICK, false, true);
+    try {
+      for (let rests = 0; rests < RESTS; rests += 1) {
+        await new Promise((rested) => setTimeout(rested, REST_MS));
+        const drawn = await selected();
+        expect(drawn.trim()).toMatch(/ice 4\d{0,3}$/u);
+        expect(drawn).not.toContain('Total');
+      }
+    } finally {
+      await commands.pointerRelease();
+      below.remove();
     }
-    const at = mouseOver(page.getBoundingClientRect());
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
-    clear();
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, LEFT_HELD)));
-    expect(await selected()).toBe('');
   });
 
-  it('takes the words of a line as passed over that a pointer moved fast is told of beside', async () => {
+  it('takes the words on the way of a pointer moved fast as passed over, and none beside it', async () => {
     const page = await draw(1);
     const [first, second] = page.querySelectorAll(`.${WORD_CLASS}`);
     if (first === undefined || second === undefined) {
@@ -462,12 +488,21 @@ describe('the text laid over a drawn page', () => {
     second.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, LEFT_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, LEFT_HELD)));
     expect((await selected()).trim()).toMatch(/^Invoice 4\d{0,2}$/u);
-    // Told of right of the line, but on the height of the next: no word of
-    // another line is taken.
+    // Told of above the first word, then far right on the height of the
+    // line: its second word lies beside that way, not on it.
     window.getSelection()?.removeAllRanges();
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_SECOND_LINE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(ABOVE_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)));
     expect(await selected()).toBe('');
+    // Pressed on the paper right of the line, told of next left of it: the
+    // selection begins where the way entered the second word.
+    window.getSelection()?.removeAllRanges();
+    page.firstElementChild?.dispatchEvent(
+      new MouseEvent('mousedown', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)),
+    );
+    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, LEFT_HELD)));
+    expect(await selected()).toBe('Invoice 4711');
   });
 
   it('leaves a selection as it was as it is drawn off the page', async () => {
