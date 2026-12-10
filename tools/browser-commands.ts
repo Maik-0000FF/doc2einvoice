@@ -45,20 +45,25 @@ export const pointerDrag: BrowserCommand<
   }
   const { mouse, keyboard } = context.page;
   await mouse.move(box.x + from.x, box.y + from.y);
-  if (shift) {
-    await keyboard.down(SHIFT_KEY);
-  }
-  for (let press = SINGLE_PRESS; press < presses; press += 1) {
-    await mouse.down({ clickCount: press });
-    await mouse.up({ clickCount: press });
-  }
-  await mouse.down({ clickCount: presses });
-  for (const to of path) {
-    await mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
-  }
-  await mouse.up({ clickCount: presses });
-  if (shift) {
-    await keyboard.up(SHIFT_KEY);
+  // Whatever fails on the way, neither the key nor the button stays held
+  // for the tests that follow.
+  try {
+    if (shift) {
+      await keyboard.down(SHIFT_KEY);
+    }
+    for (let press = SINGLE_PRESS; press < presses; press += 1) {
+      await mouse.down({ clickCount: press });
+      await mouse.up({ clickCount: press });
+    }
+    await mouse.down({ clickCount: presses });
+    for (const to of path) {
+      await mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
+    }
+  } finally {
+    await mouse.up({ clickCount: presses });
+    if (shift) {
+      await keyboard.up(SHIFT_KEY);
+    }
   }
 };
 

@@ -155,15 +155,18 @@ function caretFrom(at: WindowPoint): Range | undefined {
 }
 
 /**
- * Keeps a selection drawn with the mouse from the text of `layer` to its
- * words: over empty paper of the layer, where most engines would let it
- * jump to the end of the page, it stays with the word the pointer reached
- * last, and grows again once the pointer reaches a word. Nothing is guessed
- * from where the words lie on the page: which word a point on empty paper
- * belongs to has no one answer. Where the selection begins is held here
- * from the press on, as an engine forgets it once the selection is changed
- * for it. `words` gives the words of the layer as they are placed now.
- * Returns what stops it.
+ * Keeps a selection drawn with the mouse from the text of `layer` to the
+ * words of the pages: anywhere but over a word, where most engines would
+ * let it jump to the end of a page, it stays with the word the pointer
+ * reached last, and grows again once the pointer reaches a word, of this
+ * page or another. Nothing is guessed from where the words lie on the
+ * page: which word a point on empty paper belongs to has no one answer.
+ * Only along the line of the word reached last, the words the pointer has
+ * passed beside count as passed over, as a pointer moved fast is told of
+ * at few places on its way. Where the selection begins and ends is held
+ * here from the press on and the engine is not asked, as an engine forgets
+ * where it began once the selection is changed for it. `words` gives the
+ * words of the layer as they are placed now. Returns what stops it.
  *
  * | What happens                                  | The selection              |
  * | --------------------------------------------- | -------------------------- |
@@ -181,6 +184,8 @@ function caretFrom(at: WindowPoint): Range | undefined {
  * | pressed with Shift held on empty paper        | as it was                  |
  * | pressed with Shift held, nothing begun in the | as the engine draws it     |
  * | layer before                                  |                            |
+ * | pressed with Ctrl or Meta held                | as without: never several  |
+ * |                                               | selections at once         |
  * | pressed once within selected text             | as the engine leaves it: a |
  * |                                               | click, or the text dragged |
  * | pressed once at the very edge of what is      | as the engine draws it:    |
@@ -188,18 +193,24 @@ function caretFrom(at: WindowPoint): Range | undefined {
  * |                                               | whether that is within     |
  * | pressed and let go on empty paper, once or    | nothing selected           |
  * | more                                          |                            |
- * | the pointer moved over a word                 | ends where the pointer     |
- * |                                               | falls in that word         |
- * | moved onto empty paper beside the word        | ends with that word, on    |
- * | reached last, on its height                   | the side the pointer is    |
+ * | the pointer moved over a word, of this page   | ends where the pointer     |
+ * | or another                                    | falls in that word         |
+ * | moved onto empty paper beside the word        | ends with the last word of |
+ * | reached last, on its height                   | its line beginning before  |
+ * |                                               | the pointer, or the first  |
+ * |                                               | ending after it            |
+ * | the same beside a word of another page        | ends with that word alone, |
+ * |                                               | on the side the pointer is |
  * | moved onto empty paper anywhere else, as      | ends where it ended in     |
  * | above or below that word, or aslant from it   | that word                  |
  * | moved on over empty paper, however far        | as it was: no word is      |
  * |                                               | guessed                    |
- * | moved off the layer, or over what covers it   | ends where the engine ends |
- * | there                                         | it                         |
- * | the view scrolled under a resting pointer     | as the engine draws it,    |
- * |                                               | until the pointer moves    |
+ * | moved off the pages, between two of them, or  | as it was                  |
+ * | over what covers a page there                 |                            |
+ * | pressed on empty paper, moved anywhere but    | nothing selected           |
+ * | over a word                                   |                            |
+ * | the view scrolled under a resting pointer     | nothing is put right until |
+ * |                                               | the pointer moves          |
  * | a selection begun elsewhere drawn over it     | as the engine draws it     |
  * | another button pressed or let go meanwhile    | drawn on as before         |
  * | the button let go where no event tells, as    | no longer drawn as the     |
@@ -224,10 +235,9 @@ export function keepSelectionToWords(
   let held: Range | undefined;
   let begunOnPaper = false;
   // Where the selection ends: where the pointer fell last in a word, which
-  // is the word reached last. Off the layer, only the engine tells.
+  // is the word reached last, of this page or another.
   let end: Range | undefined;
   let reached: Element | undefined;
-  let endByEngine = false;
   let frame: number | undefined;
 
   /** The text of each word of the layer, in the order the page is read. */
@@ -246,12 +256,36 @@ export function keepSelectionToWords(
     return range;
   };
 
-  /** The start of `word`, or its end: nothing selected there. */
+  /** The start of `word`, a word of any page, or its end: nothing selected there. */
   const edgeOf = (word: Element, atStart: boolean): Range | undefined => {
-    const index = spans().indexOf(word);
-    const range = rangeOver(index, index);
-    range?.collapse(atStart);
-    return range;
+    const text = word.firstChild;
+    return text === null
+      ? undefined
+      : caretRange(text, atStart ? 0 : (text.textContent?.length ?? 0));
+  };
+
+  /**
+   * Where a selection ends on empty paper at `at`, beside `word` and on
+   * its height: with the last word of its line that begins before `at`, or
+   * with the first that ends after it, as if the pointer had passed over
+   * every word between. Nothing anywhere else, and nothing beyond the line:
+   * a word of another page has no line known here, and stands alone.
+   */
+  const besideOnLine = (word: Element, at: WindowPoint): Range | undefined => {
+    const box = word.getBoundingClientRect();
+    if (at.y < box.top || at.y > box.bottom || (at.x >= box.left && at.x <= box.right)) {
+      return undefined;
+    }
+    const all = spans();
+    const placed = words();
+    const line = placed[all.indexOf(word)]?.line;
+    const row = line === undefined ? [word] : all.filter((_, each) => placed[each]?.line === line);
+    if (at.x > box.right) {
+      const last = row.findLast((each) => each.getBoundingClientRect().left <= at.x);
+      return last === undefined ? undefined : edgeOf(last, false);
+    }
+    const first = row.find((each) => each.getBoundingClientRect().right >= at.x);
+    return first === undefined ? undefined : edgeOf(first, true);
   };
 
   /**
@@ -267,20 +301,18 @@ export function keepSelectionToWords(
     return edgeOf(word, at.x < box.left + box.width / 2);
   };
 
-  /** What of the layer is seen at `at`: nothing where it is covered there. */
-  const under = (at: WindowPoint): Element | undefined => {
-    const found = document.elementFromPoint(at.x, at.y);
-    return found !== null && layer.contains(found) ? found : undefined;
-  };
+  /** The word seen at `at`, of this page or another: none where one is covered. */
+  const wordAt = (at: WindowPoint): Element | undefined =>
+    document.elementFromPoint(at.x, at.y)?.closest(wordClass) ?? undefined;
 
   /**
-   * Whether `range` still stands in text `within`: where a word of the
-   * layer it stood in is taken away, it moves out of the words, to the
+   * Whether `range` still stands in the text of a page: where a word of
+   * the layer it stood in is taken away, it moves out of the words, to the
    * layer itself.
    */
-  const stands = (range: Range, within: Node): boolean =>
+  const stands = (range: Range): boolean =>
     [range.startContainer, range.endContainer].every(
-      (node) => node !== layer && within.contains(node),
+      (node) => node !== layer && document.contains(node),
     );
 
   /** Draws the selection from what is held to where it ends. */
@@ -290,19 +322,15 @@ export function keepSelectionToWords(
       return;
     }
     if (held === undefined) {
-      if (begunOnPaper && !endByEngine) {
+      if (begunOnPaper) {
         selection.removeAllRanges();
       }
       return;
     }
-    if (!stands(held, layer)) {
+    if (!stands(held)) {
       return;
     }
-    const focus = selection.focusNode;
-    const told = focus === null ? undefined : caretRange(focus, selection.focusOffset);
-    // It may end on another page, as where it ended before a press with
-    // Shift held.
-    const to = endByEngine ? told : end !== undefined && stands(end, document) ? end : undefined;
+    const to = end !== undefined && stands(end) ? end : undefined;
     const before = to !== undefined && to.compareBoundaryPoints(Range.START_TO_START, held) < 0;
     const after = to !== undefined && to.compareBoundaryPoints(Range.END_TO_END, held) > 0;
     const from = before ? held.endContainer : held.startContainer;
@@ -327,23 +355,16 @@ export function keepSelectionToWords(
 
   /** Takes where the selection ends from where the pointer stands, at `at`. */
   const follow = (at: WindowPoint): void => {
-    const found = under(at);
-    const word = found?.closest(wordClass) ?? null;
-    endByEngine = found === undefined;
-    if (word !== null) {
+    const word = wordAt(at);
+    if (word !== undefined) {
       end = caretIn(word, at) ?? end;
       reached = word;
       if (held === undefined && begunOnPaper) {
         held = end?.cloneRange();
       }
-    } else if (found !== undefined && reached !== undefined) {
-      // Beside the word reached last, on its height, the selection takes it
-      // whole on that side; anywhere else, it stays where it ended.
-      const box = reached.getBoundingClientRect();
-      const onItsHeight = at.y >= box.top && at.y <= box.bottom;
-      if (onItsHeight && (at.x < box.left || at.x > box.right)) {
-        end = edgeOf(reached, at.x < box.left) ?? end;
-      }
+    } else if (reached !== undefined) {
+      // Anywhere but beside the word reached last, it stays where it ended.
+      end = besideOnLine(reached, at) ?? end;
     }
     afterTheEngine();
   };
@@ -368,8 +389,8 @@ export function keepSelectionToWords(
       end = focus === null ? undefined : caretRange(focus, selection.focusOffset);
       return true;
     }
-    const word = under(at)?.closest(wordClass) ?? null;
-    if (word === null) {
+    const word = wordAt(at);
+    if (word === undefined) {
       begunOnPaper = true;
       return true;
     }

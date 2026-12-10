@@ -37,6 +37,18 @@
 // | drawn on, also to another line          | pointer                         |
 // | a press within selected text, however   | as the engine leaves it:        |
 // | the pointer moves                       | nothing selected, or as it was  |
+// | drawn fast along a line, the pointer    | the words of that line between  |
+// | told of beside a word, never in it      | taken as passed over, none of   |
+// |                                         | another line                    |
+// | drawn off the page, between two pages,  | as it was                       |
+// | or over the paper of the next           |                                 |
+// | drawn on to a word of the next page     | ending in that word             |
+// | drawn from empty paper to the paper of  | nothing selected                |
+// | the next page                           |                                 |
+// | no place in a word told by the engine   | whole words, by the nearer side |
+// | another button pressed and let go while | drawn on as before              |
+// | drawing                                 |                                 |
+// | the layer taken away while drawing      | left as it is                   |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended, or      |                                 |
 // | after the window was left               |                                 |
@@ -47,6 +59,8 @@ import '#lib/styles/base.css';
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
+
+import type { ElementPoint } from '../../../../tools/browser-commands.ts';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
@@ -74,34 +88,34 @@ const TEXT: PageText = {
   ],
 };
 
-let target: HTMLElement | undefined;
-let component: ReturnType<typeof mount> | undefined;
+/** How far a page of the tests lies below the one before it, in pixels. */
+const PAGE_GAP = 20;
 
-/** Takes the page of the tests away, and what is selected with it. */
+/** The pages of a test, top to bottom, each with the layer over it. */
+const pages: { readonly page: HTMLElement; readonly layer: ReturnType<typeof mount> }[] = [];
+
+/** Takes the pages of the tests away, and what is selected with them. */
 function clear(): void {
-  if (component !== undefined) {
-    void unmount(component);
-    component = undefined;
+  for (const { page, layer } of pages.splice(0)) {
+    void unmount(layer);
+    page.remove();
   }
-  target?.remove();
-  target = undefined;
   window.getSelection()?.removeAllRanges();
 }
 
 /**
- * Lays the text of the tests over a page shown `scale` pixels to a point,
- * once its words are measured in the font of the layer. The page drawn
- * before is taken away: there is only ever one, the one a test draws over.
+ * Lays the text of the tests over one more page, shown `scale` pixels to a
+ * point and below the pages there are, once its words are measured in the
+ * font of the layer.
  */
-async function draw(scale: number): Promise<HTMLElement> {
-  clear();
+async function drawBelow(scale: number): Promise<HTMLElement> {
   const page = document.createElement('div');
-  target = page;
   page.style.position = 'relative';
   page.style.width = `${String(PAGE.width * scale)}px`;
   page.style.height = `${String(PAGE.height * scale)}px`;
+  page.style.marginTop = `${String(pages.length > 0 ? PAGE_GAP : 0)}px`;
   document.body.append(page);
-  component = mount(TextLayer, { target: page, props: { text: TEXT, scale } });
+  pages.push({ page, layer: mount(TextLayer, { target: page, props: { text: TEXT, scale } }) });
   flushSync();
   // The words are measured once the font is loaded: the first is then as
   // wide as printed.
@@ -110,6 +124,15 @@ async function draw(scale: number): Promise<HTMLElement> {
     .poll(() => Math.abs((boxes(page)[0]?.width ?? 0) - first * scale))
     .toBeLessThan(SUBPIXEL);
   return page;
+}
+
+/**
+ * Lays the text of the tests over a page of its own ([`drawBelow`]): the
+ * pages drawn before are taken away, so that a test draws over its own.
+ */
+async function draw(scale: number): Promise<HTMLElement> {
+  clear();
+  return drawBelow(scale);
 }
 
 /** Each word of the layer with its box, relative to the page. */
@@ -181,8 +204,8 @@ describe('the text laid over a drawn page', () => {
    */
   async function drawOver(
     page: HTMLElement,
-    from: { x: number; y: number },
-    path: { x: number; y: number }[],
+    from: ElementPoint,
+    path: ElementPoint[],
     presses?: number,
     shift?: boolean,
   ): Promise<string> {
@@ -193,8 +216,8 @@ describe('the text laid over a drawn page', () => {
 
   /** Draws a selection over a page of its own: [`drawOver`]. */
   async function drawSelection(
-    from: { x: number; y: number },
-    path: { x: number; y: number }[],
+    from: ElementPoint,
+    path: ElementPoint[],
     presses?: number,
   ): Promise<string> {
     return drawOver(await draw(1), from, path, presses);
@@ -224,6 +247,35 @@ describe('the text laid over a drawn page', () => {
   const IN_TOTAL = { x: 40, y: 46 };
   const RIGHT_OF_SECOND_LINE = { x: 250, y: 46 };
   const BELOW_THE_TEXT = { x: 200, y: 120 };
+  // Below the page: between it and the next, where there is one.
+  const BELOW_THE_PAGE = { x: 150, y: PAGE.height + PAGE_GAP / 2 };
+  // Near the start of the first word of the first line, and near the end
+  // of its last.
+  const NEAR_START_OF_INVOICE = { x: 25, y: 26 };
+  const NEAR_END_OF_4711 = { x: 103, y: 26 };
+
+  /** A point of a page as it lies on the page below it, from the upper one. */
+  const onNextPage = (point: ElementPoint): ElementPoint => ({
+    x: point.x,
+    y: point.y + PAGE.height + PAGE_GAP,
+  });
+
+  // The buttons a mouse holds, as its events count them, and the right one
+  // as an event names it.
+  const NONE_HELD = 0;
+  const LEFT_HELD = 1;
+  const BOTH_HELD = 3;
+  const RIGHT_BUTTON = 2;
+
+  /** What an event of the mouse at a point of a page at `origin` is made with. */
+  const mouseOver =
+    (origin: DOMRect) =>
+    (point: ElementPoint, buttons: number): MouseEventInit => ({
+      bubbles: true,
+      clientX: origin.left + point.x,
+      clientY: origin.top + point.y,
+      buttons,
+    });
 
   it('ends a selection drawn a little past a word with that word', async () => {
     const drawn = await drawSelection(IN_INVOICE, [BETWEEN_THE_WORDS]);
@@ -347,24 +399,117 @@ describe('the text laid over a drawn page', () => {
       throw new Error('the page of the test has no word');
     }
     // A press that never ended, as the button let go outside the window.
-    const at = (point: { x: number; y: number }, buttons: number): MouseEventInit => ({
-      bubbles: true,
-      clientX: origin.left + point.x,
-      clientY: origin.top + point.y,
-      buttons,
-    });
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
+    const at = mouseOver(origin);
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
     expect(await selected()).toBe('');
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 0)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, NONE_HELD)));
     expect(await selected()).toBe('');
     // The same press, the window left meanwhile: no longer drawn either.
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
     window.dispatchEvent(new Event('blur'));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 1)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
     expect(await selected()).toBe('');
     // The same press, the button held as the pointer moves: drawn on.
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 1)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('draws a selection on as another button is pressed and let go meanwhile', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    const right = { button: RIGHT_BUTTON };
+    first.dispatchEvent(new MouseEvent('mousedown', { ...at(IN_INVOICE, BOTH_HELD), ...right }));
+    window.dispatchEvent(new MouseEvent('mouseup', { ...at(IN_INVOICE, LEFT_HELD), ...right }));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('leaves the selection as it is once the layer is taken away while drawing', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    clear();
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, LEFT_HELD)));
+    expect(await selected()).toBe('');
+  });
+
+  it('takes the words of a line as passed over that a pointer moved fast is told of beside', async () => {
+    const page = await draw(1);
+    const [first, second] = page.querySelectorAll(`.${WORD_CLASS}`);
+    if (first === undefined || second === undefined) {
+      throw new Error('the page of the test has too few words');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    // Told of in the first word, then far right of the line: never in the
+    // second.
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)));
+    expect((await selected()).trim()).toMatch(/ice 4711$/u);
+    // And back, nothing selected before: told of in the second word, then
+    // left of the line.
+    window.getSelection()?.removeAllRanges();
+    second.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, LEFT_HELD)));
+    expect((await selected()).trim()).toMatch(/^Invoice 4\d{0,2}$/u);
+    // Told of right of the line, but on the height of the next: no word of
+    // another line is taken.
+    window.getSelection()?.removeAllRanges();
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_SECOND_LINE, LEFT_HELD)));
+    expect(await selected()).toBe('');
+  });
+
+  it('leaves a selection as it was as it is drawn off the page', async () => {
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, BELOW_THE_PAGE]);
+    expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
+    expect(drawn).not.toContain('Total');
+  });
+
+  it('leaves a selection as it was between two pages and over the paper of the next', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    const between = await drawOver(page, IN_INVOICE, [IN_4711, BELOW_THE_PAGE]);
+    expect(between.trim()).toMatch(/ice 4\d{0,2}$/u);
+    const onNext = await drawOver(page, IN_INVOICE, [IN_4711, onNextPage(BELOW_THE_TEXT)]);
+    expect(onNext.trim()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('draws a selection on to a word of the next page', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    const drawn = await drawOver(page, IN_INVOICE, [IN_4711, onNextPage(IN_TOTAL)]);
+    expect(drawn).toMatch(/ice 4711\nTotal\n\nEUR\s+Invoice 4711\nTo\w*$/u);
+  });
+
+  it('selects nothing drawn from empty paper to the paper of the next page', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    expect(await drawOver(page, RIGHT_OF_FIRST_LINE, [onNextPage(BELOW_THE_TEXT)])).toBe('');
+  });
+
+  it('begins and ends a selection with whole words where the engine tells no place in a word', async () => {
+    const told = ['caretPositionFromPoint', 'caretRangeFromPoint'] as const;
+    for (const way of told) {
+      Object.defineProperty(document, way, { value: undefined, configurable: true });
+    }
+    try {
+      const drawn = await drawSelection(NEAR_START_OF_INVOICE, [NEAR_END_OF_4711]);
+      expect(drawn).toBe('Invoice 4711');
+    } finally {
+      for (const way of told) {
+        Reflect.deleteProperty(document, way);
+      }
+    }
   });
 });
