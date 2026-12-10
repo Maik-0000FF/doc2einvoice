@@ -20,7 +20,11 @@
 // | drawn past, then back over the paper    | taken back with the pointer     |
 // | drawn on over the paper, far from the   | as it was: ending with the word |
 // | word reached last                       | reached last                    |
-// | drawn off a word to the paper above it  | ending where it ended in it     |
+// | drawn off a word to the paper above it, | ending where it ended in it     |
+// | or aslant below its line                |                                 |
+// | a word pressed with Shift held          | drawn on to it from where the   |
+// |                                         | selection began                 |
+// | empty paper pressed with Shift held     | as it was                       |
 // | a click on empty paper                  | nothing selected                |
 // | drawn from empty paper over empty paper | nothing selected                |
 // | drawn from empty paper onto words       | beginning with the first word   |
@@ -34,7 +38,8 @@
 // | a press within selected text, however   | as the engine leaves it:        |
 // | the pointer moves                       | nothing selected, or as it was  |
 // | the pointer moved with no button held   | as it was                       |
-// | after a press that never ended          |                                 |
+// | after a press that never ended, or      |                                 |
+// | after the window was left               |                                 |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -43,13 +48,10 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
 
-// Only what the commands are called with: the commands themselves run
-// outside the browser.
-import type {} from '../../../../tools/browser-commands.ts';
-
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { SUBPIXEL } from './layout-testing.ts';
+import { WORD_CLASS } from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
 
 /** A page of the tests, in points. */
@@ -113,7 +115,7 @@ async function draw(scale: number): Promise<HTMLElement> {
 /** Each word of the layer with its box, relative to the page. */
 function boxes(page: HTMLElement): { text: string; left: number; top: number; width: number }[] {
   const origin = page.getBoundingClientRect();
-  return [...page.querySelectorAll<HTMLElement>('.text-layer__word')].map((span) => {
+  return [...page.querySelectorAll<HTMLElement>(`.${WORD_CLASS}`)].map((span) => {
     const box = span.getBoundingClientRect();
     return {
       text: span.textContent,
@@ -158,6 +160,9 @@ describe('the text laid over a drawn page', () => {
   /** The class that lets a test find the page to draw a selection over. */
   const PAGE_OF_THE_TEST = 'page-of-the-test';
 
+  /** The button pressed once where a selection begins. */
+  const SINGLE_CLICK = 1;
+
   /** The button pressed twice where a selection begins: a double click. */
   const DOUBLE_CLICK = 2;
 
@@ -179,9 +184,10 @@ describe('the text laid over a drawn page', () => {
     from: { x: number; y: number },
     path: { x: number; y: number }[],
     presses?: number,
+    shift?: boolean,
   ): Promise<string> {
     page.classList.add(PAGE_OF_THE_TEST);
-    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path, presses);
+    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path, presses, shift);
     return selected();
   }
 
@@ -200,6 +206,13 @@ describe('the text laid over a drawn page', () => {
   // told by how they begin and end.
   const IN_INVOICE = { x: 50, y: 26 };
   const IN_4711 = { x: 97, y: 26 };
+  // A pixel on from there, within the same word.
+  const A_PIXEL_ON_IN_4711 = { x: 98, y: 26 };
+  // The paper above that word; and between the first line and the second,
+  // the paper below it and the paper left of there: aslant from the word.
+  const ABOVE_4711 = { x: 97, y: 5 };
+  const BELOW_4711 = { x: 97, y: 36 };
+  const BELOW_LEFT_OF_4711 = { x: 85, y: 36 };
   // The paper of that line: left of it, between its words, right of it.
   const LEFT_OF_FIRST_LINE = { x: 5, y: 26 };
   const BETWEEN_THE_WORDS = { x: 85, y: 26 };
@@ -247,8 +260,27 @@ describe('the text laid over a drawn page', () => {
   });
 
   it('ends a selection drawn off a word to the paper above it where it ended in the word', async () => {
-    const drawn = await drawSelection(IN_INVOICE, [IN_4711, { x: IN_4711.x, y: ABOVE_THE_TEXT.y }]);
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, ABOVE_4711]);
     expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('ends a selection drawn off a word aslant, below its line, where it ended in the word', async () => {
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, BELOW_4711, BELOW_LEFT_OF_4711]);
+    expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('draws a selection on to a word pressed with Shift held', async () => {
+    const page = await draw(1);
+    await drawOver(page, IN_INVOICE, [BETWEEN_THE_WORDS]);
+    const drawn = await drawOver(page, IN_TOTAL, [], SINGLE_CLICK, true);
+    expect(drawn).toMatch(/ice 4711\nTo\w*$/u);
+  });
+
+  it('leaves a selection as it was with Shift held and empty paper pressed', async () => {
+    const page = await draw(1);
+    const drawn = await drawOver(page, IN_INVOICE, [BETWEEN_THE_WORDS]);
+    expect(drawn.trim()).toMatch(/ice$/u);
+    expect(await drawOver(page, BELOW_THE_TEXT, [], SINGLE_CLICK, true)).toBe(drawn);
   });
 
   it('selects nothing with a click on empty paper', async () => {
@@ -300,10 +332,9 @@ describe('the text laid over a drawn page', () => {
     // Moved less than it takes to drag the text away, to another point or
     // back to the one pressed: the engines leave it selected or take it as a
     // click, and nothing else is selected for them.
-    const beside = { x: IN_4711.x + 1, y: IN_4711.y };
-    expect(['', drawn]).toContain(await drawOver(page, IN_4711, [beside]));
+    expect(['', drawn]).toContain(await drawOver(page, IN_4711, [A_PIXEL_ON_IN_4711]));
     await drawOver(page, IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
-    expect(['', drawn]).toContain(await drawOver(page, IN_4711, [beside, IN_4711]));
+    expect(['', drawn]).toContain(await drawOver(page, IN_4711, [A_PIXEL_ON_IN_4711, IN_4711]));
     await drawOver(page, IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
     expect(await drawOver(page, IN_4711, [])).toBe('');
   });
@@ -311,7 +342,7 @@ describe('the text laid over a drawn page', () => {
   it('leaves the selection as the pointer moves with no button held', async () => {
     const page = await draw(1);
     const origin = page.getBoundingClientRect();
-    const first = page.querySelector('.text-layer__word');
+    const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
       throw new Error('the page of the test has no word');
     }
@@ -325,6 +356,11 @@ describe('the text laid over a drawn page', () => {
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
     expect(await selected()).toBe('');
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 0)));
+    expect(await selected()).toBe('');
+    // The same press, the window left meanwhile: no longer drawn either.
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 1)));
     expect(await selected()).toBe('');
     // The same press, the button held as the pointer moves: drawn on.
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));

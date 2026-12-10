@@ -16,6 +16,9 @@ export interface ElementPoint {
 /** How many moves the pointer makes on its way, as a hand moving it does. */
 const DRAG_MOVES = 10;
 
+/** The key that draws a selection on from where it began, as the browser names it. */
+const SHIFT_KEY = 'Shift';
+
 /** The button pressed once before a selection is drawn: an ordinary drag. */
 const SINGLE_PRESS = 1;
 
@@ -24,17 +27,27 @@ const SINGLE_PRESS = 1;
  * finds in the page of the test, moves on through each point of `path`
  * within it, button held, and lets go at the last. With `presses` above
  * one, the button is clicked there before, so that the press held counts
- * as the last of a double or triple click.
+ * as the last of a double or triple click. With `shift`, the Shift key is
+ * held from before the press until the button is let go.
  */
 export const pointerDrag: BrowserCommand<
-  [selector: string, from: ElementPoint, path: readonly ElementPoint[], presses?: number]
-> = async (context, selector, from, path, presses = SINGLE_PRESS) => {
+  [
+    selector: string,
+    from: ElementPoint,
+    path: readonly ElementPoint[],
+    presses?: number,
+    shift?: boolean,
+  ]
+> = async (context, selector, from, path, presses = SINGLE_PRESS, shift = false) => {
   const box = await context.iframe.locator(selector).first().boundingBox();
   if (box === null) {
     throw new Error(`nothing to drag over: ${selector}`);
   }
-  const { mouse } = context.page;
+  const { mouse, keyboard } = context.page;
   await mouse.move(box.x + from.x, box.y + from.y);
+  if (shift) {
+    await keyboard.down(SHIFT_KEY);
+  }
   for (let press = SINGLE_PRESS; press < presses; press += 1) {
     await mouse.down({ clickCount: press });
     await mouse.up({ clickCount: press });
@@ -44,6 +57,9 @@ export const pointerDrag: BrowserCommand<
     await mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
   }
   await mouse.up({ clickCount: presses });
+  if (shift) {
+    await keyboard.up(SHIFT_KEY);
+  }
 };
 
 declare module 'vitest/browser' {
@@ -53,6 +69,7 @@ declare module 'vitest/browser' {
       from: ElementPoint,
       path: readonly ElementPoint[],
       presses?: number,
+      shift?: boolean,
     ) => Promise<void>;
   }
 }
