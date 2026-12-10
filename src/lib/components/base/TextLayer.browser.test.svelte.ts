@@ -52,6 +52,14 @@
 // | no place in a word told by the engine   | whole words, by the nearer side |
 // | another button pressed and let go while | drawn on as before              |
 // | drawing                                 |                                 |
+// | the view scrolling on under a pointer   | drawn on over what comes to lie |
+// | held past its edge                      | under the pointer               |
+// | a word passed over that something       | not taken                       |
+// | covers                                  |                                 |
+// | a key pressed while drawing: a modifier | drawn on as before; no further  |
+// | or another                              | after another                   |
+// | empty paper pressed with Shift held, a  | as it was                       |
+// | selection ending in a gap               |                                 |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended, or      |                                 |
 // | after the window was left               |                                 |
@@ -68,7 +76,13 @@ import type { ElementPoint } from '../../../../tools/browser-commands.ts';
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { SUBPIXEL } from './layout-testing.ts';
-import { SECONDARY_BUTTON } from './pointer.ts';
+import {
+  DOUBLE_CLICK,
+  MAIN_BUTTON_HELD,
+  SECONDARY_BUTTON,
+  SINGLE_CLICK,
+  TRIPLE_CLICK,
+} from './pointer.ts';
 import { WORD_CLASS } from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
 
@@ -92,6 +106,26 @@ const TEXT: PageText = {
   ],
 };
 
+/** How far the lines of the long page of the tests lie apart, in points. */
+const LONG_LINE_PITCH = 20;
+
+/** How many lines the long page has: more than any window shows at once. */
+const LONG_LINES = 300;
+
+/** The word a line of the long page consists of, by the number of the line. */
+const longWord = (line: number): string => `line${String(line)}.`;
+
+/** A page of one word to a line, much higher than the window. */
+const LONG_TEXT: PageText = {
+  lines: Array.from({ length: LONG_LINES }, (_, line) => ({
+    words: [word(longWord(line), 20, 20 + line * LONG_LINE_PITCH, 60)],
+    endsBlock: false,
+  })),
+};
+
+/** How high the long page is, in points. */
+const LONG_HEIGHT = (LONG_LINES + 2) * LONG_LINE_PITCH;
+
 /** How far a page of the tests lies below the one before it, in pixels. */
 const PAGE_GAP = 20;
 
@@ -108,22 +142,27 @@ function clear(): void {
 }
 
 /**
- * Lays the text of the tests over one more page, shown `scale` pixels to a
- * point and below the pages there are, once its words are measured in the
- * font of the layer.
+ * Lays `text`, the text of the tests unless another is given, over one
+ * more page, `height` points high, shown `scale` pixels to a point and
+ * below the pages there are, once its words are measured in the font of
+ * the layer.
  */
-async function drawBelow(scale: number): Promise<HTMLElement> {
+async function drawBelow(
+  scale: number,
+  text: PageText = TEXT,
+  height: number = PAGE.height,
+): Promise<HTMLElement> {
   const page = document.createElement('div');
   page.style.position = 'relative';
   page.style.width = `${String(PAGE.width * scale)}px`;
-  page.style.height = `${String(PAGE.height * scale)}px`;
+  page.style.height = `${String(height * scale)}px`;
   page.style.marginTop = `${String(pages.length > 0 ? PAGE_GAP : 0)}px`;
   document.body.append(page);
-  pages.push({ page, layer: mount(TextLayer, { target: page, props: { text: TEXT, scale } }) });
+  pages.push({ page, layer: mount(TextLayer, { target: page, props: { text, scale } }) });
   flushSync();
   // The words are measured once the font is loaded: the first is then as
   // wide as printed.
-  const first = TEXT.lines[0]?.words[0]?.width ?? 0;
+  const first = text.lines[0]?.words[0]?.width ?? 0;
   await expect
     .poll(() => Math.abs((boxes(page)[0]?.width ?? 0) - first * scale))
     .toBeLessThan(SUBPIXEL);
@@ -187,9 +226,6 @@ describe('the text laid over a drawn page', () => {
   /** The class that lets a test find the page to draw a selection over. */
   const PAGE_OF_THE_TEST = 'page-of-the-test';
 
-  /** The button pressed once where a selection begins. */
-  const SINGLE_CLICK = 1;
-
   /**
    * How long the pointer rests in a test, in milliseconds: longer than an
    * engine waits before it draws a selection on by itself under a pointer
@@ -197,17 +233,20 @@ describe('the text laid over a drawn page', () => {
    */
   const REST_MS = 200;
 
+  /** How far past the lower edge of the window a test holds the pointer, in pixels. */
+  const PAST_THE_EDGE = 30;
+
+  /** How long a test gives an engine to scroll on under a resting pointer, in milliseconds. */
+  const SCROLLING_MS = 8000;
+
+  // Within the word of the first line of the long page.
+  const IN_FIRST_LONG_WORD = { x: 40, y: 26 };
+
   /** How often a test looks at what is selected while the pointer rests. */
   const RESTS = 5;
 
   /** How high a test makes the document so that it scrolls, in pixels. */
   const SCROLLING_HEIGHT = 4000;
-
-  /** The button pressed twice where a selection begins: a double click. */
-  const DOUBLE_CLICK = 2;
-
-  /** Pressed three times: a triple click. */
-  const TRIPLE_CLICK = 3;
 
   /** What is selected once the selection is put right, before the next frame. */
   async function selected(): Promise<string> {
@@ -279,10 +318,16 @@ describe('the text laid over a drawn page', () => {
     y: point.y + PAGE.height + PAGE_GAP,
   });
 
-  // The buttons a mouse holds, as its events count them.
+  // The buttons a mouse holds, as its events count them: none, the main
+  // one, and the main one with the secondary.
   const NONE_HELD = 0;
-  const LEFT_HELD = 1;
-  const BOTH_HELD = 3;
+  const LEFT_HELD = MAIN_BUTTON_HELD;
+  const SECONDARY_BUTTON_HELD = 2;
+  const BOTH_HELD = MAIN_BUTTON_HELD + SECONDARY_BUTTON_HELD;
+
+  // What covers the second word of the first line in a test, and a little
+  // of the paper around it, in pixels from the top left corner of the page.
+  const OVER_4711 = { left: 86, top: 16, width: 24, height: 20 };
 
   /** What an event of the mouse at a point of a page at `origin` is made with. */
   const mouseOver =
@@ -432,6 +477,61 @@ describe('the text laid over a drawn page', () => {
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
   });
 
+  it('takes no word passed over that something covers', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const cover = document.createElement('div');
+    cover.style.position = 'absolute';
+    for (const side of ['left', 'top', 'width', 'height'] as const) {
+      cover.style[side] = `${String(OVER_4711[side])}px`;
+    }
+    page.append(cover);
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)));
+    const drawn = await selected();
+    expect(drawn.trim()).toMatch(/ice$/u);
+    expect(drawn).not.toContain('4711');
+  });
+
+  it('draws a selection no further once a key is pressed that is no modifier', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    // A press whose end the window is not told of, as with a menu of the
+    // system open: a modifier pressed changes nothing of it.
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+    // Everything selected with the keys then stays selected.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+    window.getSelection()?.selectAllChildren(page);
+    const all = await selected();
+    expect(all).toContain('EUR');
+    expect(await selected()).toBe(all);
+  });
+
+  it('leaves a selection that ends in a gap as it was with Shift held and empty paper pressed', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    const word = first?.firstChild ?? null;
+    const gap = first?.nextElementSibling?.firstChild ?? null;
+    if (word === null || gap === null) {
+      throw new Error('the page of the test has no word with a gap after it');
+    }
+    window.getSelection()?.setBaseAndExtent(word, 0, gap, gap.textContent?.length ?? 0);
+    const before = await selected();
+    expect(before.trim()).toBe('Invoice');
+    expect(await drawOver(page, BELOW_THE_TEXT, [], SINGLE_CLICK, true)).toBe(before);
+  });
+
   it('draws a selection on as another button is pressed and let go meanwhile', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
@@ -445,6 +545,33 @@ describe('the text laid over a drawn page', () => {
     window.dispatchEvent(new MouseEvent('mouseup', { ...at(IN_INVOICE, LEFT_HELD), ...right }));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('draws a selection on as the view scrolls under a pointer resting at its edge', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    page.classList.add(PAGE_OF_THE_TEST);
+    // The first line shown below the window before it scrolls, and a point
+    // past the lower edge of the window, where an engine scrolls on.
+    const below = Math.ceil(window.innerHeight / LONG_LINE_PITCH) + 1;
+    const pastTheEdge = { x: IN_FIRST_LONG_WORD.x, y: window.innerHeight + PAST_THE_EDGE };
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      [pastTheEdge],
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    try {
+      await expect
+        .poll(() => window.scrollY, { timeout: SCROLLING_MS })
+        .toBeGreaterThan(below * LONG_LINE_PITCH);
+      expect(await selected()).toContain(longWord(below));
+    } finally {
+      await commands.pointerRelease();
+      window.scrollTo(0, 0);
+    }
   });
 
   it('leaves a selection as it was while the pointer rests on empty paper, the button held', async () => {

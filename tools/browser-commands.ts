@@ -7,6 +7,8 @@
 
 import type { BrowserCommand, BrowserCommandContext } from 'vitest/node';
 
+import { SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
+
 /** A point within an element, in pixels from its top left corner. */
 export interface ElementPoint {
   readonly x: number;
@@ -18,9 +20,6 @@ const DRAG_MOVES = 10;
 
 /** The key that draws a selection on from where it began, as the browser names it. */
 const SHIFT_KEY = 'Shift';
-
-/** The button pressed once before a selection is drawn: an ordinary drag. */
-const SINGLE_PRESS = 1;
 
 /**
  * Lets go of the left button and of the Shift key, held or not: of the key
@@ -53,7 +52,7 @@ export const pointerDrag: BrowserCommand<
     shift?: boolean,
     held?: boolean,
   ]
-> = async (context, selector, from, path, presses = SINGLE_PRESS, shift = false, held = false) => {
+> = async (context, selector, from, path, presses = SINGLE_CLICK, shift = false, held = false) => {
   const box = await context.iframe.locator(selector).first().boundingBox();
   if (box === null) {
     throw new Error(`nothing to drag over: ${selector}`);
@@ -67,7 +66,7 @@ export const pointerDrag: BrowserCommand<
     if (shift) {
       await keyboard.down(SHIFT_KEY);
     }
-    for (let press = SINGLE_PRESS; press < presses; press += 1) {
+    for (let press = SINGLE_CLICK; press < presses; press += 1) {
       await mouse.down({ clickCount: press });
       await mouse.up({ clickCount: press });
     }

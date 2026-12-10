@@ -2,13 +2,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The buttons of a pointer, as `PointerEvent.button` and `MouseEvent.button`
-// count them: what drags, pages and clicks, and what asks for a context menu.
+// count them: what drags, pages and clicks, and what asks for a context menu;
+// and how its events count the buttons held and the presses in a row.
 
 /** The main button, usually the left: it drags, pages and clicks. */
 export const MAIN_BUTTON = 0;
 
 /** The secondary button, usually the right: it asks for a context menu. */
 export const SECONDARY_BUTTON = 2;
+
+/** The main button among those held, as `MouseEvent.buttons` counts them. */
+export const MAIN_BUTTON_HELD = 1;
+
+/** A press that follows no other: `MouseEvent.detail` of a single click. */
+export const SINGLE_CLICK = 1;
+
+/** The second press in a row, which selects a word. */
+export const DOUBLE_CLICK = 2;
+
+/** The third press in a row, which selects a line. */
+export const TRIPLE_CLICK = 3;
 
 /**
  * Whether a press asks for a context menu: the secondary button, or on
