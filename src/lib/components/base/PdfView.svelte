@@ -714,10 +714,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-shadow: var(--pdf-page-shadow);
   }
 
+  /* The drawn page is no part of a selection: one drawn over several pages
+     would lay its colour over each whole page between, and over its print.
+     Written both ways, as one engine knows the property by its own name
+     alone. */
   .pdf-view__image {
     display: block;
     width: 100%;
     height: 100%;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* Marks lie over the page and let every pointer through to it. */

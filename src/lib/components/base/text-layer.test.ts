@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
-import { measurerWhenLoaded, stretchOf, textPieces } from './text-layer.ts';
+import {
+  measurerWhenLoaded,
+  passedOver,
+  type PlacedWord,
+  stretchOf,
+  textPieces,
+} from './text-layer.ts';
 
 /** A word of the tests, its box in points. */
 const word = (text: string, left: number) => ({ text, left, top: 10, width: 20, height: 12 });
@@ -49,6 +55,7 @@ describe('textPieces', () => {
     expect(first).toEqual({
       kind: 'word',
       text: 'Invoice',
+      line: 0,
       left: 20,
       top: 20,
       width: 40,
@@ -107,5 +114,65 @@ describe('measurerWhenLoaded', () => {
     const drawn = vi.spyOn(document, 'createElement');
     await measurerWhenLoaded('Inter');
     expect(drawn).toHaveBeenCalledWith('canvas');
+  });
+});
+
+// The table of passedOver, row by row: two words of a line, each 20 wide
+// and 10 high, the first from 10 across, the second from 40, both from 10
+// down.
+describe('passedOver', () => {
+  const placed = (text: string, left: number): PlacedWord => ({
+    kind: 'word',
+    text,
+    line: 0,
+    left,
+    top: 10,
+    width: 20,
+    height: 10,
+  });
+  const WORDS = [placed('Invoice', 10), placed('4711', 40)];
+  const passed = (from: [number, number], to: [number, number]): number[] =>
+    passedOver(WORDS, { x: from[0], y: from[1] }, { x: to[0], y: to[1] }).map((each) => each.word);
+
+  it('passes over nothing on a page without words', () => {
+    expect(passedOver([], { x: 0, y: 0 }, { x: 90, y: 90 })).toEqual([]);
+  });
+
+  it('passes over the word a way begins or ends in, from where it begins or to its end', () => {
+    const [left] = passedOver(WORDS, { x: 15, y: 15 }, { x: 35, y: 15 });
+    expect(left?.word).toBe(0);
+    expect(left?.enters.x).toBeCloseTo(15, 0);
+    expect(left?.leaves.x).toBeCloseTo(30, 0);
+    const [entered] = passedOver(WORDS, { x: 5, y: 15 }, { x: 25, y: 15 });
+    expect(entered?.enters.x).toBeCloseTo(10, 0);
+    expect(entered?.leaves.x).toBeCloseTo(25, 0);
+  });
+
+  it('passes over a word a way goes through, and several in the order it enters them', () => {
+    expect(passed([5, 15], [35, 15])).toEqual([0]);
+    expect(passed([5, 15], [90, 15])).toEqual([0, 1]);
+    expect(passed([90, 15], [5, 15])).toEqual([1, 0]);
+    expect(passed([50, 2], [50, 40])).toEqual([1]);
+  });
+
+  it('keeps where a way enters and leaves a word just within it', () => {
+    const [through] = passedOver(WORDS, { x: 5, y: 15 }, { x: 35, y: 15 });
+    expect(through?.enters.x).toBeGreaterThan(10);
+    expect(through?.leaves.x).toBeLessThan(30);
+  });
+
+  it('passes over nothing past a word or through its corner alone', () => {
+    expect(passed([5, 5], [90, 5])).toEqual([]);
+    expect(passed([35, 2], [35, 40])).toEqual([]);
+    expect(passed([0, 20], [20, 0])).toEqual([]);
+  });
+
+  it('passes over a word along its very edge', () => {
+    expect(passed([5, 10], [35, 10])).toEqual([0]);
+  });
+
+  it('passes over the word a place is in on no way at all', () => {
+    expect(passed([15, 15], [15, 15])).toEqual([0]);
+    expect(passed([35, 15], [35, 15])).toEqual([]);
   });
 });
