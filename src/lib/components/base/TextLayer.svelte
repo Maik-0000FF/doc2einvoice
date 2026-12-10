@@ -48,6 +48,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const pieces = $derived(textPieces(text, scale));
 
+  // The words among them, the same for as long as the page is shown as it
+  // is: what is found for them in the layer is then found once.
+  const placed = $derived(pieces.filter((piece): piece is PlacedWord => piece.kind === 'word'));
+
   // How wide each word is written at the size it is measured at, in the
   // font of the layer, as it is read from the layer once it is drawn.
   let widthOf = $state<(word: string) => number>();
@@ -66,10 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kept = false;
     };
   }}
-  {@attach (layer: HTMLElement) =>
-    keepSelectionToWords(layer, () =>
-      pieces.filter((piece): piece is PlacedWord => piece.kind === 'word'),
-    )}
+  {@attach (layer: HTMLElement) => keepSelectionToWords(layer, () => placed)}
 >
   <!-- The pieces of a page never change order. -->
   {#each pieces as piece, index (index)}

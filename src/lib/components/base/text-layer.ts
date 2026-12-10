@@ -329,17 +329,28 @@ export function keepSelectionToWords(
   // Where the selection ends: where the pointer fell last in a word, of
   // this page or another, or where its way left the word passed last.
   let end: Range | undefined;
-  // Where the pointer was told of last, in the window, and where on the
-  // page it stood when it was followed last, from which its way goes on:
-  // the page may move under a pointer that rests.
+  // Where the pointer was told of last, in the window; where on the page
+  // it stood when it was followed last, from which its way goes on, as the
+  // page may move under a pointer that rests; and where on the page it was
+  // told of since, to be followed before the next frame.
   let pointer: Point | undefined;
   let told: Point | undefined;
+  let way: Point[] = [];
+  // The words of the layer as they were found in it last, for the words
+  // they were found for: asked for anew only once those change.
+  let found: { readonly of: readonly PlacedWord[]; readonly all: Element[] } | undefined;
   // What cuts off the page as it is seen: found when the button is pressed.
   let clipping: Element[] = [];
   let frame: number | undefined;
 
   /** The text of each word of the layer, in the order the page is read. */
-  const spans = (): Element[] => [...layer.querySelectorAll(wordClass)];
+  const spans = (): Element[] => {
+    const of = words();
+    if (found?.of !== of) {
+      found = { of, all: [...layer.querySelectorAll(wordClass)] };
+    }
+    return found.all;
+  };
 
   /** From the start of the word `first` to the end of the word `last`. */
   const rangeOver = (first: number, last: number): Range | undefined => {
@@ -435,9 +446,7 @@ export function keepSelectionToWords(
   const afterTheEngine = (): void => {
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
-      if (drawing && pointer !== undefined) {
-        track(pointer);
-      }
+      followWay();
       putRight();
       if (drawing) {
         afterTheEngine();
@@ -473,48 +482,93 @@ export function keepSelectionToWords(
     };
   };
 
-  /** Takes where the selection ends from where the pointer stands, at `pointed`. */
-  const track = (pointed: Point): void => {
-    pointer = pointed;
-    const at = whereSeen(pointed);
+  /**
+   * The word under `at`, a point of the window that is `here` on the page,
+   * and where `at` falls in it: none on empty paper or where the word is
+   * covered. The engine is asked as seldom as can be, as it looks through
+   * every word of every page each time: not at all over the empty paper of
+   * this page, which the boxes of its words tell.
+   */
+  const placeAt = (
+    at: Point,
+    here: Point,
+    box: DOMRect,
+  ): { readonly word: Element; readonly caret: Range | undefined } | undefined => {
+    const onThisPage = here.x >= 0 && here.y >= 0 && here.x <= box.width && here.y <= box.height;
+    const [stands] = onThisPage ? passedOver(words(), here, here) : [];
+    if (onThisPage && stands === undefined) {
+      return undefined;
+    }
+    const meant = spans()[stands?.word ?? -1];
+    const told = caretFrom(at);
+    if (meant !== undefined && told !== undefined && meant.contains(told.startContainer)) {
+      return { word: meant, caret: told };
+    }
+    // Another page, or a word the engine tells no place in: as it is seen.
     const word = wordAt(at);
+    return word === undefined || (meant !== undefined && word !== meant)
+      ? undefined
+      : { word, caret: caretIn(word, at) };
+  };
+
+  /** Takes note of where the pointer is told of, at `at` in the window. */
+  const tell = (at: Point): void => {
+    pointer = at;
+    const seen = whereSeen(at);
     const box = layer.getBoundingClientRect();
-    const onPage = (point: Point): Point => ({
-      x: point.x - box.left,
-      y: point.y - box.top,
-    });
+    way.push({ x: seen.x - box.left, y: seen.y - box.top });
+    afterTheEngine();
+  };
+
+  /**
+   * Takes where the selection ends from where the pointer stands and from
+   * the way it came since it was followed last: through the places it was
+   * told of, and on to where it stands on the page now, which may have
+   * moved under it. Nothing is asked where neither has moved.
+   */
+  const followWay = (): void => {
+    if (pointer === undefined) {
+      return;
+    }
+    const at = whereSeen(pointer);
+    const box = layer.getBoundingClientRect();
+    const here = { x: at.x - box.left, y: at.y - box.top };
     const inWindow = (point: Point): Point => ({
       x: point.x + box.left,
       y: point.y + box.top,
     });
+    const places = [...(told === undefined ? [] : [told]), ...way, here];
+    way = [];
+    if (told !== undefined && places.every((each) => each.x === here.x && each.y === here.y)) {
+      return;
+    }
+    told = here;
     const all = spans();
-    const passed = passedOver(words(), told ?? onPage(at), onPage(at)).filter(
-      (each) => wordAt(inWindow(each.leaves)) === all[each.word],
-    );
-    told = onPage(at);
-    const [first] = passed;
-    const last = passed.at(-1);
+    const placed = words();
+    const passed =
+      places.length < 2
+        ? passedOver(placed, here, here)
+        : places.slice(1).flatMap((to, before) => passedOver(placed, places[before] ?? to, to));
+    const seen = (each: PassedWord, where: Point): boolean =>
+      wordAt(inWindow(where)) === all[each.word];
+    const under = placeAt(at, here, box);
     if (held === undefined && begunOnPaper) {
+      const first = passed.find((each) => seen(each, each.enters));
       const entered = all[first?.word ?? -1];
       held =
         first !== undefined && entered !== undefined
           ? caretIn(entered, inWindow(first.enters))
-          : word === undefined
-            ? undefined
-            : caretIn(word, at);
+          : under?.caret?.cloneRange();
     }
+    if (under !== undefined) {
+      end = under.caret ?? end;
+      return;
+    }
+    const last = passed.findLast((each) => seen(each, each.leaves));
     const left = all[last?.word ?? -1];
-    if (word !== undefined) {
-      end = caretIn(word, at) ?? end;
-    } else if (last !== undefined && left !== undefined) {
+    if (last !== undefined && left !== undefined) {
       end = caretIn(left, inWindow(last.leaves)) ?? end;
     }
-  };
-
-  /** [`track`], and the selection put right once the engine is done. */
-  const follow = (at: Point): void => {
-    track(at);
-    afterTheEngine();
   };
 
   /**
@@ -526,6 +580,7 @@ export function keepSelectionToWords(
     held = undefined;
     end = undefined;
     told = undefined;
+    way = [];
     begunOnPaper = false;
     clipping = clippingAround();
     if (shift) {
@@ -575,6 +630,7 @@ export function keepSelectionToWords(
   // to whatever changed it since: not put right once more.
   const endDrawing = (): void => {
     drawing = false;
+    way = [];
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
       frame = undefined;
@@ -590,7 +646,7 @@ export function keepSelectionToWords(
       const at = { x: event.clientX, y: event.clientY };
       drawing = press(at, event.detail, event.shiftKey);
       if (drawing) {
-        follow(at);
+        tell(at);
       }
     },
     { signal },
@@ -605,7 +661,7 @@ export function keepSelectionToWords(
         endDrawing();
         return;
       }
-      follow({ x: event.clientX, y: event.clientY });
+      tell({ x: event.clientX, y: event.clientY });
     },
     { signal },
   );
@@ -618,7 +674,7 @@ export function keepSelectionToWords(
       // Let go where the window is told of it, the selection is put right
       // once more, for where the button was let go.
       if (drawing) {
-        follow({ x: event.clientX, y: event.clientY });
+        tell({ x: event.clientX, y: event.clientY });
       }
       drawing = false;
     },

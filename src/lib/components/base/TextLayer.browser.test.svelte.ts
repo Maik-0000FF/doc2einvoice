@@ -56,6 +56,8 @@
 // | held past its edge                      | under the pointer               |
 // | a word passed over that something       | not taken                       |
 // | covers                                  |                                 |
+// | a word under what lets the pointer      | drawn through as if nothing lay |
+// | through, as a mark                      | over it                         |
 // | a key pressed while drawing: a modifier | drawn on as before; no further  |
 // | or another                              | after another                   |
 // | empty paper pressed with Shift held, a  | as it was                       |
@@ -475,6 +477,25 @@ describe('the text laid over a drawn page', () => {
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+  });
+
+  it('draws a selection through what lies over a word and lets the pointer through', async () => {
+    const page = await draw(1);
+    // As a mark laid over a word of the page: seen, and no hold for a pointer.
+    const mark = document.createElement('div');
+    mark.style.position = 'absolute';
+    mark.style.pointerEvents = 'none';
+    for (const side of ['left', 'top', 'width', 'height'] as const) {
+      mark.style[side] = `${String(OVER_4711[side])}px`;
+    }
+    page.append(mark);
+    const drawn = await drawOver(page, IN_INVOICE, [IN_4711]);
+    expect(drawn.trim()).toMatch(/ice 4\d{1,2}$/u);
+    // Nothing selected before the next: a press within selected text is
+    // left to the engine.
+    window.getSelection()?.removeAllRanges();
+    const past = await drawOver(page, IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
+    expect(past.trim()).toMatch(/ice 4711$/u);
   });
 
   it('takes no word passed over that something covers', async () => {
