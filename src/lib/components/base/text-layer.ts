@@ -22,6 +22,8 @@ export interface PlacedWord {
   readonly text: string;
   /** The line it stands on, counted from 0 in the order the page is read. */
   readonly line: number;
+  /** The block that line belongs to, counted the same way. */
+  readonly block: number;
   readonly left: number;
   readonly top: number;
   readonly width: number;
@@ -36,6 +38,13 @@ const BREAK: TextPiece = { kind: 'break' };
 
 /** The pieces of the text of a page shown `scale` pixels to a point. */
 export function textPieces(text: PageText, scale: number): TextPiece[] {
+  // The block of each line: as many as ended before it.
+  let ended = 0;
+  const blocks = text.lines.map((line) => {
+    const block = ended;
+    ended += line.endsBlock ? 1 : 0;
+    return block;
+  });
   return text.lines.flatMap((line, lineIndex) => [
     ...line.words.flatMap((word, index): TextPiece[] => [
       ...(index > 0 ? [SPACE] : []),
@@ -43,6 +52,7 @@ export function textPieces(text: PageText, scale: number): TextPiece[] {
         kind: 'word',
         text: word.text,
         line: lineIndex,
+        block: blocks[lineIndex] ?? 0,
         left: word.left * scale,
         top: word.top * scale,
         width: word.width * scale,
@@ -123,55 +133,68 @@ export interface Caret {
 interface PlacedLine {
   readonly left: number;
   readonly top: number;
+  readonly right: number;
   readonly bottom: number;
   /** Its first and last word, counted from 0 among the words of the page. */
   readonly first: number;
   readonly last: number;
 }
 
-/** The lines `words` stand on, in the order the page is read. */
-function placedLines(words: readonly PlacedWord[]): PlacedLine[] {
-  const lines = new Map<number, PlacedLine>();
+/** A block of placed lines: its box, and its lines in the order read. */
+interface PlacedBlock {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly lines: readonly PlacedLine[];
+}
+
+/** The blocks `words` stand in, in the order the page is read. */
+function placedBlocks(words: readonly PlacedWord[]): PlacedBlock[] {
+  const lines = new Map<number, PlacedLine & { readonly block: number }>();
   words.forEach((word, index) => {
     const known = lines.get(word.line);
+    const right = word.left + word.width;
     const bottom = word.top + word.height;
     lines.set(word.line, {
+      block: word.block,
       left: Math.min(known?.left ?? word.left, word.left),
       top: Math.min(known?.top ?? word.top, word.top),
+      right: Math.max(known?.right ?? right, right),
       bottom: Math.max(known?.bottom ?? bottom, bottom),
       first: known?.first ?? index,
       last: index,
     });
   });
-  return [...lines.values()];
+  const blocks = new Map<number, PlacedBlock>();
+  for (const line of lines.values()) {
+    const known = blocks.get(line.block);
+    blocks.set(line.block, {
+      left: Math.min(known?.left ?? line.left, line.left),
+      top: Math.min(known?.top ?? line.top, line.top),
+      right: Math.max(known?.right ?? line.right, line.right),
+      bottom: Math.max(known?.bottom ?? line.bottom, line.bottom),
+      lines: [...(known?.lines ?? []), line],
+    });
+  }
+  return [...blocks.values()];
 }
 
-/**
- * The one of `lines` that `better` holds above every other; of two it holds
- * alike, the one beginning nearer to `x`, and of those the one read first.
- */
-function bestLine(
-  lines: readonly PlacedLine[],
-  x: number,
-  better: (line: PlacedLine, than: PlacedLine) => number,
-): PlacedLine | undefined {
-  return lines.reduce<PlacedLine | undefined>((best, line) => {
-    if (best === undefined) {
-      return line;
-    }
-    const by = better(line, best) || Math.abs(best.left - x) - Math.abs(line.left - x);
-    return by > 0 ? line : best;
-  }, undefined);
+/** How far `x`, `y` is from the box of `block`: nothing within it. */
+function distanceTo(block: PlacedBlock, x: number, y: number): number {
+  return Math.hypot(
+    Math.max(block.left - x, 0, x - block.right),
+    Math.max(block.top - y, 0, y - block.bottom),
+  );
 }
 
 /**
  * Where a selection drawn to `x`, `y` over empty paper is to end, in pixels
  * from the top left corner of the page: by the word before that point in
- * the order the page is read, as a selection drawn a little past a word
- * ends with that word. Where blocks stand side by side, only the lines
- * beginning left of the point count, and of two alike the one beginning
- * nearer to it: the point is beside or below that block, not the ones left
- * of it.
+ * the order its block is read, as a selection drawn a little past a word
+ * ends with that word. The block is the one whose box is nearest to the
+ * point, and only its lines count: beside or below a block, the point
+ * belongs to it, whatever stands on the same height elsewhere on the page.
  *
  * | The point                                  | The selection ends          |
  * | ------------------------------------------ | --------------------------- |
@@ -184,45 +207,39 @@ function bestLine(
  * |                                            | above it                    |
  * | above the first line                       | at the start of the first   |
  * |                                            | word                        |
- * | right of a block standing right of another | by the words of the right   |
- * |                                            | block, not the left one     |
- * | between two blocks standing side by side   | by the words of the left    |
- * |                                            | block                       |
- * | left of every line                         | as if every line began left |
- * |                                            | of it                       |
- * | below a block that ends higher than the    | at the end of the lowest    |
- * | one left of it, lower than both            | line above, in the left     |
- * |                                            | block: the nearest above    |
- * |                                            | counts, whichever block     |
+ * | beside, above or below one of several      | as above, by the lines of   |
+ * | blocks                                     | the nearest block alone     |
+ * | right of a block, between two of its       | at the end of its line      |
+ * | lines, on the height of a line of another  | above, not in the other     |
+ * | block                                      | block                       |
+ * | left of a block standing further right     | at the start of its word on |
+ * | than the others, nearest to it             | that height                 |
+ * | as far from one block as from another      | by the one read first       |
+ * | on the height of two lines of one block    | by the last of them that    |
+ * |                                            | begins left of the point,   |
+ * |                                            | else the first              |
  */
 export function caretOver(words: readonly PlacedWord[], x: number, y: number): Caret | undefined {
-  const lines = placedLines(words);
-  const beside = lines.filter((line) => line.left <= x);
-  const near = beside.length > 0 ? beside : lines;
-  const on = bestLine(
-    near.filter((line) => line.top <= y && y <= line.bottom),
-    x,
-    () => 0,
+  const block = placedBlocks(words).reduce<PlacedBlock | undefined>(
+    (nearest, each) =>
+      nearest === undefined || distanceTo(each, x, y) < distanceTo(nearest, x, y) ? each : nearest,
+    undefined,
   );
-  if (on !== undefined) {
-    const before = words
-      .slice(on.first, on.last + 1)
-      .reduce<number | undefined>(
-        (found, word, offset) => (word.left <= x ? on.first + offset : found),
-        undefined,
-      );
-    return before === undefined ? { word: on.first, atEnd: false } : { word: before, atEnd: true };
+  if (block === undefined) {
+    return undefined;
   }
-  const above = bestLine(
-    near.filter((line) => line.bottom < y),
-    x,
-    (line, than) => line.bottom - than.bottom,
-  );
+  const onHeight = block.lines.filter((line) => line.top <= y && y <= line.bottom);
+  const on = onHeight.findLast((line) => line.left <= x) ?? onHeight[0];
+  if (on !== undefined) {
+    const before = words.slice(on.first, on.last + 1).findLastIndex((word) => word.left <= x);
+    return before < 0 ? { word: on.first, atEnd: false } : { word: on.first + before, atEnd: true };
+  }
+  const above = block.lines.findLast((line) => line.top <= y);
+  const first = block.lines[0];
   if (above !== undefined) {
     return { word: above.last, atEnd: true };
   }
-  const below = bestLine(near, x, (line, than) => than.top - line.top);
-  return below === undefined ? undefined : { word: below.first, atEnd: false };
+  return first === undefined ? undefined : { word: first.first, atEnd: false };
 }
 
 /** What marks a word of a layer, from which its text is read. */
@@ -279,7 +296,8 @@ interface WindowPoint {
  * |                                               | as the engine then sets it |
  * | the button let go where no event tells, as    | no longer drawn as the     |
  * | outside the window                            | pointer moves              |
- * | the words laid anew while drawing             | as the engine draws it     |
+ * | the words laid anew while drawing, the one    | as the engine draws it     |
+ * | the selection began in taken away             |                            |
  * | the layer taken away while drawing            | left as it is              |
  */
 export function keepSelectionToWords(
@@ -367,6 +385,15 @@ export function keepSelectionToWords(
     );
   };
 
+  /**
+   * Whether `range` still stands in the words of the layer: where a word it
+   * stood in is taken away, it moves out of the words, to the layer itself.
+   */
+  const stands = (range: Range): boolean =>
+    [range.startContainer, range.endContainer].every(
+      (node) => node !== layer && layer.contains(node),
+    );
+
   /** Draws the selection from what is held to where the pointer stands. */
   const putRight = (): void => {
     const selection = document.getSelection();
@@ -383,7 +410,7 @@ export function keepSelectionToWords(
           ? caretRange(anchor, selection.anchorOffset)
           : undefined;
     }
-    if (at === undefined || held === undefined || !layer.contains(held.startContainer)) {
+    if (at === undefined || held === undefined || !stands(held)) {
       return;
     }
     const onPaper = under(at)?.closest(wordClass) === null;

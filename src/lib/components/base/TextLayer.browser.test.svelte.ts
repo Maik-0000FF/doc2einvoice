@@ -24,6 +24,8 @@
 // | another line                            |                                 |
 // | a word selected with a double click,    | that word and all up to the     |
 // | drawn on over the paper, forth or back  | pointer                         |
+// | a line selected with a triple click,    | that line and all up to the     |
+// | drawn on over the paper                 | pointer                         |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended          |                                 |
 
@@ -143,6 +145,9 @@ describe('the text laid over a drawn page', () => {
   /** The button pressed twice where a selection begins: a double click. */
   const DOUBLE_CLICK = 2;
 
+  /** Pressed three times: a triple click. */
+  const TRIPLE_CLICK = 3;
+
   /**
    * Draws a selection from `from` on the page through `path`, the button
    * held, pressed there `presses` times in all.
@@ -221,6 +226,12 @@ describe('the text laid over a drawn page', () => {
   it('keeps a word selected with a double click as the selection is drawn on', async () => {
     const selected = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE], DOUBLE_CLICK);
     expect(selected.trim()).toBe('Invoice 4711');
+  });
+
+  it('keeps a line selected with a triple click as the selection is drawn on', async () => {
+    expect((await drawSelection(IN_INVOICE, [], TRIPLE_CLICK)).trim()).toBe('Invoice 4711');
+    const drawn = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE], TRIPLE_CLICK);
+    expect(drawn.trim()).toBe('Invoice 4711');
   });
 
   it('leaves the selection as the pointer moves with no button held', async () => {

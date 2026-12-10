@@ -56,6 +56,7 @@ describe('textPieces', () => {
       kind: 'word',
       text: 'Invoice',
       line: 0,
+      block: 0,
       left: 20,
       top: 20,
       width: 40,
@@ -119,10 +120,17 @@ describe('measurerWhenLoaded', () => {
 
 // The table of caretOver, row by row, on two lines of two words each.
 describe('caretOver', () => {
-  const placed = (text: string, line: number, left: number, top: number): PlacedWord => ({
+  const placed = (
+    text: string,
+    line: number,
+    left: number,
+    top: number,
+    block = 0,
+  ): PlacedWord => ({
     kind: 'word',
     text,
     line,
+    block,
     left,
     top,
     width: 20,
@@ -157,41 +165,51 @@ describe('caretOver', () => {
     expect(caretOver(WORDS, 50, 2)).toEqual({ word: 0, atEnd: false });
   });
 
-  it('ends beside a block standing right of another with a word of that block', () => {
-    const columns = [
-      placed('Left', 0, 10, 10),
-      placed('Below', 1, 10, 30),
-      placed('Right', 2, 200, 10),
-      placed('Under', 3, 200, 30),
-    ];
-    expect(caretOver(columns, 260, 15)).toEqual({ word: 2, atEnd: true });
-    expect(caretOver(columns, 260, 90)).toEqual({ word: 3, atEnd: true });
-    expect(caretOver(columns, 260, 2)).toEqual({ word: 2, atEnd: false });
+  // Two blocks side by side, of two lines each on the same heights.
+  const COLUMNS = [
+    placed('Left', 0, 10, 10, 0),
+    placed('Below', 1, 10, 30, 0),
+    placed('Right', 2, 200, 10, 1),
+    placed('Under', 3, 200, 30, 1),
+  ];
+
+  it('ends beside, above or below one of several blocks by the lines of the nearest', () => {
+    expect(caretOver(COLUMNS, 260, 15)).toEqual({ word: 2, atEnd: true });
+    expect(caretOver(COLUMNS, 260, 90)).toEqual({ word: 3, atEnd: true });
+    expect(caretOver(COLUMNS, 260, 2)).toEqual({ word: 2, atEnd: false });
+    expect(caretOver(COLUMNS, 100, 15)).toEqual({ word: 0, atEnd: true });
+    expect(caretOver(COLUMNS, 60, 25)).toEqual({ word: 0, atEnd: true });
+    expect(caretOver(COLUMNS, 100, 90)).toEqual({ word: 1, atEnd: true });
+    expect(caretOver(COLUMNS, 2, 15)).toEqual({ word: 0, atEnd: false });
   });
 
-  it('ends between two blocks standing side by side with a word of the left one', () => {
-    const columns = [
-      placed('Left', 0, 10, 10),
-      placed('Below', 1, 10, 30),
-      placed('Right', 2, 200, 10),
-      placed('Under', 3, 200, 30),
-    ];
-    expect(caretOver(columns, 100, 15)).toEqual({ word: 0, atEnd: true });
-    expect(caretOver(columns, 60, 25)).toEqual({ word: 0, atEnd: true });
-    expect(caretOver(columns, 100, 90)).toEqual({ word: 1, atEnd: true });
+  it('ends below a block that ends higher than the one left of it in that block', () => {
+    expect(caretOver(COLUMNS.slice(0, 3), 260, 90)).toEqual({ word: 2, atEnd: true });
   });
 
-  it('takes every line as beginning left of a point left of them all', () => {
-    const columns = [placed('Left', 0, 10, 10), placed('Right', 1, 200, 10)];
-    expect(caretOver(columns, 2, 15)).toEqual({ word: 0, atEnd: false });
+  it('ends right of a block between two of its lines there, whatever stands on that height', () => {
+    const uneven = [
+      placed('Left', 0, 10, 10, 0),
+      placed('Below', 1, 10, 22, 0),
+      placed('Right', 2, 200, 10, 1),
+      placed('Under', 3, 200, 40, 1),
+    ];
+    expect(caretOver(uneven, 260, 27)).toEqual({ word: 2, atEnd: true });
   });
 
-  it('ends below a block that ends higher than the one left of it with the nearest line above', () => {
-    const columns = [
-      placed('Left', 0, 10, 10),
-      placed('Below', 1, 10, 30),
-      placed('Right', 2, 200, 10),
-    ];
-    expect(caretOver(columns, 260, 90)).toEqual({ word: 1, atEnd: true });
+  it('ends left of a block standing further right, nearest to it, at the start of its word', () => {
+    const indented = [placed('Text', 0, 10, 10, 0), placed('Total', 1, 300, 60, 1)];
+    expect(caretOver(indented, 290, 65)).toEqual({ word: 1, atEnd: false });
+  });
+
+  it('ends as far from one block as from another by the one read first', () => {
+    expect(caretOver(COLUMNS, 115, 15)).toEqual({ word: 0, atEnd: true });
+  });
+
+  it('ends on the height of two lines of one block by the last beginning left of the point', () => {
+    const row = [placed('Item', 0, 10, 10), placed('Price', 1, 200, 10)];
+    expect(caretOver(row, 260, 15)).toEqual({ word: 1, atEnd: true });
+    expect(caretOver(row, 100, 15)).toEqual({ word: 0, atEnd: true });
+    expect(caretOver(row, 2, 15)).toEqual({ word: 0, atEnd: false });
   });
 });
