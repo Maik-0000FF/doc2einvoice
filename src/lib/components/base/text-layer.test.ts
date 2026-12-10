@@ -183,8 +183,29 @@ describe('caretOver', () => {
     expect(caretOver(COLUMNS, 2, 15)).toEqual({ word: 0, atEnd: false });
   });
 
-  it('ends below a block that ends higher than the one left of it in that block', () => {
-    expect(caretOver(COLUMNS.slice(0, 3), 260, 90)).toEqual({ word: 2, atEnd: true });
+  it('ends far below two blocks by the one reaching lower, heights counting more', () => {
+    expect(caretOver(COLUMNS.slice(0, 3), 260, 90)).toEqual({ word: 1, atEnd: true });
+  });
+
+  // A block whose first line is as wide as the page and whose other lines
+  // are short, and a block right of those short lines: the box around the
+  // first holds the second.
+  const AROUND = [
+    placed('Wide', 0, 10, 10, 0),
+    placed('End', 0, 480, 10, 0),
+    placed('Short', 1, 10, 30, 0),
+    placed('Brief', 2, 10, 50, 0),
+    placed('Right', 3, 300, 30, 1),
+    placed('Under', 4, 300, 50, 1),
+  ];
+
+  it('ends within the box around another block by the block whose line is nearest', () => {
+    expect(caretOver(AROUND, 360, 35)).toEqual({ word: 4, atEnd: true });
+    expect(caretOver(AROUND, 360, 45)).toEqual({ word: 4, atEnd: true });
+    expect(caretOver(AROUND, 100, 35)).toEqual({ word: 2, atEnd: true });
+    expect(caretOver(AROUND, 100, 45)).toEqual({ word: 2, atEnd: true });
+    expect(caretOver(AROUND, 520, 55)).toEqual({ word: 5, atEnd: true });
+    expect(caretOver(AROUND, 520, 15)).toEqual({ word: 1, atEnd: true });
   });
 
   it('ends right of a block between two of its lines there, whatever stands on that height', () => {

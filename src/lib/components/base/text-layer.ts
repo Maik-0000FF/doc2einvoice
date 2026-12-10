@@ -140,51 +140,63 @@ interface PlacedLine {
   readonly last: number;
 }
 
-/** A block of placed lines: its box, and its lines in the order read. */
-interface PlacedBlock {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly lines: readonly PlacedLine[];
-}
+/**
+ * The blocks of words placed before, each with its lines: the same words
+ * are asked for with every move of the pointer, and laid into lines once.
+ */
+const blocksPlaced = new WeakMap<readonly PlacedWord[], readonly (readonly PlacedLine[])[]>();
 
-/** The blocks `words` stand in, in the order the page is read. */
-function placedBlocks(words: readonly PlacedWord[]): PlacedBlock[] {
+/** The blocks `words` stand in with their lines, in the order read. */
+function placedBlocks(words: readonly PlacedWord[]): readonly (readonly PlacedLine[])[] {
+  const known = blocksPlaced.get(words);
+  if (known !== undefined) {
+    return known;
+  }
   const lines = new Map<number, PlacedLine & { readonly block: number }>();
   words.forEach((word, index) => {
-    const known = lines.get(word.line);
+    const line = lines.get(word.line);
     const right = word.left + word.width;
     const bottom = word.top + word.height;
     lines.set(word.line, {
       block: word.block,
-      left: Math.min(known?.left ?? word.left, word.left),
-      top: Math.min(known?.top ?? word.top, word.top),
-      right: Math.max(known?.right ?? right, right),
-      bottom: Math.max(known?.bottom ?? bottom, bottom),
-      first: known?.first ?? index,
+      left: Math.min(line?.left ?? word.left, word.left),
+      top: Math.min(line?.top ?? word.top, word.top),
+      right: Math.max(line?.right ?? right, right),
+      bottom: Math.max(line?.bottom ?? bottom, bottom),
+      first: line?.first ?? index,
       last: index,
     });
   });
-  const blocks = new Map<number, PlacedBlock>();
+  const blocks = new Map<number, PlacedLine[]>();
   for (const line of lines.values()) {
-    const known = blocks.get(line.block);
-    blocks.set(line.block, {
-      left: Math.min(known?.left ?? line.left, line.left),
-      top: Math.min(known?.top ?? line.top, line.top),
-      right: Math.max(known?.right ?? line.right, line.right),
-      bottom: Math.max(known?.bottom ?? line.bottom, line.bottom),
-      lines: [...(known?.lines ?? []), line],
-    });
+    const block = blocks.get(line.block);
+    if (block === undefined) {
+      blocks.set(line.block, [line]);
+    } else {
+      block.push(line);
+    }
   }
-  return [...blocks.values()];
+  const placed = [...blocks.values()];
+  blocksPlaced.set(words, placed);
+  return placed;
 }
 
-/** How far `x`, `y` is from the box of `block`: nothing within it. */
-function distanceTo(block: PlacedBlock, x: number, y: number): number {
+/**
+ * How many times further a point is from a line for each pixel it stands
+ * above or below it than for each pixel beside it. Lines are long and low:
+ * a point a line's height off a line is on another line, while a point as
+ * far beside a line is still next to it. High enough that a line reaching
+ * over a neighbouring block from above does not take the paper beside that
+ * block, low enough that a line on the height of the point in a block far
+ * off does not take the gap between two lines of the block next to it.
+ */
+const HEIGHT_WEIGHT = 8;
+
+/** How far `x`, `y` is from the box of `line`: nothing within it. */
+function distanceTo(line: PlacedLine, x: number, y: number): number {
   return Math.hypot(
-    Math.max(block.left - x, 0, x - block.right),
-    Math.max(block.top - y, 0, y - block.bottom),
+    Math.max(line.left - x, 0, x - line.right),
+    HEIGHT_WEIGHT * Math.max(line.top - y, 0, y - line.bottom),
   );
 }
 
@@ -192,9 +204,10 @@ function distanceTo(block: PlacedBlock, x: number, y: number): number {
  * Where a selection drawn to `x`, `y` over empty paper is to end, in pixels
  * from the top left corner of the page: by the word before that point in
  * the order its block is read, as a selection drawn a little past a word
- * ends with that word. The block is the one whose box is nearest to the
- * point, and only its lines count: beside or below a block, the point
- * belongs to it, whatever stands on the same height elsewhere on the page.
+ * ends with that word. The block is the one with the line nearest to the
+ * point, a step above or below a line counting more than one beside it
+ * ([`HEIGHT_WEIGHT`]), and only its lines count: beside or below a block,
+ * the point belongs to it, whatever stands on the same height elsewhere.
  *
  * | The point                                  | The selection ends          |
  * | ------------------------------------------ | --------------------------- |
@@ -208,37 +221,46 @@ function distanceTo(block: PlacedBlock, x: number, y: number): number {
  * | above the first line                       | at the start of the first   |
  * |                                            | word                        |
  * | beside, above or below one of several      | as above, by the lines of   |
- * | blocks                                     | the nearest block alone     |
+ * | blocks                                     | the block with the nearest  |
+ * |                                            | line alone                  |
  * | right of a block, between two of its       | at the end of its line      |
  * | lines, on the height of a line of another  | above, not in the other     |
  * | block                                      | block                       |
  * | left of a block standing further right     | at the start of its word on |
  * | than the others, nearest to it             | that height                 |
+ * | within the box around a block, beside      | by that other block: boxes  |
+ * | another block standing in that box         | around blocks do not count  |
+ * | far below two blocks side by side, one     | by the one reaching lower,  |
+ * | reaching lower                             | also from beside the other  |
  * | as far from one block as from another      | by the one read first       |
  * | on the height of two lines of one block    | by the last of them that    |
  * |                                            | begins left of the point,   |
  * |                                            | else the first              |
  */
 export function caretOver(words: readonly PlacedWord[], x: number, y: number): Caret | undefined {
-  const block = placedBlocks(words).reduce<PlacedBlock | undefined>(
-    (nearest, each) =>
-      nearest === undefined || distanceTo(each, x, y) < distanceTo(nearest, x, y) ? each : nearest,
-    undefined,
-  );
-  if (block === undefined) {
+  let lines: readonly PlacedLine[] | undefined;
+  let nearest = Infinity;
+  for (const block of placedBlocks(words)) {
+    const distance = Math.min(...block.map((line) => distanceTo(line, x, y)));
+    if (distance < nearest) {
+      lines = block;
+      nearest = distance;
+    }
+  }
+  if (lines === undefined) {
     return undefined;
   }
-  const onHeight = block.lines.filter((line) => line.top <= y && y <= line.bottom);
+  const onHeight = lines.filter((line) => line.top <= y && y <= line.bottom);
   const on = onHeight.findLast((line) => line.left <= x) ?? onHeight[0];
   if (on !== undefined) {
     const before = words.slice(on.first, on.last + 1).findLastIndex((word) => word.left <= x);
     return before < 0 ? { word: on.first, atEnd: false } : { word: on.first + before, atEnd: true };
   }
-  const above = block.lines.findLast((line) => line.top <= y);
-  const first = block.lines[0];
+  const above = lines.findLast((line) => line.top <= y);
   if (above !== undefined) {
     return { word: above.last, atEnd: true };
   }
+  const first = lines[0];
   return first === undefined ? undefined : { word: first.first, atEnd: false };
 }
 
@@ -292,6 +314,7 @@ interface WindowPoint {
  * | the pointer moved over a word, off the layer, | ends where the engine ends |
  * | or over what covers the layer there           | it                         |
  * | a selection begun elsewhere drawn over it     | as the engine draws it     |
+ * | another button pressed or let go meanwhile    | drawn on as before         |
  * | the button let go without a move              | as the press left it, and  |
  * |                                               | as the engine then sets it |
  * | the button let go where no event tells, as    | no longer drawn as the     |
@@ -451,10 +474,10 @@ export function keepSelectionToWords(
   layer.addEventListener(
     'mousedown',
     (event) => {
-      drawing = event.button === DRAWING_BUTTON;
-      if (!drawing) {
+      if (event.button !== DRAWING_BUTTON) {
         return;
       }
+      drawing = true;
       const at = { x: event.clientX, y: event.clientY };
       moved = false;
       heldByEngine = false;
@@ -481,6 +504,9 @@ export function keepSelectionToWords(
   window.addEventListener(
     'mouseup',
     (event) => {
+      if (event.button !== DRAWING_BUTTON) {
+        return;
+      }
       if (drawing && moved) {
         afterTheEngine({ x: event.clientX, y: event.clientY });
       }

@@ -26,6 +26,8 @@
 // | drawn on over the paper, forth or back  | pointer                         |
 // | a line selected with a triple click,    | that line and all up to the     |
 // | drawn on over the paper                 | pointer                         |
+// | a click within selected text, with or   | as the engine leaves it:        |
+// | without a slight move                   | nothing selected, or as it was  |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended          |                                 |
 
@@ -63,28 +65,42 @@ const TEXT: PageText = {
   ],
 };
 
-let target: HTMLElement;
+let target: HTMLElement | undefined;
 let component: ReturnType<typeof mount> | undefined;
+
+/** Takes the page of the tests away, and what is selected with it. */
+function clear(): void {
+  if (component !== undefined) {
+    void unmount(component);
+    component = undefined;
+  }
+  target?.remove();
+  target = undefined;
+  window.getSelection()?.removeAllRanges();
+}
 
 /**
  * Lays the text of the tests over a page shown `scale` pixels to a point,
- * once its words are measured in the font of the layer.
+ * once its words are measured in the font of the layer. The page drawn
+ * before is taken away: there is only ever one, the one a test draws over.
  */
 async function draw(scale: number): Promise<HTMLElement> {
-  target = document.createElement('div');
-  target.style.position = 'relative';
-  target.style.width = `${String(PAGE.width * scale)}px`;
-  target.style.height = `${String(PAGE.height * scale)}px`;
-  document.body.append(target);
-  component = mount(TextLayer, { target, props: { text: TEXT, scale } });
+  clear();
+  const page = document.createElement('div');
+  target = page;
+  page.style.position = 'relative';
+  page.style.width = `${String(PAGE.width * scale)}px`;
+  page.style.height = `${String(PAGE.height * scale)}px`;
+  document.body.append(page);
+  component = mount(TextLayer, { target: page, props: { text: TEXT, scale } });
   flushSync();
   // The words are measured once the font is loaded: the first is then as
   // wide as printed.
   const first = TEXT.lines[0]?.words[0]?.width ?? 0;
   await expect
-    .poll(() => Math.abs((boxes(target)[0]?.width ?? 0) - first * scale))
+    .poll(() => Math.abs((boxes(page)[0]?.width ?? 0) - first * scale))
     .toBeLessThan(SUBPIXEL);
-  return target;
+  return page;
 }
 
 /** Each word of the layer with its box, relative to the page. */
@@ -101,14 +117,7 @@ function boxes(page: HTMLElement): { text: string; left: number; top: number; wi
   });
 }
 
-afterEach(() => {
-  if (component !== undefined) {
-    void unmount(component);
-    component = undefined;
-  }
-  target.remove();
-  window.getSelection()?.removeAllRanges();
-});
+afterEach(clear);
 
 describe('the text laid over a drawn page', () => {
   it('stands each word over its printed box, as wide as printed', async () => {
@@ -232,6 +241,32 @@ describe('the text laid over a drawn page', () => {
     expect((await drawSelection(IN_INVOICE, [], TRIPLE_CLICK)).trim()).toBe('Invoice 4711');
     const drawn = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE], TRIPLE_CLICK);
     expect(drawn.trim()).toBe('Invoice 4711');
+  });
+
+  it('keeps the line of a triple click as the selection is drawn on to another line', async () => {
+    const drawn = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE, IN_TOTAL], TRIPLE_CLICK);
+    expect(drawn).toMatch(/^Invoice 4711\nTo/u);
+    expect(drawn).not.toContain('EUR');
+  });
+
+  it('leaves a click within selected text to the engine, with or without a slight move', async () => {
+    const page = await draw(1);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const selector = `.${PAGE_OF_THE_TEST}`;
+    const selected = async (): Promise<string> => {
+      await new Promise((frame) => requestAnimationFrame(frame));
+      return window.getSelection()?.toString() ?? '';
+    };
+    await commands.pointerDrag(selector, IN_INVOICE, [RIGHT_OF_FIRST_LINE]);
+    const drawn = await selected();
+    expect(drawn.trim()).toMatch(/ice 4711$/u);
+    // Moved less than it takes to drag the text away: the engines leave it
+    // selected, and nothing else is selected for them.
+    await commands.pointerDrag(selector, IN_4711, [{ x: IN_4711.x + 1, y: IN_4711.y }]);
+    expect(['', drawn]).toContain(await selected());
+    await commands.pointerDrag(selector, IN_INVOICE, [RIGHT_OF_FIRST_LINE]);
+    await commands.pointerDrag(selector, IN_4711, []);
+    expect(await selected()).toBe('');
   });
 
   it('leaves the selection as the pointer moves with no button held', async () => {
