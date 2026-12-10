@@ -119,11 +119,59 @@ export interface Caret {
   readonly atEnd: boolean;
 }
 
+/** A line of placed words: its box, and its first and last word. */
+interface PlacedLine {
+  readonly left: number;
+  readonly top: number;
+  readonly bottom: number;
+  /** Its first and last word, counted from 0 among the words of the page. */
+  readonly first: number;
+  readonly last: number;
+}
+
+/** The lines `words` stand on, in the order the page is read. */
+function placedLines(words: readonly PlacedWord[]): PlacedLine[] {
+  const lines = new Map<number, PlacedLine>();
+  words.forEach((word, index) => {
+    const known = lines.get(word.line);
+    const bottom = word.top + word.height;
+    lines.set(word.line, {
+      left: Math.min(known?.left ?? word.left, word.left),
+      top: Math.min(known?.top ?? word.top, word.top),
+      bottom: Math.max(known?.bottom ?? bottom, bottom),
+      first: known?.first ?? index,
+      last: index,
+    });
+  });
+  return [...lines.values()];
+}
+
+/**
+ * The one of `lines` that `better` holds above every other; of two it holds
+ * alike, the one beginning nearer to `x`, and of those the one read first.
+ */
+function bestLine(
+  lines: readonly PlacedLine[],
+  x: number,
+  better: (line: PlacedLine, than: PlacedLine) => number,
+): PlacedLine | undefined {
+  return lines.reduce<PlacedLine | undefined>((best, line) => {
+    if (best === undefined) {
+      return line;
+    }
+    const by = better(line, best) || Math.abs(best.left - x) - Math.abs(line.left - x);
+    return by > 0 ? line : best;
+  }, undefined);
+}
+
 /**
  * Where a selection drawn to `x`, `y` over empty paper is to end, in pixels
  * from the top left corner of the page: by the word before that point in
  * the order the page is read, as a selection drawn a little past a word
- * ends with that word.
+ * ends with that word. Where blocks stand side by side, only the lines
+ * beginning left of the point count, and of two alike the one beginning
+ * nearer to it: the point is beside or below that block, not the ones left
+ * of it.
  *
  * | The point                                  | The selection ends          |
  * | ------------------------------------------ | --------------------------- |
@@ -136,23 +184,26 @@ export interface Caret {
  * |                                            | above it                    |
  * | above the first line                       | at the start of the first   |
  * |                                            | word                        |
+ * | right of a block standing right of another | by the words of the right   |
+ * |                                            | block, not the left one     |
+ * | between two blocks standing side by side   | by the words of the left    |
+ * |                                            | block                       |
+ * | left of every line                         | as if every line began left |
+ * |                                            | of it                       |
+ * | below a block that ends higher than the    | at the end of the lowest    |
+ * | one left of it, lower than both            | line above, in the left     |
+ * |                                            | block: the nearest above    |
+ * |                                            | counts, whichever block     |
  */
 export function caretOver(words: readonly PlacedWord[], x: number, y: number): Caret | undefined {
-  if (words.length === 0) {
-    return undefined;
-  }
-  const lines = new Map<number, { top: number; bottom: number; first: number; last: number }>();
-  words.forEach((word, index) => {
-    const known = lines.get(word.line);
-    lines.set(word.line, {
-      top: Math.min(known?.top ?? word.top, word.top),
-      bottom: Math.max(known?.bottom ?? word.top + word.height, word.top + word.height),
-      first: known?.first ?? index,
-      last: index,
-    });
-  });
-  const ordered = [...lines.values()];
-  const on = ordered.find((line) => line.top <= y && y <= line.bottom);
+  const lines = placedLines(words);
+  const beside = lines.filter((line) => line.left <= x);
+  const near = beside.length > 0 ? beside : lines;
+  const on = bestLine(
+    near.filter((line) => line.top <= y && y <= line.bottom),
+    x,
+    () => 0,
+  );
   if (on !== undefined) {
     const before = words
       .slice(on.first, on.last + 1)
@@ -162,30 +213,74 @@ export function caretOver(words: readonly PlacedWord[], x: number, y: number): C
       );
     return before === undefined ? { word: on.first, atEnd: false } : { word: before, atEnd: true };
   }
-  const above = ordered.filter((line) => line.top <= y).at(-1);
-  return above === undefined ? { word: 0, atEnd: false } : { word: above.last, atEnd: true };
+  const above = bestLine(
+    near.filter((line) => line.bottom < y),
+    x,
+    (line, than) => line.bottom - than.bottom,
+  );
+  if (above !== undefined) {
+    return { word: above.last, atEnd: true };
+  }
+  const below = bestLine(near, x, (line, than) => than.top - line.top);
+  return below === undefined ? undefined : { word: below.first, atEnd: false };
 }
 
 /** What marks a word of a layer, from which its text is read. */
 export const WORD_CLASS = 'text-layer__word';
 
+/** The button a selection is drawn with, as a mouse counts it when pressed. */
+const DRAWING_BUTTON = 0;
+
+/** The same button among those a mouse holds as it moves. */
+const DRAWING_BUTTON_HELD = 1;
+
+/** How often the button is pressed in a row to select a word, or a line. */
+const PRESSES_FOR_WORD = 2;
+
+/** A point of the window, in pixels from its top left corner. */
+interface WindowPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 /**
- * Keeps a selection drawn with the mouse over the text of `layer` to its
+ * Keeps a selection drawn with the mouse from the text of `layer` to its
  * words: wherever the pointer stands over empty paper of the layer, the
- * selection ends where [`caretOver`] says, also as it is drawn back, where
- * most engines would let it jump to the end of the page. Over a word, the
- * engine follows the pointer itself. `words` gives the words of the layer as
- * they are placed now. Returns what stops it.
+ * selection begins and ends where [`caretOver`] says, also as it is drawn
+ * back, where most engines would let it jump to the end of the page.
+ * Anywhere else it ends where the engine ends it. Where it begins is held
+ * here from the press on, as an engine forgets it once the selection is
+ * changed for it: what the press selects stays selected whichever way the
+ * selection is drawn from it. `words` gives the words of the layer as they
+ * are placed now. Returns what stops it.
  *
  * | What happens                                  | The selection              |
  * | --------------------------------------------- | -------------------------- |
- * | the button pressed over the layer, the        | ends by the word before    |
- * | pointer moved over its empty paper            | the pointer                |
- * | the pointer moved over a word                 | as the engine draws it     |
- * | the pointer moved off the layer               | as the engine draws it     |
- * | a selection begun elsewhere drawn over it     | as the engine draws it     |
- * | the button let go over empty paper            | ends by the word before    |
+ * | the button pressed on a word                  | begins where the engine    |
+ * |                                               | puts it in that word       |
+ * | pressed on empty paper                        | begins by the word before  |
+ * |                                               | the press                  |
+ * | pressed twice on a word                       | that word, and all up to   |
  * |                                               | the pointer                |
+ * | pressed three times or more on a word         | its line, and all up to    |
+ * |                                               | the pointer                |
+ * | pressed with Shift held                       | from where it began before |
+ * |                                               | to the pointer             |
+ * | pressed with Shift held, nothing begun in the | as the engine draws it     |
+ * | layer before                                  |                            |
+ * | pressed and let go on empty paper, once or    | nothing selected           |
+ * | more                                          |                            |
+ * | the pointer moved over empty paper, or the    | ends by the word before    |
+ * | button let go there                           | the pointer                |
+ * | the pointer moved over a word, off the layer, | ends where the engine ends |
+ * | or over what covers the layer there           | it                         |
+ * | a selection begun elsewhere drawn over it     | as the engine draws it     |
+ * | the button let go without a move              | as the press left it, and  |
+ * |                                               | as the engine then sets it |
+ * | the button let go where no event tells, as    | no longer drawn as the     |
+ * | outside the window                            | pointer moves              |
+ * | the words laid anew while drawing             | as the engine draws it     |
+ * | the layer taken away while drawing            | left as it is              |
  */
 export function keepSelectionToWords(
   layer: HTMLElement,
@@ -193,59 +288,184 @@ export function keepSelectionToWords(
 ): () => void {
   const stop = new AbortController();
   const { signal } = stop;
+  const wordClass = `.${WORD_CLASS}`;
   let drawing = false;
-  // The engine moves the selection after the pointer has moved: it is put
-  // right once the engine is done, before the next frame is drawn.
-  const putRight = (x: number, y: number): void => {
-    requestAnimationFrame(() => {
+  let moved = false;
+  // What the press selected, from which the selection is drawn: nothing
+  // while no selection is drawn from the layer. After a single press on a
+  // word it is where the engine begins, known once the engine is done.
+  let held: Range | undefined;
+  let heldByEngine = false;
+  // Where the pointer stands, until the selection is put right for it.
+  let pointer: WindowPoint | undefined;
+  let frame: number | undefined;
+
+  /** The text of each word of the layer, in the order the page is read. */
+  const spans = (): Element[] => [...layer.querySelectorAll(wordClass)];
+
+  /** Nothing selected, at `offset` in `node`. */
+  const caretRange = (node: Node, offset: number): Range => {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    return range;
+  };
+
+  /** From the start of the word `first` to the end of the word `last`. */
+  const rangeOver = (first: number, last: number): Range | undefined => {
+    const all = spans();
+    const from = all[first]?.firstChild;
+    const to = all[last]?.firstChild;
+    if (from === null || from === undefined || to === null || to === undefined) {
+      return undefined;
+    }
+    const range = caretRange(from, 0);
+    range.setEnd(to, to.textContent?.length ?? 0);
+    return range;
+  };
+
+  /** Where [`caretOver`] ends a selection at `at`, nothing selected there. */
+  const caretAt = (at: WindowPoint): Range | undefined => {
+    const box = layer.getBoundingClientRect();
+    const caret = caretOver(words(), at.x - box.left, at.y - box.top);
+    const range = caret === undefined ? undefined : rangeOver(caret.word, caret.word);
+    range?.collapse(caret?.atEnd !== true);
+    return range;
+  };
+
+  /** What of the layer is seen at `at`: nothing where it is covered there. */
+  const under = (at: WindowPoint): Element | undefined => {
+    const found = document.elementFromPoint(at.x, at.y);
+    return found !== null && layer.contains(found) ? found : undefined;
+  };
+
+  /** What a press of the button `presses` times in a row at `at` selects. */
+  const selectedBy = (at: WindowPoint, presses: number, shift: boolean): Range | undefined => {
+    if (shift) {
       const selection = document.getSelection();
-      const box = layer.getBoundingClientRect();
-      const inside = x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-      const overWord = document.elementFromPoint(x, y)?.closest(`.${WORD_CLASS}`) ?? null;
-      if (
-        selection === null ||
-        !inside ||
-        overWord !== null ||
-        selection.anchorNode === null ||
-        !layer.contains(selection.anchorNode)
-      ) {
-        return;
-      }
-      const caret = caretOver(words(), x - box.left, y - box.top);
-      const text = layer.querySelectorAll(`.${WORD_CLASS}`)[caret?.word ?? -1]?.firstChild;
-      if (caret === undefined || text === null || text === undefined) {
-        return;
-      }
-      selection.extend(text, caret.atEnd ? (text.textContent?.length ?? 0) : 0);
+      const anchor = selection?.anchorNode ?? null;
+      return anchor !== null && layer.contains(anchor)
+        ? caretRange(anchor, selection?.anchorOffset ?? 0)
+        : undefined;
+    }
+    const span = under(at)?.closest(wordClass) ?? null;
+    if (span === null) {
+      return caretAt(at);
+    }
+    if (presses < PRESSES_FOR_WORD) {
+      heldByEngine = true;
+      return undefined;
+    }
+    const pressed = spans().indexOf(span);
+    if (presses === PRESSES_FOR_WORD) {
+      return rangeOver(pressed, pressed);
+    }
+    const placed = words();
+    const line = placed[pressed]?.line;
+    return rangeOver(
+      placed.findIndex((word) => word.line === line),
+      placed.findLastIndex((word) => word.line === line),
+    );
+  };
+
+  /** Draws the selection from what is held to where the pointer stands. */
+  const putRight = (): void => {
+    const selection = document.getSelection();
+    const at = pointer;
+    pointer = undefined;
+    if (selection === null) {
+      return;
+    }
+    if (heldByEngine) {
+      heldByEngine = false;
+      const anchor = selection.anchorNode;
+      held =
+        anchor !== null && layer.contains(anchor)
+          ? caretRange(anchor, selection.anchorOffset)
+          : undefined;
+    }
+    if (at === undefined || held === undefined || !layer.contains(held.startContainer)) {
+      return;
+    }
+    const onPaper = under(at)?.closest(wordClass) === null;
+    const end = onPaper
+      ? caretAt(at)
+      : selection.focusNode === null
+        ? undefined
+        : caretRange(selection.focusNode, selection.focusOffset);
+    if (end === undefined) {
+      return;
+    }
+    const before = end.compareBoundaryPoints(Range.START_TO_START, held) < 0;
+    const after = end.compareBoundaryPoints(Range.END_TO_END, held) > 0;
+    const from = before ? held.endContainer : held.startContainer;
+    const fromOffset = before ? held.endOffset : held.startOffset;
+    if (before || after) {
+      selection.setBaseAndExtent(from, fromOffset, end.startContainer, end.startOffset);
+    } else {
+      selection.setBaseAndExtent(from, fromOffset, held.endContainer, held.endOffset);
+    }
+  };
+
+  // The engine moves the selection after the button is pressed or the
+  // pointer has moved: it is put right once the engine is done, before the
+  // next frame is drawn, and once for however often the pointer moved
+  // until then.
+  const afterTheEngine = (at: WindowPoint): void => {
+    pointer = at;
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined;
+      putRight();
     });
   };
+  const endDrawing = (): void => {
+    drawing = false;
+  };
+
   layer.addEventListener(
-    'pointerdown',
+    'mousedown',
     (event) => {
-      drawing = event.button === 0;
+      drawing = event.button === DRAWING_BUTTON;
+      if (!drawing) {
+        return;
+      }
+      const at = { x: event.clientX, y: event.clientY };
+      moved = false;
+      heldByEngine = false;
+      held = selectedBy(at, event.detail, event.shiftKey);
+      afterTheEngine(at);
     },
     { signal },
   );
   window.addEventListener(
-    'pointermove',
+    'mousemove',
     (event) => {
-      if (drawing) {
-        putRight(event.clientX, event.clientY);
+      if (!drawing) {
+        return;
       }
+      if ((event.buttons & DRAWING_BUTTON_HELD) === 0) {
+        endDrawing();
+        return;
+      }
+      moved = true;
+      afterTheEngine({ x: event.clientX, y: event.clientY });
     },
     { signal },
   );
   window.addEventListener(
-    'pointerup',
+    'mouseup',
     (event) => {
-      if (drawing) {
-        putRight(event.clientX, event.clientY);
+      if (drawing && moved) {
+        afterTheEngine({ x: event.clientX, y: event.clientY });
       }
-      drawing = false;
+      endDrawing();
     },
     { signal },
   );
+  window.addEventListener('blur', endDrawing, { signal });
   return () => {
     stop.abort();
+    if (frame !== undefined) {
+      cancelAnimationFrame(frame);
+    }
   };
 }

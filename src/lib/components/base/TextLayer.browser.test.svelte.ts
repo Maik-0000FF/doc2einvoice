@@ -17,6 +17,15 @@
 // | into empty paper                        |                                 |
 // | drawn far past the words of a line      | ending with its last word       |
 // | drawn past, then back over the paper    | taken back with the pointer     |
+// | a click on empty paper                  | nothing selected                |
+// | drawn from empty paper onto a word      | beginning by the word before    |
+// |                                         | the press                       |
+// | drawn over the paper onto a word of     | still from where it began       |
+// | another line                            |                                 |
+// | a word selected with a double click,    | that word and all up to the     |
+// | drawn on over the paper, forth or back  | pointer                         |
+// | the pointer moved with no button held   | as it was                       |
+// | after a press that never ended          |                                 |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -131,14 +140,21 @@ describe('the text laid over a drawn page', () => {
   /** The class that lets a test find the page to draw a selection over. */
   const PAGE_OF_THE_TEST = 'page-of-the-test';
 
-  /** Draws a selection from `from` on the page through `path`, the button held. */
+  /** The button pressed twice where a selection begins: a double click. */
+  const DOUBLE_CLICK = 2;
+
+  /**
+   * Draws a selection from `from` on the page through `path`, the button
+   * held, pressed there `presses` times in all.
+   */
   async function drawSelection(
     from: { x: number; y: number },
     path: { x: number; y: number }[],
+    presses?: number,
   ): Promise<string> {
     const page = await draw(1);
     page.classList.add(PAGE_OF_THE_TEST);
-    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path);
+    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path, presses);
     // The selection is put right before the next frame.
     await new Promise((frame) => requestAnimationFrame(frame));
     return window.getSelection()?.toString() ?? '';
@@ -169,5 +185,63 @@ describe('the text laid over a drawn page', () => {
     ]);
     expect(selected.trim()).toMatch(/ice$/u);
     expect(selected).not.toContain('4711');
+  });
+
+  // Empty paper right of the first line, and below the last.
+  const RIGHT_OF_FIRST_LINE = { x: 250, y: 26 };
+  const BELOW_THE_TEXT = { x: 200, y: 120 };
+  // The middle of the second word of the first line, and the paper left of
+  // the line.
+  const IN_4711 = { x: 97, y: 26 };
+  const LEFT_OF_FIRST_LINE = { x: 5, y: 26 };
+  // The middle of the only word of the second line.
+  const IN_TOTAL = { x: 40, y: 46 };
+
+  it('selects nothing with a click on empty paper', async () => {
+    expect(await drawSelection(BELOW_THE_TEXT, [])).toBe('');
+    expect(await drawSelection(RIGHT_OF_FIRST_LINE, [])).toBe('');
+  });
+
+  it('begins a selection drawn from empty paper by the word before it', async () => {
+    const selected = await drawSelection(RIGHT_OF_FIRST_LINE, [IN_INVOICE]);
+    expect(selected.trim()).toMatch(/ice 4711$/u);
+    expect(selected).not.toContain('Total');
+  });
+
+  it('keeps where a selection began as it is drawn over the paper onto another line', async () => {
+    const selected = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE, IN_TOTAL]);
+    expect(selected).toMatch(/ice 4711\nTo\w*$/u);
+  });
+
+  it('keeps a word selected with a double click as the selection is drawn back', async () => {
+    const selected = await drawSelection(IN_4711, [LEFT_OF_FIRST_LINE], DOUBLE_CLICK);
+    expect(selected.trim()).toBe('Invoice 4711');
+  });
+
+  it('keeps a word selected with a double click as the selection is drawn on', async () => {
+    const selected = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE], DOUBLE_CLICK);
+    expect(selected.trim()).toBe('Invoice 4711');
+  });
+
+  it('leaves the selection as the pointer moves with no button held', async () => {
+    const page = await draw(1);
+    const origin = page.getBoundingClientRect();
+    const first = page.querySelector('.text-layer__word');
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const selection = window.getSelection();
+    selection?.selectAllChildren(first);
+    // A press that never ended, as the button let go outside the window.
+    const at = (point: { x: number; y: number }, buttons: number): MouseEventInit => ({
+      bubbles: true,
+      clientX: origin.left + point.x,
+      clientY: origin.top + point.y,
+      buttons,
+    });
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, 0)));
+    await new Promise((frame) => requestAnimationFrame(frame));
+    expect(selection?.toString()).toBe('Invoice');
   });
 });
