@@ -7,7 +7,7 @@
 
 import type { BrowserCommand, BrowserCommandContext } from 'vitest/node';
 
-import { SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
+import { SHIFT_KEY, SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
 
 /** A point within an element, in pixels from its top left corner. */
 export interface ElementPoint {
@@ -17,9 +17,6 @@ export interface ElementPoint {
 
 /** How many moves the pointer makes on its way, as a hand moving it does. */
 const DRAG_MOVES = 10;
-
-/** The key that draws a selection on from where it began, as the browser names it. */
-const SHIFT_KEY = 'Shift';
 
 /**
  * Lets go of the left button and of the Shift key, held or not: of the key

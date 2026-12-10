@@ -17,7 +17,13 @@
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { MAC_OS } from './actions.ts';
-import { asksForMenu, DOUBLE_CLICK, MAIN_BUTTON, MAIN_BUTTON_HELD } from './pointer.ts';
+import {
+  asksForMenu,
+  DOUBLE_CLICK,
+  MAIN_BUTTON,
+  MAIN_BUTTON_HELD,
+  MODIFIER_KEYS,
+} from './pointer.ts';
 
 /** A word placed on the page as shown, in pixels from its top left corner. */
 export interface PlacedWord {
@@ -124,12 +130,6 @@ export const WORD_CLASS = 'text-layer__word';
  * it, the place is asked for a little inside, not on its very edge.
  */
 const EDGE_INSET = 0.01;
-
-/**
- * The keys held along with others, as an event names them: pressed while a
- * selection is drawn, they change nothing of it.
- */
-const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 
 /** How far within what is seen its last pixel lies from its far edge. */
 const LAST_PIXEL = 1;
@@ -295,8 +295,13 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | over what covers a page there                 |                            |
  * | pressed on empty paper, moved anywhere but    | nothing selected           |
  * | over a word                                   |                            |
- * | the view scrolled under a resting pointer,    | drawn on over what comes   |
- * | the button held                               | to lie under the pointer   |
+ * | the view scrolled under a resting pointer,    | drawn on over the words of |
+ * | the button held                               | this page that come to lie |
+ * |                                               | under the pointer: not     |
+ * |                                               | from a margin no word      |
+ * |                                               | passes under, and not on   |
+ * |                                               | over the words of the next |
+ * |                                               | page                       |
  * | the pointer held beyond what is seen of the   | as if it stood at the edge |
  * | page, as past the edge of the view            | of what is seen, nearest   |
  * | words passed over that something covers       | not taken                  |

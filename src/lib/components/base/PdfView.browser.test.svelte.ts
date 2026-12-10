@@ -7,6 +7,7 @@
 // | What happens                              | Expected                       |
 // | ----------------------------------------- | ------------------------------ |
 // | the view shows a page with text           | its words laid over it         |
+// | the page as it is drawn                   | no part of a selection         |
 // | a right click on selected text            | the menu of the text, Copy     |
 // |                                           | usable                         |
 // | Copy chosen                               | the selected text on the       |
@@ -112,6 +113,16 @@ describe('the text of the pages of the view', () => {
     await show(true);
     expect(word('Invoice')).toBeTruthy();
     expect(word('4711')).toBeTruthy();
+  });
+
+  it('keeps the drawn page out of a selection', async () => {
+    await show(true);
+    await expect.poll(() => document.querySelector('.pdf-view__image') !== null).toBe(true);
+    const image = document.querySelector('.pdf-view__image');
+    const style = image === null ? undefined : getComputedStyle(image);
+    // As the engine at hand names the property.
+    const kept = [style?.userSelect, style?.getPropertyValue('-webkit-user-select')];
+    expect(kept).toContain('none');
   });
 
   it('copies the text selected by the menu of the text', async () => {

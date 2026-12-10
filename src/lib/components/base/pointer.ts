@@ -3,7 +3,8 @@
 
 // The buttons of a pointer, as `PointerEvent.button` and `MouseEvent.button`
 // count them: what drags, pages and clicks, and what asks for a context menu;
-// and how its events count the buttons held and the presses in a row.
+// how its events count the buttons held and the presses in a row; and the
+// keys held along with a press, as an event of the keyboard names them.
 
 /** The main button, usually the left: it drags, pages and clicks. */
 export const MAIN_BUTTON = 0;
@@ -11,8 +12,26 @@ export const MAIN_BUTTON = 0;
 /** The secondary button, usually the right: it asks for a context menu. */
 export const SECONDARY_BUTTON = 2;
 
+/** No button held, as `MouseEvent.buttons` counts them. */
+export const NO_BUTTON_HELD = 0;
+
 /** The main button among those held, as `MouseEvent.buttons` counts them. */
 export const MAIN_BUTTON_HELD = 1;
+
+/** The secondary button among those held. */
+export const SECONDARY_BUTTON_HELD = 2;
+
+/** The key that draws a selection on from where it began. */
+export const SHIFT_KEY = 'Shift';
+
+/** The key held for the commands of a program, on most systems. */
+export const CONTROL_KEY = 'Control';
+
+/**
+ * The keys held along with others: pressed alone, they do nothing by
+ * themselves.
+ */
+export const MODIFIER_KEYS: ReadonlySet<string> = new Set([SHIFT_KEY, CONTROL_KEY, 'Alt', 'Meta']);
 
 /** A press that follows no other: `MouseEvent.detail` of a single click. */
 export const SINGLE_CLICK = 1;

@@ -24,6 +24,8 @@
 // | or aslant below its line                |                                 |
 // | a word pressed with Shift held          | drawn on to it from where the   |
 // |                                         | selection began                 |
+// | a word of the next page pressed with    | drawn on to it across the pages |
+// | Shift held                              |                                 |
 // | empty paper pressed with Shift held     | as it was                       |
 // | a click on empty paper                  | nothing selected                |
 // | drawn from empty paper over empty paper | nothing selected                |
@@ -79,9 +81,12 @@ import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { SUBPIXEL } from './layout-testing.ts';
 import {
+  CONTROL_KEY,
   DOUBLE_CLICK,
   MAIN_BUTTON_HELD,
+  NO_BUTTON_HELD,
   SECONDARY_BUTTON,
+  SECONDARY_BUTTON_HELD,
   SINGLE_CLICK,
   TRIPLE_CLICK,
 } from './pointer.ts';
@@ -320,11 +325,7 @@ describe('the text laid over a drawn page', () => {
     y: point.y + PAGE.height + PAGE_GAP,
   });
 
-  // The buttons a mouse holds, as its events count them: none, the main
-  // one, and the main one with the secondary.
-  const NONE_HELD = 0;
-  const LEFT_HELD = MAIN_BUTTON_HELD;
-  const SECONDARY_BUTTON_HELD = 2;
+  /** The main button and the secondary held at once, as an event counts them. */
   const BOTH_HELD = MAIN_BUTTON_HELD + SECONDARY_BUTTON_HELD;
 
   // What covers the second word of the first line in a test, and a little
@@ -390,6 +391,14 @@ describe('the text laid over a drawn page', () => {
     await drawOver(page, IN_INVOICE, [BETWEEN_THE_WORDS]);
     const drawn = await drawOver(page, IN_TOTAL, [], SINGLE_CLICK, true);
     expect(drawn).toMatch(/ice 4711\nTo\w*$/u);
+  });
+
+  it('draws a selection on to a word of the next page pressed with Shift held', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    await drawOver(page, IN_INVOICE, [BETWEEN_THE_WORDS]);
+    const drawn = await drawOver(page, onNextPage(IN_TOTAL), [], SINGLE_CLICK, true);
+    expect(drawn).toMatch(/ice 4711\nTotal\n\nEUR\s+Invoice 4711\nTo\w*$/u);
   });
 
   it('leaves a selection as it was with Shift held and empty paper pressed', async () => {
@@ -464,18 +473,18 @@ describe('the text laid over a drawn page', () => {
     }
     // A press that never ended, as the button let go outside the window.
     const at = mouseOver(origin);
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     expect(await selected()).toBe('');
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, NONE_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, NO_BUTTON_HELD)));
     expect(await selected()).toBe('');
     // The same press, the window left meanwhile: no longer drawn either.
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new Event('blur'));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toBe('');
     // The same press, the button held as the pointer moves: drawn on.
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
   });
 
@@ -511,8 +520,8 @@ describe('the text laid over a drawn page', () => {
     }
     page.append(cover);
     const at = mouseOver(page.getBoundingClientRect());
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
     const drawn = await selected();
     expect(drawn.trim()).toMatch(/ice$/u);
     expect(drawn).not.toContain('4711');
@@ -527,9 +536,9 @@ describe('the text laid over a drawn page', () => {
     const at = mouseOver(page.getBoundingClientRect());
     // A press whose end the window is not told of, as with a menu of the
     // system open: a modifier pressed changes nothing of it.
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: CONTROL_KEY }));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
     // Everything selected with the keys then stays selected.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
@@ -560,11 +569,13 @@ describe('the text laid over a drawn page', () => {
       throw new Error('the page of the test has no word');
     }
     const at = mouseOver(page.getBoundingClientRect());
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     const right = { button: SECONDARY_BUTTON };
     first.dispatchEvent(new MouseEvent('mousedown', { ...at(IN_INVOICE, BOTH_HELD), ...right }));
-    window.dispatchEvent(new MouseEvent('mouseup', { ...at(IN_INVOICE, LEFT_HELD), ...right }));
-    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, LEFT_HELD)));
+    window.dispatchEvent(
+      new MouseEvent('mouseup', { ...at(IN_INVOICE, MAIN_BUTTON_HELD), ...right }),
+    );
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
   });
 
@@ -627,29 +638,29 @@ describe('the text laid over a drawn page', () => {
     const at = mouseOver(page.getBoundingClientRect());
     // Told of in the first word, then far right of the line: never in the
     // second.
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
     expect((await selected()).trim()).toMatch(/ice 4711$/u);
     // And back, nothing selected before: told of in the second word, then
     // left of the line.
     window.getSelection()?.removeAllRanges();
-    second.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, LEFT_HELD)));
+    second.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
     expect((await selected()).trim()).toMatch(/^Invoice 4\d{0,2}$/u);
     // Told of above the first word, then far right on the height of the
     // line: its second word lies beside that way, not on it.
     window.getSelection()?.removeAllRanges();
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(ABOVE_INVOICE, LEFT_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)));
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(ABOVE_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
     expect(await selected()).toBe('');
     // Pressed on the paper right of the line, told of next left of it: the
     // selection begins where the way entered the second word.
     window.getSelection()?.removeAllRanges();
     page.firstElementChild?.dispatchEvent(
-      new MouseEvent('mousedown', at(RIGHT_OF_FIRST_LINE, LEFT_HELD)),
+      new MouseEvent('mousedown', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)),
     );
-    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, LEFT_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
     expect(await selected()).toBe('Invoice 4711');
   });
 
