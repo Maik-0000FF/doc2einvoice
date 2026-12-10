@@ -54,9 +54,9 @@
 // | no place in a word told by the engine   | whole words, by the nearer side |
 // | another button pressed and let go while | drawn on as before              |
 // | drawing                                 |                                 |
-// | the view scrolling on under a pointer   | drawn on over the words that    |
-// | held past its edge, the window or what  | come to lie under the pointer   |
-// | scrolls with a bar over its padding     |                                 |
+// | the view scrolled under a pointer that  | as it was, until the pointer    |
+// | rests, the button held                  | moves: then drawn on over the   |
+// |                                         | lines that passed under it      |
 // | the page shown larger while drawing     | as it was: no way from where    |
 // |                                         | the pointer stood before        |
 // | a word passed over that something       | not taken                       |
@@ -140,9 +140,6 @@ const LONG_HEIGHT = (LONG_LINES + 2) * LONG_LINE_PITCH;
 /** How far a page of the tests lies below the one before it, in pixels. */
 const PAGE_GAP = 20;
 
-/** What a test lays its pages in, where that is not the document itself. */
-const around: HTMLElement[] = [];
-
 /** The pages of a test, top to bottom, each with the layer over it. */
 const pages: { readonly page: HTMLElement; readonly layer: ReturnType<typeof mount> }[] = [];
 
@@ -152,9 +149,6 @@ function clear(): void {
     void unmount(layer);
     page.remove();
   }
-  for (const each of around.splice(0)) {
-    each.remove();
-  }
   window.getSelection()?.removeAllRanges();
 }
 
@@ -162,15 +156,13 @@ function clear(): void {
  * Lays `text`, the text of the tests unless another is given, over one
  * more page, `height` points high, shown `scale` pixels to a point and
  * below the pages there are, once its words are measured in the font of
- * the layer. The page is laid into `into`, the document unless something
- * else is given, and its layer is shown as `shown` says, which a test may
- * change afterwards.
+ * the layer. Its layer is shown as `shown` says, which a test may change
+ * afterwards.
  */
 async function drawBelow(
   scale: number,
   text: PageText = TEXT,
   height: number = PAGE.height,
-  into: HTMLElement = document.body,
   shown: { text: PageText; scale: number } = { text, scale },
 ): Promise<HTMLElement> {
   const page = document.createElement('div');
@@ -178,7 +170,7 @@ async function drawBelow(
   page.style.width = `${String(PAGE.width * scale)}px`;
   page.style.height = `${String(height * scale)}px`;
   page.style.marginTop = `${String(pages.length > 0 ? PAGE_GAP : 0)}px`;
-  into.append(page);
+  document.body.append(page);
   pages.push({ page, layer: mount(TextLayer, { target: page, props: shown }) });
   flushSync();
   // The words are measured once the font is loaded: the first is then as
@@ -254,10 +246,6 @@ describe('the text laid over a drawn page', () => {
    */
   const REST_MS = 200;
 
-  /** How high the area is that scrolls in a test, and the bar over its padding, in pixels. */
-  const AREA_HEIGHT = 100;
-  const BAR_HEIGHT = 10;
-
   /** How many times as large a test shows a page while a selection is drawn. */
   const ZOOMED = 2;
 
@@ -266,22 +254,14 @@ describe('the text laid over a drawn page', () => {
   // page below its second line, the words of both between.
   const ZOOM_MOVES = { x: 250, y: -94 };
 
-  /**
-   * How far past the lower edge of what scrolls a test holds the pointer to
-   * have it scrolled on slowly, in pixels: the further past, the faster an
-   * engine scrolls, and a word of another page is taken only where a frame
-   * finds it under the pointer.
-   */
-  const JUST_PAST_THE_EDGE = 3;
-
-  /** How far past the lower edge of the window a test holds the pointer, in pixels. */
-  const PAST_THE_EDGE = 30;
-
-  /** How long a test gives an engine to scroll on under a resting pointer, in milliseconds. */
-  const SCROLLING_MS = 8000;
-
-  // Within the word of the first line of the long page.
+  // Within the word of the first line of the long page, and within that of
+  // a line some lines further down, well within any window.
+  const LATER_LONG_LINE = 5;
   const IN_FIRST_LONG_WORD = { x: 40, y: 26 };
+  const IN_LATER_LONG_WORD = { x: 40, y: 26 + LATER_LONG_LINE * LONG_LINE_PITCH };
+
+  /** By how many lines a test scrolls the long page on under a resting pointer. */
+  const SCROLLED_LINES = 4;
 
   /** How often a test looks at what is selected while the pointer rests. */
   const RESTS = 5;
@@ -613,80 +593,38 @@ describe('the text laid over a drawn page', () => {
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
   });
 
-  it('draws a selection on as the view scrolls under a pointer resting at its edge', async () => {
+  it('leaves a selection as it was while the view scrolls under a resting pointer, and draws it on once the pointer moves', async () => {
     clear();
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
-    page.classList.add(PAGE_OF_THE_TEST);
-    // The first line shown below the window before it scrolls, and a point
-    // past the lower edge of the window, where an engine scrolls on.
-    const below = Math.ceil(window.innerHeight / LONG_LINE_PITCH) + 1;
-    const pastTheEdge = { x: IN_FIRST_LONG_WORD.x, y: window.innerHeight + PAST_THE_EDGE };
-    await commands.pointerDrag(
-      `.${PAGE_OF_THE_TEST}`,
-      IN_FIRST_LONG_WORD,
-      [pastTheEdge],
-      SINGLE_CLICK,
-      false,
-      true,
-    );
-    try {
-      await expect
-        .poll(() => window.scrollY, { timeout: SCROLLING_MS })
-        .toBeGreaterThan(below * LONG_LINE_PITCH);
-      expect(await selected()).toContain(longWord(below));
-    } finally {
-      await commands.pointerRelease();
-      window.scrollTo(0, 0);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
     }
-  });
-
-  it('draws a selection on in what scrolls with a bar of its own over its padding', async () => {
-    clear();
-    // An area that scrolls, with room for a bar below its content and the
-    // bar laid over that room, in what holds both.
-    const frame = document.createElement('div');
-    frame.style.position = 'relative';
-    const area = document.createElement('div');
-    area.style.overflow = 'auto';
-    area.style.height = `${String(AREA_HEIGHT)}px`;
-    area.style.paddingBottom = `${String(BAR_HEIGHT)}px`;
-    const bar = document.createElement('div');
-    bar.style.position = 'absolute';
-    bar.style.inset = `auto 0 0 0`;
-    bar.style.height = `${String(BAR_HEIGHT)}px`;
-    frame.append(area, bar);
-    document.body.append(frame);
-    around.push(frame);
-    // Two pages, of which the area shows the upper half of the first, and
-    // a point past its lower edge, where an engine scrolls it on.
-    const page = await drawBelow(1, TEXT, PAGE.height, area);
-    await drawBelow(1, TEXT, PAGE.height, area);
-    page.classList.add(PAGE_OF_THE_TEST);
-    const pastTheEdge = { x: IN_INVOICE.x, y: AREA_HEIGHT + JUST_PAST_THE_EDGE };
-    await commands.pointerDrag(
-      `.${PAGE_OF_THE_TEST}`,
-      IN_INVOICE,
-      [pastTheEdge],
-      SINGLE_CLICK,
-      false,
-      true,
-    );
+    const at = mouseOver(page.getBoundingClientRect());
     try {
-      // Scrolled as far as it goes: the words of the second page have come
-      // to lie under the pointer, and the selection is drawn on to them.
-      await expect
-        .poll(() => area.scrollTop + area.clientHeight, { timeout: SCROLLING_MS })
-        .toBe(area.scrollHeight);
-      expect(await selected()).toMatch(/EUR\s+Invoice 4711\nTo/u);
+      first.dispatchEvent(new MouseEvent('mousedown', at(IN_FIRST_LONG_WORD, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_LATER_LONG_WORD, MAIN_BUTTON_HELD)));
+      const before = await selected();
+      expect(before).toContain(longWord(LATER_LONG_LINE - 1));
+      expect(before).not.toContain(longWord(LATER_LONG_LINE + 1));
+      // The view scrolled on by some lines under the pointer, which rests.
+      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
+      expect(await selected()).toBe(before);
+      // Told of again where it rests: over the line that has come to lie
+      // under it, the lines between passed over.
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_LATER_LONG_WORD, MAIN_BUTTON_HELD)));
+      const after = await selected();
+      expect(after).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
+      expect(after).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
     } finally {
-      await commands.pointerRelease();
+      window.scrollTo(0, 0);
     }
   });
 
   it('goes on from where the pointer stands once the page is shown larger while drawing', async () => {
     clear();
     const shown = $state({ text: TEXT, scale: 1 });
-    const page = await drawBelow(1, TEXT, PAGE.height, document.body, shown);
+    const page = await drawBelow(1, TEXT, PAGE.height, shown);
     const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
       throw new Error('the page of the test has no word');

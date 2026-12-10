@@ -131,12 +131,6 @@ export const WORD_CLASS = 'text-layer__word';
  */
 const EDGE_INSET = 0.01;
 
-/** How far within what is seen its last pixel lies from its far edge. */
-const LAST_PIXEL = 1;
-
-/** What cuts off what lies beyond its box, as a style names it. */
-const CLIPPING: ReadonlySet<string> = new Set(['auto', 'scroll', 'hidden', 'clip']);
-
 /** A point in pixels, from the top left corner of the window or of a page. */
 export interface Point {
   readonly x: number;
@@ -165,15 +159,6 @@ function caretFrom(at: Point): Range | undefined {
     return position === null ? undefined : caretRange(position.offsetNode, position.offset);
   }
   return told.caretRangeFromPoint?.(at.x, at.y) ?? undefined;
-}
-
-/** What clips a layer, and how far its border and padding reach in from each side. */
-interface Clipping {
-  readonly around: Element;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly left: number;
 }
 
 /** A word the pointer passed over on a straight way, and where on that way. */
@@ -252,13 +237,11 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * at few places. Where the selection begins and ends is held here from the
  * press on and the engine is not asked, as an engine forgets where it
  * began once the selection is changed for it. As engines draw a selection
- * on by themselves under a resting pointer, and scroll the view on under
- * one held at its edge, the pointer is followed and the selection put
- * right before every frame for as long as the button is held: what comes
- * to lie under the pointer is passed over as if the pointer had moved. A
- * pointer beyond what is seen of the page counts as at its edge. `words`
- * gives the words of the layer as they are placed now. Returns what stops
- * it.
+ * on by themselves under a resting pointer, it is put right before every
+ * frame for as long as the button is held. The pointer is followed where
+ * it is told of: while the view scrolls on under a pointer that rests,
+ * the selection waits. `words` gives the words of the layer as they are
+ * placed now. Returns what stops it.
  *
  * | What happens                                  | The selection              |
  * | --------------------------------------------- | -------------------------- |
@@ -304,19 +287,13 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | over what covers a page there                 |                            |
  * | pressed on empty paper, moved anywhere but    | nothing selected           |
  * | over a word                                   |                            |
- * | the view scrolled under a resting pointer,    | drawn on over the words    |
- * | the button held                               | that come to lie under the |
- * |                                               | pointer: every one of this |
- * |                                               | page, of another page only |
- * |                                               | those a frame finds under  |
- * |                                               | it, so fewer the faster it |
- * |                                               | scrolls; and none from a   |
- * |                                               | margin no word passes      |
- * |                                               | under                      |
- * | the pointer held beyond what is seen of the   | as if it stood at the edge |
- * | page, as past the edge of the view            | of what is seen, nearest:  |
- * |                                               | within the border and the  |
- * |                                               | padding of what scrolls    |
+ * | the view scrolled under a resting pointer,    | as it was, until the       |
+ * | the button held                               | pointer is told of again   |
+ * | the pointer told of again after the view      | drawn on over the words of |
+ * | scrolled under it                             | this page that passed      |
+ * |                                               | under it meanwhile and are |
+ * |                                               | still seen; of another     |
+ * |                                               | page only the one under it |
  * | the page shown larger or smaller while        | goes on from where the     |
  * | drawing                                       | pointer stands then: no    |
  * |                                               | way from where it stood    |
@@ -364,8 +341,6 @@ export function keepSelectionToWords(
   // The words of the layer as they were found in it last, for the words
   // they were found for: asked for anew only once those change.
   let found: { readonly of: readonly PlacedWord[]; readonly all: Element[] } | undefined;
-  // What cuts off the page as it is seen: found when the button is pressed.
-  let clipping: Clipping[] = [];
   // The words and the size of the layer the pointer was followed over last:
   // once the page is shown larger or smaller, where it stood before is a
   // place of another page.
@@ -486,48 +461,6 @@ export function keepSelectionToWords(
   };
 
   /**
-   * What cuts off `layer` as it is seen: what it lies in that clips or
-   * scrolls, each with how far its border and padding reach in from its
-   * sides. What scrolls shows its content within those: bars of its own may
-   * lie over its padding.
-   */
-  const clippingAround = (): Clipping[] => {
-    const found: Clipping[] = [];
-    for (let around = layer.parentElement; around !== null; around = around.parentElement) {
-      const style = getComputedStyle(around);
-      if (CLIPPING.has(style.overflowX) || CLIPPING.has(style.overflowY)) {
-        const inset = (side: 'Top' | 'Right' | 'Bottom' | 'Left'): number =>
-          (Number.parseFloat(style[`border${side}Width`]) || 0) +
-          (Number.parseFloat(style[`padding${side}`]) || 0);
-        found.push({
-          around,
-          top: inset('Top'),
-          right: inset('Right'),
-          bottom: inset('Bottom'),
-          left: inset('Left'),
-        });
-      }
-    }
-    return found;
-  };
-
-  /** `at`, or the point nearest to it of what is seen of the page in the window. */
-  const whereSeen = (at: Point): Point => {
-    let [left, top, right, bottom] = [0, 0, window.innerWidth, window.innerHeight];
-    for (const each of clipping) {
-      const box = each.around.getBoundingClientRect();
-      left = Math.max(left, box.left + each.left);
-      top = Math.max(top, box.top + each.top);
-      right = Math.min(right, box.right - each.right);
-      bottom = Math.min(bottom, box.bottom - each.bottom);
-    }
-    return {
-      x: Math.max(left, Math.min(at.x, right - LAST_PIXEL)),
-      y: Math.max(top, Math.min(at.y, bottom - LAST_PIXEL)),
-    };
-  };
-
-  /**
    * The word under `at`, a point of the window that is `here` on the page,
    * and where `at` falls in it: none on empty paper or where the word is
    * covered. The engine is asked as seldom as can be, as it looks through
@@ -559,9 +492,8 @@ export function keepSelectionToWords(
   /** Takes note of where the pointer is told of, at `at` in the window. */
   const tell = (at: Point): void => {
     pointer = at;
-    const seen = whereSeen(at);
     const box = layer.getBoundingClientRect();
-    way.push({ x: seen.x - box.left, y: seen.y - box.top });
+    way.push({ x: at.x - box.left, y: at.y - box.top });
     afterTheEngine();
   };
 
@@ -569,13 +501,14 @@ export function keepSelectionToWords(
    * Takes where the selection ends from where the pointer stands and from
    * the way it came since it was followed last: through the places it was
    * told of, and on to where it stands on the page now, which may have
-   * moved under it. Nothing is asked where neither has moved.
+   * moved under it since. Nothing is followed while it is told of nowhere,
+   * as while it rests.
    */
   const followWay = (): void => {
-    if (pointer === undefined) {
+    const at = pointer;
+    if (at === undefined || way.length === 0) {
       return;
     }
-    const at = whereSeen(pointer);
     const box = layer.getBoundingClientRect();
     const here = { x: at.x - box.left, y: at.y - box.top };
     const inWindow = (point: Point): Point => ({
@@ -636,7 +569,6 @@ export function keepSelectionToWords(
     way = [];
     laid = undefined;
     begunOnPaper = false;
-    clipping = clippingAround();
     if (shift) {
       const anchor = selection?.anchorNode ?? null;
       const focus = selection?.focusNode ?? null;
