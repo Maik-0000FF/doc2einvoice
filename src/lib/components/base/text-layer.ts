@@ -167,6 +167,15 @@ function caretFrom(at: Point): Range | undefined {
   return told.caretRangeFromPoint?.(at.x, at.y) ?? undefined;
 }
 
+/** What clips a layer, and how far its border and padding reach in from each side. */
+interface Clipping {
+  readonly around: Element;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
 /** A word the pointer passed over on a straight way, and where on that way. */
 export interface PassedWord {
   /** The word, counted from 0 among the words of the page. */
@@ -295,15 +304,26 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | over what covers a page there                 |                            |
  * | pressed on empty paper, moved anywhere but    | nothing selected           |
  * | over a word                                   |                            |
- * | the view scrolled under a resting pointer,    | drawn on over the words of |
- * | the button held                               | this page that come to lie |
- * |                                               | under the pointer: not     |
- * |                                               | from a margin no word      |
- * |                                               | passes under, and not on   |
- * |                                               | over the words of the next |
- * |                                               | page                       |
+ * | the view scrolled under a resting pointer,    | drawn on over the words    |
+ * | the button held                               | that come to lie under the |
+ * |                                               | pointer: every one of this |
+ * |                                               | page, of another page only |
+ * |                                               | those a frame finds under  |
+ * |                                               | it, so fewer the faster it |
+ * |                                               | scrolls; and none from a   |
+ * |                                               | margin no word passes      |
+ * |                                               | under                      |
  * | the pointer held beyond what is seen of the   | as if it stood at the edge |
- * | page, as past the edge of the view            | of what is seen, nearest   |
+ * | page, as past the edge of the view            | of what is seen, nearest:  |
+ * |                                               | within the border and the  |
+ * |                                               | padding of what scrolls    |
+ * | the page shown larger or smaller while        | goes on from where the     |
+ * | drawing                                       | pointer stands then: no    |
+ * |                                               | way from where it stood    |
+ * | the engine drawing the selection too while    | put right before every     |
+ * | the button is held                            | frame: both set it, and it |
+ * |                                               | is told of as changed more |
+ * |                                               | often than it changes      |
  * | words passed over that something covers       | not taken                  |
  * | a key pressed that is no modifier, or a       | no longer drawn: the       |
  * | context menu opened, the button still held    | button may have been let   |
@@ -345,7 +365,13 @@ export function keepSelectionToWords(
   // they were found for: asked for anew only once those change.
   let found: { readonly of: readonly PlacedWord[]; readonly all: Element[] } | undefined;
   // What cuts off the page as it is seen: found when the button is pressed.
-  let clipping: Element[] = [];
+  let clipping: Clipping[] = [];
+  // The words and the size of the layer the pointer was followed over last:
+  // once the page is shown larger or smaller, where it stood before is a
+  // place of another page.
+  let laid:
+    | { readonly of: readonly PlacedWord[]; readonly width: number; readonly height: number }
+    | undefined;
   let frame: number | undefined;
 
   /** The text of each word of the layer, in the order the page is read. */
@@ -459,13 +485,27 @@ export function keepSelectionToWords(
     });
   };
 
-  /** What cuts off `layer` as it is seen: what it lies in that clips or scrolls. */
-  const clippingAround = (): Element[] => {
-    const found: Element[] = [];
+  /**
+   * What cuts off `layer` as it is seen: what it lies in that clips or
+   * scrolls, each with how far its border and padding reach in from its
+   * sides. What scrolls shows its content within those: bars of its own may
+   * lie over its padding.
+   */
+  const clippingAround = (): Clipping[] => {
+    const found: Clipping[] = [];
     for (let around = layer.parentElement; around !== null; around = around.parentElement) {
       const style = getComputedStyle(around);
       if (CLIPPING.has(style.overflowX) || CLIPPING.has(style.overflowY)) {
-        found.push(around);
+        const inset = (side: 'Top' | 'Right' | 'Bottom' | 'Left'): number =>
+          (Number.parseFloat(style[`border${side}Width`]) || 0) +
+          (Number.parseFloat(style[`padding${side}`]) || 0);
+        found.push({
+          around,
+          top: inset('Top'),
+          right: inset('Right'),
+          bottom: inset('Bottom'),
+          left: inset('Left'),
+        });
       }
     }
     return found;
@@ -474,12 +514,12 @@ export function keepSelectionToWords(
   /** `at`, or the point nearest to it of what is seen of the page in the window. */
   const whereSeen = (at: Point): Point => {
     let [left, top, right, bottom] = [0, 0, window.innerWidth, window.innerHeight];
-    for (const around of clipping) {
-      const box = around.getBoundingClientRect();
-      left = Math.max(left, box.left);
-      top = Math.max(top, box.top);
-      right = Math.min(right, box.right);
-      bottom = Math.min(bottom, box.bottom);
+    for (const each of clipping) {
+      const box = each.around.getBoundingClientRect();
+      left = Math.max(left, box.left + each.left);
+      top = Math.max(top, box.top + each.top);
+      right = Math.min(right, box.right - each.right);
+      bottom = Math.min(bottom, box.bottom - each.bottom);
     }
     return {
       x: Math.max(left, Math.min(at.x, right - LAST_PIXEL)),
@@ -542,6 +582,15 @@ export function keepSelectionToWords(
       x: point.x + box.left,
       y: point.y + box.top,
     });
+    const placed = words();
+    const anew =
+      laid !== undefined &&
+      (laid.of !== placed || laid.width !== box.width || laid.height !== box.height);
+    laid = { of: placed, width: box.width, height: box.height };
+    if (anew) {
+      told = undefined;
+      way = [];
+    }
     const places = [...(told === undefined ? [] : [told]), ...way, here];
     way = [];
     if (told !== undefined && places.every((each) => each.x === here.x && each.y === here.y)) {
@@ -549,7 +598,6 @@ export function keepSelectionToWords(
     }
     told = here;
     const all = spans();
-    const placed = words();
     const passed =
       places.length < 2
         ? passedOver(placed, here, here)
@@ -586,6 +634,7 @@ export function keepSelectionToWords(
     end = undefined;
     told = undefined;
     way = [];
+    laid = undefined;
     begunOnPaper = false;
     clipping = clippingAround();
     if (shift) {

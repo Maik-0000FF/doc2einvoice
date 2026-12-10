@@ -28,10 +28,27 @@ export const SHIFT_KEY = 'Shift';
 export const CONTROL_KEY = 'Control';
 
 /**
- * The keys held along with others: pressed alone, they do nothing by
- * themselves.
+ * The keys held or switched along with others, every one the standard of
+ * the events of a keyboard names: pressed alone, they do nothing by
+ * themselves. With the one for the third letters of a key and the locks,
+ * which a list of the four common ones would miss.
  */
-export const MODIFIER_KEYS: ReadonlySet<string> = new Set([SHIFT_KEY, CONTROL_KEY, 'Alt', 'Meta']);
+export const MODIFIER_KEYS: ReadonlySet<string> = new Set([
+  SHIFT_KEY,
+  CONTROL_KEY,
+  'Alt',
+  'AltGraph',
+  'CapsLock',
+  'Fn',
+  'FnLock',
+  'Hyper',
+  'Meta',
+  'NumLock',
+  'ScrollLock',
+  'Super',
+  'Symbol',
+  'SymbolLock',
+]);
 
 /** A press that follows no other: `MouseEvent.detail` of a single click. */
 export const SINGLE_CLICK = 1;
