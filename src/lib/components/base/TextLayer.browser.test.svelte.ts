@@ -14,20 +14,25 @@
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
 // | a selection drawn a little past a word  | ending with that word           |
-// | into empty paper                        |                                 |
-// | drawn far past the words of a line      | ending with its last word       |
+// | into the paper beside it                |                                 |
+// | drawn over the words of a line and far  | ending with its last word       |
+// | past them                               |                                 |
 // | drawn past, then back over the paper    | taken back with the pointer     |
+// | drawn on over the paper, far from the   | as it was: ending with the word |
+// | word reached last                       | reached last                    |
+// | drawn off a word to the paper above it  | ending where it ended in it     |
 // | a click on empty paper                  | nothing selected                |
-// | drawn from empty paper onto a word      | beginning by the word before    |
-// |                                         | the press                       |
+// | drawn from empty paper over empty paper | nothing selected                |
+// | drawn from empty paper onto words       | beginning with the first word   |
+// |                                         | it reaches                      |
 // | drawn over the paper onto a word of     | still from where it began       |
 // | another line                            |                                 |
 // | a word selected with a double click,    | that word and all up to the     |
-// | drawn on over the paper, forth or back  | pointer                         |
+// | drawn on, forth or back                 | pointer                         |
 // | a line selected with a triple click,    | that line and all up to the     |
-// | drawn on over the paper                 | pointer                         |
-// | a click within selected text, with or   | as the engine leaves it:        |
-// | without a slight move                   | nothing selected, or as it was  |
+// | drawn on, also to another line          | pointer                         |
+// | a press within selected text, however   | as the engine leaves it:        |
+// | the pointer moves                       | nothing selected, or as it was  |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended          |                                 |
 
@@ -38,7 +43,9 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
 
-import '../../../../tools/browser-commands.ts';
+// Only what the commands are called with: the commands themselves run
+// outside the browser.
+import type {} from '../../../../tools/browser-commands.ts';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
@@ -157,84 +164,121 @@ describe('the text laid over a drawn page', () => {
   /** Pressed three times: a triple click. */
   const TRIPLE_CLICK = 3;
 
+  /** What is selected once the selection is put right, before the next frame. */
+  async function selected(): Promise<string> {
+    await new Promise((frame) => requestAnimationFrame(frame));
+    return window.getSelection()?.toString() ?? '';
+  }
+
   /**
-   * Draws a selection from `from` on the page through `path`, the button
-   * held, pressed there `presses` times in all.
+   * Draws a selection over `page` from `from` through `path`, the button
+   * held, pressed at `from` `presses` times in all.
    */
+  async function drawOver(
+    page: HTMLElement,
+    from: { x: number; y: number },
+    path: { x: number; y: number }[],
+    presses?: number,
+  ): Promise<string> {
+    page.classList.add(PAGE_OF_THE_TEST);
+    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path, presses);
+    return selected();
+  }
+
+  /** Draws a selection over a page of its own: [`drawOver`]. */
   async function drawSelection(
     from: { x: number; y: number },
     path: { x: number; y: number }[],
     presses?: number,
   ): Promise<string> {
-    const page = await draw(1);
-    page.classList.add(PAGE_OF_THE_TEST);
-    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, from, path, presses);
-    // The selection is put right before the next frame.
-    await new Promise((frame) => requestAnimationFrame(frame));
-    return window.getSelection()?.toString() ?? '';
+    return drawOver(await draw(1), from, path, presses);
   }
 
-  // From the middle of the first word; its line lies from 20 to 32 points
-  // down, the word from 20 to 80 points across, the next from 90 to 105.
-  // Which letter of the word the middle falls on differs between the
-  // engines, so the selections are told by how they end.
+  // The first line lies from 20 to 32 points down: its first word from 20
+  // to 80 points across, its second from 90 to 105. Which letter of a word
+  // its middle falls on differs between the engines, so the selections are
+  // told by how they begin and end.
   const IN_INVOICE = { x: 50, y: 26 };
+  const IN_4711 = { x: 97, y: 26 };
+  // The paper of that line: left of it, between its words, right of it.
+  const LEFT_OF_FIRST_LINE = { x: 5, y: 26 };
+  const BETWEEN_THE_WORDS = { x: 85, y: 26 };
+  const RIGHT_OF_FIRST_LINE = { x: 250, y: 26 };
+  // Right of it and above: paper no word stands beside.
+  const ABOVE_THE_TEXT = { x: 250, y: 5 };
+  // The middle of the only word of the second line, and the paper far
+  // right of it and below the last line.
+  const IN_TOTAL = { x: 40, y: 46 };
+  const RIGHT_OF_SECOND_LINE = { x: 250, y: 46 };
+  const BELOW_THE_TEXT = { x: 200, y: 120 };
 
   it('ends a selection drawn a little past a word with that word', async () => {
-    const selected = await drawSelection(IN_INVOICE, [{ x: 85, y: 26 }]);
-    expect(selected.trim()).toMatch(/ice$/u);
-    expect(selected).not.toContain('4711');
+    const drawn = await drawSelection(IN_INVOICE, [BETWEEN_THE_WORDS]);
+    expect(drawn.trim()).toMatch(/ice$/u);
+    expect(drawn).not.toContain('4711');
   });
 
-  it('ends a selection drawn far past the words of a line with its last word', async () => {
-    const selected = await drawSelection(IN_INVOICE, [{ x: 250, y: 26 }]);
-    expect(selected.trim()).toMatch(/ice 4711$/u);
-    expect(selected).not.toContain('Total');
+  it('ends a selection drawn over the words of a line and far past them with the last', async () => {
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
+    expect(drawn.trim()).toMatch(/ice 4711$/u);
+    expect(drawn).not.toContain('Total');
   });
 
   it('takes a selection back as it is drawn back over the paper', async () => {
-    const selected = await drawSelection(IN_INVOICE, [
-      { x: 250, y: 26 },
-      { x: 85, y: 26 },
+    const drawn = await drawSelection(IN_INVOICE, [
+      IN_4711,
+      RIGHT_OF_FIRST_LINE,
+      IN_4711,
+      BETWEEN_THE_WORDS,
     ]);
-    expect(selected.trim()).toMatch(/ice$/u);
-    expect(selected).not.toContain('4711');
+    expect(drawn.trim()).toMatch(/ice$/u);
+    expect(drawn).not.toContain('4711');
   });
 
-  // Empty paper right of the first line, and below the last.
-  const RIGHT_OF_FIRST_LINE = { x: 250, y: 26 };
-  const BELOW_THE_TEXT = { x: 200, y: 120 };
-  // The middle of the second word of the first line, and the paper left of
-  // the line.
-  const IN_4711 = { x: 97, y: 26 };
-  const LEFT_OF_FIRST_LINE = { x: 5, y: 26 };
-  // The middle of the only word of the second line.
-  const IN_TOTAL = { x: 40, y: 46 };
+  it('leaves a selection with the word reached last as it is drawn on over the paper', async () => {
+    const drawn = await drawSelection(IN_INVOICE, [
+      IN_4711,
+      RIGHT_OF_FIRST_LINE,
+      RIGHT_OF_SECOND_LINE,
+      BELOW_THE_TEXT,
+    ]);
+    expect(drawn.trim()).toMatch(/ice 4711$/u);
+    expect(drawn).not.toContain('Total');
+  });
+
+  it('ends a selection drawn off a word to the paper above it where it ended in the word', async () => {
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, { x: IN_4711.x, y: ABOVE_THE_TEXT.y }]);
+    expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
+  });
 
   it('selects nothing with a click on empty paper', async () => {
     expect(await drawSelection(BELOW_THE_TEXT, [])).toBe('');
     expect(await drawSelection(RIGHT_OF_FIRST_LINE, [])).toBe('');
   });
 
-  it('begins a selection drawn from empty paper by the word before it', async () => {
-    const selected = await drawSelection(RIGHT_OF_FIRST_LINE, [IN_INVOICE]);
-    expect(selected.trim()).toMatch(/ice 4711$/u);
-    expect(selected).not.toContain('Total');
+  it('selects nothing drawn from empty paper over empty paper', async () => {
+    expect(await drawSelection(RIGHT_OF_FIRST_LINE, [ABOVE_THE_TEXT, BELOW_THE_TEXT])).toBe('');
+  });
+
+  it('begins a selection drawn from empty paper with the first word it reaches', async () => {
+    const drawn = await drawSelection(RIGHT_OF_FIRST_LINE, [IN_4711, IN_INVOICE]);
+    expect(drawn.trim()).toMatch(/ice 4\d{0,3}$/u);
+    expect(drawn).not.toContain('Total');
   });
 
   it('keeps where a selection began as it is drawn over the paper onto another line', async () => {
-    const selected = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE, IN_TOTAL]);
-    expect(selected).toMatch(/ice 4711\nTo\w*$/u);
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE, IN_TOTAL]);
+    expect(drawn).toMatch(/ice 4711\nTo\w*$/u);
   });
 
   it('keeps a word selected with a double click as the selection is drawn back', async () => {
-    const selected = await drawSelection(IN_4711, [LEFT_OF_FIRST_LINE], DOUBLE_CLICK);
-    expect(selected.trim()).toBe('Invoice 4711');
+    const drawn = await drawSelection(IN_4711, [IN_INVOICE, LEFT_OF_FIRST_LINE], DOUBLE_CLICK);
+    expect(drawn.trim()).toBe('Invoice 4711');
   });
 
   it('keeps a word selected with a double click as the selection is drawn on', async () => {
-    const selected = await drawSelection(IN_INVOICE, [RIGHT_OF_FIRST_LINE], DOUBLE_CLICK);
-    expect(selected.trim()).toBe('Invoice 4711');
+    const drawn = await drawSelection(IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE], DOUBLE_CLICK);
+    expect(drawn.trim()).toBe('Invoice 4711');
   });
 
   it('keeps a line selected with a triple click as the selection is drawn on', async () => {
@@ -249,24 +293,19 @@ describe('the text laid over a drawn page', () => {
     expect(drawn).not.toContain('EUR');
   });
 
-  it('leaves a click within selected text to the engine, with or without a slight move', async () => {
+  it('leaves a press within selected text to the engine, however the pointer moves', async () => {
     const page = await draw(1);
-    page.classList.add(PAGE_OF_THE_TEST);
-    const selector = `.${PAGE_OF_THE_TEST}`;
-    const selected = async (): Promise<string> => {
-      await new Promise((frame) => requestAnimationFrame(frame));
-      return window.getSelection()?.toString() ?? '';
-    };
-    await commands.pointerDrag(selector, IN_INVOICE, [RIGHT_OF_FIRST_LINE]);
-    const drawn = await selected();
+    const drawn = await drawOver(page, IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
     expect(drawn.trim()).toMatch(/ice 4711$/u);
-    // Moved less than it takes to drag the text away: the engines leave it
-    // selected, and nothing else is selected for them.
-    await commands.pointerDrag(selector, IN_4711, [{ x: IN_4711.x + 1, y: IN_4711.y }]);
-    expect(['', drawn]).toContain(await selected());
-    await commands.pointerDrag(selector, IN_INVOICE, [RIGHT_OF_FIRST_LINE]);
-    await commands.pointerDrag(selector, IN_4711, []);
-    expect(await selected()).toBe('');
+    // Moved less than it takes to drag the text away, to another point or
+    // back to the one pressed: the engines leave it selected or take it as a
+    // click, and nothing else is selected for them.
+    const beside = { x: IN_4711.x + 1, y: IN_4711.y };
+    expect(['', drawn]).toContain(await drawOver(page, IN_4711, [beside]));
+    await drawOver(page, IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
+    expect(['', drawn]).toContain(await drawOver(page, IN_4711, [beside, IN_4711]));
+    await drawOver(page, IN_INVOICE, [IN_4711, RIGHT_OF_FIRST_LINE]);
+    expect(await drawOver(page, IN_4711, [])).toBe('');
   });
 
   it('leaves the selection as the pointer moves with no button held', async () => {
@@ -276,8 +315,6 @@ describe('the text laid over a drawn page', () => {
     if (first === null) {
       throw new Error('the page of the test has no word');
     }
-    const selection = window.getSelection();
-    selection?.selectAllChildren(first);
     // A press that never ended, as the button let go outside the window.
     const at = (point: { x: number; y: number }, buttons: number): MouseEventInit => ({
       bubbles: true,
@@ -286,8 +323,12 @@ describe('the text laid over a drawn page', () => {
       buttons,
     });
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, 0)));
-    await new Promise((frame) => requestAnimationFrame(frame));
-    expect(selection?.toString()).toBe('Invoice');
+    expect(await selected()).toBe('');
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 0)));
+    expect(await selected()).toBe('');
+    // The same press, the button held as the pointer moves: drawn on.
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, 1)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, 1)));
+    expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
   });
 });
