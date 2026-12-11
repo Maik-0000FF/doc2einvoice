@@ -87,6 +87,9 @@
 // | rests, neither scrolled nor resized     | told of again                   |
 // | the pointer moved over what covers the  | as it was over it, drawn on     |
 // | page, then on past it                   | past it                         |
+// | the pointer itself moved onto what      | as it was: its events name what |
+// | covers the page, and on over the pages  | lies under it, and the engine   |
+// |                                         | is not asked                    |
 // | told of past it and then over it,       | ending at the place past it     |
 // | before a frame is drawn                 |                                 |
 // | a word under what lets the pointer      | drawn through as if nothing lay |
@@ -701,6 +704,36 @@ describe('the text laid over a drawn page', () => {
     // with it.
     window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
     expect(await selected()).toBe(`${before} 4711`);
+  });
+
+  it('tells what covers the page from what the events of the mouse name, without asking the engine', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const cover = document.createElement('div');
+    cover.style.position = 'absolute';
+    for (const side of ['left', 'top', 'width', 'height'] as const) {
+      cover.style[side] = `${String(OVER_4711[side])}px`;
+    }
+    page.append(cover);
+    const asked = vi.spyOn(document, 'elementFromPoint');
+    try {
+      // With the pointer itself, whose events name what lies under it:
+      // onto what covers the second word, where the selection stays.
+      const onto = await drawOver(page, IN_INVOICE, [IN_4711]);
+      expect(onto).toMatch(/ice$/u);
+      // And on over the paper, between the pages and onto the next.
+      window.getSelection()?.removeAllRanges();
+      const on = await drawOver(page, IN_INVOICE, [
+        BELOW_THE_TEXT,
+        BELOW_THE_PAGE,
+        onNextPage(IN_TOTAL),
+      ]);
+      expect(on).toMatch(/EUR\s+Invoice 4711\nTo\w*$/u);
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      asked.mockRestore();
+    }
   });
 
   it('ends a selection by the last place nothing covers where a pointer moved fast is told of over what covers the page', async () => {

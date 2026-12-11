@@ -412,19 +412,34 @@ function viewOf(element: Element): DOMRect {
 }
 
 /**
+ * A place the pointer is told of: where in the window, and what lies
+ * under it there as the event of the mouse names it. An event names what
+ * the engine found under the pointer for it; one that names no element,
+ * as one a script makes for the window, leaves that to be asked.
+ */
+interface ToldPlace {
+  readonly at: Point;
+  readonly under: EventTarget | null;
+}
+
+/**
  * Where a selection drawn from the layer `from` ends with the pointer at
- * `at`, a point of the window: the place in the text nearest to it, of the
- * page it stands over, or of the page nearest to it where it stands
- * between the pages, beside them, over a page without words or beyond the
- * view they are seen in. None where something covers the pages there: the
- * selection stays as it was. The engine is asked once what lies at the
- * point, and not at all beyond the view.
+ * `told`: the place in the text nearest to it, of the page it stands
+ * over, or of the page nearest to it where it stands between the pages,
+ * beside them, over a page without words or beyond the view they are seen
+ * in. None where something covers the pages there: the selection stays as
+ * it was. Which page the pointer stands over is told by the boxes of the
+ * layers, and what covers the pages by what the event names under the
+ * pointer: the engine is asked for neither, as what it takes to tell what
+ * lies at a point grows with the words of every page laid. What it asks
+ * itself for each move of the mouse grows so all the same; that shows only
+ * in long documents dense with text, and is left so.
  *
  * | The pointer                                  | The place                 |
  * | -------------------------------------------- | ------------------------- |
  * | over a page, on a word or on empty paper     | the nearest in that page  |
- * | over what lies over a page and lets the      | as without it             |
- * | pointer through                              |                           |
+ * | over what lies over a page and lets the      | as without it: the event  |
+ * | pointer through                              | names what lies below it  |
  * | between two pages or beside them, over what  | the nearest in the page   |
  * | the pages lie in                             | with words nearest to it; |
  * |                                              | of two as near the upper  |
@@ -435,20 +450,21 @@ function viewOf(element: Element): DOMRect {
  * | within the view, over what covers the pages  | none                      |
  * | over a page no layer of text is laid over,   | none: not told apart from |
  * | as one whose text is not there yet           | what covers the pages     |
+ * | told of by an event that names no element    | as the engine tells what  |
+ * |                                              | lies there, asked once    |
  * | no page with words                           | none                      |
  */
-function placeOver(from: HTMLElement, at: Point): Range | undefined {
+function placeOver(from: HTMLElement, told: ToldPlace): Range | undefined {
+  const { at } = told;
   const view = viewOf(from);
   const layers = [...LAYERS];
   if (at.x >= view.left && at.x <= view.right && at.y >= view.top && at.y <= view.bottom) {
-    const under = document.elementFromPoint(at.x, at.y);
-    const over = under === null ? undefined : layers.find((each) => each.element.contains(under));
-    if (over !== undefined && over.words().length > 0) {
-      return placeIn(over, at);
-    }
+    const under =
+      told.under instanceof Element ? told.under : document.elementFromPoint(at.x, at.y);
     // Over a page, or over what the pages lie in: not over what covers them.
     const onThePages =
-      under === null || over !== undefined || layers.some((each) => under.contains(each.element));
+      under === null ||
+      layers.some((each) => each.element.contains(under) || under.contains(each.element));
     if (!onThePages) {
       return undefined;
     }
@@ -470,8 +486,9 @@ function placeOver(from: HTMLElement, at: Point): Range | undefined {
  * beyond the view, the selection ends at the place in the text nearest to
  * it ([`placeOver`], [`nearestPlace`]), as it does in an editor. An engine
  * would let it jump to the end of a page over empty paper. That place is
- * reckoned from the boxes of the words; the engine is asked only what lies
- * under the pointer, once for a frame. Over what covers the pages the
+ * reckoned from the boxes of the words and of the pages, and what lies
+ * under the pointer is taken from the events of the mouse: the engine is
+ * not asked. Over what covers the pages the
  * selection stays as it was. Where the selection begins and ends is held
  * here from the press on and the engine is not asked, as an engine forgets
  * where it began once the selection is changed for it. As engines draw a
@@ -608,11 +625,10 @@ export function keepSelectionToWords(
   // Where the selection ends: at the place nearest to where the pointer
   // was followed last.
   let end: Range | undefined;
-  // Where the pointer was told of since it was followed last, in the
-  // window, the last of them where it stands; and whether the pages have
-  // moved under it since.
-  let pointer: Point | undefined;
-  let way: Point[] = [];
+  // Where the pointer was told of last, and at which places since it was
+  // followed last; and whether the pages have moved under it since.
+  let pointer: ToldPlace | undefined;
+  let way: ToldPlace[] = [];
   let moved = false;
   // Where on the page the pointer stood when it was followed last, and the
   // words and the size of the layer then: the page may move under a
@@ -703,17 +719,20 @@ export function keepSelectionToWords(
    * selection ends by the last before it that nothing covers.
    */
   const follow = (): void => {
-    const at = pointer;
-    if (at === undefined || (way.length === 0 && !moved)) {
+    const last = pointer;
+    if (last === undefined || (way.length === 0 && !moved)) {
       return;
     }
-    const places = [...way, at];
+    // Where the pages have moved under a pointer that rests, what covered
+    // them there before still does: it moves with the window, not with
+    // them.
+    const places = [...way, last];
     way = [];
     moved = false;
     const box = layer.getBoundingClientRect();
-    followed = { at: onPage(at), of: words(), width: box.width, height: box.height };
-    for (let last = places.length - 1; last >= 0; last -= 1) {
-      const place = places[last];
+    followed = { at: onPage(last.at), of: words(), width: box.width, height: box.height };
+    for (let before = places.length - 1; before >= 0; before -= 1) {
+      const place = places[before];
       const found = place === undefined ? undefined : placeOver(layer, place);
       if (found !== undefined) {
         end = found;
@@ -766,18 +785,24 @@ export function keepSelectionToWords(
     afterTheEngine();
   };
 
-  /** Takes note of where the pointer is told of, at `at` in the window. */
-  const tell = (at: Point): void => {
-    pointer = at;
-    way.push(at);
+  /** Takes note of where the pointer is told of, by an event of the mouse. */
+  const tell = (event: MouseEvent): void => {
+    pointer = { at: { x: event.clientX, y: event.clientY }, under: event.target };
+    way.push(pointer);
     stir();
   };
 
   /**
-   * Takes what a press of the button `presses` times in a row at `at`
-   * selects as what the selection is drawn from; whether one is drawn.
+   * Takes what a press of the button at `at`, `presses` times in a row
+   * and on `pressed`, selects as what the selection is drawn from; whether
+   * one is drawn.
    */
-  const press = (at: Point, presses: number, shift: boolean): boolean => {
+  const press = (
+    at: Point,
+    pressed: EventTarget | null,
+    presses: number,
+    shift: boolean,
+  ): boolean => {
     const selection = document.getSelection();
     held = undefined;
     end = undefined;
@@ -794,14 +819,14 @@ export function keepSelectionToWords(
       end = focus === null ? undefined : caretRange(focus, selection.focusOffset);
       return true;
     }
-    const word = document.elementFromPoint(at.x, at.y)?.closest(wordClass) ?? undefined;
+    const word = pressed instanceof Element ? (pressed.closest(wordClass) ?? undefined) : undefined;
     if (word !== undefined && presses >= DOUBLE_CLICK) {
-      const pressed = spansOf(laid).indexOf(word);
+      const index = spansOf(laid).indexOf(word);
       const placed = words();
-      const line = placed[pressed]?.line;
+      const line = placed[index]?.line;
       held =
         presses === DOUBLE_CLICK
-          ? rangeOver(pressed, pressed)
+          ? rangeOver(index, index)
           : rangeOver(
               placed.findIndex((each) => each.line === line),
               placed.findLastIndex((each) => each.line === line),
@@ -855,9 +880,9 @@ export function keepSelectionToWords(
         return;
       }
       const at = { x: event.clientX, y: event.clientY };
-      drawing = press(at, event.detail, event.shiftKey);
+      drawing = press(at, event.target, event.detail, event.shiftKey);
       if (drawing) {
-        tell(at);
+        tell(event);
       }
     },
     { signal },
@@ -872,7 +897,7 @@ export function keepSelectionToWords(
         endDrawing();
         return;
       }
-      tell({ x: event.clientX, y: event.clientY });
+      tell(event);
     },
     { signal },
   );
@@ -888,7 +913,7 @@ export function keepSelectionToWords(
       // followed last.
       const at = { x: event.clientX, y: event.clientY };
       if (drawing && (frame !== undefined || !restsAt(at))) {
-        tell(at);
+        tell(event);
       }
       drawing = false;
     },
