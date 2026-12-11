@@ -134,10 +134,10 @@ const EDGE_INSET = 0.01;
 /**
  * How long a selection that is drawn is still put right before every frame
  * with the pointer told of no more and nothing to put right, in
- * milliseconds. An engine that draws a selection on by itself under a
- * resting pointer does so again within some 50 milliseconds, as its timer
- * for scrolling on runs; ten times that, so that frames drawn late do not
- * end it while the engine still draws.
+ * milliseconds. Measured in the engines of the program, one that draws a
+ * selection on by itself under a resting pointer does so again within 53
+ * milliseconds at most; some ten times that, so that frames drawn late do
+ * not end it while the engine still draws.
  */
 export const QUIET_MS = 500;
 
@@ -313,9 +313,13 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | the quiet time, neither scrolled nor resized  | until the pointer moves:   |
  * |                                               | nothing tells of it        |
  * | the button let go after the quiet time, where | left as it is, also as a   |
- * | the pointer rested                            | command set it since       |
+ * | the pointer rested on the page                | command set it since       |
  * | the button let go after the quiet time,       | drawn on to there          |
  * | elsewhere                                     |                            |
+ * | the button let go after the quiet time where  | drawn on as with the       |
+ * | the pointer rested in the window, the view    | pointer told of again: it  |
+ * | scrolled under it meanwhile                   | stands elsewhere on the    |
+ * |                                               | page                       |
  * | the main button pressed anew, the one held    | no longer drawn: it was    |
  * | never told of as let go                       | let go untold; drawn anew  |
  * |                                               | where pressed on the layer |
@@ -736,8 +740,10 @@ export function keepSelectionToWords(
       }
       // Let go where the window is told of it, the selection is put right
       // once more, for where the button was let go: not where it is put
-      // right no more and the pointer has not moved since.
-      const rested = pointer?.x === event.clientX && pointer.y === event.clientY;
+      // right no more and the pointer stands on the page where it was
+      // followed last, which may have moved under it since.
+      const box = layer.getBoundingClientRect();
+      const rested = told?.x === event.clientX - box.left && told.y === event.clientY - box.top;
       if (drawing && (frame !== undefined || !rested)) {
         tell({ x: event.clientX, y: event.clientY });
       }

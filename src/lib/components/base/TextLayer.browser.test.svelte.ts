@@ -78,6 +78,8 @@
 // |                                         | move of the pointer             |
 // | the button let go after the quiet time  | left as a command set it since  |
 // | where the pointer rested                |                                 |
+// | the same, the view scrolled under the   | drawn on over the lines that    |
+// | pointer meanwhile                       | passed under it                 |
 // | the button let go after the quiet time  | drawn on to there               |
 // | elsewhere                               |                                 |
 // | the main button pressed anew while      | drawn no further                |
@@ -741,6 +743,41 @@ describe('the text laid over a drawn page', () => {
     const drawn = await selected();
     expect(drawn).toContain('4711');
     expect(drawn).toMatch(/\nTo\w{0,3}$/u);
+  });
+
+  it('draws a selection on as the button is let go after the quiet time, the view scrolled under the pointer', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD];
+    // With the pointer itself: an engine tells of one that rests over the
+    // page once the view has scrolled, as moved with no button held.
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    let held = true;
+    try {
+      const before = await selected();
+      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
+      await quiet();
+      expect(await selected()).toBe(before);
+      // Let go where it rests in the window: over another line of the page.
+      await commands.pointerRelease();
+      held = false;
+      const after = await selected();
+      expect(after).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
+      expect(after).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
+      window.scrollTo(0, 0);
+    }
   });
 
   it('draws a selection no further once the main button is pressed anew', async () => {
