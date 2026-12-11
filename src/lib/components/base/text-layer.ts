@@ -22,7 +22,7 @@ import {
   DOUBLE_CLICK,
   MAIN_BUTTON,
   MAIN_BUTTON_HELD,
-  MODIFIER_KEYS,
+  mayBeHeldAlong,
 } from './pointer.ts';
 
 /** A word placed on the page as shown, in pixels from its top left corner. */
@@ -351,6 +351,13 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | a key pressed that is no modifier, or a       | no longer drawn: the       |
  * | context menu opened, the button still held    | button may have been let   |
  * |                                               | go where no event tells    |
+ * | a key pressed that the engine cannot tell     | drawn on as before: it may |
+ * |                                               | be a modifier              |
+ * | a key pressed that an input method takes      | drawn on where the engine  |
+ * |                                               | cannot tell the key, no    |
+ * |                                               | longer where it names it   |
+ * |                                               | as taken so: the engines   |
+ * |                                               | differ, and it is left so  |
  * | a selection begun elsewhere drawn over it     | as the engine draws it     |
  * | another button pressed or let go meanwhile    | drawn on as before         |
  * | the button let go where no event tells, as    | no longer drawn as the     |
@@ -779,7 +786,7 @@ export function keepSelectionToWords(
   window.addEventListener(
     'keydown',
     (event) => {
-      if (!MODIFIER_KEYS.has(event.key)) {
+      if (!mayBeHeldAlong(event.key)) {
         endDrawing();
       }
     },

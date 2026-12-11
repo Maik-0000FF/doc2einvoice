@@ -64,7 +64,8 @@
 // | a word under what lets the pointer      | drawn through as if nothing lay |
 // | through, as a mark                      | over it                         |
 // | a key pressed while drawing: a modifier | drawn on as before; no further  |
-// | or another                              | after another                   |
+// | or one the engine cannot tell, or       | after another                   |
+// | another                                 |                                 |
 // | a context menu asked for while drawing  | drawn no further                |
 // | empty paper pressed with Shift held, a  | as it was                       |
 // | selection ending in a gap               |                                 |
@@ -111,6 +112,7 @@ import {
   SECONDARY_BUTTON_HELD,
   SINGLE_CLICK,
   TRIPLE_CLICK,
+  UNIDENTIFIED_KEY,
 } from './pointer.ts';
 import { QUIET_MS, WORD_CLASS } from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
@@ -578,9 +580,11 @@ describe('the text laid over a drawn page', () => {
     }
     const at = mouseOver(page.getBoundingClientRect());
     // A press whose end the window is not told of, as with a menu of the
-    // system open: a modifier pressed changes nothing of it.
+    // system open: a modifier pressed changes nothing of it, nor a key
+    // the engine cannot tell.
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: CONTROL_KEY }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: UNIDENTIFIED_KEY }));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
     // Everything selected with the keys then stays selected.
