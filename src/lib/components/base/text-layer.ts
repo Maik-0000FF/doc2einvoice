@@ -446,9 +446,10 @@ function placeOver(from: HTMLElement, at: Point): Range | undefined {
     if (over !== undefined && over.words().length > 0) {
       return placeIn(over, at);
     }
-    const held =
+    // Over a page, or over what the pages lie in: not over what covers them.
+    const onThePages =
       under === null || over !== undefined || layers.some((each) => under.contains(each.element));
-    if (!held) {
+    if (!onThePages) {
       return undefined;
     }
   }
