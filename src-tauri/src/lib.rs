@@ -140,6 +140,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_check,
             commands::copy_text,
             commands::close_draft,
+            commands::page_text,
             commands::set_window_title,
             commands::discard_draft_occurrence,
             commands::draft_invoice,

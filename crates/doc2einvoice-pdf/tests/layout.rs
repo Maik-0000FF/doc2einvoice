@@ -28,8 +28,12 @@
 //! | a doubled letter in text so condensed that a letter | both letters        |
 //! | is narrower than a tenth of the font size           |                     |
 //! | a copy in such text, moved by a fifth of the letter | once, one counted   |
+//! | a word of two fonts that reach differently          | as far as the       |
+//! |                                                     | furthest, each way  |
+//! | a word of a font that says and one that does not    | as the one that     |
+//! |                                                     | says                |
 
-use doc2einvoice_pdf::{Glyph, PageLayout};
+use doc2einvoice_pdf::{Extent, Glyph, PageLayout};
 
 const FONT_SIZE: f64 = 10.0;
 const BASELINE: f64 = 100.0;
@@ -44,6 +48,7 @@ fn glyph(text: &str, x: f64, advance: f64) -> Glyph {
         advance,
         font_size: FONT_SIZE,
         rotation: 0.0,
+        extent: None,
     }
 }
 
@@ -209,4 +214,59 @@ fn a_ligature_keeps_its_letters() {
     ];
 
     assert_eq!(block_texts(&glyphs), ["Offi"]);
+}
+
+/// The reach of the one word of `glyphs`.
+fn word_reach(glyphs: &[Glyph]) -> Option<Extent> {
+    PageLayout::of_glyphs(glyphs)
+        .blocks
+        .first()
+        .and_then(|block| block.lines.first())
+        .and_then(|line| line.words.first())
+        .and_then(|word| word.extent)
+}
+
+#[test]
+fn a_word_of_two_fonts_reaches_as_far_as_the_furthest_each_way() {
+    let high = Extent {
+        above: 9.0,
+        below: 1.0,
+    };
+    let deep = Extent {
+        above: 7.0,
+        below: 3.0,
+    };
+    let glyphs = [
+        Glyph {
+            extent: Some(high),
+            ..glyph("A", 0.0, LETTER_WIDTH)
+        },
+        Glyph {
+            extent: Some(deep),
+            ..glyph("g", LETTER_WIDTH, LETTER_WIDTH)
+        },
+    ];
+    assert_eq!(
+        word_reach(&glyphs),
+        Some(Extent {
+            above: 9.0,
+            below: 3.0,
+        })
+    );
+}
+
+#[test]
+fn a_word_of_a_font_that_says_and_one_that_does_not_reaches_as_the_one_that_says() {
+    let said = Extent {
+        above: 8.0,
+        below: 2.0,
+    };
+    let glyphs = [
+        glyph("4", 0.0, LETTER_WIDTH),
+        Glyph {
+            extent: Some(said),
+            ..glyph("7", LETTER_WIDTH, LETTER_WIDTH)
+        },
+    ];
+    assert_eq!(word_reach(&glyphs), Some(said));
 }

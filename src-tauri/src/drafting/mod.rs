@@ -10,6 +10,7 @@
 //! - [`edit`]: changes the user makes to it, place by place.
 //! - [`conversion`]: what the draft makes as an invoice, after every change.
 //! - [`pages`]: the pages of the file, drawn for the view beside the draft.
+//! - [`text`]: the words of a page with their boxes, laid over the drawn page.
 //! - [`view`]: the draft as data for the interface.
 //! - [`lock`]: the lock beside a draft file open, so that two windows never
 //!   save over each other unasked.
@@ -25,6 +26,7 @@ pub mod machine;
 pub mod pages;
 pub mod saved;
 pub mod session;
+pub mod text;
 pub mod view;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -39,6 +41,7 @@ use self::edit::{Change, Slot};
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
 use self::session::{DraftSession, Held, Reserved};
+use self::text::PageText;
 use self::view::{
     DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft, SaveFailure, SaveOutcome,
 };
@@ -217,7 +220,8 @@ fn drafted(path: &Path) -> Result<Held, DraftRefusal> {
         Arc::clone(&document.bytes),
         pages,
         draft,
-    );
+    )
+    .with_text(layouts.iter().map(PageText::of).collect());
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
         Some(original) => read.with_original(original),
         None => read,
@@ -275,7 +279,8 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         Arc::clone(&document.bytes),
         pages,
         draft,
-    );
+    )
+    .with_text(layouts.iter().map(PageText::of).collect());
     held.read = read;
     held.added = added;
     held.profile = profile;

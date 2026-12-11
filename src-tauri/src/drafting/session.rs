@@ -17,6 +17,7 @@ use doc2einvoice_validation::Profile;
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
 use super::pages::Original;
+use super::text::PageText;
 use super::view::DraftPage;
 use crate::documents::{DocumentId, normalized};
 use crate::file::FileStamp;
@@ -34,6 +35,9 @@ pub struct Held {
     /// The file as it was read, to draw its pages from; none where it was
     /// not kept, as in tests of the draft alone.
     pub original: Option<Arc<Original>>,
+    /// The text of each page, to lay over the drawn page in the view; none
+    /// where it was not kept, as in tests of the draft alone.
+    pub text: Arc<Vec<PageText>>,
     /// The values as they stand now: what was found on the pages, with what
     /// the user changed in its place. Only this is made into an invoice.
     pub draft: Draft,
@@ -71,7 +75,7 @@ impl Held {
     /// A draft just read from the PDF named, given as it was read, not
     /// changed yet, written for the profile every draft starts with.
     #[must_use]
-    pub const fn read_from(
+    pub fn read_from(
         file_name: String,
         source: Arc<Vec<u8>>,
         pages: Vec<DraftPage>,
@@ -82,6 +86,7 @@ impl Held {
             pages,
             source,
             original: None,
+            text: Arc::new(Vec::new()),
             draft,
             read: BTreeMap::new(),
             added: BTreeSet::new(),
@@ -99,6 +104,13 @@ impl Held {
     #[must_use]
     pub const fn unsaved(&self) -> bool {
         self.revision != self.saved_revision
+    }
+
+    /// The draft with the text of its pages, kept for the view.
+    #[must_use]
+    pub fn with_text(mut self, text: Vec<PageText>) -> Self {
+        self.text = Arc::new(text);
+        self
     }
 
     /// The draft with the file it was read from, kept to draw its pages.

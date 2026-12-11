@@ -39,12 +39,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a row without places takes the focus          | no frame, does not scroll      |
   // | a row takes the focus before the pages have a size | scrolls once they have one |
   import { scrollArea } from './scroll-area.ts';
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
 
+  import type { PageText } from '#lib/ipc/bindings/PageText.ts';
   import { millisecondsOf } from '#lib/styles/time.ts';
 
   import { hintOf, MAC_OS, type Say } from './actions.ts';
   import Button from './Button.svelte';
+  import Menu from './Menu.svelte';
   import Note from './Note.svelte';
   import { whenDensityChanges } from './screen.ts';
   import {
@@ -67,6 +69,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './pdf-view.ts';
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
+  import TextLayer from './TextLayer.svelte';
+  import { pageTextEntries, type TextEdit } from './text-menu.ts';
+  import { copyText } from '#lib/ipc/clipboard.ts';
   import Toolbar from './Toolbar.svelte';
 
   import type { RevertedBy } from './TextField.svelte';
@@ -88,6 +93,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focused = [],
     focusedKey,
     onpage,
+    text,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -106,6 +112,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * view has come to rest on it: not at every page scrolled past.
      */
     onpage?: (page: number) => void;
+    /**
+     * The words of a page, counted from zero, to lay over the drawn page so
+     * that they can be selected and copied; asked for the pages near the
+     * view only. Without it, the pages are pictures alone.
+     */
+    text?: ((page: number) => Promise<PageText | null>) | undefined;
   } = $props();
 
   /** The kinds of marks, each drawn with its own look. */
@@ -141,10 +153,50 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The address each page shows, and whether it could not be drawn.
   const shown = $state<(string | undefined)[]>([]);
   const failed = $state<boolean[]>([]);
+  // The words of each page, once they are there; asked for once each.
+  const texts = $state<(PageText | null)[]>([]);
+  const textAsked: boolean[] = [];
   // The address each page was last asked for: an image that arrives for an
   // older ask is not shown over the one asked for since.
   const asked: (string | undefined)[] = [];
   const pageElements: HTMLElement[] = [];
+
+  // The menu of the text of the pages: where it opens, and the text selected
+  // when it was asked for.
+  let textMenuAt = $state<{ element: HTMLElement; selected: string }>();
+  let textMenu = $state<{ openMenu: () => boolean }>();
+  const textMenuEntries = $derived(
+    textMenuAt === undefined ? [] : pageTextEntries(textMenuAt.selected !== '', say, MAC_OS),
+  );
+
+  /**
+   * Opens the menu of the text at the element asked at, for the text
+   * selected in the view; outside the text of the pages, none opens.
+   *
+   * | Asked at                               | The menu                     |
+   * | -------------------------------------- | ---------------------------- |
+   * | the text of a page, text selected in   | Copy, usable                 |
+   * | the view                               |                              |
+   * | the text of a page, nothing selected   | Copy, not usable             |
+   * | anything else of the view              | none                         |
+   */
+  function openTextMenu(event: MouseEvent): void {
+    const element = event.target instanceof HTMLElement ? event.target : undefined;
+    if (element?.closest('.text-layer') === null || element === undefined) {
+      return;
+    }
+    const selection = window.getSelection();
+    const inView =
+      selection !== null &&
+      selection.rangeCount > 0 &&
+      scroller?.contains(selection.getRangeAt(0).commonAncestorContainer) === true;
+    flushSync(() => {
+      textMenuAt = { element, selected: inView ? selection.toString() : '' };
+    });
+    if (textMenu?.openMenu() !== true) {
+      textMenuAt = undefined;
+    }
+  }
 
   const scale = $derived(
     scaleOf(zoom, pages, {
@@ -341,6 +393,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }),
   );
 
+  // Asks for the words of each page as it first comes near the view; they
+  // are kept, small beside its picture, whatever the zoom.
+  $effect(() => {
+    const ask = text;
+    const reached = [...near];
+    if (ask === undefined) {
+      return;
+    }
+    reached.forEach((isNear, index) => {
+      if (!isNear || textAsked[index] === true) {
+        return;
+      }
+      textAsked[index] = true;
+      ask(index).then(
+        (words) => {
+          texts[index] = words;
+        },
+        () => {
+          // No words: the page stays a picture, as without the text.
+          textAsked[index] = false;
+        },
+      );
+    });
+  });
+
   // Draws the pages near the view at their current width, after the pause.
   $effect(() => {
     const at = scale;
@@ -500,6 +577,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {onkeydown}
       {onwheel}
       onscroll={followScroll}
+      oncontextmenu={openTextMenu}
     >
       <div class="pdf-view__pages">
         <!-- The pages never change order. -->
@@ -518,6 +596,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 src={shown[index]}
                 alt={say('draft.pdf.page', { page: index + 1, count: pages.length })}
               />
+            {/if}
+            {#if texts[index] !== undefined && texts[index] !== null && failed[index] !== true}
+              <TextLayer text={texts[index]} {scale} />
             {/if}
             {#each MARK_KINDS as kind (kind)}
               <!-- The marks of a row never change order. -->
@@ -543,6 +624,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <div class="pdf-view__note">
         <Note role="status">{say('draft.pdf.pageRange', { count: pages.length })}</Note>
       </div>
+    {/if}
+    {#if textMenuAt !== undefined}
+      {@const asked = textMenuAt}
+      <Menu
+        bind:this={textMenu}
+        label={say('draft.pdf.textMenu')}
+        opensAt={asked.element}
+        entries={textMenuEntries}
+        onchoose={(edit: TextEdit) => {
+          if (edit === 'copy') {
+            void copyText(asked.selected).catch(() => false);
+          }
+        }}
+        onclose={() => {
+          textMenuAt = undefined;
+        }}
+      />
     {/if}
   </div>
 </div>
@@ -616,10 +714,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-shadow: var(--pdf-page-shadow);
   }
 
+  /* The drawn page is no part of a selection: one drawn over several pages
+     would lay its colour over each whole page between, and over its print.
+     Written both ways, as one engine knows the property by its own name
+     alone. */
   .pdf-view__image {
     display: block;
     width: 100%;
     height: 100%;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* Marks lie over the page and let every pointer through to it. */

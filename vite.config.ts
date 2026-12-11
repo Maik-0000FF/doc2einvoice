@@ -12,6 +12,7 @@ import type { BrowserInstanceOption } from 'vitest/node';
 
 import manifest from './package.json' with { type: 'json' };
 import { bundledPackages } from './tools/bundled-packages.ts';
+import { pointerDrag, pointerRelease } from './tools/browser-commands.ts';
 
 // The desktop shell loads the dev server from a fixed address, so the port must
 // match `build.devUrl` in src-tauri/tauri.conf.json (JSON cannot import it).
@@ -138,6 +139,8 @@ export default defineConfig({
             // A failing test says what failed; no picture of the page is kept.
             screenshotFailures: false,
             instances: BROWSER_ENGINES.map((browser) => ({ browser })),
+            // What the tests ask the browser to do beyond the events of a page.
+            commands: { pointerDrag, pointerRelease },
           },
         },
       },

@@ -671,6 +671,7 @@ mod tests {
                     right: left,
                     baseline: 0.0,
                     font_size: 1.0,
+                    extent: None,
                 }
             })
             .collect()

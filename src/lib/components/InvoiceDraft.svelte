@@ -136,6 +136,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
+  import { pageText } from '#lib/ipc/page-text.ts';
   import {
     addDraftPlace,
     discardDraftOccurrence,
@@ -2149,6 +2150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <PdfView
               pages={draft.pages}
               source={(page: number, pixels: number) => pageImageUrl(draftId, page, pixels)}
+              text={(page: number) => pageText(draftId, page)}
               {say}
               pointed={settings.shown.markFillShown ? marksAt(pointedKey) : []}
               focused={settings.shown.markFrameShown ? marksAt(focusedKey) : []}
