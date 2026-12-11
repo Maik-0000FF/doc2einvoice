@@ -105,8 +105,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* Over the whole page. The spaces and breaks between the words take no
      room: only the words stand where they are printed. The layer is not
      set to be passed by out of view (content-visibility): with that, a
-     selection stayed drawn in the program after it was taken away, until
-     it was drawn over again. */
+     selection stayed drawn after it was taken away, until it was drawn
+     over again. That was seen in the program on Linux, whose engine is
+     WebKitGTK; on the other systems it was not tried. */
   .text-layer {
     position: absolute;
     inset: 0;
