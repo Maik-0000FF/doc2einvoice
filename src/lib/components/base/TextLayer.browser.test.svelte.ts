@@ -94,8 +94,8 @@
 // |                                         | move of the pointer             |
 // | the button let go after the quiet time  | left as a command set it since  |
 // | where the pointer rested                |                                 |
-// | the same, the view scrolled under the   | drawn on over the lines that    |
-// | pointer meanwhile                       | passed under it                 |
+// | the same, the view scrolled under the   | ending at the place nearest to  |
+// | pointer meanwhile                       | where it stands then            |
 // | the same, the page shown larger         | ending where the pointer stands |
 // | meanwhile, its corner where it was      | then                            |
 // | the button let go after the quiet time  | drawn on to there               |
@@ -109,10 +109,9 @@
 // | a word pressed with Ctrl or Meta held   | drawn as without                |
 // | the same with Ctrl on macOS, where it   | nothing drawn                   |
 // | asks for a menu                         |                                 |
-// | the view scrolled under a pointer that  | ending with the last word that  |
-// | comes to rest on paper                  | passed under it                 |
-// | the pointer told of again where it      | as it was                       |
-// | rests after the page was shown larger   |                                 |
+// | the view scrolled under a pointer that  | ending in the nearer line, at   |
+// | comes to rest on paper between two      | the place above or below it; in |
+// | lines                                   | the upper at the middle         |
 // | the layer taken away while drawing      | the pointer followed no more    |
 // | drawn over three pages                  | all of the page between taken   |
 // | the view scrolled, or the page shown    | as it was, whatever the engine  |
@@ -1088,7 +1087,7 @@ describe('the text laid over a drawn page', () => {
     },
   );
 
-  it('ends a selection with the last word that passed as the view scrolls the pointer onto paper', async () => {
+  it('ends a selection in the line nearest to the pointer as the view scrolls it onto paper', async () => {
     clear();
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
     page.classList.add(PAGE_OF_THE_TEST);
@@ -1113,7 +1112,8 @@ describe('the text laid over a drawn page', () => {
       await commands.pointerRelease();
       held = false;
       const drawn = await selected();
-      // The way left the last line that passed within its word.
+      // As near to the line above as to the one below: within the upper,
+      // at the place above the pointer.
       const ended = drawn.split('\n').at(-1) ?? '';
       expect(drawn).toContain(`${longWord(LATER_LONG_LINE + SCROLLED_LINES - 1)}\n`);
       expect(ended).not.toBe('');

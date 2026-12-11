@@ -408,15 +408,16 @@ export function leavesPageAt(
  * ([`nearestPlace`]), as it does in an editor. An engine would let it jump
  * to the end of a page over empty paper. That place is reckoned from the
  * boxes of the words; the engine is asked only what lies under the
- * pointer, once for a frame. Over a word of another page the selection
- * ends where the pointer falls in that word, as the engine tells it; over
- * the paper of another page, between the pages and over what covers a
- * page it stays as it was. What lies between two places the pointer is
- * told of it has passed all the same, as a pointer moved fast is told of
- * at few places: told of off the page next after a place on it, the
- * selection ends where the straight way between them leaves the page
- * ([`leavesPageAt`]). Where the selection begins and ends is held
- * here from the press on and the engine is not asked, as an engine forgets
+ * pointer, once for a frame, and once more where the pointer falls in a
+ * word of another page or has left the page. Over a word of another page
+ * the selection ends where the pointer falls in that word, as the engine
+ * tells it; over the paper of another page, between the pages and over
+ * what covers a page it stays as it was. What lies between two places the
+ * pointer is told of it has passed all the same, as a pointer moved fast
+ * is told of at few places: told of off the page next after a place on it,
+ * the selection ends where the straight way between them leaves the page
+ * ([`leavesPageAt`]). Where the selection begins and ends is held here
+ * from the press on and the engine is not asked, as an engine forgets
  * where it began once the selection is changed for it. As engines draw a
  * selection on by themselves under a resting pointer, it is put right
  * before every frame while the button is held, for as long as the pointer
