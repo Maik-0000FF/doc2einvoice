@@ -8,11 +8,21 @@ import { CONTROL_KEY, mayBeHeldAlong, SHIFT_KEY, UNIDENTIFIED_KEY } from './poin
 describe('a key that may be held along with others', () => {
   // The rows of the table of the function, each with a key of its kind.
   it.each([
+    // Every modifier the standard names.
     [SHIFT_KEY, true],
     [CONTROL_KEY, true],
-    ['Meta', true],
-    ['Super', true],
+    ['Alt', true],
     ['AltGraph', true],
+    ['CapsLock', true],
+    ['Fn', true],
+    ['FnLock', true],
+    ['Hyper', true],
+    ['Meta', true],
+    ['NumLock', true],
+    ['ScrollLock', true],
+    ['Super', true],
+    ['Symbol', true],
+    ['SymbolLock', true],
     [UNIDENTIFIED_KEY, true],
     ['Dead', false],
     ['Process', false],
