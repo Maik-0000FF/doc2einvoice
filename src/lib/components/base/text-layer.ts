@@ -409,6 +409,13 @@ export function keepSelectionToWords(
     return found.all;
   };
 
+  /**
+   * Whether the layer, of the size of `box`, is laid as when the pointer
+   * was followed over it last: the same words, shown as large.
+   */
+  const laidAsFollowed = (box: DOMRect): boolean =>
+    laid?.of === words() && laid.width === box.width && laid.height === box.height;
+
   /** From the start of the word `first` to the end of the word `last`. */
   const rangeOver = (first: number, last: number): Range | undefined => {
     const all = spans();
@@ -588,9 +595,7 @@ export function keepSelectionToWords(
       y: point.y + box.top,
     });
     const placed = words();
-    const anew =
-      laid !== undefined &&
-      (laid.of !== placed || laid.width !== box.width || laid.height !== box.height);
+    const anew = laid !== undefined && !laidAsFollowed(box);
     laid = { of: placed, width: box.width, height: box.height };
     if (anew) {
       told = undefined;
@@ -750,9 +755,7 @@ export function keepSelectionToWords(
       const rested =
         told?.x === event.clientX - box.left &&
         told.y === event.clientY - box.top &&
-        laid?.of === words() &&
-        laid.width === box.width &&
-        laid.height === box.height;
+        laidAsFollowed(box);
       if (drawing && (frame !== undefined || !rested)) {
         tell({ x: event.clientX, y: event.clientY });
       }
