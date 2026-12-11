@@ -71,6 +71,24 @@
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended, or      |                                 |
 // | after the window was left               |                                 |
+// | something else selected by a command    | put right over it               |
+// | while drawing, the pointer just told of |                                 |
+// | the same once the pointer rested for    | left as the command set it;     |
+// | the quiet time                          | drawn on again with the next    |
+// |                                         | move of the pointer             |
+// | the button let go after the quiet time  | left as a command set it since  |
+// | where the pointer rested                |                                 |
+// | the same, the view scrolled under the   | drawn on over the lines that    |
+// | pointer meanwhile                       | passed under it                 |
+// | the same, the page shown larger         | ending where the pointer stands |
+// | meanwhile, its corner where it was      | then                            |
+// | the button let go after the quiet time  | drawn on to there               |
+// | elsewhere                               |                                 |
+// | the main button pressed anew while      | drawn no further                |
+// | drawing                                 |                                 |
+// | the view scrolled, or the page shown    | as it was, whatever the engine  |
+// | larger, under a pointer that rested for | draws anew                      |
+// | the quiet time                          |                                 |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -94,7 +112,7 @@ import {
   SINGLE_CLICK,
   TRIPLE_CLICK,
 } from './pointer.ts';
-import { WORD_CLASS } from './text-layer.ts';
+import { QUIET_MS, WORD_CLASS } from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
 
 /** A page of the tests, in points. */
@@ -260,6 +278,11 @@ describe('the text laid over a drawn page', () => {
   const IN_FIRST_LONG_WORD = { x: 40, y: 26 };
   const IN_LATER_LONG_WORD = { x: 40, y: 26 + LATER_LONG_LINE * LONG_LINE_PITCH };
 
+  // The paper right of that later word; and the line whose word that place
+  // lies in once the page is shown larger, its corner where it was.
+  const RIGHT_OF_LATER_LONG_WORD = { x: 100, y: IN_LATER_LONG_WORD.y };
+  const LONG_LINE_THERE_ZOOMED = 2;
+
   /** By how many lines a test scrolls the long page on under a resting pointer. */
   const SCROLLED_LINES = 4;
 
@@ -273,6 +296,12 @@ describe('the text laid over a drawn page', () => {
   async function selected(): Promise<string> {
     await new Promise((frame) => requestAnimationFrame(frame));
     return window.getSelection()?.toString() ?? '';
+  }
+
+  /** Lets the quiet time pass, and a while more: nothing is put right then. */
+  async function quiet(): Promise<void> {
+    await new Promise((passed) => setTimeout(passed, QUIET_MS + REST_MS));
+    await selected();
   }
 
   /**
@@ -661,6 +690,216 @@ describe('the text laid over a drawn page', () => {
     const all = await selected();
     expect(all).toContain('EUR');
     expect(await selected()).toBe(all);
+  });
+
+  it('puts a selection right over what a command selects, and no more once the pointer rested for the quiet time', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    const before = await selected();
+    expect(before).toMatch(/ice 4\d{0,2}$/u);
+    // The pointer just told of: not told apart from what an engine draws.
+    window.getSelection()?.selectAllChildren(page);
+    expect(await selected()).toBe(before);
+    // Rested for the quiet time: what a command selects then stays.
+    await quiet();
+    window.getSelection()?.selectAllChildren(page);
+    const all = await selected();
+    expect(all).toContain('EUR');
+    expect(await selected()).toBe(all);
+    // Its next move with the button held draws the selection on.
+    window.dispatchEvent(new MouseEvent('mousemove', at(A_PIXEL_ON_IN_4711, MAIN_BUTTON_HELD)));
+    const after = await selected();
+    expect(after).toMatch(/ice 4\d{0,3}$/u);
+    expect(after).not.toContain('EUR');
+  });
+
+  it('leaves what a command selected as the button is let go where the pointer rested for the quiet time', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    await quiet();
+    window.getSelection()?.selectAllChildren(page);
+    const all = await selected();
+    window.dispatchEvent(new MouseEvent('mouseup', at(IN_4711, NO_BUTTON_HELD)));
+    expect(await selected()).toBe(all);
+    expect(all).toContain('EUR');
+  });
+
+  it('draws a selection on to where the button is let go elsewhere after the quiet time', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    await quiet();
+    window.dispatchEvent(new MouseEvent('mouseup', at(IN_TOTAL, NO_BUTTON_HELD)));
+    const drawn = await selected();
+    expect(drawn).toContain('4711');
+    expect(drawn).toMatch(/\nTo\w{0,3}$/u);
+  });
+
+  it('draws a selection on as the button is let go after the quiet time, the view scrolled under the pointer', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD];
+    // With the pointer itself: an engine tells of one that rests over the
+    // page once the view has scrolled, as moved with no button held.
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    let held = true;
+    try {
+      const before = await selected();
+      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
+      await quiet();
+      expect(await selected()).toBe(before);
+      // Let go where it rests in the window: over another line of the page.
+      await commands.pointerRelease();
+      held = false;
+      const after = await selected();
+      expect(after).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
+      expect(after).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it('ends a selection where the pointer stands as the button is let go after the quiet time, the page shown larger', async () => {
+    clear();
+    const shown = $state({ text: LONG_TEXT, scale: 1 });
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT, shown);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD, RIGHT_OF_LATER_LONG_WORD];
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    let held = true;
+    try {
+      const before = await selected();
+      expect(before).toContain(longWord(LATER_LONG_LINE));
+      shown.scale = ZOOMED;
+      page.style.width = `${String(PAGE.width * ZOOMED)}px`;
+      page.style.height = `${String(LONG_HEIGHT * ZOOMED)}px`;
+      flushSync();
+      await quiet();
+      expect(await selected()).toBe(before);
+      await commands.pointerRelease();
+      held = false;
+      const after = await selected();
+      expect(after).toContain(longWord(LONG_LINE_THERE_ZOOMED - 1));
+      expect(after).not.toContain(longWord(LONG_LINE_THERE_ZOOMED + 1));
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
+    }
+  });
+
+  it('draws a selection no further once the main button is pressed anew', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+    // Pressed anew beside the page: the button held was let go untold.
+    document.body.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
+    window.getSelection()?.selectAllChildren(page);
+    const all = await selected();
+    expect(all).toContain('EUR');
+    expect(await selected()).toBe(all);
+  });
+
+  it('leaves a selection as it was as the view scrolls under a pointer that rested for the quiet time', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD];
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    try {
+      const before = await selected();
+      expect(before).toContain(longWord(LATER_LONG_LINE - 1));
+      await quiet();
+      // An engine draws on by itself from then, to the line come to lie
+      // under the pointer.
+      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
+      for (let rests = 0; rests < RESTS; rests += 1) {
+        await new Promise((rested) => setTimeout(rested, REST_MS));
+        expect(await selected()).toBe(before);
+      }
+    } finally {
+      await commands.pointerRelease();
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it('leaves a selection as it was as the page is shown larger under a pointer that rested for the quiet time', async () => {
+    clear();
+    const shown = $state({ text: LONG_TEXT, scale: 1 });
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT, shown);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD];
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    try {
+      const before = await selected();
+      expect(before).toContain(longWord(LATER_LONG_LINE - 1));
+      await quiet();
+      shown.scale = ZOOMED;
+      page.style.width = `${String(PAGE.width * ZOOMED)}px`;
+      page.style.height = `${String(LONG_HEIGHT * ZOOMED)}px`;
+      flushSync();
+      for (let rests = 0; rests < RESTS; rests += 1) {
+        await new Promise((rested) => setTimeout(rested, REST_MS));
+        expect(await selected()).toBe(before);
+      }
+    } finally {
+      await commands.pointerRelease();
+    }
   });
 
   it('leaves a selection as it was while the pointer rests on empty paper, the button held', async () => {

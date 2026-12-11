@@ -131,6 +131,16 @@ export const WORD_CLASS = 'text-layer__word';
  */
 const EDGE_INSET = 0.01;
 
+/**
+ * How long a selection that is drawn is still put right before every frame
+ * with the pointer told of no more and nothing to put right, in
+ * milliseconds. Measured in the engines of the program, one that draws a
+ * selection on by itself under a resting pointer does so again within 53
+ * milliseconds at most; some ten times that, so that frames drawn late do
+ * not end it while the engine still draws.
+ */
+export const QUIET_MS = 500;
+
 /** A point in pixels, from the top left corner of the window or of a page. */
 export interface Point {
   readonly x: number;
@@ -238,7 +248,13 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * press on and the engine is not asked, as an engine forgets where it
  * began once the selection is changed for it. As engines draw a selection
  * on by themselves under a resting pointer, it is put right before every
- * frame for as long as the button is held. The pointer is followed where
+ * frame while the button is held, for as long as the pointer is told of
+ * or there is something to put right, and [`QUIET_MS`] longer. Then it is
+ * left alone: a button let go where no event tells looks the same as a
+ * pointer that rests, and what a command selects since is to stay. The
+ * next move of the pointer with the button held puts it right again, as
+ * does the view scrolling or the page shown larger or smaller, after
+ * which an engine draws on by itself anew. The pointer is followed where
  * it is told of: while the view scrolls on under a pointer that rests,
  * the selection waits. `words` gives the words of the layer as they are
  * placed now. Returns what stops it.
@@ -283,6 +299,36 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | places told of                                | is told of in counts there |
  * | the pointer resting, the button held          | as it was, whatever the    |
  * |                                               | engine draws meanwhile     |
+ * | the pointer resting, nothing to put right for | put right no more, until   |
+ * | the quiet time                                | the pointer moves with the |
+ * |                                               | button held, the view      |
+ * |                                               | scrolls or the page is     |
+ * |                                               | shown larger or smaller    |
+ * | a command selecting something else after the  | left as the command set    |
+ * | quiet time                                    | it                         |
+ * | a command selecting something else before     | put right over it: not     |
+ * | the quiet time has passed                     | told apart from what the   |
+ * |                                               | engine draws               |
+ * | the page moved under a resting pointer after  | as the engine draws it,    |
+ * | the quiet time, neither scrolled nor resized  | until the pointer moves:   |
+ * |                                               | nothing tells of it        |
+ * | the button let go after the quiet time, where | left as it is, also as a   |
+ * | the pointer rested on the page                | command set it since       |
+ * | the button let go after the quiet time,       | drawn on to there          |
+ * | elsewhere                                     |                            |
+ * | the button let go after the quiet time where  | drawn on as with the       |
+ * | the pointer rested in the window, the view    | pointer told of again: it  |
+ * | scrolled under it meanwhile                   | stands elsewhere on the    |
+ * |                                               | page                       |
+ * | the button let go after the quiet time where  | ends where the pointer     |
+ * | the pointer rested, the page shown larger or  | stands then, as with the   |
+ * | smaller meanwhile                             | pointer told of again      |
+ * | the main button pressed anew, the one held    | no longer drawn: it was    |
+ * | never told of as let go                       | let go untold; drawn anew  |
+ * |                                               | where pressed on the layer |
+ * | let go untold, pressed anew outside the       | drawn on as before: not    |
+ * | window and moved in, the button held          | told apart from a pointer  |
+ * |                                               | that rested                |
  * | moved off the pages, between two of them, or  | as it was                  |
  * | over what covers a page there                 |                            |
  * | pressed on empty paper, moved anywhere but    | nothing selected           |
@@ -348,6 +394,11 @@ export function keepSelectionToWords(
     | { readonly of: readonly PlacedWord[]; readonly width: number; readonly height: number }
     | undefined;
   let frame: number | undefined;
+  // Whether the pointer was told of, or the page moved under it, since the
+  // frame before; and when there was last that or something to put right,
+  // as the frames tell the time.
+  let stirred = false;
+  let quietSince = 0;
 
   /** The text of each word of the layer, in the order the page is read. */
   const spans = (): Element[] => {
@@ -357,6 +408,13 @@ export function keepSelectionToWords(
     }
     return found.all;
   };
+
+  /**
+   * Whether the layer, of the size of `box`, is laid as when the pointer
+   * was followed over it last: the same words, shown as large.
+   */
+  const laidAsFollowed = (box: DOMRect): boolean =>
+    laid?.of === words() && laid.width === box.width && laid.height === box.height;
 
   /** From the start of the word `first` to the end of the word `last`. */
   const rangeOver = (first: number, last: number): Range | undefined => {
@@ -409,20 +467,24 @@ export function keepSelectionToWords(
   const stands = (range: Range): boolean =>
     inWord(range.startContainer) && inWord(range.endContainer);
 
-  /** Draws the selection from what is held to where it ends. */
-  const putRight = (): void => {
+  /**
+   * Draws the selection from what is held to where it ends; whether it
+   * was drawn otherwise.
+   */
+  const putRight = (): boolean => {
     const selection = document.getSelection();
     if (selection === null) {
-      return;
+      return false;
     }
     if (held === undefined) {
-      if (begunOnPaper && selection.rangeCount > 0) {
+      const drawn = begunOnPaper && selection.rangeCount > 0;
+      if (drawn) {
         selection.removeAllRanges();
       }
-      return;
+      return drawn;
     }
     if (!stands(held)) {
-      return;
+      return false;
     }
     // Where it ended before a press with Shift held may be outside the
     // words, as in a gap between them.
@@ -435,29 +497,46 @@ export function keepSelectionToWords(
     const untilOffset = to !== undefined && (before || after) ? to.startOffset : held.endOffset;
     // Left alone where it is right already: nothing changes, and nothing
     // is told of a change.
-    if (
+    const drawn =
       selection.anchorNode !== from ||
       selection.anchorOffset !== fromOffset ||
       selection.focusNode !== until ||
-      selection.focusOffset !== untilOffset
-    ) {
+      selection.focusOffset !== untilOffset;
+    if (drawn) {
       selection.setBaseAndExtent(from, fromOffset, until, untilOffset);
     }
+    return drawn;
   };
 
   // The engine moves the selection after the button is pressed or the
   // pointer has moved, and by itself while the pointer rests: it is put
-  // right before every frame that is drawn for as long as the button is
-  // held, and once more after it is let go.
+  // right before every frame that is drawn while the button is held, until
+  // the quiet time has passed with nothing to put right and nothing that
+  // stirs, and once more after the button is let go. Whether it was drawn
+  // otherwise is seen from the selection itself, not from being told of a
+  // change: putting it right changes it too.
   const afterTheEngine = (): void => {
-    frame ??= requestAnimationFrame(() => {
+    frame ??= requestAnimationFrame((now) => {
       frame = undefined;
       followWay();
-      putRight();
-      if (drawing) {
+      if (putRight() || stirred) {
+        quietSince = now;
+      }
+      stirred = false;
+      if (drawing && now - quietSince <= QUIET_MS) {
         afterTheEngine();
       }
     });
+  };
+
+  /**
+   * Puts the selection right again before the frames to come: the pointer
+   * is told of, or the page has moved under it, after which an engine
+   * draws on by itself.
+   */
+  const stir = (): void => {
+    stirred = true;
+    afterTheEngine();
   };
 
   /**
@@ -494,7 +573,7 @@ export function keepSelectionToWords(
     pointer = at;
     const box = layer.getBoundingClientRect();
     way.push({ x: at.x - box.left, y: at.y - box.top });
-    afterTheEngine();
+    stir();
   };
 
   /**
@@ -516,9 +595,7 @@ export function keepSelectionToWords(
       y: point.y + box.top,
     });
     const placed = words();
-    const anew =
-      laid !== undefined &&
-      (laid.of !== placed || laid.width !== box.width || laid.height !== box.height);
+    const anew = laid !== undefined && !laidAsFollowed(box);
     laid = { of: placed, width: box.width, height: box.height };
     if (anew) {
       told = undefined;
@@ -616,6 +693,7 @@ export function keepSelectionToWords(
   // to whatever changed it since: not put right once more.
   const endDrawing = (): void => {
     drawing = false;
+    stirred = false;
     way = [];
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
@@ -623,6 +701,17 @@ export function keepSelectionToWords(
     }
   };
 
+  // Heard before anything else hears the press, the layer too, and also
+  // where something keeps it from going further.
+  window.addEventListener(
+    'mousedown',
+    (event) => {
+      if (drawing && event.button === MAIN_BUTTON) {
+        endDrawing();
+      }
+    },
+    { signal, capture: true },
+  );
   layer.addEventListener(
     'mousedown',
     (event) => {
@@ -658,14 +747,33 @@ export function keepSelectionToWords(
         return;
       }
       // Let go where the window is told of it, the selection is put right
-      // once more, for where the button was let go.
-      if (drawing) {
+      // once more, for where the button was let go: not where it is put
+      // right no more and the pointer stands on the page where it was
+      // followed last, which may have moved under it since or be shown
+      // larger or smaller.
+      const box = layer.getBoundingClientRect();
+      const rested =
+        told?.x === event.clientX - box.left &&
+        told.y === event.clientY - box.top &&
+        laidAsFollowed(box);
+      if (drawing && (frame !== undefined || !rested)) {
         tell({ x: event.clientX, y: event.clientY });
       }
       drawing = false;
     },
     { signal },
   );
+  // A scroll is told to what scrolls, and not on from there: heard on its
+  // way down.
+  const stirWhileDrawing = (): void => {
+    if (drawing) {
+      stir();
+    }
+  };
+  window.addEventListener('scroll', stirWhileDrawing, { signal, capture: true });
+  const sized =
+    typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(stirWhileDrawing);
+  sized?.observe(layer);
   window.addEventListener('blur', endDrawing, { signal });
   window.addEventListener('contextmenu', endDrawing, { signal });
   window.addEventListener(
@@ -679,6 +787,7 @@ export function keepSelectionToWords(
   );
   return () => {
     stop.abort();
+    sized?.disconnect();
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
     }
