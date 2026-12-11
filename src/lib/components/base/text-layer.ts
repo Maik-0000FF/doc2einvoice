@@ -171,6 +171,202 @@ function caretFrom(at: Point): Range | undefined {
   return told.caretRangeFromPoint?.(at.x, at.y) ?? undefined;
 }
 
+/** A place in the text of a page: before a letter of a word, or after its last. */
+export interface TextPlace {
+  /** The word, counted from 0 among the words of the page. */
+  readonly word: number;
+  /** How far into its text, as a range counts: 0 before its first letter. */
+  readonly offset: number;
+}
+
+/** The box around the words of a line, and which words those are. */
+interface LineBox {
+  readonly first: number;
+  readonly last: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/**
+ * The lines of `words`, each with the box around its words, as the page
+ * is read: the words of a line follow one another in `words`.
+ */
+function lineBoxes(words: readonly PlacedWord[]): LineBox[] {
+  const lines = new Map<number, LineBox>();
+  words.forEach((word, index) => {
+    const line = lines.get(word.line);
+    lines.set(word.line, {
+      first: line?.first ?? index,
+      last: index,
+      left: Math.min(line?.left ?? word.left, word.left),
+      right: Math.max(line?.right ?? word.left + word.width, word.left + word.width),
+      top: Math.min(line?.top ?? word.top, word.top),
+      bottom: Math.max(line?.bottom ?? word.top + word.height, word.top + word.height),
+    });
+  });
+  return [...lines.values()];
+}
+
+/** How far `value` lies outside the span from `low` to `high`: 0 within it. */
+function outside(value: number, low: number, high: number): number {
+  return Math.max(low - value, 0, value - high);
+}
+
+/**
+ * The first of `all` for which `far` is least, and of several equally
+ * near the one for which `farThen` is least.
+ */
+function nearest<Item>(
+  all: readonly Item[],
+  far: (item: Item) => number,
+  farThen: (item: Item) => number,
+): Item | undefined {
+  return all.reduce<Item | undefined>(
+    (best, item) =>
+      best === undefined ||
+      far(item) < far(best) ||
+      (far(item) === far(best) && farThen(item) < farThen(best))
+        ? item
+        : best,
+    undefined,
+  );
+}
+
+/**
+ * Tells the letters of a text apart as a reader sees them: one that is
+ * made of several units, as an emoji or a letter with a mark set on it, is
+ * one letter.
+ */
+const LETTERS = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * How far into `text` the place lies that is nearest to `share` of the
+ * way across it, as it is written: before the letter whose left edge is
+ * nearest, or after the last. `widthOf` measures how wide a text is
+ * written; without it, or where it measures nothing, the nearer end.
+ */
+function offsetAcross(
+  text: string,
+  share: number,
+  widthOf: ((text: string) => number) | undefined,
+): number {
+  const whole = widthOf?.(text) ?? 0;
+  if (!(whole > 0) || !Number.isFinite(whole)) {
+    return share < 1 / 2 ? 0 : text.length;
+  }
+  // The places between its letters: never within one of several units.
+  const offsets = [...Array.from(LETTERS.segment(text), (letter) => letter.index), text.length];
+  const off = (offset: number): number =>
+    Math.abs((widthOf?.(text.slice(0, offset)) ?? 0) - share * whole);
+  return nearest(offsets, off, () => 0) ?? 0;
+}
+
+/**
+ * The place in the text of a page nearest to `at`, a point in pixels from
+ * its top left corner, wherever on the page it lies; none on a page
+ * without words. The line nearest to the point is found first, how far it
+ * lies to the side and how far above or below added. Text is read in rows
+ * within a column: of the lines that share some of the width of the page
+ * with that line, the one nearest above or below is taken, and only among
+ * those equally near the one nearest to the side. A line of another
+ * column, level with the point but further away, is so never taken before
+ * the lines right above and below it. `widthOf` measures how wide a text
+ * is written in the font of the layer ([`measurerOf`]): a word is
+ * stretched evenly to its printed width, so its letters lie across it in
+ * the proportion they are written in.
+ *
+ * | The point, and the lines by their boxes (across, down) | The place            |
+ * | ------------------------------------------------------ | -------------------- |
+ * | a page without words                                   | none                 |
+ * | within a word                                          | before the letter    |
+ * |                                                        | whose left edge is   |
+ * |                                                        | nearest, or after    |
+ * |                                                        | the last             |
+ * | within a word, no means to measure, or nothing         | its start or its     |
+ * | measured                                               | end, whichever is    |
+ * |                                                        | nearer               |
+ * | within a word with a letter of several units, as an    | never within that    |
+ * | emoji or a letter with a mark set on it                | letter               |
+ * | within a word written from right to left               | as any other, from   |
+ * |                                                        | its left edge: such  |
+ * |                                                        | text is not told     |
+ * |                                                        | apart                |
+ * | between two words of a line                            | the end of the one   |
+ * |                                                        | before or the start  |
+ * |                                                        | of the one after,    |
+ * |                                                        | whichever is nearer; |
+ * |                                                        | the end at the       |
+ * |                                                        | middle               |
+ * | left of a line, level with it                          | its start            |
+ * | right of a line, level with it                         | its end              |
+ * | (150, 46); a line 20..60, 40..52, and a longer one     | the end of the first |
+ * | above it, 20..200, 20..32                              | line: of one column  |
+ * |                                                        | with the longer, and |
+ * |                                                        | level with the point |
+ * | between two lines below each other                     | in the nearer one,   |
+ * |                                                        | below the point; in  |
+ * |                                                        | the upper at the     |
+ * |                                                        | middle               |
+ * | above all lines, or below all                          | in the first line,   |
+ * |                                                        | or the last, there   |
+ * | (50, 56); two lines 20..100, 40..52 and 60..72, and    | in the upper of the  |
+ * | one of another column level with the point, 140..220,  | two, below the       |
+ * | 50..62                                                 | point: 4 above, the  |
+ * |                                                        | other 90 to the side |
+ * | (130, 46); a line 20..100, 40..52, and two beside it,  | the start of the     |
+ * | 140..220, 30..42 and 140..220, 50..62                  | upper of the two: 10 |
+ * |                                                        | to the side and 4    |
+ * |                                                        | above, not 30 to the |
+ * |                                                        | side                 |
+ * | (110, 46), the same lines                              | the end of the line  |
+ * |                                                        | level with it: 10 to |
+ * |                                                        | the side, not 30 and |
+ * |                                                        | 4 above              |
+ * | (130, 46); the line 20..100, 40..52, and one beside    | the end of the line  |
+ * | it far above, 140..220, 10..22                         | level with it: 30 to |
+ * |                                                        | the side, not 10 and |
+ * |                                                        | 24 above             |
+ * | outside the page                                       | as anywhere: the     |
+ * |                                                        | nearest place        |
+ */
+export function nearestPlace(
+  words: readonly PlacedWord[],
+  at: Point,
+  widthOf?: (text: string) => number,
+): TextPlace | undefined {
+  const lines = lineBoxes(words);
+  const above = (line: LineBox): number => outside(at.y, line.top, line.bottom);
+  const beside = (line: LineBox): number => outside(at.x, line.left, line.right);
+  const near = nearest(lines, (line) => above(line) + beside(line), above);
+  if (near === undefined) {
+    return undefined;
+  }
+  const line =
+    nearest(
+      lines.filter((other) => other.left < near.right && near.left < other.right),
+      above,
+      beside,
+    ) ?? near;
+  const inLine = words
+    .slice(line.first, line.last + 1)
+    .map((word, index) => ({ word, index: line.first + index }));
+  const found = nearest(
+    inLine,
+    ({ word }) => outside(at.x, word.left, word.left + word.width),
+    () => 0,
+  );
+  if (found === undefined) {
+    return undefined;
+  }
+  const share =
+    found.word.width > 0
+      ? Math.min(Math.max((at.x - found.word.left) / found.word.width, 0), 1)
+      : 0;
+  return { word: found.index, offset: offsetAcross(found.word.text, share, widthOf) };
+}
+
 /** A word the pointer passed over on a straight way, and where on that way. */
 export interface PassedWord {
   /** The word, counted from 0 among the words of the page. */
