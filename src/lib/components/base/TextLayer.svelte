@@ -70,7 +70,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kept = false;
     };
   }}
-  {@attach (layer: HTMLElement) => keepSelectionToWords(layer, () => placed)}
+  {@attach (layer: HTMLElement) =>
+    keepSelectionToWords(
+      layer,
+      () => placed,
+      () => widthOf,
+    )}
 >
   <!-- The pieces of a page never change order. -->
   {#each pieces as piece, index (index)}

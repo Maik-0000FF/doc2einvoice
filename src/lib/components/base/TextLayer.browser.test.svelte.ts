@@ -18,19 +18,30 @@
 // | drawn over the words of a line and far  | ending with its last word       |
 // | past them                               |                                 |
 // | drawn past, then back over the paper    | taken back with the pointer     |
-// | drawn on over the paper, far from the   | as it was: ending with the word |
-// | word reached last                       | reached last                    |
-// | drawn off a word to the paper above it, | ending where it ended in it     |
-// | or aslant below its line                |                                 |
+// | drawn on over the paper, far from any   | ending at the place in the text |
+// | word                                    | nearest to the pointer          |
+// | drawn off a word to the paper above its | ending in that line, at the     |
+// | line, or below it                       | place above or below the        |
+// |                                         | pointer                         |
 // | a word pressed with Shift held          | drawn on to it from where the   |
 // |                                         | selection began                 |
 // | a word of the next page pressed with    | drawn on to it across the pages |
 // | Shift held                              |                                 |
-// | empty paper pressed with Shift held     | as it was                       |
+// | empty paper pressed with Shift held     | drawn on to the place nearest   |
+// |                                         | to the press                    |
 // | a click on empty paper                  | nothing selected                |
-// | drawn from empty paper over empty paper | nothing selected                |
-// | drawn from empty paper onto words       | beginning with the first word   |
-// |                                         | it reaches                      |
+// | drawn from empty paper over empty paper | from the place nearest to the   |
+// |                                         | press to the one nearest to the |
+// |                                         | pointer                         |
+// | drawn from empty paper onto words       | beginning at the place nearest  |
+// |                                         | to the press                    |
+// | empty paper pressed twice or three      | as pressed once                 |
+// | times, drawn on or not                  |                                 |
+// | a page without words pressed            | as the engine leaves it         |
+// | drawn from within a word to within      | from and to the places reckoned |
+// | another                                 | in them, not whole words        |
+// | a place in a word, reckoned from how    | what the engine tells for it,   |
+// | wide its letters are written            | or a letter beside it           |
 // | drawn over the paper onto a word of     | still from where it began       |
 // | another line                            |                                 |
 // | a word selected with a double click,    | that word and all up to the     |
@@ -39,35 +50,39 @@
 // | drawn on, also to another line          | pointer                         |
 // | a press within selected text, however   | as the engine leaves it:        |
 // | the pointer moves                       | nothing selected, or as it was  |
-// | drawn fast, the pointer told of at two  | the words on the straight way   |
-// | places and at none between              | between taken as passed over,   |
-// |                                         | none beside it                  |
-// | drawn fast from empty paper over words  | beginning where the way entered |
-// |                                         | the first of them               |
+// | drawn fast, the pointer told of at two  | ending at the place nearest to  |
+// | places and at none between              | the second                      |
+// | drawn fast off the page, the pointer    | ending where the straight way   |
+// | told of on it and next off it           | between them leaves the page    |
 // | the pointer resting on empty paper, the | as it was                       |
 // | button held                             |                                 |
-// | drawn off the page, between two pages,  | as it was                       |
-// | or over the paper of the next           |                                 |
+// | drawn off the page, between two pages,  | ending where the pointer left   |
+// | or over the paper of the next           | the page                        |
+// | drawn off the page to its side, then on | as it was when the pointer left |
+// | beside it                               | the page                        |
 // | drawn on to a word of the next page     | ending in that word             |
-// | drawn from empty paper to the paper of  | nothing selected                |
-// | the next page                           |                                 |
-// | no place in a word told by the engine   | whole words, by the nearer side |
+// | drawn from empty paper to the paper of  | from the place nearest to the   |
+// | the next page                           | press to where the pointer left |
+// |                                         | the page                        |
+// | no place in a word of another page told | that whole word, by the nearer  |
+// | by the engine                           | side                            |
 // | another button pressed and let go while | drawn on as before              |
 // | drawing                                 |                                 |
 // | the view scrolled under a pointer that  | as it was, until the pointer    |
-// | rests, the button held                  | moves: then drawn on over the   |
-// |                                         | lines that passed under it      |
-// | the page shown larger while drawing     | as it was: no way from where    |
-// |                                         | the pointer stood before        |
-// | a word passed over that something       | not taken                       |
-// | covers                                  |                                 |
+// | rests, the button held                  | moves: then ending at the place |
+// |                                         | nearest to it                   |
+// | the page shown larger while drawing     | as it was, until the pointer is |
+// |                                         | told of again: then ending at   |
+// |                                         | the place nearest to it         |
+// | the pointer moved over what covers the  | as it was over it, drawn on     |
+// | page, then on past it                   | past it                         |
 // | a word under what lets the pointer      | drawn through as if nothing lay |
 // | through, as a mark                      | over it                         |
 // | a key pressed while drawing: a modifier | drawn on as before; no further  |
 // | or one the engine cannot tell, or       | after another                   |
 // | another                                 |                                 |
 // | a context menu asked for while drawing  | drawn no further                |
-// | empty paper pressed with Shift held, a  | as it was                       |
+// | empty paper pressed with Shift held, a  | drawn on from where it began    |
 // | selection ending in a gap               |                                 |
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended, or      |                                 |
@@ -79,8 +94,8 @@
 // |                                         | move of the pointer             |
 // | the button let go after the quiet time  | left as a command set it since  |
 // | where the pointer rested                |                                 |
-// | the same, the view scrolled under the   | drawn on over the lines that    |
-// | pointer meanwhile                       | passed under it                 |
+// | the same, the view scrolled under the   | ending at the place nearest to  |
+// | pointer meanwhile                       | where it stands then            |
 // | the same, the page shown larger         | ending where the pointer stands |
 // | meanwhile, its corner where it was      | then                            |
 // | the button let go after the quiet time  | drawn on to there               |
@@ -94,12 +109,9 @@
 // | a word pressed with Ctrl or Meta held   | drawn as without                |
 // | the same with Ctrl on macOS, where it   | nothing drawn                   |
 // | asks for a menu                         |                                 |
-// | words passed over that the view has     | not taken: begun with the first |
-// | scrolled out of sight since             | still seen                      |
-// | the view scrolled under a pointer that  | ending with the last word that  |
-// | comes to rest on paper                  | passed under it                 |
-// | the pointer told of again where it      | as it was                       |
-// | rests after the page was shown larger   |                                 |
+// | the view scrolled under a pointer that  | ending in the nearer line, at   |
+// | comes to rest on paper between two      | the place above or below it; in |
+// | lines                                   | the upper at the middle         |
 // | the layer taken away while drawing      | the pointer followed no more    |
 // | drawn over three pages                  | all of the page between taken   |
 // | the view scrolled, or the page shown    | as it was, whatever the engine  |
@@ -130,7 +142,14 @@ import {
   TRIPLE_CLICK,
   UNIDENTIFIED_KEY,
 } from './pointer.ts';
-import { QUIET_MS, WORD_CLASS } from './text-layer.ts';
+import {
+  measurerWhenLoaded,
+  nearestPlace,
+  type PlacedWord,
+  QUIET_MS,
+  textPieces,
+  WORD_CLASS,
+} from './text-layer.ts';
 import TextLayer from './TextLayer.svelte';
 
 /** A page of the tests, in points. */
@@ -301,11 +320,12 @@ describe('the text laid over a drawn page', () => {
   const RIGHT_OF_LATER_LONG_WORD = { x: 100, y: IN_LATER_LONG_WORD.y };
   const LONG_LINE_THERE_ZOOMED = 2;
 
-  // The paper between the first two lines of the long page, below its
-  // first word; and by how many lines a test scrolls that page so far that
-  // lines the pointer passed are out of sight above the window.
-  const BELOW_FIRST_LONG_WORD = { x: 40, y: 36 };
-  const SCROLLED_OUT_OF_SIGHT = 30;
+  /**
+   * By how many letters at most the place reckoned in a word may differ
+   * from what the engine tells for the same point: between two letters,
+   * the two may round to either side.
+   */
+  const LETTERS_OFF = 1;
 
   /** By how many lines a test scrolls the long page on under a resting pointer. */
   const SCROLLED_LINES = 4;
@@ -358,8 +378,6 @@ describe('the text laid over a drawn page', () => {
   // its middle falls on differs between the engines, so the selections are
   // told by how they begin and end.
   const IN_INVOICE = { x: 50, y: 26 };
-  // The paper straight above that point.
-  const ABOVE_INVOICE = { x: 50, y: 5 };
   const IN_4711 = { x: 97, y: 26 };
   // A pixel on from there, within the same word.
   const A_PIXEL_ON_IN_4711 = { x: 98, y: 26 };
@@ -381,6 +399,10 @@ describe('the text laid over a drawn page', () => {
   const BELOW_THE_TEXT = { x: 200, y: 120 };
   // Below the page: between it and the next, where there is one.
   const BELOW_THE_PAGE = { x: 150, y: PAGE.height + PAGE_GAP / 2 };
+  // Beside the page to its right, level with its second line; and further
+  // down beside it, level with its last.
+  const RIGHT_OF_THE_PAGE = { x: PAGE.width + PAGE_GAP, y: 46 };
+  const FURTHER_DOWN_BESIDE = { x: PAGE.width + PAGE_GAP, y: 86 };
   // Near the start of the first word of the first line, and near the end
   // of its last.
   const NEAR_START_OF_INVOICE = { x: 25, y: 26 };
@@ -432,15 +454,20 @@ describe('the text laid over a drawn page', () => {
     expect(drawn).not.toContain('4711');
   });
 
-  it('leaves a selection with the word reached last as it is drawn on over the paper', async () => {
-    const drawn = await drawSelection(IN_INVOICE, [
+  it('draws a selection on over the paper to the place nearest to the pointer', async () => {
+    const beside = await drawSelection(IN_INVOICE, [
+      IN_4711,
+      RIGHT_OF_FIRST_LINE,
+      RIGHT_OF_SECOND_LINE,
+    ]);
+    expect(beside).toMatch(/ice 4711\nTotal$/u);
+    const below = await drawSelection(IN_INVOICE, [
       IN_4711,
       RIGHT_OF_FIRST_LINE,
       RIGHT_OF_SECOND_LINE,
       BELOW_THE_TEXT,
     ]);
-    expect(drawn.trim()).toMatch(/ice 4711$/u);
-    expect(drawn).not.toContain('Total');
+    expect(below).toMatch(/ice 4711\nTotal\n\nEUR$/u);
   });
 
   it('ends a selection drawn off a word to the paper above it where it ended in the word', async () => {
@@ -448,9 +475,13 @@ describe('the text laid over a drawn page', () => {
     expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
   });
 
-  it('ends a selection drawn off a word aslant, below its line, where it ended in the word', async () => {
+  it('ends a selection drawn onto the paper below a line in that line, above the pointer', async () => {
+    // Below the gap between its two words, as near to the one as to the
+    // other: the end of the one before.
     const drawn = await drawSelection(IN_INVOICE, [IN_4711, BELOW_4711, BELOW_LEFT_OF_4711]);
-    expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
+    expect(drawn).toMatch(/ice$/u);
+    // Straight below its second word: within that word.
+    expect(await drawSelection(IN_INVOICE, [IN_4711, BELOW_4711])).toMatch(/ice 4\d{0,2}$/u);
   });
 
   it('draws a selection on to a word pressed with Shift held', async () => {
@@ -468,11 +499,12 @@ describe('the text laid over a drawn page', () => {
     expect(drawn).toMatch(/ice 4711\nTotal\n\nEUR\s+Invoice 4711\nTo\w*$/u);
   });
 
-  it('leaves a selection as it was with Shift held and empty paper pressed', async () => {
+  it('draws a selection on to the place nearest to empty paper pressed with Shift held', async () => {
     const page = await draw(1);
     const drawn = await drawOver(page, IN_INVOICE, [BETWEEN_THE_WORDS]);
     expect(drawn.trim()).toMatch(/ice$/u);
-    expect(await drawOver(page, BELOW_THE_TEXT, [], SINGLE_CLICK, true)).toBe(drawn);
+    const on = await drawOver(page, BELOW_THE_TEXT, [], SINGLE_CLICK, true);
+    expect(on).toBe(`${drawn.trim()} 4711\nTotal\n\nEUR`);
   });
 
   it('selects nothing with a click on empty paper', async () => {
@@ -480,14 +512,43 @@ describe('the text laid over a drawn page', () => {
     expect(await drawSelection(RIGHT_OF_FIRST_LINE, [])).toBe('');
   });
 
-  it('selects nothing drawn from empty paper over empty paper', async () => {
-    expect(await drawSelection(RIGHT_OF_FIRST_LINE, [ABOVE_THE_TEXT, BELOW_THE_TEXT])).toBe('');
+  it('draws a selection from empty paper over empty paper, from the place nearest to the press', async () => {
+    const drawn = await drawSelection(RIGHT_OF_FIRST_LINE, [ABOVE_THE_TEXT, BELOW_THE_TEXT]);
+    expect(drawn).toBe('\nTotal\n\nEUR');
   });
 
-  it('begins a selection drawn from empty paper with the first word it reaches', async () => {
+  it.each([DOUBLE_CLICK, TRIPLE_CLICK])(
+    'takes no word or line beside empty paper pressed %i times',
+    async (presses) => {
+      expect(await drawSelection(RIGHT_OF_FIRST_LINE, [], presses)).toBe('');
+      expect(await drawSelection(RIGHT_OF_FIRST_LINE, [RIGHT_OF_SECOND_LINE], presses)).toBe(
+        '\nTotal',
+      );
+    },
+  );
+
+  it('leaves a press on a page without words to the engine', async () => {
+    clear();
+    const page = await drawBelow(1, { lines: [] });
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      const at = mouseOver(page.getBoundingClientRect());
+      page.firstElementChild?.dispatchEvent(
+        new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)),
+      );
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+      expect(await selected()).toBe(beside.textContent);
+    } finally {
+      beside.remove();
+    }
+  });
+
+  it('begins a selection drawn from empty paper onto words at the place nearest to the press', async () => {
     const drawn = await drawSelection(RIGHT_OF_FIRST_LINE, [IN_4711, IN_INVOICE]);
-    expect(drawn.trim()).toMatch(/ice 4\d{0,3}$/u);
-    expect(drawn).not.toContain('Total');
+    expect(drawn).toMatch(/ice 4711$/u);
   });
 
   it('keeps where a selection began as it is drawn over the paper onto another line', async () => {
@@ -574,7 +635,7 @@ describe('the text laid over a drawn page', () => {
     expect(past.trim()).toMatch(/ice 4711$/u);
   });
 
-  it('takes no word passed over that something covers', async () => {
+  it('leaves a selection as it was over what covers the page, and draws it on past it', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
@@ -588,10 +649,16 @@ describe('the text laid over a drawn page', () => {
     page.append(cover);
     const at = mouseOver(page.getBoundingClientRect());
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(BETWEEN_THE_WORDS, MAIN_BUTTON_HELD)));
+    const before = await selected();
+    expect(before).toMatch(/ice$/u);
+    // Over what covers the second word: nothing tells where in the text.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(before);
+    // Past it, on the paper right of the line: its end, the covered word
+    // with it.
     window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    const drawn = await selected();
-    expect(drawn.trim()).toMatch(/ice$/u);
-    expect(drawn).not.toContain('4711');
+    expect(await selected()).toBe(`${before} 4711`);
   });
 
   it('draws a selection no further once a key is pressed that is no modifier', async () => {
@@ -617,7 +684,7 @@ describe('the text laid over a drawn page', () => {
     expect(await selected()).toBe(all);
   });
 
-  it('leaves a selection that ends in a gap as it was with Shift held and empty paper pressed', async () => {
+  it('draws a selection that ends in a gap on from where it began with Shift held and empty paper pressed', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
     const word = first?.firstChild ?? null;
@@ -626,9 +693,10 @@ describe('the text laid over a drawn page', () => {
       throw new Error('the page of the test has no word with a gap after it');
     }
     window.getSelection()?.setBaseAndExtent(word, 0, gap, gap.textContent?.length ?? 0);
-    const before = await selected();
-    expect(before.trim()).toBe('Invoice');
-    expect(await drawOver(page, BELOW_THE_TEXT, [], SINGLE_CLICK, true)).toBe(before);
+    expect((await selected()).trim()).toBe('Invoice');
+    expect(await drawOver(page, BELOW_THE_TEXT, [], SINGLE_CLICK, true)).toBe(
+      'Invoice 4711\nTotal\n\nEUR',
+    );
   });
 
   it('draws a selection on as another button is pressed and let go meanwhile', async () => {
@@ -676,32 +744,37 @@ describe('the text laid over a drawn page', () => {
     }
   });
 
-  it('goes on from where the pointer stands once the page is shown larger while drawing', async () => {
+  it('leaves a selection as it was once the page is shown larger while drawing, until the pointer is told of again', async () => {
     clear();
     const shown = $state({ text: TEXT, scale: 1 });
     const page = await drawBelow(1, TEXT, PAGE.height, shown);
-    const first = page.querySelector(`.${WORD_CLASS}`);
-    if (first === null) {
-      throw new Error('the page of the test has no word');
+    page.classList.add(PAGE_OF_THE_TEST);
+    // With the pointer itself: an engine tells of one that rests over the
+    // page once the page has moved, as moved with no button held.
+    const path = [RIGHT_OF_FIRST_LINE];
+    await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, IN_INVOICE, path, SINGLE_CLICK, false, true);
+    let held = true;
+    try {
+      const before = await selected();
+      expect(before).toMatch(/ice 4711$/u);
+      // Shown twice as large and moved, as a view moves a page it shows
+      // larger: the pointer, which rests, then stands at the left edge of
+      // the page below its second line.
+      shown.scale = ZOOMED;
+      page.style.marginLeft = `${String(ZOOM_MOVES.x)}px`;
+      page.style.marginTop = `${String(ZOOM_MOVES.y)}px`;
+      flushSync();
+      await selected();
+      expect(await selected()).toBe(before);
+      // Told of again as the button is let go: the start of that line.
+      await commands.pointerRelease();
+      held = false;
+      expect(await selected()).toBe(`${before}\n`);
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
     }
-    const at = mouseOver(page.getBoundingClientRect());
-    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    const before = await selected();
-    expect(before.trim()).toMatch(/ice 4711$/u);
-    // Shown twice as large and moved, as a view moves a page it shows
-    // larger: the pointer, which rests, then stands over other paper, and
-    // the straight way there from where it stood would go through words.
-    shown.scale = ZOOMED;
-    page.style.marginLeft = `${String(ZOOM_MOVES.x)}px`;
-    page.style.marginTop = `${String(ZOOM_MOVES.y)}px`;
-    flushSync();
-    await selected();
-    expect(await selected()).toBe(before);
-    // Told of again where it rests: on from there, not along the way from
-    // where it stood on the page before, which went through words.
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    expect(await selected()).toBe(before);
   });
 
   it('draws a selection no further once a context menu is asked for', async () => {
@@ -936,18 +1009,17 @@ describe('the text laid over a drawn page', () => {
     const page = await draw(1);
     page.classList.add(PAGE_OF_THE_TEST);
     // In a document that scrolls, an engine draws a selection on by itself
-    // while the button is held, also under a pointer that rests.
+    // while the button is held, also under a pointer that rests: over the
+    // paper right of a line to the end of the page.
     const below = document.createElement('div');
     below.style.height = `${String(SCROLLING_HEIGHT)}px`;
     document.body.append(below);
-    const path = [IN_4711, BELOW_THE_TEXT];
+    const path = [IN_4711, RIGHT_OF_FIRST_LINE];
     await commands.pointerDrag(`.${PAGE_OF_THE_TEST}`, IN_INVOICE, path, SINGLE_CLICK, false, true);
     try {
       for (let rests = 0; rests < RESTS; rests += 1) {
         await new Promise((rested) => setTimeout(rested, REST_MS));
-        const drawn = await selected();
-        expect(drawn.trim()).toMatch(/ice 4\d{0,3}$/u);
-        expect(drawn).not.toContain('Total');
+        expect(await selected()).toMatch(/ice 4711$/u);
       }
     } finally {
       await commands.pointerRelease();
@@ -1015,40 +1087,7 @@ describe('the text laid over a drawn page', () => {
     },
   );
 
-  it('begins a selection with the first word still seen of those that passed under the pointer', async () => {
-    clear();
-    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
-    const first = page.querySelector(`.${WORD_CLASS}`);
-    if (first === null) {
-      throw new Error('the page of the test has no word');
-    }
-    const at = mouseOver(page.getBoundingClientRect());
-    try {
-      // Pressed on the paper below the first word; the view then scrolled
-      // so far that most of the lines that passed are above the window.
-      first.parentElement?.dispatchEvent(
-        new MouseEvent('mousedown', at(BELOW_FIRST_LONG_WORD, MAIN_BUTTON_HELD)),
-      );
-      expect(await selected()).toBe('');
-      window.scrollTo(0, SCROLLED_OUT_OF_SIGHT * LONG_LINE_PITCH);
-      window.dispatchEvent(
-        new MouseEvent('mousemove', at(BELOW_FIRST_LONG_WORD, MAIN_BUTTON_HELD)),
-      );
-      const drawn = await selected();
-      // The way straight down enters and leaves each word within it: begun
-      // in the line at the upper edge of the window, ended in the next,
-      // the last that passed.
-      const [begun, ended, ...more] = drawn.split('\n');
-      expect(longWord(SCROLLED_OUT_OF_SIGHT - 1).endsWith(begun ?? '')).toBe(true);
-      expect(longWord(SCROLLED_OUT_OF_SIGHT).startsWith(ended ?? '')).toBe(true);
-      expect([begun, ended]).not.toContain('');
-      expect(more).toEqual([]);
-    } finally {
-      window.scrollTo(0, 0);
-    }
-  });
-
-  it('ends a selection with the last word that passed as the view scrolls the pointer onto paper', async () => {
+  it('ends a selection in the line nearest to the pointer as the view scrolls it onto paper', async () => {
     clear();
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
     page.classList.add(PAGE_OF_THE_TEST);
@@ -1073,7 +1112,8 @@ describe('the text laid over a drawn page', () => {
       await commands.pointerRelease();
       held = false;
       const drawn = await selected();
-      // The way left the last line that passed within its word.
+      // As near to the line above as to the one below: within the upper,
+      // at the place above the pointer.
       const ended = drawn.split('\n').at(-1) ?? '';
       expect(drawn).toContain(`${longWord(LATER_LONG_LINE + SCROLLED_LINES - 1)}\n`);
       expect(ended).not.toBe('');
@@ -1129,7 +1169,7 @@ describe('the text laid over a drawn page', () => {
     );
   });
 
-  it('takes the words on the way of a pointer moved fast as passed over, and none beside it', async () => {
+  it('ends a selection where a pointer moved fast is told of next, and where its way left the page', async () => {
     const page = await draw(1);
     const [first, second] = page.querySelectorAll(`.${WORD_CLASS}`);
     if (first === undefined || second === undefined) {
@@ -1140,43 +1180,45 @@ describe('the text laid over a drawn page', () => {
     // second.
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    expect((await selected()).trim()).toMatch(/ice 4711$/u);
+    expect(await selected()).toMatch(/ice 4711$/u);
     // And back, nothing selected before: told of in the second word, then
     // left of the line.
     window.getSelection()?.removeAllRanges();
     second.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    expect((await selected()).trim()).toMatch(/^Invoice 4\d{0,2}$/u);
-    // Told of above the first word, then far right on the height of the
-    // line: its second word lies beside that way, not on it.
+    expect(await selected()).toMatch(/^Invoice 4\d{0,2}$/u);
+    // Told of in the first word, then below the page and never between:
+    // the straight way there leaves the page at its lower edge, below its
+    // last line.
     window.getSelection()?.removeAllRanges();
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(ABOVE_INVOICE, MAIN_BUTTON_HELD)));
-    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    expect(await selected()).toBe('');
-    // Pressed on the paper right of the line, told of next left of it: the
-    // selection begins where the way entered the second word.
-    window.getSelection()?.removeAllRanges();
-    page.firstElementChild?.dispatchEvent(
-      new MouseEvent('mousedown', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)),
-    );
-    window.dispatchEvent(new MouseEvent('mousemove', at(LEFT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
-    expect(await selected()).toBe('Invoice 4711');
+    window.dispatchEvent(new MouseEvent('mousemove', at(BELOW_THE_PAGE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toMatch(/ice 4711\nTotal\n\nEUR$/u);
   });
 
-  it('leaves a selection as it was as it is drawn off the page', async () => {
+  it('ends a selection drawn off the page below it where the pointer left the page', async () => {
     const drawn = await drawSelection(IN_INVOICE, [IN_4711, BELOW_THE_PAGE]);
-    expect(drawn.trim()).toMatch(/ice 4\d{0,2}$/u);
-    expect(drawn).not.toContain('Total');
+    expect(drawn).toMatch(/ice 4711\nTotal\n\nEUR$/u);
   });
 
-  it('leaves a selection as it was between two pages and over the paper of the next', async () => {
+  it('leaves a selection as it was as the pointer moves on beside the page', async () => {
+    // Off the page to its right, level with its second line, then down
+    // beside it to the height of its last.
+    const drawn = await drawSelection(IN_INVOICE, [
+      IN_4711,
+      RIGHT_OF_THE_PAGE,
+      FURTHER_DOWN_BESIDE,
+    ]);
+    expect(drawn).toMatch(/ice 4711\nTotal$/u);
+  });
+
+  it('ends a selection where the pointer left the page, between two pages and over the paper of the next', async () => {
     const page = await draw(1);
     await drawBelow(1);
     const between = await drawOver(page, IN_INVOICE, [IN_4711, BELOW_THE_PAGE]);
-    expect(between.trim()).toMatch(/ice 4\d{0,2}$/u);
+    expect(between).toMatch(/ice 4711\nTotal\n\nEUR$/u);
     const onNext = await drawOver(page, IN_INVOICE, [IN_4711, onNextPage(BELOW_THE_TEXT)]);
-    expect(onNext.trim()).toMatch(/ice 4\d{0,2}$/u);
+    expect(onNext).toBe(between);
   });
 
   it('draws a selection on to a word of the next page', async () => {
@@ -1186,24 +1228,85 @@ describe('the text laid over a drawn page', () => {
     expect(drawn).toMatch(/ice 4711\nTotal\n\nEUR\s+Invoice 4711\nTo\w*$/u);
   });
 
-  it('selects nothing drawn from empty paper to the paper of the next page', async () => {
+  it('draws a selection from empty paper to where the pointer left the page for the paper of the next', async () => {
     const page = await draw(1);
     await drawBelow(1);
-    expect(await drawOver(page, RIGHT_OF_FIRST_LINE, [onNextPage(BELOW_THE_TEXT)])).toBe('');
+    expect(await drawOver(page, RIGHT_OF_FIRST_LINE, [onNextPage(BELOW_THE_TEXT)])).toBe(
+      '\nTotal\n\nEUR',
+    );
   });
 
-  it('begins and ends a selection with whole words where the engine tells no place in a word', async () => {
+  it('ends a selection with a whole word of another page where the engine tells no place in it', async () => {
     const told = ['caretPositionFromPoint', 'caretRangeFromPoint'] as const;
     for (const way of told) {
       Object.defineProperty(document, way, { value: undefined, configurable: true });
     }
     try {
-      const drawn = await drawSelection(NEAR_START_OF_INVOICE, [NEAR_END_OF_4711]);
-      expect(drawn).toBe('Invoice 4711');
+      const page = await draw(1);
+      await drawBelow(1);
+      const near = await drawOver(page, IN_INVOICE, [onNextPage(NEAR_END_OF_4711)]);
+      expect(near).toMatch(/EUR\s+Invoice 4711$/u);
+      // Anew, not as a press within what is selected.
+      window.getSelection()?.removeAllRanges();
+      const far = await drawOver(page, IN_INVOICE, [onNextPage(NEAR_START_OF_INVOICE)]);
+      expect(far).toMatch(/EUR\s+$/u);
     } finally {
       for (const way of told) {
         Reflect.deleteProperty(document, way);
       }
     }
+  });
+
+  it('draws a selection from and to the places reckoned from how wide the letters are written', async () => {
+    const page = await draw(1);
+    const layer = page.firstElementChild;
+    if (layer === null) {
+      throw new Error('the page of the test has no layer');
+    }
+    const words = textPieces(TEXT, 1).filter((piece): piece is PlacedWord => piece.kind === 'word');
+    const widthOf = await measurerWhenLoaded(getComputedStyle(layer).fontFamily);
+    const from = nearestPlace(words, IN_INVOICE, widthOf)?.offset ?? 0;
+    const to = nearestPlace(words, IN_4711, widthOf)?.offset ?? 0;
+    // Within both words, not at an end of either: told apart from whole
+    // words.
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeLessThan('4711'.length);
+    expect(await drawOver(page, IN_INVOICE, [IN_4711])).toBe(
+      `${'Invoice'.slice(from)} ${'4711'.slice(0, to)}`,
+    );
+  });
+
+  it('reckons the place in a word as the engine tells it, or a letter beside it', async () => {
+    const page = await draw(1);
+    const layer = page.firstElementChild;
+    const words = textPieces(TEXT, 1).filter((piece): piece is PlacedWord => piece.kind === 'word');
+    const spans = [...page.querySelectorAll(`.${WORD_CLASS}`)];
+    if (layer === null) {
+      throw new Error('the page of the test has no layer');
+    }
+    const widthOf = await measurerWhenLoaded(getComputedStyle(layer).fontFamily);
+    const origin = page.getBoundingClientRect();
+    const asked: {
+      caretPositionFromPoint?: (
+        x: number,
+        y: number,
+      ) => { offsetNode: Node; offset: number } | null;
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    } = document;
+    words.forEach((word, index) => {
+      for (let across = 1; across < word.width; across += 1) {
+        const here = { x: word.left + across, y: word.top + word.height / 2 };
+        const position = asked.caretPositionFromPoint?.(origin.left + here.x, origin.top + here.y);
+        const range = asked.caretRangeFromPoint?.(origin.left + here.x, origin.top + here.y);
+        const node = position?.offsetNode ?? range?.startContainer;
+        const offset = position?.offset ?? range?.startOffset ?? Number.NaN;
+        expect(node).toBe(spans[index]?.firstChild);
+        const reckoned = nearestPlace(words, here, widthOf);
+        expect(reckoned?.word).toBe(index);
+        expect(Math.abs((reckoned?.offset ?? Number.NaN) - offset)).toBeLessThanOrEqual(
+          LETTERS_OFF,
+        );
+      }
+    });
   });
 });
