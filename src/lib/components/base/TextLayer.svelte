@@ -21,12 +21,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the font of the layer not loaded yet | measured once it is loaded      |
   // | text selected and copied             | words, spaces and line breaks,  |
   // |                                      | an empty line between blocks    |
-  // | a page out of view                   | its words passed by as the      |
-  // |                                      | engine tells what lies at a     |
-  // |                                      | point                           |
-  // | a page out of view with text of it   | its text copied, its words      |
-  // | selected                             | looked through again for as     |
-  // |                                      | long                            |
+  // | a page out of view with text of it   | its text copied all the same    |
+  // | selected                             |                                 |
   // | a selection drawn past a word into   | ending with that word, not the  |
   // | empty paper, or drawn back over it   | rest of the page                |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
@@ -107,19 +103,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   /* Over the whole page. The spaces and breaks between the words take no
-     room: only the words stand where they are printed. Out of view, the
-     engine passes the words of a layer by: what it takes to tell what lies
-     at a point grows with the words it has to look through, and the text of
-     a page stays laid once it was near the view. Selected, the text of such
-     a layer is still copied, and for as long the engine looks through it
-     again. An engine that does not know of this looks through them all, as
-     before. */
+     room: only the words stand where they are printed. The layer is not
+     set to be passed by out of view (content-visibility): with that, a
+     selection stayed drawn in the program after it was taken away, until
+     it was drawn over again. */
   .text-layer {
     position: absolute;
     inset: 0;
     font-size: 0;
     line-height: 1;
-    content-visibility: auto;
   }
 
   /* A space between two words: kept, as text standing alone between them

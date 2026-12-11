@@ -13,9 +13,8 @@
 // | everything on the page selected         | words with spaces, lines with   |
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
-// | a page far out of view                  | its words passed by             |
-// | the text of that page selected          | copied all the same, its words  |
-// |                                         | passed by no more               |
+// | the text of a page far out of view      | copied all the same             |
+// | selected                                |                                 |
 // | a selection drawn a little past a word  | ending with that word           |
 // | into the paper beside it                |                                 |
 // | drawn over the words of a line and far  | ending with its last word       |
@@ -312,37 +311,19 @@ describe('the text laid over a drawn page', () => {
     expect(selection?.toString().trimEnd()).toBe('Invoice 4711\nTotal\n\nEUR');
   });
 
-  it('passes by the words of a page far out of view, and copies its text all the same', async () => {
+  it('copies the text of a page far out of view', async () => {
     clear();
     const far = Math.ceil(window.innerHeight / (PAGE.height + PAGE_GAP)) + PAGES_BEYOND;
     let last = await drawBelow(1);
     for (let page = 1; page < far; page += 1) {
       last = await drawBelow(1);
     }
-    // Below the window, and further than an engine keeps ready beside it.
+    // Far below what the window shows.
     expect(last.getBoundingClientRect().top).toBeGreaterThan(window.innerHeight);
-    const layer = last.firstElementChild;
-    if (layer === null) {
-      throw new Error('the page of the test has no layer');
-    }
-    // Where the engine knows how: it tells so by the style it gives, and
-    // of a word of that page as not there to be seen.
-    const passes = CSS.supports('content-visibility', 'auto');
-    const word = layer.querySelector(`.${WORD_CLASS}`);
-    const lookedThrough = (): boolean | undefined =>
-      word?.checkVisibility({ contentVisibilityAuto: true });
-    if (passes) {
-      expect(getComputedStyle(layer).getPropertyValue('content-visibility')).toBe('auto');
-      expect(lookedThrough()).toBe(false);
-    }
     window.getSelection()?.selectAllChildren(document.body);
     const copied = window.getSelection()?.toString() ?? '';
     expect(copied.split('EUR')).toHaveLength(far + 1);
     expect(copied.trimEnd().endsWith('EUR')).toBe(true);
-    // Selected, it is looked through again, once the next frame is drawn.
-    if (passes) {
-      await expect.poll(lookedThrough).toBe(true);
-    }
   });
 
   /** The class that lets a test find the page to draw a selection over. */
