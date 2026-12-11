@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import {
-  leavesPageAt,
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
@@ -245,38 +244,5 @@ describe('nearestPlace', () => {
 
   it('finds the nearest place for a point outside the page', () => {
     expect(nearestPlace(LINE, at(-50, -50), widthOf)).toEqual({ word: 0, offset: 0 });
-  });
-});
-
-// The table of leavesPageAt, row by row: a page 100 wide and 200 high.
-describe('leavesPageAt', () => {
-  const leaves = (from: [number, number], to: [number, number], width = 100, height = 200) =>
-    leavesPageAt({ x: from[0], y: from[1] }, { x: to[0], y: to[1] }, width, height);
-
-  it('finds where a way from the page to a place off it crosses the edge', () => {
-    expect(leaves([50, 100], [50, 300])).toEqual({ x: 50, y: 200 });
-    expect(leaves([50, 100], [150, 100])).toEqual({ x: 100, y: 100 });
-    expect(leaves([50, 100], [50, -100])).toEqual({ x: 50, y: 0 });
-    expect(leaves([50, 100], [-50, 100])).toEqual({ x: 0, y: 100 });
-    // Aslant, down and to the right: the lower edge is reached first.
-    expect(leaves([50, 100], [100, 300])).toEqual({ x: 75, y: 200 });
-  });
-
-  it('finds the corner a way leaves the page through', () => {
-    expect(leaves([50, 100], [150, 300])).toEqual({ x: 100, y: 200 });
-  });
-
-  it('finds nowhere for a way that stays on the page or begins off it', () => {
-    expect(leaves([50, 100], [60, 110])).toBeUndefined();
-    expect(leaves([150, 100], [50, 100])).toBeUndefined();
-    expect(leaves([150, 100], [250, 100])).toBeUndefined();
-  });
-
-  it('finds the place itself for a way from the very edge to a place off it', () => {
-    expect(leaves([100, 100], [150, 100])).toEqual({ x: 100, y: 100 });
-  });
-
-  it('finds nowhere on a page of no size', () => {
-    expect(leaves([0, 0], [10, 10], 0, 0)).toBeUndefined();
   });
 });
