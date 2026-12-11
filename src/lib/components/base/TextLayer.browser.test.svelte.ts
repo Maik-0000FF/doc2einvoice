@@ -13,6 +13,8 @@
 // | everything on the page selected         | words with spaces, lines with   |
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
+// | the text of a page far out of view      | copied all the same             |
+// | selected                                |                                 |
 // | a selection drawn a little past a word  | ending with that word           |
 // | into the paper beside it                |                                 |
 // | drawn over the words of a line and far  | ending with its last word       |
@@ -204,6 +206,12 @@ const LONG_TEXT: PageText = {
 /** How high the long page is, in points. */
 const LONG_HEIGHT = (LONG_LINES + 2) * LONG_LINE_PITCH;
 
+/**
+ * How many pages a test lays below those the window shows, for one that is
+ * far out of view.
+ */
+const PAGES_BEYOND = 10;
+
 /** How far a page of the tests lies below the one before it, in pixels. */
 const PAGE_GAP = 20;
 
@@ -301,6 +309,21 @@ describe('the text laid over a drawn page', () => {
     // What follows the last word differs between the engines, and is not
     // pasted anywhere it matters.
     expect(selection?.toString().trimEnd()).toBe('Invoice 4711\nTotal\n\nEUR');
+  });
+
+  it('copies the text of a page far out of view', async () => {
+    clear();
+    const far = Math.ceil(window.innerHeight / (PAGE.height + PAGE_GAP)) + PAGES_BEYOND;
+    let last = await drawBelow(1);
+    for (let page = 1; page < far; page += 1) {
+      last = await drawBelow(1);
+    }
+    // Far below what the window shows.
+    expect(last.getBoundingClientRect().top).toBeGreaterThan(window.innerHeight);
+    window.getSelection()?.selectAllChildren(document.body);
+    const copied = window.getSelection()?.toString() ?? '';
+    expect(copied.split('EUR')).toHaveLength(far + 1);
+    expect(copied.trimEnd().endsWith('EUR')).toBe(true);
   });
 
   /** The class that lets a test find the page to draw a selection over. */

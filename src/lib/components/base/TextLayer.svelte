@@ -21,6 +21,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the font of the layer not loaded yet | measured once it is loaded      |
   // | text selected and copied             | words, spaces and line breaks,  |
   // |                                      | an empty line between blocks    |
+  // | a page out of view with text of it   | its text copied all the same    |
+  // | selected                             |                                 |
   // | a selection drawn past a word into   | ending with that word, not the  |
   // | empty paper, or drawn back over it   | rest of the page                |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
@@ -101,7 +103,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   /* Over the whole page. The spaces and breaks between the words take no
-     room: only the words stand where they are printed. */
+     room: only the words stand where they are printed. The layer is not
+     set to be passed by out of view (content-visibility): with that, a
+     selection stayed drawn after it was taken away, until it was drawn
+     over again. That was seen in the program on Linux, whose engine is
+     WebKitGTK; on the other systems it was not tried. */
   .text-layer {
     position: absolute;
     inset: 0;
