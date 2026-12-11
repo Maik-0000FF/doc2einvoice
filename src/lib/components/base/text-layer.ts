@@ -320,6 +320,9 @@ export function passedOver(words: readonly PlacedWord[], from: Point, to: Point)
  * | the pointer rested in the window, the view    | pointer told of again: it  |
  * | scrolled under it meanwhile                   | stands elsewhere on the    |
  * |                                               | page                       |
+ * | the button let go after the quiet time where  | ends where the pointer     |
+ * | the pointer rested, the page shown larger or  | stands then, as with the   |
+ * | smaller meanwhile                             | pointer told of again      |
  * | the main button pressed anew, the one held    | no longer drawn: it was    |
  * | never told of as let go                       | let go untold; drawn anew  |
  * |                                               | where pressed on the layer |
@@ -741,9 +744,15 @@ export function keepSelectionToWords(
       // Let go where the window is told of it, the selection is put right
       // once more, for where the button was let go: not where it is put
       // right no more and the pointer stands on the page where it was
-      // followed last, which may have moved under it since.
+      // followed last, which may have moved under it since or be shown
+      // larger or smaller.
       const box = layer.getBoundingClientRect();
-      const rested = told?.x === event.clientX - box.left && told.y === event.clientY - box.top;
+      const rested =
+        told?.x === event.clientX - box.left &&
+        told.y === event.clientY - box.top &&
+        laid?.of === words() &&
+        laid.width === box.width &&
+        laid.height === box.height;
       if (drawing && (frame !== undefined || !rested)) {
         tell({ x: event.clientX, y: event.clientY });
       }

@@ -80,6 +80,8 @@
 // | where the pointer rested                |                                 |
 // | the same, the view scrolled under the   | drawn on over the lines that    |
 // | pointer meanwhile                       | passed under it                 |
+// | the same, the page shown larger         | ending where the pointer stands |
+// | meanwhile, its corner where it was      | then                            |
 // | the button let go after the quiet time  | drawn on to there               |
 // | elsewhere                               |                                 |
 // | the main button pressed anew while      | drawn no further                |
@@ -275,6 +277,11 @@ describe('the text laid over a drawn page', () => {
   const LATER_LONG_LINE = 5;
   const IN_FIRST_LONG_WORD = { x: 40, y: 26 };
   const IN_LATER_LONG_WORD = { x: 40, y: 26 + LATER_LONG_LINE * LONG_LINE_PITCH };
+
+  // The paper right of that later word; and the line whose word that place
+  // lies in once the page is shown larger, its corner where it was.
+  const RIGHT_OF_LATER_LONG_WORD = { x: 100, y: IN_LATER_LONG_WORD.y };
+  const LONG_LINE_THERE_ZOOMED = 2;
 
   /** By how many lines a test scrolls the long page on under a resting pointer. */
   const SCROLLED_LINES = 4;
@@ -777,6 +784,42 @@ describe('the text laid over a drawn page', () => {
         await commands.pointerRelease();
       }
       window.scrollTo(0, 0);
+    }
+  });
+
+  it('ends a selection where the pointer stands as the button is let go after the quiet time, the page shown larger', async () => {
+    clear();
+    const shown = $state({ text: LONG_TEXT, scale: 1 });
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT, shown);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD, RIGHT_OF_LATER_LONG_WORD];
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    let held = true;
+    try {
+      const before = await selected();
+      expect(before).toContain(longWord(LATER_LONG_LINE));
+      shown.scale = ZOOMED;
+      page.style.width = `${String(PAGE.width * ZOOMED)}px`;
+      page.style.height = `${String(LONG_HEIGHT * ZOOMED)}px`;
+      flushSync();
+      await quiet();
+      expect(await selected()).toBe(before);
+      await commands.pointerRelease();
+      held = false;
+      const after = await selected();
+      expect(after).toContain(longWord(LONG_LINE_THERE_ZOOMED - 1));
+      expect(after).not.toContain(longWord(LONG_LINE_THERE_ZOOMED + 1));
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
     }
   });
 
