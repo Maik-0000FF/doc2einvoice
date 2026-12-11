@@ -433,7 +433,7 @@ interface ToldPlace {
  * pointer: the engine is asked for neither, as what it takes to tell what
  * lies at a point grows with the words of every page laid. What it asks
  * itself for each move of the mouse grows so all the same; that shows only
- * in long documents dense with text, and is yet to be done away with.
+ * in long documents dense with text.
  *
  * | The pointer                                  | The place                 |
  * | -------------------------------------------- | ------------------------- |
