@@ -38,7 +38,7 @@
 // | empty paper pressed twice or three      | as pressed once                 |
 // | times, drawn on or not                  |                                 |
 // | a page without words pressed            | as the engine leaves it         |
-// | drawn from within a word to within     | from and to the places reckoned |
+// | drawn from within a word to within      | from and to the places reckoned |
 // | another                                 | in them, not whole words        |
 // | a place in a word, reckoned from how    | what the engine tells for it,   |
 // | wide its letters are written            | or a letter beside it           |
