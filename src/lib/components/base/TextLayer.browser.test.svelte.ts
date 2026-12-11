@@ -87,6 +87,21 @@
 // | elsewhere                               |                                 |
 // | the main button pressed anew while      | drawn no further                |
 // | drawing                                 |                                 |
+// | a press that asks for a menu, however   | nothing drawn                   |
+// | the pointer moves then                  |                                 |
+// | a word pressed with Shift held, what is | as it was                       |
+// | selected begun beside the pages         |                                 |
+// | a word pressed with Ctrl or Meta held   | drawn as without                |
+// | the same with Ctrl on macOS, where it   | nothing drawn                   |
+// | asks for a menu                         |                                 |
+// | words passed over that the view has     | not taken: begun with the first |
+// | scrolled out of sight since             | still seen                      |
+// | the view scrolled under a pointer that  | ending with the last word that  |
+// | comes to rest on paper                  | passed under it                 |
+// | the pointer told of again where it      | as it was                       |
+// | rests after the page was shown larger   |                                 |
+// | the layer taken away while drawing      | the pointer followed no more    |
+// | drawn over three pages                  | all of the page between taken   |
 // | the view scrolled, or the page shown    | as it was, whatever the engine  |
 // | larger, under a pointer that rested for | draws anew                      |
 // | the quiet time                          |                                 |
@@ -95,13 +110,14 @@ import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
 
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 
 import type { ElementPoint } from '../../../../tools/browser-commands.ts';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
+import { MAC_OS } from './actions.ts';
 import { SUBPIXEL } from './layout-testing.ts';
 import {
   CONTROL_KEY,
@@ -284,6 +300,12 @@ describe('the text laid over a drawn page', () => {
   // lies in once the page is shown larger, its corner where it was.
   const RIGHT_OF_LATER_LONG_WORD = { x: 100, y: IN_LATER_LONG_WORD.y };
   const LONG_LINE_THERE_ZOOMED = 2;
+
+  // The paper between the first two lines of the long page, below its
+  // first word; and by how many lines a test scrolls that page so far that
+  // lines the pointer passed are out of sight above the window.
+  const BELOW_FIRST_LONG_WORD = { x: 40, y: 36 };
+  const SCROLLED_OUT_OF_SIGHT = 30;
 
   /** By how many lines a test scrolls the long page on under a resting pointer. */
   const SCROLLED_LINES = 4;
@@ -676,6 +698,10 @@ describe('the text laid over a drawn page', () => {
     flushSync();
     await selected();
     expect(await selected()).toBe(before);
+    // Told of again where it rests: on from there, not along the way from
+    // where it stood on the page before, which went through words.
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(before);
   });
 
   it('draws a selection no further once a context menu is asked for', async () => {
@@ -927,6 +953,180 @@ describe('the text laid over a drawn page', () => {
       await commands.pointerRelease();
       below.remove();
     }
+  });
+
+  it('draws nothing from a press that asks for a menu', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(
+      new MouseEvent('mousedown', { ...at(IN_INVOICE, BOTH_HELD), button: SECONDARY_BUTTON }),
+    );
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, BOTH_HELD)));
+    expect(await selected()).toBe('');
+  });
+
+  it('leaves a selection begun beside the pages as it was with Shift held and a word pressed', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      const at = mouseOver(page.getBoundingClientRect());
+      first.dispatchEvent(
+        new MouseEvent('mousedown', { ...at(IN_INVOICE, MAIN_BUTTON_HELD), shiftKey: true }),
+      );
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+      expect(await selected()).toBe(beside.textContent);
+    } finally {
+      beside.remove();
+    }
+  });
+
+  it.each(['ctrlKey', 'metaKey'] as const)(
+    'draws a selection as without from a press with %s, unless it asks for a menu',
+    async (key) => {
+      const page = await draw(1);
+      const first = page.querySelector(`.${WORD_CLASS}`);
+      if (first === null) {
+        throw new Error('the page of the test has no word');
+      }
+      // Something selected before: not kept beside what is drawn then.
+      const last = page.querySelectorAll(`.${WORD_CLASS}`).item(3);
+      window.getSelection()?.selectAllChildren(last);
+      expect(await selected()).toBe('EUR');
+      const at = mouseOver(page.getBoundingClientRect());
+      first.dispatchEvent(
+        new MouseEvent('mousedown', { ...at(IN_INVOICE, MAIN_BUTTON_HELD), [key]: true }),
+      );
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+      // On macOS the main button with Ctrl held asks for a menu: nothing
+      // is drawn then, and what was selected stays.
+      const menu = MAC_OS && key === 'ctrlKey';
+      expect(await selected()).toMatch(menu ? /^EUR$/u : /^\w*ice 4\d{0,2}$/u);
+    },
+  );
+
+  it('begins a selection with the first word still seen of those that passed under the pointer', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    try {
+      // Pressed on the paper below the first word; the view then scrolled
+      // so far that most of the lines that passed are above the window.
+      first.parentElement?.dispatchEvent(
+        new MouseEvent('mousedown', at(BELOW_FIRST_LONG_WORD, MAIN_BUTTON_HELD)),
+      );
+      expect(await selected()).toBe('');
+      window.scrollTo(0, SCROLLED_OUT_OF_SIGHT * LONG_LINE_PITCH);
+      window.dispatchEvent(
+        new MouseEvent('mousemove', at(BELOW_FIRST_LONG_WORD, MAIN_BUTTON_HELD)),
+      );
+      const drawn = await selected();
+      // The way straight down enters and leaves each word within it: begun
+      // in the line at the upper edge of the window, ended in the next,
+      // the last that passed.
+      const [begun, ended, ...more] = drawn.split('\n');
+      expect(longWord(SCROLLED_OUT_OF_SIGHT - 1).endsWith(begun ?? '')).toBe(true);
+      expect(longWord(SCROLLED_OUT_OF_SIGHT).startsWith(ended ?? '')).toBe(true);
+      expect([begun, ended]).not.toContain('');
+      expect(more).toEqual([]);
+    } finally {
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it('ends a selection with the last word that passed as the view scrolls the pointer onto paper', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD];
+    // With the pointer itself: an engine tells of one that rests over the
+    // page once the view has scrolled, as moved with no button held.
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    let held = true;
+    try {
+      await selected();
+      // Scrolled on by some lines and half a line more: the pointer then
+      // rests on the paper between two lines, and is told of there as the
+      // button is let go.
+      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH + LONG_LINE_PITCH / 2);
+      await commands.pointerRelease();
+      held = false;
+      const drawn = await selected();
+      // The way left the last line that passed within its word.
+      const ended = drawn.split('\n').at(-1) ?? '';
+      expect(drawn).toContain(`${longWord(LATER_LONG_LINE + SCROLLED_LINES - 1)}\n`);
+      expect(ended).not.toBe('');
+      expect(longWord(LATER_LONG_LINE + SCROLLED_LINES).startsWith(ended)).toBe(true);
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it('follows the pointer no more once the layer is taken away while drawing', async () => {
+    const page = await draw(1);
+    const layer = page.querySelector(`.${WORD_CLASS}`)?.parentElement;
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null || layer === null || layer === undefined) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
+    const [taken] = pages.splice(-1);
+    if (taken === undefined) {
+      throw new Error('the test has no page');
+    }
+    // Following the pointer begins with asking where the layer lies.
+    const asked = vi.spyOn(layer, 'getBoundingClientRect');
+    try {
+      void unmount(taken.layer);
+      flushSync();
+      asked.mockClear();
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mouseup', at(IN_TOTAL, NO_BUTTON_HELD)));
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      asked.mockRestore();
+      taken.page.remove();
+    }
+  });
+
+  it('draws a selection over three pages, all of the page between taken', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    await drawBelow(1);
+    const drawn = await drawOver(page, IN_INVOICE, [
+      onNextPage(IN_TOTAL),
+      onNextPage(onNextPage(IN_TOTAL)),
+    ]);
+    expect(drawn).toMatch(
+      /ice 4711\nTotal\n\nEUR\s+Invoice 4711\nTotal\n\nEUR\s+Invoice 4711\nTo\w*$/u,
+    );
   });
 
   it('takes the words on the way of a pointer moved fast as passed over, and none beside it', async () => {
