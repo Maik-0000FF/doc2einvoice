@@ -207,6 +207,21 @@ describe('nearestPlace', () => {
     expect(nearestPlace(lines, at(36, 500), widthOf)).toEqual({ word: 1, offset: 2 });
   });
 
+  it('finds a line right above the point, not one of another column level with it', () => {
+    // 20..100 across, 40..52 and 60..72 down, and beside them a line
+    // 140..220, 50..62.
+    const lines = [
+      placed('LeftOne_', 0, 20, 40),
+      placed('RightOne', 1, 140, 50),
+      placed('LeftTwo_', 2, 20, 60),
+    ];
+    expect(nearestPlace(lines, at(50, 56), widthOf)).toEqual({ word: 0, offset: 3 });
+    // Left of them both, in the margin: the same line, at its start.
+    expect(nearestPlace(lines, at(5, 56), widthOf)).toEqual({ word: 0, offset: 0 });
+    // Level with the upper one alone: that one.
+    expect(nearestPlace(lines, at(50, 45), widthOf)).toEqual({ word: 0, offset: 3 });
+  });
+
   // A line 20..100, 40..52, and two beside it across a gutter, 140..220,
   // 30..42 and 50..62, in the order a page is read.
   const COLUMNS = [
@@ -223,7 +238,7 @@ describe('nearestPlace', () => {
     expect(nearestPlace(COLUMNS, at(110, 46), widthOf)).toEqual({ word: 1, offset: 8 });
   });
 
-  it('finds the line level with the point where the one beside it is further up than it is high', () => {
+  it('finds the line level with the point where the one beside it lies far above', () => {
     const lines = [placed('RightOne', 0, 140, 10), placed('LeftLine', 1, 20, 40)];
     expect(nearestPlace(lines, at(130, 46), widthOf)).toEqual({ word: 1, offset: 8 });
   });

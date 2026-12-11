@@ -189,7 +189,10 @@ interface LineBox {
   readonly bottom: number;
 }
 
-/** The lines of `words`, each with the box around its words, as the page is read. */
+/**
+ * The lines of `words`, each with the box around its words, as the page
+ * is read: the words of a line follow one another in `words`.
+ */
 function lineBoxes(words: readonly PlacedWord[]): LineBox[] {
   const lines = new Map<number, LineBox>();
   words.forEach((word, index) => {
@@ -263,13 +266,16 @@ function offsetAcross(
 /**
  * The place in the text of a page nearest to `at`, a point in pixels from
  * its top left corner, wherever on the page it lies; none on a page
- * without words. The line is found first, as text is read in rows: the one
- * nearest above or below, and only among those equally near the one nearest
- * to the side. A line right beside the point across a column gutter is
- * taken before one level with it on the other side that lies further
- * away. `widthOf` measures how wide a text is written in the font of the
- * layer ([`measurerOf`]): a word is stretched evenly to its printed width,
- * so its letters lie across it in the proportion they are written in.
+ * without words. The line nearest to the point is found first, how far it
+ * lies to the side and how far above or below added. Text is read in rows
+ * within a column: of the lines that share some of the width of the page
+ * with that line, the one nearest above or below is taken, and only among
+ * those equally near the one nearest to the side. A line of another
+ * column, level with the point but further away, is so never taken before
+ * the lines right above and below it. `widthOf` measures how wide a text
+ * is written in the font of the layer ([`measurerOf`]): a word is
+ * stretched evenly to its printed width, so its letters lie across it in
+ * the proportion they are written in.
  *
  * | The point, and the lines by their boxes (across, down) | The place            |
  * | ------------------------------------------------------ | -------------------- |
@@ -283,6 +289,10 @@ function offsetAcross(
  * |                                                        | nearer               |
  * | within a word with a letter of several units, as an    | never within that    |
  * | emoji or a letter with a mark set on it                | letter               |
+ * | within a word written from right to left               | as any other, from   |
+ * |                                                        | its left edge: such  |
+ * |                                                        | text is not told     |
+ * |                                                        | apart                |
  * | between two words of a line                            | the end of the one   |
  * |                                                        | before or the start  |
  * |                                                        | of the one after,    |
@@ -292,23 +302,32 @@ function offsetAcross(
  * | left of a line, level with it                          | its start            |
  * | right of a line, level with it                         | its end              |
  * | (150, 46); a line 20..60, 40..52, and a longer one     | the end of the first |
- * | above it, 20..200, 20..32                              | line: level with the |
- * |                                                        | point, none beyond   |
+ * | above it, 20..200, 20..32                              | line: of one column  |
+ * |                                                        | with the longer, and |
+ * |                                                        | level with the point |
  * | between two lines below each other                     | in the nearer one,   |
  * |                                                        | below the point; in  |
  * |                                                        | the upper at the     |
  * |                                                        | middle               |
  * | above all lines, or below all                          | in the first line,   |
  * |                                                        | or the last, there   |
+ * | (50, 56); two lines 20..100, 40..52 and 60..72, and    | in the upper of the  |
+ * | one of another column level with the point, 140..220,  | two, below the       |
+ * | 50..62                                                 | point: 4 above, the  |
+ * |                                                        | other 90 to the side |
  * | (130, 46); a line 20..100, 40..52, and two beside it,  | the start of the     |
  * | 140..220, 30..42 and 140..220, 50..62                  | upper of the two: 10 |
- * |                                                        | to the side, not 30, |
- * |                                                        | and 4 above          |
+ * |                                                        | to the side and 4    |
+ * |                                                        | above, not 30 to the |
+ * |                                                        | side                 |
  * | (110, 46), the same lines                              | the end of the line  |
  * |                                                        | level with it: 10 to |
- * |                                                        | the side, not 30     |
+ * |                                                        | the side, not 30 and |
+ * |                                                        | 4 above              |
  * | (130, 46); the line 20..100, 40..52, and one beside    | the end of the line  |
- * | it further up than it is high, 140..220, 10..22        | level with it        |
+ * | it far above, 140..220, 10..22                         | level with it: 30 to |
+ * |                                                        | the side, not 10 and |
+ * |                                                        | 24 above             |
  * | outside the page                                       | as anywhere: the     |
  * |                                                        | nearest place        |
  */
@@ -320,28 +339,16 @@ export function nearestPlace(
   const lines = lineBoxes(words);
   const above = (line: LineBox): number => outside(at.y, line.top, line.bottom);
   const beside = (line: LineBox): number => outside(at.x, line.left, line.right);
-  const level = nearest(lines, above, beside);
-  if (level === undefined) {
+  const near = nearest(lines, (line) => above(line) + beside(line), above);
+  if (near === undefined) {
     return undefined;
   }
-  // Wholly to one side of the point: a line wholly to its other side may
-  // be right beside it, no further above or below than it is high.
-  const leftOf = (line: LineBox): boolean => line.right < at.x;
-  const rightOf = (line: LineBox): boolean => line.left > at.x;
-  const across = leftOf(level) ? rightOf : rightOf(level) ? leftOf : undefined;
   const line =
-    (across === undefined
-      ? undefined
-      : nearest(
-          lines.filter(
-            (other) =>
-              across(other) &&
-              beside(other) < beside(level) &&
-              above(other) <= other.bottom - other.top,
-          ),
-          above,
-          beside,
-        )) ?? level;
+    nearest(
+      lines.filter((other) => other.left < near.right && near.left < other.right),
+      above,
+      beside,
+    ) ?? near;
   const inLine = words
     .slice(line.first, line.last + 1)
     .map((word, index) => ({ word, index: line.first + index }));
