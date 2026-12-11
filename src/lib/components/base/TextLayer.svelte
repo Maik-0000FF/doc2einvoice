@@ -21,6 +21,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the font of the layer not loaded yet | measured once it is loaded      |
   // | text selected and copied             | words, spaces and line breaks,  |
   // |                                      | an empty line between blocks    |
+  // | a page out of view                   | its words passed by as the      |
+  // |                                      | engine tells what lies at a     |
+  // |                                      | point; selected, still copied   |
   // | a selection drawn past a word into   | ending with that word, not the  |
   // | empty paper, or drawn back over it   | rest of the page                |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
@@ -101,12 +104,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   /* Over the whole page. The spaces and breaks between the words take no
-     room: only the words stand where they are printed. */
+     room: only the words stand where they are printed. Out of view, the
+     engine passes the words of a layer by: what it takes to tell what lies
+     at a point grows with the words it has to look through, and the text of
+     a page stays laid once it was near the view. Selected, the text of such
+     a layer is still copied. An engine that does not know of this looks
+     through them all, as before. */
   .text-layer {
     position: absolute;
     inset: 0;
     font-size: 0;
     line-height: 1;
+    content-visibility: auto;
   }
 
   /* A space between two words: kept, as text standing alone between them
