@@ -2407,11 +2407,13 @@ mod tests {
         std::thread::scope(|scope| {
             let keeping = scope.spawn(|| locks.keep_by(&BTreeSet::new(), now, &files));
             files.reached();
+            // Taken before the thread that waits starts: the lock is let go
+            // no sooner than the wait after this.
+            let began = Instant::now();
             scope.spawn(|| {
                 std::thread::sleep(SLOW);
                 files.let_go();
             });
-            let began = Instant::now();
             assert_eq!(locks.take(&draft, now), Took::Taken);
             assert!(began.elapsed() >= SLOW && began.elapsed() < TAKE_WAIT);
             let _kept = keeping.join();
