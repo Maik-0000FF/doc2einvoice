@@ -2407,8 +2407,8 @@ mod tests {
         std::thread::scope(|scope| {
             let keeping = scope.spawn(|| locks.keep_by(&BTreeSet::new(), now, &files));
             files.reached();
-            // Taken before the thread that waits starts: the lock is let go
-            // no sooner than the wait after this.
+            // The time is taken before the thread that waits starts: the
+            // lock is let go no sooner than the wait after this.
             let began = Instant::now();
             scope.spawn(|| {
                 std::thread::sleep(SLOW);
