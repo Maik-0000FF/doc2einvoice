@@ -14,7 +14,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MAIN_BUTTON, MAIN_BUTTON_HELD } from './pointer.ts';
-import { keepSelectionToWords, WORD_CLASS } from './text-layer.ts';
+import { keepSelectionToWords, type PlacedWord, WORD_CLASS } from './text-layer.ts';
 
 vi.mock('./actions.ts', async (original) => ({
   ...(await original<typeof import('./actions.ts')>()),
@@ -31,7 +31,11 @@ function layerOfOneWord(): { word: HTMLElement; stop: () => void } {
   document.body.append(layer);
   // This document lays nothing out: the word is told as lying everywhere.
   Object.defineProperty(document, 'elementFromPoint', { value: () => word, configurable: true });
-  const stop = keepSelectionToWords(layer, () => []);
+  // One word, as wide as the page of the test is taken to be.
+  const words: PlacedWord[] = [
+    { kind: 'word', text: 'Invoice', line: 0, left: 0, top: 0, width: 60, height: 12 },
+  ];
+  const stop = keepSelectionToWords(layer, () => words);
   return {
     word,
     stop: () => {

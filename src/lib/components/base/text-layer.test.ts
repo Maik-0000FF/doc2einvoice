@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import {
+  leavesPageAt,
   measurerWhenLoaded,
   nearestPlace,
-  passedOver,
   type PlacedWord,
   stretchOf,
   textPieces,
@@ -248,62 +248,35 @@ describe('nearestPlace', () => {
   });
 });
 
-// The table of passedOver, row by row: two words of a line, each 20 wide
-// and 10 high, the first from 10 across, the second from 40, both from 10
-// down.
-describe('passedOver', () => {
-  const placed = (text: string, left: number): PlacedWord => ({
-    kind: 'word',
-    text,
-    line: 0,
-    left,
-    top: 10,
-    width: 20,
-    height: 10,
-  });
-  const WORDS = [placed('Invoice', 10), placed('4711', 40)];
-  const passed = (from: [number, number], to: [number, number]): number[] =>
-    passedOver(WORDS, { x: from[0], y: from[1] }, { x: to[0], y: to[1] }).map((each) => each.word);
+// The table of leavesPageAt, row by row: a page 100 wide and 200 high.
+describe('leavesPageAt', () => {
+  const leaves = (from: [number, number], to: [number, number], width = 100, height = 200) =>
+    leavesPageAt({ x: from[0], y: from[1] }, { x: to[0], y: to[1] }, width, height);
 
-  it('passes over nothing on a page without words', () => {
-    expect(passedOver([], { x: 0, y: 0 }, { x: 90, y: 90 })).toEqual([]);
+  it('finds where a way from the page to a place off it crosses the edge', () => {
+    expect(leaves([50, 100], [50, 300])).toEqual({ x: 50, y: 200 });
+    expect(leaves([50, 100], [150, 100])).toEqual({ x: 100, y: 100 });
+    expect(leaves([50, 100], [50, -100])).toEqual({ x: 50, y: 0 });
+    expect(leaves([50, 100], [-50, 100])).toEqual({ x: 0, y: 100 });
+    // Aslant, down and to the right: the lower edge is reached first.
+    expect(leaves([50, 100], [100, 300])).toEqual({ x: 75, y: 200 });
   });
 
-  it('passes over the word a way begins or ends in, from where it begins or to its end', () => {
-    const [left] = passedOver(WORDS, { x: 15, y: 15 }, { x: 35, y: 15 });
-    expect(left?.word).toBe(0);
-    expect(left?.enters.x).toBeCloseTo(15, 0);
-    expect(left?.leaves.x).toBeCloseTo(30, 0);
-    const [entered] = passedOver(WORDS, { x: 5, y: 15 }, { x: 25, y: 15 });
-    expect(entered?.enters.x).toBeCloseTo(10, 0);
-    expect(entered?.leaves.x).toBeCloseTo(25, 0);
+  it('finds the corner a way leaves the page through', () => {
+    expect(leaves([50, 100], [150, 300])).toEqual({ x: 100, y: 200 });
   });
 
-  it('passes over a word a way goes through, and several in the order it enters them', () => {
-    expect(passed([5, 15], [35, 15])).toEqual([0]);
-    expect(passed([5, 15], [90, 15])).toEqual([0, 1]);
-    expect(passed([90, 15], [5, 15])).toEqual([1, 0]);
-    expect(passed([50, 2], [50, 40])).toEqual([1]);
+  it('finds nowhere for a way that stays on the page or begins off it', () => {
+    expect(leaves([50, 100], [60, 110])).toBeUndefined();
+    expect(leaves([150, 100], [50, 100])).toBeUndefined();
+    expect(leaves([150, 100], [250, 100])).toBeUndefined();
   });
 
-  it('keeps where a way enters and leaves a word just within it', () => {
-    const [through] = passedOver(WORDS, { x: 5, y: 15 }, { x: 35, y: 15 });
-    expect(through?.enters.x).toBeGreaterThan(10);
-    expect(through?.leaves.x).toBeLessThan(30);
+  it('finds the place itself for a way from the very edge to a place off it', () => {
+    expect(leaves([100, 100], [150, 100])).toEqual({ x: 100, y: 100 });
   });
 
-  it('passes over nothing past a word or through its corner alone', () => {
-    expect(passed([5, 5], [90, 5])).toEqual([]);
-    expect(passed([35, 2], [35, 40])).toEqual([]);
-    expect(passed([0, 20], [20, 0])).toEqual([]);
-  });
-
-  it('passes over a word along its very edge', () => {
-    expect(passed([5, 10], [35, 10])).toEqual([0]);
-  });
-
-  it('passes over the word a place is in on no way at all', () => {
-    expect(passed([15, 15], [15, 15])).toEqual([0]);
-    expect(passed([35, 15], [35, 15])).toEqual([]);
+  it('finds nowhere on a page of no size', () => {
+    expect(leaves([0, 0], [10, 10], 0, 0)).toBeUndefined();
   });
 });
