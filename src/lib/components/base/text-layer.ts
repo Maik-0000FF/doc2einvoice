@@ -147,23 +147,6 @@ function caretRange(node: Node, offset: number): Range {
   return range;
 }
 
-/**
- * Where `at` falls in the text of the document as the engine tells it,
- * nothing selected there; nothing where the engine cannot tell.
- */
-function caretFrom(at: Point): Range | undefined {
-  // Engines tell it one way or the other, and not all of them both.
-  const told: {
-    caretPositionFromPoint?: (x: number, y: number) => CaretPosition | null;
-    caretRangeFromPoint?: (x: number, y: number) => Range | null;
-  } = document;
-  const position = told.caretPositionFromPoint?.(at.x, at.y);
-  if (position !== undefined) {
-    return position === null ? undefined : caretRange(position.offsetNode, position.offset);
-  }
-  return told.caretRangeFromPoint?.(at.x, at.y) ?? undefined;
-}
-
 /** A place in the text of a page: before a letter of a word, or after its last. */
 export interface TextPlace {
   /** The word, counted from 0 among the words of the page. */
@@ -360,64 +343,129 @@ export function nearestPlace(
   return { word: found.index, offset: offsetAcross(found.word.text, share, widthOf) };
 }
 
-/**
- * How far within a page, in pixels, the place lies that a way leaves it
- * at: on its very edge, an engine may tell of what lies beside the page.
- */
-const WITHIN_THE_EDGE = 1;
+/** The layer of text over a page, as what keeps a selection knows it. */
+interface LaidLayer {
+  readonly element: HTMLElement;
+  /** Its words as they are placed now. */
+  readonly words: () => readonly PlacedWord[];
+  /** What measures how wide a text is written in its font, once there is that. */
+  readonly widthOf: () => ((text: string) => number) | undefined;
+  /**
+   * Its words as they were found in it last, for the words they were found
+   * for: asked for anew only once those change.
+   */
+  found?: { readonly of: readonly PlacedWord[]; readonly all: Element[] };
+}
 
 /**
- * Where the straight way from `from` to `to` leaves a page `width` by
- * `height` pixels in size, all in pixels from its top left corner: the
- * last point of that way on the page. A pointer moved fast is told of at
- * few places, and off the page next after a place on it.
- *
- * | The way                                  | Where it leaves the page     |
- * | ---------------------------------------- | ---------------------------- |
- * | from a place on the page to one off it   | where it crosses the edge    |
- * | through a corner of the page             | that corner                  |
- * | from a place on the page to another      | nowhere: it stays on it      |
- * | from a place off the page                | nowhere: it was not on it    |
- * | from a place on the very edge to one off | that place                   |
- * | it                                       |                              |
- * | a page of no size                        | nowhere                      |
+ * The layers of the pages there are, each from when its selection is kept
+ * until that stops: a selection drawn from one of them follows the pointer
+ * over them all.
  */
-export function leavesPageAt(
-  from: Point,
-  to: Point,
-  width: number,
-  height: number,
-): Point | undefined {
-  const on = (point: Point): boolean =>
-    point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height;
-  if (!(width > 0 && height > 0) || !on(from) || on(to)) {
-    return undefined;
+const LAYERS = new Set<LaidLayer>();
+
+/** The text of each word of `layer`, in the order the page is read. */
+function spansOf(layer: LaidLayer): Element[] {
+  const of = layer.words();
+  if (layer.found?.of !== of) {
+    layer.found = { of, all: [...layer.element.querySelectorAll(`.${WORD_CLASS}`)] };
   }
-  // The share of the way that lies on the page, along one axis.
-  const share = (start: number, end: number, size: number): number =>
-    end > size ? (size - start) / (end - start) : end < 0 ? start / (start - end) : 1;
-  const left = Math.min(share(from.x, to.x, width), share(from.y, to.y, height));
-  return { x: from.x + (to.x - from.x) * left, y: from.y + (to.y - from.y) * left };
+  return layer.found.all;
+}
+
+/**
+ * The place in the text of `layer` nearest to `at`, a point of the window,
+ * nothing selected there: none in a page without words.
+ */
+function placeIn(layer: LaidLayer, at: Point): Range | undefined {
+  const box = layer.element.getBoundingClientRect();
+  const place = nearestPlace(
+    layer.words(),
+    { x: at.x - box.left, y: at.y - box.top },
+    layer.widthOf(),
+  );
+  const text = place === undefined ? undefined : spansOf(layer)[place.word]?.firstChild;
+  return place === undefined || text === null || text === undefined
+    ? undefined
+    : caretRange(text, Math.min(place.offset, text.textContent?.length ?? 0));
+}
+
+/** What an element scrolls its content with, as its style names it. */
+const SCROLLING: ReadonlySet<string> = new Set(['auto', 'scroll', 'overlay']);
+
+/**
+ * The box of the view `element` is seen in, in the window: that of the
+ * nearest element around it that scrolls its content, else the window.
+ */
+function viewOf(element: Element): DOMRect {
+  for (let around = element.parentElement; around !== null; around = around.parentElement) {
+    const style = getComputedStyle(around);
+    if (
+      around !== document.documentElement &&
+      around !== document.body &&
+      (SCROLLING.has(style.overflowY) || SCROLLING.has(style.overflowX))
+    ) {
+      return around.getBoundingClientRect();
+    }
+  }
+  return new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+/**
+ * Where a selection drawn from the layer `from` ends with the pointer at
+ * `at`, a point of the window: the place in the text nearest to it, of the
+ * page it stands over, or of the page nearest to it where it stands
+ * between the pages, beside them or beyond the view they are seen in.
+ * None where something covers the pages there: the selection stays as it
+ * was. The engine is asked once what lies at the point, and not at all
+ * beyond the view.
+ *
+ * | The pointer                                  | The place                 |
+ * | -------------------------------------------- | ------------------------- |
+ * | over a page, on a word or on empty paper     | the nearest in that page  |
+ * | over what lies over a page and lets the      | as without it             |
+ * | pointer through                              |                           |
+ * | between two pages or beside them, over what  | the nearest in the page   |
+ * | the pages lie in                             | nearest to it; of two as  |
+ * |                                              | near the one before       |
+ * | beyond the view the pages are seen in, as    | the same, wherever the    |
+ * | over a toolbar or outside the window         | pages lie beyond the view |
+ * | within the view, over what covers the pages  | none                      |
+ * | no page with words                           | none                      |
+ */
+function placeOver(from: HTMLElement, at: Point): Range | undefined {
+  const view = viewOf(from);
+  const layers = [...LAYERS];
+  if (at.x >= view.left && at.x <= view.right && at.y >= view.top && at.y <= view.bottom) {
+    const under = document.elementFromPoint(at.x, at.y);
+    const over = under === null ? undefined : layers.find((each) => each.element.contains(under));
+    if (over !== undefined) {
+      return placeIn(over, at);
+    }
+    if (under !== null && !layers.some((each) => under.contains(each.element))) {
+      return undefined;
+    }
+  }
+  const boxes = layers.map((layer) => ({ layer, box: layer.element.getBoundingClientRect() }));
+  const near = nearest(
+    boxes.filter(({ layer }) => layer.words().length > 0),
+    ({ box }) => outside(at.y, box.top, box.bottom) + outside(at.x, box.left, box.right),
+    () => 0,
+  );
+  return near === undefined ? undefined : placeIn(near.layer, at);
 }
 
 /**
  * Keeps a selection drawn with the mouse from the text of `layer` to the
- * words of the pages, and lets it follow the pointer over the page it was
- * pressed on: wherever the pointer stands there, on a word or on empty
- * paper, the selection ends at the place in the text nearest to it
- * ([`nearestPlace`]), as it does in an editor. An engine would let it jump
- * to the end of a page over empty paper. That place is reckoned from the
- * boxes of the words; the engine is asked only what lies under the
- * pointer, once for a frame, and once more where the pointer falls in a
- * word of another page or has left the page. Over a word of another page
- * the selection ends where the pointer falls in that word, as the engine
- * tells it; over the paper of another page, between the pages and over
- * what covers a page it stays as it was. What lies between two places the
- * pointer is told of it has passed all the same, as a pointer moved fast
- * is told of at few places: told of off the page next after a place on it,
- * the selection ends where the straight way between them leaves the page
- * ([`leavesPageAt`]). Where the selection begins and ends is held here
- * from the press on and the engine is not asked, as an engine forgets
+ * words of the pages, and lets it follow the pointer over them: wherever
+ * the pointer stands, on a word, on empty paper, between the pages or
+ * beyond the view, the selection ends at the place in the text nearest to
+ * it ([`placeOver`], [`nearestPlace`]), as it does in an editor. An engine
+ * would let it jump to the end of a page over empty paper. That place is
+ * reckoned from the boxes of the words; the engine is asked only what lies
+ * under the pointer, once for a frame. Over what covers the pages the
+ * selection stays as it was. Where the selection begins and ends is held
+ * here from the press on and the engine is not asked, as an engine forgets
  * where it began once the selection is changed for it. As engines draw a
  * selection on by themselves under a resting pointer, it is put right
  * before every frame while the button is held, for as long as the pointer
@@ -425,12 +473,13 @@ export function leavesPageAt(
  * Then it is left alone: a button let go where no event tells looks the
  * same as a pointer that rests, and what a command selects since is to
  * stay. The next move of the pointer with the button held puts it right
- * again, as does the view scrolling or the page shown larger or smaller,
- * after which an engine draws on by itself anew. The pointer is followed
- * where it is told of: while the view scrolls on under a pointer that
- * rests, the selection waits. `words` gives the words of the layer as they
- * are placed now, `widthOf` what measures how wide a text is written in
- * its font, once there is that. Returns what stops it.
+ * again, as does the view scrolling or the page shown larger or smaller.
+ * The pointer is followed where it is told of, and where the pages move
+ * under it as it rests: an engine scrolls the view on under a pointer
+ * held beyond its edge, and the selection grows with what comes into
+ * view. `words` gives the words of the layer as they are placed now,
+ * `widthOf` what measures how wide a text is written in its font, once
+ * there is that. Returns what stops it.
  *
  * | What happens                                  | The selection              |
  * | --------------------------------------------- | -------------------------- |
@@ -459,26 +508,26 @@ export function leavesPageAt(
  * |                                               | click, or the text dragged |
  * | pressed and let go on empty paper, once or    | nothing selected           |
  * | more                                          |                            |
- * | the pointer moved over the page it was        | ends at the place in the   |
- * | pressed on, a word or empty paper             | text nearest to it         |
- * | moved over a word of another page             | ends where the pointer     |
- * |                                               | falls in that word, as the |
- * |                                               | engine tells it            |
- * | moved over the paper of another page, between | as it was: only the page   |
- * | two pages, or beside the pages                | pressed on is followed, so |
- * |                                               | past its edge the          |
- * |                                               | selection waits until a    |
- * |                                               | word of another page is    |
- * |                                               | reached                    |
- * | told of off the page next after a place on    | ends at the place nearest  |
- * | it, none between                              | to where the straight way  |
- * |                                               | between them leaves the    |
- * |                                               | page                       |
- * | moved over what covers a page                 | as it was                  |
+ * | the pointer moved over a page, the one        | ends at the place in the   |
+ * | pressed on or another, a word or empty paper  | text of that page nearest  |
+ * |                                               | to it                      |
+ * | moved between two pages, beside them, or      | ends at the place nearest  |
+ * | beyond the view they are seen in              | to it in the page nearest  |
+ * |                                               | to it                      |
+ * | moved over what covers the pages within the   | as it was                  |
+ * | view                                          |                            |
+ * | told of over what covers the pages next after | ends at the place nearest  |
+ * | other places, none of them followed yet       | to the last of them that   |
+ * |                                               | nothing covers             |
  * | moved over what lies over a page and lets the | as without it              |
  * | pointer through, as a mark                    |                            |
  * | the pointer resting, the button held          | as it was, whatever the    |
  * |                                               | engine draws meanwhile     |
+ * | the view scrolled under a resting pointer,    | ends at the place nearest  |
+ * | the button held, or the page shown larger or  | to where the pointer       |
+ * | smaller                                       | stands on the pages then   |
+ * | the pointer held beyond the edge of the view, | grows with what comes into |
+ * | the engine scrolling the view on              | view                       |
  * | the pointer resting, nothing to put right for | put right no more, until   |
  * | the quiet time                                | the pointer moves with the |
  * |                                               | button held, the view      |
@@ -496,23 +545,12 @@ export function leavesPageAt(
  * | the pointer rested on the page                | command set it since       |
  * | the button let go after the quiet time,       | ends at the place nearest  |
  * | elsewhere                                     | to there                   |
- * | the button let go after the quiet time where  | ends at the place nearest  |
- * | the pointer rested in the window, the view    | to where it stands on the  |
- * | scrolled under it meanwhile or the page shown | page then, as with the     |
- * | larger or smaller                             | pointer told of again      |
  * | the main button pressed anew, the one held    | no longer drawn: it was    |
  * | never told of as let go                       | let go untold; drawn anew  |
  * |                                               | where pressed on the layer |
  * | let go untold, pressed anew outside the       | drawn on as before: not    |
  * | window and moved in, the button held          | told apart from a pointer  |
  * |                                               | that rested                |
- * | the view scrolled under a resting pointer,    | as it was, until the       |
- * | the button held                               | pointer is told of again:  |
- * |                                               | then at the place nearest  |
- * |                                               | to where it stands on the  |
- * |                                               | page                       |
- * | the page shown larger or smaller while        | as it was, until the       |
- * | drawing                                       | pointer is told of again   |
  * | the engine drawing the selection too while    | put right before every     |
  * | the button is held                            | frame: both set it, and it |
  * |                                               | is told of as changed more |
@@ -532,11 +570,12 @@ export function leavesPageAt(
  * | the button let go where no event tells, as    | no longer drawn as the     |
  * | outside the window                            | pointer moves              |
  * | no means to measure how wide a text is        | begins and ends with whole |
- * | written, on the page pressed on               | words, by the nearer end   |
- * | no place in a word of another page told by    | ends with that whole word, |
- * | the engine                                    | by the nearer side         |
+ * | written                                       | words, by the nearer end   |
  * | the words laid anew while drawing, the one    | as the engine draws it     |
  * | the selection began in taken away             |                            |
+ * | the page the selection ends in taken away     | from where it began alone, |
+ * | while drawing                                 | until the pointer is       |
+ * |                                               | followed again             |
  * | the layer taken away while drawing            | left as it is              |
  */
 export function keepSelectionToWords(
@@ -547,19 +586,21 @@ export function keepSelectionToWords(
   const stop = new AbortController();
   const { signal } = stop;
   const wordClass = `.${WORD_CLASS}`;
+  const laid: LaidLayer = { element: layer, words, widthOf };
+  LAYERS.add(laid);
   let drawing = false;
   // What the press selected, from which the selection is drawn: nothing
   // while none is drawn from the layer.
   let held: Range | undefined;
   // Where the selection ends: at the place nearest to where the pointer
-  // was followed last over this page, or where it fell in a word of
-  // another.
+  // was followed last.
   let end: Range | undefined;
-  // Where the pointer was told of last, in the window, and where on the
-  // page it was told of since it was followed last, to be followed before
-  // the next frame.
+  // Where the pointer was told of since it was followed last, in the
+  // window, the last of them where it stands; and whether the pages have
+  // moved under it since.
   let pointer: Point | undefined;
   let way: Point[] = [];
+  let moved = false;
   // Where on the page the pointer stood when it was followed last, and the
   // words and the size of the layer then: the page may move under a
   // pointer that rests, or be shown larger or smaller.
@@ -571,9 +612,6 @@ export function keepSelectionToWords(
         readonly height: number;
       }
     | undefined;
-  // The words of the layer as they were found in it last, for the words
-  // they were found for: asked for anew only once those change.
-  let found: { readonly of: readonly PlacedWord[]; readonly all: Element[] } | undefined;
   let frame: number | undefined;
   // Whether the pointer was told of, or the page moved under it, since the
   // frame before; and when there was last that or something to put right,
@@ -581,18 +619,9 @@ export function keepSelectionToWords(
   let stirred = false;
   let quietSince = 0;
 
-  /** The text of each word of the layer, in the order the page is read. */
-  const spans = (): Element[] => {
-    const of = words();
-    if (found?.of !== of) {
-      found = { of, all: [...layer.querySelectorAll(wordClass)] };
-    }
-    return found.all;
-  };
-
   /** From the start of the word `first` to the end of the word `last`. */
   const rangeOver = (first: number, last: number): Range | undefined => {
-    const all = spans();
+    const all = spansOf(laid);
     const from = all[first]?.firstChild;
     const to = all[last]?.firstChild;
     if (from === null || from === undefined || to === null || to === undefined) {
@@ -603,63 +632,10 @@ export function keepSelectionToWords(
     return range;
   };
 
-  /** The start of `word`, a word of any page, or its end: nothing selected there. */
-  const edgeOf = (word: Element, atStart: boolean): Range | undefined => {
-    const text = word.firstChild;
-    return text === null
-      ? undefined
-      : caretRange(text, atStart ? 0 : (text.textContent?.length ?? 0));
-  };
-
-  /**
-   * Where `at` falls in `word`, a word of another page under it: as the
-   * engine tells it, else the start or the end of the word, whichever
-   * `at` is nearer to.
-   */
-  const caretIn = (word: Element, at: Point): Range | undefined => {
-    const fallen = caretFrom(at);
-    if (fallen !== undefined && word.contains(fallen.startContainer)) {
-      return fallen;
-    }
-    const box = word.getBoundingClientRect();
-    return edgeOf(word, at.x < box.left + box.width / 2);
-  };
-
   /** Where `at`, a point of the window, lies on the page. */
   const onPage = (at: Point): Point => {
     const box = layer.getBoundingClientRect();
     return { x: at.x - box.left, y: at.y - box.top };
-  };
-
-  /**
-   * The place in the text of this page nearest to `at`, a point of the
-   * window, nothing selected there: none on a page without words.
-   */
-  const placeNear = (at: Point): Range | undefined => {
-    const place = nearestPlace(words(), onPage(at), widthOf());
-    const text = place === undefined ? undefined : spans()[place.word]?.firstChild;
-    return place === undefined || text === null || text === undefined
-      ? undefined
-      : caretRange(text, Math.min(place.offset, text.textContent?.length ?? 0));
-  };
-
-  /**
-   * Where a selection ends with the pointer at `at`: the place nearest to
-   * it over this page, where it falls in a word of another page, and none
-   * elsewhere, where the selection stays as it was. The engine is asked
-   * once what lies there, which tells all three apart and what covers a
-   * page.
-   */
-  const placeAt = (at: Point): Range | undefined => {
-    const under = document.elementFromPoint(at.x, at.y);
-    if (under === null) {
-      return undefined;
-    }
-    if (layer.contains(under)) {
-      return placeNear(at);
-    }
-    const word = under.closest(wordClass);
-    return word === null ? undefined : caretIn(word, at);
   };
 
   /** Whether `node` is of a word of a page that is still there. */
@@ -707,48 +683,27 @@ export function keepSelectionToWords(
   };
 
   /**
-   * Whether the page is laid as when the pointer was followed last, in a
-   * layer of the size of `box`: the same words, shown as large.
-   */
-  const laidAsFollowed = (box: DOMRect): boolean =>
-    followed?.of === words() && followed.width === box.width && followed.height === box.height;
-
-  /**
    * Takes where the selection ends from where the pointer stands, once it
-   * was told of since it was followed last: not while it rests, whatever
-   * moves under it. Told of off the page, it ends where the way through
-   * the places it was told of left the page.
+   * was told of or the pages have moved under it since it was followed
+   * last. A pointer moved fast is told of at several places before a
+   * frame: where something covers the pages at the last of them, the
+   * selection ends by the last before it that nothing covers.
    */
   const follow = (): void => {
     const at = pointer;
-    if (at === undefined || way.length === 0) {
+    if (at === undefined || (way.length === 0 && !moved)) {
       return;
     }
-    const box = layer.getBoundingClientRect();
-    const places = [
-      ...(followed !== undefined && laidAsFollowed(box) ? [followed.at] : []),
-      ...way,
-    ];
+    const places = [...way, at];
     way = [];
+    moved = false;
+    const box = layer.getBoundingClientRect();
     followed = { at: onPage(at), of: words(), width: box.width, height: box.height };
-    const under = placeAt(at);
-    if (under !== undefined) {
-      end = under;
-      return;
-    }
-    for (let last = places.length - 1; last > 0; last -= 1) {
-      const from = places[last - 1];
-      const to = places[last];
-      const left =
-        from === undefined || to === undefined
-          ? undefined
-          : leavesPageAt(from, to, box.width, box.height);
-      if (left !== undefined) {
-        end =
-          placeAt({
-            x: box.left + Math.min(Math.max(left.x, WITHIN_THE_EDGE), box.width - WITHIN_THE_EDGE),
-            y: box.top + Math.min(Math.max(left.y, WITHIN_THE_EDGE), box.height - WITHIN_THE_EDGE),
-          }) ?? end;
+    for (let last = places.length - 1; last >= 0; last -= 1) {
+      const place = places[last];
+      const found = place === undefined ? undefined : placeOver(layer, place);
+      if (found !== undefined) {
+        end = found;
         return;
       }
     }
@@ -756,14 +711,18 @@ export function keepSelectionToWords(
 
   /**
    * Whether the pointer at `at`, a point of the window, stands on the page
-   * where it was followed last, the page laid as then.
+   * where it was followed last, the page laid as then: the same words,
+   * shown as large.
    */
   const restsAt = (at: Point): boolean => {
+    const box = layer.getBoundingClientRect();
     const here = onPage(at);
     return (
       followed?.at.x === here.x &&
       followed.at.y === here.y &&
-      laidAsFollowed(layer.getBoundingClientRect())
+      followed.of === words() &&
+      followed.width === box.width &&
+      followed.height === box.height
     );
   };
 
@@ -788,11 +747,7 @@ export function keepSelectionToWords(
     });
   };
 
-  /**
-   * Puts the selection right again before the frames to come: the pointer
-   * is told of, or the page has moved under it, after which an engine
-   * draws on by itself.
-   */
+  /** Puts the selection right again before the frames to come. */
   const stir = (): void => {
     stirred = true;
     afterTheEngine();
@@ -801,7 +756,7 @@ export function keepSelectionToWords(
   /** Takes note of where the pointer is told of, at `at` in the window. */
   const tell = (at: Point): void => {
     pointer = at;
-    way.push(onPage(at));
+    way.push(at);
     stir();
   };
 
@@ -815,6 +770,7 @@ export function keepSelectionToWords(
     end = undefined;
     followed = undefined;
     way = [];
+    moved = false;
     if (shift) {
       const anchor = selection?.anchorNode ?? null;
       const focus = selection?.focusNode ?? null;
@@ -827,7 +783,7 @@ export function keepSelectionToWords(
     }
     const word = document.elementFromPoint(at.x, at.y)?.closest(wordClass) ?? undefined;
     if (word !== undefined && presses >= DOUBLE_CLICK) {
-      const pressed = spans().indexOf(word);
+      const pressed = spansOf(laid).indexOf(word);
       const placed = words();
       const line = placed[pressed]?.line;
       held =
@@ -839,7 +795,7 @@ export function keepSelectionToWords(
             );
       return held !== undefined;
     }
-    const caret = placeNear(at);
+    const caret = placeIn(laid, at);
     const selected =
       selection === null || selection.isCollapsed || selection.rangeCount === 0
         ? undefined
@@ -861,6 +817,7 @@ export function keepSelectionToWords(
     drawing = false;
     stirred = false;
     way = [];
+    moved = false;
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
       frame = undefined;
@@ -924,16 +881,18 @@ export function keepSelectionToWords(
     },
     { signal },
   );
-  // A scroll is told to what scrolls, and not on from there: heard on its
-  // way down.
-  const stirWhileDrawing = (): void => {
+  // The pages have moved under the pointer, after which an engine draws
+  // on by itself and the pointer stands elsewhere on them. A scroll is
+  // told to what scrolls, and not on from there: heard on its way down.
+  const movedWhileDrawing = (): void => {
     if (drawing) {
+      moved = true;
       stir();
     }
   };
-  window.addEventListener('scroll', stirWhileDrawing, { signal, capture: true });
+  window.addEventListener('scroll', movedWhileDrawing, { signal, capture: true });
   const sized =
-    typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(stirWhileDrawing);
+    typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(movedWhileDrawing);
   sized?.observe(layer);
   window.addEventListener('blur', endDrawing, { signal });
   window.addEventListener('contextmenu', endDrawing, { signal });
@@ -949,6 +908,7 @@ export function keepSelectionToWords(
   return () => {
     stop.abort();
     sized?.disconnect();
+    LAYERS.delete(laid);
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
     }
