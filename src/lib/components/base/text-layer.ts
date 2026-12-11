@@ -415,10 +415,10 @@ function viewOf(element: Element): DOMRect {
  * Where a selection drawn from the layer `from` ends with the pointer at
  * `at`, a point of the window: the place in the text nearest to it, of the
  * page it stands over, or of the page nearest to it where it stands
- * between the pages, beside them or beyond the view they are seen in.
- * None where something covers the pages there: the selection stays as it
- * was. The engine is asked once what lies at the point, and not at all
- * beyond the view.
+ * between the pages, beside them, over a page without words or beyond the
+ * view they are seen in. None where something covers the pages there: the
+ * selection stays as it was. The engine is asked once what lies at the
+ * point, and not at all beyond the view.
  *
  * | The pointer                                  | The place                 |
  * | -------------------------------------------- | ------------------------- |
@@ -426,11 +426,15 @@ function viewOf(element: Element): DOMRect {
  * | over what lies over a page and lets the      | as without it             |
  * | pointer through                              |                           |
  * | between two pages or beside them, over what  | the nearest in the page   |
- * | the pages lie in                             | nearest to it; of two as  |
- * |                                              | near the one before       |
+ * | the pages lie in                             | with words nearest to it; |
+ * |                                              | of two as near the upper  |
+ * | over a page without words, as a scanned one  | the same: as between the  |
+ * | with a layer of no text laid over it         | pages                     |
  * | beyond the view the pages are seen in, as    | the same, wherever the    |
  * | over a toolbar or outside the window         | pages lie beyond the view |
  * | within the view, over what covers the pages  | none                      |
+ * | over a page no layer of text is laid over,   | none: not told apart from |
+ * | as one whose text is not there yet           | what covers the pages     |
  * | no page with words                           | none                      |
  */
 function placeOver(from: HTMLElement, at: Point): Range | undefined {
@@ -439,18 +443,21 @@ function placeOver(from: HTMLElement, at: Point): Range | undefined {
   if (at.x >= view.left && at.x <= view.right && at.y >= view.top && at.y <= view.bottom) {
     const under = document.elementFromPoint(at.x, at.y);
     const over = under === null ? undefined : layers.find((each) => each.element.contains(under));
-    if (over !== undefined) {
+    if (over !== undefined && over.words().length > 0) {
       return placeIn(over, at);
     }
-    if (under !== null && !layers.some((each) => under.contains(each.element))) {
+    const held =
+      under === null || over !== undefined || layers.some((each) => under.contains(each.element));
+    if (!held) {
       return undefined;
     }
   }
-  const boxes = layers.map((layer) => ({ layer, box: layer.element.getBoundingClientRect() }));
   const near = nearest(
-    boxes.filter(({ layer }) => layer.words().length > 0),
+    layers
+      .filter((layer) => layer.words().length > 0)
+      .map((layer) => ({ layer, box: layer.element.getBoundingClientRect() })),
     ({ box }) => outside(at.y, box.top, box.bottom) + outside(at.x, box.left, box.right),
-    () => 0,
+    ({ box }) => box.top,
   );
   return near === undefined ? undefined : placeIn(near.layer, at);
 }
@@ -535,6 +542,11 @@ function placeOver(from: HTMLElement, at: Point): Range | undefined {
  * |                                               | shown larger or smaller    |
  * | a command selecting something else after the  | left as the command set    |
  * | quiet time                                    | it                         |
+ * | the view scrolled after the quiet time, a     | drawn on over what the     |
+ * | command having selected something else since  | command selected: the      |
+ * |                                               | pages have moved under the |
+ * |                                               | pointer, and nothing tells |
+ * |                                               | whether the button is held |
  * | a command selecting something else before     | put right over it: not     |
  * | the quiet time has passed                     | told apart from what the   |
  * |                                               | engine draws               |

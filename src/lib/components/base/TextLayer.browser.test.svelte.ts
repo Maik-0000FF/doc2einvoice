@@ -60,6 +60,10 @@
 // | pages                                   | the pointer in the nearer page, |
 // |                                         | the one before where both are   |
 // |                                         | as near                         |
+// | drawn to between two pages as near, the | ending in the upper all the     |
+// | lower laid first                        | same                            |
+// | drawn on over a page without words      | ending in the nearer of those   |
+// | between two with words                  | two                             |
 // | drawn off the page to its side, then on | ending in the line level with   |
 // | beside it                               | the pointer                     |
 // | drawn on to the paper of the next page  | ending at the place nearest to  |
@@ -99,6 +103,8 @@
 // | the same once the pointer rested for    | left as the command set it;     |
 // | the quiet time                          | drawn on again with the next    |
 // |                                         | move of the pointer             |
+// | the view scrolled after that, the       | drawn on over what the command  |
+// | command having selected something else  | selected                        |
 // | the button let go after the quiet time  | left as a command set it since  |
 // | where the pointer rested                |                                 |
 // | the same, the view scrolled under the   | left as that drew it on         |
@@ -405,6 +411,8 @@ describe('the text laid over a drawn page', () => {
   const BELOW_THE_TEXT = { x: 200, y: 120 };
   // Below the page: between it and the next, where there is one.
   const BELOW_THE_PAGE = { x: 150, y: PAGE.height + PAGE_GAP / 2 };
+  // On the paper near the lower edge of the page, right of all its lines.
+  const NEAR_THE_LOWER_EDGE = { x: 250, y: PAGE.height - PAGE_GAP };
   // Between the page and the next, nearer to the next.
   const JUST_ABOVE_THE_NEXT_PAGE = { x: 150, y: PAGE.height + PAGE_GAP - 2 };
   /** How high the toolbar above the view of a test is, in pixels. */
@@ -849,6 +857,33 @@ describe('the text laid over a drawn page', () => {
     const after = await selected();
     expect(after).toMatch(/ice 4\d{0,3}$/u);
     expect(after).not.toContain('EUR');
+  });
+
+  it('draws a selection on over what a command selected as the view scrolls after the quiet time', async () => {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    try {
+      first.dispatchEvent(new MouseEvent('mousedown', at(IN_FIRST_LONG_WORD, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_LATER_LONG_WORD, MAIN_BUTTON_HELD)));
+      await quiet();
+      window.getSelection()?.selectAllChildren(page);
+      expect(await selected()).toContain(longWord(LONG_LINES - 1));
+      // The pages move under the pointer: nothing tells whether the button
+      // is still held. The scroll is told of with the next frame, and the
+      // selection put right before the one after.
+      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
+      await selected();
+      const drawn = await selected();
+      expect(drawn).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
+      expect(drawn).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
+    } finally {
+      window.scrollTo(0, 0);
+    }
   });
 
   it('leaves what a command selected as the button is let go where the pointer rested for the quiet time', async () => {
@@ -1320,6 +1355,45 @@ describe('the text laid over a drawn page', () => {
     await drawBelow(1);
     const drawn = await drawOver(page, IN_INVOICE, [IN_4711, onNextPage(IN_TOTAL)]);
     expect(drawn).toMatch(/ice 4711\nTotal\n\nEUR\s+Invoice 4711\nTo\w*$/u);
+  });
+
+  it('ends a selection between two pages as near in the upper, whichever was laid first', async () => {
+    // The page laid second moved above the one laid first.
+    const lower = await draw(1);
+    const upper = await drawBelow(1);
+    lower.before(upper);
+    lower.style.marginTop = `${String(PAGE_GAP)}px`;
+    const first = upper.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(upper.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(BELOW_THE_PAGE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toMatch(/^\w*ice 4711\nTotal\n\nEUR$/u);
+  });
+
+  it('draws a selection on over a page without words, to the nearer of the pages with words', async () => {
+    const page = await draw(1);
+    await drawBelow(1, { lines: [] });
+    await drawBelow(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    // In the upper part of the page without words: nearer to the first.
+    window.dispatchEvent(
+      new MouseEvent('mousemove', at(onNextPage(ABOVE_THE_TEXT), MAIN_BUTTON_HELD)),
+    );
+    expect(await selected()).toMatch(/^\w*ice 4711\nTotal\n\nEUR$/u);
+    // In its lower part: nearer to the third, right of whose first line
+    // the pointer stands.
+    window.dispatchEvent(
+      new MouseEvent('mousemove', at(onNextPage(NEAR_THE_LOWER_EDGE), MAIN_BUTTON_HELD)),
+    );
+    expect(await selected()).toMatch(/EUR\s+Invoice 4711$/u);
   });
 
   it('draws a selection from empty paper to the place nearest to the pointer on the paper of the next page', async () => {
