@@ -424,16 +424,16 @@ interface ToldPlace {
 
 /**
  * Where a selection drawn from the layer `from` ends with the pointer at
- * `told`: the place in the text nearest to it, of the page it stands
- * over, or of the page nearest to it where it stands between the pages,
- * beside them, over a page without words or beyond the view they are seen
- * in. None where something covers the pages there: the selection stays as
- * it was. Which page the pointer stands over is told by the boxes of the
+ * `told`: the place in the text nearest to it, of the page it stands over,
+ * or of the page nearest to it where it stands between the pages, beside
+ * them, over a page without words or beyond the view they are seen in.
+ * None where something covers the pages there: the selection stays as it
+ * was. Which page the pointer stands over is told by the boxes of the
  * layers, and what covers the pages by what the event names under the
  * pointer: the engine is asked for neither, as what it takes to tell what
  * lies at a point grows with the words of every page laid. What it asks
  * itself for each move of the mouse grows so all the same; that shows only
- * in long documents dense with text, and is left so.
+ * in long documents dense with text, and is yet to be done away with.
  *
  * | The pointer                                  | The place                 |
  * | -------------------------------------------- | ------------------------- |
@@ -488,23 +488,23 @@ function placeOver(from: HTMLElement, told: ToldPlace): Range | undefined {
  * would let it jump to the end of a page over empty paper. That place is
  * reckoned from the boxes of the words and of the pages, and what lies
  * under the pointer is taken from the events of the mouse: the engine is
- * not asked. Over what covers the pages the
- * selection stays as it was. Where the selection begins and ends is held
- * here from the press on and the engine is not asked, as an engine forgets
- * where it began once the selection is changed for it. As engines draw a
- * selection on by themselves under a resting pointer, it is put right
- * before every frame while the button is held, for as long as the pointer
- * is told of or there is something to put right, and [`QUIET_MS`] longer.
- * Then it is left alone: a button let go where no event tells looks the
- * same as a pointer that rests, and what a command selects since is to
- * stay. The next move of the pointer with the button held puts it right
- * again, as does the view scrolling or the page shown larger or smaller.
- * The pointer is followed where it is told of, and where the pages move
- * under it as it rests: an engine scrolls the view on under a pointer
- * held beyond its edge, and the selection grows with what comes into
- * view. `words` gives the words of the layer as they are placed now,
- * `widthOf` what measures how wide a text is written in its font, once
- * there is that. Returns what stops it.
+ * not asked. Over what covers the pages the selection stays as it was.
+ * Where the selection begins and ends is held here from the press on and
+ * the engine is not asked, as an engine forgets where it began once the
+ * selection is changed for it. As engines draw a selection on by
+ * themselves under a resting pointer, it is put right before every frame
+ * while the button is held, for as long as the pointer is told of or there
+ * is something to put right, and [`QUIET_MS`] longer. Then it is left
+ * alone: a button let go where no event tells looks the same as a pointer
+ * that rests, and what a command selects since is to stay. The next move
+ * of the pointer with the button held puts it right again, as does the
+ * view scrolling or the page shown larger or smaller. The pointer is
+ * followed where it is told of, and where the pages move under it as it
+ * rests: an engine scrolls the view on under a pointer held beyond its
+ * edge, and the selection grows with what comes into view. `words` gives
+ * the words of the layer as they are placed now, `widthOf` what measures
+ * how wide a text is written in its font, once there is that. Returns what
+ * stops it.
  *
  * | What happens                                  | The selection              |
  * | --------------------------------------------- | -------------------------- |
