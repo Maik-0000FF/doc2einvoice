@@ -420,6 +420,16 @@ interface LaidLayer {
  */
 const LAYERS = new Set<LaidLayer>();
 
+/**
+ * The layers of the pages that lie in `around`: those of one view, where
+ * that is what scrolls them. The layers of another view are none of them,
+ * as those of a document shown in a tab that is not seen: its pages stay
+ * laid where the pages seen lie.
+ */
+function layersIn(around: Element): LaidLayer[] {
+  return [...LAYERS].filter((layer) => around.contains(layer.element));
+}
+
 /** The text of each word of `layer`, in the order the page is read. */
 function spansOf(layer: LaidLayer): Element[] {
   const of = layer.words();
@@ -558,12 +568,15 @@ interface ToldPlace {
  * | as one whose text is not there yet           | what covers the pages     |
  * | told of by an event that names no element    | as the engine tells what  |
  * |                                              | lies there, asked once    |
- * | no page with words                           | none                      |
+ * | a page of another view lying as near, or     | not counted: the place is |
+ * | nearer, as one of a tab that is not seen     | in a page of the view of  |
+ * |                                              | `from`                    |
+ * | no page with words in the view               | none                      |
  */
 function placeOver(from: HTMLElement, told: ToldPlace): Range | undefined {
   const { at } = told;
-  const view = viewOf(from).box;
-  const layers = [...LAYERS];
+  const { scroller, box: view } = viewOf(from);
+  const layers = layersIn(scroller);
   if (at.x >= view.left && at.x <= view.right && at.y >= view.top && at.y <= view.bottom) {
     const under =
       told.under instanceof Element ? told.under : document.elementFromPoint(at.x, at.y);
@@ -611,17 +624,22 @@ let besideHeard: AbortController | undefined;
  * | with another button, or as a context menu is | as the engine leaves it:  |
  * | asked for                                    | the layer leaves it so    |
  * | named by its event as on no element          | as the engine leaves it   |
+ * | kept from the engine already, by whatever    | not taken: it is that     |
+ * | heard it before                              | one's                     |
+ * | within a view, the pages of another view     | as one on the nearest     |
+ * | lying as near, as those of a tab not seen    | page of the view pressed  |
  */
 function pressedBeside(event: MouseEvent): void {
   const { target } = event;
-  const layers = [...LAYERS];
   if (
+    event.defaultPrevented ||
     !(target instanceof Element) ||
-    layers.some((layer) => layer.element.contains(target)) ||
-    !layers.some((layer) => target.contains(layer.element))
+    [...LAYERS].some((layer) => layer.element.contains(target))
   ) {
     return;
   }
+  // The pages of the view pressed in: what is pressed holds them.
+  const layers = layersIn(target);
   const at = { x: event.clientX, y: event.clientY };
   const withWords = layers.filter((layer) => layer.words().length > 0);
   const near = nearestLayer(withWords.length > 0 ? withWords : layers, at);
@@ -692,6 +710,9 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * |                                               | the press                  |
  * | pressed with Shift held, nothing begun in a   | as pressed without Shift   |
  * | word of a page before                         |                            |
+ * | pressed with Shift held, what is selected     | as pressed without Shift:  |
+ * | begun in a word of another view, as of a tab  | never drawn from one view  |
+ * | that is not seen                              | into another               |
  * | pressed with Ctrl or Meta held                | as without: never several  |
  * |                                               | selections at once         |
  * | pressed as a context menu is asked for, as    | as the engine leaves it    |
@@ -1058,7 +1079,13 @@ export function keepSelectionToWords(
     way = [];
     moved = false;
     const anchor = selection?.anchorNode ?? null;
-    if (shift && selection !== null && anchor !== null && inWord(anchor)) {
+    if (
+      shift &&
+      selection !== null &&
+      anchor !== null &&
+      inWord(anchor) &&
+      viewOf(layer).scroller.contains(anchor)
+    ) {
       const focus = selection.focusNode;
       held = caretRange(anchor, selection.anchorOffset);
       end = focus === null ? undefined : caretRange(focus, selection.focusOffset);

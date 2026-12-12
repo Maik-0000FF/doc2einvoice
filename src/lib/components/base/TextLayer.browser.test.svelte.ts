@@ -142,6 +142,15 @@
 // | pressed on what the view lies in, on    | left to the engine              |
 // | what holds no page, or beside a page as |                                 |
 // | a menu is asked for                     |                                 |
+// | pressed beside a page, the press kept   | not taken: nothing drawn        |
+// | from the engine by what heard it before |                                 |
+// | drawn in a view, the page of another    | beginning and ending in the     |
+// | view lying in the same place, unseen,   | page of the view drawn in       |
+// | as that of a tab not shown              |                                 |
+// | pressed beside the page of that view    | kept from the engine, and drawn |
+// |                                         | in the page of that view        |
+// | a word pressed with Shift held, what is | drawn as without Shift          |
+// | selected begun in the unseen view       |                                 |
 // | a press that asks for a menu, however   | nothing drawn                   |
 // | the pointer moves then                  |                                 |
 // | a word pressed with Shift held, what is | drawn as without Shift          |
@@ -1855,6 +1864,138 @@ describe('the text laid over a drawn page', () => {
       window.dispatchEvent(new MouseEvent('mouseup'));
       view.remove();
       beside.remove();
+    }
+  });
+
+  it('takes no press beside a page that was kept from the engine by what heard it before', async () => {
+    const page = await draw(1);
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    const taken = new AbortController();
+    document.body.addEventListener(
+      'mousedown',
+      (event) => {
+        event.preventDefault();
+      },
+      { signal: taken.signal },
+    );
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      const at = mouseOver(page.getBoundingClientRect());
+      document.body.dispatchEvent(pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      expect(await selected()).toBe(beside.textContent);
+    } finally {
+      taken.abort();
+      beside.remove();
+    }
+  });
+
+  /**
+   * Two views that scroll, laid in the same place as the panels of tabs
+   * are, a page of the text of the tests in each: the page of the first
+   * laid first, the second view seen over it. The first is made unseen and
+   * out of reach by `hide`.
+   */
+  async function twoViews(): Promise<{
+    first: HTMLElement;
+    second: HTMLElement;
+    page: HTMLElement;
+    hide: () => void;
+    remove: () => void;
+  }> {
+    const cell = document.createElement('div');
+    cell.style.display = 'grid';
+    const first = document.createElement('div');
+    const second = document.createElement('div');
+    for (const view of [first, second]) {
+      view.style.overflow = 'auto';
+      view.style.gridArea = '1 / 1';
+    }
+    clear();
+    cell.append(first, second);
+    document.body.append(cell);
+    first.append(await drawBelow(1));
+    const page = await drawBelow(1);
+    // In the very place of the page of the first view.
+    page.style.marginTop = '0';
+    second.append(page);
+    return {
+      first,
+      second,
+      page,
+      hide: () => {
+        first.style.visibility = 'hidden';
+        first.inert = true;
+      },
+      remove: () => {
+        cell.remove();
+      },
+    };
+  }
+
+  it('draws a selection in the page of its view, the page of an unseen view lying in the same place', async () => {
+    const views = await twoViews();
+    views.hide();
+    try {
+      const first = views.page.querySelector(`.${WORD_CLASS}`);
+      if (first === null) {
+        throw new Error('the page of the test has no word');
+      }
+      const at = mouseOver(views.page.getBoundingClientRect());
+      first.dispatchEvent(pressAt(at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, MAIN_BUTTON_HELD)));
+      expect(await selected()).toMatch(/^\w*ice 4711\nTo\w*$/u);
+      const selection = window.getSelection();
+      expect(views.second.contains(selection?.anchorNode ?? null)).toBe(true);
+      expect(views.second.contains(selection?.focusNode ?? null)).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      views.remove();
+    }
+  });
+
+  it('keeps a press beside the page of a view from the engine, the page of an unseen view lying in the same place', async () => {
+    const views = await twoViews();
+    views.hide();
+    try {
+      const at = mouseOver(views.page.getBoundingClientRect());
+      const press = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      views.second.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      expect(await selected()).toMatch(/^\w*ice 4711\nTotal$/u);
+      const selection = window.getSelection();
+      expect(views.second.contains(selection?.anchorNode ?? null)).toBe(true);
+      expect(views.second.contains(selection?.focusNode ?? null)).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      views.remove();
+    }
+  });
+
+  it('draws a selection as without Shift from a word pressed with it held, what is selected begun in an unseen view', async () => {
+    const views = await twoViews();
+    try {
+      // Selected in the first view while it is seen, as before another
+      // tab is shown.
+      const before = views.first.querySelector(`.${WORD_CLASS}`);
+      const first = views.page.querySelector(`.${WORD_CLASS}`);
+      if (before === null || first === null) {
+        throw new Error('the pages of the test have no word');
+      }
+      window.getSelection()?.selectAllChildren(before);
+      views.hide();
+      expect(views.first.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+      const at = mouseOver(views.page.getBoundingClientRect());
+      first.dispatchEvent(pressAt({ ...at(IN_INVOICE, MAIN_BUTTON_HELD), shiftKey: true }));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+      expect(await selected()).toMatch(/^\w*ice 4\d{0,2}$/u);
+      expect(views.second.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      views.remove();
     }
   });
 });
