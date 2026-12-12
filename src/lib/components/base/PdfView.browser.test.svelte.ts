@@ -16,6 +16,22 @@
 // | a right click on a word, or on the empty  | the menu at the pointer        |
 // | paper of a page                           |                                |
 // | the view without the text of its pages    | no text over them, no menu     |
+// | the view given the focus by a script,     | not marked: the pointer was    |
+// | which the engine counts as focus of the   | used last                      |
+// | keyboard                                  |                                |
+// | the same while the keyboard was used last | marked by the focus ring       |
+// | selected text of two lines dragged        | shown at the pointer as it is  |
+// |                                           | printed: a piece for each line |
+// |                                           | as far as selected, the        |
+// |                                           | picture of the page its        |
+// |                                           | ground; all of it as large as  |
+// |                                           | what is selected, held where   |
+// |                                           | it was pressed; taken from the |
+// |                                           | view again at once             |
+// | selected text of two lines dragged into a | written there, a space for the |
+// | field, files being refused in the window  | line break; the focus in the   |
+// |                                           | field; reported with Enter and |
+// |                                           | marked as taken, as typed      |
 // | Ctrl and A in a view of many pages        | the words of every page asked  |
 // |                                           | for, once each, and all of     |
 // |                                           | them selected; nothing beside  |
@@ -37,13 +53,17 @@ import '#lib/styles/states.css';
 
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { commands, userEvent } from 'vitest/browser';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 import { COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 
+import { FIELD_MARK_ATTRIBUTE } from './field-mark.ts';
+import { KEYBOARD_ATTRIBUTE } from './focus.ts';
+import { refuseDroppedFiles } from './file-drop.ts';
 import PdfView from './PdfView.svelte';
+import TextField from './TextField.svelte';
 
 /** The one page of the tests, in points. */
 const PAGE = { width: 300, height: 200 };
@@ -69,7 +89,11 @@ let component: ReturnType<typeof mount> | undefined;
 let copied: string[];
 
 /** Shows the view of the page, with its text where `withText`. */
-async function show(withText: boolean): Promise<void> {
+async function show(
+  withText: boolean,
+  text: PageText = TEXT,
+  picture: string = BLANK,
+): Promise<void> {
   target = document.createElement('div');
   target.style.width = '500px';
   target.style.height = '400px';
@@ -78,9 +102,9 @@ async function show(withText: boolean): Promise<void> {
     target,
     props: {
       pages: [PAGE],
-      source: () => BLANK,
+      source: () => picture,
       say: (key: string) => key,
-      text: withText ? () => Promise.resolve(TEXT) : undefined,
+      text: withText ? () => Promise.resolve(text) : undefined,
     },
   });
   flushSync();
@@ -379,5 +403,192 @@ describe('the text of the pages of the view', () => {
     // What is out of reach gives no text to a selection in it: told by
     // where the selection stands, not by what it reads.
     expect(target.contains(window.getSelection()?.anchorNode ?? null)).toBe(false);
+  });
+
+  /** A page of two lines, a word in each. */
+  const TWO_LINES: PageText = {
+    lines: [
+      { words: [{ text: 'Invoice', left: 20, top: 20, width: 60, height: 12 }], endsBlock: false },
+      { words: [{ text: '4711', left: 20, top: 40, width: 30, height: 12 }], endsBlock: true },
+    ],
+  };
+
+  /**
+   * How near what is shown of dragged text lies to its print, in pixels:
+   * an engine rounds the boxes of a selection to whole pixels.
+   */
+  const NEAR_PRINT_PX = 2;
+
+  /** A picture that stands for a page printed all over: every pixel of it solid. */
+  function printedAllOver(): string {
+    const picture = document.createElement('canvas');
+    picture.width = PAGE.width;
+    picture.height = PAGE.height;
+    const pen = picture.getContext('2d');
+    if (pen === null) {
+      throw new Error('the test cannot draw its page');
+    }
+    pen.fillRect(0, 0, picture.width, picture.height);
+    return picture.toDataURL();
+  }
+
+  it('lets selected text be dragged into a field, where it arrives as typed', async () => {
+    await show(true, TWO_LINES, printedAllOver());
+    const reported: string[] = [];
+    const holder = document.createElement('div');
+    document.body.append(holder);
+    const field = mount(TextField, {
+      target: holder,
+      props: {
+        say: String,
+        label: 'Invoice number',
+        value: '',
+        taken: 'Taken',
+        oncommit: (text: string) => {
+          reported.push(text);
+          return Promise.resolve(true);
+        },
+      },
+    });
+    // As in the window of the program: files are refused, text is not.
+    const stop = refuseDroppedFiles();
+    // What is shown at the pointer is taken away from the view at once:
+    // measured here as it was when the engine was given it: all of it,
+    // and each piece with where it lies in the window, where the picture
+    // that is its ground lies, and what that picture is.
+    let frame: DOMRect | undefined;
+    let pieces: { piece: DOMRect; print: DOMRect; source: string }[] | undefined;
+    const pixels = (text: string): number[] => text.split(' ').map(Number.parseFloat);
+    const shownAs = vi.spyOn(DataTransfer.prototype, 'setDragImage').mockImplementation((shown) => {
+      frame = shown.getBoundingClientRect();
+      pieces = [...shown.children].map((each) => {
+        const piece = each.getBoundingClientRect();
+        const ground = getComputedStyle(each);
+        const [across = Number.NaN, down = Number.NaN] = pixels(ground.backgroundPosition);
+        const [wide = Number.NaN, high = Number.NaN] = pixels(ground.backgroundSize);
+        return {
+          piece,
+          print: new DOMRect(piece.left + across, piece.top + down, wide, high),
+          source: ground.backgroundImage,
+        };
+      });
+    });
+    try {
+      flushSync();
+      const input = holder.querySelector('input');
+      const layer = document.querySelector<HTMLElement>('.text-layer');
+      const from = word('Invoice').firstChild;
+      const to = word('4711').firstChild;
+      if (input === null || layer === null || from === null || to === null) {
+        throw new Error('the test lacks its field or its words');
+      }
+      window.getSelection()?.setBaseAndExtent(from, 0, to, '4711'.length);
+      // The picture of the page is there: what is dragged is cut from it.
+      await expect
+        .poll(() => document.querySelector<HTMLImageElement>('.pdf-view__image')?.complete)
+        .toBe(true);
+      const upper = word('Invoice').getBoundingClientRect();
+      const lower = word('4711').getBoundingClientRect();
+      // Pressed within the selected word and drawn into the field.
+      const origin = layer.getBoundingClientRect();
+      const within = (box: DOMRect) => ({
+        x: box.left + box.width / 2 - origin.left,
+        y: box.top + box.height / 2 - origin.top,
+      });
+      await commands.pointerDrag('.text-layer', within(word('Invoice').getBoundingClientRect()), [
+        within(word('4711').getBoundingClientRect()),
+        within(input.getBoundingClientRect()),
+      ]);
+      await expect.poll(() => input.value).toBe('Invoice 4711');
+      expect(document.activeElement).toBe(input);
+      // What was shown at the pointer: a piece for each line, each a
+      // window onto the picture of the page that shows the print under
+      // its word, and nothing beside the word.
+      expect(shownAs).toHaveBeenCalledTimes(1);
+      const [shown, heldAcross, heldDown] = shownAs.mock.calls[0] ?? [];
+      if (pieces === undefined || frame === undefined || shown === undefined) {
+        throw new Error('what is dragged was not shown');
+      }
+      // Laid out within the window as the drag began, and empty since.
+      expect(shown.isConnected).toBe(true);
+      await expect.poll(() => shown.children.length).toBe(0);
+      const picture = document.querySelector<HTMLImageElement>('.pdf-view__image');
+      const page = picture?.getBoundingClientRect() ?? new DOMRect();
+      expect(pieces).toHaveLength(2);
+      [upper, lower].forEach((printed, line) => {
+        const { piece, print, source } = pieces?.[line] ?? {
+          piece: new DOMRect(),
+          print: new DOMRect(),
+          source: '',
+        };
+        // The picture of the page itself, as large as the page shows it.
+        expect(source).toContain(picture?.currentSrc);
+        // Nothing of the piece reaches beyond all that is shown: an engine
+        // shows the room every element of it takes.
+        expect(piece.left).toBeGreaterThanOrEqual(frame?.left ?? Number.NaN);
+        expect(piece.right).toBeLessThanOrEqual((frame?.right ?? Number.NaN) + NEAR_PRINT_PX);
+        expect(piece.bottom).toBeLessThanOrEqual((frame?.bottom ?? Number.NaN) + NEAR_PRINT_PX);
+        expect(shown.querySelector('img')).toBeNull();
+        expect(Math.abs(print.width - page.width)).toBeLessThan(NEAR_PRINT_PX);
+        expect(Math.abs(print.height - page.height)).toBeLessThan(NEAR_PRINT_PX);
+        // What the piece shows of it: from where the word begins on the
+        // page, as wide as the word, and over all its height. What an
+        // engine marks of a line is a little higher than its word.
+        const onPage = { left: piece.left - print.left, top: piece.top - print.top };
+        expect(Math.abs(onPage.left - (printed.left - page.left))).toBeLessThan(NEAR_PRINT_PX);
+        expect(Math.abs(piece.width - printed.width)).toBeLessThan(NEAR_PRINT_PX);
+        expect(onPage.top).toBeLessThanOrEqual(printed.top - page.top + NEAR_PRINT_PX);
+        expect(onPage.top + piece.height).toBeGreaterThanOrEqual(
+          printed.bottom - page.top - NEAR_PRINT_PX,
+        );
+      });
+      // The lines lie apart as on the page: nothing of the paper between.
+      expect(pieces[1]?.piece.top ?? 0).toBeGreaterThan(pieces[0]?.piece.bottom ?? 0);
+      // All that is shown is as large as what is selected, not as the page,
+      // and held where it was pressed: within it.
+      expect(frame.width).toBeLessThan(upper.width + NEAR_PRINT_PX);
+      expect(frame.height).toBeLessThan(page.height / 2);
+      expect(heldAcross).toBeGreaterThanOrEqual(0);
+      expect(heldAcross).toBeLessThanOrEqual(frame.width);
+      expect(heldDown).toBeGreaterThanOrEqual(0);
+      expect(heldDown).toBeLessThanOrEqual(frame.height);
+      // Not reported before the field is left or Enter is pressed, as typed.
+      expect(reported).toEqual([]);
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => reported).toEqual(['Invoice 4711']);
+      await expect
+        .poll(() =>
+          holder.querySelector(`[${FIELD_MARK_ATTRIBUTE}]`)?.getAttribute(FIELD_MARK_ATTRIBUTE),
+        )
+        .toBe('taken');
+    } finally {
+      shownAs.mockRestore();
+      stop();
+      await unmount(field);
+      holder.remove();
+    }
+  });
+
+  it('marks the view given the focus by a script only while the keyboard was used last', async () => {
+    await show(true);
+    const scroller = document.querySelector<HTMLElement>('.pdf-view__scroller');
+    if (scroller === null) {
+      throw new Error('the view has nothing that scrolls');
+    }
+    const root = document.documentElement;
+    try {
+      // A key pressed before lets the engine count the focus a script
+      // gives as one of the keyboard; the program was told of no key.
+      await userEvent.keyboard('{Shift}');
+      root.removeAttribute(KEYBOARD_ATTRIBUTE);
+      scroller.focus({ preventScroll: true });
+      expect(scroller.matches(':focus-visible')).toBe(true);
+      expect(getComputedStyle(scroller).outlineStyle).toBe('none');
+      // While the keyboard was used last, it is marked.
+      root.setAttribute(KEYBOARD_ATTRIBUTE, '');
+      expect(getComputedStyle(scroller).outlineStyle).toBe('solid');
+    } finally {
+      root.removeAttribute(KEYBOARD_ATTRIBUTE);
+    }
   });
 });

@@ -58,6 +58,19 @@
 // | drawn on, forth or back                 | pointer                         |
 // | a line selected with a triple click,    | that line and all up to the     |
 // | drawn on, also to another line          | pointer                         |
+// | selected text gripped by a press within | the layer dragged from there    |
+// | it, what is selected changed since      | carries the text selected at    |
+// |                                         | the grip, selected again        |
+// | what is selected changed as the pointer | selected again as at the grip   |
+// | moves after a grip, and through a drag  | before the next frame; left as  |
+// |                                         | it is once the drag has ended   |
+// | the pointer moved with no button held   | gripped no more: what is        |
+// | after a grip                            | selected left as it is, a drag  |
+// |                                         | then refused                    |
+// | a drag of the layer without a grip      | refused, nothing carried        |
+// | the button let go after a grip          | nothing selected but the place  |
+// |                                         | let go at; a drag then refused  |
+// | the layer                               | can be dragged                  |
 // | a press within selected text, however   | as the engine leaves it:        |
 // | the pointer moves                       | nothing selected, or as it was  |
 // | drawn fast, the pointer told of at two  | ending at the place nearest to  |
@@ -201,6 +214,7 @@ import {
   TRIPLE_CLICK,
 } from './pointer.ts';
 import {
+  DRAGGED_KIND,
   edgeScroll,
   measurerWhenLoaded,
   nearestPlace,
@@ -2055,5 +2069,111 @@ describe('the text laid over a drawn page', () => {
       window.dispatchEvent(new MouseEvent('mouseup'));
       views.remove();
     }
+  });
+
+  /**
+   * Selects the first line of a page of its own, presses within its second
+   * word where `grip`, as to drag it, and then selects on to the next
+   * line, as an engine does at times before it begins to drag: the page,
+   * and what was selected at first.
+   */
+  async function changedAfterGrip(grip: boolean): Promise<{ page: HTMLElement; before: string }> {
+    const page = await draw(1);
+    const [first, second, third] = page.querySelectorAll(`.${WORD_CLASS}`);
+    const from = first?.firstChild ?? null;
+    const to = second?.firstChild ?? null;
+    const further = third?.firstChild ?? null;
+    if (second === undefined || from === null || to === null || further === null) {
+      throw new Error('the page of the test has too few words');
+    }
+    const selection = window.getSelection();
+    selection?.setBaseAndExtent(from, 0, to, to.textContent?.length ?? 0);
+    const before = selection?.toString() ?? '';
+    if (grip) {
+      const at = mouseOver(page.getBoundingClientRect());
+      const press = pressAt(at(IN_4711, MAIN_BUTTON_HELD));
+      second.dispatchEvent(press);
+      // Within what is selected: left to the engine.
+      expect(press.defaultPrevented).toBe(false);
+    }
+    selection?.setBaseAndExtent(from, 0, further, 2);
+    expect(selection?.toString()).not.toBe(before);
+    return { page, before };
+  }
+
+  /** A drag that begins on the layer of `page`, as an engine tells of it; and what it carries. */
+  function dragFrom(page: HTMLElement): { begun: DragEvent; carried: DataTransfer } {
+    const carried = new DataTransfer();
+    const begun = new DragEvent('dragstart', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: carried,
+    });
+    page.firstElementChild?.dispatchEvent(begun);
+    return { begun, carried };
+  }
+
+  it('drags the text selected at a grip as plain text, selected again as it was', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    expect(before).toBe('Invoice 4711');
+    const { begun, carried } = dragFrom(page);
+    expect(begun.defaultPrevented).toBe(false);
+    expect(window.getSelection()?.toString()).toBe(before);
+    expect(carried.getData(DRAGGED_KIND)).toBe(before);
+  });
+
+  it('selects again what was gripped as the pointer moves on, before the next frame and through the drag', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    // Selected on by the engine as the pointer moves, before the drag.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(before);
+    // And on through the drag, which tells the layer of itself.
+    dragFrom(page);
+    const layer = page.firstElementChild;
+    const [first] = page.querySelectorAll(`.${WORD_CLASS}`);
+    window.getSelection()?.selectAllChildren(first ?? page);
+    layer?.dispatchEvent(new DragEvent('drag', { bubbles: true }));
+    expect(await selected()).toBe(before);
+    // Once the drag has ended, what is selected is left as it is.
+    layer?.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+    window.getSelection()?.selectAllChildren(first ?? page);
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, NO_BUTTON_HELD)));
+    expect(await selected()).toBe('Invoice');
+  });
+
+  it('grips no more once the pointer moves with no button held, and leaves what is selected', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    // The button was let go where no event told of it.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, NO_BUTTON_HELD)));
+    const left = await selected();
+    expect(left).not.toBe(before);
+    // Nor is it selected again as the pointer moves on, a button held.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(left);
+    expect(dragFrom(page).begun.defaultPrevented).toBe(true);
+  });
+
+  it('refuses a drag of the layer that begins without a grip, and leaves what is selected', async () => {
+    const { page, before } = await changedAfterGrip(false);
+    const { begun, carried } = dragFrom(page);
+    expect(begun.defaultPrevented).toBe(true);
+    expect(carried.getData(DRAGGED_KIND)).toBe('');
+    expect(window.getSelection()?.toString()).not.toBe(before);
+  });
+
+  it('selects nothing but the place let go at after a grip, and refuses a drag that begins then', async () => {
+    const { page } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    window.dispatchEvent(new MouseEvent('mouseup', at(IN_4711, NO_BUTTON_HELD)));
+    expect(window.getSelection()?.toString()).toBe('');
+    expect(page.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+    expect(dragFrom(page).begun.defaultPrevented).toBe(true);
+  });
+
+  it('lets its layer be dragged', async () => {
+    const layer = (await draw(1)).firstElementChild;
+    expect(layer instanceof HTMLElement && layer.draggable).toBe(true);
   });
 });

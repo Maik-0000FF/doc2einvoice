@@ -5,10 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   anchorAt,
+  boxAround,
+  draggedPieces,
   drawnWidth,
   markBox,
   nextStep,
   pageAt,
+  partWithin,
   pageOfTyped,
   POINT_IN_CSS,
   scaleOf,
@@ -80,6 +83,89 @@ describe('pageOfTyped', () => {
     ['', undefined],
   ])('reads %j of 3 pages as %s', (typed, page) => {
     expect(pageOfTyped(typed, 3)).toBe(page);
+  });
+});
+
+// The tables of partWithin and boxAround, row by row.
+describe('partWithin', () => {
+  const box = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    width,
+    height,
+  });
+  const WITHIN = box(0, 0, 100, 100);
+  it.each([
+    [box(10, 10, 20, 20), box(10, 10, 20, 20)],
+    [box(90, 10, 20, 20), box(90, 10, 10, 20)],
+    [box(-5, -5, 20, 20), box(0, 0, 15, 15)],
+    [box(100, 10, 20, 20), undefined],
+    [box(200, 10, 20, 20), undefined],
+    [box(10, 10, 0, 20), undefined],
+  ])('of %j is %j', (given, part) => {
+    expect(partWithin(given, WITHIN)).toEqual(part);
+  });
+});
+
+describe('boxAround', () => {
+  it('finds none around no boxes', () => {
+    expect(boxAround([])).toBeUndefined();
+  });
+
+  it('finds a box alone as it is', () => {
+    const alone = { left: 10, top: 10, width: 20, height: 20 };
+    expect(boxAround([alone])).toEqual(alone);
+  });
+
+  it('finds the smallest box that holds two', () => {
+    expect(
+      boxAround([
+        { left: 10, top: 10, width: 20, height: 20 },
+        { left: 50, top: 40, width: 10, height: 10 },
+      ]),
+    ).toEqual({ left: 10, top: 10, width: 50, height: 40 });
+  });
+});
+
+// The table of draggedPieces, row by row.
+describe('draggedPieces', () => {
+  const PICTURE = { left: 0, top: 0, width: 300, height: 200 };
+  const UPPER = { left: 40, top: 20, width: 60, height: 12 };
+  const LOWER = { left: 40, top: 40, width: 30, height: 12 };
+
+  it('shows nothing of no selected text', () => {
+    expect(draggedPieces([], PICTURE)).toBeUndefined();
+  });
+
+  it('shows one run as a piece of its size, the picture moved so that its print lies under it', () => {
+    expect(draggedPieces([UPPER], PICTURE)).toEqual({
+      frame: UPPER,
+      pieces: [
+        {
+          box: { left: 0, top: 0, width: 60, height: 12 },
+          picture: { left: -40, top: -20, width: 300, height: 200 },
+        },
+      ],
+    });
+  });
+
+  it('lays two runs where they stand to one another, each with the picture under it', () => {
+    const shown = draggedPieces([UPPER, LOWER], PICTURE);
+    expect(shown?.frame).toEqual({ left: 40, top: 20, width: 60, height: 32 });
+    expect(shown?.pieces[1]).toEqual({
+      box: { left: 0, top: 20, width: 30, height: 12 },
+      picture: { left: -40, top: -40, width: 300, height: 200 },
+    });
+  });
+
+  it('lays the picture by where it stands in the window, not at its corner', () => {
+    const moved = { left: 10, top: 5, width: 300, height: 200 };
+    expect(draggedPieces([UPPER], moved)?.pieces[0]?.picture).toEqual({
+      left: -30,
+      top: -15,
+      width: 300,
+      height: 200,
+    });
   });
 });
 

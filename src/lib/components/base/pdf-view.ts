@@ -259,6 +259,104 @@ export interface PageBox {
 }
 
 /**
+ * The part of `box` that lies within `within`, both measured from the
+ * same corner; none where they share no room.
+ *
+ * | `box` (left, top, width, height) | `within`           | The part            |
+ * | -------------------------------- | ------------------ | ------------------- |
+ * | 10, 10, 20, 20                   | 0, 0, 100, 100     | all of it           |
+ * | 90, 10, 20, 20                   | 0, 0, 100, 100     | 90, 10, 10, 20      |
+ * | -5, -5, 20, 20                   | 0, 0, 100, 100     | 0, 0, 15, 15        |
+ * | 100, 10, 20, 20: edge to edge    | 0, 0, 100, 100     | none                |
+ * | 200, 10, 20, 20                  | 0, 0, 100, 100     | none                |
+ * | 10, 10, 0, 20: of no width       | 0, 0, 100, 100     | none                |
+ */
+export function partWithin(box: PageBox, within: PageBox): PageBox | undefined {
+  const left = Math.max(box.left, within.left);
+  const top = Math.max(box.top, within.top);
+  const width = Math.min(box.left + box.width, within.left + within.width) - left;
+  const height = Math.min(box.top + box.height, within.top + within.height) - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : undefined;
+}
+
+/**
+ * The smallest box that holds all of `boxes`; none of none.
+ *
+ * | `boxes` (left, top, width, height)   | The box around them |
+ * | ------------------------------------ | ------------------- |
+ * | none                                 | none                |
+ * | 10, 10, 20, 20                       | the same            |
+ * | 10, 10, 20, 20 and 50, 40, 10, 10    | 10, 10, 50, 40      |
+ */
+export function boxAround(boxes: readonly PageBox[]): PageBox | undefined {
+  const [first] = boxes;
+  if (first === undefined) {
+    return undefined;
+  }
+  const left = Math.min(...boxes.map((box) => box.left));
+  const top = Math.min(...boxes.map((box) => box.top));
+  return {
+    left,
+    top,
+    width: Math.max(...boxes.map((box) => box.left + box.width)) - left,
+    height: Math.max(...boxes.map((box) => box.top + box.height)) - top,
+  };
+}
+
+/**
+ * A piece of what is dragged, shown as it is printed: where the piece lies
+ * in all that is shown, and where the picture of its page lies in the
+ * piece, so that the piece shows the print under it.
+ */
+export interface DraggedPiece {
+  readonly box: PageBox;
+  readonly picture: PageBox;
+}
+
+/**
+ * What is shown of selected text that is dragged: the box around all of
+ * it, in the window, and a piece for each of `boxes`, the selected runs of
+ * text, with `picture`, the picture of their page, laid in it; none where
+ * nothing is selected. All given boxes are measured from the same corner.
+ *
+ * | `boxes`, the picture at 0, 0, 300, 200  | Shown                          |
+ * | --------------------------------------- | ------------------------------ |
+ * | none                                    | none                           |
+ * | 40, 20, 60, 12                          | around it; one piece at 0, 0,  |
+ * |                                         | as large, the picture at -40,  |
+ * |                                         | -20 in it, as large as it is   |
+ * | 40, 20, 60, 12 and 40, 40, 30, 12       | around both, 60 by 32; the     |
+ * |                                         | second piece at 0, 20, the     |
+ * |                                         | picture at -40, -40 in it      |
+ */
+export function draggedPieces(
+  boxes: readonly PageBox[],
+  picture: PageBox,
+): { frame: PageBox; pieces: DraggedPiece[] } | undefined {
+  const frame = boxAround(boxes);
+  if (frame === undefined) {
+    return undefined;
+  }
+  return {
+    frame,
+    pieces: boxes.map((box) => ({
+      box: {
+        left: box.left - frame.left,
+        top: box.top - frame.top,
+        width: box.width,
+        height: box.height,
+      },
+      picture: {
+        left: picture.left - box.left,
+        top: picture.top - box.top,
+        width: picture.width,
+        height: picture.height,
+      },
+    })),
+  };
+}
+
+/**
  * The page at a height of the scrolled content: the first page whose lower
  * edge lies below it. A height in the gap between two pages belongs to the
  * page that follows; one below the last page to the last.
