@@ -64,6 +64,9 @@
 // | what is selected changed as the pointer | selected again as at the grip   |
 // | moves after a grip, and through a drag  | before the next frame; left as  |
 // |                                         | it is once the drag has ended   |
+// | the pointer moved with no button held   | gripped no more: what is        |
+// | after a grip                            | selected left as it is, a drag  |
+// |                                         | then refused                    |
 // | a drag of the layer without a grip      | refused, nothing carried        |
 // | the button let go after a grip          | nothing selected but the place  |
 // |                                         | let go at; a drag then refused  |
@@ -2137,6 +2140,19 @@ describe('the text laid over a drawn page', () => {
     window.getSelection()?.selectAllChildren(first ?? page);
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, NO_BUTTON_HELD)));
     expect(await selected()).toBe('Invoice');
+  });
+
+  it('grips no more once the pointer moves with no button held, and leaves what is selected', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    // The button was let go where no event told of it.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, NO_BUTTON_HELD)));
+    const left = await selected();
+    expect(left).not.toBe(before);
+    // Nor is it selected again as the pointer moves on, a button held.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(left);
+    expect(dragFrom(page).begun.defaultPrevented).toBe(true);
   });
 
   it('refuses a drag of the layer that begins without a grip, and leaves what is selected', async () => {

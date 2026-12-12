@@ -109,7 +109,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './pdf-view.ts';
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
-  import { selectAllWords } from './text-layer.ts';
+  import { LAYER_CLASS, selectAllWords } from './text-layer.ts';
   import TextLayer from './TextLayer.svelte';
   import { pageTextEntries, type TextEdit } from './text-menu.ts';
   import { copyText } from '#lib/ipc/clipboard.ts';
@@ -253,7 +253,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    */
   function openTextMenu(event: MouseEvent): void {
     const element = event.target instanceof HTMLElement ? event.target : undefined;
-    if (element?.closest('.text-layer') === null || element === undefined) {
+    if (element?.closest(`.${LAYER_CLASS}`) === null || element === undefined) {
       return;
     }
     const selection = window.getSelection();
@@ -400,7 +400,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const pressed = event.target instanceof Element ? event.target : null;
     const from = pressed ?? (event.target instanceof Node ? event.target.parentElement : null);
     const page = pageElements.find(
-      (each) => from?.closest('.text-layer') != null && each.contains(from),
+      (each) => from?.closest(`.${LAYER_CLASS}`) != null && each.contains(from),
     );
     const picture = page?.querySelector<HTMLImageElement>('.pdf-view__image') ?? null;
     const selection = window.getSelection();

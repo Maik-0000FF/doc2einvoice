@@ -122,6 +122,9 @@ export const DRAGGED_KIND = 'text/plain';
 /** What a drag of selected text does where it is dropped: the text is copied there. */
 const DRAG_EFFECT = 'copy';
 
+/** What marks the layer of the text of a page, by which it is found. */
+export const LAYER_CLASS = 'text-layer';
+
 /** What marks a word of a layer, from which its text is read. */
 export const WORD_CLASS = 'text-layer__word';
 
@@ -791,6 +794,10 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * | the button let go after a grip, no drag begun | nothing selected but the   |
  * |                                               | place let go at: a click   |
  * | the window left after a grip                  | gripped no more            |
+ * | the pointer moved with no button held after a | gripped no more: let go    |
+ * | grip, no drag begun                           | where no event told of it. |
+ * |                                               | What is selected is left   |
+ * |                                               | as it is                   |
  * | a drag of the layer begun without a grip, or  | refused: it would carry    |
  * | with no data to carry                         | nothing                    |
  * | any other press of the main button on the     | kept from the engine; the  |
@@ -1275,7 +1282,14 @@ export function keepSelectionToWords(
     'mousemove',
     (event) => {
       if (gripped !== undefined) {
-        hold();
+        // The button let go where no event told of it: gripped no more,
+        // and what is selected is left to whatever changes it. A drag has
+        // the button held by itself, whatever the event counts.
+        if (!dragging && (event.buttons & MAIN_BUTTON_HELD) === 0) {
+          letGo();
+        } else {
+          hold();
+        }
       }
       if (!drawing) {
         return;

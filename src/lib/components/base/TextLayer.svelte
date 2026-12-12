@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
   import {
+    LAYER_CLASS,
     MEASURED_SIZE,
     keepSelectionToWords,
     measurerWhenLoaded,
@@ -66,7 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      element is, so that the program says what is carried and what is shown
      at the pointer (text-layer.ts, PdfView.svelte). -->
 <div
-  class="text-layer"
+  class={LAYER_CLASS}
   draggable="true"
   {@attach (layer: HTMLElement) => {
     let kept = true;
