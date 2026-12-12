@@ -7,7 +7,8 @@
 
 import type { BrowserCommand, BrowserCommandContext } from 'vitest/node';
 
-import { SHIFT_KEY, SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
+import { KEY } from '../src/lib/components/base/keys.ts';
+import { SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
 
 /** A point within an element, in pixels from its top left corner. */
 export interface ElementPoint {
@@ -26,7 +27,7 @@ async function letGo(page: BrowserCommandContext['page']): Promise<void> {
   try {
     await page.mouse.up();
   } finally {
-    await page.keyboard.up(SHIFT_KEY);
+    await page.keyboard.up(KEY.Shift);
   }
 }
 
@@ -61,7 +62,7 @@ export const pointerDrag: BrowserCommand<
   let arrived = false;
   try {
     if (shift) {
-      await keyboard.down(SHIFT_KEY);
+      await keyboard.down(KEY.Shift);
     }
     for (let press = SINGLE_CLICK; press < presses; press += 1) {
       await mouse.down({ clickCount: press });
@@ -79,6 +80,23 @@ export const pointerDrag: BrowserCommand<
   }
 };
 
+/**
+ * Moves the pointer on to `to` within the first element `selector` finds
+ * in the page of the test, as a hand does: a button a [`pointerDrag`] left
+ * held stays held.
+ */
+export const pointerMove: BrowserCommand<[selector: string, to: ElementPoint]> = async (
+  context,
+  selector,
+  to,
+) => {
+  const box = await context.iframe.locator(selector).first().boundingBox();
+  if (box === null) {
+    throw new Error(`nothing to move over: ${selector}`);
+  }
+  await context.page.mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
+};
+
 /** Lets go of the button and the key a [`pointerDrag`] left held. */
 export const pointerRelease: BrowserCommand = async (context) => {
   await letGo(context.page);
@@ -94,6 +112,7 @@ declare module 'vitest/browser' {
       shift?: boolean,
       held?: boolean,
     ) => Promise<void>;
+    pointerMove: (selector: string, to: ElementPoint) => Promise<void>;
     pointerRelease: () => Promise<void>;
   }
 }

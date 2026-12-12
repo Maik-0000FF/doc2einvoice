@@ -10,6 +10,13 @@
 // | a word written wider or narrower than   | its box as wide as printed      |
 // | printed                                 |                                 |
 // | the page shown larger                   | every box larger by as much     |
+// | all the words of some pages selected    | from the first word to the      |
+// |                                         | last, a page without words      |
+// |                                         | between passed over; those of   |
+// |                                         | other pages left out            |
+// | the same, no word there                 | nothing changes                 |
+// | a word reaching beyond the page         | found on the page and not       |
+// |                                         | beyond it, and not scrolled to  |
 // | everything on the page selected         | words with spaces, lines with   |
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
@@ -39,7 +46,8 @@
 // |                                         | to the press                    |
 // | empty paper pressed twice or three      | as pressed once                 |
 // | times, drawn on or not                  |                                 |
-// | a page without words pressed            | as the engine leaves it         |
+// | a page without words pressed            | nothing selected, the press     |
+// |                                         | kept from the engine            |
 // | drawn from within a word to within      | from and to the places reckoned |
 // | another                                 | in them, not whole words        |
 // | a place in a word, reckoned from how    | what the engine tells for it,   |
@@ -50,6 +58,19 @@
 // | drawn on, forth or back                 | pointer                         |
 // | a line selected with a triple click,    | that line and all up to the     |
 // | drawn on, also to another line          | pointer                         |
+// | selected text gripped by a press within | the layer dragged from there    |
+// | it, what is selected changed since      | carries the text selected at    |
+// |                                         | the grip, selected again        |
+// | what is selected changed as the pointer | selected again as at the grip   |
+// | moves after a grip, and through a drag  | before the next frame; left as  |
+// |                                         | it is once the drag has ended   |
+// | the pointer moved with no button held   | gripped no more: what is        |
+// | after a grip                            | selected left as it is, a drag  |
+// |                                         | then refused                    |
+// | a drag of the layer without a grip      | refused, nothing carried        |
+// | the button let go after a grip          | nothing selected but the place  |
+// |                                         | let go at; a drag then refused  |
+// | the layer                               | can be dragged                  |
 // | a press within selected text, however   | as the engine leaves it:        |
 // | the pointer moves                       | nothing selected, or as it was  |
 // | drawn fast, the pointer told of at two  | ending at the place nearest to  |
@@ -72,8 +93,22 @@
 // |                                         | the pointer in that page        |
 // | drawn on over what lies beside the view | as beside the pages: nothing    |
 // | the pages are seen in, as a toolbar     | covers them there               |
-// | the pointer held below the window, the  | growing with the lines that     |
-// | engine scrolling the view on            | come into view                  |
+// | the pointer held below the window       | the view scrolled on, the       |
+// |                                         | selection growing with the      |
+// |                                         | lines that come into view       |
+// | the pointer brought back within the     | scrolled no further             |
+// | window                                  |                                 |
+// | the button let go below the window, the | scrolled no further             |
+// | pointer moved with no button held, a    |                                 |
+// | key pressed that is no modifier, a      |                                 |
+// | context menu asked for or the window    |                                 |
+// | left meanwhile                          |                                 |
+// | the pointer held beside a view that     | that view scrolled sideways     |
+// | scrolls sideways                        |                                 |
+// | the pointer held below a view at its    | nothing scrolled, and no more   |
+// | end                                     | asked of the view               |
+// | that view scrolled back much later, the | scrolled on by the time of a    |
+// | pointer still held below it             | frame, not by the time it stood |
 // | drawn on to a word of the next page     | ending in that word             |
 // | drawn from empty paper to the paper of  | from the place nearest to the   |
 // | the next page                           | press to the one nearest to the |
@@ -103,26 +138,50 @@
 // | the pointer moved with no button held   | as it was                       |
 // | after a press that never ended, or      |                                 |
 // | after the window was left               |                                 |
-// | something else selected by a command    | put right over it               |
-// | while drawing, the pointer just told of |                                 |
-// | the same once the pointer rested for    | left as the command set it;     |
-// | the quiet time                          | drawn on again with the next    |
+// | something else selected by a command    | left as the command set it;     |
+// | while drawing                           | drawn on again with the next    |
 // |                                         | move of the pointer             |
 // | the view scrolled after that, the       | drawn on over what the command  |
 // | command having selected something else  | selected                        |
-// | the button let go after the quiet time  | left as a command set it since  |
-// | where the pointer rested                |                                 |
+// | the button let go where the pointer was | left as a command set it since  |
+// | told of last                            |                                 |
 // | the same, the view scrolled under the   | left as that drew it on         |
 // | pointer or the page shown larger        |                                 |
 // | meanwhile                               |                                 |
-// | the button let go after the quiet time  | drawn on to there               |
-// | elsewhere                               |                                 |
+// | the button let go elsewhere             | drawn on to there               |
 // | the main button pressed anew while      | drawn no further                |
 // | drawing                                 |                                 |
+// | pressed between two pages, drawn on to  | from the place nearest to the   |
+// | a word of the lower                     | press, in the upper where both  |
+// |                                         | are as near                     |
+// | pressed beside a page, on what the      | kept from the engine, and drawn |
+// | pages lie in                            | from the place nearest to the   |
+// |                                         | press                           |
+// | pressed beside a page without words,    | kept from the engine, nothing   |
+// | the only one                            | selected                        |
+// | pressed on what the view lies in, on    | left to the engine              |
+// | what holds no page, or beside a page as |                                 |
+// | a menu is asked for                     |                                 |
+// | pressed beside a page, the press kept   | not taken: nothing drawn        |
+// | from the engine by what heard it before |                                 |
+// | drawn in a view, the page of another    | beginning and ending in the     |
+// | view lying in the same place, unseen,   | page of the view drawn in       |
+// | as that of a tab not shown              |                                 |
+// | pressed beside the page of that view    | kept from the engine, and drawn |
+// |                                         | in the page of that view        |
+// | a word pressed with Shift held, what is | drawn as without Shift          |
+// | selected begun in the unseen view       |                                 |
 // | a press that asks for a menu, however   | nothing drawn                   |
 // | the pointer moves then                  |                                 |
-// | a word pressed with Shift held, what is | as it was                       |
+// | a word pressed with Shift held, what is | drawn as without Shift          |
 // | selected begun beside the pages         |                                 |
+// | a press on a word or on paper           | kept from the engine            |
+// | a press within selected text, or one    | left to the engine              |
+// | that asks for a menu                    |                                 |
+// | a press on a page in a view that takes  | that view has the focus, asked  |
+// | the focus                               | not to scroll for it            |
+// | a press on a page nothing around takes  | the field that had the focus    |
+// | the focus                               | has it no more                  |
 // | a word pressed with Ctrl or Meta held   | drawn as without                |
 // | the same with Ctrl on macOS, where it   | nothing drawn                   |
 // | asks for a menu                         |                                 |
@@ -131,9 +190,6 @@
 // | lines                                   | the upper at the middle         |
 // | the layer taken away while drawing      | the pointer followed no more    |
 // | drawn over three pages                  | all of the page between taken   |
-// | the view scrolled, or the page shown    | drawn on to where the pointer   |
-// | larger, under a pointer that rested for | stands then, whatever the       |
-// | the quiet time                          | engine draws anew               |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -149,7 +205,6 @@ import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 import { MAC_OS } from './actions.ts';
 import { SUBPIXEL } from './layout-testing.ts';
 import {
-  CONTROL_KEY,
   DOUBLE_CLICK,
   MAIN_BUTTON_HELD,
   NO_BUTTON_HELD,
@@ -157,13 +212,14 @@ import {
   SECONDARY_BUTTON_HELD,
   SINGLE_CLICK,
   TRIPLE_CLICK,
-  UNIDENTIFIED_KEY,
 } from './pointer.ts';
 import {
+  DRAGGED_KIND,
+  edgeScroll,
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
-  QUIET_MS,
+  selectAllWords,
   textPieces,
   WORD_CLASS,
 } from './text-layer.ts';
@@ -299,6 +355,58 @@ describe('the text laid over a drawn page', () => {
     });
   });
 
+  it('cuts a word off that reaches beyond the page: found on the page, and not beyond it', async () => {
+    clear();
+    // A word printed over the right edge of the page, as far beyond it
+    // as it lies on it.
+    const reach = 20;
+    const over = word('Over', PAGE.width - reach, 20, 2 * reach);
+    const page = await drawBelow(1, { lines: [{ words: [over], endsBlock: true }] });
+    const span = page.querySelector(`.${WORD_CLASS}`);
+    const origin = page.getBoundingClientRect();
+    const level = origin.top + over.top + over.height / 2;
+    // What lets an engine pass by the words of a page a point does not
+    // fall on, when it is asked what lies there.
+    expect(document.elementFromPoint(origin.right - reach / 2, level)).toBe(span);
+    expect(document.elementFromPoint(origin.right + reach / 2, level)).not.toBe(span);
+    // And nothing of it can be scrolled to.
+    const style = getComputedStyle(span?.parentElement ?? page);
+    expect(style.overflowX).toBe('clip');
+    expect(style.overflowY).toBe('clip');
+  });
+
+  it('selects all the words of the pages within an element, and no others', async () => {
+    const within = document.createElement('div');
+    clear();
+    document.body.append(within);
+    try {
+      within.append(await drawBelow(1), await drawBelow(1, { lines: [] }), await drawBelow(1));
+      await drawBelow(1);
+      expect(selectAllWords(within)).toBe(true);
+      expect(window.getSelection()?.toString()).toMatch(
+        /^Invoice 4711\nTotal\n\nEUR\s+Invoice 4711\nTotal\n\nEUR$/u,
+      );
+    } finally {
+      clear();
+      within.remove();
+    }
+  });
+
+  it('selects nothing where there is no word, and leaves what is selected', async () => {
+    clear();
+    const page = await drawBelow(1, { lines: [] });
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      expect(selectAllWords(page)).toBe(false);
+      expect(window.getSelection()?.toString()).toBe(beside.textContent);
+    } finally {
+      beside.remove();
+    }
+  });
+
   it('grows every box with the page shown larger', async () => {
     const placed = boxes(await draw(2));
     expect(Math.abs((placed[0]?.left ?? 0) - 40)).toBeLessThan(SUBPIXEL);
@@ -371,6 +479,16 @@ describe('the text laid over a drawn page', () => {
   /** How often a test looks at what is selected while the pointer rests. */
   const RESTS = 5;
 
+  /**
+   * How many frames a test lets pass for what moved the pages to be told
+   * of and the selection to be drawn after it, and to see that nothing
+   * scrolls any more.
+   */
+  const FRAMES_TO_SETTLE = 10;
+
+  /** How far beyond the edge of a view a test holds the pointer, in pixels. */
+  const BEYOND_THE_EDGE = 50;
+
   /** How high a test makes the document so that it scrolls, in pixels. */
   const SCROLLING_HEIGHT = 4000;
 
@@ -378,12 +496,6 @@ describe('the text laid over a drawn page', () => {
   async function selected(): Promise<string> {
     await new Promise((frame) => requestAnimationFrame(frame));
     return window.getSelection()?.toString() ?? '';
-  }
-
-  /** Lets the quiet time pass, and a while more: nothing is put right then. */
-  async function quiet(): Promise<void> {
-    await new Promise((passed) => setTimeout(passed, QUIET_MS + REST_MS));
-    await selected();
   }
 
   /**
@@ -444,8 +556,8 @@ describe('the text laid over a drawn page', () => {
   /** How high the toolbar above the view of a test is, in pixels. */
   const TOOLBAR_HEIGHT = 40;
   /**
-   * Within how long a selection is to have grown as an engine scrolls the
-   * view on, in milliseconds: engines scroll at different speeds.
+   * Within how long a selection is to have grown as the view is scrolled
+   * on, in milliseconds.
    */
   const GROWS_WITHIN_MS = 5000;
   // Beside the page to its right, level with its second line; and further
@@ -475,6 +587,17 @@ describe('the text laid over a drawn page', () => {
       clientY: origin.top + point.y,
       buttons,
     });
+
+  /** A press of the main button as an engine tells of it: one that can be kept from it. */
+  const pressAt = (init: MouseEventInit): MouseEvent =>
+    new MouseEvent('mousedown', { ...init, cancelable: true });
+
+  /** Lets as many frames pass as `count` says. */
+  async function frames(count: number): Promise<void> {
+    for (let passed = 0; passed < count; passed += 1) {
+      await new Promise((frame) => requestAnimationFrame(frame));
+    }
+  }
 
   it('ends a selection drawn a little past a word with that word', async () => {
     const drawn = await drawSelection(IN_INVOICE, [BETWEEN_THE_WORDS]);
@@ -572,7 +695,7 @@ describe('the text laid over a drawn page', () => {
     },
   );
 
-  it('leaves a press on a page without words to the engine', async () => {
+  it('selects nothing with a press on a page without words, kept from the engine', async () => {
     clear();
     const page = await drawBelow(1, { lines: [] });
     const beside = document.createElement('p');
@@ -581,11 +704,11 @@ describe('the text laid over a drawn page', () => {
     try {
       window.getSelection()?.selectAllChildren(beside);
       const at = mouseOver(page.getBoundingClientRect());
-      page.firstElementChild?.dispatchEvent(
-        new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)),
-      );
+      const press = pressAt(at(IN_INVOICE, MAIN_BUTTON_HELD));
+      page.firstElementChild?.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
       window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
-      expect(await selected()).toBe(beside.textContent);
+      expect(await selected()).toBe('');
     } finally {
       beside.remove();
     }
@@ -768,8 +891,8 @@ describe('the text laid over a drawn page', () => {
     // system open: a modifier pressed changes nothing of it, nor a key
     // the engine cannot tell.
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: CONTROL_KEY }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: UNIDENTIFIED_KEY }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified' }));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
     // Everything selected with the keys then stays selected.
@@ -827,8 +950,11 @@ describe('the text laid over a drawn page', () => {
       expect(before).toContain(longWord(LATER_LONG_LINE - 1));
       expect(before).not.toContain(longWord(LATER_LONG_LINE + 1));
       // The view scrolled on by some lines under the pointer, which rests:
-      // it stands over the line that has come to lie under it.
+      // it stands over the line that has come to lie under it. The scroll
+      // is told of with the next frame, and the selection drawn before the
+      // one after.
       window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
+      await selected();
       const after = await selected();
       expect(after).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
       expect(after).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
@@ -888,7 +1014,7 @@ describe('the text laid over a drawn page', () => {
     expect(await selected()).toBe(all);
   });
 
-  it('puts a selection right over what a command selects, and no more once the pointer rested for the quiet time', async () => {
+  it('leaves what a command selects while drawing, until the pointer is told of elsewhere', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
@@ -899,11 +1025,7 @@ describe('the text laid over a drawn page', () => {
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     const before = await selected();
     expect(before).toMatch(/ice 4\d{0,2}$/u);
-    // The pointer just told of: not told apart from what an engine draws.
-    window.getSelection()?.selectAllChildren(page);
-    expect(await selected()).toBe(before);
-    // Rested for the quiet time: what a command selects then stays.
-    await quiet();
+    // The pointer rests: what a command selects stays.
     window.getSelection()?.selectAllChildren(page);
     const all = await selected();
     expect(all).toContain('EUR');
@@ -915,7 +1037,7 @@ describe('the text laid over a drawn page', () => {
     expect(after).not.toContain('EUR');
   });
 
-  it('draws a selection on over what a command selected as the view scrolls after the quiet time', async () => {
+  it('draws a selection on over what a command selected as the view scrolls', async () => {
     clear();
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
     const first = page.querySelector(`.${WORD_CLASS}`);
@@ -926,12 +1048,11 @@ describe('the text laid over a drawn page', () => {
     try {
       first.dispatchEvent(new MouseEvent('mousedown', at(IN_FIRST_LONG_WORD, MAIN_BUTTON_HELD)));
       window.dispatchEvent(new MouseEvent('mousemove', at(IN_LATER_LONG_WORD, MAIN_BUTTON_HELD)));
-      await quiet();
+      await selected();
       window.getSelection()?.selectAllChildren(page);
       expect(await selected()).toContain(longWord(LONG_LINES - 1));
-      // The pages move under the pointer: nothing tells whether the button
-      // is still held. The scroll is told of with the next frame, and the
-      // selection put right before the one after.
+      // The pages move under the pointer. The scroll is told of with the
+      // next frame, and the selection drawn before the one after.
       window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
       await selected();
       const drawn = await selected();
@@ -942,7 +1063,7 @@ describe('the text laid over a drawn page', () => {
     }
   });
 
-  it('leaves what a command selected as the button is let go where the pointer rested for the quiet time', async () => {
+  it('leaves what a command selected as the button is let go where the pointer was told of last', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
@@ -951,7 +1072,7 @@ describe('the text laid over a drawn page', () => {
     const at = mouseOver(page.getBoundingClientRect());
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
-    await quiet();
+    await selected();
     window.getSelection()?.selectAllChildren(page);
     const all = await selected();
     window.dispatchEvent(new MouseEvent('mouseup', at(IN_4711, NO_BUTTON_HELD)));
@@ -959,7 +1080,7 @@ describe('the text laid over a drawn page', () => {
     expect(all).toContain('EUR');
   });
 
-  it('draws a selection on to where the button is let go elsewhere after the quiet time', async () => {
+  it('draws a selection on to where the button is let go elsewhere', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
@@ -968,14 +1089,14 @@ describe('the text laid over a drawn page', () => {
     const at = mouseOver(page.getBoundingClientRect());
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
-    await quiet();
+    await selected();
     window.dispatchEvent(new MouseEvent('mouseup', at(IN_TOTAL, NO_BUTTON_HELD)));
     const drawn = await selected();
     expect(drawn).toContain('4711');
     expect(drawn).toMatch(/\nTo\w{0,3}$/u);
   });
 
-  it('leaves a selection as the view scrolling drew it on as the button is let go after the quiet time', async () => {
+  it('leaves a selection as the view scrolling drew it on as the button is let go', async () => {
     clear();
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
     page.classList.add(PAGE_OF_THE_TEST);
@@ -994,7 +1115,7 @@ describe('the text laid over a drawn page', () => {
     try {
       await selected();
       window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
-      await quiet();
+      await frames(FRAMES_TO_SETTLE);
       const drawn = await selected();
       expect(drawn).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
       expect(drawn).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
@@ -1009,7 +1130,7 @@ describe('the text laid over a drawn page', () => {
     }
   });
 
-  it('leaves a selection as the page shown larger drew it on as the button is let go after the quiet time', async () => {
+  it('leaves a selection as the page shown larger drew it on as the button is let go', async () => {
     clear();
     const shown = $state({ text: LONG_TEXT, scale: 1 });
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT, shown);
@@ -1030,7 +1151,7 @@ describe('the text laid over a drawn page', () => {
       page.style.width = `${String(PAGE.width * ZOOMED)}px`;
       page.style.height = `${String(LONG_HEIGHT * ZOOMED)}px`;
       flushSync();
-      await quiet();
+      await frames(FRAMES_TO_SETTLE);
       const drawn = await selected();
       expect(drawn).toContain(longWord(LONG_LINE_THERE_ZOOMED - 1));
       expect(drawn).not.toContain(longWord(LONG_LINE_THERE_ZOOMED + 1));
@@ -1054,75 +1175,18 @@ describe('the text laid over a drawn page', () => {
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
-    // Pressed anew beside the page: the button held was let go untold.
-    document.body.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
-    window.getSelection()?.selectAllChildren(page);
-    const all = await selected();
-    expect(all).toContain('EUR');
-    expect(await selected()).toBe(all);
-  });
-
-  it('draws a selection on as the view scrolls under a pointer that rested for the quiet time', async () => {
-    clear();
-    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
-    page.classList.add(PAGE_OF_THE_TEST);
-    const path = [IN_LATER_LONG_WORD];
-    await commands.pointerDrag(
-      `.${PAGE_OF_THE_TEST}`,
-      IN_FIRST_LONG_WORD,
-      path,
-      SINGLE_CLICK,
-      false,
-      true,
-    );
+    // Pressed anew on what holds no page: the button held was let go
+    // untold.
+    const beside = document.createElement('p');
+    document.body.append(beside);
     try {
-      const before = await selected();
-      expect(before).toContain(longWord(LATER_LONG_LINE - 1));
-      await quiet();
-      // Put right again from then, and drawn on to the line come to lie
-      // under the pointer, whatever an engine draws by itself.
-      window.scrollTo(0, SCROLLED_LINES * LONG_LINE_PITCH);
-      for (let rests = 0; rests < RESTS; rests += 1) {
-        await new Promise((rested) => setTimeout(rested, REST_MS));
-        const drawn = await selected();
-        expect(drawn).toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES - 1));
-        expect(drawn).not.toContain(longWord(LATER_LONG_LINE + SCROLLED_LINES + 1));
-      }
+      beside.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
+      window.getSelection()?.selectAllChildren(page);
+      const all = await selected();
+      expect(all).toContain('EUR');
+      expect(await selected()).toBe(all);
     } finally {
-      await commands.pointerRelease();
-      window.scrollTo(0, 0);
-    }
-  });
-
-  it('draws a selection on as the page is shown larger under a pointer that rested for the quiet time', async () => {
-    clear();
-    const shown = $state({ text: LONG_TEXT, scale: 1 });
-    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT, shown);
-    page.classList.add(PAGE_OF_THE_TEST);
-    const path = [IN_LATER_LONG_WORD, RIGHT_OF_LATER_LONG_WORD];
-    await commands.pointerDrag(
-      `.${PAGE_OF_THE_TEST}`,
-      IN_FIRST_LONG_WORD,
-      path,
-      SINGLE_CLICK,
-      false,
-      true,
-    );
-    try {
-      expect(await selected()).toContain(longWord(LATER_LONG_LINE));
-      await quiet();
-      shown.scale = ZOOMED;
-      page.style.width = `${String(PAGE.width * ZOOMED)}px`;
-      page.style.height = `${String(LONG_HEIGHT * ZOOMED)}px`;
-      flushSync();
-      for (let rests = 0; rests < RESTS; rests += 1) {
-        await new Promise((rested) => setTimeout(rested, REST_MS));
-        const drawn = await selected();
-        expect(drawn).toContain(longWord(LONG_LINE_THERE_ZOOMED - 1));
-        expect(drawn).not.toContain(longWord(LONG_LINE_THERE_ZOOMED + 1));
-      }
-    } finally {
-      await commands.pointerRelease();
+      beside.remove();
     }
   });
 
@@ -1162,7 +1226,7 @@ describe('the text laid over a drawn page', () => {
     expect(await selected()).toBe('');
   });
 
-  it('leaves a selection begun beside the pages as it was with Shift held and a word pressed', async () => {
+  it('draws a selection as without Shift from a word pressed with it held, what is selected begun beside the pages', async () => {
     const page = await draw(1);
     const first = page.querySelector(`.${WORD_CLASS}`);
     if (first === null) {
@@ -1178,7 +1242,7 @@ describe('the text laid over a drawn page', () => {
         new MouseEvent('mousedown', { ...at(IN_INVOICE, MAIN_BUTTON_HELD), shiftKey: true }),
       );
       window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
-      expect(await selected()).toBe(beside.textContent);
+      expect(await selected()).toMatch(/^\w*ice 4\d{0,2}$/u);
     } finally {
       beside.remove();
     }
@@ -1364,7 +1428,7 @@ describe('the text laid over a drawn page', () => {
     }
   });
 
-  it('lets a selection grow with what the engine scrolls into view under a pointer held below the window', async () => {
+  it('scrolls the view on under a pointer held below the window, the selection growing with what comes into view', async () => {
     clear();
     const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
     page.classList.add(PAGE_OF_THE_TEST);
@@ -1511,5 +1575,605 @@ describe('the text laid over a drawn page', () => {
         );
       }
     });
+  });
+  it('keeps a press on the layer from the engine, but not one within selected text or one that asks for a menu', async () => {
+    const page = await draw(1);
+    const [first, second] = page.querySelectorAll(`.${WORD_CLASS}`);
+    if (first === undefined || second === undefined) {
+      throw new Error('the page of the test has too few words');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    const onWord = pressAt(at(IN_INVOICE, MAIN_BUTTON_HELD));
+    first.dispatchEvent(onWord);
+    expect(onWord.defaultPrevented).toBe(true);
+    window.dispatchEvent(new MouseEvent('mousemove', at(RIGHT_OF_FIRST_LINE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mouseup', at(RIGHT_OF_FIRST_LINE, NO_BUTTON_HELD)));
+    expect(await selected()).toMatch(/ice 4711$/u);
+    const within = pressAt(at(IN_4711, MAIN_BUTTON_HELD));
+    second.dispatchEvent(within);
+    expect(within.defaultPrevented).toBe(false);
+    window.dispatchEvent(new MouseEvent('mouseup', at(IN_4711, NO_BUTTON_HELD)));
+    const menu = pressAt({ ...at(IN_INVOICE, BOTH_HELD), button: SECONDARY_BUTTON });
+    first.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(false);
+    const onPaper = pressAt(at(BELOW_THE_TEXT, MAIN_BUTTON_HELD));
+    page.firstElementChild?.dispatchEvent(onPaper);
+    expect(onPaper.defaultPrevented).toBe(true);
+  });
+
+  it('gives the focus to the view around a page pressed, asked not to scroll for it', async () => {
+    const view = document.createElement('div');
+    view.tabIndex = 0;
+    clear();
+    document.body.append(view);
+    const focused = vi.spyOn(view, 'focus');
+    try {
+      const page = await drawBelow(1);
+      view.append(page);
+      const at = mouseOver(page.getBoundingClientRect());
+      page.firstElementChild?.dispatchEvent(pressAt(at(BELOW_THE_TEXT, MAIN_BUTTON_HELD)));
+      expect(document.activeElement).toBe(view);
+      expect(focused).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focused.mockRestore();
+      view.remove();
+    }
+  });
+
+  it('takes the focus from a field as a page is pressed that nothing around takes the focus', async () => {
+    const page = await draw(1);
+    const field = document.createElement('input');
+    document.body.append(field);
+    try {
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      const at = mouseOver(page.getBoundingClientRect());
+      page.firstElementChild?.dispatchEvent(pressAt(at(BELOW_THE_TEXT, MAIN_BUTTON_HELD)));
+      expect(document.activeElement).not.toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
+
+  /** A point below the window, from the corner of a page at `origin`. */
+  const belowTheWindow = (origin: DOMRect): ElementPoint => ({
+    x: IN_FIRST_LONG_WORD.x,
+    y: window.innerHeight + BEYOND_THE_EDGE - origin.top,
+  });
+
+  /**
+   * Presses the first word of the long page and holds the pointer below
+   * the window until the view has scrolled on, the button left held for
+   * the test to let go. With the pointer itself: once a view has scrolled,
+   * an engine tells of a pointer that rests over the page as moved, with
+   * the buttons it holds, which would end a selection drawn by events of
+   * the test alone.
+   */
+  async function scrollBelowTheWindow(): Promise<void> {
+    clear();
+    const page = await drawBelow(1, LONG_TEXT, LONG_HEIGHT);
+    page.classList.add(PAGE_OF_THE_TEST);
+    const path = [IN_LATER_LONG_WORD, belowTheWindow(page.getBoundingClientRect())];
+    await commands.pointerDrag(
+      `.${PAGE_OF_THE_TEST}`,
+      IN_FIRST_LONG_WORD,
+      path,
+      SINGLE_CLICK,
+      false,
+      true,
+    );
+    await expect
+      .poll(() => window.scrollY, { timeout: GROWS_WITHIN_MS })
+      .toBeGreaterThan(LONG_LINE_PITCH);
+  }
+
+  /** Whether the document scrolls on over the frames a test lets pass. */
+  async function scrollsOn(): Promise<boolean> {
+    await frames(FRAMES_TO_SETTLE);
+    const from = window.scrollY;
+    await frames(FRAMES_TO_SETTLE);
+    return window.scrollY !== from;
+  }
+
+  it('scrolls the view on under a pointer held below the window, and no further once it is back within', async () => {
+    try {
+      await scrollBelowTheWindow();
+      // The line the lower edge of the window lay on at first has come
+      // into view, and is selected with those before it.
+      const shownAtFirst = Math.floor(window.innerHeight / LONG_LINE_PITCH);
+      await expect.poll(selected, { timeout: GROWS_WITHIN_MS }).toContain(longWord(shownAtFirst));
+      expect(await scrollsOn()).toBe(true);
+      // Back onto the page, to the middle of what the window shows of it:
+      // still within the window, however far the view scrolls on until
+      // the pointer is there.
+      const within = { x: IN_FIRST_LONG_WORD.x, y: window.scrollY + window.innerHeight / 2 };
+      await commands.pointerMove(`.${PAGE_OF_THE_TEST}`, within);
+      expect(await scrollsOn()).toBe(false);
+    } finally {
+      await commands.pointerRelease();
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it.each([
+    ['the pointer moves with no button held', () => new MouseEvent('mousemove')],
+    ['a key is pressed that is no modifier', () => new KeyboardEvent('keydown', { key: 'Escape' })],
+    ['a context menu is asked for', () => new MouseEvent('contextmenu')],
+    ['the window is left', () => new Event('blur')],
+    ['the button is told of as let go', () => new MouseEvent('mouseup')],
+  ])('scrolls the view no further under a pointer below the window once %s', async (_, told) => {
+    try {
+      await scrollBelowTheWindow();
+      window.dispatchEvent(told());
+      expect(await scrollsOn()).toBe(false);
+    } finally {
+      await commands.pointerRelease();
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it('scrolls the view no further once the button of the pointer itself is let go below the window', async () => {
+    let held = true;
+    try {
+      await scrollBelowTheWindow();
+      await commands.pointerRelease();
+      held = false;
+      expect(await scrollsOn()).toBe(false);
+    } finally {
+      if (held) {
+        await commands.pointerRelease();
+      }
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it('puts a selection back that is taken away as the button is let go, as an engine does at times', async () => {
+    const page = await draw(1);
+    const first = page.querySelector(`.${WORD_CLASS}`);
+    if (first === null) {
+      throw new Error('the page of the test has no word');
+    }
+    const at = mouseOver(page.getBoundingClientRect());
+    first.dispatchEvent(pressAt(at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+    const drawn = await selected();
+    expect(drawn).toMatch(/ice 4\d{0,2}$/u);
+    window.dispatchEvent(new MouseEvent('mouseup', at(IN_4711, NO_BUTTON_HELD)));
+    window.getSelection()?.removeAllRanges();
+    expect(await selected()).toBe(drawn);
+    // Taken away later, as by a command: left so.
+    window.getSelection()?.removeAllRanges();
+    expect(await selected()).toBe('');
+  });
+
+  it('scrolls a view sideways under a pointer held beside it, and not the document', async () => {
+    const view = document.createElement('div');
+    view.style.overflow = 'auto';
+    view.style.width = `${String(PAGE.width / 2)}px`;
+    clear();
+    document.body.append(view);
+    try {
+      const page = await drawBelow(1);
+      view.append(page);
+      const first = page.querySelector(`.${WORD_CLASS}`);
+      if (first === null) {
+        throw new Error('the page of the test has no word');
+      }
+      const at = mouseOver(page.getBoundingClientRect());
+      first.dispatchEvent(pressAt(at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(
+        new MouseEvent(
+          'mousemove',
+          at({ x: PAGE.width / 2 + BEYOND_THE_EDGE, y: IN_INVOICE.y }, MAIN_BUTTON_HELD),
+        ),
+      );
+      await expect.poll(() => view.scrollLeft, { timeout: GROWS_WITHIN_MS }).toBeGreaterThan(0);
+      expect(view.scrollTop).toBe(0);
+      expect(window.scrollX).toBe(0);
+      expect(window.scrollY).toBe(0);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      view.remove();
+    }
+  });
+
+  it('asks no more of a view at its end under a pointer held below it', async () => {
+    const view = document.createElement('div');
+    view.style.overflow = 'auto';
+    view.style.height = `${String(PAGE.height / 2)}px`;
+    clear();
+    document.body.append(view);
+    const asked = vi.spyOn(view, 'scrollBy');
+    try {
+      const page = await drawBelow(1);
+      view.append(page);
+      view.scrollTop = PAGE.height;
+      const atItsEnd = view.scrollTop;
+      expect(atItsEnd).toBeGreaterThan(0);
+      const at = mouseOver(page.getBoundingClientRect());
+      page.firstElementChild?.dispatchEvent(pressAt(at(BELOW_THE_TEXT, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(
+        new MouseEvent(
+          'mousemove',
+          at({ x: BELOW_THE_TEXT.x, y: PAGE.height + BEYOND_THE_EDGE }, MAIN_BUTTON_HELD),
+        ),
+      );
+      await expect.poll(() => asked.mock.calls.length, { timeout: GROWS_WITHIN_MS }).toBe(1);
+      await frames(FRAMES_TO_SETTLE);
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(view.scrollTop).toBe(atItsEnd);
+    } finally {
+      asked.mockRestore();
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      view.remove();
+    }
+  });
+
+  // When the frames of a test that draws them by hand are drawn, as frames
+  // tell the time, in milliseconds: the first, how long after it the next,
+  // and how long the view of the test then stands at its end.
+  const FIRST_FRAME_AT = 1000;
+  const FRAME_MS = 16;
+  const STOOD_MS = 5000;
+
+  it('scrolls a view on by the time of a frame once it is scrolled back from its end, not by the time it stood there', async () => {
+    const view = document.createElement('div');
+    view.style.overflow = 'auto';
+    view.style.height = `${String(PAGE.height / 2)}px`;
+    clear();
+    document.body.append(view);
+    const page = await drawBelow(1);
+    view.append(page);
+    view.scrollTop = PAGE.height;
+    // The frames are drawn by hand from here, each at a time the test names.
+    const waiting: FrameRequestCallback[] = [];
+    const frame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((drawn) => waiting.push(drawn));
+    const drawFrame = (now: number): void => {
+      for (const drawn of waiting.splice(0)) {
+        drawn(now);
+      }
+    };
+    const asked = vi.spyOn(view, 'scrollBy');
+    try {
+      const at = mouseOver(page.getBoundingClientRect());
+      page.firstElementChild?.dispatchEvent(pressAt(at(BELOW_THE_TEXT, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(
+        new MouseEvent(
+          'mousemove',
+          at({ x: BELOW_THE_TEXT.x, y: PAGE.height + BEYOND_THE_EDGE }, MAIN_BUTTON_HELD),
+        ),
+      );
+      // No time has passed with the first frame; with the second the view
+      // is asked to scroll, and stays at its end.
+      drawFrame(FIRST_FRAME_AT);
+      expect(asked).not.toHaveBeenCalled();
+      drawFrame(FIRST_FRAME_AT + FRAME_MS);
+      expect(asked).toHaveBeenCalledTimes(1);
+      // Scrolled back much later, as by the wheel: told of with a frame,
+      // and scrolled on with the one after, by the time between the two.
+      view.scrollTop = 0;
+      view.dispatchEvent(new Event('scroll'));
+      drawFrame(FIRST_FRAME_AT + STOOD_MS);
+      expect(asked).toHaveBeenCalledTimes(1);
+      drawFrame(FIRST_FRAME_AT + STOOD_MS + FRAME_MS);
+      expect(asked).toHaveBeenLastCalledWith({
+        left: 0,
+        top: Math.trunc(edgeScroll(BEYOND_THE_EDGE, FRAME_MS)),
+        behavior: 'instant',
+      });
+    } finally {
+      asked.mockRestore();
+      frame.mockRestore();
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      view.remove();
+    }
+  });
+
+  it('draws a selection from between two pages, from the place nearest to the press', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    // As near to the one page as to the other: begun at the end of the
+    // upper.
+    const drawn = await drawOver(page, BELOW_THE_PAGE, [onNextPage(IN_TOTAL)]);
+    expect(drawn).toMatch(/^\s+Invoice 4711\nTo\w*$/u);
+  });
+
+  it('keeps a press beside a page from the engine, and draws from the place nearest to it', async () => {
+    const page = await draw(1);
+    const at = mouseOver(page.getBoundingClientRect());
+    const press = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+    document.body.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    // Level with the second line, right of it: from its end.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toMatch(/^\w*ice 4711\nTotal$/u);
+  });
+
+  it('selects nothing with a press beside a page without words, the only one', async () => {
+    clear();
+    const page = await drawBelow(1, { lines: [] });
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      const at = mouseOver(page.getBoundingClientRect());
+      const press = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      document.body.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      expect(await selected()).toBe('');
+    } finally {
+      beside.remove();
+    }
+  });
+
+  it('leaves a press to the engine on what the view lies in, on what holds no page, or as a menu is asked for', async () => {
+    const view = document.createElement('div');
+    view.style.overflow = 'auto';
+    const beside = document.createElement('p');
+    clear();
+    document.body.append(view, beside);
+    try {
+      const page = await drawBelow(1);
+      view.append(page);
+      const at = mouseOver(page.getBoundingClientRect());
+      const around = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      document.body.dispatchEvent(around);
+      expect(around.defaultPrevented).toBe(false);
+      const elsewhere = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      beside.dispatchEvent(elsewhere);
+      expect(elsewhere.defaultPrevented).toBe(false);
+      const menu = pressAt({ ...at(RIGHT_OF_THE_PAGE, BOTH_HELD), button: SECONDARY_BUTTON });
+      view.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false);
+      // Within the view, on what the pages lie in: kept from it.
+      const within = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      view.dispatchEvent(within);
+      expect(within.defaultPrevented).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      view.remove();
+      beside.remove();
+    }
+  });
+
+  it('takes no press beside a page that was kept from the engine by what heard it before', async () => {
+    const page = await draw(1);
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    const taken = new AbortController();
+    document.body.addEventListener(
+      'mousedown',
+      (event) => {
+        event.preventDefault();
+      },
+      { signal: taken.signal },
+    );
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      const at = mouseOver(page.getBoundingClientRect());
+      document.body.dispatchEvent(pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      expect(await selected()).toBe(beside.textContent);
+    } finally {
+      taken.abort();
+      beside.remove();
+    }
+  });
+
+  /**
+   * Two views that scroll, laid in the same place as the panels of tabs
+   * are, a page of the text of the tests in each: the page of the first
+   * laid first, the second view seen over it. The first is made unseen and
+   * out of reach by `hide`.
+   */
+  async function twoViews(): Promise<{
+    first: HTMLElement;
+    second: HTMLElement;
+    page: HTMLElement;
+    hide: () => void;
+    remove: () => void;
+  }> {
+    const cell = document.createElement('div');
+    cell.style.display = 'grid';
+    const first = document.createElement('div');
+    const second = document.createElement('div');
+    for (const view of [first, second]) {
+      view.style.overflow = 'auto';
+      view.style.gridArea = '1 / 1';
+    }
+    clear();
+    cell.append(first, second);
+    document.body.append(cell);
+    first.append(await drawBelow(1));
+    const page = await drawBelow(1);
+    // In the very place of the page of the first view.
+    page.style.marginTop = '0';
+    second.append(page);
+    return {
+      first,
+      second,
+      page,
+      hide: () => {
+        first.style.visibility = 'hidden';
+        first.inert = true;
+      },
+      remove: () => {
+        cell.remove();
+      },
+    };
+  }
+
+  it('draws a selection in the page of its view, the page of an unseen view lying in the same place', async () => {
+    const views = await twoViews();
+    views.hide();
+    try {
+      const first = views.page.querySelector(`.${WORD_CLASS}`);
+      if (first === null) {
+        throw new Error('the page of the test has no word');
+      }
+      const at = mouseOver(views.page.getBoundingClientRect());
+      first.dispatchEvent(pressAt(at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, MAIN_BUTTON_HELD)));
+      expect(await selected()).toMatch(/^\w*ice 4711\nTo\w*$/u);
+      const selection = window.getSelection();
+      expect(views.second.contains(selection?.anchorNode ?? null)).toBe(true);
+      expect(views.second.contains(selection?.focusNode ?? null)).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      views.remove();
+    }
+  });
+
+  it('keeps a press beside the page of a view from the engine, the page of an unseen view lying in the same place', async () => {
+    const views = await twoViews();
+    views.hide();
+    try {
+      const at = mouseOver(views.page.getBoundingClientRect());
+      const press = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      views.second.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+      expect(await selected()).toMatch(/^\w*ice 4711\nTotal$/u);
+      const selection = window.getSelection();
+      expect(views.second.contains(selection?.anchorNode ?? null)).toBe(true);
+      expect(views.second.contains(selection?.focusNode ?? null)).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      views.remove();
+    }
+  });
+
+  it('draws a selection as without Shift from a word pressed with it held, what is selected begun in an unseen view', async () => {
+    const views = await twoViews();
+    try {
+      // Selected in the first view while it is seen, as before another
+      // tab is shown.
+      const before = views.first.querySelector(`.${WORD_CLASS}`);
+      const first = views.page.querySelector(`.${WORD_CLASS}`);
+      if (before === null || first === null) {
+        throw new Error('the pages of the test have no word');
+      }
+      window.getSelection()?.selectAllChildren(before);
+      views.hide();
+      expect(views.first.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+      const at = mouseOver(views.page.getBoundingClientRect());
+      first.dispatchEvent(pressAt({ ...at(IN_INVOICE, MAIN_BUTTON_HELD), shiftKey: true }));
+      window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
+      expect(await selected()).toMatch(/^\w*ice 4\d{0,2}$/u);
+      expect(views.second.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      views.remove();
+    }
+  });
+
+  /**
+   * Selects the first line of a page of its own, presses within its second
+   * word where `grip`, as to drag it, and then selects on to the next
+   * line, as an engine does at times before it begins to drag: the page,
+   * and what was selected at first.
+   */
+  async function changedAfterGrip(grip: boolean): Promise<{ page: HTMLElement; before: string }> {
+    const page = await draw(1);
+    const [first, second, third] = page.querySelectorAll(`.${WORD_CLASS}`);
+    const from = first?.firstChild ?? null;
+    const to = second?.firstChild ?? null;
+    const further = third?.firstChild ?? null;
+    if (second === undefined || from === null || to === null || further === null) {
+      throw new Error('the page of the test has too few words');
+    }
+    const selection = window.getSelection();
+    selection?.setBaseAndExtent(from, 0, to, to.textContent?.length ?? 0);
+    const before = selection?.toString() ?? '';
+    if (grip) {
+      const at = mouseOver(page.getBoundingClientRect());
+      const press = pressAt(at(IN_4711, MAIN_BUTTON_HELD));
+      second.dispatchEvent(press);
+      // Within what is selected: left to the engine.
+      expect(press.defaultPrevented).toBe(false);
+    }
+    selection?.setBaseAndExtent(from, 0, further, 2);
+    expect(selection?.toString()).not.toBe(before);
+    return { page, before };
+  }
+
+  /** A drag that begins on the layer of `page`, as an engine tells of it; and what it carries. */
+  function dragFrom(page: HTMLElement): { begun: DragEvent; carried: DataTransfer } {
+    const carried = new DataTransfer();
+    const begun = new DragEvent('dragstart', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: carried,
+    });
+    page.firstElementChild?.dispatchEvent(begun);
+    return { begun, carried };
+  }
+
+  it('drags the text selected at a grip as plain text, selected again as it was', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    expect(before).toBe('Invoice 4711');
+    const { begun, carried } = dragFrom(page);
+    expect(begun.defaultPrevented).toBe(false);
+    expect(window.getSelection()?.toString()).toBe(before);
+    expect(carried.getData(DRAGGED_KIND)).toBe(before);
+  });
+
+  it('selects again what was gripped as the pointer moves on, before the next frame and through the drag', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    // Selected on by the engine as the pointer moves, before the drag.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(before);
+    // And on through the drag, which tells the layer of itself.
+    dragFrom(page);
+    const layer = page.firstElementChild;
+    const [first] = page.querySelectorAll(`.${WORD_CLASS}`);
+    window.getSelection()?.selectAllChildren(first ?? page);
+    layer?.dispatchEvent(new DragEvent('drag', { bubbles: true }));
+    expect(await selected()).toBe(before);
+    // Once the drag has ended, what is selected is left as it is.
+    layer?.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+    window.getSelection()?.selectAllChildren(first ?? page);
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, NO_BUTTON_HELD)));
+    expect(await selected()).toBe('Invoice');
+  });
+
+  it('grips no more once the pointer moves with no button held, and leaves what is selected', async () => {
+    const { page, before } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    // The button was let go where no event told of it.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_TOTAL, NO_BUTTON_HELD)));
+    const left = await selected();
+    expect(left).not.toBe(before);
+    // Nor is it selected again as the pointer moves on, a button held.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toBe(left);
+    expect(dragFrom(page).begun.defaultPrevented).toBe(true);
+  });
+
+  it('refuses a drag of the layer that begins without a grip, and leaves what is selected', async () => {
+    const { page, before } = await changedAfterGrip(false);
+    const { begun, carried } = dragFrom(page);
+    expect(begun.defaultPrevented).toBe(true);
+    expect(carried.getData(DRAGGED_KIND)).toBe('');
+    expect(window.getSelection()?.toString()).not.toBe(before);
+  });
+
+  it('selects nothing but the place let go at after a grip, and refuses a drag that begins then', async () => {
+    const { page } = await changedAfterGrip(true);
+    const at = mouseOver(page.getBoundingClientRect());
+    window.dispatchEvent(new MouseEvent('mouseup', at(IN_4711, NO_BUTTON_HELD)));
+    expect(window.getSelection()?.toString()).toBe('');
+    expect(page.contains(window.getSelection()?.anchorNode ?? null)).toBe(true);
+    expect(dragFrom(page).begun.defaultPrevented).toBe(true);
+  });
+
+  it('lets its layer be dragged', async () => {
+    const layer = (await draw(1)).firstElementChild;
+    expect(layer instanceof HTMLElement && layer.draggable).toBe(true);
   });
 });

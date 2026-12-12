@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { type DialogSize, GRIPS, type Grip, sizeAt } from './dialog-size.ts';
   import Note from './Note.svelte';
   import { MAIN_BUTTON } from './pointer.ts';
+  import { KEY } from './keys.ts';
 
   /** What every dialog is given. */
   interface Common {
@@ -182,7 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Escape ends a drag wherever the focus is and leaves the dialog open: the
   // size goes back to where the drag began.
   function onwindowkeydown(event: KeyboardEvent): void {
-    if (drag !== undefined && event.key === 'Escape') {
+    if (drag !== undefined && event.key === KEY.Escape) {
       event.preventDefault();
       event.stopPropagation();
       drag = undefined;
@@ -264,7 +265,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   aria-labelledby={titleId}
   class:dialog--panes={form === 'panes'}
   onkeydown={(event: KeyboardEvent) => {
-    if (event.key === 'Enter' && event.target === dialog && onenter !== undefined && !held) {
+    if (event.key === KEY.Enter && event.target === dialog && onenter !== undefined && !held) {
       event.preventDefault();
       onenter();
     }

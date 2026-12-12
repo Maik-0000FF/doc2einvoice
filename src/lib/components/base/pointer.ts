@@ -3,8 +3,7 @@
 
 // The buttons of a pointer, as `PointerEvent.button` and `MouseEvent.button`
 // count them: what drags, pages and clicks, and what asks for a context menu;
-// how its events count the buttons held and the presses in a row; and the
-// keys held along with a press, as an event of the keyboard names them.
+// and how its events count the buttons held and the presses in a row.
 
 /** The main button, usually the left: it drags, pages and clicks. */
 export const MAIN_BUTTON = 0;
@@ -20,66 +19,6 @@ export const MAIN_BUTTON_HELD = 1;
 
 /** The secondary button among those held. */
 export const SECONDARY_BUTTON_HELD = 2;
-
-/** The key that draws a selection on from where it began. */
-export const SHIFT_KEY = 'Shift';
-
-/** The key held for the commands of a program, on most systems. */
-export const CONTROL_KEY = 'Control';
-
-/**
- * The keys held or switched along with others, every one the standard of
- * the events of a keyboard names: pressed alone, they do nothing by
- * themselves. With the one for the third letters of a key and the locks,
- * which a list of the four common ones would miss.
- */
-const MODIFIER_KEYS: ReadonlySet<string> = new Set([
-  SHIFT_KEY,
-  CONTROL_KEY,
-  'Alt',
-  'AltGraph',
-  'CapsLock',
-  'Fn',
-  'FnLock',
-  'Hyper',
-  'Meta',
-  'NumLock',
-  'ScrollLock',
-  'Super',
-  'Symbol',
-  'SymbolLock',
-]);
-
-/**
- * What an engine names a key it cannot tell: among them a key held along
- * with others, as one engine names the Fn key.
- */
-export const UNIDENTIFIED_KEY = 'Unidentified';
-
-/**
- * Whether `key`, as an event of the keyboard names it, may be held along
- * with others and do nothing by itself: a press of it tells nothing of
- * what the user does with the pointer meanwhile.
- *
- * | Key                                      | May be held along            |
- * | ---------------------------------------- | ---------------------------- |
- * | a modifier the standard names, as Shift, | yes                          |
- * | Meta or Super                            |                              |
- * | one the engine cannot tell               | yes: it may be a modifier,   |
- * |                                          | whatever else engines name   |
- * |                                          | so, as a key an input method |
- * |                                          | takes in one of them         |
- * | a dead key, which begins a letter with   | no: it is typed              |
- * | an accent                                |                              |
- * | a key an input method takes, named so    | no: it is typed              |
- * | `OS`, an old name of the Meta key        | no: no engine the program    |
- * |                                          | runs in names a key so       |
- * | a letter, a digit, Enter, Escape         | no                           |
- * | no name at all                           | no                           |
- */
-export function mayBeHeldAlong(key: string): boolean {
-  return MODIFIER_KEYS.has(key) || key === UNIDENTIFIED_KEY;
-}
 
 /** A press that follows no other: `MouseEvent.detail` of a single click. */
 export const SINGLE_CLICK = 1;

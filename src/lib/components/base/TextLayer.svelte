@@ -25,9 +25,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | selected                             |                                 |
   // | a selection drawn past a word into   | ending with that word, not the  |
   // | empty paper, or drawn back over it   | rest of the page                |
+  // | a word reaching beyond the page      | cut off at its edge             |
+  // | selected text gripped and dragged    | carried as plain text, as an    |
+  // |                                      | element is dragged              |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
   import {
+    LAYER_CLASS,
     MEASURED_SIZE,
     keepSelectionToWords,
     measurerWhenLoaded,
@@ -59,8 +63,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let widthOf = $state<(word: string) => number>();
 </script>
 
+<!-- The layer can be dragged: selected text gripped is dragged as an
+     element is, so that the program says what is carried and what is shown
+     at the pointer (text-layer.ts, PdfView.svelte). -->
 <div
-  class="text-layer"
+  class={LAYER_CLASS}
+  draggable="true"
   {@attach (layer: HTMLElement) => {
     let kept = true;
     void measurerWhenLoaded(getComputedStyle(layer).fontFamily).then((measure) => {
@@ -107,12 +115,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
      set to be passed by out of view (content-visibility): with that, a
      selection stayed drawn after it was taken away, until it was drawn
      over again. That was seen in the program on Linux, whose engine is
-     WebKitGTK; on the other systems it was not tried. */
+     WebKitGTK; on the other systems it was not tried. What reaches beyond
+     the page is cut off instead, and cannot be scrolled to: an engine asked
+     what lies at a point then passes by the words of every page the point
+     does not fall on, where it would look through them all. Its text can be
+     selected although the layer can be dragged: an engine takes what can be
+     dragged as not to be selected, unless it is told otherwise. */
   .text-layer {
     position: absolute;
     inset: 0;
+    overflow: clip;
     font-size: 0;
     line-height: 1;
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   /* A space between two words: kept, as text standing alone between them

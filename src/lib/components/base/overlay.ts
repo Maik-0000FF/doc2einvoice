@@ -5,6 +5,8 @@
 // element it belongs to, and what closes it. Menu, hint and help popover all
 // take both from here, so that each is solved once.
 
+import { KEY } from './keys.ts';
+
 /** A box on the screen, in CSS pixels from the top left of the window. */
 export interface ScreenBox {
   readonly left: number;
@@ -143,7 +145,7 @@ export function closeOnLeave(
   };
   const onkeydown = (event: KeyboardEvent): void => {
     const plain = !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey);
-    if (escape && plain && event.key === 'Escape' && !event.defaultPrevented) {
+    if (escape && plain && event.key === KEY.Escape && !event.defaultPrevented) {
       event.preventDefault();
       event.stopPropagation();
       close({ why: 'escape', back: true });

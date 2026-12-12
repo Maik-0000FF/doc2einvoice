@@ -38,6 +38,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the row with the focus is changed             | frames anew, does not scroll   |
   // | a row without places takes the focus          | no frame, does not scroll      |
   // | a row takes the focus before the pages have a size | scrolls once they have one |
+  //
+  // The text of the pages lies over them (TextLayer.svelte), asked for as a
+  // page first comes near the view. Selecting all of it asks for the rest:
+  //
+  // | What happens                                  | The text                       |
+  // | --------------------------------------------- | ------------------------------ |
+  // | a page comes near the view                    | its words asked for, once      |
+  // | Ctrl and A in the view, or Select All of the  | the words of every page asked  |
+  // | menu of the text                              | for, then all of them selected |
+  // | the same, the words of all pages there        | selected at once               |
+  // | the words of a page cannot be had             | that page left out; asked for  |
+  // |                                               | anew the next time             |
+  // | the pointer pressed in the view, Escape       | nothing selected once the      |
+  // | pressed there, or all asked to be selected    | words of the first ask arrive  |
+  // | anew, before the words arrive                 |                                |
+  // | the focus gone from the view before the words | nothing selected: what is      |
+  // | arrive, as into a field or with the view of   | selected elsewhere stays, and  |
+  // | another tab shown                             | no text of a view not seen is  |
+  // |                                               | selected                       |
+  // | the view without the text of its pages        | nothing selected               |
+  // | no page with words, as a scanned document     | nothing changes                |
+  //
+  // Selected text can be dragged, as into a field. The layer of the text is
+  // unseen, so the engine would show nothing of it at the pointer: what is
+  // dragged is shown as it is printed, cut from the picture of the page.
+  //
+  // | What is dragged                               | Shown at the pointer           |
+  // | --------------------------------------------- | ------------------------------ |
+  // | selected text of a page                       | the print under the selected   |
+  // |                                               | words, as the page shows it,   |
+  // |                                               | where they stood to the press  |
+  // | text selected over several lines              | each line as far as selected,  |
+  // |                                               | nothing of the paper between   |
+  // | a selection reaching beyond the view, or onto | what the view shows of the     |
+  // | other pages                                   | page pressed on                |
+  // | the picture of the page not there yet, or     | as the engine shows it         |
+  // | nothing of the selection in view              |                                |
   import { scrollArea } from './scroll-area.ts';
   import { flushSync, onMount, tick, untrack } from 'svelte';
 
@@ -45,18 +82,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { millisecondsOf } from '#lib/styles/time.ts';
 
   import { hintOf, MAC_OS, type Say } from './actions.ts';
+  import { KEY } from './keys.ts';
   import Button from './Button.svelte';
   import Menu from './Menu.svelte';
   import Note from './Note.svelte';
   import { whenDensityChanges } from './screen.ts';
   import {
     anchorAt,
+    draggedPieces,
     drawnWidth,
     FIRST_ZOOM,
     markBox,
     nextStep,
     pageAt,
     pageOfTyped,
+    partWithin,
     scaleOf,
     scrollFor,
     scrollToShow,
@@ -69,6 +109,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './pdf-view.ts';
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
+  import { LAYER_CLASS, selectAllWords } from './text-layer.ts';
   import TextLayer from './TextLayer.svelte';
   import { pageTextEntries, type TextEdit } from './text-menu.ts';
   import { copyText } from '#lib/ipc/clipboard.ts';
@@ -77,6 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RevertedBy } from './TextField.svelte';
   import type {
     Anchor,
+    DraggedPiece,
     PageBox,
     PageMark,
     PageSize,
@@ -120,6 +162,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     text?: ((page: number) => Promise<PageText | null>) | undefined;
   } = $props();
 
+  /** The key that gives up selecting all the text while its words are asked for. */
+  const GIVE_UP_KEY = KEY.Escape;
+
   /** The kinds of marks, each drawn with its own look. */
   const MARK_KINDS = ['pointed', 'focused'] as const;
 
@@ -153,9 +198,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The address each page shows, and whether it could not be drawn.
   const shown = $state<(string | undefined)[]>([]);
   const failed = $state<boolean[]>([]);
-  // The words of each page, once they are there; asked for once each.
+  // The words of each page, once they are there; asked for once each, and
+  // what tells that they have arrived or cannot be had.
   const texts = $state<(PageText | null)[]>([]);
-  const textAsked: boolean[] = [];
+  const textAsked: (Promise<void> | undefined)[] = [];
+  // How often all the text was asked to be selected, or that was given up:
+  // only the last ask selects.
+  let selectingAll = 0;
   // The address each page was last asked for: an image that arrives for an
   // older ask is not shown over the one asked for since.
   const asked: (string | undefined)[] = [];
@@ -163,26 +212,48 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The menu of the text of the pages: where it opens, and the text selected
   // when it was asked for.
-  let textMenuAt = $state<{ element: HTMLElement; selected: string }>();
+  let textMenuAt = $state<{
+    /** The page it was asked on, counted from zero, and where on it, in pixels. */
+    page: number;
+    left: number;
+    top: number;
+    selected: string;
+  }>();
+  // The point of the page the menu was asked at, which the menu opens at:
+  // there while a menu is asked for.
+  let menuPoint = $state<HTMLElement>();
   let textMenu = $state<{ openMenu: () => boolean }>();
+  // What shows what is dragged, and what it holds: nothing, and of no size,
+  // but while a drag begins.
+  let dragged = $state<HTMLElement>();
+  let draggedOf = $state<{
+    frame: PageBox;
+    pieces: DraggedPiece[];
+    /** The address of the picture of the page the pieces are cut from. */
+    source: string;
+  }>();
   const textMenuEntries = $derived(
     textMenuAt === undefined ? [] : pageTextEntries(textMenuAt.selected !== '', say, MAC_OS),
   );
 
   /**
-   * Opens the menu of the text at the element asked at, for the text
-   * selected in the view; outside the text of the pages, none opens.
+   * Opens the menu of the text where the pointer asked for it, for the
+   * text selected in the view; outside the text of the pages, none opens.
+   * It opens at the pointer on a word and on empty paper alike, as the
+   * context menus of common programs do: not at the whole layer of the
+   * page, whose end may lie far from the pointer.
    *
    * | Asked at                               | The menu                     |
    * | -------------------------------------- | ---------------------------- |
-   * | the text of a page, text selected in   | Copy, usable                 |
+   * | the text of a page, text selected in   | Copy, usable, and Select All |
    * | the view                               |                              |
-   * | the text of a page, nothing selected   | Copy, not usable             |
+   * | the text of a page, nothing selected   | Copy, not usable, and Select |
+   * |                                        | All                          |
    * | anything else of the view              | none                         |
    */
   function openTextMenu(event: MouseEvent): void {
     const element = event.target instanceof HTMLElement ? event.target : undefined;
-    if (element?.closest('.text-layer') === null || element === undefined) {
+    if (element?.closest(`.${LAYER_CLASS}`) === null || element === undefined) {
       return;
     }
     const selection = window.getSelection();
@@ -190,9 +261,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
       selection !== null &&
       selection.rangeCount > 0 &&
       scroller?.contains(selection.getRangeAt(0).commonAncestorContainer) === true;
+    const page = pageElements.findIndex((each) => each.contains(element));
+    const box = pageElements[page]?.getBoundingClientRect();
+    if (box === undefined) {
+      return;
+    }
     flushSync(() => {
-      textMenuAt = { element, selected: inView ? selection.toString() : '' };
+      textMenuAt = {
+        page,
+        left: event.clientX - box.left,
+        top: event.clientY - box.top,
+        selected: inView ? selection.toString() : '',
+      };
     });
+    // The point is there after the first pass, its menu after the second.
+    flushSync();
     if (textMenu?.openMenu() !== true) {
       textMenuAt = undefined;
     }
@@ -270,6 +353,119 @@ SPDX-License-Identifier: GPL-3.0-or-later
     followScroll();
   }
 
+  /**
+   * Asks for the words of a page, counted from zero, unless they were
+   * asked for before; done once they are there or cannot be had.
+   */
+  function loadText(index: number): Promise<void> {
+    const ask = text;
+    if (ask === undefined) {
+      return Promise.resolve();
+    }
+    textAsked[index] ??= ask(index).then(
+      (words) => {
+        texts[index] = words;
+      },
+      () => {
+        // No words: the page stays a picture, as without the text.
+        textAsked[index] = undefined;
+      },
+    );
+    return textAsked[index];
+  }
+
+  /**
+   * Shows selected text that is dragged as it is printed: the parts of the
+   * picture of the page under the selected words, laid where they stand to
+   * one another and held at the pointer where it was pressed. They are
+   * laid as elements of the page, each with the picture for its ground: an
+   * engine that shows what lies in the window shows these too. Where that
+   * cannot be done, the engine shows what it shows by itself.
+   *
+   * | The drag begins                              | Shown at the pointer      |
+   * | -------------------------------------------- | ------------------------- |
+   * | on selected text of a page with its picture  | the print under what is   |
+   * |                                              | selected of that page and |
+   * |                                              | in view                   |
+   * | on a page whose picture is not there, or     | as the engine shows it    |
+   * | could not be drawn                           |                           |
+   * | nothing selected in view on that page        | as the engine shows it    |
+   * | outside the text of the pages                | as the engine shows it    |
+   * | with no data to carry                        | as the engine shows it    |
+   * | a drag the layer of the text refused         | nothing: none begins      |
+   */
+  function showDragged(event: DragEvent): void {
+    const data = event.dataTransfer;
+    // What is dragged may be named as the text itself, not its element.
+    const pressed = event.target instanceof Element ? event.target : null;
+    const from = pressed ?? (event.target instanceof Node ? event.target.parentElement : null);
+    const page = pageElements.find(
+      (each) => from?.closest(`.${LAYER_CLASS}`) != null && each.contains(from),
+    );
+    const picture = page?.querySelector<HTMLImageElement>('.pdf-view__image') ?? null;
+    const selection = window.getSelection();
+    if (
+      event.defaultPrevented ||
+      data === null ||
+      page === undefined ||
+      picture === null ||
+      !picture.complete ||
+      picture.naturalWidth === 0 ||
+      scroller === undefined ||
+      selection === null ||
+      selection.rangeCount === 0
+    ) {
+      return;
+    }
+    const seen = partWithin(page.getBoundingClientRect(), scroller.getBoundingClientRect());
+    const boxes =
+      seen === undefined
+        ? []
+        : [...selection.getRangeAt(0).getClientRects()]
+            .map((box) => partWithin(box, seen))
+            .filter((box) => box !== undefined);
+    const shown = draggedPieces(boxes, picture.getBoundingClientRect());
+    if (shown === undefined) {
+      return;
+    }
+    // Laid out at once: the engine takes what it shows as the drag begins.
+    flushSync(() => {
+      draggedOf = { ...shown, source: picture.currentSrc };
+    });
+    if (dragged === undefined) {
+      return;
+    }
+    data.setDragImage(dragged, event.clientX - shown.frame.left, event.clientY - shown.frame.top);
+    // What is shown lies in the view, as an engine shows only what is laid
+    // out within the window: it is taken away before the next frame, and
+    // never seen there.
+    requestAnimationFrame(() => {
+      draggedOf = undefined;
+    });
+  }
+
+  /** Gives up selecting all the text where its words have not arrived yet. */
+  function leaveSelection(): void {
+    selectingAll += 1;
+  }
+
+  /**
+   * Selects the text of the whole document: the words of every page are
+   * asked for first, as only those of the pages that came near the view
+   * are there. Once they are, the text is selected only where the focus
+   * still lies in the view: the user may have gone on elsewhere meanwhile,
+   * and what is selected there is not taken away.
+   */
+  async function selectAll(): Promise<void> {
+    selectingAll += 1;
+    const turn = selectingAll;
+    await Promise.all(pages.map((_, index) => loadText(index)));
+    await tick();
+    if (turn === selectingAll && scroller?.contains(document.activeElement) === true) {
+      selectAllWords(scroller);
+    }
+  }
+
   function act(action: ViewAction): void {
     const here = pageAtTop();
     const last = pages.length - 1;
@@ -289,11 +485,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       last: () => {
         goTo(last);
       },
+      selectAll: () => void selectAll(),
     };
     actions[action]();
   }
 
   function onkeydown(event: KeyboardEvent): void {
+    if (event.key === GIVE_UP_KEY) {
+      leaveSelection();
+    }
     const action = viewActionOfKey(event);
     if (action !== undefined) {
       event.preventDefault();
@@ -402,19 +602,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     reached.forEach((isNear, index) => {
-      if (!isNear || textAsked[index] === true) {
-        return;
+      if (isNear) {
+        void loadText(index);
       }
-      textAsked[index] = true;
-      ask(index).then(
-        (words) => {
-          texts[index] = words;
-        },
-        () => {
-          // No words: the page stays a picture, as without the text.
-          textAsked[index] = false;
-        },
-      );
     });
   });
 
@@ -577,6 +767,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {onkeydown}
       {onwheel}
       onscroll={followScroll}
+      onpointerdown={leaveSelection}
+      ondragstart={showDragged}
       oncontextmenu={openTextMenu}
     >
       <div class="pdf-view__pages">
@@ -600,6 +792,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {#if texts[index] !== undefined && texts[index] !== null && failed[index] !== true}
               <TextLayer text={texts[index]} {scale} />
             {/if}
+            {#if textMenuAt?.page === index}
+              <!-- Where the menu of the text was asked for: it opens there. -->
+              <div
+                class="pdf-view__menu-point"
+                style:left="{textMenuAt.left}px"
+                style:top="{textMenuAt.top}px"
+                bind:this={menuPoint}
+              ></div>
+            {/if}
             {#each MARK_KINDS as kind (kind)}
               <!-- The marks of a row never change order. -->
               {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
@@ -618,6 +819,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/each}
       </div>
     </div>
+    <!-- What is dragged is laid here for the engine to show at the pointer:
+       each piece shows the picture of its page under it. -->
+    <div
+      class="pdf-view__dragged"
+      style:width="{draggedOf?.frame.width ?? 0}px"
+      style:height="{draggedOf?.frame.height ?? 0}px"
+      bind:this={dragged}
+      aria-hidden="true"
+    >
+      <!-- The pieces of a drag never change order. -->
+      {#each draggedOf?.pieces ?? [] as piece, at (at)}
+        <!-- The picture is the ground of the piece, not an element in it: an
+             engine shows all the room the elements of what is dragged take,
+             also what is cut off, and the whole picture would take the room
+             of the page. -->
+        <div
+          class="pdf-view__dragged-piece"
+          style:left="{piece.box.left}px"
+          style:top="{piece.box.top}px"
+          style:width="{piece.box.width}px"
+          style:height="{piece.box.height}px"
+          style:background-image="url({JSON.stringify(draggedOf?.source ?? '')})"
+          style:background-position="{piece.picture.left}px {piece.picture.top}px"
+          style:background-size="{piece.picture.width}px {piece.picture.height}px"
+        ></div>
+      {/each}
+    </div>
     <!-- After the pages, so that it lies over them; it takes no room of its
        own, and the pages stay where they are when it comes and goes. -->
     {#if refused}
@@ -625,16 +853,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <Note role="status">{say('draft.pdf.pageRange', { count: pages.length })}</Note>
       </div>
     {/if}
-    {#if textMenuAt !== undefined}
+    {#if textMenuAt !== undefined && menuPoint !== undefined}
       {@const asked = textMenuAt}
       <Menu
         bind:this={textMenu}
         label={say('draft.pdf.textMenu')}
-        opensAt={asked.element}
+        opensAt={menuPoint}
         entries={textMenuEntries}
         onchoose={(edit: TextEdit) => {
           if (edit === 'copy') {
             void copyText(asked.selected).catch(() => false);
+          } else if (edit === 'selectAll') {
+            void selectAll();
           }
         }}
         onclose={() => {
@@ -667,6 +897,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+
+  /* What is dragged is laid in the corner of the view, within the window:
+     an engine shows at the pointer only what is laid out there. It takes no
+     room, and has a size only as a drag begins. */
+  .pdf-view__dragged {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  /* A piece shows of the picture of its page only what lies under it: the
+     picture is its ground, laid once and as large as the page shows it. */
+  .pdf-view__dragged-piece {
+    position: absolute;
+    background-repeat: no-repeat;
   }
 
   /* Over the top of the pages, in the middle; the pointer goes through to
@@ -724,6 +972,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: 100%;
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  /* The point of a page its menu opens at: of no size, and no hold for a
+     pointer. */
+  .pdf-view__menu-point {
+    position: absolute;
+    pointer-events: none;
   }
 
   /* Marks lie over the page and let every pointer through to it. */

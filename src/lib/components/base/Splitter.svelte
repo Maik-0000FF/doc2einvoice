@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { MAIN_BUTTON } from './pointer.ts';
   import { shareAt, shareBounds, shareOfKey, SPLIT_SETTLE_MS, type SplitSpan } from './split.ts';
+  import { KEY } from './keys.ts';
 
   let {
     share = $bindable(),
@@ -186,7 +187,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Escape ends a drag wherever the focus is: a drag with the mouse gives the
   // gutter none.
   function onwindowkeydown(event: KeyboardEvent): void {
-    if (dragging && event.key === 'Escape') {
+    if (dragging && event.key === KEY.Escape) {
       event.preventDefault();
       event.stopPropagation();
       pending = undefined;

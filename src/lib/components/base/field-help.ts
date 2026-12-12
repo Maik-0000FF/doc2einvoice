@@ -5,12 +5,13 @@
 // (FieldHelp.svelte) while the focus is in the field.
 
 import type { ActionDefinition, KeyBinding } from './actions.ts';
+import { KEY } from './keys.ts';
 
 /** What a key does in a field. */
 export type FieldAction = 'help';
 
 /** F1, the key of help on Windows and Linux. */
-const HELP_KEY: KeyBinding = { key: 'F1' };
+const HELP_KEY: KeyBinding = { key: KEY.F1 };
 
 /**
  * Command and ?, the key of help on macOS, where F1 without fn is a key of

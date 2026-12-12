@@ -7,6 +7,7 @@
 
 import type { KeyPress } from './actions.ts';
 import { SELECT_ATTRIBUTE } from './select.ts';
+import { KEY } from './keys.ts';
 
 /** What kind of control has the focus: a field keeps some keys. */
 export type ToolbarControl = 'button' | 'select' | 'text';
@@ -66,13 +67,13 @@ export function toolbarMove(pressed: KeyPress, focus: ToolbarFocus): number | un
   const previous = at > 0 ? at - 1 : undefined;
   const next = at < last ? at + 1 : undefined;
   switch (pressed.key) {
-    case 'ArrowLeft':
+    case KEY.ArrowLeft:
       return control === 'text' && !caret.atStart ? undefined : previous;
-    case 'ArrowRight':
+    case KEY.ArrowRight:
       return control === 'text' && !caret.atEnd ? undefined : next;
-    case 'Home':
+    case KEY.Home:
       return control === 'button' ? 0 : undefined;
-    case 'End':
+    case KEY.End:
       return control === 'button' ? last : undefined;
     default:
       return undefined;

@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { settings } from '#lib/app/settings.svelte.ts';
   import { prepareAnnouncer } from '#lib/components/base/announce.ts';
   import { followKeyboard } from '#lib/components/base/focus.ts';
+  import { refuseDroppedFiles } from '#lib/components/base/file-drop.ts';
   import { refuseSystemMenus } from '#lib/components/base/menu.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
@@ -41,6 +42,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // No menu of the web view opens: what offers a menu draws its own.
   $effect(() => refuseSystemMenus());
+
+  // No file dragged onto the window is taken: the web view would open it
+  // in place of the program, or a field take it for text.
+  $effect(() => refuseDroppedFiles());
 
   // What the settings show, while they are tried out as well.
   $effect.pre(() => {
