@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Watching the web view the user interface is drawn in.
+//! Watching the web view the user interface is drawn in, and keeping it on
+//! the page of the program.
 //!
 //! The web view runs in a process of its own. If that process ends, the
 //! window stays open and shows nothing: without a working graphics driver,
@@ -23,14 +24,72 @@
 //!
 //! The web view reports the loss of its process on Linux only. On the other
 //! platforms nothing is watched.
+//!
+//! The web view shows the page of the program and goes nowhere else
+//! ([`stay_on_own_page`]). The window does not take what is dragged onto it
+//! from the web view (`dragDropEnabled` in `tauri.conf.json`), so that text
+//! can be dragged within it; a web view may then open a file dropped on it in
+//! place of the page it shows. The interface refuses such files, and this
+//! holds where that fails or does not run yet.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::AppHandle;
+use tauri::plugin::TauriPlugin;
+use tauri::{AppHandle, Runtime, Url};
 
 #[cfg(target_os = "linux")]
 use crate::texts::{self, Text};
+
+/// The name of what keeps the web view on the page of the program, among the
+/// plugins of the application.
+const STAY_PLUGIN: &str = "stay-on-own-page";
+
+/// The scheme the page of the program is served by where the platform
+/// serves it by a scheme of its own, as `tauri://localhost/`.
+const OWN_SCHEME: &str = "tauri";
+
+/// The host the page of the program is served at where the platform serves
+/// it over HTTP, as `http://tauri.localhost/`.
+const OWN_HOST: &str = "tauri.localhost";
+
+/// The host the page is served at while the program is developed, by the
+/// server `devUrl` in `tauri.conf.json` names.
+const DEV_HOST: &str = "localhost";
+
+/// The address of the empty page a web view may start from.
+const EMPTY_PAGE: &str = "about:blank";
+
+/// Whether `url` is of the page of the program, which the web view may go
+/// to; `dev` says whether the program is being developed.
+///
+/// | Address                               | `dev` | Of the program |
+/// | ------------------------------------- | ----- | -------------- |
+/// | `tauri://localhost/`, any path        | any   | yes            |
+/// | `http://tauri.localhost/`, or https   | any   | yes            |
+/// | `http://localhost:1420/`              | yes   | yes            |
+/// | `http://localhost:1420/`              | no    | no             |
+/// | `about:blank`                         | any   | yes: empty     |
+/// | `file:///home/user/invoice.pdf`       | any   | no             |
+/// | `https://example.org/`                | any   | no             |
+/// | `http://tauri.localhost.example.org/` | any   | no             |
+/// | `data:text/html,...`                  | any   | no             |
+#[must_use]
+pub fn is_own_page(url: &Url, dev: bool) -> bool {
+    url.scheme() == OWN_SCHEME
+        || url.host_str() == Some(OWN_HOST)
+        || (dev && url.host_str() == Some(DEV_HOST))
+        || url.as_str() == EMPTY_PAGE
+}
+
+/// Keeps every web view of the application on the page of the program: it
+/// goes to no other address ([`is_own_page`]), whatever asks it to, as a
+/// file dropped on the window.
+pub fn stay_on_own_page<R: Runtime>() -> TauriPlugin<R> {
+    tauri::plugin::Builder::new(STAY_PLUGIN)
+        .on_navigation(|_, url| is_own_page(url, tauri::is_dev()))
+        .build()
+}
 
 /// What stderr says when the web view was lost.
 #[cfg(target_os = "linux")]
@@ -124,6 +183,56 @@ impl Watch {
     /// Never fails; the signature is that of the platform that watches.
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn start(&self, _: &AppHandle) -> tauri::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a test fails with where an address of its own cannot be read.
+    type Failed = Box<dyn std::error::Error>;
+
+    /// Whether the address `text` is of the page of the program.
+    fn own(text: &str, dev: bool) -> Result<bool, Failed> {
+        Ok(is_own_page(&Url::parse(text)?, dev))
+    }
+
+    // The table of `is_own_page`, row by row.
+    #[test]
+    fn the_page_of_the_program_is_its_own_by_scheme_or_host() -> Result<(), Failed> {
+        for dev in [false, true] {
+            assert!(own("tauri://localhost/", dev)?);
+            assert!(own("tauri://localhost/draft?file=1", dev)?);
+            assert!(own("http://tauri.localhost/", dev)?);
+            assert!(own("https://tauri.localhost/draft", dev)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_server_of_development_is_its_own_only_while_developing() -> Result<(), Failed> {
+        assert!(own("http://localhost:1420/", true)?);
+        assert!(!own("http://localhost:1420/", false)?);
+        Ok(())
+    }
+
+    #[test]
+    fn the_empty_page_is_allowed() -> Result<(), Failed> {
+        assert!(own("about:blank", false)?);
+        assert!(own("about:blank", true)?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_another_site_and_data_are_not_its_own() -> Result<(), Failed> {
+        for dev in [false, true] {
+            assert!(!own("file:///home/user/invoice.pdf", dev)?);
+            assert!(!own("https://example.org/", dev)?);
+            assert!(!own("http://tauri.localhost.example.org/", dev)?);
+            assert!(!own("data:text/html,<p>page</p>", dev)?);
+        }
         Ok(())
     }
 }

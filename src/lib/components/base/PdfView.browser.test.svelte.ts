@@ -16,6 +16,10 @@
 // | a right click on a word, or on the empty  | the menu at the pointer        |
 // | paper of a page                           |                                |
 // | the view without the text of its pages    | no text over them, no menu     |
+// | selected text of two lines dragged into a | written there, a space for the |
+// | field, files being refused in the window  | line break; the focus in the   |
+// |                                           | field; reported with Enter and |
+// |                                           | marked as taken, as typed      |
 // | Ctrl and A in a view of many pages        | the words of every page asked  |
 // |                                           | for, once each, and all of     |
 // |                                           | them selected; nothing beside  |
@@ -38,12 +42,15 @@ import '#lib/styles/states.css';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { commands, userEvent } from 'vitest/browser';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 import { COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 
+import { FIELD_MARK_ATTRIBUTE } from './field-mark.ts';
+import { refuseDroppedFiles } from './file-drop.ts';
 import PdfView from './PdfView.svelte';
+import TextField from './TextField.svelte';
 
 /** The one page of the tests, in points. */
 const PAGE = { width: 300, height: 200 };
@@ -69,7 +76,7 @@ let component: ReturnType<typeof mount> | undefined;
 let copied: string[];
 
 /** Shows the view of the page, with its text where `withText`. */
-async function show(withText: boolean): Promise<void> {
+async function show(withText: boolean, text: PageText = TEXT): Promise<void> {
   target = document.createElement('div');
   target.style.width = '500px';
   target.style.height = '400px';
@@ -80,7 +87,7 @@ async function show(withText: boolean): Promise<void> {
       pages: [PAGE],
       source: () => BLANK,
       say: (key: string) => key,
-      text: withText ? () => Promise.resolve(TEXT) : undefined,
+      text: withText ? () => Promise.resolve(text) : undefined,
     },
   });
   flushSync();
@@ -379,5 +386,71 @@ describe('the text of the pages of the view', () => {
     // What is out of reach gives no text to a selection in it: told by
     // where the selection stands, not by what it reads.
     expect(target.contains(window.getSelection()?.anchorNode ?? null)).toBe(false);
+  });
+
+  /** A page of two lines, a word in each. */
+  const TWO_LINES: PageText = {
+    lines: [
+      { words: [{ text: 'Invoice', left: 20, top: 20, width: 60, height: 12 }], endsBlock: false },
+      { words: [{ text: '4711', left: 20, top: 40, width: 30, height: 12 }], endsBlock: true },
+    ],
+  };
+
+  it('lets selected text be dragged into a field, where it arrives as typed', async () => {
+    await show(true, TWO_LINES);
+    const reported: string[] = [];
+    const holder = document.createElement('div');
+    document.body.append(holder);
+    const field = mount(TextField, {
+      target: holder,
+      props: {
+        say: String,
+        label: 'Invoice number',
+        value: '',
+        taken: 'Taken',
+        oncommit: (text: string) => {
+          reported.push(text);
+          return Promise.resolve(true);
+        },
+      },
+    });
+    // As in the window of the program: files are refused, text is not.
+    const stop = refuseDroppedFiles();
+    try {
+      flushSync();
+      const input = holder.querySelector('input');
+      const layer = document.querySelector<HTMLElement>('.text-layer');
+      const from = word('Invoice').firstChild;
+      const to = word('4711').firstChild;
+      if (input === null || layer === null || from === null || to === null) {
+        throw new Error('the test lacks its field or its words');
+      }
+      window.getSelection()?.setBaseAndExtent(from, 0, to, '4711'.length);
+      // Pressed within the selected word and drawn into the field.
+      const origin = layer.getBoundingClientRect();
+      const within = (box: DOMRect) => ({
+        x: box.left + box.width / 2 - origin.left,
+        y: box.top + box.height / 2 - origin.top,
+      });
+      await commands.pointerDrag('.text-layer', within(word('Invoice').getBoundingClientRect()), [
+        within(word('4711').getBoundingClientRect()),
+        within(input.getBoundingClientRect()),
+      ]);
+      await expect.poll(() => input.value).toBe('Invoice 4711');
+      expect(document.activeElement).toBe(input);
+      // Not reported before the field is left or Enter is pressed, as typed.
+      expect(reported).toEqual([]);
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => reported).toEqual(['Invoice 4711']);
+      await expect
+        .poll(() =>
+          holder.querySelector(`[${FIELD_MARK_ATTRIBUTE}]`)?.getAttribute(FIELD_MARK_ATTRIBUTE),
+        )
+        .toBe('taken');
+    } finally {
+      stop();
+      await unmount(field);
+      holder.remove();
+    }
   });
 });

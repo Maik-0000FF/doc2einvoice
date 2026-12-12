@@ -101,6 +101,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(web_view::stay_on_own_page())
         .manage(checking::service::ValidationService::start()?)
         .manage(commands::StartFile::new(file))
         .manage(checking::session::CheckSession::default())
