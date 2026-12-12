@@ -3,14 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CONTROL_KEY, mayBeHeldAlong, SHIFT_KEY, UNIDENTIFIED_KEY } from './pointer.ts';
+import { KEY, mayBeHeldAlong } from './keys.ts';
 
 describe('a key that may be held along with others', () => {
   // The rows of the table of the function, each with a key of its kind.
   it.each([
     // Every modifier the standard names.
-    [SHIFT_KEY, true],
-    [CONTROL_KEY, true],
+    ['Shift', true],
+    ['Control', true],
     ['Alt', true],
     ['AltGraph', true],
     ['CapsLock', true],
@@ -23,7 +23,7 @@ describe('a key that may be held along with others', () => {
     ['Super', true],
     ['Symbol', true],
     ['SymbolLock', true],
-    [UNIDENTIFIED_KEY, true],
+    ['Unidentified', true],
     ['Dead', false],
     ['Process', false],
     ['OS', false],
@@ -34,5 +34,20 @@ describe('a key that may be held along with others', () => {
     ['', false],
   ])('%j: %j', (key, held) => {
     expect(mayBeHeldAlong(key)).toBe(held);
+  });
+});
+
+describe('the names of the keys', () => {
+  it('names each key as the standard does: by its own name, the space bar by a space', () => {
+    const { Space, ...named } = KEY;
+    expect(Space).toBe(' ');
+    for (const [name, value] of Object.entries(named)) {
+      expect(value).toBe(name);
+    }
+  });
+
+  it('names no key twice', () => {
+    const values = Object.values(KEY);
+    expect(new Set(values).size).toBe(values.length);
   });
 });

@@ -36,6 +36,7 @@ import {
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import { KEY } from '#lib/components/base/keys.ts';
 
 /**
  * What the window can do. `pdfRight`, `markFill`, `markFrame` and `outline`
@@ -200,10 +201,10 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   // round from the last to the first, as in editors and browsers; on macOS
   // with Control as well. They have no button: the tabs themselves are.
   nextTab: {
-    keys: [{ key: 'Tab', command: true }],
+    keys: [{ key: KEY.Tab, command: true }],
   },
   previousTab: {
-    keys: [{ key: 'Tab', command: true, withShift: true }],
+    keys: [{ key: KEY.Tab, command: true, withShift: true }],
   },
   togglePdf: {
     button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
@@ -275,7 +276,7 @@ export const RIBBON_MENUS: Readonly<
     button: { icon: Plus, label: 'app.add', hint: 'app.addHint' },
     empty: 'app.addEmptyHint',
     // The key that inserts a row in a table.
-    keys: [{ key: 'Insert' }],
+    keys: [{ key: KEY.Insert }],
   },
 };
 

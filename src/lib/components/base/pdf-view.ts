@@ -11,6 +11,7 @@ import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
 
 import { type ActionDefinition, actionOfKey, type KeyPress, type Say } from './actions.ts';
+import { KEY } from './keys.ts';
 
 /** The pixels a drawn width is rounded up to, so that a small change draws nothing anew. */
 export const WIDTH_STEP = 64;
@@ -173,14 +174,14 @@ export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
   width: { keys: [{ key: '0', command: true }] },
   previous: {
     button: { icon: ChevronUp, label: 'draft.pdf.previous', hint: 'draft.pdf.previousHint' },
-    keys: [{ key: 'PageUp' }],
+    keys: [{ key: KEY.PageUp }],
   },
   next: {
     button: { icon: ChevronDown, label: 'draft.pdf.next', hint: 'draft.pdf.nextHint' },
-    keys: [{ key: 'PageDown' }],
+    keys: [{ key: KEY.PageDown }],
   },
-  first: { keys: [{ key: 'Home' }] },
-  last: { keys: [{ key: 'End' }] },
+  first: { keys: [{ key: KEY.Home }] },
+  last: { keys: [{ key: KEY.End }] },
   // The letter as it is typed, and as the caps lock gives it.
   selectAll: {
     keys: [

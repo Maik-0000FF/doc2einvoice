@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Tooltip from './Tooltip.svelte';
 
   import type { IconDrawing } from './icon.ts';
+  import { KEY } from './keys.ts';
 
   const {
     icon,
@@ -81,7 +82,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The keys that ask for the menu of a row, as on every desktop.
   function onkeydown(event: KeyboardEvent): void {
-    const asked = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+    const asked = event.key === KEY.ContextMenu || (event.shiftKey && event.key === KEY.F10);
     if (asked && oncontext !== undefined) {
       event.preventDefault();
       oncontext();

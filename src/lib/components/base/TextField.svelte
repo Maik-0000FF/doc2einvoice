@@ -122,6 +122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
   import TextMenu from './TextMenu.svelte';
   import Tooltip from './Tooltip.svelte';
+  import { KEY } from './keys.ts';
 
   const {
     value,
@@ -384,7 +385,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const last = found.items.length - 1;
     switch (event.key) {
-      case 'ArrowDown':
+      case KEY.ArrowDown:
         if (!listOpen) {
           listOpen = true;
           marked = last >= 0 ? 0 : -1;
@@ -392,12 +393,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           marked = Math.min(marked + 1, last);
         }
         return true;
-      case 'ArrowUp':
+      case KEY.ArrowUp:
         if (listOpen) {
           marked = Math.max(marked - 1, 0);
         }
         return listOpen;
-      case 'Enter': {
+      case KEY.Enter: {
         const chosen = shownList && marked >= 0 ? found.items[marked] : undefined;
         if (chosen !== undefined) {
           take(chosen.code);
@@ -406,7 +407,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         closeList();
         return false;
       }
-      case 'Escape':
+      case KEY.Escape:
         if (shownList) {
           closeList();
           return true;
@@ -462,11 +463,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         event.preventDefault();
         return;
       }
-      if (event.key === 'Enter') {
+      if (event.key === KEY.Enter) {
         event.preventDefault();
         // Where it moves on to is named now, as the form stands at Enter.
         void commit('enter', nextField?.());
-      } else if (event.key === 'Escape') {
+      } else if (event.key === KEY.Escape) {
         event.preventDefault();
         // Only what is typed and not sent is given up: while the field
         // waits, it shows the text sent again, and its answer is shown as

@@ -7,7 +7,8 @@
 
 import type { BrowserCommand, BrowserCommandContext } from 'vitest/node';
 
-import { SHIFT_KEY, SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
+import { KEY } from '../src/lib/components/base/keys.ts';
+import { SINGLE_CLICK } from '../src/lib/components/base/pointer.ts';
 
 /** A point within an element, in pixels from its top left corner. */
 export interface ElementPoint {
@@ -26,7 +27,7 @@ async function letGo(page: BrowserCommandContext['page']): Promise<void> {
   try {
     await page.mouse.up();
   } finally {
-    await page.keyboard.up(SHIFT_KEY);
+    await page.keyboard.up(KEY.Shift);
   }
 }
 
@@ -61,7 +62,7 @@ export const pointerDrag: BrowserCommand<
   let arrived = false;
   try {
     if (shift) {
-      await keyboard.down(SHIFT_KEY);
+      await keyboard.down(KEY.Shift);
     }
     for (let press = SINGLE_CLICK; press < presses; press += 1) {
       await mouse.down({ clickCount: press });

@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
   import Icon from './Icon.svelte';
   import TextMenu from './TextMenu.svelte';
+  import { KEY } from './keys.ts';
 
   let {
     value = $bindable(''),
@@ -57,7 +58,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function keydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && value !== '') {
+    if (event.key === KEY.Escape && value !== '') {
       event.preventDefault();
       event.stopPropagation();
       value = '';

@@ -192,7 +192,6 @@ import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 import { MAC_OS } from './actions.ts';
 import { SUBPIXEL } from './layout-testing.ts';
 import {
-  CONTROL_KEY,
   DOUBLE_CLICK,
   MAIN_BUTTON_HELD,
   NO_BUTTON_HELD,
@@ -200,7 +199,6 @@ import {
   SECONDARY_BUTTON_HELD,
   SINGLE_CLICK,
   TRIPLE_CLICK,
-  UNIDENTIFIED_KEY,
 } from './pointer.ts';
 import {
   edgeScroll,
@@ -879,8 +877,8 @@ describe('the text laid over a drawn page', () => {
     // system open: a modifier pressed changes nothing of it, nor a key
     // the engine cannot tell.
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: CONTROL_KEY }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: UNIDENTIFIED_KEY }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified' }));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
     // Everything selected with the keys then stays selected.
