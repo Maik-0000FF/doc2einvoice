@@ -87,6 +87,8 @@
 // | scrolls sideways                        |                                 |
 // | the pointer held below a view at its    | nothing scrolled, and no more   |
 // | end                                     | asked of the view               |
+// | that view scrolled back much later, the | scrolled on by the time of a    |
+// | pointer still held below it             | frame, not by the time it stood |
 // | drawn on to a word of the next page     | ending in that word             |
 // | drawn from empty paper to the paper of  | from the place nearest to the   |
 // | the next page                           | press to the one nearest to the |
@@ -174,6 +176,7 @@ import {
   UNIDENTIFIED_KEY,
 } from './pointer.ts';
 import {
+  edgeScroll,
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
@@ -1702,6 +1705,68 @@ describe('the text laid over a drawn page', () => {
       expect(view.scrollTop).toBe(atItsEnd);
     } finally {
       asked.mockRestore();
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      view.remove();
+    }
+  });
+
+  // When the frames of a test that draws them by hand are drawn, as frames
+  // tell the time, in milliseconds: the first, how long after it the next,
+  // and how long the view of the test then stands at its end.
+  const FIRST_FRAME_AT = 1000;
+  const FRAME_MS = 16;
+  const STOOD_MS = 5000;
+
+  it('scrolls a view on by the time of a frame once it is scrolled back from its end, not by the time it stood there', async () => {
+    const view = document.createElement('div');
+    view.style.overflow = 'auto';
+    view.style.height = `${String(PAGE.height / 2)}px`;
+    clear();
+    document.body.append(view);
+    const page = await drawBelow(1);
+    view.append(page);
+    view.scrollTop = PAGE.height;
+    // The frames are drawn by hand from here, each at a time the test names.
+    const waiting: FrameRequestCallback[] = [];
+    const frame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((drawn) => waiting.push(drawn));
+    const drawFrame = (now: number): void => {
+      for (const drawn of waiting.splice(0)) {
+        drawn(now);
+      }
+    };
+    const asked = vi.spyOn(view, 'scrollBy');
+    try {
+      const at = mouseOver(page.getBoundingClientRect());
+      page.firstElementChild?.dispatchEvent(pressAt(at(BELOW_THE_TEXT, MAIN_BUTTON_HELD)));
+      window.dispatchEvent(
+        new MouseEvent(
+          'mousemove',
+          at({ x: BELOW_THE_TEXT.x, y: PAGE.height + BEYOND_THE_EDGE }, MAIN_BUTTON_HELD),
+        ),
+      );
+      // No time has passed with the first frame; with the second the view
+      // is asked to scroll, and stays at its end.
+      drawFrame(FIRST_FRAME_AT);
+      expect(asked).not.toHaveBeenCalled();
+      drawFrame(FIRST_FRAME_AT + FRAME_MS);
+      expect(asked).toHaveBeenCalledTimes(1);
+      // Scrolled back much later, as by the wheel: told of with a frame,
+      // and scrolled on with the one after, by the time between the two.
+      view.scrollTop = 0;
+      view.dispatchEvent(new Event('scroll'));
+      drawFrame(FIRST_FRAME_AT + STOOD_MS);
+      expect(asked).toHaveBeenCalledTimes(1);
+      drawFrame(FIRST_FRAME_AT + STOOD_MS + FRAME_MS);
+      expect(asked).toHaveBeenLastCalledWith({
+        left: 0,
+        top: Math.trunc(edgeScroll(BEYOND_THE_EDGE, FRAME_MS)),
+        behavior: 'instant',
+      });
+    } finally {
+      asked.mockRestore();
+      frame.mockRestore();
       window.dispatchEvent(new MouseEvent('mouseup'));
       view.remove();
     }

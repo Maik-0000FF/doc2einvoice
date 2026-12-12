@@ -238,7 +238,7 @@ function lineBoxes(words: readonly PlacedWord[]): LineBox[] {
 
 /** How far `value` lies outside the span from `low` to `high`: 0 within it. */
 function outside(value: number, low: number, high: number): number {
-  return Math.max(low - value, 0, value - high);
+  return Math.abs(beyondSpan(value, low, high));
 }
 
 /**
@@ -599,11 +599,11 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * edge, that is done here ([`edgeScroll`]), along both axes, and the
  * selection grows with what comes into view. The pointer is not captured
  * for it: captured, its events would name the layer and no longer what
- * lies under the pointer. An engine tells of the moves and of the release
- * of a button pressed in the window also outside it. `words` gives the
- * words of the layer as they are placed now, `widthOf` what measures how
- * wide a text is written in its font, once there is that. Returns what
- * stops it.
+ * lies under the pointer. The engines the tests run in tell of the moves
+ * and of the release of a button pressed in the window also outside it.
+ * `words` gives the words of the layer as they are placed now, `widthOf`
+ * what measures how wide a text is written in its font, once there is
+ * that. Returns what stops it.
  *
  * | What happens                                  | The selection              |
  * | --------------------------------------------- | -------------------------- |
@@ -662,6 +662,9 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * |                                               | with what comes into view  |
  * | held beyond an edge, the view at its end that | as it was; nothing scrolls |
  * | way, or not scrolling that way at all         |                            |
+ * | the view scrolled back from its end, as by    | scrolled on from then, by  |
+ * | the wheel, the pointer still held beyond that | the time passed since: not |
+ * | edge                                          | by the time it stood there |
  * | held beyond a corner of the view              | scrolled along both axes   |
  * | brought back within the view                  | scrolled no further        |
  * | a command selecting something else while the  | left as the command set    |
@@ -907,7 +910,14 @@ export function keepSelectionToWords(
     if (went.x || went.y) {
       moved = true;
     }
-    return (beyond.x !== 0 && (by.x === 0 || went.x)) || (beyond.y !== 0 && (by.y === 0 || went.y));
+    const on =
+      (beyond.x !== 0 && (by.x === 0 || went.x)) || (beyond.y !== 0 && (by.y === 0 || went.y));
+    // Scrolled on later, as once the view is scrolled back from its end,
+    // the time it stood meanwhile does not count.
+    if (!on) {
+      rest();
+    }
+    return on;
   };
 
   // The selection is drawn before the next frame, for all the places the
