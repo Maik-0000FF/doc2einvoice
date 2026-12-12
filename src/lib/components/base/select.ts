@@ -8,6 +8,7 @@
 // (Menu.svelte), and back onto the list once it closes.
 
 import type { KeyPress } from './actions.ts';
+import { KEY } from './keys.ts';
 
 /** How many options Page Up and Page Down go by, as the ARIA pattern says. */
 export const PAGE_STEP = 10;
@@ -96,51 +97,51 @@ export function selectKey(
   const last = count - 1;
   const at = Math.min(Math.max(state.at, 0), last);
   if (pressed.altKey) {
-    if (!state.open && key === 'ArrowDown') {
+    if (!state.open && key === KEY.ArrowDown) {
       return { kind: 'move', at };
     }
-    return state.open && key === 'ArrowUp'
+    return state.open && key === KEY.ArrowUp
       ? { kind: 'choose', at, onward: false }
       : { kind: 'none' };
   }
-  const typing = key.length === 1 && (key !== ' ' || state.typed !== '');
+  const typing = key.length === 1 && (key !== KEY.Space || state.typed !== '');
   if (typing) {
     return typedTo(`${state.typed}${key}`, at, labels);
   }
   if (!state.open) {
     switch (key) {
-      case 'ArrowDown':
-      case 'ArrowUp':
-      case 'Enter':
-      case ' ':
+      case KEY.ArrowDown:
+      case KEY.ArrowUp:
+      case KEY.Enter:
+      case KEY.Space:
         return { kind: 'move', at };
-      case 'Home':
+      case KEY.Home:
         return { kind: 'move', at: 0 };
-      case 'End':
+      case KEY.End:
         return { kind: 'move', at: last };
       default:
         return { kind: 'none' };
     }
   }
   switch (key) {
-    case 'ArrowDown':
+    case KEY.ArrowDown:
       return { kind: 'move', at: Math.min(at + 1, last) };
-    case 'ArrowUp':
+    case KEY.ArrowUp:
       return { kind: 'move', at: Math.max(at - 1, 0) };
-    case 'PageDown':
+    case KEY.PageDown:
       return { kind: 'move', at: Math.min(at + PAGE_STEP, last) };
-    case 'PageUp':
+    case KEY.PageUp:
       return { kind: 'move', at: Math.max(at - PAGE_STEP, 0) };
-    case 'Home':
+    case KEY.Home:
       return { kind: 'move', at: 0 };
-    case 'End':
+    case KEY.End:
       return { kind: 'move', at: last };
-    case 'Enter':
-    case ' ':
+    case KEY.Enter:
+    case KEY.Space:
       return { kind: 'choose', at, onward: false };
-    case 'Tab':
+    case KEY.Tab:
       return { kind: 'choose', at, onward: true };
-    case 'Escape':
+    case KEY.Escape:
       return { kind: 'close' };
     default:
       return { kind: 'stay' };

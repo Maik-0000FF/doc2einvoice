@@ -13,6 +13,7 @@
 // | right                 | 1 − its share  | the other, its own           |
 
 import type { KeyPress } from './actions.ts';
+import { KEY } from './keys.ts';
 
 /** The least share of either side, as the model holds it: 15 %. */
 export const SPLIT_MIN_SHARE = 0.15;
@@ -117,13 +118,13 @@ export function shareOfKey(pressed: KeyPress, share: number, span: SplitSpan): n
   }
   const { least, most } = shareBounds(span);
   switch (pressed.key) {
-    case 'ArrowLeft':
+    case KEY.ArrowLeft:
       return heldShare(share - SPLIT_STEP, span);
-    case 'ArrowRight':
+    case KEY.ArrowRight:
       return heldShare(share + SPLIT_STEP, span);
-    case 'Home':
+    case KEY.Home:
       return least;
-    case 'End':
+    case KEY.End:
       return most;
     default:
       return undefined;

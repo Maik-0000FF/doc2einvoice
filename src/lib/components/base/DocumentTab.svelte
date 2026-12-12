@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { type MenuEntry, itemsOf } from './menu.ts';
   import { dropPlace, tabKey, tabWindow } from './tabs.ts';
   import Tooltip from './Tooltip.svelte';
+  import { KEY } from './keys.ts';
 
   /** A tab, as its owner describes it. */
   interface Tab {
@@ -112,12 +113,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** How far, in pixels, a tab is moved before it counts as dragged, not clicked. */
   const DRAG_THRESHOLD = 4;
   /** The keys that choose a tab, as they press a button. */
-  const CHOOSING_KEYS: readonly string[] = ['Enter', ' '];
+  const CHOOSING_KEYS: readonly string[] = [KEY.Enter, KEY.Space];
   /** The key that closes a tab, as the ARIA pattern "tabs" has it. */
-  const CLOSING_KEY = 'Delete';
+  const CLOSING_KEY = KEY.Delete;
   /** The keys that open the menu of a tab, as on every desktop. */
-  const MENU_KEY = 'ContextMenu';
-  const MENU_KEY_WITH_SHIFT = 'F10';
+  const MENU_KEY = KEY.ContextMenu;
+  const MENU_KEY_WITH_SHIFT = KEY.F10;
 
   let bar = $state<HTMLElement>();
   let list = $state<HTMLElement>();
@@ -317,7 +318,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (event.target !== event.currentTarget) {
       return;
     }
-    if (event.key === 'Escape' && drag !== undefined) {
+    if (event.key === KEY.Escape && drag !== undefined) {
       event.preventDefault();
       drag = undefined;
       return;
@@ -349,7 +350,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <svelte:window
   onkeydown={(event: KeyboardEvent) => {
     // Escape puts a dragged tab back wherever the focus is.
-    if (event.key === 'Escape' && drag !== undefined) {
+    if (event.key === KEY.Escape && drag !== undefined) {
       event.preventDefault();
       drag = undefined;
     }

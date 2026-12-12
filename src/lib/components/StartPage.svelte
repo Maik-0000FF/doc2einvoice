@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RailEntry } from './base/rail.ts';
   import SectionHeading from './base/SectionHeading.svelte';
   import Tile from './base/Tile.svelte';
+  import { KEY } from './base/keys.ts';
 
   const {
     states,
@@ -147,7 +148,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function onkeydown(event: KeyboardEvent): void {
     if (
-      event.key !== 'Escape' ||
+      event.key !== KEY.Escape ||
       event.defaultPrevented ||
       back === undefined ||
       document.querySelector('dialog[open]') !== null

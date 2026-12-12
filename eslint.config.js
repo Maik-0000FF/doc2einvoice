@@ -8,6 +8,12 @@ import { defineConfig } from 'eslint/config';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 
+/**
+ * What tells the name of a key in a text, for the check further down: a
+ * word of two letters or more that begins with a capital, or a space alone.
+ */
+const NAMED_KEY = String.raw`/^([A-Z][A-Za-z0-9]+| )$/`;
+
 export default defineConfig(
   {
     ignores: [
@@ -97,6 +103,34 @@ export default defineConfig(
           ],
           message: 'Use the building block under src/lib/components/base/ instead.',
         },
+      ],
+    },
+  },
+  {
+    // The name of a key, as an event of the keyboard names it, is written
+    // once, in keys.ts, and taken from there: where a key is compared, told
+    // apart in a switch or bound to an action, a name written out fails the
+    // check. A name is what the standard gives a key that writes no sign of
+    // its own, a word that begins with a capital, and the space bar. The
+    // check holds to how a name is used, as the same words stand elsewhere
+    // for other things. It does not see a name in a list or a set that a key
+    // is looked up in. The tests name keys as they are pressed, apart from
+    // what they test.
+    files: ['src/**/*.ts', 'src/**/*.svelte', 'tools/**/*.ts'],
+    ignores: ['src/lib/components/base/keys.ts', '**/*.test.ts', '**/*.test.svelte.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          "BinaryExpression:has(> MemberExpression[property.name='key'])",
+          "BinaryExpression:has(> Identifier[name='key'])",
+          "SwitchStatement[discriminant.property.name='key'] > SwitchCase",
+          "SwitchStatement[discriminant.name='key'] > SwitchCase",
+          "Property[key.name='key']",
+        ].map((where) => ({
+          selector: `${where} > Literal[value=${NAMED_KEY}]`,
+          message: 'Take the name of a key from KEY in src/lib/components/base/keys.ts.',
+        })),
       ],
     },
   },

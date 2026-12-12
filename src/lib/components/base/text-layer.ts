@@ -17,13 +17,8 @@
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { MAC_OS } from './actions.ts';
-import {
-  asksForMenu,
-  DOUBLE_CLICK,
-  MAIN_BUTTON,
-  MAIN_BUTTON_HELD,
-  mayBeHeldAlong,
-} from './pointer.ts';
+import { mayBeHeldAlong } from './keys.ts';
+import { asksForMenu, DOUBLE_CLICK, MAIN_BUTTON, MAIN_BUTTON_HELD } from './pointer.ts';
 
 /** A word placed on the page as shown, in pixels from its top left corner. */
 export interface PlacedWord {

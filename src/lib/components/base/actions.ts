@@ -6,6 +6,7 @@
 // of actions (of the view of a PDF, of the window) is a record of these.
 
 import type { IconDrawing } from './icon.ts';
+import { KEY } from './keys.ts';
 import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
 
 /** How a part of the interface gets its texts: by their names in the messages. */
@@ -54,11 +55,11 @@ export const MAC_OS = typeof navigator !== 'undefined' && navigator.userAgent.in
 
 /** The names of keys that are not written as they are. */
 const KEY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
-  PageUp: 'action.keyPageUp',
-  PageDown: 'action.keyPageDown',
-  Home: 'action.keyHome',
-  End: 'action.keyEnd',
-  Insert: 'action.keyInsert',
+  [KEY.PageUp]: 'action.keyPageUp',
+  [KEY.PageDown]: 'action.keyPageDown',
+  [KEY.Home]: 'action.keyHome',
+  [KEY.End]: 'action.keyEnd',
+  [KEY.Insert]: 'action.keyInsert',
 };
 
 /**

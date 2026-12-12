@@ -5,6 +5,7 @@
 // "tabs" with automatic activation: the tab the keys go to is chosen at once.
 
 import type { KeyPress } from './actions.ts';
+import { KEY } from './keys.ts';
 
 /**
  * The tab a key chooses, or none: the key is left to the window then.
@@ -33,16 +34,16 @@ export function tabKey(
     return undefined;
   }
   const last = count - 1;
-  const forward = vertical ? 'ArrowDown' : 'ArrowRight';
-  const backward = vertical ? 'ArrowUp' : 'ArrowLeft';
+  const forward = vertical ? KEY.ArrowDown : KEY.ArrowRight;
+  const backward = vertical ? KEY.ArrowUp : KEY.ArrowLeft;
   switch (pressed.key) {
     case forward:
       return at === last ? 0 : at + 1;
     case backward:
       return at === 0 ? last : at - 1;
-    case 'Home':
+    case KEY.Home:
       return 0;
-    case 'End':
+    case KEY.End:
       return last;
     default:
       return undefined;

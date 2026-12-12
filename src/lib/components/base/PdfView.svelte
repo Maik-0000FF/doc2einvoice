@@ -66,6 +66,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { millisecondsOf } from '#lib/styles/time.ts';
 
   import { hintOf, MAC_OS, type Say } from './actions.ts';
+  import { KEY } from './keys.ts';
   import Button from './Button.svelte';
   import Menu from './Menu.svelte';
   import Note from './Note.svelte';
@@ -143,7 +144,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } = $props();
 
   /** The key that gives up selecting all the text while its words are asked for. */
-  const GIVE_UP_KEY = 'Escape';
+  const GIVE_UP_KEY = KEY.Escape;
 
   /** The kinds of marks, each drawn with its own look. */
   const MARK_KINDS = ['pointed', 'focused'] as const;

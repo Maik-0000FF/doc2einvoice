@@ -6,6 +6,7 @@
 // depth, and the rows within a closed row are not among them.
 
 import type { KeyPress } from './actions.ts';
+import { KEY } from './keys.ts';
 
 /** A row of a tree, as far as the keys need it. */
 export interface TreeRowInfo {
@@ -109,32 +110,32 @@ export function treeKey(pressed: KeyPress, at: number, rows: readonly TreeRowInf
   }
   const last = rows.length - 1;
   switch (pressed.key) {
-    case 'ArrowDown':
+    case KEY.ArrowDown:
       return at === last ? { kind: 'stay' } : { kind: 'focus', at: at + 1 };
-    case 'ArrowUp':
+    case KEY.ArrowUp:
       return at === 0 ? { kind: 'stay' } : { kind: 'focus', at: at - 1 };
-    case 'Home':
+    case KEY.Home:
       return { kind: 'focus', at: 0 };
-    case 'End':
+    case KEY.End:
       return { kind: 'focus', at: last };
-    case 'ArrowRight':
+    case KEY.ArrowRight:
       if (!row.expandable) {
         return { kind: 'stay' };
       }
       return row.open ? { kind: 'focus', at: at + 1 } : { kind: 'toggle', at, open: true };
-    case 'ArrowLeft': {
+    case KEY.ArrowLeft: {
       if (row.expandable && row.open) {
         return { kind: 'toggle', at, open: false };
       }
       const parent = rows.slice(0, at).findLastIndex((before) => before.depth < row.depth);
       return parent < 0 ? { kind: 'stay' } : { kind: 'focus', at: parent };
     }
-    case 'Enter':
-    case ' ':
+    case KEY.Enter:
+    case KEY.Space:
       return { kind: 'choose', at };
-    case 'ContextMenu':
+    case KEY.ContextMenu:
       return { kind: 'menu', at };
-    case 'F10':
+    case KEY.F10:
       return pressed.shiftKey ? { kind: 'menu', at } : { kind: 'none' };
     case '*':
       return besideClosed(at, rows);

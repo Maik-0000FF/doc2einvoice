@@ -7,6 +7,7 @@
 
 import type { KeyPress } from './actions.ts';
 import type { IconDrawing } from './icon.ts';
+import { KEY } from './keys.ts';
 
 /** An entry of a menu that can be chosen. */
 export interface MenuItem<Id> {
@@ -132,27 +133,27 @@ export function menuKey(
   const { key } = pressed;
   const last = count - 1;
   if (!state.open) {
-    if (key === 'Enter' || key === ' ' || key === 'ArrowDown') {
+    if (key === KEY.Enter || key === KEY.Space || key === KEY.ArrowDown) {
       return { kind: 'focus', at: 0 };
     }
-    return key === 'ArrowUp' ? { kind: 'focus', at: last } : { kind: 'none' };
+    return key === KEY.ArrowUp ? { kind: 'focus', at: last } : { kind: 'none' };
   }
   const at = Math.min(Math.max(state.at, 0), last);
   switch (key) {
-    case 'ArrowDown':
+    case KEY.ArrowDown:
       return { kind: 'focus', at: at === last ? 0 : at + 1 };
-    case 'ArrowUp':
+    case KEY.ArrowUp:
       return { kind: 'focus', at: at === 0 ? last : at - 1 };
-    case 'Home':
+    case KEY.Home:
       return { kind: 'focus', at: 0 };
-    case 'End':
+    case KEY.End:
       return { kind: 'focus', at: last };
-    case 'Enter':
-    case ' ':
+    case KEY.Enter:
+    case KEY.Space:
       return items[at]?.disabled === true ? { kind: 'stay' } : { kind: 'choose', at };
-    case 'Escape':
+    case KEY.Escape:
       return { kind: 'close', back: true };
-    case 'Tab':
+    case KEY.Tab:
       return { kind: 'close', back: false };
     default:
       return key.length === 1 ? startingWith(key, at, items) : { kind: 'stay' };

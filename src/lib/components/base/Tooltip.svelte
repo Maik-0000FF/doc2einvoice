@@ -50,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { keyboardInUse } from './focus.ts';
   import { somethingCovers } from './overlay.ts';
   import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
+  import { KEY } from './keys.ts';
 
   const {
     text,
@@ -189,7 +190,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const seen = visible;
     dismissed = true;
-    if (seen && event.key === 'Escape') {
+    if (seen && event.key === KEY.Escape) {
       event.preventDefault();
       event.stopPropagation();
     }

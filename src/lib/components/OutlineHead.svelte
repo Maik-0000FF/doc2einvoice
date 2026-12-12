@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import Button from './base/Button.svelte';
   import SearchField from './base/SearchField.svelte';
+  import { KEY } from './base/keys.ts';
 
   let {
     query = $bindable(''),
@@ -77,7 +78,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       placeholder={i18n.t('draft.outline.searchShort')}
       {aside}
       onkeydown={(event: KeyboardEvent) => {
-        if (event.key === 'ArrowDown') {
+        if (event.key === KEY.ArrowDown) {
           event.preventDefault();
           ondown();
         }
