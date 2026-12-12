@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | selected                             |                                 |
   // | a selection drawn past a word into   | ending with that word, not the  |
   // | empty paper, or drawn back over it   | rest of the page                |
+  // | a word reaching beyond the page      | cut off at its edge             |
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
   import {
@@ -107,10 +108,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
      set to be passed by out of view (content-visibility): with that, a
      selection stayed drawn after it was taken away, until it was drawn
      over again. That was seen in the program on Linux, whose engine is
-     WebKitGTK; on the other systems it was not tried. */
+     WebKitGTK; on the other systems it was not tried. What reaches beyond
+     the page is cut off instead, and cannot be scrolled to: an engine asked
+     what lies at a point then passes by the words of every page the point
+     does not fall on, where it would look through them all. */
   .text-layer {
     position: absolute;
     inset: 0;
+    overflow: clip;
     font-size: 0;
     line-height: 1;
   }

@@ -10,6 +10,8 @@
 // | a word written wider or narrower than   | its box as wide as printed      |
 // | printed                                 |                                 |
 // | the page shown larger                   | every box larger by as much     |
+// | a word reaching beyond the page         | found on the page and not       |
+// |                                         | beyond it, and not scrolled to  |
 // | everything on the page selected         | words with spaces, lines with   |
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
@@ -333,6 +335,26 @@ describe('the text laid over a drawn page', () => {
       expect(Math.abs(each.top - (of?.top ?? 0))).toBeLessThan(SUBPIXEL);
       expect(Math.abs(each.width - (of?.width ?? 0))).toBeLessThan(SUBPIXEL);
     });
+  });
+
+  it('cuts a word off that reaches beyond the page: found on the page, and not beyond it', async () => {
+    clear();
+    // A word printed over the right edge of the page, as far beyond it
+    // as it lies on it.
+    const reach = 20;
+    const over = word('Over', PAGE.width - reach, 20, 2 * reach);
+    const page = await drawBelow(1, { lines: [{ words: [over], endsBlock: true }] });
+    const span = page.querySelector(`.${WORD_CLASS}`);
+    const origin = page.getBoundingClientRect();
+    const level = origin.top + over.top + over.height / 2;
+    // What lets an engine pass by the words of a page a point does not
+    // fall on, when it is asked what lies there.
+    expect(document.elementFromPoint(origin.right - reach / 2, level)).toBe(span);
+    expect(document.elementFromPoint(origin.right + reach / 2, level)).not.toBe(span);
+    // And nothing of it can be scrolled to.
+    const style = getComputedStyle(span?.parentElement ?? page);
+    expect(style.overflowX).toBe('clip');
+    expect(style.overflowY).toBe('clip');
   });
 
   it('grows every box with the page shown larger', async () => {
