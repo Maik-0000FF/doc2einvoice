@@ -50,8 +50,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the same, the words of all pages there        | selected at once               |
   // | the words of a page cannot be had             | that page left out; asked for  |
   // |                                               | anew the next time             |
-  // | the pointer pressed in the view, or all asked | nothing selected once the      |
-  // | to be selected anew, before the words arrive  | words of the first ask arrive  |
+  // | the pointer pressed in the view, Escape       | nothing selected once the      |
+  // | pressed there, or all asked to be selected    | words of the first ask arrive  |
+  // | anew, before the words arrive                 |                                |
+  // | the focus gone from the view before the words | nothing selected: what is      |
+  // | arrive, as into a field or with the view of   | selected elsewhere stays, and  |
+  // | another tab shown                             | no text of a view not seen is  |
+  // |                                               | selected                       |
   // | the view without the text of its pages        | nothing selected               |
   // | no page with words, as a scanned document     | nothing changes                |
   import { scrollArea } from './scroll-area.ts';
@@ -136,6 +141,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     text?: ((page: number) => Promise<PageText | null>) | undefined;
   } = $props();
+
+  /** The key that gives up selecting all the text while its words are asked for. */
+  const GIVE_UP_KEY = 'Escape';
 
   /** The kinds of marks, each drawn with its own look. */
   const MARK_KINDS = ['pointed', 'focused'] as const;
@@ -345,14 +353,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /**
    * Selects the text of the whole document: the words of every page are
    * asked for first, as only those of the pages that came near the view
-   * are there.
+   * are there. Once they are, the text is selected only where the focus
+   * still lies in the view: the user may have gone on elsewhere meanwhile,
+   * and what is selected there is not taken away.
    */
   async function selectAll(): Promise<void> {
     selectingAll += 1;
     const turn = selectingAll;
     await Promise.all(pages.map((_, index) => loadText(index)));
     await tick();
-    if (turn === selectingAll && scroller !== undefined) {
+    if (turn === selectingAll && scroller?.contains(document.activeElement) === true) {
       selectAllWords(scroller);
     }
   }
@@ -382,6 +392,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onkeydown(event: KeyboardEvent): void {
+    if (event.key === GIVE_UP_KEY) {
+      leaveSelection();
+    }
     const action = viewActionOfKey(event);
     if (action !== undefined) {
       event.preventDefault();

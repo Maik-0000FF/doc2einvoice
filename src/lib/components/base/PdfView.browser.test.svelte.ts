@@ -23,8 +23,13 @@
 // | Select All chosen from the menu           | the same                       |
 // | the words of a page cannot be had         | the other pages selected; that |
 // |                                           | page asked for anew next time  |
-// | the pointer pressed before the words      | nothing selected once they     |
-// | arrive                                    | arrive                         |
+// | the pointer pressed in the view, or       | nothing selected once they     |
+// | Escape pressed there, before the words    | arrive                         |
+// | arrive                                    |                                |
+// | the focus gone into a field before the    | nothing selected in the view,  |
+// | words arrive                              | the focus left where it is     |
+// | the view out of reach before the words    | nothing selected               |
+// | arrive, as that of a tab not shown        |                                |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -300,7 +305,14 @@ describe('the text of the pages of the view', () => {
     expect(lost).toBe(2);
   });
 
-  it('selects nothing once the words arrive where the pointer was pressed in the view meanwhile', async () => {
+  /**
+   * Shows the long document, asks for all of its text to be selected with
+   * the words of all pages but the first still to come, lets `meanwhile`
+   * happen, and then lets the words arrive: what is selected after that.
+   */
+  async function selectedAfter(
+    meanwhile: (scroller: HTMLElement) => Promise<void>,
+  ): Promise<string> {
     const waiting: (() => void)[] = [];
     const scroller = await showMany((page) =>
       page === 0
@@ -314,12 +326,58 @@ describe('the text of the pages of the view', () => {
     scroller.focus();
     await userEvent.keyboard('{Control>}a{/Control}');
     await expect.poll(() => waiting.length).toBe(MANY_PAGES - 1);
-    scroller.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await meanwhile(scroller);
     for (const arrive of waiting) {
       arrive();
     }
     await expect.poll(() => document.querySelectorAll('.text-layer').length).toBe(MANY_PAGES);
     await tick();
-    expect(selectedText()).toBe('');
+    return selectedText();
+  }
+
+  it('selects all once the words arrive where nothing happened meanwhile', async () => {
+    expect(await selectedAfter(() => Promise.resolve())).toBe(ALL_PAGES.join(' '));
+  });
+
+  it('selects nothing once the words arrive where the pointer was pressed in the view meanwhile', async () => {
+    const selected = await selectedAfter((scroller) => {
+      scroller.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      return Promise.resolve();
+    });
+    expect(selected).toBe('');
+  });
+
+  it('selects nothing once the words arrive where Escape was pressed in the view meanwhile', async () => {
+    expect(await selectedAfter(() => userEvent.keyboard('{Escape}'))).toBe('');
+  });
+
+  it('selects nothing in the view once the words arrive where the focus went into a field meanwhile', async () => {
+    const field = document.createElement('input');
+    field.value = 'typed';
+    document.body.append(field);
+    try {
+      const selected = await selectedAfter(() => {
+        field.focus();
+        return Promise.resolve();
+      });
+      expect(selected).toBe('');
+      expect(document.activeElement).toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
+
+  it('selects nothing once the words arrive where the view was put out of reach meanwhile, as that of a tab not shown', async () => {
+    const selected = await selectedAfter((scroller) => {
+      // As the panel of a tab is while another is shown: out of reach,
+      // which takes the focus from it.
+      target.inert = true;
+      scroller.blur();
+      return Promise.resolve();
+    });
+    expect(selected).toBe('');
+    // What is out of reach gives no text to a selection in it: told by
+    // where the selection stands, not by what it reads.
+    expect(target.contains(window.getSelection()?.anchorNode ?? null)).toBe(false);
   });
 });
