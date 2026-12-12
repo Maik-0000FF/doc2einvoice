@@ -13,6 +13,8 @@
 // | Copy chosen                               | the selected text on the       |
 // |                                           | clipboard                      |
 // | a right click on text, nothing selected   | Copy not usable                |
+// | a right click on a word, or on the empty  | the menu at the pointer        |
+// | paper of a page                           |                                |
 // | the view without the text of its pages    | no text over them, no menu     |
 // | Ctrl and A in a view of many pages        | the words of every page asked  |
 // |                                           | for, once each, and all of     |
@@ -204,6 +206,35 @@ describe('the text of the pages of the view', () => {
     await userEvent.click(word('4711'), { button: 'right' });
     await expect.poll(copyEntry).not.toBeNull();
     expect(copyEntry()?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  /**
+   * How near to the pointer the menu is to open, in pixels: nearer than an
+   * entry of it is high, and so not at the end of the page or of a word.
+   */
+  const NEAR_PX = 16;
+
+  // Points of the layer of the page, in pixels: in a word, and on paper
+  // below its line; both with room for the menu below and right of them,
+  // as a menu without that is moved into the window.
+  const IN_A_WORD = { x: 60, y: 40 };
+  const ON_EMPTY_PAPER = { x: 60, y: 100 };
+
+  it.each([
+    ['a word', IN_A_WORD],
+    ['empty paper', ON_EMPTY_PAPER],
+  ])('opens the menu of the text at the pointer on %s', async (_, point) => {
+    await show(true);
+    const layer = document.querySelector<HTMLElement>('.text-layer');
+    if (layer === null) {
+      throw new Error('the page has no layer of text');
+    }
+    const box = layer.getBoundingClientRect();
+    await userEvent.click(layer, { button: 'right', position: point });
+    await expect.poll(copyEntry).not.toBeNull();
+    const menu = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+    expect(Math.abs((menu?.left ?? Number.NaN) - (box.left + point.x))).toBeLessThan(NEAR_PX);
+    expect(Math.abs((menu?.top ?? Number.NaN) - (box.top + point.y))).toBeLessThan(NEAR_PX);
   });
 
   it('lays no text over the page and opens no menu without its text', async () => {

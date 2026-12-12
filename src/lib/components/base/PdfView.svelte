@@ -184,15 +184,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The menu of the text of the pages: where it opens, and the text selected
   // when it was asked for.
-  let textMenuAt = $state<{ element: HTMLElement; selected: string }>();
+  let textMenuAt = $state<{
+    /** The page it was asked on, counted from zero, and where on it, in pixels. */
+    page: number;
+    left: number;
+    top: number;
+    selected: string;
+  }>();
+  // The point of the page the menu was asked at, which the menu opens at:
+  // there while a menu is asked for.
+  let menuPoint = $state<HTMLElement>();
   let textMenu = $state<{ openMenu: () => boolean }>();
   const textMenuEntries = $derived(
     textMenuAt === undefined ? [] : pageTextEntries(textMenuAt.selected !== '', say, MAC_OS),
   );
 
   /**
-   * Opens the menu of the text at the element asked at, for the text
-   * selected in the view; outside the text of the pages, none opens.
+   * Opens the menu of the text where the pointer asked for it, for the
+   * text selected in the view; outside the text of the pages, none opens.
+   * It opens at the pointer on a word and on empty paper alike, as the
+   * context menus of common programs do: not at the whole layer of the
+   * page, whose end may lie far from the pointer.
    *
    * | Asked at                               | The menu                     |
    * | -------------------------------------- | ---------------------------- |
@@ -212,9 +224,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
       selection !== null &&
       selection.rangeCount > 0 &&
       scroller?.contains(selection.getRangeAt(0).commonAncestorContainer) === true;
+    const page = pageElements.findIndex((each) => each.contains(element));
+    const box = pageElements[page]?.getBoundingClientRect();
+    if (box === undefined) {
+      return;
+    }
     flushSync(() => {
-      textMenuAt = { element, selected: inView ? selection.toString() : '' };
+      textMenuAt = {
+        page,
+        left: event.clientX - box.left,
+        top: event.clientY - box.top,
+        selected: inView ? selection.toString() : '',
+      };
     });
+    // The point is there after the first pass, its menu after the second.
+    flushSync();
     if (textMenu?.openMenu() !== true) {
       textMenuAt = undefined;
     }
@@ -655,6 +679,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {#if texts[index] !== undefined && texts[index] !== null && failed[index] !== true}
               <TextLayer text={texts[index]} {scale} />
             {/if}
+            {#if textMenuAt?.page === index}
+              <!-- Where the menu of the text was asked for: it opens there. -->
+              <div
+                class="pdf-view__menu-point"
+                style:left="{textMenuAt.left}px"
+                style:top="{textMenuAt.top}px"
+                bind:this={menuPoint}
+              ></div>
+            {/if}
             {#each MARK_KINDS as kind (kind)}
               <!-- The marks of a row never change order. -->
               {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
@@ -680,12 +713,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <Note role="status">{say('draft.pdf.pageRange', { count: pages.length })}</Note>
       </div>
     {/if}
-    {#if textMenuAt !== undefined}
+    {#if textMenuAt !== undefined && menuPoint !== undefined}
       {@const asked = textMenuAt}
       <Menu
         bind:this={textMenu}
         label={say('draft.pdf.textMenu')}
-        opensAt={asked.element}
+        opensAt={menuPoint}
         entries={textMenuEntries}
         onchoose={(edit: TextEdit) => {
           if (edit === 'copy') {
@@ -781,6 +814,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: 100%;
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  /* The point of a page its menu opens at: of no size, and no hold for a
+     pointer. */
+  .pdf-view__menu-point {
+    position: absolute;
+    pointer-events: none;
   }
 
   /* Marks lie over the page and let every pointer through to it. */
