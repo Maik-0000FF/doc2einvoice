@@ -131,6 +131,17 @@
 // | the button let go elsewhere             | drawn on to there               |
 // | the main button pressed anew while      | drawn no further                |
 // | drawing                                 |                                 |
+// | pressed between two pages, drawn on to  | from the place nearest to the   |
+// | a word of the lower                     | press, in the upper where both  |
+// |                                         | are as near                     |
+// | pressed beside a page, on what the      | kept from the engine, and drawn |
+// | pages lie in                            | from the place nearest to the   |
+// |                                         | press                           |
+// | pressed beside a page without words,    | kept from the engine, nothing   |
+// | the only one                            | selected                        |
+// | pressed on what the view lies in, on    | left to the engine              |
+// | what holds no page, or beside a page as |                                 |
+// | a menu is asked for                     |                                 |
 // | a press that asks for a menu, however   | nothing drawn                   |
 // | the pointer moves then                  |                                 |
 // | a word pressed with Shift held, what is | drawn as without Shift          |
@@ -1083,12 +1094,19 @@ describe('the text laid over a drawn page', () => {
     first.dispatchEvent(new MouseEvent('mousedown', at(IN_INVOICE, MAIN_BUTTON_HELD)));
     window.dispatchEvent(new MouseEvent('mousemove', at(IN_4711, MAIN_BUTTON_HELD)));
     expect(await selected()).toMatch(/ice 4\d{0,2}$/u);
-    // Pressed anew beside the page: the button held was let go untold.
-    document.body.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
-    window.getSelection()?.selectAllChildren(page);
-    const all = await selected();
-    expect(all).toContain('EUR');
-    expect(await selected()).toBe(all);
+    // Pressed anew on what holds no page: the button held was let go
+    // untold.
+    const beside = document.createElement('p');
+    document.body.append(beside);
+    try {
+      beside.dispatchEvent(new MouseEvent('mousedown', at(IN_4711, MAIN_BUTTON_HELD)));
+      window.getSelection()?.selectAllChildren(page);
+      const all = await selected();
+      expect(all).toContain('EUR');
+      expect(await selected()).toBe(all);
+    } finally {
+      beside.remove();
+    }
   });
 
   it('leaves a selection as it was while the pointer rests on empty paper, the button held', async () => {
@@ -1769,6 +1787,74 @@ describe('the text laid over a drawn page', () => {
       frame.mockRestore();
       window.dispatchEvent(new MouseEvent('mouseup'));
       view.remove();
+    }
+  });
+
+  it('draws a selection from between two pages, from the place nearest to the press', async () => {
+    const page = await draw(1);
+    await drawBelow(1);
+    // As near to the one page as to the other: begun at the end of the
+    // upper.
+    const drawn = await drawOver(page, BELOW_THE_PAGE, [onNextPage(IN_TOTAL)]);
+    expect(drawn).toMatch(/^\s+Invoice 4711\nTo\w*$/u);
+  });
+
+  it('keeps a press beside a page from the engine, and draws from the place nearest to it', async () => {
+    const page = await draw(1);
+    const at = mouseOver(page.getBoundingClientRect());
+    const press = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+    document.body.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    // Level with the second line, right of it: from its end.
+    window.dispatchEvent(new MouseEvent('mousemove', at(IN_INVOICE, MAIN_BUTTON_HELD)));
+    expect(await selected()).toMatch(/^\w*ice 4711\nTotal$/u);
+  });
+
+  it('selects nothing with a press beside a page without words, the only one', async () => {
+    clear();
+    const page = await drawBelow(1, { lines: [] });
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      const at = mouseOver(page.getBoundingClientRect());
+      const press = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      document.body.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      expect(await selected()).toBe('');
+    } finally {
+      beside.remove();
+    }
+  });
+
+  it('leaves a press to the engine on what the view lies in, on what holds no page, or as a menu is asked for', async () => {
+    const view = document.createElement('div');
+    view.style.overflow = 'auto';
+    const beside = document.createElement('p');
+    clear();
+    document.body.append(view, beside);
+    try {
+      const page = await drawBelow(1);
+      view.append(page);
+      const at = mouseOver(page.getBoundingClientRect());
+      const around = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      document.body.dispatchEvent(around);
+      expect(around.defaultPrevented).toBe(false);
+      const elsewhere = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      beside.dispatchEvent(elsewhere);
+      expect(elsewhere.defaultPrevented).toBe(false);
+      const menu = pressAt({ ...at(RIGHT_OF_THE_PAGE, BOTH_HELD), button: SECONDARY_BUTTON });
+      view.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false);
+      // Within the view, on what the pages lie in: kept from it.
+      const within = pressAt(at(RIGHT_OF_THE_PAGE, MAIN_BUTTON_HELD));
+      view.dispatchEvent(within);
+      expect(within.defaultPrevented).toBe(true);
+    } finally {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      view.remove();
+      beside.remove();
     }
   });
 });

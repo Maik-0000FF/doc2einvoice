@@ -406,6 +406,11 @@ interface LaidLayer {
    * for: asked for anew only once those change.
    */
   found?: { readonly of: readonly PlacedWord[]; readonly all: Element[] };
+  /**
+   * Takes a press of the mouse as one on the layer, wherever it fell: from
+   * when its selection is kept.
+   */
+  pressed?: (event: MouseEvent) => void;
 }
 
 /**
@@ -439,6 +444,19 @@ function placeIn(layer: LaidLayer, at: Point): Range | undefined {
   return place === undefined || text === null || text === undefined
     ? undefined
     : caretRange(text, Math.min(place.offset, text.textContent?.length ?? 0));
+}
+
+/**
+ * The one of `layers` whose page lies nearest to `at`, a point of the
+ * window, how far it lies to the side and how far above or below added;
+ * of several as near the uppermost. None of none.
+ */
+function nearestLayer(layers: readonly LaidLayer[], at: Point): LaidLayer | undefined {
+  return nearest(
+    layers.map((layer) => ({ layer, box: layer.element.getBoundingClientRect() })),
+    ({ box }) => outside(at.y, box.top, box.bottom) + outside(at.x, box.left, box.right),
+    ({ box }) => box.top,
+  )?.layer;
 }
 
 /** What an element scrolls its content with, as its style names it. */
@@ -557,14 +575,59 @@ function placeOver(from: HTMLElement, told: ToldPlace): Range | undefined {
       return undefined;
     }
   }
-  const near = nearest(
-    layers
-      .filter((layer) => layer.words().length > 0)
-      .map((layer) => ({ layer, box: layer.element.getBoundingClientRect() })),
-    ({ box }) => outside(at.y, box.top, box.bottom) + outside(at.x, box.left, box.right),
-    ({ box }) => box.top,
+  const near = nearestLayer(
+    layers.filter((layer) => layer.words().length > 0),
+    at,
   );
-  return near === undefined ? undefined : placeIn(near.layer, at);
+  return near === undefined ? undefined : placeIn(near, at);
+}
+
+/**
+ * Hears the presses beside the pages ([`pressedBeside`]) for as long as
+ * there are layers; what stops it.
+ */
+let besideHeard: AbortController | undefined;
+
+/**
+ * Takes a press of the mouse between the pages or beside them, on what
+ * they lie in, as one on the paper of the page nearest to it: the engine
+ * would draw a selection of its own from there, and scroll the view by
+ * itself. Heard at the window, after the layers: a press on a layer is
+ * that layer's.
+ *
+ * | The press                                    | Taken                     |
+ * | -------------------------------------------- | ------------------------- |
+ * | on a layer, a word or empty paper            | not here: by that layer   |
+ * | between the pages or beside them, on what    | as one on the page with   |
+ * | they lie in within the view                  | words nearest to it; of   |
+ * |                                              | two as near the upper     |
+ * | the same, no page with words                 | as one on the page        |
+ * |                                              | nearest to it: nothing    |
+ * |                                              | selected                  |
+ * | on what the view itself lies in, around it   | as the engine leaves it   |
+ * | on a page no layer of text is laid over, or  | as the engine leaves it:  |
+ * | on anything else that holds no page          | not told apart from what  |
+ * |                                              | covers the pages          |
+ * | with another button, or as a context menu is | as the engine leaves it:  |
+ * | asked for                                    | the layer leaves it so    |
+ * | named by its event as on no element          | as the engine leaves it   |
+ */
+function pressedBeside(event: MouseEvent): void {
+  const { target } = event;
+  const layers = [...LAYERS];
+  if (
+    !(target instanceof Element) ||
+    layers.some((layer) => layer.element.contains(target)) ||
+    !layers.some((layer) => target.contains(layer.element))
+  ) {
+    return;
+  }
+  const at = { x: event.clientX, y: event.clientY };
+  const withWords = layers.filter((layer) => layer.words().length > 0);
+  const near = nearestLayer(withWords.length > 0 ? withWords : layers, at);
+  if (near !== undefined && viewOf(near.element).scroller.contains(target)) {
+    near.pressed?.(event);
+  }
 }
 
 /** What is selected, as a selection names it: from where to where. */
@@ -614,6 +677,10 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * |                                               | nothing selected yet       |
  * | pressed on a page without words               | nothing selected, and none |
  * |                                               | drawn from there           |
+ * | pressed between the pages or beside them, on  | as pressed on the paper of |
+ * | what they lie in within the view              | the page with words        |
+ * |                                               | nearest to the press       |
+ * |                                               | ([`pressedBeside`])        |
  * | pressed twice on a word                       | that word, and all up to   |
  * |                                               | the pointer                |
  * | pressed three times or more on a word         | its line, and all up to    |
@@ -710,7 +777,8 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * |                                               | longer where it names it   |
  * |                                               | as taken so: the engines   |
  * |                                               | differ, and it is left so  |
- * | a selection begun elsewhere drawn over it     | as the engine draws it     |
+ * | a selection begun outside the view, or on a   | as the engine draws it     |
+ * | page no layer is laid over, drawn over it     |                            |
  * | another button pressed or let go meanwhile    | drawn on as before         |
  * | no means to measure how wide a text is        | begins and ends with whole |
  * | written                                       | words, by the nearer end   |
@@ -731,6 +799,10 @@ export function keepSelectionToWords(
   const wordClass = `.${WORD_CLASS}`;
   const laid: LaidLayer = { element: layer, words, widthOf };
   LAYERS.add(laid);
+  if (besideHeard === undefined) {
+    besideHeard = new AbortController();
+    window.addEventListener('mousedown', pressedBeside, { signal: besideHeard.signal });
+  }
   let drawing = false;
   // What the press selected, from which the selection is drawn: nothing
   // while none is drawn from the layer.
@@ -1050,28 +1122,27 @@ export function keepSelectionToWords(
     },
     { signal, capture: true },
   );
-  layer.addEventListener(
-    'mousedown',
-    (event) => {
-      if (event.button !== MAIN_BUTTON || asksForMenu(event, MAC_OS)) {
-        return;
-      }
-      const at = { x: event.clientX, y: event.clientY };
-      const begun = press(at, event.target, event.detail, event.shiftKey);
-      if (begun === 'engine') {
-        return;
-      }
-      // Kept from the engine, which would draw a selection of its own
-      // from the press, and with that also from giving the focus.
-      event.preventDefault();
-      focusAround(layer);
-      drawing = begun === 'drawn';
-      if (drawing) {
-        tell(event);
-      }
-    },
-    { signal },
-  );
+  // A press on the layer, or one beside the pages taken as one on it
+  // ([`pressedBeside`]).
+  laid.pressed = (event) => {
+    if (event.button !== MAIN_BUTTON || asksForMenu(event, MAC_OS)) {
+      return;
+    }
+    const at = { x: event.clientX, y: event.clientY };
+    const begun = press(at, event.target, event.detail, event.shiftKey);
+    if (begun === 'engine') {
+      return;
+    }
+    // Kept from the engine, which would draw a selection of its own
+    // from the press, and with that also from giving the focus.
+    event.preventDefault();
+    focusAround(event.target instanceof Element ? event.target : layer);
+    drawing = begun === 'drawn';
+    if (drawing) {
+      tell(event);
+    }
+  };
+  layer.addEventListener('mousedown', laid.pressed, { signal });
   window.addEventListener(
     'mousemove',
     (event) => {
@@ -1140,6 +1211,10 @@ export function keepSelectionToWords(
     stop.abort();
     sized?.disconnect();
     LAYERS.delete(laid);
+    if (LAYERS.size === 0) {
+      besideHeard?.abort();
+      besideHeard = undefined;
+    }
     if (frame !== undefined) {
       cancelAnimationFrame(frame);
     }
