@@ -79,6 +79,23 @@ export const pointerDrag: BrowserCommand<
   }
 };
 
+/**
+ * Moves the pointer on to `to` within the first element `selector` finds
+ * in the page of the test, as a hand does: a button a [`pointerDrag`] left
+ * held stays held.
+ */
+export const pointerMove: BrowserCommand<[selector: string, to: ElementPoint]> = async (
+  context,
+  selector,
+  to,
+) => {
+  const box = await context.iframe.locator(selector).first().boundingBox();
+  if (box === null) {
+    throw new Error(`nothing to move over: ${selector}`);
+  }
+  await context.page.mouse.move(box.x + to.x, box.y + to.y, { steps: DRAG_MOVES });
+};
+
 /** Lets go of the button and the key a [`pointerDrag`] left held. */
 export const pointerRelease: BrowserCommand = async (context) => {
   await letGo(context.page);
@@ -94,6 +111,7 @@ declare module 'vitest/browser' {
       shift?: boolean,
       held?: boolean,
     ) => Promise<void>;
+    pointerMove: (selector: string, to: ElementPoint) => Promise<void>;
     pointerRelease: () => Promise<void>;
   }
 }

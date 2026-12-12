@@ -8,6 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import {
+  beyondSpan,
+  EDGE_SCROLL_FRAME_MS,
+  EDGE_SCROLL_FULL_AT,
+  edgeScroll,
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
@@ -244,5 +248,54 @@ describe('nearestPlace', () => {
 
   it('finds the nearest place for a point outside the page', () => {
     expect(nearestPlace(LINE, at(-50, -50), widthOf)).toEqual({ word: 0, offset: 0 });
+  });
+});
+
+describe('beyondSpan', () => {
+  it('is zero within the span and at its ends', () => {
+    expect(beyondSpan(50, 0, 100)).toBe(0);
+    expect(beyondSpan(0, 0, 100)).toBe(0);
+    expect(beyondSpan(100, 0, 100)).toBe(0);
+  });
+
+  it('is below zero before the span and above zero after it, by how far', () => {
+    expect(beyondSpan(-10, 0, 100)).toBe(-10);
+    expect(beyondSpan(130, 0, 100)).toBe(30);
+  });
+});
+
+// The table of edgeScroll, row by row.
+describe('edgeScroll', () => {
+  it('scrolls nothing within the view', () => {
+    expect(edgeScroll(0, 50)).toBe(0);
+  });
+
+  it('scrolls by the distance and the time, to the side the pointer lies on', () => {
+    expect(edgeScroll(10, 50)).toBe(10);
+    expect(edgeScroll(-10, 50)).toBe(-10);
+  });
+
+  it('scrolls as far in two frames of half the time as in one', () => {
+    expect(edgeScroll(10, 25) + edgeScroll(10, 25)).toBe(edgeScroll(10, 50));
+  });
+
+  it('scrolls no faster further out than counts', () => {
+    expect(edgeScroll(1000, 50)).toBe(edgeScroll(EDGE_SCROLL_FULL_AT, 50));
+    expect(edgeScroll(-1000, 50)).toBe(edgeScroll(-EDGE_SCROLL_FULL_AT, 50));
+  });
+
+  it('scrolls nothing for no time, or less', () => {
+    expect(edgeScroll(10, 0)).toBe(0);
+    expect(edgeScroll(10, -50)).toBe(0);
+  });
+
+  it('scrolls for no more time than a late frame counts as', () => {
+    expect(edgeScroll(10, 5000)).toBe(edgeScroll(10, EDGE_SCROLL_FRAME_MS));
+  });
+
+  it('scrolls nothing for what is no number, or without end', () => {
+    expect(edgeScroll(Number.NaN, 50)).toBe(0);
+    expect(edgeScroll(Number.POSITIVE_INFINITY, 50)).toBe(0);
+    expect(edgeScroll(10, Number.NaN)).toBe(0);
   });
 });
