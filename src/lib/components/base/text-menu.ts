@@ -164,12 +164,19 @@ export function edited(edit: TextEdit, field: FieldText, pasted = ''): Edited {
 /**
  * The menu of the text laid over a page of the PDF (PdfView.svelte), the
  * same entries as those of a field for what can be done with text that is
- * read only: Copy, usable while text is selected.
+ * read only, in the same order: Copy, usable while text is selected, and
+ * Select All, always usable. Whether all of the document is selected
+ * already is not looked up: its words may not all be there yet.
+ *
+ * | Text of the view | Copy     | Select All |
+ * | ---------------- | -------- | ---------- |
+ * | selected         | offered  | offered    |
+ * | none selected    | disabled | offered    |
  */
 export function pageTextEntries(
   selected: boolean,
   say: Say,
   macOS: boolean,
 ): MenuEntry<TextEdit>[] {
-  return [entryOf('copy', !selected, say, macOS)];
+  return [entryOf('copy', !selected, say, macOS), entryOf('selectAll', false, say, macOS)];
 }

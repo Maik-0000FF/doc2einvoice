@@ -38,6 +38,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the row with the focus is changed             | frames anew, does not scroll   |
   // | a row without places takes the focus          | no frame, does not scroll      |
   // | a row takes the focus before the pages have a size | scrolls once they have one |
+  //
+  // The text of the pages lies over them (TextLayer.svelte), asked for as a
+  // page first comes near the view. Selecting all of it asks for the rest:
+  //
+  // | What happens                                  | The text                       |
+  // | --------------------------------------------- | ------------------------------ |
+  // | a page comes near the view                    | its words asked for, once      |
+  // | Ctrl and A in the view, or Select All of the  | the words of every page asked  |
+  // | menu of the text                              | for, then all of them selected |
+  // | the same, the words of all pages there        | selected at once               |
+  // | the words of a page cannot be had             | that page left out; asked for  |
+  // |                                               | anew the next time             |
+  // | the pointer pressed in the view, or all asked | nothing selected once the      |
+  // | to be selected anew, before the words arrive  | words of the first ask arrive  |
+  // | the view without the text of its pages        | nothing selected               |
+  // | no page with words, as a scanned document     | nothing changes                |
   import { scrollArea } from './scroll-area.ts';
   import { flushSync, onMount, tick, untrack } from 'svelte';
 
@@ -69,6 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './pdf-view.ts';
   import Select from './Select.svelte';
   import TextField from './TextField.svelte';
+  import { selectAllWords } from './text-layer.ts';
   import TextLayer from './TextLayer.svelte';
   import { pageTextEntries, type TextEdit } from './text-menu.ts';
   import { copyText } from '#lib/ipc/clipboard.ts';
@@ -153,9 +170,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The address each page shows, and whether it could not be drawn.
   const shown = $state<(string | undefined)[]>([]);
   const failed = $state<boolean[]>([]);
-  // The words of each page, once they are there; asked for once each.
+  // The words of each page, once they are there; asked for once each, and
+  // what tells that they have arrived or cannot be had.
   const texts = $state<(PageText | null)[]>([]);
-  const textAsked: boolean[] = [];
+  const textAsked: (Promise<void> | undefined)[] = [];
+  // How often all the text was asked to be selected, or that was given up:
+  // only the last ask selects.
+  let selectingAll = 0;
   // The address each page was last asked for: an image that arrives for an
   // older ask is not shown over the one asked for since.
   const asked: (string | undefined)[] = [];
@@ -175,9 +196,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
    *
    * | Asked at                               | The menu                     |
    * | -------------------------------------- | ---------------------------- |
-   * | the text of a page, text selected in   | Copy, usable                 |
+   * | the text of a page, text selected in   | Copy, usable, and Select All |
    * | the view                               |                              |
-   * | the text of a page, nothing selected   | Copy, not usable             |
+   * | the text of a page, nothing selected   | Copy, not usable, and Select |
+   * |                                        | All                          |
    * | anything else of the view              | none                         |
    */
   function openTextMenu(event: MouseEvent): void {
@@ -270,6 +292,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
     followScroll();
   }
 
+  /**
+   * Asks for the words of a page, counted from zero, unless they were
+   * asked for before; done once they are there or cannot be had.
+   */
+  function loadText(index: number): Promise<void> {
+    const ask = text;
+    if (ask === undefined) {
+      return Promise.resolve();
+    }
+    textAsked[index] ??= ask(index).then(
+      (words) => {
+        texts[index] = words;
+      },
+      () => {
+        // No words: the page stays a picture, as without the text.
+        textAsked[index] = undefined;
+      },
+    );
+    return textAsked[index];
+  }
+
+  /** Gives up selecting all the text where its words have not arrived yet. */
+  function leaveSelection(): void {
+    selectingAll += 1;
+  }
+
+  /**
+   * Selects the text of the whole document: the words of every page are
+   * asked for first, as only those of the pages that came near the view
+   * are there.
+   */
+  async function selectAll(): Promise<void> {
+    selectingAll += 1;
+    const turn = selectingAll;
+    await Promise.all(pages.map((_, index) => loadText(index)));
+    await tick();
+    if (turn === selectingAll && scroller !== undefined) {
+      selectAllWords(scroller);
+    }
+  }
+
   function act(action: ViewAction): void {
     const here = pageAtTop();
     const last = pages.length - 1;
@@ -289,6 +352,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       last: () => {
         goTo(last);
       },
+      selectAll: () => void selectAll(),
     };
     actions[action]();
   }
@@ -402,19 +466,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     reached.forEach((isNear, index) => {
-      if (!isNear || textAsked[index] === true) {
-        return;
+      if (isNear) {
+        void loadText(index);
       }
-      textAsked[index] = true;
-      ask(index).then(
-        (words) => {
-          texts[index] = words;
-        },
-        () => {
-          // No words: the page stays a picture, as without the text.
-          textAsked[index] = false;
-        },
-      );
     });
   });
 
@@ -577,6 +631,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {onkeydown}
       {onwheel}
       onscroll={followScroll}
+      onpointerdown={leaveSelection}
       oncontextmenu={openTextMenu}
     >
       <div class="pdf-view__pages">
@@ -635,6 +690,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onchoose={(edit: TextEdit) => {
           if (edit === 'copy') {
             void copyText(asked.selected).catch(() => false);
+          } else if (edit === 'selectAll') {
+            void selectAll();
           }
         }}
         onclose={() => {

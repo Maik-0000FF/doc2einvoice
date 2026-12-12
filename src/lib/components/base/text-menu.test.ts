@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MenuEntry, MenuItem } from './menu.ts';
-import { edited, type FieldText, type TextEdit, textEntries } from './text-menu.ts';
+import {
+  edited,
+  type FieldText,
+  pageTextEntries,
+  type TextEdit,
+  textEntries,
+} from './text-menu.ts';
 
 /** Says the name of a message, so that the entries are told apart by it. */
 const say = (key: string): string => key;
@@ -77,6 +83,24 @@ describe('the entries of the menu of a text field', () => {
     expect(entries.every((entry) => entry.keys !== undefined && entry.icon !== undefined)).toBe(
       true,
     );
+  });
+});
+
+// The table of pageTextEntries, row by row.
+describe('the entries of the menu of the text of a page', () => {
+  it('offers Copy and Select All where text is selected', () => {
+    expect(offered(pageTextEntries(true, say, false))).toEqual({ copy: true, selectAll: true });
+  });
+
+  it('disables Copy where nothing is selected, and offers Select All all the same', () => {
+    expect(offered(pageTextEntries(false, say, false))).toEqual({ copy: false, selectAll: true });
+  });
+
+  it('names Copy before Select All, as the menu of a field does', () => {
+    const entries = pageTextEntries(true, say, false).filter(
+      (entry): entry is MenuItem<TextEdit> => entry.kind === 'item',
+    );
+    expect(entries.map((entry) => entry.label)).toEqual(['textMenu.copy', 'textMenu.selectAll']);
   });
 });
 

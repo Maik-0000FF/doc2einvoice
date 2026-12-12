@@ -649,6 +649,32 @@ function pressedBeside(event: MouseEvent): void {
   }
 }
 
+/**
+ * Selects the text of all the pages in `around`, from the first word to
+ * the last as the pages are read, the view not scrolled for it; whether
+ * there was a word to select.
+ *
+ * | The pages in `around`                  | Selected                     |
+ * | -------------------------------------- | ---------------------------- |
+ * | pages with words                       | from the start of the first  |
+ * |                                        | word to the end of the last  |
+ * | pages without words between them       | passed over: they hold no    |
+ * |                                        | text                         |
+ * | no word at all, or no page             | nothing changes              |
+ * | pages of another view, not in `around` | not selected                 |
+ */
+export function selectAllWords(around: Element): boolean {
+  const words = around.querySelectorAll(`.${WORD_CLASS}`);
+  const first = words[0]?.firstChild ?? null;
+  const last = words[words.length - 1]?.firstChild ?? null;
+  const selection = document.getSelection();
+  if (first === null || last === null || selection === null) {
+    return false;
+  }
+  selection.setBaseAndExtent(first, 0, last, last.textContent?.length ?? 0);
+  return true;
+}
+
 /** What is selected, as a selection names it: from where to where. */
 interface Selected {
   readonly from: Node;

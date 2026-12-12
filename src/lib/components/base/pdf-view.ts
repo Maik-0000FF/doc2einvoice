@@ -150,7 +150,8 @@ export function pageOfTyped(typed: string, count: number): number | undefined {
 }
 
 /** What the view can do: from its toolbar, from a key, or both. */
-export type ViewAction = 'smaller' | 'larger' | 'width' | 'previous' | 'next' | 'first' | 'last';
+export type ViewAction =
+  'smaller' | 'larger' | 'width' | 'previous' | 'next' | 'first' | 'last' | 'selectAll';
 
 /**
  * Every action of the view, once: the toolbar, the keys and the hints are all
@@ -180,6 +181,13 @@ export const VIEW_ACTIONS: Readonly<Record<ViewAction, ActionDefinition>> = {
   },
   first: { keys: [{ key: 'Home' }] },
   last: { keys: [{ key: 'End' }] },
+  // The letter as it is typed, and as the caps lock gives it.
+  selectAll: {
+    keys: [
+      { key: 'a', command: true },
+      { key: 'A', command: true },
+    ],
+  },
 };
 
 /** What stands in the toolbar: a button of an action, the choice of the zoom, or the page field. */
@@ -222,6 +230,10 @@ export function zoomText(zoom: Zoom, say: Say): string {
  * | -             | yes  | no    | no  | smaller                |
  * | 0             | yes  | no    | no  | width                  |
  * | 0             | yes  | no    | yes | none: AltGr writes `}` |
+ * | a             | yes  | no    | no  | selectAll              |
+ * | A (caps lock) | yes  | no    | no  | selectAll              |
+ * | A             | yes  | yes   | no  | none                   |
+ * | a             | no   | no    | no  | none                   |
  * | PageDown      | yes  | no    | no  | none: the window's own |
  * | Home          | no   | yes   | no  | none                   |
  * | +             | no   | no    | no  | none                   |

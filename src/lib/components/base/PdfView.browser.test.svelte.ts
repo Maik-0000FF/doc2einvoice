@@ -14,6 +14,15 @@
 // |                                           | clipboard                      |
 // | a right click on text, nothing selected   | Copy not usable                |
 // | the view without the text of its pages    | no text over them, no menu     |
+// | Ctrl and A in a view of many pages        | the words of every page asked  |
+// |                                           | for, once each, and all of     |
+// |                                           | them selected; nothing beside  |
+// |                                           | the view                       |
+// | Select All chosen from the menu           | the same                       |
+// | the words of a page cannot be had         | the other pages selected; that |
+// |                                           | page asked for anew next time  |
+// | the pointer pressed before the words      | nothing selected once they     |
+// | arrive                                    | arrive                         |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -82,10 +91,64 @@ const word = (text: string): HTMLElement => {
   return found;
 };
 
-const copyEntry = (): HTMLElement | null =>
+/** The entry of the open menu that carries `label`. */
+const entry = (label: string): HTMLElement | null =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
-    item.textContent.includes('textMenu.copy'),
+    item.textContent.includes(label),
   ) ?? null;
+
+const copyEntry = (): HTMLElement | null => entry('textMenu.copy');
+
+/** How many pages the long document of the tests has: more than are near the view. */
+const MANY_PAGES = 8;
+
+/** The text of a page of the long document: a word all share, and its own. */
+const textOf = (page: number): PageText => ({
+  lines: [
+    {
+      words: [
+        { text: 'Page', left: 20, top: 20, width: 40, height: 12 },
+        { text: `P${String(page)}`, left: 70, top: 20, width: 20, height: 12 },
+      ],
+      endsBlock: true,
+    },
+  ],
+});
+
+/** All of the long document as a selection of it reads, but for what parts the pages. */
+const ALL_PAGES = Array.from({ length: MANY_PAGES }, (_, page) => `Page P${String(page)}`);
+
+/** What is selected, each run of white space as one space. */
+const selectedText = (): string =>
+  (window.getSelection()?.toString() ?? '').replaceAll(/\s+/gu, ' ').trim();
+
+/**
+ * Shows the view of the long document, its words given by `text`, once
+ * the words of its first page are laid; the part of it that scrolls.
+ */
+async function showMany(text: (page: number) => Promise<PageText | null>): Promise<HTMLElement> {
+  target = document.createElement('div');
+  target.style.width = '500px';
+  target.style.height = '400px';
+  document.body.append(target);
+  component = mount(PdfView, {
+    target,
+    props: {
+      pages: Array.from({ length: MANY_PAGES }, () => PAGE),
+      source: () => BLANK,
+      say: (key: string) => key,
+      text,
+    },
+  });
+  flushSync();
+  await expect.poll(() => document.querySelector('.text-layer') !== null).toBe(true);
+  await tick();
+  const scroller = document.querySelector<HTMLElement>('.pdf-view__scroller');
+  if (scroller === null) {
+    throw new Error('the view has nothing that scrolls');
+  }
+  return scroller;
+}
 
 beforeEach(() => {
   copied = [];
@@ -149,5 +212,83 @@ describe('the text of the pages of the view', () => {
     const page = document.querySelector<HTMLElement>('.pdf-view__page');
     await userEvent.click(page ?? document.body, { button: 'right' });
     expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('selects the text of every page with Ctrl and A, asking for the words of each page once', async () => {
+    const asked: number[] = [];
+    const scroller = await showMany((page) => {
+      asked.push(page);
+      return Promise.resolve(textOf(page));
+    });
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the view';
+    document.body.append(beside);
+    try {
+      // Only the pages near the view have their words yet.
+      expect(asked.length).toBeLessThan(MANY_PAGES);
+      scroller.focus();
+      await userEvent.keyboard('{Control>}a{/Control}');
+      await expect.poll(selectedText).toBe(ALL_PAGES.join(' '));
+      expect(asked.toSorted((one, other) => one - other)).toEqual(
+        Array.from({ length: MANY_PAGES }, (_, page) => page),
+      );
+      // Asked anew, the words are there: selected again, and none asked for.
+      window.getSelection()?.removeAllRanges();
+      await userEvent.keyboard('{Control>}a{/Control}');
+      await expect.poll(selectedText).toBe(ALL_PAGES.join(' '));
+      expect(asked).toHaveLength(MANY_PAGES);
+    } finally {
+      beside.remove();
+    }
+  });
+
+  it('selects the text of every page by Select All of the menu of the text', async () => {
+    await showMany((page) => Promise.resolve(textOf(page)));
+    await userEvent.click(word('P0'), { button: 'right' });
+    await expect.poll(() => entry('textMenu.selectAll')).not.toBeNull();
+    expect(entry('textMenu.selectAll')?.getAttribute('aria-disabled')).not.toBe('true');
+    await userEvent.click(entry('textMenu.selectAll') ?? document.body);
+    await expect.poll(selectedText).toBe(ALL_PAGES.join(' '));
+  });
+
+  it('selects the other pages where the words of one cannot be had, and asks for that one anew', async () => {
+    const LOST = MANY_PAGES - 1;
+    let lost = 0;
+    const scroller = await showMany((page) => {
+      if (page === LOST) {
+        lost += 1;
+        return lost === 1 ? Promise.reject(new Error('no words')) : Promise.resolve(textOf(page));
+      }
+      return Promise.resolve(textOf(page));
+    });
+    scroller.focus();
+    await userEvent.keyboard('{Control>}a{/Control}');
+    await expect.poll(selectedText).toBe(ALL_PAGES.slice(0, LOST).join(' '));
+    await userEvent.keyboard('{Control>}a{/Control}');
+    await expect.poll(selectedText).toBe(ALL_PAGES.join(' '));
+    expect(lost).toBe(2);
+  });
+
+  it('selects nothing once the words arrive where the pointer was pressed in the view meanwhile', async () => {
+    const waiting: (() => void)[] = [];
+    const scroller = await showMany((page) =>
+      page === 0
+        ? Promise.resolve(textOf(page))
+        : new Promise((arrived) => {
+            waiting.push(() => {
+              arrived(textOf(page));
+            });
+          }),
+    );
+    scroller.focus();
+    await userEvent.keyboard('{Control>}a{/Control}');
+    await expect.poll(() => waiting.length).toBe(MANY_PAGES - 1);
+    scroller.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    for (const arrive of waiting) {
+      arrive();
+    }
+    await expect.poll(() => document.querySelectorAll('.text-layer').length).toBe(MANY_PAGES);
+    await tick();
+    expect(selectedText()).toBe('');
   });
 });
