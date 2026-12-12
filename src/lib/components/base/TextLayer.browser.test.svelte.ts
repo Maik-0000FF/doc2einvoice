@@ -10,6 +10,7 @@
 // | a word written wider or narrower than   | its box as wide as printed      |
 // | printed                                 |                                 |
 // | the page shown larger                   | every box larger by as much     |
+// | what reaches beyond the page            | cut off, and not scrolled to    |
 // | everything on the page selected         | words with spaces, lines with   |
 // |                                         | breaks, an empty line between   |
 // |                                         | blocks                          |
@@ -333,6 +334,18 @@ describe('the text laid over a drawn page', () => {
       expect(Math.abs(each.top - (of?.top ?? 0))).toBeLessThan(SUBPIXEL);
       expect(Math.abs(each.width - (of?.width ?? 0))).toBeLessThan(SUBPIXEL);
     });
+  });
+
+  it('cuts off what reaches beyond the page, and scrolls to none of it', async () => {
+    const layer = (await draw(1)).firstElementChild;
+    if (layer === null) {
+      throw new Error('the page of the test has no layer');
+    }
+    // What lets an engine pass by the words of a page a point does not
+    // fall on, when it is asked what lies there.
+    const style = getComputedStyle(layer);
+    expect(style.overflowX).toBe('clip');
+    expect(style.overflowY).toBe('clip');
   });
 
   it('grows every box with the page shown larger', async () => {
