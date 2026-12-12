@@ -49,6 +49,10 @@ export function carriesFiles(data: Pick<DataTransfer, 'types'> | null | undefine
  * |                                          | is written into the field     |
  * | a file together with text                | refused: it carries a file    |
  * | text alone, as selected words of a page  | left to the engine            |
+ * | a link, as dragged from another program  | left to the engine: it        |
+ * |                                          | carries no file. The web view |
+ * |                                          | is kept from going to it      |
+ * |                                          | where the window is made      |
  * | a drag without data                      | left to the engine            |
  * | stopped                                  | left to the engine again      |
  */

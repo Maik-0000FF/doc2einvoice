@@ -17,10 +17,13 @@
 // | paper of a page                           |                                |
 // | the view without the text of its pages    | no text over them, no menu     |
 // | selected text of two lines dragged        | shown at the pointer as it is  |
-// |                                           | printed: the picture of the    |
-// |                                           | page under each line as far as |
-// |                                           | selected, nothing of the paper |
-// |                                           | between or beside              |
+// |                                           | printed: a piece for each line |
+// |                                           | as far as selected, the        |
+// |                                           | picture of the page its        |
+// |                                           | ground; all of it as large as  |
+// |                                           | what is selected, held where   |
+// |                                           | it was pressed; taken from the |
+// |                                           | view again at once             |
 // | selected text of two lines dragged into a | written there, a space for the |
 // | field, files being refused in the window  | line break; the focus in the   |
 // |                                           | field; reported with Enter and |
@@ -405,6 +408,12 @@ describe('the text of the pages of the view', () => {
     ],
   };
 
+  /**
+   * How near what is shown of dragged text lies to its print, in pixels:
+   * an engine rounds the boxes of a selection to whole pixels.
+   */
+  const NEAR_PRINT_PX = 2;
+
   /** A picture that stands for a page printed all over: every pixel of it solid. */
   function printedAllOver(): string {
     const picture = document.createElement('canvas');
@@ -438,7 +447,27 @@ describe('the text of the pages of the view', () => {
     });
     // As in the window of the program: files are refused, text is not.
     const stop = refuseDroppedFiles();
-    const shownAs = vi.spyOn(DataTransfer.prototype, 'setDragImage');
+    // What is shown at the pointer is taken away from the view at once:
+    // measured here as it was when the engine was given it: all of it,
+    // and each piece with where it lies in the window, where the picture
+    // that is its ground lies, and what that picture is.
+    let frame: DOMRect | undefined;
+    let pieces: { piece: DOMRect; print: DOMRect; source: string }[] | undefined;
+    const pixels = (text: string): number[] => text.split(' ').map(Number.parseFloat);
+    const shownAs = vi.spyOn(DataTransfer.prototype, 'setDragImage').mockImplementation((shown) => {
+      frame = shown.getBoundingClientRect();
+      pieces = [...shown.children].map((each) => {
+        const piece = each.getBoundingClientRect();
+        const ground = getComputedStyle(each);
+        const [across = Number.NaN, down = Number.NaN] = pixels(ground.backgroundPosition);
+        const [wide = Number.NaN, high = Number.NaN] = pixels(ground.backgroundSize);
+        return {
+          piece,
+          print: new DOMRect(piece.left + across, piece.top + down, wide, high),
+          source: ground.backgroundImage,
+        };
+      });
+    });
     try {
       flushSync();
       const input = holder.querySelector('input');
@@ -467,36 +496,57 @@ describe('the text of the pages of the view', () => {
       ]);
       await expect.poll(() => input.value).toBe('Invoice 4711');
       expect(document.activeElement).toBe(input);
-      // What was shown at the pointer: drawn as wide as the longer line,
-      // the print under both words on it, nothing beside the shorter word
-      // and nothing of the paper between the lines.
+      // What was shown at the pointer: a piece for each line, each a
+      // window onto the picture of the page that shows the print under
+      // its word, and nothing beside the word.
       expect(shownAs).toHaveBeenCalledTimes(1);
-      const [drawn, heldAcross, heldDown] = shownAs.mock.calls[0] ?? [];
-      if (!(drawn instanceof HTMLCanvasElement)) {
-        throw new Error('what is dragged was not drawn');
+      const [shown, heldAcross, heldDown] = shownAs.mock.calls[0] ?? [];
+      if (pieces === undefined || frame === undefined || shown === undefined) {
+        throw new Error('what is dragged was not shown');
       }
-      const perPixel = drawn.width / Number.parseFloat(drawn.style.width);
-      const solid = (across: number, down: number): number =>
-        drawn
-          .getContext('2d')
-          ?.getImageData(Math.floor(across * perPixel), Math.floor(down * perPixel), 1, 1)
-          .data.at(-1) ?? Number.NaN;
-      // What an engine marks of a line is a little higher than its word,
-      // by as much above as below: the points are taken from the edges of
-      // what is drawn. Both words begin at its left edge; the upper ends
-      // at its right, and its middle lies between the lines.
-      const high = Number.parseFloat(drawn.style.height);
-      const inUpper = [upper.width / 2, upper.height / 2] as const;
-      const inLower = [lower.width / 2, high - lower.height / 2] as const;
-      const besideLower = [upper.width - lower.height / 2, inLower[1]] as const;
-      const between = [inUpper[0], high / 2] as const;
-      expect(solid(...inUpper)).toBeGreaterThan(0);
-      expect(solid(...inLower)).toBeGreaterThan(0);
-      expect(solid(...besideLower)).toBe(0);
-      expect(solid(...between)).toBe(0);
-      // Held where it was pressed: within what is drawn.
+      // Laid out within the window as the drag began, and empty since.
+      expect(shown.isConnected).toBe(true);
+      await expect.poll(() => shown.children.length).toBe(0);
+      const picture = document.querySelector<HTMLImageElement>('.pdf-view__image');
+      const page = picture?.getBoundingClientRect() ?? new DOMRect();
+      expect(pieces).toHaveLength(2);
+      [upper, lower].forEach((printed, line) => {
+        const { piece, print, source } = pieces?.[line] ?? {
+          piece: new DOMRect(),
+          print: new DOMRect(),
+          source: '',
+        };
+        // The picture of the page itself, as large as the page shows it.
+        expect(source).toContain(picture?.currentSrc);
+        // Nothing of the piece reaches beyond all that is shown: an engine
+        // shows the room every element of it takes.
+        expect(piece.left).toBeGreaterThanOrEqual(frame?.left ?? Number.NaN);
+        expect(piece.right).toBeLessThanOrEqual((frame?.right ?? Number.NaN) + NEAR_PRINT_PX);
+        expect(piece.bottom).toBeLessThanOrEqual((frame?.bottom ?? Number.NaN) + NEAR_PRINT_PX);
+        expect(shown.querySelector('img')).toBeNull();
+        expect(Math.abs(print.width - page.width)).toBeLessThan(NEAR_PRINT_PX);
+        expect(Math.abs(print.height - page.height)).toBeLessThan(NEAR_PRINT_PX);
+        // What the piece shows of it: from where the word begins on the
+        // page, as wide as the word, and over all its height. What an
+        // engine marks of a line is a little higher than its word.
+        const onPage = { left: piece.left - print.left, top: piece.top - print.top };
+        expect(Math.abs(onPage.left - (printed.left - page.left))).toBeLessThan(NEAR_PRINT_PX);
+        expect(Math.abs(piece.width - printed.width)).toBeLessThan(NEAR_PRINT_PX);
+        expect(onPage.top).toBeLessThanOrEqual(printed.top - page.top + NEAR_PRINT_PX);
+        expect(onPage.top + piece.height).toBeGreaterThanOrEqual(
+          printed.bottom - page.top - NEAR_PRINT_PX,
+        );
+      });
+      // The lines lie apart as on the page: nothing of the paper between.
+      expect(pieces[1]?.piece.top ?? 0).toBeGreaterThan(pieces[0]?.piece.bottom ?? 0);
+      // All that is shown is as large as what is selected, not as the page,
+      // and held where it was pressed: within it.
+      expect(frame.width).toBeLessThan(upper.width + NEAR_PRINT_PX);
+      expect(frame.height).toBeLessThan(page.height / 2);
       expect(heldAcross).toBeGreaterThanOrEqual(0);
+      expect(heldAcross).toBeLessThanOrEqual(frame.width);
       expect(heldDown).toBeGreaterThanOrEqual(0);
+      expect(heldDown).toBeLessThanOrEqual(frame.height);
       // Not reported before the field is left or Enter is pressed, as typed.
       expect(reported).toEqual([]);
       await userEvent.keyboard('{Enter}');

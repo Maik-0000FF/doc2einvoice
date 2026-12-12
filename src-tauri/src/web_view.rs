@@ -36,7 +36,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Runtime, Url};
+use tauri::{AppHandle, Manager, Runtime, Url};
 
 #[cfg(target_os = "linux")]
 use crate::texts::{self, Text};
@@ -53,41 +53,47 @@ const OWN_SCHEME: &str = "tauri";
 /// it over HTTP, as `http://tauri.localhost/`.
 const OWN_HOST: &str = "tauri.localhost";
 
-/// The host the page is served at while the program is developed, by the
-/// server `devUrl` in `tauri.conf.json` names.
-const DEV_HOST: &str = "localhost";
-
 /// The address of the empty page a web view may start from.
 const EMPTY_PAGE: &str = "about:blank";
 
 /// Whether `url` is of the page of the program, which the web view may go
-/// to; `dev` says whether the program is being developed.
+/// to. `served` is the address of the server the page comes from while the
+/// program is developed (`devUrl` in `tauri.conf.json`), none otherwise: a
+/// page of that server is of the program then, told by scheme, host and
+/// port.
 ///
-/// | Address                               | `dev` | Of the program |
-/// | ------------------------------------- | ----- | -------------- |
-/// | `tauri://localhost/`, any path        | any   | yes            |
-/// | `http://tauri.localhost/`, or https   | any   | yes            |
-/// | `http://localhost:1420/`              | yes   | yes            |
-/// | `http://localhost:1420/`              | no    | no             |
-/// | `about:blank`                         | any   | yes: empty     |
-/// | `file:///home/user/invoice.pdf`       | any   | no             |
-/// | `https://example.org/`                | any   | no             |
-/// | `http://tauri.localhost.example.org/` | any   | no             |
-/// | `data:text/html,...`                  | any   | no             |
+/// | Address                               | `served`                | Of the program |
+/// | ------------------------------------- | ----------------------- | -------------- |
+/// | `tauri://localhost/`, any path        | any                     | yes            |
+/// | `http://tauri.localhost/`, or https   | any                     | yes            |
+/// | `http://localhost:1420/`, any path    | `http://localhost:1420` | yes            |
+/// | `http://localhost:1420/`              | none                    | no             |
+/// | `http://localhost:9999/`              | `http://localhost:1420` | no: other port |
+/// | `about:blank`                         | any                     | yes: empty     |
+/// | `file:///home/user/invoice.pdf`, as a | any                     | no             |
+/// | file dropped on the window            |                         |                |
+/// | `https://example.org/`, as a link     | any                     | no             |
+/// | dropped on the window                 |                         |                |
+/// | `http://tauri.localhost.example.org/` | any                     | no             |
+/// | `data:text/html,...`                  | any                     | no             |
 #[must_use]
-pub fn is_own_page(url: &Url, dev: bool) -> bool {
+pub fn is_own_page(url: &Url, served: Option<&Url>) -> bool {
     url.scheme() == OWN_SCHEME
         || url.host_str() == Some(OWN_HOST)
-        || (dev && url.host_str() == Some(DEV_HOST))
+        || served.is_some_and(|server| server.origin() == url.origin())
         || url.as_str() == EMPTY_PAGE
 }
 
 /// Keeps every web view of the application on the page of the program: it
 /// goes to no other address ([`is_own_page`]), whatever asks it to, as a
-/// file dropped on the window.
+/// file or a link dropped on the window. The interface refuses a file
+/// itself; a link carries no file and is held here alone.
 pub fn stay_on_own_page<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new(STAY_PLUGIN)
-        .on_navigation(|_, url| is_own_page(url, tauri::is_dev()))
+        .on_navigation(|web_view, url| {
+            let served = web_view.config().build.dev_url.as_ref();
+            is_own_page(url, served.filter(|_| tauri::is_dev()))
+        })
         .build()
 }
 
@@ -194,27 +200,44 @@ mod tests {
     /// What a test fails with where an address of its own cannot be read.
     type Failed = Box<dyn std::error::Error>;
 
-    /// Whether the address `text` is of the page of the program.
-    fn own(text: &str, dev: bool) -> Result<bool, Failed> {
-        Ok(is_own_page(&Url::parse(text)?, dev))
+    /// The address of the server of the tests the page comes from while
+    /// the program is developed.
+    const SERVER: &str = "http://localhost:1420";
+
+    /// Whether the address `text` is of the page of the program, developed
+    /// with the server of the tests where `developed`.
+    fn own(text: &str, developed: bool) -> Result<bool, Failed> {
+        let server = Url::parse(SERVER)?;
+        Ok(is_own_page(
+            &Url::parse(text)?,
+            developed.then_some(&server),
+        ))
     }
 
     // The table of `is_own_page`, row by row.
     #[test]
     fn the_page_of_the_program_is_its_own_by_scheme_or_host() -> Result<(), Failed> {
-        for dev in [false, true] {
-            assert!(own("tauri://localhost/", dev)?);
-            assert!(own("tauri://localhost/draft?file=1", dev)?);
-            assert!(own("http://tauri.localhost/", dev)?);
-            assert!(own("https://tauri.localhost/draft", dev)?);
+        for developed in [false, true] {
+            assert!(own("tauri://localhost/", developed)?);
+            assert!(own("tauri://localhost/draft?file=1", developed)?);
+            assert!(own("http://tauri.localhost/", developed)?);
+            assert!(own("https://tauri.localhost/draft", developed)?);
         }
         Ok(())
     }
 
     #[test]
-    fn the_server_of_development_is_its_own_only_while_developing() -> Result<(), Failed> {
+    fn a_page_of_the_server_of_development_is_its_own_only_while_developing() -> Result<(), Failed>
+    {
         assert!(own("http://localhost:1420/", true)?);
+        assert!(own("http://localhost:1420/draft?file=1", true)?);
         assert!(!own("http://localhost:1420/", false)?);
+        Ok(())
+    }
+
+    #[test]
+    fn another_port_of_that_host_is_not_its_own() -> Result<(), Failed> {
+        assert!(!own("http://localhost:9999/", true)?);
         Ok(())
     }
 
@@ -227,11 +250,11 @@ mod tests {
 
     #[test]
     fn a_file_another_site_and_data_are_not_its_own() -> Result<(), Failed> {
-        for dev in [false, true] {
-            assert!(!own("file:///home/user/invoice.pdf", dev)?);
-            assert!(!own("https://example.org/", dev)?);
-            assert!(!own("http://tauri.localhost.example.org/", dev)?);
-            assert!(!own("data:text/html,<p>page</p>", dev)?);
+        for developed in [false, true] {
+            assert!(!own("file:///home/user/invoice.pdf", developed)?);
+            assert!(!own("https://example.org/", developed)?);
+            assert!(!own("http://tauri.localhost.example.org/", developed)?);
+            assert!(!own("data:text/html,<p>page</p>", developed)?);
         }
         Ok(())
     }

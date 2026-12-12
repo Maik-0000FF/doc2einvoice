@@ -11,7 +11,7 @@
 // | a file dropped on a text field           | nothing written into it, and  |
 // |                                          | the field never told of it    |
 // | a file together with text                | refused as a file             |
-// | text alone                               | left to the engine            |
+// | text alone, or a link                    | left to the engine            |
 // | a drag without data                      | left to the engine            |
 // | a file, once the refusing is stopped     | left to the engine again      |
 
@@ -86,6 +86,15 @@ describe('files dragged onto the window', () => {
 
   it.each(DRAG)('leaves text alone to the engine at %s', (type) => {
     const event = drag(type, textData('Invoice 4711'));
+    field.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('leaves a link to the engine, as one dragged from another program', () => {
+    const data = new DataTransfer();
+    data.setData('text/uri-list', 'https://example.org/');
+    data.setData('text/plain', 'https://example.org/');
+    const event = drag('drop', data);
     field.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   });

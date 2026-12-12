@@ -116,6 +116,12 @@ export async function measurerWhenLoaded(
   return measurerOf(font);
 }
 
+/** The kind of data a drag of selected text carries: plain text. */
+export const DRAGGED_KIND = 'text/plain';
+
+/** What a drag of selected text does where it is dropped: the text is copied there. */
+const DRAG_EFFECT = 'copy';
+
 /** What marks a word of a layer, from which its text is read. */
 export const WORD_CLASS = 'text-layer__word';
 
@@ -678,6 +684,35 @@ interface Selected {
   readonly untilOffset: number;
 }
 
+/** What is selected now, where it is more than a place in the text. */
+function selectedNow(): Selected | undefined {
+  const selection = document.getSelection();
+  const from = selection?.anchorNode ?? null;
+  const until = selection?.focusNode ?? null;
+  return selection === null || selection.isCollapsed || from === null || until === null
+    ? undefined
+    : { from, fromOffset: selection.anchorOffset, until, untilOffset: selection.focusOffset };
+}
+
+/**
+ * Selects `what` again, as it was selected, where it is not selected so
+ * now and its text is still there.
+ */
+function selectAgain(what: Selected): void {
+  const selection = document.getSelection();
+  if (
+    selection !== null &&
+    what.from.isConnected &&
+    what.until.isConnected &&
+    (selection.anchorNode !== what.from ||
+      selection.anchorOffset !== what.fromOffset ||
+      selection.focusNode !== what.until ||
+      selection.focusOffset !== what.untilOffset)
+  ) {
+    selection.setBaseAndExtent(what.from, what.fromOffset, what.until, what.untilOffset);
+  }
+}
+
 /**
  * What a press of the main button on a layer begins: a selection drawn
  * from there, nothing, or what the engine makes of it.
@@ -739,8 +774,25 @@ type Begun = 'drawn' | 'nothing' | 'engine';
  * |                                               | selections at once         |
  * | pressed as a context menu is asked for, as    | as the engine leaves it    |
  * | with Ctrl held on macOS                       |                            |
- * | pressed once on a word within selected text   | as the engine leaves it: a |
- * |                                               | click, or the text dragged |
+ * | pressed once on a word within selected text   | gripped: left to the       |
+ * |                                               | engine, which may drag the |
+ * |                                               | layer from there           |
+ * | the pointer moved on from such a grip, the    | dragged: the text selected |
+ * | engine beginning to drag the layer            | at the grip carried as     |
+ * |                                               | plain text, to be copied   |
+ * |                                               | where it is dropped; left  |
+ * |                                               | selected                   |
+ * | the engine changing what is selected as the   | selected again as it was   |
+ * | pointer moves after the grip, before the drag | at the grip, before the    |
+ * | or through it                                 | next frame is drawn        |
+ * | the drag ended, dropped or not                | gripped no more: left as   |
+ * |                                               | it is, as in the field the |
+ * |                                               | text was dropped into      |
+ * | the button let go after a grip, no drag begun | nothing selected but the   |
+ * |                                               | place let go at: a click   |
+ * | the window left after a grip                  | gripped no more            |
+ * | a drag of the layer begun without a grip, or  | refused: it would carry    |
+ * | with no data to carry                         | nothing                    |
  * | any other press of the main button on the     | kept from the engine; the  |
  * | layer                                         | focus goes where the       |
  * |                                               | engine would give it, the  |
@@ -864,6 +916,13 @@ export function keepSelectionToWords(
   // What was selected as the button was let go, until the frame after: to
   // be put back where the engine takes it away with the release.
   let kept: Selected | undefined;
+  // What was selected as a press within it gripped it, until the button
+  // is let go or the drag from there ends: what such a drag carries. And
+  // whether that drag has begun, and the frame it is selected again
+  // before.
+  let gripped: Selected | undefined;
+  let dragging = false;
+  let holding: number | undefined;
   let frame: number | undefined;
   // When the view was last scrolled under a pointer beyond its edge, as
   // the frames tell the time; and the parts of a pixel not scrolled yet,
@@ -938,15 +997,8 @@ export function keepSelectionToWords(
    * let go at the very place of that press.
    */
   const putBack = (): void => {
-    const selection = document.getSelection();
-    if (
-      selection !== null &&
-      kept !== undefined &&
-      selection.isCollapsed &&
-      kept.from.isConnected &&
-      kept.until.isConnected
-    ) {
-      selection.setBaseAndExtent(kept.from, kept.fromOffset, kept.until, kept.untilOffset);
+    if (kept !== undefined && document.getSelection()?.isCollapsed === true) {
+      selectAgain(kept);
     }
   };
 
@@ -1146,11 +1198,37 @@ export function keepSelectionToWords(
     return 'drawn';
   };
 
+  /** Grips selected text no more, dragged or not. */
+  const letGo = (): void => {
+    gripped = undefined;
+    dragging = false;
+    if (holding !== undefined) {
+      cancelAnimationFrame(holding);
+      holding = undefined;
+    }
+  };
+
+  /**
+   * Selects again what was gripped before the next frame is drawn: an
+   * engine selects on as the pointer moves with the button held, between
+   * the press and the drag and, in one engine, on through the drag. Put
+   * right before the frame, nothing of that is seen.
+   */
+  const hold = (): void => {
+    holding ??= requestAnimationFrame(() => {
+      holding = undefined;
+      if (gripped !== undefined) {
+        selectAgain(gripped);
+      }
+    });
+  };
+
   // Where the button may have been let go untold, the selection is left
   // to whatever changed it since: not drawn once more.
   const endDrawing = (): void => {
     drawing = false;
     kept = undefined;
+    letGo();
     way = [];
     moved = false;
     rest();
@@ -1180,6 +1258,7 @@ export function keepSelectionToWords(
     const at = { x: event.clientX, y: event.clientY };
     const begun = press(at, event.target, event.detail, event.shiftKey);
     if (begun === 'engine') {
+      gripped = selectedNow();
       return;
     }
     // Kept from the engine, which would draw a selection of its own
@@ -1195,6 +1274,9 @@ export function keepSelectionToWords(
   window.addEventListener(
     'mousemove',
     (event) => {
+      if (gripped !== undefined) {
+        hold();
+      }
       if (!drawing) {
         return;
       }
@@ -1209,25 +1291,33 @@ export function keepSelectionToWords(
   window.addEventListener(
     'mouseup',
     (event) => {
-      if (event.button !== MAIN_BUTTON || !drawing) {
+      if (event.button !== MAIN_BUTTON) {
+        return;
+      }
+      if (gripped !== undefined && !dragging) {
+        // Let go without a drag: a click within what is selected, which
+        // leaves nothing selected but the place clicked, as in an editor.
+        const place = placeIn(laid, { x: event.clientX, y: event.clientY });
+        if (place !== undefined) {
+          document
+            .getSelection()
+            ?.setBaseAndExtent(
+              place.startContainer,
+              place.startOffset,
+              place.startContainer,
+              place.startOffset,
+            );
+        }
+      }
+      letGo();
+      if (!drawing) {
         return;
       }
       // Drawn once more, for where the button was let go, with the frame
       // to come: the view is scrolled no further then.
       tell(event);
       drawing = false;
-      const selection = document.getSelection();
-      const from = selection?.anchorNode ?? null;
-      const until = selection?.focusNode ?? null;
-      kept =
-        selection === null || selection.isCollapsed || from === null || until === null
-          ? undefined
-          : {
-              from,
-              fromOffset: selection.anchorOffset,
-              until,
-              untilOffset: selection.focusOffset,
-            };
+      kept = selectedNow();
       beforeNextFrame();
     },
     { signal },
@@ -1245,6 +1335,35 @@ export function keepSelectionToWords(
   const sized =
     typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(movedWhileDrawing);
   sized?.observe(layer);
+  // The layer can be dragged (TextLayer.svelte): a grip of selected text
+  // drags it as an element is dragged, not as a selection. An engine shows
+  // at the pointer what the program gives it for an element
+  // (PdfView.svelte); one of them takes nothing given for a selection, and
+  // shows of the unseen text nothing. What is dragged is what was selected
+  // at the grip, carried as plain text and copied where it is dropped. An
+  // engine may change what is selected between the press and the drag, and
+  // on through it: it is selected again as it was ([`hold`]). A drag of the
+  // layer that begins without a grip carries nothing, and is refused.
+  layer.addEventListener(
+    'dragstart',
+    (event) => {
+      const data = event.dataTransfer;
+      if (gripped === undefined || data === null) {
+        event.preventDefault();
+        return;
+      }
+      selectAgain(gripped);
+      dragging = true;
+      data.setData(DRAGGED_KIND, document.getSelection()?.toString() ?? '');
+      data.effectAllowed = DRAG_EFFECT;
+    },
+    { signal },
+  );
+  // Told of to what is dragged, again and again while it is: and once it
+  // ends, dropped or not. Dropped into a field, what is selected is then
+  // the text in the field, and stays so.
+  layer.addEventListener('drag', hold, { signal });
+  layer.addEventListener('dragend', letGo, { signal });
   window.addEventListener('blur', endDrawing, { signal });
   window.addEventListener('contextmenu', endDrawing, { signal });
   window.addEventListener(

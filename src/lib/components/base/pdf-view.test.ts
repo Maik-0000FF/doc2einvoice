@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   anchorAt,
   boxAround,
+  draggedPieces,
   drawnWidth,
   markBox,
   nextStep,
@@ -123,6 +124,48 @@ describe('boxAround', () => {
         { left: 50, top: 40, width: 10, height: 10 },
       ]),
     ).toEqual({ left: 10, top: 10, width: 50, height: 40 });
+  });
+});
+
+// The table of draggedPieces, row by row.
+describe('draggedPieces', () => {
+  const PICTURE = { left: 0, top: 0, width: 300, height: 200 };
+  const UPPER = { left: 40, top: 20, width: 60, height: 12 };
+  const LOWER = { left: 40, top: 40, width: 30, height: 12 };
+
+  it('shows nothing of no selected text', () => {
+    expect(draggedPieces([], PICTURE)).toBeUndefined();
+  });
+
+  it('shows one run as a piece of its size, the picture moved so that its print lies under it', () => {
+    expect(draggedPieces([UPPER], PICTURE)).toEqual({
+      frame: UPPER,
+      pieces: [
+        {
+          box: { left: 0, top: 0, width: 60, height: 12 },
+          picture: { left: -40, top: -20, width: 300, height: 200 },
+        },
+      ],
+    });
+  });
+
+  it('lays two runs where they stand to one another, each with the picture under it', () => {
+    const shown = draggedPieces([UPPER, LOWER], PICTURE);
+    expect(shown?.frame).toEqual({ left: 40, top: 20, width: 60, height: 32 });
+    expect(shown?.pieces[1]).toEqual({
+      box: { left: 0, top: 20, width: 30, height: 12 },
+      picture: { left: -40, top: -40, width: 300, height: 200 },
+    });
+  });
+
+  it('lays the picture by where it stands in the window, not at its corner', () => {
+    const moved = { left: 10, top: 5, width: 300, height: 200 };
+    expect(draggedPieces([UPPER], moved)?.pieces[0]?.picture).toEqual({
+      left: -30,
+      top: -15,
+      width: 300,
+      height: 200,
+    });
   });
 });
 

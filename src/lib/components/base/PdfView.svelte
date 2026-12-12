@@ -89,7 +89,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { whenDensityChanges } from './screen.ts';
   import {
     anchorAt,
-    boxAround,
+    draggedPieces,
     drawnWidth,
     FIRST_ZOOM,
     markBox,
@@ -118,6 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { RevertedBy } from './TextField.svelte';
   import type {
     Anchor,
+    DraggedPiece,
     PageBox,
     PageMark,
     PageSize,
@@ -222,8 +223,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // there while a menu is asked for.
   let menuPoint = $state<HTMLElement>();
   let textMenu = $state<{ openMenu: () => boolean }>();
-  // What is drawn on to show what is dragged, out of sight.
-  let dragged = $state<HTMLCanvasElement>();
+  // What shows what is dragged, and what it holds: nothing, and of no size,
+  // but while a drag begins.
+  let dragged = $state<HTMLElement>();
+  let draggedOf = $state<{
+    frame: PageBox;
+    pieces: DraggedPiece[];
+    /** The address of the picture of the page the pieces are cut from. */
+    source: string;
+  }>();
   const textMenuEntries = $derived(
     textMenuAt === undefined ? [] : pageTextEntries(textMenuAt.selected !== '', say, MAC_OS),
   );
@@ -368,9 +376,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /**
    * Shows selected text that is dragged as it is printed: the parts of the
-   * picture of the page under the selected words, drawn where they stand to
-   * one another and held at the pointer where it was pressed. Where that
-   * cannot be drawn, the engine shows what it shows by itself.
+   * picture of the page under the selected words, laid where they stand to
+   * one another and held at the pointer where it was pressed. They are
+   * laid as elements of the page, each with the picture for its ground: an
+   * engine that shows what lies in the window shows these too. Where that
+   * cannot be done, the engine shows what it shows by itself.
    *
    * | The drag begins                              | Shown at the pointer      |
    * | -------------------------------------------- | ------------------------- |
@@ -381,7 +391,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * | could not be drawn                           |                           |
    * | nothing selected in view on that page        | as the engine shows it    |
    * | outside the text of the pages                | as the engine shows it    |
-   * | with no data to carry, or nothing to draw on | as the engine shows it    |
+   * | with no data to carry                        | as the engine shows it    |
+   * | a drag the layer of the text refused         | nothing: none begins      |
    */
   function showDragged(event: DragEvent): void {
     const data = event.dataTransfer;
@@ -393,15 +404,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
     const picture = page?.querySelector<HTMLImageElement>('.pdf-view__image') ?? null;
     const selection = window.getSelection();
-    const pen = dragged?.getContext('2d') ?? null;
     if (
+      event.defaultPrevented ||
       data === null ||
       page === undefined ||
       picture === null ||
       !picture.complete ||
       picture.naturalWidth === 0 ||
-      dragged === undefined ||
-      pen === null ||
       scroller === undefined ||
       selection === null ||
       selection.rangeCount === 0
@@ -415,33 +424,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : [...selection.getRangeAt(0).getClientRects()]
             .map((box) => partWithin(box, seen))
             .filter((box) => box !== undefined);
-    const frame = boxAround(boxes);
-    if (frame === undefined) {
+    const shown = draggedPieces(boxes, picture.getBoundingClientRect());
+    if (shown === undefined) {
       return;
     }
-    // As many pixels as the screen shows, so that the print stays sharp.
-    const density = window.devicePixelRatio;
-    dragged.width = Math.ceil(frame.width * density);
-    dragged.height = Math.ceil(frame.height * density);
-    dragged.style.width = `${String(frame.width)}px`;
-    dragged.style.height = `${String(frame.height)}px`;
-    const shown = picture.getBoundingClientRect();
-    const across = picture.naturalWidth / shown.width;
-    const down = picture.naturalHeight / shown.height;
-    for (const box of boxes) {
-      pen.drawImage(
-        picture,
-        (box.left - shown.left) * across,
-        (box.top - shown.top) * down,
-        box.width * across,
-        box.height * down,
-        (box.left - frame.left) * density,
-        (box.top - frame.top) * density,
-        box.width * density,
-        box.height * density,
-      );
+    // Laid out at once: the engine takes what it shows as the drag begins.
+    flushSync(() => {
+      draggedOf = { ...shown, source: picture.currentSrc };
+    });
+    if (dragged === undefined) {
+      return;
     }
-    data.setDragImage(dragged, event.clientX - frame.left, event.clientY - frame.top);
+    data.setDragImage(dragged, event.clientX - shown.frame.left, event.clientY - shown.frame.top);
+    // What is shown lies in the view, as an engine shows only what is laid
+    // out within the window: it is taken away before the next frame, and
+    // never seen there.
+    requestAnimationFrame(() => {
+      draggedOf = undefined;
+    });
   }
 
   /** Gives up selecting all the text where its words have not arrived yet. */
@@ -819,8 +819,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/each}
       </div>
     </div>
-    <!-- What is dragged is drawn here for the engine to show at the pointer. -->
-    <canvas class="pdf-view__dragged" bind:this={dragged} aria-hidden="true"></canvas>
+    <!-- What is dragged is laid here for the engine to show at the pointer:
+       each piece shows the picture of its page under it. -->
+    <div
+      class="pdf-view__dragged"
+      style:width="{draggedOf?.frame.width ?? 0}px"
+      style:height="{draggedOf?.frame.height ?? 0}px"
+      bind:this={dragged}
+      aria-hidden="true"
+    >
+      <!-- The pieces of a drag never change order. -->
+      {#each draggedOf?.pieces ?? [] as piece, at (at)}
+        <!-- The picture is the ground of the piece, not an element in it: an
+             engine shows all the room the elements of what is dragged take,
+             also what is cut off, and the whole picture would take the room
+             of the page. -->
+        <div
+          class="pdf-view__dragged-piece"
+          style:left="{piece.box.left}px"
+          style:top="{piece.box.top}px"
+          style:width="{piece.box.width}px"
+          style:height="{piece.box.height}px"
+          style:background-image="url({JSON.stringify(draggedOf?.source ?? '')})"
+          style:background-position="{piece.picture.left}px {piece.picture.top}px"
+          style:background-size="{piece.picture.width}px {piece.picture.height}px"
+        ></div>
+      {/each}
+    </div>
     <!-- After the pages, so that it lies over them; it takes no room of its
        own, and the pages stay where they are when it comes and goes. -->
     {#if refused}
@@ -874,13 +899,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* What is dragged is drawn out of sight, left of the window: an engine
-     shows at the pointer only what is laid out. */
+  /* What is dragged is laid in the corner of the view, within the window:
+     an engine shows at the pointer only what is laid out there. It takes no
+     room, and has a size only as a drag begins. */
   .pdf-view__dragged {
-    position: fixed;
+    position: absolute;
     top: 0;
-    right: 100vw;
+    left: 0;
+    overflow: hidden;
     pointer-events: none;
+  }
+
+  /* A piece shows of the picture of its page only what lies under it: the
+     picture is its ground, laid once and as large as the page shows it. */
+  .pdf-view__dragged-piece {
+    position: absolute;
+    background-repeat: no-repeat;
   }
 
   /* Over the top of the pages, in the middle; the pointer goes through to
