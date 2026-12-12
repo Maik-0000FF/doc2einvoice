@@ -16,6 +16,11 @@
 // | a right click on a word, or on the empty  | the menu at the pointer        |
 // | paper of a page                           |                                |
 // | the view without the text of its pages    | no text over them, no menu     |
+// | selected text of two lines dragged        | shown at the pointer as it is  |
+// |                                           | printed: the picture of the    |
+// |                                           | page under each line as far as |
+// |                                           | selected, nothing of the paper |
+// |                                           | between or beside              |
 // | selected text of two lines dragged into a | written there, a space for the |
 // | field, files being refused in the window  | line break; the focus in the   |
 // |                                           | field; reported with Enter and |
@@ -41,7 +46,7 @@ import '#lib/styles/states.css';
 
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
@@ -76,7 +81,11 @@ let component: ReturnType<typeof mount> | undefined;
 let copied: string[];
 
 /** Shows the view of the page, with its text where `withText`. */
-async function show(withText: boolean, text: PageText = TEXT): Promise<void> {
+async function show(
+  withText: boolean,
+  text: PageText = TEXT,
+  picture: string = BLANK,
+): Promise<void> {
   target = document.createElement('div');
   target.style.width = '500px';
   target.style.height = '400px';
@@ -85,7 +94,7 @@ async function show(withText: boolean, text: PageText = TEXT): Promise<void> {
     target,
     props: {
       pages: [PAGE],
-      source: () => BLANK,
+      source: () => picture,
       say: (key: string) => key,
       text: withText ? () => Promise.resolve(text) : undefined,
     },
@@ -396,8 +405,21 @@ describe('the text of the pages of the view', () => {
     ],
   };
 
+  /** A picture that stands for a page printed all over: every pixel of it solid. */
+  function printedAllOver(): string {
+    const picture = document.createElement('canvas');
+    picture.width = PAGE.width;
+    picture.height = PAGE.height;
+    const pen = picture.getContext('2d');
+    if (pen === null) {
+      throw new Error('the test cannot draw its page');
+    }
+    pen.fillRect(0, 0, picture.width, picture.height);
+    return picture.toDataURL();
+  }
+
   it('lets selected text be dragged into a field, where it arrives as typed', async () => {
-    await show(true, TWO_LINES);
+    await show(true, TWO_LINES, printedAllOver());
     const reported: string[] = [];
     const holder = document.createElement('div');
     document.body.append(holder);
@@ -416,6 +438,7 @@ describe('the text of the pages of the view', () => {
     });
     // As in the window of the program: files are refused, text is not.
     const stop = refuseDroppedFiles();
+    const shownAs = vi.spyOn(DataTransfer.prototype, 'setDragImage');
     try {
       flushSync();
       const input = holder.querySelector('input');
@@ -426,6 +449,12 @@ describe('the text of the pages of the view', () => {
         throw new Error('the test lacks its field or its words');
       }
       window.getSelection()?.setBaseAndExtent(from, 0, to, '4711'.length);
+      // The picture of the page is there: what is dragged is cut from it.
+      await expect
+        .poll(() => document.querySelector<HTMLImageElement>('.pdf-view__image')?.complete)
+        .toBe(true);
+      const upper = word('Invoice').getBoundingClientRect();
+      const lower = word('4711').getBoundingClientRect();
       // Pressed within the selected word and drawn into the field.
       const origin = layer.getBoundingClientRect();
       const within = (box: DOMRect) => ({
@@ -438,6 +467,36 @@ describe('the text of the pages of the view', () => {
       ]);
       await expect.poll(() => input.value).toBe('Invoice 4711');
       expect(document.activeElement).toBe(input);
+      // What was shown at the pointer: drawn as wide as the longer line,
+      // the print under both words on it, nothing beside the shorter word
+      // and nothing of the paper between the lines.
+      expect(shownAs).toHaveBeenCalledTimes(1);
+      const [drawn, heldAcross, heldDown] = shownAs.mock.calls[0] ?? [];
+      if (!(drawn instanceof HTMLCanvasElement)) {
+        throw new Error('what is dragged was not drawn');
+      }
+      const perPixel = drawn.width / Number.parseFloat(drawn.style.width);
+      const solid = (across: number, down: number): number =>
+        drawn
+          .getContext('2d')
+          ?.getImageData(Math.floor(across * perPixel), Math.floor(down * perPixel), 1, 1)
+          .data.at(-1) ?? Number.NaN;
+      // What an engine marks of a line is a little higher than its word,
+      // by as much above as below: the points are taken from the edges of
+      // what is drawn. Both words begin at its left edge; the upper ends
+      // at its right, and its middle lies between the lines.
+      const high = Number.parseFloat(drawn.style.height);
+      const inUpper = [upper.width / 2, upper.height / 2] as const;
+      const inLower = [lower.width / 2, high - lower.height / 2] as const;
+      const besideLower = [upper.width - lower.height / 2, inLower[1]] as const;
+      const between = [inUpper[0], high / 2] as const;
+      expect(solid(...inUpper)).toBeGreaterThan(0);
+      expect(solid(...inLower)).toBeGreaterThan(0);
+      expect(solid(...besideLower)).toBe(0);
+      expect(solid(...between)).toBe(0);
+      // Held where it was pressed: within what is drawn.
+      expect(heldAcross).toBeGreaterThanOrEqual(0);
+      expect(heldDown).toBeGreaterThanOrEqual(0);
       // Not reported before the field is left or Enter is pressed, as typed.
       expect(reported).toEqual([]);
       await userEvent.keyboard('{Enter}');
@@ -448,6 +507,7 @@ describe('the text of the pages of the view', () => {
         )
         .toBe('taken');
     } finally {
+      shownAs.mockRestore();
       stop();
       await unmount(field);
       holder.remove();

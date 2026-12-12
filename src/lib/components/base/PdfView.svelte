@@ -59,6 +59,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                               | selected                       |
   // | the view without the text of its pages        | nothing selected               |
   // | no page with words, as a scanned document     | nothing changes                |
+  //
+  // Selected text can be dragged, as into a field. The layer of the text is
+  // unseen, so the engine would show nothing of it at the pointer: what is
+  // dragged is shown as it is printed, cut from the picture of the page.
+  //
+  // | What is dragged                               | Shown at the pointer           |
+  // | --------------------------------------------- | ------------------------------ |
+  // | selected text of a page                       | the print under the selected   |
+  // |                                               | words, as the page shows it,   |
+  // |                                               | where they stood to the press  |
+  // | text selected over several lines              | each line as far as selected,  |
+  // |                                               | nothing of the paper between   |
+  // | a selection reaching beyond the view, or onto | what the view shows of the     |
+  // | other pages                                   | page pressed on                |
+  // | the picture of the page not there yet, or     | as the engine shows it         |
+  // | nothing of the selection in view              |                                |
   import { scrollArea } from './scroll-area.ts';
   import { flushSync, onMount, tick, untrack } from 'svelte';
 
@@ -73,12 +89,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { whenDensityChanges } from './screen.ts';
   import {
     anchorAt,
+    boxAround,
     drawnWidth,
     FIRST_ZOOM,
     markBox,
     nextStep,
     pageAt,
     pageOfTyped,
+    partWithin,
     scaleOf,
     scrollFor,
     scrollToShow,
@@ -204,6 +222,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // there while a menu is asked for.
   let menuPoint = $state<HTMLElement>();
   let textMenu = $state<{ openMenu: () => boolean }>();
+  // What is drawn on to show what is dragged, out of sight.
+  let dragged = $state<HTMLCanvasElement>();
   const textMenuEntries = $derived(
     textMenuAt === undefined ? [] : pageTextEntries(textMenuAt.selected !== '', say, MAC_OS),
   );
@@ -344,6 +364,84 @@ SPDX-License-Identifier: GPL-3.0-or-later
       },
     );
     return textAsked[index];
+  }
+
+  /**
+   * Shows selected text that is dragged as it is printed: the parts of the
+   * picture of the page under the selected words, drawn where they stand to
+   * one another and held at the pointer where it was pressed. Where that
+   * cannot be drawn, the engine shows what it shows by itself.
+   *
+   * | The drag begins                              | Shown at the pointer      |
+   * | -------------------------------------------- | ------------------------- |
+   * | on selected text of a page with its picture  | the print under what is   |
+   * |                                              | selected of that page and |
+   * |                                              | in view                   |
+   * | on a page whose picture is not there, or     | as the engine shows it    |
+   * | could not be drawn                           |                           |
+   * | nothing selected in view on that page        | as the engine shows it    |
+   * | outside the text of the pages                | as the engine shows it    |
+   * | with no data to carry, or nothing to draw on | as the engine shows it    |
+   */
+  function showDragged(event: DragEvent): void {
+    const data = event.dataTransfer;
+    // What is dragged may be named as the text itself, not its element.
+    const pressed = event.target instanceof Element ? event.target : null;
+    const from = pressed ?? (event.target instanceof Node ? event.target.parentElement : null);
+    const page = pageElements.find(
+      (each) => from?.closest('.text-layer') != null && each.contains(from),
+    );
+    const picture = page?.querySelector<HTMLImageElement>('.pdf-view__image') ?? null;
+    const selection = window.getSelection();
+    const pen = dragged?.getContext('2d') ?? null;
+    if (
+      data === null ||
+      page === undefined ||
+      picture === null ||
+      !picture.complete ||
+      picture.naturalWidth === 0 ||
+      dragged === undefined ||
+      pen === null ||
+      scroller === undefined ||
+      selection === null ||
+      selection.rangeCount === 0
+    ) {
+      return;
+    }
+    const seen = partWithin(page.getBoundingClientRect(), scroller.getBoundingClientRect());
+    const boxes =
+      seen === undefined
+        ? []
+        : [...selection.getRangeAt(0).getClientRects()]
+            .map((box) => partWithin(box, seen))
+            .filter((box) => box !== undefined);
+    const frame = boxAround(boxes);
+    if (frame === undefined) {
+      return;
+    }
+    // As many pixels as the screen shows, so that the print stays sharp.
+    const density = window.devicePixelRatio;
+    dragged.width = Math.ceil(frame.width * density);
+    dragged.height = Math.ceil(frame.height * density);
+    dragged.style.width = `${String(frame.width)}px`;
+    dragged.style.height = `${String(frame.height)}px`;
+    const shown = picture.getBoundingClientRect();
+    const across = picture.naturalWidth / shown.width;
+    const down = picture.naturalHeight / shown.height;
+    for (const box of boxes) {
+      pen.drawImage(
+        picture,
+        (box.left - shown.left) * across,
+        (box.top - shown.top) * down,
+        box.width * across,
+        box.height * down,
+        (box.left - frame.left) * density,
+        (box.top - frame.top) * density,
+        box.width * density,
+        box.height * density,
+      );
+    }
+    data.setDragImage(dragged, event.clientX - frame.left, event.clientY - frame.top);
   }
 
   /** Gives up selecting all the text where its words have not arrived yet. */
@@ -670,6 +768,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {onwheel}
       onscroll={followScroll}
       onpointerdown={leaveSelection}
+      ondragstart={showDragged}
       oncontextmenu={openTextMenu}
     >
       <div class="pdf-view__pages">
@@ -720,6 +819,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/each}
       </div>
     </div>
+    <!-- What is dragged is drawn here for the engine to show at the pointer. -->
+    <canvas class="pdf-view__dragged" bind:this={dragged} aria-hidden="true"></canvas>
     <!-- After the pages, so that it lies over them; it takes no room of its
        own, and the pages stay where they are when it comes and goes. -->
     {#if refused}
@@ -771,6 +872,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+
+  /* What is dragged is drawn out of sight, left of the window: an engine
+     shows at the pointer only what is laid out. */
+  .pdf-view__dragged {
+    position: fixed;
+    top: 0;
+    right: 100vw;
+    pointer-events: none;
   }
 
   /* Over the top of the pages, in the middle; the pointer goes through to

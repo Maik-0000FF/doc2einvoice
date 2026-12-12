@@ -259,6 +259,51 @@ export interface PageBox {
 }
 
 /**
+ * The part of `box` that lies within `within`, both measured from the
+ * same corner; none where they share no room.
+ *
+ * | `box` (left, top, width, height) | `within`           | The part            |
+ * | -------------------------------- | ------------------ | ------------------- |
+ * | 10, 10, 20, 20                   | 0, 0, 100, 100     | all of it           |
+ * | 90, 10, 20, 20                   | 0, 0, 100, 100     | 90, 10, 10, 20      |
+ * | -5, -5, 20, 20                   | 0, 0, 100, 100     | 0, 0, 15, 15        |
+ * | 100, 10, 20, 20: edge to edge    | 0, 0, 100, 100     | none                |
+ * | 200, 10, 20, 20                  | 0, 0, 100, 100     | none                |
+ * | 10, 10, 0, 20: of no width       | 0, 0, 100, 100     | none                |
+ */
+export function partWithin(box: PageBox, within: PageBox): PageBox | undefined {
+  const left = Math.max(box.left, within.left);
+  const top = Math.max(box.top, within.top);
+  const width = Math.min(box.left + box.width, within.left + within.width) - left;
+  const height = Math.min(box.top + box.height, within.top + within.height) - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : undefined;
+}
+
+/**
+ * The smallest box that holds all of `boxes`; none of none.
+ *
+ * | `boxes` (left, top, width, height)   | The box around them |
+ * | ------------------------------------ | ------------------- |
+ * | none                                 | none                |
+ * | 10, 10, 20, 20                       | the same            |
+ * | 10, 10, 20, 20 and 50, 40, 10, 10    | 10, 10, 50, 40      |
+ */
+export function boxAround(boxes: readonly PageBox[]): PageBox | undefined {
+  const [first] = boxes;
+  if (first === undefined) {
+    return undefined;
+  }
+  const left = Math.min(...boxes.map((box) => box.left));
+  const top = Math.min(...boxes.map((box) => box.top));
+  return {
+    left,
+    top,
+    width: Math.max(...boxes.map((box) => box.left + box.width)) - left,
+    height: Math.max(...boxes.map((box) => box.top + box.height)) - top,
+  };
+}
+
+/**
  * The page at a height of the scrolled content: the first page whose lower
  * edge lies below it. A height in the gap between two pages belongs to the
  * page that follows; one below the last page to the last.
