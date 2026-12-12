@@ -546,10 +546,11 @@ interface ToldPlace {
  * None where something covers the pages there: the selection stays as it
  * was. Which page the pointer stands over is told by the boxes of the
  * layers, and what covers the pages by what the event names under the
- * pointer: the engine is asked for neither, as what it takes to tell what
- * lies at a point grows with the words of every page laid. What it asks
- * itself for each move of the mouse grows so all the same; that shows only
- * in long documents dense with text.
+ * pointer: the engine is asked for neither. What it takes to tell what
+ * lies at a point grows with the pages laid, as does what it asks itself
+ * for each move of the mouse: each layer is cut off at its page, so the
+ * words of a page the point does not fall on are passed by, but every
+ * page is still looked at.
  *
  * | The pointer                                  | The place                 |
  * | -------------------------------------------- | ------------------------- |
