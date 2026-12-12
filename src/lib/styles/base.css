@@ -59,6 +59,16 @@ textarea {
   outline-offset: var(--focus-ring-offset);
 }
 
+/* An area that scrolls and takes the focus is given it by a script where
+   its content is pressed, as the pages of a PDF (text-layer.ts). An engine
+   may count that as focus of the keyboard, as after text was dropped into a
+   field. Such an area takes no text, so every key that brings the focus to
+   it is one the program is told of: it is marked only while the keyboard
+   was used last. */
+:where(:root:not([data-keyboard])) [data-scroll-area]:focus-visible {
+  outline: none;
+}
+
 /* Every area that scrolls is one (scroll-area.ts): it scrolls along the axes
    it names, and the bar of the system is hidden; its own bar is drawn there
    and here, the same in every area. */

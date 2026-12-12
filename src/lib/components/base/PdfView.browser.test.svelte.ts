@@ -16,6 +16,10 @@
 // | a right click on a word, or on the empty  | the menu at the pointer        |
 // | paper of a page                           |                                |
 // | the view without the text of its pages    | no text over them, no menu     |
+// | the view given the focus by a script,     | not marked: the pointer was    |
+// | which the engine counts as focus of the   | used last                      |
+// | keyboard                                  |                                |
+// | the same while the keyboard was used last | marked by the focus ring       |
 // | selected text of two lines dragged        | shown at the pointer as it is  |
 // |                                           | printed: a piece for each line |
 // |                                           | as far as selected, the        |
@@ -56,6 +60,7 @@ import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 import { COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 
 import { FIELD_MARK_ATTRIBUTE } from './field-mark.ts';
+import { KEYBOARD_ATTRIBUTE } from './focus.ts';
 import { refuseDroppedFiles } from './file-drop.ts';
 import PdfView from './PdfView.svelte';
 import TextField from './TextField.svelte';
@@ -561,6 +566,29 @@ describe('the text of the pages of the view', () => {
       stop();
       await unmount(field);
       holder.remove();
+    }
+  });
+
+  it('marks the view given the focus by a script only while the keyboard was used last', async () => {
+    await show(true);
+    const scroller = document.querySelector<HTMLElement>('.pdf-view__scroller');
+    if (scroller === null) {
+      throw new Error('the view has nothing that scrolls');
+    }
+    const root = document.documentElement;
+    try {
+      // A key pressed before lets the engine count the focus a script
+      // gives as one of the keyboard; the program was told of no key.
+      await userEvent.keyboard('{Shift}');
+      root.removeAttribute(KEYBOARD_ATTRIBUTE);
+      scroller.focus({ preventScroll: true });
+      expect(scroller.matches(':focus-visible')).toBe(true);
+      expect(getComputedStyle(scroller).outlineStyle).toBe('none');
+      // While the keyboard was used last, it is marked.
+      root.setAttribute(KEYBOARD_ATTRIBUTE, '');
+      expect(getComputedStyle(scroller).outlineStyle).toBe('solid');
+    } finally {
+      root.removeAttribute(KEYBOARD_ATTRIBUTE);
     }
   });
 });
