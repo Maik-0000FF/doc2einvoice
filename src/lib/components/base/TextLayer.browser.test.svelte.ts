@@ -10,6 +10,11 @@
 // | a word written wider or narrower than   | its box as wide as printed      |
 // | printed                                 |                                 |
 // | the page shown larger                   | every box larger by as much     |
+// | all the words of some pages selected    | from the first word to the      |
+// |                                         | last, a page without words      |
+// |                                         | between passed over; those of   |
+// |                                         | other pages left out            |
+// | the same, no word there                 | nothing changes                 |
 // | a word reaching beyond the page         | found on the page and not       |
 // |                                         | beyond it, and not scrolled to  |
 // | everything on the page selected         | words with spaces, lines with   |
@@ -202,6 +207,7 @@ import {
   measurerWhenLoaded,
   nearestPlace,
   type PlacedWord,
+  selectAllWords,
   textPieces,
   WORD_CLASS,
 } from './text-layer.ts';
@@ -355,6 +361,38 @@ describe('the text laid over a drawn page', () => {
     const style = getComputedStyle(span?.parentElement ?? page);
     expect(style.overflowX).toBe('clip');
     expect(style.overflowY).toBe('clip');
+  });
+
+  it('selects all the words of the pages within an element, and no others', async () => {
+    const within = document.createElement('div');
+    clear();
+    document.body.append(within);
+    try {
+      within.append(await drawBelow(1), await drawBelow(1, { lines: [] }), await drawBelow(1));
+      await drawBelow(1);
+      expect(selectAllWords(within)).toBe(true);
+      expect(window.getSelection()?.toString()).toMatch(
+        /^Invoice 4711\nTotal\n\nEUR\s+Invoice 4711\nTotal\n\nEUR$/u,
+      );
+    } finally {
+      clear();
+      within.remove();
+    }
+  });
+
+  it('selects nothing where there is no word, and leaves what is selected', async () => {
+    clear();
+    const page = await drawBelow(1, { lines: [] });
+    const beside = document.createElement('p');
+    beside.textContent = 'beside the page';
+    document.body.append(beside);
+    try {
+      window.getSelection()?.selectAllChildren(beside);
+      expect(selectAllWords(page)).toBe(false);
+      expect(window.getSelection()?.toString()).toBe(beside.textContent);
+    } finally {
+      beside.remove();
+    }
   });
 
   it('grows every box with the page shown larger', async () => {
