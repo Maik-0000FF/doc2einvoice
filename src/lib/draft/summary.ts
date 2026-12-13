@@ -238,9 +238,9 @@ const NO_CHECK_NAME: MessageKey = 'draft.taxLaw.none';
 
 /** The text that says a law chosen differs from the country found, by where it was found. */
 const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
-  sellerCountry: 'draft.taxLaw.differs',
-  sellerVatIdentifier: 'draft.taxLaw.differsByVat',
-  taxRepresentativeVatIdentifier: 'draft.taxLaw.differsByRepresentative',
+  sellerCountry: 'draft.taxLaw.chosenDiffersCountry',
+  sellerVatIdentifier: 'draft.taxLaw.chosenDiffersIdentifier',
+  taxRepresentativeVatIdentifier: 'draft.taxLaw.chosenDiffersIdentifier',
 };
 
 /** What the texts name where values that differ were found, as `{what}`. */
@@ -269,12 +269,20 @@ function chosenMessage(
         ? undefined
         : {
             name: DIFFERS_KEYS[detected.found],
-            values: { chosen: countryName(chosen), detected: countryName(detected.country) },
+            values: {
+              chosen: countryName(chosen),
+              what: foundName(detected.found),
+              detected: countryName(detected.country),
+            },
           };
     case 'notACountry':
       return {
         name: 'draft.taxLaw.chosenNotACountry',
-        values: { chosen: countryName(chosen), code: detected.code },
+        values: {
+          chosen: countryName(chosen),
+          what: foundName('sellerCountry'),
+          code: detected.code,
+        },
       };
     case 'differs':
       return {
@@ -355,8 +363,9 @@ export function keptMessage(
   countryName: (code: string) => string,
 ): Message | undefined {
   const { choice, check, kept } = law;
-  // The law found is that country: the status bar names it once.
-  const named = (check.kind === 'notHeld' || check.kind === 'checked') && check.country === kept;
+  // The law found is that country, not held as the kept one is not: the
+  // status bar names it once.
+  const named = check.kind === 'notHeld' && check.country === kept;
   return choice.kind === 'automatic' && kept !== null && !named
     ? { name: 'draft.taxLaw.keptChoice', values: { country: countryName(kept) } }
     : undefined;
@@ -378,6 +387,7 @@ export function keptMessage(
 export function representativeMessage(
   law: TaxLawView,
   countryName: (code: string) => string,
+  foundName: (found: FoundInView) => string,
 ): Message | undefined {
   const { choice, detected, seller } = law;
   return choice.kind === 'automatic' &&
@@ -387,7 +397,12 @@ export function representativeMessage(
     seller !== detected.country
     ? {
         name: 'draft.taxLaw.byRepresentative',
-        values: { detected: countryName(detected.country), seller: countryName(seller) },
+        values: {
+          detected: countryName(detected.country),
+          what: foundName(detected.found),
+          sellerWhat: foundName('sellerCountry'),
+          seller: countryName(seller),
+        },
       }
     : undefined;
 }

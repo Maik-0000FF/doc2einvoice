@@ -520,31 +520,32 @@ describe('the tax law of a draft', () => {
       ),
     ).toEqual({
       name: 'draft.taxLaw.chosenNotACountry',
-      values: { chosen: 'country DE', code: 'XX' },
+      values: { chosen: 'country DE', what: 'found sellerCountry', code: 'XX' },
     });
   });
 
   it('says that a law chosen differs from the country found, and where it was found', () => {
     expect(taxLawMessage(law(CHOSEN_DE, found('AT'), GERMANY), name, MENU, FOUND)).toEqual({
-      name: 'draft.taxLaw.differs',
-      values: { chosen: 'country DE', detected: 'country AT' },
+      name: 'draft.taxLaw.chosenDiffersCountry',
+      values: { chosen: 'country DE', what: 'found sellerCountry', detected: 'country AT' },
     });
     const byVat: TaxLawView['detected'] = {
       kind: 'country',
       country: 'AT',
       found: 'sellerVatIdentifier',
     };
-    expect(taxLawMessage(law(CHOSEN_DE, byVat, GERMANY), name, MENU, FOUND)?.name).toBe(
-      'draft.taxLaw.differsByVat',
-    );
+    expect(taxLawMessage(law(CHOSEN_DE, byVat, GERMANY), name, MENU, FOUND)).toEqual({
+      name: 'draft.taxLaw.chosenDiffersIdentifier',
+      values: { chosen: 'country DE', what: 'found sellerVatIdentifier', detected: 'country AT' },
+    });
     expect(
       taxLawMessage(
         law(CHOSEN_DE, { ...byVat, found: 'taxRepresentativeVatIdentifier' }, GERMANY),
         name,
         MENU,
         FOUND,
-      )?.name,
-    ).toBe('draft.taxLaw.differsByRepresentative');
+      )?.values?.['what'],
+    ).toBe('found taxRepresentativeVatIdentifier');
   });
 
   it('says why no tax law is checked', () => {
@@ -608,22 +609,27 @@ describe('the tax law of a draft', () => {
     };
     const notHeld: TaxLawView['check'] = { kind: 'notHeld', country: 'AT' };
     expect(
-      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, 'DE'), name),
+      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, 'DE'), name, FOUND),
     ).toEqual({
       name: 'draft.taxLaw.byRepresentative',
-      values: { detected: 'country AT', seller: 'country DE' },
+      values: {
+        detected: 'country AT',
+        what: 'found taxRepresentativeVatIdentifier',
+        sellerWhat: 'found sellerCountry',
+        seller: 'country DE',
+      },
     });
     expect(
-      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, 'AT'), name),
+      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, 'AT'), name, FOUND),
     ).toBeUndefined();
     expect(
-      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, null), name),
+      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, null), name, FOUND),
     ).toBeUndefined();
     expect(
-      representativeMessage(law(AUTOMATIC, found('AT'), notHeld, notHeld, 'DE'), name),
+      representativeMessage(law(AUTOMATIC, found('AT'), notHeld, notHeld, 'DE'), name, FOUND),
     ).toBeUndefined();
     expect(
-      representativeMessage(law(CHOSEN_DE, byRepresentative, GERMANY, notHeld, 'DE'), name),
+      representativeMessage(law(CHOSEN_DE, byRepresentative, GERMANY, notHeld, 'DE'), name, FOUND),
     ).toBeUndefined();
   });
 

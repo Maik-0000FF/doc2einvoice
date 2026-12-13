@@ -1361,7 +1361,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function lawNotice(of: InvoiceDraftData): string | undefined {
     const said = [
       taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label), foundName),
-      representativeMessage(of.taxLaw, countryName),
+      representativeMessage(of.taxLaw, countryName, foundName),
       keptMessage(of.taxLaw, countryName),
     ].flatMap((message) => (message === undefined ? [] : [messageText(message)]));
     return said.length === 0 ? undefined : joinParts(said);
