@@ -2118,6 +2118,8 @@ mod tests {
     /// | in the letter window          | both read                           |
     /// | under the heading of a party  | neither, nor the place below them: the gap ends the section |
     /// | in the window, below a line of the sender with a place of its own | both read (that line ends the address) |
+    /// | in the window, below a line of the sender with a place the table does not hold | neither (too many lines for a name to be told) |
+    /// | a name with a year, as `TSV 1860 München e.V.`, in the window or under a heading | both read |
     #[test]
     fn an_address_in_the_window_may_leave_lines_empty() {
         let spaced = |left: f64, top: f64| {
@@ -2156,6 +2158,37 @@ mod tests {
                 Some("80333".to_owned()),
             ]
         );
+        // The place of the sender is one the table does not hold: its line
+        // counts with the address, which then has too many lines for a name
+        // to be told. None is read; none is passed off as another.
+        let mut below_unknown = spaced(mm(25.0), mm(60.0));
+        below_unknown.push(block(
+            mm(25.0),
+            mm(60.0) - 2.7 * FONT,
+            &["Muster", "GmbH,", "Hauptstr.", "1,", "12345", "Stadthausen"],
+        ));
+        assert_eq!(
+            values(&[page(below_unknown)], &terms),
+            [None, None, Some("80333".to_owned())]
+        );
+        // A year in a name is no postal code: the name stays the name, in
+        // the window and under a heading.
+        let club = |left: f64, top: f64| {
+            vec![
+                block(left, top, &["TSV", "1860", "München", "e.V."]),
+                block(left, top + 1.2 * FONT, &["Bahnstr.", "42"]),
+                block(left, top + 2.4 * FONT, &["88802", "Spielkreis"]),
+            ]
+        };
+        let named = [
+            Some("TSV 1860 München e.V.".to_owned()),
+            Some("Bahnstr. 42".to_owned()),
+            Some("88802".to_owned()),
+        ];
+        assert_eq!(values(&[page(club(mm(25.0), mm(60.0)))], &terms), named);
+        let mut headed_club = vec![block(300.0, 500.0, &["Käufer"])];
+        headed_club.extend(club(300.0, 500.0 + 1.2 * FONT));
+        assert_eq!(values(&[page(headed_club)], &terms), named);
     }
 
     #[test]

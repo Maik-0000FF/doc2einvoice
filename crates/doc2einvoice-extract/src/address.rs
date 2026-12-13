@@ -224,23 +224,38 @@ fn postcode_starting(words: &[&str]) -> Option<Postcode> {
     })
 }
 
-/// Whether a line holds a postal code with its place anywhere in it: the
-/// last line of an address, or an address written in one line, as that of
-/// the sender above a letter window. Neither is a line of the address below
-/// it.
+/// Whether a line holds, anywhere in it, a postal code with a place the
+/// table of places confirms: an address written in one line, as that of the
+/// sender above a letter window, which is no line of the address below it.
+/// Only a place the table knows counts: a number of four or five digits
+/// before a word stands in names and streets too, and taking one of those
+/// for a place would end the address early and pass the line below it off
+/// as the name.
 ///
 /// | Words                                               | Holds |
 /// |-----------------------------------------------------|-------|
 /// | `80333` `München`                                   | yes   |
 /// | `Muster` `GmbH,` `Hauptstr.` `1,` `80333` `München` | yes   |
 /// | `Muster` `GmbH,` `D-80333` `München`                | yes   |
+/// | `Muster` `GmbH,` `80333` `München,` `Tel.` `0800`   | yes (the place starts what follows the code) |
+/// | `TSV` `1860` `München` `e.V.`                       | no (a year: no country has that code for the place) |
+/// | `Industriestr.` `1200` `Halle` `3`                  | no (a number of a house) |
+/// | `Muster` `GmbH,` `Hauptstr.` `1,` `12345` `Stadthausen` | no (a place the table does not hold: the line counts as one of the address, which then has too many lines for a name to be told, and none is read) |
+/// | `FR` `80333` `München`                              | yes (the code and the place are one the table holds, whatever stands before them) |
 /// | `Bahnstr.` `42`                                     | no    |
 /// | `Postfach` `10203`                                  | no (no place after it) |
 /// | `Kunden` `AG`                                       | no    |
-/// | `Industriestr.` `1200` `Halle` `3`                  | yes (a number of a house taken for a postal code: the address ends there, and a name left unread is the lesser fault) |
 /// | nothing                                             | no    |
-fn holds_place(words: &[&str]) -> bool {
-    (0..words.len()).any(|from| postcode_starting(&words[from..]).is_some())
+fn holds_known_place(words: &[&str]) -> bool {
+    (0..words.len()).any(|from| {
+        postcode_starting(&words[from..]).is_some_and(|postcode| {
+            postcodes::confirms(
+                postcode.country.map(|written| written.code),
+                &postcode.digits,
+                &words[from + postcode.taken..].join(" "),
+            )
+        })
+    })
 }
 
 /// The country a line names that holds nothing else.
@@ -269,9 +284,9 @@ fn country_named(words: &[&str]) -> Option<&'static str> {
 /// the first line that starts with a postal code, and the lines above it in
 /// its column, up to a gap wider than `pitch` allows, a heading, a note of
 /// the window as "Persönlich", a label, a line that holds a postal code and
-/// place of its own, or a line with text beside it other than a label of the
-/// address, as "Anschrift:".
-/// Only text whose left edge lies in `across`, in points, counts as beside.
+/// place of its own which the table of places confirms, or a line with text
+/// beside it other than a label of the address, as "Anschrift:". Only text
+/// whose left edge lies in `across`, in points, counts as beside.
 /// `pitch` is how far apart two of its lines may stand, as a multiple of the
 /// font size: [`ADDRESS_PITCH`], or [`WINDOW_PITCH`] in a letter window.
 ///
@@ -289,6 +304,8 @@ fn country_named(words: &[&str]) -> Option<&'static str> {
 /// | `Kunden AG`, an empty line, street, two empty lines, place, in a window | `Kunden AG`; street |
 /// | the same under a heading, not in a window            | none; none (the gap ends it) |
 /// | `Muster GmbH, Hauptstr. 1, 80333 München`, an empty line, `Kunden AG`, street, place, in a window | `Kunden AG`; street (the line of the sender ends it) |
+/// | `TSV 1860 München e.V.`, street, place               | `TSV 1860 München e.V.`; street (a year with a word is no place) |
+/// | `Muster GmbH, Hauptstr. 1, 12345 Stadthausen`, an empty line, `Kunden AG`, street, place, in a window | all three above the place, of which the caller reads none |
 pub fn in_region<'a>(
     lines: &[Line<'a>],
     region: &[usize],
@@ -326,7 +343,7 @@ pub fn in_region<'a>(
             || labels::heading(&texts).is_some()
             || labels::is_window_note(&texts)
             || texts.iter().any(|text| text.ends_with(LABEL_END))
-            || holds_place(&texts)
+            || holds_known_place(&texts)
             || beside_is_other(lines, index, across);
         if ends {
             break;
@@ -707,7 +724,7 @@ mod tests {
 
     use super::{
         ADDRESS_ZONE_MM, Address, Postcode, RETURN_ZONE_MM, Written, confirmed, country_named,
-        holds_place, postcode_starting, same_name,
+        holds_known_place, postcode_starting, same_name,
     };
     use crate::page::Span;
 
@@ -814,22 +831,32 @@ mod tests {
     }
 
     #[test]
-    fn lines_hold_a_place_as_their_table_says() {
-        let rows: [(&[&str], bool); 8] = [
+    fn lines_hold_a_known_place_as_their_table_says() {
+        let rows: [(&[&str], bool); 12] = [
             (&["80333", "München"], true),
             (
                 &["Muster", "GmbH,", "Hauptstr.", "1,", "80333", "München"],
                 true,
             ),
             (&["Muster", "GmbH,", "D-80333", "München"], true),
+            (
+                &["Muster", "GmbH,", "80333", "München,", "Tel.", "0800"],
+                true,
+            ),
+            (&["TSV", "1860", "München", "e.V."], false),
+            (&["Industriestr.", "1200", "Halle", "3"], false),
+            (
+                &["Muster", "GmbH,", "Hauptstr.", "1,", "12345", "Stadthausen"],
+                false,
+            ),
+            (&["FR", "80333", "München"], true),
             (&["Bahnstr.", "42"], false),
             (&["Postfach", "10203"], false),
             (&["Kunden", "AG"], false),
-            (&["Industriestr.", "1200", "Halle", "3"], true),
             (&[], false),
         ];
         for (words, holds) in rows {
-            assert_eq!(holds_place(words), holds, "{words:?}");
+            assert_eq!(holds_known_place(words), holds, "{words:?}");
         }
     }
 
