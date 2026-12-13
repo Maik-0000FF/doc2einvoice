@@ -72,6 +72,10 @@ pub enum PartyField {
     /// The account of the party: the one to transfer to, or the one a
     /// direct debit takes from.
     Account,
+    /// Whose name the account runs under.
+    AccountName,
+    /// The bank of the account, by its identifier.
+    ServiceProvider,
 }
 
 /// A label: its words, what it names, where it counts and how much it says.
@@ -277,6 +281,25 @@ pub const LABELS: &[Label] = &[
     party(&[Is("iban")], PartyField::Account),
     label(&[Is("verkäufer-iban")], bt::PAYMENT_ACCOUNT_IDENTIFIER, Anywhere),
     label(&[Is("käufer-iban")], bt::DEBITED_ACCOUNT_IDENTIFIER, Anywhere),
+    // The name the account runs under (BT-85) and the identifier of its bank
+    // (BT-86), of the account to transfer to: the standard has neither for
+    // the account a direct debit takes from.
+    party(&[Is("kontoinhaber")], PartyField::AccountName),
+    party(&[Is("kontoinhaberin")], PartyField::AccountName),
+    party(&[Is("kontoname")], PartyField::AccountName),
+    party(&[Is("account"), Is("holder")], PartyField::AccountName),
+    party(&[Is("account"), Is("name")], PartyField::AccountName),
+    party(&[Is("titulaire"), Is("du"), Is("compte")], PartyField::AccountName),
+    party(&[Is("bic")], PartyField::ServiceProvider),
+    party(&[Is("swift")], PartyField::ServiceProvider),
+    party(&[Is("bic/swift")], PartyField::ServiceProvider),
+    party(&[Is("swift/bic")], PartyField::ServiceProvider),
+    party(&[Is("swift-bic")], PartyField::ServiceProvider),
+    party(&[Is("bic-code")], PartyField::ServiceProvider),
+    party(&[Is("swift-code")], PartyField::ServiceProvider),
+    party(&[Is("bic"), Is("code")], PartyField::ServiceProvider),
+    party(&[Is("swift"), Is("code")], PartyField::ServiceProvider),
+    label(&[Is("verkäufer-bic")], bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER, Anywhere),
     // A term not read yet, which keeps its words from shorter labels.
     label(&[Is("facture"), Is("liée")], bt::PRECEDING_INVOICE_REFERENCE, Anywhere),
     // The sums of the lines, of the allowances and of the charges, and what
@@ -311,6 +334,9 @@ pub const LABELS: &[Label] = &[
     label(&[Is("steuer-nr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
     label(&[Is("steuernummer")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
     label(&[Is("steuer"), Is("nr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
+    label(&[Is("st.-nr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
+    label(&[Is("st-nr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
+    label(&[Is("stnr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
     // The VAT identifier of the party whose section it stands in.
     party(&[Is("ust-idnr")], PartyField::VatIdentifier),
     party(&[Is("ust.-id.-nr")], PartyField::VatIdentifier),
@@ -483,11 +509,13 @@ pub fn heading(words: &[&str]) -> Option<Section> {
 /// The business term `field` is in the section of `party`, if the standard
 /// has one: the party delivered to has a name but no VAT identifier.
 ///
-/// | Field          | Seller | Buyer | Deliver to | Payee | Tax representative | Debited |
-/// |----------------|--------|-------|------------|-------|--------------------|---------|
-/// | name           | BT-27  | BT-44 | BT-70      | BT-59 | BT-62              | none    |
-/// | VAT identifier | BT-31  | BT-48 | none       | none  | BT-63              | none    |
-/// | account        | BT-84  | BT-91 | none       | BT-84 | none               | BT-91   |
+/// | Field            | Seller | Buyer | Deliver to | Payee | Tax representative | Debited |
+/// |------------------|--------|-------|------------|-------|--------------------|---------|
+/// | name             | BT-27  | BT-44 | BT-70      | BT-59 | BT-62              | none    |
+/// | VAT identifier   | BT-31  | BT-48 | none       | none  | BT-63              | none    |
+/// | account          | BT-84  | BT-91 | none       | BT-84 | none               | BT-91   |
+/// | account name     | BT-85  | none  | none       | BT-85 | none               | none    |
+/// | service provider | BT-86  | none  | none       | BT-86 | none               | none    |
 pub fn party_term(field: PartyField, party: Party) -> Option<u16> {
     match (field, party) {
         (PartyField::Name, Party::Seller) => Some(bt::SELLER_NAME),
@@ -504,18 +532,28 @@ pub fn party_term(field: PartyField, party: Party) -> Option<u16> {
         (PartyField::Account, Party::Buyer | Party::Debited) => {
             Some(bt::DEBITED_ACCOUNT_IDENTIFIER)
         }
+        (PartyField::AccountName, Party::Seller | Party::Payee) => Some(bt::PAYMENT_ACCOUNT_NAME),
+        (PartyField::ServiceProvider, Party::Seller | Party::Payee) => {
+            Some(bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER)
+        }
         (PartyField::Name | PartyField::VatIdentifier, Party::Debited)
         | (PartyField::VatIdentifier, Party::DeliverTo | Party::Payee)
-        | (PartyField::Account, Party::DeliverTo | Party::TaxRepresentative) => None,
+        | (PartyField::Account, Party::DeliverTo | Party::TaxRepresentative)
+        | (
+            PartyField::AccountName | PartyField::ServiceProvider,
+            Party::Buyer | Party::DeliverTo | Party::TaxRepresentative | Party::Debited,
+        ) => None,
     }
 }
 
 /// The business term a field of a party stands for outside any section,
-/// if any: an account is the one to transfer to; a name or a VAT identifier
-/// could be anyone's.
+/// if any: an account is the one to transfer to, and so are its name and its
+/// bank; a name or a VAT identifier could be anyone's.
 pub fn unsectioned_term(field: PartyField) -> Option<u16> {
     match field {
         PartyField::Account => Some(bt::PAYMENT_ACCOUNT_IDENTIFIER),
+        PartyField::AccountName => Some(bt::PAYMENT_ACCOUNT_NAME),
+        PartyField::ServiceProvider => Some(bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER),
         PartyField::Name | PartyField::VatIdentifier => None,
     }
 }

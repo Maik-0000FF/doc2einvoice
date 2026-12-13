@@ -111,7 +111,7 @@ struct Rule {
 }
 
 /// The terms read, the invoice number first: the issue date may follow it.
-const RULES: [Rule; 19] = [
+const RULES: [Rule; 22] = [
     header(bt::INVOICE_NUMBER, values::identifier),
     header(bt::INVOICE_ISSUE_DATE, values::date),
     header(bt::INVOICE_CURRENCY_CODE, values::currency),
@@ -127,6 +127,13 @@ const RULES: [Rule; 19] = [
         values::iban,
         bg::CREDIT_TRANSFER,
     ),
+    account_name_in(bt::PAYMENT_ACCOUNT_NAME, bg::CREDIT_TRANSFER),
+    header_in(
+        bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER,
+        values::bic,
+        bg::CREDIT_TRANSFER,
+    ),
+    header(bt::SELLER_TAX_REGISTRATION_IDENTIFIER, values::tax_number),
     total(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT),
     total(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
     total(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL),
@@ -161,6 +168,16 @@ const fn name(term: u16) -> Rule {
         read: values::text,
         kind: Kind::Name,
         group: None,
+    }
+}
+
+/// The name of an account, which stands in the repeated group `group`.
+const fn account_name_in(term: u16, group: u16) -> Rule {
+    Rule {
+        term,
+        read: values::account_name,
+        kind: Kind::Name,
+        group: Some(group),
     }
 }
 
@@ -1437,6 +1454,78 @@ mod tests {
                 group: bg::CREDIT_TRANSFER,
                 index: 0
             }])
+        );
+    }
+
+    /// The values of the account to transfer to and the tax number of the
+    /// seller, as a footer prints them:
+    ///
+    /// | Printed                                         | Read                  |
+    /// |-------------------------------------------------|-----------------------|
+    /// | `Kontoinhaber:` `Max` `Mustermann` `BIC` `COBADEFFXXX` | BT-85, and BT-86 without a colon |
+    /// | `St.-Nr.` `201/113/40209`                       | BT-32                 |
+    /// | `Kontoname` `:` above a line `IBAN` `:` …       | no BT-85 (the line below is no name) |
+    /// | `BIC` `COBADEFFXX` (ten characters)             | no BT-86              |
+    /// | a BIC after a line that says the amount is debited | no BT-86 (the bank of the buyer) |
+    #[test]
+    fn the_values_of_a_footer_follow_their_table() {
+        let footer = [page(vec![
+            block(
+                50.0,
+                700.0,
+                &["Kontoinhaber:", "Max", "Mustermann", "BIC", "COBADEFFXXX"],
+            ),
+            block(50.0, 720.0, &["St.-Nr.", "201/113/40209"]),
+        ])];
+        assert_eq!(
+            value(&footer, bt::PAYMENT_ACCOUNT_NAME).as_deref(),
+            Some("Max Mustermann")
+        );
+        assert_eq!(
+            value(&footer, bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER).as_deref(),
+            Some("COBADEFFXXX")
+        );
+        assert_eq!(
+            value(&footer, bt::SELLER_TAX_REGISTRATION_IDENTIFIER).as_deref(),
+            Some("201/113/40209")
+        );
+        let found = draft(&footer);
+        for term in [
+            bt::PAYMENT_ACCOUNT_NAME,
+            bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER,
+        ] {
+            let within = found
+                .values_of(term)
+                .next()
+                .map(|entry| entry.within.clone());
+            assert_eq!(
+                within,
+                Some(vec![doc2einvoice_model::Occurrence {
+                    group: bg::CREDIT_TRANSFER,
+                    index: 0
+                }]),
+                "BT-{term}"
+            );
+        }
+
+        let unnamed = [page(vec![
+            block(50.0, 700.0, &["Kontoname", ":"]),
+            block(50.0, 712.0, &["IBAN", ":", "DE02120300000000202051"]),
+            block(50.0, 724.0, &["BIC", "COBADEFFXX"]),
+        ])];
+        assert_eq!(value(&unnamed, bt::PAYMENT_ACCOUNT_NAME), None);
+        assert_eq!(
+            value(&unnamed, bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER),
+            None
+        );
+
+        let debited = [page(vec![
+            block(50.0, 700.0, &["Der", "Betrag", "wird", "abgebucht", "von:"]),
+            block(50.0, 712.0, &["BIC", "COBADEFFXXX"]),
+        ])];
+        assert_eq!(
+            value(&debited, bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER),
+            None
         );
     }
 
