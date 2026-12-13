@@ -338,7 +338,7 @@
   "draft.problem.missingByLaw": "Fehlt: das Steuerrecht verlangt diesen Wert.",
   "draft.problemSource.standard": "E-Rechnungs-Norm",
   "draft.problemSource.taxLaw": "Steuerrecht",
-  "draft.taxLaw.noCountry": "Steuerrecht nicht erkannt: Im Menüband unter „Steuerrecht“ ein Land wählen.",
+  "draft.taxLaw.noCountry": "Steuerrecht nicht erkannt: Im Menüband unter „{menu}“ ein Land wählen.",
   "draft.taxLaw.unchecked": "Steuerrecht wird nicht geprüft.",
   "draft.taxLaw.differs": "Steuerrecht {chosen} gewählt; der Entwurf nennt {detected}.",
   "draft.taxLaw.automatic": "Automatisch",

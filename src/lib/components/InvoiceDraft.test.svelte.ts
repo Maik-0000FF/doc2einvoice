@@ -86,8 +86,9 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
-import type { SaveAllResult } from '#lib/draft/summary.ts';
+import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
@@ -161,8 +162,13 @@ let changed: EditOutcome = { kind: 'closed' };
 // unless a test holds the answer back.
 let profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 
+// What the core answers to a choice of the tax law; at once with `changed`
+// unless a test holds the answer back.
+let taxLawAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+
 vi.mock('#lib/ipc/edit-draft.ts', () => ({
   setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
+  setDraftTaxLaw: (): Promise<EditOutcome> => taxLawAnswer(),
   setDraftValue: (
     place: { term: number },
     text: string,
@@ -895,6 +901,56 @@ describe('InvoiceDraft and the invoice standard of its draft', () => {
     fail(new Error('no core'));
     await answered();
     expect(standard).toBe('en16931');
+  });
+});
+
+describe('InvoiceDraft and the tax law of its draft', () => {
+  // The menu of the tax law, as its owner reads it.
+  let taxLaw = $state<TaxLawMenu>();
+  // The menu now: read anew, as the draft sets it from outside.
+  const taxLawNow = (): TaxLawMenu | undefined => taxLaw;
+
+  afterEach(() => {
+    taxLawAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+  });
+
+  it('names the tax law chosen while the core has not answered, and the old one where it cannot be reached', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    taxLawAnswer = (): Promise<EditOutcome> =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    taxLaw = undefined;
+    answers.push(drafted(95, 1, [READ_NUMBER]));
+    prepare({
+      target,
+      props: {
+        get taxLaw() {
+          return taxLaw;
+        },
+        set taxLaw(next: TaxLawMenu | undefined) {
+          taxLaw = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    expect(taxLawNow()?.label).toBe(i18n.systemCodeName('country', 'DE'));
+
+    (component as unknown as { chooseTaxLaw: (choice: TaxLawChoiceView) => void }).chooseTaxLaw({
+      kind: 'unchecked',
+    });
+    flushSync();
+    await tick();
+    flushSync();
+    expect(taxLawNow()?.label).toBe(i18n.t('draft.taxLaw.none'));
+
+    fail(new Error('no core'));
+    await vi.runAllTimersAsync();
+    flushSync();
+    await tick();
+    flushSync();
+    expect(taxLawNow()?.label).toBe(i18n.systemCodeName('country', 'DE'));
   });
 });
 
@@ -2271,6 +2327,17 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     // The note of the provision says that the value is missing; the problem
     // of the law is not said again beside it.
     expect(text).not.toContain(i18n.t('draft.problem.missingByLaw'));
+  });
+
+  it('says once that a value is missing where the profile and the law both ask for it', async () => {
+    await drawWith({
+      ...CITY,
+      demandedBy: [{ source: PROVISION, or: [] }],
+      problems: ['missing'],
+    });
+    const text = target.textContent;
+    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
+    expect(text).not.toContain(i18n.t('draft.problem.missing'));
   });
 
   it('names what will do instead of the value the law asks for', async () => {

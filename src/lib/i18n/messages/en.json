@@ -338,7 +338,7 @@
   "draft.problem.missingByLaw": "Missing: tax law requires this value.",
   "draft.problemSource.standard": "E-invoicing standard",
   "draft.problemSource.taxLaw": "Tax law",
-  "draft.taxLaw.noCountry": "Tax law not detected: choose a country under “Tax law” in the ribbon.",
+  "draft.taxLaw.noCountry": "Tax law not detected: choose a country under “{menu}” in the ribbon.",
   "draft.taxLaw.unchecked": "Tax law is not checked.",
   "draft.taxLaw.differs": "Tax law of {chosen} chosen; the draft names {detected}.",
   "draft.taxLaw.automatic": "Automatic",

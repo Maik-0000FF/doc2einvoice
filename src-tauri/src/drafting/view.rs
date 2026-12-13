@@ -283,10 +283,12 @@ impl Asked {
 
     /// Marks the places asked. What a rule of the profile demands is shown
     /// as missing, so that the user sees it before the invoice is checked.
-    /// What the tax law checked demands is missing as well,
-    /// as a problem of its own kind that names its provisions, so that the
-    /// two are told apart. The fields of an address are offered whatever
-    /// demands them, which is no problem.
+    /// What the tax law checked demands is missing as well, as a problem of
+    /// its own kind that names its provisions, so that the two are told
+    /// apart. A value both demand lacks once: it counts as missing by the
+    /// profile, which is checked first, and still names the provisions. The
+    /// fields of an address are offered whatever demands them, which is no
+    /// problem.
     fn mark(&self, slots: &mut BTreeMap<Slot, DraftSlot>) {
         let lacking = |slot: &mut DraftSlot, kind: ProblemKindView| {
             if !slot.problems.contains(&kind) {
@@ -310,7 +312,9 @@ impl Asked {
                 .copied()
                 .map(LegalDemandView::from)
                 .collect();
-            lacking(slot, ProblemKindView::MissingByLaw);
+            if !slot.problems.contains(&ProblemKindView::Missing) {
+                lacking(slot, ProblemKindView::MissingByLaw);
+            }
         }
     }
 
@@ -1765,7 +1769,7 @@ mod tests {
     /// | seller in Germany             | the seller's city        | yes     | § 14 (4) no. 1         | missing by law |
     /// | the same                      | the delivery date        | no      | § 14 (4) no. 6, or BG-14 or BG-26 instead | missing by law |
     /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
-    /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing and missing by law: the rule and the law both ask for it |
+    /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing, once: the rule is checked first; the law still names its provision |
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
     /// | the same                      | the delivery date        | not shown |                      |         |
@@ -1827,7 +1831,7 @@ mod tests {
         let xrechnung = InvoiceDraft::of(ID, &for_xrechnung, &Converted::Failed);
         assert_eq!(
             place(&xrechnung, bt::SELLER_CITY),
-            Some((true, vec![address], vec![ProblemKindView::Missing, by_law]))
+            Some((true, vec![address], vec![ProblemKindView::Missing]))
         );
 
         let with_city = view(vec![

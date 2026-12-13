@@ -149,6 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
+  import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
@@ -499,14 +500,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // The profile the user chose and the core has not answered yet. It is
-  // shown at once: a choice that waited for its answer would jump back to
-  // the old profile meanwhile. The control stays usable, so the focus stays
-  // in it.
-  let profileChosen = $state<ProfileKind>();
-  // Counts the choices, so that the answer to an earlier one does not end
-  // the showing of a later one.
-  let profileChoices = 0;
+  // A choice of the whole draft the core has not answered yet, such as the
+  // profile or the tax law. It is shown at once: a choice that waited for its
+  // answer would jump back to the old one meanwhile. The control stays
+  // usable, so the focus stays in it.
+  //
+  // | What happens                              | The choice shown                 |
+  // | ----------------------------------------- | -------------------------------- |
+  // | a value is chosen                         | the chosen one, at once          |
+  // | the core answers with the draft           | that of the draft                |
+  // | the core refuses, or cannot be reached    | that of the draft: the old one   |
+  // | a second is chosen before the first is answered | the second, until its own answer |
+  // | another draft is read meanwhile           | that of the new draft (`forget`) |
+  class Unanswered<Value> {
+    value = $state<Value>();
+    // Counts the choices, so that the answer to an earlier one does not end
+    // the showing of a later one.
+    #choices = 0;
+
+    async choose(value: Value, send: () => Promise<unknown>): Promise<void> {
+      this.#choices += 1;
+      const choice = this.#choices;
+      this.value = value;
+      await send();
+      if (choice === this.#choices) {
+        this.value = undefined;
+      }
+    }
+
+    forget(): void {
+      this.value = undefined;
+    }
+  }
+  const profileChosen = new Unanswered<ProfileKind>();
+  const taxLawChosen = new Unanswered<TaxLawChoiceView>();
 
   // The form by the groups of the standard, built from the paths of the
   // places; the sections of groups follow those of the invoice itself.
@@ -535,7 +562,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusedKey = undefined;
     fieldFocused = undefined;
     placeFocused = false;
-    profileChosen = undefined;
+    profileChosen.forget();
+    taxLawChosen.forget();
     worksIn = undefined;
     asked = undefined;
     schemesChosen.clear();
@@ -1318,7 +1346,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Why no tax law is checked for the draft, where none is; a country is
   // named as the suggestions of its field name it.
   function lawNotice(of: InvoiceDraftData): string | undefined {
-    const message = taxLawMessage(of.taxLaw, countryName);
+    const message = taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label));
     return message === undefined ? undefined : messageText(message);
   }
 
@@ -1411,8 +1439,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing = draft !== undefined;
     openName = draft?.savedName ?? draft?.fileName;
     unsaved = draft?.unsaved ?? false;
-    standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
-    taxLaw = draft === undefined ? undefined : taxLawMenu(draft.taxLaw);
+    standard = draft === undefined ? undefined : (profileChosen.value ?? draft.profile);
+    taxLaw =
+      draft === undefined
+        ? undefined
+        : taxLawMenu({ ...draft.taxLaw, choice: taxLawChosen.value ?? draft.taxLaw.choice });
   });
 
   /**
@@ -1617,7 +1648,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** Checks the draft against another tax law; not while there is none. */
   export function chooseTaxLaw(choice: TaxLawChoiceView): void {
     if (draft !== undefined) {
-      void change(WHOLE_DRAFT, (draftId) => setDraftTaxLaw(draftId, choice));
+      void taxLawChosen.choose(choice, () =>
+        change(WHOLE_DRAFT, (draftId) => setDraftTaxLaw(draftId, choice)),
+      );
     }
   }
 
@@ -1734,21 +1767,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
   }
 
-  // | What happens                              | The profile shown                |
-  // | ----------------------------------------- | -------------------------------- |
-  // | a profile is chosen                       | the chosen one, at once          |
-  // | the core answers with the draft           | that of the draft                |
-  // | the core refuses, or cannot be reached    | that of the draft: the old one   |
-  // | a second is chosen before the first is answered | the second, until its own answer |
-  // | another draft is read meanwhile           | that of the new draft            |
+  // Writes the draft for a profile, shown at once (`Unanswered`).
   async function changeProfile(profile: ProfileKind): Promise<void> {
-    profileChoices += 1;
-    const choice = profileChoices;
-    profileChosen = profile;
-    await change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile));
-    if (choice === profileChoices) {
-      profileChosen = undefined;
-    }
+    await profileChosen.choose(profile, () =>
+      change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile)),
+    );
   }
 
   // What is shown now, read anew after a wait.
@@ -1894,6 +1917,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? i18n.groupName(identifier)
       : i18n.termName(identifier);
     return `${name} (${identifier})`;
+  }
+
+  // The problems a field says itself: where a provision of tax law names the
+  // value, its note says that it is missing, so no problem of a missing value
+  // is said beside it.
+  //
+  // | Field                                | Problems said                 |
+  // | ------------------------------------ | ----------------------------- |
+  // | no provision names it                | each of its own               |
+  // | a provision names it, missing by the | the others, not the missing   |
+  // | profile or by the law                | one                           |
+  function fieldProblems(slot: DraftSlot): ProblemKindView[] {
+    return slot.demandedBy.length === 0
+      ? [...slot.problems]
+      : slot.problems.filter((problem) => problem !== 'missing' && problem !== 'missingByLaw');
   }
 
   // What a provision of tax law asks for at a field: the provision, and
@@ -2124,11 +2162,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
   <!-- Each kind of problem stands once at a place. -->
   <!-- Each provision of the tax law that asks for the value stands once, and
-       says that it is missing: the problem of the law is not said again. -->
+       says that it is missing: that the value is missing is not said again,
+       whether the law or the profile asks for it as well. -->
   {#each slot.demandedBy as demand (demand.source)}
     <Note tone="warning">{lawText(demand)}</Note>
   {/each}
-  {#each slot.problems.filter((problem) => problem !== 'missingByLaw') as problem (problem)}
+  {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}
   {#if slot.adjustment !== null}

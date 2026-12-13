@@ -234,7 +234,8 @@ export function conversionMessage(draft: InvoiceDraft): Message {
  * anything to say: a draft checked against no tax law may lack what one
  * demands, and a mistyped country of the seller must not switch the check off
  * unseen. A law chosen that differs from the country the draft names is said
- * as well, and blocks nothing. `countryName` names a country by its code.
+ * as well, and blocks nothing. `countryName` names a country by its code;
+ * `menuName` is the name of the menu of the ribbon a law is chosen in.
  *
  * | Checked             | Chosen     | Detected        | Text                                 |
  * | ------------------- | ---------- | --------------- | ------------------------------------ |
@@ -251,7 +252,9 @@ export function conversionMessage(draft: InvoiceDraft): Message {
 export function taxLawMessage(
   law: TaxLawView,
   countryName: (code: string) => string,
+  menuName: string,
 ): Message | undefined {
+  const noCountry: Message = { name: 'draft.taxLaw.noCountry', values: { menu: menuName } };
   const { check, detected } = law;
   switch (check.kind) {
     case 'checked':
@@ -266,11 +269,11 @@ export function taxLawMessage(
     case 'unchecked':
       return { name: 'draft.taxLaw.unchecked' };
     case 'noCountry':
-      return { name: 'draft.taxLaw.noCountry' };
+      return noCountry;
     case 'notACountry':
       return detected.kind === 'notACountry'
         ? { name: 'draft.taxLaw.notACountry', values: { code: detected.code } }
-        : { name: 'draft.taxLaw.noCountry' };
+        : noCountry;
     case 'notHeld':
       return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
   }
