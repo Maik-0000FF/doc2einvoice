@@ -11,6 +11,8 @@
 //! - [`conversion`]: what the draft makes as an invoice, after every change.
 //! - [`pages`]: the pages of the file, drawn for the view beside the draft.
 //! - [`text`]: the words of a page with their boxes, laid over the drawn page.
+//! - [`demands`]: the places the rules of the profile demand a value at.
+//! - [`legal`]: the places the tax law of the seller's country demands one at.
 //! - [`view`]: the draft as data for the interface.
 //! - [`lock`]: the lock beside a draft file open, so that two windows never
 //!   save over each other unasked.
@@ -21,6 +23,7 @@ pub mod conversion;
 pub mod demands;
 pub mod document;
 pub mod edit;
+pub mod legal;
 pub mod lock;
 pub mod machine;
 pub mod pages;

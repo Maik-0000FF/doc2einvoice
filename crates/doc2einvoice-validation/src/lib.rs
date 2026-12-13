@@ -44,6 +44,7 @@ mod report;
 mod rule_set;
 mod specification;
 mod syntax;
+mod tax_law;
 mod validator;
 mod xml_schema;
 
@@ -62,6 +63,11 @@ pub use report::{RuleSetResult, SchemaFinding, Severity, ValidationFinding, Vali
 pub use rule_set::{RuleSet, RuleSetInfo};
 pub use specification::{RuleCoverage, specification_identifier};
 pub use syntax::Syntax;
+pub use tax_law::{
+    LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,
+    SMALL_AMOUNT_EXCLUDED_CATEGORIES, SMALL_AMOUNT_LIMIT, SMALL_BUSINESS_PHRASES, TAX_LAWS, TaxLaw,
+    tax_law_of,
+};
 pub use validator::Validator;
 pub use xml_schema::{XmlSchema, XmlSchemaInfo};
 

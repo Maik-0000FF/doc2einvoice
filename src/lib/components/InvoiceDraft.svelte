@@ -123,6 +123,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+  import type { LegalDemandView } from '#lib/ipc/bindings/LegalDemandView.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
@@ -1788,6 +1789,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return `${name} (${identifier})`;
   }
 
+  // What a provision of tax law asks for at a field: the provision, and
+  // what will do instead of the value, where anything does.
+  function lawText(demand: LegalDemandView): string {
+    const demanded = i18n.t('draft.field.demandedByLaw', { source: demand.source });
+    if (demand.or.length === 0) {
+      return demanded;
+    }
+    const others = i18n.either(demand.or.map(subjectName));
+    return `${demanded} ${i18n.t('draft.duty.or', { others })}`;
+  }
+
   // Whether and when the value of a place is required under the profile of
   // the draft, a line for each demand of the rules.
   function dutyLinesOf(identifier: string): string[] {
@@ -1938,6 +1950,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return i18n.t('draft.origin.removed');
       case 'missing':
         return i18n.t('draft.origin.missing');
+      case 'empty':
+        return i18n.t('draft.origin.empty');
       case 'added':
         return i18n.t('draft.origin.added');
       default:
@@ -2001,6 +2015,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note>{i18n.t('draft.field.notSettable')}</Note>
   {/if}
   <!-- Each kind of problem stands once at a place. -->
+  <!-- Each provision of the tax law that asks for the value stands once. -->
+  {#each slot.demandedBy as demand (demand.source)}
+    <Note tone="warning">{lawText(demand)}</Note>
+  {/each}
   {#each slot.problems as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}

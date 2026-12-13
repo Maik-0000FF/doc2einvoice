@@ -80,6 +80,8 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     added: false,
     problems: [],
     adjustment: null,
+    offered: false,
+    demandedBy: [],
     ...part,
   };
 }
@@ -149,6 +151,8 @@ describe('what a row shows', () => {
   const derived = entry({ text: 'RE-7', origin: 'derived', location: onPage(2) });
   const typed = entry({ text: 'RE-2', origin: 'user' });
   const emptied = entry({ text: '', origin: 'user' });
+  // A provision of tax law, as the core cites it.
+  const PROVISION = { source: '§ 14 Abs. 4 Satz 1 Nr. 1 UStG', or: [] };
 
   // | Place                           | Field   | Origin    | Pages  | Candidates     |
   const table: [string, Partial<DraftSlot>, string, string | null, string, DraftEntry[]][] = [
@@ -169,6 +173,25 @@ describe('what a row shows', () => {
     ['added', { entries: [], added: true }, '', 'added', '', []],
     ['added, emptied again', { entries: [], read: [], added: true }, '', 'added', '', []],
     ['added and filled', { entries: [typed], read: [], added: true }, 'RE-2', 'user', '', []],
+    ['offered, nothing asks', { entries: [], offered: true }, '', 'empty', '', []],
+    [
+      'offered, a rule asks',
+      { entries: [], offered: true, problems: ['missing'] },
+      '',
+      'missing',
+      '',
+      [],
+    ],
+    [
+      'offered, the law asks',
+      { entries: [], offered: true, demandedBy: [PROVISION] },
+      '',
+      'missing',
+      '',
+      [],
+    ],
+    ['the law asks', { entries: [], demandedBy: [PROVISION] }, '', 'missing', '', []],
+    ['offered and filled', { entries: [typed], offered: true }, 'RE-2', 'user', '', []],
   ];
 
   it.each(table)('%s', (_, part, field, origin, pages, candidates) => {

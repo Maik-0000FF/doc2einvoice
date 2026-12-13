@@ -171,7 +171,9 @@ fn holds(country: &str, postcode: &str, printed: &Place) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{compared, confirms, country_of};
+    use doc2einvoice_model::PLACE_TABLE_COUNTRIES;
+
+    use super::{COUNTRIES_BY_DIGITS, PLACES, compared, confirms, country_of};
 
     #[test]
     fn places_are_compared_after_their_table() {
@@ -207,6 +209,22 @@ mod tests {
         for (postcode, place, country) in rows {
             assert_eq!(country_of(postcode, place), country, "{postcode} {place}");
         }
+    }
+
+    /// The countries of the table, of its codes by their digits and of the
+    /// list the model names them in are the same ones.
+    #[test]
+    fn the_countries_of_the_table_are_those_the_model_names() {
+        let mut by_digits: Vec<&str> = COUNTRIES_BY_DIGITS
+            .iter()
+            .flat_map(|(_, countries)| countries.iter().copied())
+            .collect();
+        by_digits.sort_unstable();
+        let mut in_table: Vec<&str> = PLACES.keys().map(|(country, _)| *country).collect();
+        in_table.sort_unstable();
+        in_table.dedup();
+        assert_eq!(by_digits, PLACE_TABLE_COUNTRIES);
+        assert_eq!(in_table, PLACE_TABLE_COUNTRIES);
     }
 
     #[test]

@@ -31,6 +31,8 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
     added: false,
     problems: [],
     adjustment: null,
+    offered: false,
+    demandedBy: [],
     ...part,
   };
 }

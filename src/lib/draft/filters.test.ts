@@ -40,6 +40,8 @@ function slot(number: number, part: Partial<DraftSlot> = {}): DraftSlot {
     added: false,
     problems: [],
     adjustment: null,
+    offered: false,
+    demandedBy: [],
     ...part,
   };
 }

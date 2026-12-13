@@ -4,6 +4,7 @@ import type { DraftEntry } from "./DraftEntry";
 import type { EntryPlace } from "./EntryPlace";
 import type { GroupStep } from "./GroupStep";
 import type { KnownTerm } from "./KnownTerm";
+import type { LegalDemandView } from "./LegalDemandView";
 import type { ProblemKindView } from "./ProblemKindView";
 
 /**
@@ -62,4 +63,17 @@ problems: Array<ProblemKindView>,
  * How the invoice states the value otherwise than the draft holds it,
  * if it does.
  */
-adjustment: AdjustmentView | null, };
+adjustment: AdjustmentView | null, 
+/**
+ * Whether the form offers the place whatever stands there: a field of
+ * the address of the seller or of the buyer. Set by the core alone; an
+ * offered place that nothing demands is no problem while it is empty.
+ */
+offered: boolean, 
+/**
+ * What the tax law of the seller's country asks for here while the place
+ * holds no value, each provision with what may stand instead; empty where
+ * none does. That the place lacks the value is no problem of the draft:
+ * the rules of its profile alone say whether it becomes an invoice.
+ */
+demandedBy: Array<LegalDemandView>, };
