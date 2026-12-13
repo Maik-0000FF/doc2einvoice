@@ -99,7 +99,7 @@ fn held_as(
     held: Held,
     opened_from: Option<&Path>,
 ) -> DraftOutcome {
-    let draft = described(id, &held);
+    let draft = Box::new(described(id, &held));
     match session.hold(id, held, opened_from) {
         Ok(()) => DraftOutcome::Drafted { draft },
         Err((open, _)) => DraftOutcome::Open { id: open.number() },
@@ -427,7 +427,7 @@ pub fn recover_file(
     held.saved_as = saved_as;
     held.read_only = read_only;
     held.count_change();
-    let draft = described(id, &held);
+    let draft = Box::new(described(id, &held));
     match session.hold(id, held, None) {
         Ok(()) => DraftOutcome::Drafted { draft },
         Err((_, mut taken)) => {

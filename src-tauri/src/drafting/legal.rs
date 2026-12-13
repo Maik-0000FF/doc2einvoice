@@ -166,7 +166,7 @@ fn vat_country(entry: &Entry) -> Option<String> {
 /// | none           | `XI123456789`  |                | `XI`, as at the seller's country |
 /// | none           | `123456789`, `D` | `ATU12345678` | `AT`, by the representative   |
 /// | `XX`           | `DE123456789`  |                | `DE`, by the VAT identifier    |
-/// | `XX`, `Deutschland` | none, `QQ1` | none          | no code of a country, named in capitals |
+/// | `XX`, ` Deutschland ` | none, `QQ1` | none        | no code of a country, named as it stands, without the space around it |
 /// | none           | none           | none           | nothing                        |
 #[must_use]
 pub fn detected(entries: &[Entry]) -> Detected {
@@ -175,12 +175,15 @@ pub fn detected(entries: &[Entry]) -> Detected {
             .iter()
             .find(|entry| entry.term == term && gives(entry))
     };
-    let seller = first(bt::SELLER_COUNTRY_CODE).map(code);
+    // What stands as the country of the seller, as it was given: compared as
+    // a code, but named, where it is none, as it stands.
+    let seller = first(bt::SELLER_COUNTRY_CODE).map(|entry| entry.text.trim().to_owned());
     if let Some(country) = seller
         .as_ref()
+        .map(|written| written.to_uppercase())
         .filter(|country| COUNTRY_CODES.contains(&country.as_str()))
     {
-        return Detected::Country(country.clone(), FoundIn::SellerCountry);
+        return Detected::Country(country, FoundIn::SellerCountry);
     }
     let by_vat = [
         (bt::SELLER_VAT_IDENTIFIER, FoundIn::SellerVatIdentifier),
@@ -796,7 +799,11 @@ mod tests {
         );
         assert_eq!(
             of(Some("Deutschland"), Some("QQ1"), None),
-            Detected::NotACountry("DEUTSCHLAND".to_owned())
+            Detected::NotACountry("Deutschland".to_owned())
+        );
+        assert_eq!(
+            of(Some(" xx "), None, None),
+            Detected::NotACountry("xx".to_owned())
         );
         assert_eq!(of(None, None, None), Detected::Nothing);
     }

@@ -32,6 +32,7 @@ import {
   PROBLEM_KEYS,
   problemTone,
   savedAllMessage,
+  lawOfChoice,
   lawToMend,
   taxLawEntries,
   taxLawMessage,
@@ -229,6 +230,7 @@ describe('the texts of the conversion', () => {
         choice: { kind: 'automatic' },
         detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
         check: { kind: 'checked', country: 'DE' },
+        automatic: { kind: 'checked', country: 'DE' },
         countries: [{ country: 'DE', held: true }],
       },
     };
@@ -482,7 +484,8 @@ describe('the tax law of a draft', () => {
     choice: TaxLawView['choice'],
     detected: TaxLawView['detected'],
     check: TaxLawView['check'],
-  ): TaxLawView => ({ choice, detected, check, countries: COUNTRIES });
+    automatic: TaxLawView['check'] = check,
+  ): TaxLawView => ({ choice, detected, check, automatic, countries: COUNTRIES });
   const GERMANY: TaxLawView['check'] = { kind: 'checked', country: 'DE' };
   const CHOSEN_DE: TaxLawView['choice'] = { kind: 'country', country: 'DE' };
   const AUTOMATIC: TaxLawView['choice'] = { kind: 'automatic' };
@@ -535,6 +538,16 @@ describe('the tax law of a draft', () => {
     expect(lawToMend(law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }))).toBe(false);
   });
 
+  it('takes the law of a choice from the choice, and that of automatic from the core', () => {
+    const pending = (choice: TaxLawView['choice']): TaxLawView =>
+      law(choice, found('AT'), GERMANY, { kind: 'notHeld', country: 'AT' });
+    expect(lawOfChoice(pending({ kind: 'unchecked' }))).toEqual({ kind: 'unchecked' });
+    expect(lawOfChoice(pending(CHOSEN_DE))).toEqual(GERMANY);
+    expect(lawOfChoice(pending(AUTOMATIC))).toEqual({ kind: 'notHeld', country: 'AT' });
+    // Automatic chosen, not answered yet: the button names what it will check.
+    expect(taxLawName(pending(AUTOMATIC), name)).toEqual({ name: 'draft.taxLaw.automatic' });
+  });
+
   it('names the law chosen as the button shows it', () => {
     expect(taxLawName(law(AUTOMATIC, found('DE'), GERMANY), name)).toBe('country DE');
     expect(
@@ -575,12 +588,12 @@ describe('the tax law of a draft', () => {
 
   it('notes at automatic what stands that is no code of a country, as the status bar does', () => {
     const [automatic] = taxLawEntries(
-      law(AUTOMATIC, { kind: 'notACountry', code: 'DEUTSCHLAND' }, { kind: 'notACountry' }),
+      law(AUTOMATIC, { kind: 'notACountry', code: 'Deutschland' }, { kind: 'notACountry' }),
       name,
     );
     expect(automatic?.note).toEqual({
       name: 'draft.taxLaw.notACountryNote',
-      values: { code: 'DEUTSCHLAND' },
+      values: { code: 'Deutschland' },
     });
   });
 

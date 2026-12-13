@@ -108,6 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     adjustmentMessage,
     conversionMessage,
     taxLawMessage,
+    lawOfChoice,
     lawToMend,
     taxLawEntries,
     type TaxLawMenu,
@@ -130,6 +131,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     problemTone,
     ALL_CODES,
     CLOSED_CODE_LISTS,
+    COUNTRY_LIST,
     codeListOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
@@ -1798,7 +1800,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A country named in the language shown, as the suggestions of its field
   // name it.
   function countryName(code: string): string {
-    return i18n.systemCodeName('country', code);
+    return i18n.systemCodeName(COUNTRY_LIST, code);
   }
 
   // The menu of the tax law: the law checked on its button, which looks on
@@ -1807,7 +1809,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function taxLawMenu(law: TaxLawView): TaxLawMenu {
     return {
       label: textOf(taxLawName(law, countryName)),
-      on: law.check.kind === 'checked',
+      on: lawOfChoice(law).kind === 'checked',
       entries: taxLawEntries(law, countryName).flatMap((each): MenuEntry<TaxLawChoiceView>[] => {
         const item: MenuEntry<TaxLawChoiceView> = {
           kind: 'item',

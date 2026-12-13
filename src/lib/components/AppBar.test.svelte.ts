@@ -243,6 +243,9 @@ describe('AppBar', () => {
     expect(button?.getAttribute('aria-label')).toBe('Tax law: Germany');
     button?.click();
     flushSync();
+    expect(document.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe(
+      'Tax law: Germany',
+    );
     const entries = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
     entries.find((each) => each.textContent.includes('Austria'))?.click();
     entries.find((each) => each.textContent.includes("Don't check"))?.click();

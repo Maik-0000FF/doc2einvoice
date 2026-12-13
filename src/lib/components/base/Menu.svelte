@@ -119,9 +119,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The button names a setting in effect and looks on (Button.svelte). */
     on?: boolean;
     /**
-     * The name of the button for assistive technology where its text alone
-     * does not say what the menu is for, as where it shows the value of a
-     * setting; it contains the text (Button.svelte).
+     * The name of the button and of its list for assistive technology where
+     * its text alone does not say what the menu is for, as where it shows the
+     * value of a setting; it contains the text (Button.svelte).
      */
     name?: string | undefined;
     /**
@@ -390,7 +390,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     bind:element={list}
     id={menuId}
     role="menu"
-    aria-label={label}
+    aria-label={name ?? label}
     onpointerdown={(event: PointerEvent) => {
       // What is no entry cannot take the focus; a press on it would send
       // the focus to nothing, which closes the menu as the focus leaving it.

@@ -296,12 +296,35 @@ export function lawToMend(law: TaxLawView): boolean {
 }
 
 /**
+ * The law the choice of a draft checks, taken from the choice itself, so that
+ * a choice the core has not answered yet is shown as it will be: no check,
+ * the country chosen, or what the core says automatic checks.
+ *
+ * | Chosen     | Checks                              |
+ * | ---------- | ----------------------------------- |
+ * | unchecked  | none: so chosen                     |
+ * | `DE`       | the law of Germany                  |
+ * | automatic  | what the core says it checks        |
+ */
+export function lawOfChoice(law: TaxLawView): TaxLawView['check'] {
+  switch (law.choice.kind) {
+    case 'unchecked':
+      return { kind: 'unchecked' };
+    case 'country':
+      return { kind: 'checked', country: law.choice.country };
+    case 'automatic':
+      return law.automatic;
+  }
+}
+
+/**
  * The name of the tax law checked, as the button of the choice shows it:
  * the country alone, so that the button stays narrow; whether it was chosen
  * or found, the menu says, where automatic is ticked and names it.
  *
- * A country is named only where its law is checked: one found whose law is
- * not held is no law of the draft, and the status bar says why.
+ * A country is named only where its law is checked (`lawOfChoice`): one
+ * found whose law is not held is no law of the draft, and the status bar
+ * says why.
  *
  * | Chosen     | Detected          | Checked | Name          |
  * | ---------- | ----------------- | ------- | ------------- |
@@ -316,10 +339,12 @@ export function taxLawName(
   countryName: (code: string) => string,
 ): Message | string {
   switch (law.choice.kind) {
-    case 'automatic':
-      return law.check.kind === 'checked'
-        ? countryName(law.check.country)
+    case 'automatic': {
+      const check = lawOfChoice(law);
+      return check.kind === 'checked'
+        ? countryName(check.country)
         : { name: 'draft.taxLaw.automatic' };
+    }
     case 'country':
       return countryName(law.choice.country);
     case 'unchecked':
@@ -359,7 +384,7 @@ export interface TaxLawEntry {
  * | Detected                 | Note                                 |
  * | ------------------------ | ------------------------------------ |
  * | `DE`                     | detected: Germany                    |
- * | `DEUTSCHLAND`, no code   | no country code: the text, as it stands |
+ * | `Deutschland`, no code   | no country code: the text, as it stands |
  * | nothing                  | not detected                         |
  */
 function automaticNote(
@@ -588,6 +613,9 @@ export function codesInOrder(
   ];
 }
 
+/** The list of the codes of countries, as the core names it. */
+export const COUNTRY_LIST: SystemNamedCodeList = 'country';
+
 /** Every code the standard allows, by its list, as the core writes them. */
 export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
 
@@ -599,7 +627,7 @@ export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
  * The other lists still leave a code outside them to the conversion, which
  * names it.
  */
-export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set(['country']);
+export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set([COUNTRY_LIST]);
 
 /** The list of codes a business term takes, if it takes codes of one. */
 export function codeListOf(identifier: string): string | undefined {

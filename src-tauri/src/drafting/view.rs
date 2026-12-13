@@ -44,7 +44,7 @@ pub enum DraftOutcome {
     /// The file is a PDF with text, and what was found on it is the draft.
     Drafted {
         /// What was found.
-        draft: InvoiceDraft,
+        draft: Box<InvoiceDraft>,
     },
     /// The file could not be read.
     Refused {
@@ -1052,6 +1052,9 @@ pub struct TaxLawView {
     pub detected: DetectedView,
     /// Which law is checked, or why none is.
     pub check: LawCheckView,
+    /// Which law choosing automatic checks, or why none: what the interface
+    /// shows of that choice before the core answers it.
+    pub automatic: LawCheckView,
     /// The countries the choice lists, in their order, each with whether
     /// its law can be chosen.
     pub countries: Vec<TaxCountryView>,
@@ -1074,6 +1077,7 @@ impl TaxLawView {
             choice: choice.into(),
             detected: detected.into(),
             check: check.into(),
+            automatic: law_check(TaxLawChoice::Automatic, detected).into(),
             countries: listed_countries()
                 .into_iter()
                 .map(|(country, held)| TaxCountryView {
@@ -1884,7 +1888,7 @@ mod tests {
         assert_eq!(
             mistyped.tax_law.detected,
             DetectedView::NotACountry {
-                code: "DEUTSCHLAND".to_owned()
+                code: "Deutschland".to_owned()
             }
         );
         assert_eq!(

@@ -52,6 +52,7 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
       check: { kind: 'checked', country: 'DE' },
+      automatic: { kind: 'checked', country: 'DE' },
       countries: [{ country: 'DE', held: true }],
     },
   };

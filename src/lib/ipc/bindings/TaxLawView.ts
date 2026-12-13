@@ -23,6 +23,11 @@ detected: DetectedView,
  */
 check: LawCheckView, 
 /**
+ * Which law choosing automatic checks, or why none: what the interface
+ * shows of that choice before the core answers it.
+ */
+automatic: LawCheckView, 
+/**
  * The countries the choice lists, in their order, each with whether
  * its law can be chosen.
  */
