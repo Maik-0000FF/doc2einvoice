@@ -112,6 +112,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taxLawMessage,
     isMissingValue,
     keptMessage,
+    FOUND_KEYS,
     lawOfChoice,
     lawToMend,
     taxLawEntries,
@@ -155,6 +156,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
+  import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
   import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
@@ -1358,7 +1360,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // field name it.
   function lawNotice(of: InvoiceDraftData): string | undefined {
     const said = [
-      taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label)),
+      taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label), foundName),
       representativeMessage(of.taxLaw, countryName),
       keptMessage(of.taxLaw, countryName),
     ].flatMap((message) => (message === undefined ? [] : [messageText(message)]));
@@ -1810,6 +1812,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return typeof text === 'string' ? text : messageText(text);
   }
 
+  // Where values that differ were found, as the texts of the tax law name it.
+  function foundName(found: FoundInView): string {
+    return i18n.t(FOUND_KEYS[found]);
+  }
+
   // A country named in the language shown, as the suggestions of its field
   // name it.
   function countryName(code: string): string {
@@ -1824,18 +1831,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: textOf(taxLawName(law, countryName)),
       on: lawOfChoice(law).kind === 'checked',
       labels: taxLawNames(law, countryName).map(textOf),
-      entries: taxLawEntries(law, countryName).flatMap((each): MenuEntry<TaxLawChoiceView>[] => {
-        const item: MenuEntry<TaxLawChoiceView> = {
-          kind: 'item',
-          id: each.choice,
-          label: textOf(each.label),
-          disabled: !each.available,
-          check: 'radio',
-          checked: each.chosen,
-          note: each.note === undefined ? undefined : messageText(each.note),
-        };
-        return each.parted ? [{ kind: 'separator' }, item] : [item];
-      }),
+      entries: taxLawEntries(law, countryName, foundName).flatMap(
+        (each): MenuEntry<TaxLawChoiceView>[] => {
+          const item: MenuEntry<TaxLawChoiceView> = {
+            kind: 'item',
+            id: each.choice,
+            label: textOf(each.label),
+            disabled: !each.available,
+            check: 'radio',
+            checked: each.chosen,
+            note: each.note === undefined ? undefined : messageText(each.note),
+          };
+          return each.parted ? [{ kind: 'separator' }, item] : [item];
+        },
+      ),
     };
   }
 

@@ -1211,9 +1211,12 @@ pub enum DetectedView {
         /// What stands there.
         code: String,
     },
-    /// Nothing else names a country, and the country of the seller holds
+    /// Nothing before it names a country, and the term found there holds
     /// values that differ.
-    Differs,
+    Differs {
+        /// Where the values differ.
+        found: FoundInView,
+    },
     /// Nothing names a country.
     Nothing,
 }
@@ -1226,7 +1229,9 @@ impl From<&Detected> for DetectedView {
                 found: (*found).into(),
             },
             Detected::NotACountry(code) => Self::NotACountry { code: code.clone() },
-            Detected::Differs => Self::Differs,
+            Detected::Differs(found) => Self::Differs {
+                found: (*found).into(),
+            },
             Detected::Nothing => Self::Nothing,
         }
     }
@@ -1273,9 +1278,12 @@ pub enum LawCheckView {
     /// Chosen automatically, and the country of the seller is no code of a
     /// country.
     NotACountry,
-    /// Chosen automatically, and the country of the seller holds values
+    /// Chosen automatically, and a term that names the country holds values
     /// that differ.
-    SellerDiffers,
+    Differs {
+        /// Where the values differ.
+        found: FoundInView,
+    },
     /// The program does not hold the law of the country chosen or found.
     NotHeld {
         /// The code of the country.
@@ -1292,7 +1300,9 @@ impl From<LawCheck> for LawCheckView {
             LawCheck::Unchecked => Self::Unchecked,
             LawCheck::NoCountry => Self::NoCountry,
             LawCheck::NotACountry => Self::NotACountry,
-            LawCheck::SellerDiffers => Self::SellerDiffers,
+            LawCheck::Differs(found) => Self::Differs {
+                found: found.into(),
+            },
             LawCheck::NotHeld(country) => Self::NotHeld {
                 country: country.to_owned(),
             },

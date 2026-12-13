@@ -320,6 +320,7 @@ describe('Menu that shows a value', () => {
     const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
     expect(button?.getAttribute('aria-label')).toBe('Tax law: Germany');
     expect(button?.dataset['on']).toBe('true');
+    expect(button?.disabled).toBe(false);
     void unmount(compact);
     host.remove();
   });

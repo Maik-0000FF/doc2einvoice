@@ -12,6 +12,7 @@ import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
+import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
 
 import {
   draftRefusalMessage,
@@ -482,6 +483,7 @@ describe('savedAllMessage', () => {
 describe('the tax law of a draft', () => {
   const name = (code: string): string => `country ${code}`;
   const MENU = 'Tax law';
+  const FOUND = (found: FoundInView): string => `found ${found}`;
   const COUNTRIES: TaxLawView['countries'] = [
     { country: 'AT', held: false },
     { country: 'DE', held: true },
@@ -504,11 +506,18 @@ describe('the tax law of a draft', () => {
   const AUTOMATIC: TaxLawView['choice'] = { kind: 'automatic' };
 
   it('says nothing where the law checked agrees with the draft, and names a seller code that is none beside a chosen law', () => {
-    expect(taxLawMessage(law(AUTOMATIC, found('DE'), GERMANY), name, MENU)).toBeUndefined();
-    expect(taxLawMessage(law(CHOSEN_DE, found('DE'), GERMANY), name, MENU)).toBeUndefined();
-    expect(taxLawMessage(law(CHOSEN_DE, { kind: 'nothing' }, GERMANY), name, MENU)).toBeUndefined();
+    expect(taxLawMessage(law(AUTOMATIC, found('DE'), GERMANY), name, MENU, FOUND)).toBeUndefined();
+    expect(taxLawMessage(law(CHOSEN_DE, found('DE'), GERMANY), name, MENU, FOUND)).toBeUndefined();
     expect(
-      taxLawMessage(law(CHOSEN_DE, { kind: 'notACountry', code: 'XX' }, GERMANY), name, MENU),
+      taxLawMessage(law(CHOSEN_DE, { kind: 'nothing' }, GERMANY), name, MENU, FOUND),
+    ).toBeUndefined();
+    expect(
+      taxLawMessage(
+        law(CHOSEN_DE, { kind: 'notACountry', code: 'XX' }, GERMANY),
+        name,
+        MENU,
+        FOUND,
+      ),
     ).toEqual({
       name: 'draft.taxLaw.chosenNotACountry',
       values: { chosen: 'country DE', code: 'XX' },
@@ -516,7 +525,7 @@ describe('the tax law of a draft', () => {
   });
 
   it('says that a law chosen differs from the country found, and where it was found', () => {
-    expect(taxLawMessage(law(CHOSEN_DE, found('AT'), GERMANY), name, MENU)).toEqual({
+    expect(taxLawMessage(law(CHOSEN_DE, found('AT'), GERMANY), name, MENU, FOUND)).toEqual({
       name: 'draft.taxLaw.differs',
       values: { chosen: 'country DE', detected: 'country AT' },
     });
@@ -525,7 +534,7 @@ describe('the tax law of a draft', () => {
       country: 'AT',
       found: 'sellerVatIdentifier',
     };
-    expect(taxLawMessage(law(CHOSEN_DE, byVat, GERMANY), name, MENU)?.name).toBe(
+    expect(taxLawMessage(law(CHOSEN_DE, byVat, GERMANY), name, MENU, FOUND)?.name).toBe(
       'draft.taxLaw.differsByVat',
     );
     expect(
@@ -533,26 +542,38 @@ describe('the tax law of a draft', () => {
         law(CHOSEN_DE, { ...byVat, found: 'taxRepresentativeVatIdentifier' }, GERMANY),
         name,
         MENU,
+        FOUND,
       )?.name,
     ).toBe('draft.taxLaw.differsByRepresentative');
   });
 
   it('says why no tax law is checked', () => {
     expect(
-      taxLawMessage(law({ kind: 'unchecked' }, found('DE'), { kind: 'unchecked' }), name, MENU),
+      taxLawMessage(
+        law({ kind: 'unchecked' }, found('DE'), { kind: 'unchecked' }),
+        name,
+        MENU,
+        FOUND,
+      ),
     ).toEqual({ name: 'draft.taxLaw.unchecked' });
     expect(
-      taxLawMessage(law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }), name, MENU),
+      taxLawMessage(law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }), name, MENU, FOUND),
     ).toEqual({ name: 'draft.taxLaw.noCountry', values: { menu: MENU } });
     expect(
       taxLawMessage(
         law(AUTOMATIC, { kind: 'notACountry', code: 'XX' }, { kind: 'notACountry' }),
         name,
         MENU,
+        FOUND,
       ),
     ).toEqual({ name: 'draft.taxLaw.notACountry', values: { code: 'XX' } });
     expect(
-      taxLawMessage(law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }), name, MENU),
+      taxLawMessage(
+        law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }),
+        name,
+        MENU,
+        FOUND,
+      ),
     ).toEqual({
       name: 'draft.taxLaw.notHeld',
       values: { country: 'country AT' },
@@ -612,23 +633,44 @@ describe('the tax law of a draft', () => {
       { name: 'draft.taxLaw.buttonNotHeld' },
       { name: 'draft.taxLaw.buttonNotACountry' },
       { name: 'draft.taxLaw.buttonNotDetected' },
-      { name: 'draft.taxLaw.buttonSellerDiffers' },
+      { name: 'draft.taxLaw.buttonDiffers' },
       { name: 'draft.taxLaw.none' },
     ]);
   });
 
-  it('says where the countries of the seller differ, and asks to mend it', () => {
-    const differs = law(AUTOMATIC, { kind: 'differs' }, { kind: 'sellerDiffers' });
-    expect(taxLawMessage(differs, name, MENU)).toEqual({
-      name: 'draft.taxLaw.sellerDiffers',
-      values: { menu: MENU },
-    });
-    expect(lawToMend(differs)).toBe(true);
-    expect(taxLawName(differs, name)).toEqual({ name: 'draft.taxLaw.buttonSellerDiffers' });
-    expect(taxLawEntries(differs, name)[0]?.note).toEqual({
-      name: 'draft.taxLaw.sellerDiffersNote',
-    });
-    expect(taxLawMessage(law(CHOSEN_DE, { kind: 'differs' }, GERMANY), name, MENU)).toBeUndefined();
+  it('says where values that name the country differ, and asks to mend it', () => {
+    for (const where of [
+      'sellerCountry',
+      'sellerVatIdentifier',
+      'taxRepresentativeVatIdentifier',
+    ] as const) {
+      const differs = law(
+        AUTOMATIC,
+        { kind: 'differs', found: where },
+        { kind: 'differs', found: where },
+      );
+      expect(taxLawMessage(differs, name, MENU, FOUND)).toEqual({
+        name: 'draft.taxLaw.valuesDiffer',
+        values: { what: `found ${where}`, menu: MENU },
+      });
+      expect(lawToMend(differs)).toBe(true);
+      expect(taxLawName(differs, name)).toEqual({ name: 'draft.taxLaw.buttonDiffers' });
+      expect(taxLawEntries(differs, name, FOUND)[0]?.note).toEqual({
+        name: 'draft.taxLaw.valuesDifferNote',
+        values: { what: `found ${where}` },
+      });
+      expect(
+        taxLawMessage(
+          law(CHOSEN_DE, { kind: 'differs', found: where }, GERMANY),
+          name,
+          MENU,
+          FOUND,
+        ),
+      ).toEqual({
+        name: 'draft.taxLaw.chosenValuesDiffer',
+        values: { chosen: 'country DE', what: `found ${where}` },
+      });
+    }
   });
 
   it('names a tax law the draft file chose that this version does not check, while automatic', () => {
@@ -665,7 +707,7 @@ describe('the tax law of a draft', () => {
   });
 
   it('lists automatic first, then the countries, then no check', () => {
-    const entries = taxLawEntries(law(CHOSEN_DE, found('DE'), GERMANY), name);
+    const entries = taxLawEntries(law(CHOSEN_DE, found('DE'), GERMANY), name, FOUND);
     expect(entries.map((each) => each.choice)).toEqual([
       { kind: 'automatic' },
       { kind: 'country', country: 'AT' },
@@ -690,6 +732,7 @@ describe('the tax law of a draft', () => {
     const [automatic] = taxLawEntries(
       law(AUTOMATIC, { kind: 'notACountry', code: 'Deutschland' }, { kind: 'notACountry' }),
       name,
+      FOUND,
     );
     expect(automatic?.note).toEqual({
       name: 'draft.taxLaw.notACountryNote',
@@ -701,6 +744,7 @@ describe('the tax law of a draft', () => {
     const [automatic] = taxLawEntries(
       law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }),
       name,
+      FOUND,
     );
     expect(automatic?.chosen).toBe(true);
     expect(automatic?.note).toEqual({ name: 'draft.taxLaw.notDetected' });

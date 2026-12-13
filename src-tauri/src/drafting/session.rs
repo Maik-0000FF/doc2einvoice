@@ -145,10 +145,10 @@ impl Held {
 
     /// Checks the draft against the tax law chosen. Returns whether that
     /// changed it: a choice the draft file named and this version does not
-    /// know is given up only by another choice; automatic again keeps it, as
-    /// the user may not have seen it.
+    /// know is given up by any choice, automatic as well, as the status bar
+    /// names it and the user chose on seeing it.
     pub fn check_by(&mut self, tax_law: TaxLawChoice) -> bool {
-        let changed = self.tax_law != tax_law;
+        let changed = self.tax_law != tax_law || self.tax_law_unread.is_some();
         if changed {
             self.tax_law = tax_law;
             self.tax_law_unread = None;
@@ -492,18 +492,17 @@ mod tests {
         )
     }
 
-    /// A choice of a later version is kept while the draft is checked
-    /// automatically, automatic chosen again as well; another choice gives
-    /// it up, as a change.
+    /// A choice of a later version is kept until the user chooses a law; any
+    /// choice gives it up, automatic as well, as a change.
     #[test]
-    fn another_choice_gives_up_a_tax_law_this_version_does_not_know() {
+    fn a_choice_gives_up_a_tax_law_this_version_does_not_know() {
         let mut draft = held("invoice.pdf");
-        draft.tax_law_unread = Some("AT".to_owned());
         assert!(!draft.check_by(TaxLawChoice::Automatic));
-        assert_eq!(draft.tax_law_unread.as_deref(), Some("AT"));
-        assert!(draft.check_by(TaxLawChoice::Unchecked));
+        draft.tax_law_unread = Some("AT".to_owned());
+        assert!(draft.check_by(TaxLawChoice::Automatic));
         assert_eq!(draft.tax_law_unread, None);
         assert_eq!(draft.revision, FIRST_REVISION + 1);
+        assert!(!draft.check_by(TaxLawChoice::Automatic));
     }
 
     /// The name of the file of the draft named, as a change sees it.
