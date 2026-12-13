@@ -54,6 +54,34 @@ describe('fieldForm', () => {
     expect(form.show(read)).toBe(read);
   });
 
+  // The table of a code of a closed list (fields.ts), row by row.
+  it.each([
+    ['DE', { value: 'DE' }],
+    ['de', { value: 'DE' }],
+    [' fr ', { value: 'FR' }],
+    ['XX', { refused: { name: 'draft.read.unknownCode' } }],
+    ['Germany', { refused: { name: 'draft.read.unknownCode' } }],
+    ['D E', { refused: { name: 'draft.read.unknownCode' } }],
+    ['', { value: '' }],
+    ['  ', { value: '  ' }],
+  ])('reads the code %j of a closed list as %j', (typed, read) => {
+    const form = fieldForm('code', NOTATION, false, ['DE', 'FR'], true);
+
+    expect(form.read(typed)).toEqual(read);
+  });
+
+  it('makes the form of a list open and closed apart', () => {
+    const countries = ['DE', 'FR'];
+
+    expect(fieldForm('code', NOTATION, false, countries, true)).toBe(
+      fieldForm('code', NOTATION, false, countries, true),
+    );
+    expect(fieldForm('code', NOTATION, false, countries).read('XX')).toEqual({ value: 'XX' });
+    expect(fieldForm('code', NOTATION, false, countries, true).read('XX')).toEqual({
+      refused: { name: 'draft.read.unknownCode' },
+    });
+  });
+
   it('makes the form of a list once, and that of another list apart from it', () => {
     const countries = ['DE', 'FR'];
     const currencies = ['EUR'];

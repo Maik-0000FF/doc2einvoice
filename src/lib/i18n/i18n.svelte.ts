@@ -8,6 +8,7 @@ import type { Locale } from './locale.ts';
 import {
   codeName,
   either,
+  together,
   groupName,
   systemCodeName,
   termDescription,
@@ -91,6 +92,10 @@ export const i18n = {
   /** Names joined as alternatives, as "a, b or c". */
   either(names: readonly string[]): string {
     return either(locale, names);
+  },
+  /** Names joined as a list, as "a, b and c". */
+  together(names: readonly string[]): string {
+    return together(locale, names);
   },
   /** The name of a business group; its identifier if it names none. */
   groupName(identifier: string): string {

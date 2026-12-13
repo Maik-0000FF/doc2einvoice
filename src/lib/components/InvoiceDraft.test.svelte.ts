@@ -86,13 +86,15 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
+import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
-import type { SaveAllResult } from '#lib/draft/summary.ts';
+import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import { joinParts } from '#lib/i18n/format.ts';
 
-import type { MenuEntry } from '#lib/components/base/menu.ts';
+import { itemsOf, type MenuEntry } from '#lib/components/base/menu.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
 import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
 import type { Addition } from '#lib/draft/additions.ts';
@@ -160,8 +162,13 @@ let changed: EditOutcome = { kind: 'closed' };
 // unless a test holds the answer back.
 let profileAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
 
+// What the core answers to a choice of the tax law; at once with `changed`
+// unless a test holds the answer back.
+let taxLawAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+
 vi.mock('#lib/ipc/edit-draft.ts', () => ({
   setDraftProfile: (): Promise<EditOutcome> => profileAnswer(),
+  setDraftTaxLaw: (): Promise<EditOutcome> => taxLawAnswer(),
   setDraftValue: (
     place: { term: number },
     text: string,
@@ -248,6 +255,14 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     unsaved: false,
     savedName: null,
     readOnly: false,
+    taxLaw: {
+      choice: { kind: 'automatic' },
+      detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      seller: 'DE',
+      check: { kind: 'checked', country: 'DE' },
+      automatic: { kind: 'checked', country: 'DE' },
+      countries: [{ country: 'DE', held: true }],
+    },
   };
   return { kind: 'drafted', draft };
 }
@@ -637,14 +652,105 @@ describe('InvoiceDraft and its status', () => {
   it('lists the problems of the draft, and says its state', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
     expect(status?.problems).toHaveLength(1);
-    const [only] = status?.problems ?? [];
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
     expect(only?.kind === 'item' ? only.label : '').toContain(i18n.termName('BT-1'));
     expect(status?.text).toBe(i18n.t('draft.conversion.incomplete', { count: 1 }));
   });
 
+  it('lists the problems apart by what asks for them, each named with its count', async () => {
+    const city = {
+      ...READ_NUMBER,
+      number: 37,
+      term: { identifier: 'BT-37', dataType: 'text' },
+      entries: [],
+      problems: ['missingByLaw'],
+    } satisfies DraftSlot;
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }, city]);
+    const standard = i18n.t('app.problemsOfSource', {
+      source: i18n.t('draft.problemSource.standard'),
+      counts: i18n.t('app.problemsLackingOne', { count: 1 }),
+    });
+    const taxLaw = i18n.t('app.problemsOfSource', {
+      source: i18n.t('app.taxLaw'),
+      counts: i18n.t('app.problemsLackingOne', { count: 1 }),
+    });
+    expect(status?.problems.map((list) => list.label)).toEqual([standard, taxLaw]);
+    expect(status?.problems.map((list) => list.entries.length)).toEqual([1, 1]);
+    expect(status?.missing).toBe(2);
+    expect(status?.lawNotice).toBeUndefined();
+  });
+
+  it('says a value a provision of tax law names by that provision, as its field does', async () => {
+    const source = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
+    await drawStatus([
+      { ...READ_NUMBER, entries: [], problems: ['missing'], demandedBy: [{ source, or: [] }] },
+    ]);
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
+    expect(only?.label).toContain(i18n.t('draft.field.demandedByLaw', { source }));
+    expect(only?.label).not.toContain(i18n.t('draft.problem.missing'));
+  });
+
+  it('counts what a source still lacks and what is wrong apart', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing', 'blank'] }]);
+    expect(status?.problems[0]?.label).toBe(
+      i18n.t('app.problemsOfSource', {
+        source: i18n.t('draft.problemSource.standard'),
+        counts: joinParts([
+          i18n.t('app.problemsLackingOne', { count: 1 }),
+          i18n.t('app.problemsWrongOne', { count: 1 }),
+        ]),
+      }),
+    );
+    expect(status?.problems[0]?.wrong).toBe(true);
+  });
+
+  it('names the source of the standard alone where tax law asks for nothing', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    expect(status?.problems.map((list) => list.source)).toEqual(['standard']);
+    expect(status?.problems[0]?.label).toBe(
+      i18n.t('app.problemsOfSource', {
+        source: i18n.t('draft.problemSource.standard'),
+        counts: i18n.t('app.problemsLackingOne', { count: 1 }),
+      }),
+    );
+  });
+
+  it('says why no tax law is checked, where none is', async () => {
+    status = undefined;
+    const outcome = drafted(94, 1, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...outcome.draft,
+        taxLaw: {
+          ...outcome.draft.taxLaw,
+          detected: { kind: 'notACountry', code: 'XX' },
+          check: { kind: 'notACountry' },
+        },
+      },
+    });
+    prepare({
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    expect(statusNow()?.lawNotice).toBe(i18n.t('draft.taxLaw.notACountry', { code: 'XX' }));
+  });
+
   it('leads to the field of a problem chosen', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
-    const [only] = status?.problems ?? [];
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
     if (only?.kind !== 'item') {
       throw new Error('no problem listed');
     }
@@ -667,7 +773,7 @@ describe('InvoiceDraft and its status', () => {
       ?.click();
     flushSync();
     expect(target.querySelector('.draft__form [data-field]')).toBeNull();
-    const [only] = status?.problems ?? [];
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
     if (only?.kind !== 'item') {
       throw new Error('no problem listed');
     }
@@ -704,7 +810,7 @@ describe('InvoiceDraft and its status', () => {
     });
     flushSync();
     await readNext();
-    const [only] = statusNow()?.problems ?? [];
+    const [only] = itemsOf(statusNow()?.problems.flatMap((list) => list.entries) ?? []);
     if (only?.kind !== 'item') {
       throw new Error('no problem listed');
     }
@@ -807,6 +913,56 @@ describe('InvoiceDraft and the invoice standard of its draft', () => {
     fail(new Error('no core'));
     await answered();
     expect(standard).toBe('en16931');
+  });
+});
+
+describe('InvoiceDraft and the tax law of its draft', () => {
+  // The menu of the tax law, as its owner reads it.
+  let taxLaw = $state<TaxLawMenu>();
+  // The menu now: read anew, as the draft sets it from outside.
+  const taxLawNow = (): TaxLawMenu | undefined => taxLaw;
+
+  afterEach(() => {
+    taxLawAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+  });
+
+  it('names the tax law chosen while the core has not answered, and the old one where it cannot be reached', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    taxLawAnswer = (): Promise<EditOutcome> =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    taxLaw = undefined;
+    answers.push(drafted(95, 1, [READ_NUMBER]));
+    prepare({
+      target,
+      props: {
+        get taxLaw() {
+          return taxLaw;
+        },
+        set taxLaw(next: TaxLawMenu | undefined) {
+          taxLaw = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    expect(taxLawNow()?.label).toBe(i18n.systemCodeName('country', 'DE'));
+
+    (component as unknown as { chooseTaxLaw: (choice: TaxLawChoiceView) => void }).chooseTaxLaw({
+      kind: 'unchecked',
+    });
+    flushSync();
+    await tick();
+    flushSync();
+    expect(taxLawNow()?.label).toBe(i18n.t('draft.taxLaw.none'));
+
+    fail(new Error('no core'));
+    await vi.runAllTimersAsync();
+    flushSync();
+    await tick();
+    flushSync();
+    expect(taxLawNow()?.label).toBe(i18n.systemCodeName('country', 'DE'));
   });
 });
 
@@ -2157,7 +2313,7 @@ describe('InvoiceDraft and what the tax law asks for', () => {
   // | Place                                         | Named as | Note of the law                    |
   // | --------------------------------------------- | -------- | ---------------------------------- |
   // | offered, nothing asks for it                  | empty    | none                               |
-  // | offered, a provision asks for it              | missing  | its provision                      |
+  // | offered, a provision asks for it              | missing  | its provision, once                |
   // | a provision asks for it, another value will do | missing | its provision, and what will do    |
   it('shows an offered field nothing asks for as empty, without a note', async () => {
     await drawWith(CITY);
@@ -2167,14 +2323,32 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     expect(text).not.toContain(i18n.t('draft.problem.missing'));
   });
 
-  it('names the provision at a field the law asks for', async () => {
-    await drawWith({ ...CITY, demandedBy: [{ source: PROVISION, or: [] }] });
+  it('names the provision at a field the law asks for, once', async () => {
+    await drawWith({
+      ...CITY,
+      demandedBy: [{ source: PROVISION, or: [] }],
+      problems: ['missingByLaw'],
+    });
     const text = target.textContent;
     expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
     expect(text).toContain(i18n.t('draft.origin.missing'));
     // Nothing else will do for the city, so nothing is offered instead.
     expect(text).not.toContain(i18n.t('draft.duty.or', { others: '' }).split(':')[0] ?? '');
     // The law names the value; the profile does not count it as a problem.
+    expect(text).not.toContain(i18n.t('draft.problem.missing'));
+    // The note of the provision says that the value is missing; the problem
+    // of the law is not said again beside it.
+    expect(text).not.toContain(i18n.t('draft.problem.missingByLaw'));
+  });
+
+  it('says once that a value is missing where the profile and the law both ask for it', async () => {
+    await drawWith({
+      ...CITY,
+      demandedBy: [{ source: PROVISION, or: [] }],
+      problems: ['missing'],
+    });
+    const text = target.textContent;
+    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
     expect(text).not.toContain(i18n.t('draft.problem.missing'));
   });
 
@@ -2195,5 +2369,24 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     expect(target.textContent).toContain(
       `${i18n.t('draft.field.demandedByLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
     );
+  });
+
+  it('says once that a value is missing where two provisions ask for it', async () => {
+    const first = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
+    const second = '§ 14 Abs. 4 Satz 1 Nr. 2 UStG';
+    await drawWith({
+      ...CITY,
+      demandedBy: [
+        { source: first, or: ['BT-32'] },
+        { source: second, or: ['BT-32'] },
+      ],
+      problems: ['missingByLaw'],
+    });
+    const text = target.textContent;
+    expect(text).toContain(
+      i18n.t('draft.field.demandedByLaw', { source: i18n.together([first, second]) }),
+    );
+    const others = i18n.either([`${i18n.termName('BT-32')} (BT-32)`]);
+    expect(text.split(i18n.t('draft.duty.or', { others })).length).toBe(2);
   });
 });

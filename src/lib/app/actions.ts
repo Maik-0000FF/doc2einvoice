@@ -19,6 +19,7 @@ import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
+import Scale from '@lucide/svelte/icons/scale';
 import Save from '@lucide/svelte/icons/save';
 import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
@@ -33,9 +34,12 @@ import {
   type KeyPress,
   MAC_OS,
 } from '#lib/components/base/actions.ts';
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
@@ -256,9 +260,38 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
 /**
  * What the ribbon opens a list for. A menu is no action of the window: what
  * it lists, and what choosing does, the part that knows it says. `add` adds
- * a field or a group to the draft.
+ * a field or a group to the draft; `taxLaw` chooses the tax law it is
+ * checked against.
  */
-export type RibbonMenu = 'add';
+export type RibbonMenu = 'add' | 'taxLaw';
+
+/** The name of the tax law, as the ribbon, its group and the status bar say it. */
+export const TAX_LAW_NAME: MessageKey = 'app.taxLaw';
+
+/** What was chosen in a menu of the ribbon, with the menu it was chosen in. */
+export type RibbonChoice =
+  | { readonly menu: 'add'; readonly places: Addition }
+  | { readonly menu: 'taxLaw'; readonly choice: TaxLawChoiceView };
+
+/**
+ * What a menu of the ribbon lists, and the name its button shows in place of
+ * its own where it names what is chosen. A menu that lists nothing cannot be
+ * opened.
+ */
+export interface RibbonMenuContent {
+  readonly label?: string | undefined;
+  /** Whether what it names is in effect: its button then looks on. */
+  readonly on?: boolean | undefined;
+  /** Every text its button may show, so that it keeps the width of the widest. */
+  readonly labels?: readonly string[] | undefined;
+  readonly entries: readonly MenuEntry<RibbonChoice>[];
+}
+
+/** What each menu of the ribbon lists. */
+export type RibbonMenus = Readonly<Record<RibbonMenu, RibbonMenuContent>>;
+
+/** The menus of the ribbon while no draft is shown: none lists anything. */
+export const NO_RIBBON_MENUS: RibbonMenus = { add: { entries: [] }, taxLaw: { entries: [] } };
 
 /**
  * How the button of each menu of the ribbon is drawn and named, and the keys
@@ -277,6 +310,11 @@ export const RIBBON_MENUS: Readonly<
     empty: 'app.addEmptyHint',
     // The key that inserts a row in a table.
     keys: [{ key: KEY.Insert }],
+  },
+  taxLaw: {
+    button: { icon: Scale, label: TAX_LAW_NAME, hint: 'app.taxLawHint' },
+    empty: 'app.taxLawEmptyHint',
+    keys: [],
   },
 };
 
@@ -347,6 +385,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
+      // The tax law after the standard: both decide which details are
+      // mandatory, so both stand before what adds them.
+      { label: TAX_LAW_NAME, items: ['taxLaw'] },
       { label: 'app.groupDraft', items: ['add'] },
     ],
   },

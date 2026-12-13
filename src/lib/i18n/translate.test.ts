@@ -172,6 +172,8 @@ describe('systemCodeName', () => {
     ['country', 'GR', 'Griechenland'],
     ['country', 'XX', 'XX'],
     ['country', '1A', '1A'],
+    ['country', 'XI', 'Nordirland'],
+    ['country', 'toString', 'toString'],
     ['currency', 'EUR', 'Euro'],
     ['currency', 'XXY', 'XXY'],
   ] as const)('names the %s %s as %s in German', (list, code, name) => {

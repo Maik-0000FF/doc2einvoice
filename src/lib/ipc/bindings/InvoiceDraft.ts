@@ -6,6 +6,7 @@ import type { GroupOccurrence } from "./GroupOccurrence";
 import type { GroupProblem } from "./GroupProblem";
 import type { KeptPlace } from "./KeptPlace";
 import type { ProfileKind } from "./ProfileKind";
+import type { TaxLawView } from "./TaxLawView";
 
 /**
  * A draft as the table shows it: every place that holds a value, was added
@@ -81,4 +82,10 @@ savedName: string | null,
 /**
  * Whether the draft was opened read-only: saving asks for a new file.
  */
-readOnly: boolean, };
+readOnly: boolean, 
+/**
+ * The tax law of the draft: the one chosen, the country found, which law
+ * is checked, and if none is, why: the interface says so, as a draft
+ * checked against no tax law may lack what one demands.
+ */
+taxLaw: TaxLawView, };

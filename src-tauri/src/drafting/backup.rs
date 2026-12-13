@@ -959,6 +959,7 @@ mod tests {
             read: std::collections::BTreeMap::new(),
             added: std::collections::BTreeSet::new(),
             profile: Profile::En16931,
+            tax_law: crate::drafting::legal::TaxLawChoice::Automatic,
         }
     }
 

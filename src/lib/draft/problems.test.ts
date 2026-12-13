@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The tables of problemsOf and statusTone (problems.ts), row by row.
+// The tables of problemsOf, sourceOf, countByTone and statusTone
+// (problems.ts), row by row.
 
 import { describe, expect, it } from 'vitest';
 
@@ -9,7 +10,14 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
-import { type DraftStatus, problemsOf, statusTone } from './problems.ts';
+import {
+  countByTone,
+  countMessages,
+  type DraftStatus,
+  problemsOf,
+  sourceOf,
+  statusTone,
+} from './problems.ts';
 import { keyOf } from './slots.ts';
 
 function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
@@ -47,6 +55,14 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     unsaved: false,
     savedName: null,
     readOnly: false,
+    taxLaw: {
+      choice: { kind: 'automatic' },
+      detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      seller: 'DE',
+      check: { kind: 'checked', country: 'DE' },
+      automatic: { kind: 'checked', country: 'DE' },
+      countries: [{ country: 'DE', held: true }],
+    },
   };
 }
 
@@ -91,6 +107,8 @@ describe('statusTone', () => {
     problems: [],
     missing: 0,
     errors: 0,
+    lawNotice: undefined,
+    lawToMend: false,
     conversion: 'incomplete',
     ...part,
   });
@@ -108,5 +126,49 @@ describe('statusTone', () => {
   it('is green only where the draft becomes an invoice', () => {
     expect(statusTone(status({ conversion: 'complete' }))).toBe('success');
     expect(statusTone(status({ conversion: 'complete', missing: 1 }))).toBe('warning');
+  });
+
+  it('is yellow where no tax law is checked for a reason the user can mend', () => {
+    expect(statusTone(status({ conversion: 'complete', lawToMend: true }))).toBe('warning');
+  });
+});
+
+// The tables of sourceOf and countByTone (problems.ts), row by row.
+describe('sourceOf and countByTone', () => {
+  it('take only a value tax law asks for as a problem of tax law', () => {
+    expect(sourceOf('missingByLaw')).toBe('taxLaw');
+    expect(sourceOf('missing')).toBe('standard');
+    expect(sourceOf('gap')).toBe('standard');
+    expect(sourceOf('unknownCode')).toBe('standard');
+  });
+
+  it('count none without problems', () => {
+    expect(countByTone([])).toEqual({ lacking: 0, wrong: 0 });
+  });
+
+  it('count values missing by the standard or by law, and occurrences missing, as lacking', () => {
+    const problems = problemsOf(draft([slot(1, ['missing', 'missingByLaw'])], [GAP]));
+    expect(countByTone(problems)).toEqual({ lacking: 3, wrong: 0 });
+  });
+
+  it('count each problem by its tone, of fields and of groups', () => {
+    const problems = problemsOf(
+      draft([slot(1, ['missing', 'blank']), slot(37, ['unknownCode'])], [GAP]),
+    );
+    expect(countByTone(problems)).toEqual({ lacking: 2, wrong: 2 });
+  });
+});
+
+// The table of countMessages (problems.ts), row by row.
+describe('countMessages', () => {
+  it('says each count in the form for one or for more, only where there is one', () => {
+    expect(countMessages(1, 0)).toEqual([{ name: 'app.problemsLackingOne', values: { count: 1 } }]);
+    expect(countMessages(3, 0)).toEqual([{ name: 'app.problemsLacking', values: { count: 3 } }]);
+    expect(countMessages(0, 1)).toEqual([{ name: 'app.problemsWrongOne', values: { count: 1 } }]);
+    expect(countMessages(3, 2)).toEqual([
+      { name: 'app.problemsLacking', values: { count: 3 } },
+      { name: 'app.problemsWrong', values: { count: 2 } },
+    ]);
+    expect(countMessages(0, 0)).toEqual([]);
   });
 });

@@ -15,6 +15,7 @@ import allCodes from '#lib/ipc/bindings/all-codes.json';
 import xrechnungRecommended from '#lib/ipc/bindings/xrechnung-recommended-codes.json';
 import {
   CODE_NAMES,
+  COUNTRY_LIST,
   type MessageKey,
   type NamedCodeList,
   type SystemNamedCodeList,
@@ -32,6 +33,10 @@ import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
+import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
+import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
 
 /** The text that names where a value came from. */
 export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
@@ -152,6 +157,8 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.notLast' };
     case 'readThere':
       return { name: 'draft.edit.refusal.readThere' };
+    case 'lawNotHeld':
+      return { name: 'draft.edit.refusal.lawNotHeld' };
     case 'internal':
       return { name: 'draft.edit.refusal.internal' };
   }
@@ -160,6 +167,7 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
 /** The text that says what keeps a value or a group from going into an invoice. */
 export const PROBLEM_KEYS: Readonly<Record<ProblemKindView, MessageKey>> = {
   missing: 'draft.problem.missing',
+  missingByLaw: 'draft.problem.missingByLaw',
   conflict: 'draft.problem.conflict',
   blank: 'draft.problem.blank',
   notADate: 'draft.problem.notADate',
@@ -223,6 +231,324 @@ export function conversionMessage(draft: InvoiceDraft): Message {
   }
 }
 
+/** The name of the choice to check no tax law, on the button and in its menu. */
+const NO_CHECK_NAME: MessageKey = 'draft.taxLaw.none';
+
+/** The text that says a law chosen differs from the country found, by where it was found. */
+const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
+  sellerCountry: 'draft.taxLaw.differs',
+  sellerVatIdentifier: 'draft.taxLaw.differsByVat',
+  taxRepresentativeVatIdentifier: 'draft.taxLaw.differsByRepresentative',
+};
+
+/**
+ * The text the status bar shows of the tax law of a draft, where there is
+ * anything to say: a draft checked against no tax law may lack what one
+ * demands, and a mistyped country of the seller must not switch the check off
+ * unseen. A law chosen that differs from the country the draft names is said
+ * as well, and blocks nothing. `countryName` names a country by its code;
+ * `menuName` is the name of the menu of the ribbon a law is chosen in.
+ *
+ * | Checked             | Chosen     | Detected        | Text                                 |
+ * | ------------------- | ---------- | --------------- | ------------------------------------ |
+ * | `DE`                | automatic  | `DE`            | none                                 |
+ * | `DE`                | `DE`       | `DE`, nothing   | none                                 |
+ * | `DE`                | `DE`       | `AT`            | `DE` chosen, and where `AT` was found: |
+ * |                     |            |                 | the seller's country or a VAT identifier |
+ * | `DE`                | `DE`       | `XX`, no code   | none: no country is named            |
+ * | none: so chosen     | unchecked  | anything        | tax law is not checked               |
+ * | none: no country    | automatic  | nothing         | none detected, choose one            |
+ * | none: no code       | automatic  | `XX`            | that it is no code, with what stands |
+ * | none: not held      | automatic  | `AT`            | that it is not supported, named      |
+ * | none: not held      | `AT`       | anything        | the same                             |
+ */
+export function taxLawMessage(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+  menuName: string,
+): Message | undefined {
+  const noCountry: Message = { name: 'draft.taxLaw.noCountry', values: { menu: menuName } };
+  const { check, detected } = law;
+  switch (check.kind) {
+    case 'checked':
+      return law.choice.kind === 'country' &&
+        detected.kind === 'country' &&
+        detected.country !== check.country
+        ? {
+            name: DIFFERS_KEYS[detected.found],
+            values: { chosen: countryName(check.country), detected: countryName(detected.country) },
+          }
+        : undefined;
+    case 'unchecked':
+      return { name: 'draft.taxLaw.unchecked' };
+    case 'noCountry':
+      return noCountry;
+    case 'notACountry':
+      return detected.kind === 'notACountry'
+        ? { name: 'draft.taxLaw.notACountry', values: { code: detected.code } }
+        : noCountry;
+    case 'notHeld':
+      return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
+  }
+}
+
+/**
+ * What the status bar adds where the tax law was found by the tax
+ * representative and the seller sits in another country: the law of the
+ * place of supply holds, but the seller's country is said beside it, as the
+ * user may expect that one.
+ *
+ * | Chosen     | Found by                | Seller's country | Text                    |
+ * | ---------- | ----------------------- | ---------------- | ----------------------- |
+ * | automatic  | the representative, `AT` | `DE`           | `AT` by the representative; the seller's is `DE` |
+ * | automatic  | the representative, `AT` | `AT`, none     | none                    |
+ * | automatic  | the seller, a VAT identifier | anything    | none                    |
+ * | a country, unchecked | anything      | anything         | none: the choice says it |
+ */
+export function representativeMessage(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): Message | undefined {
+  const { choice, detected, seller } = law;
+  return choice.kind === 'automatic' &&
+    detected.kind === 'country' &&
+    detected.found === 'taxRepresentativeVatIdentifier' &&
+    seller !== null &&
+    seller !== detected.country
+    ? {
+        name: 'draft.taxLaw.byRepresentative',
+        values: { detected: countryName(detected.country), seller: countryName(seller) },
+      }
+    : undefined;
+}
+
+/**
+ * Whether no tax law is checked for a reason the user can mend, so that the
+ * status bar asks for it: no country was found, or the country of the seller
+ * is no code of one. A law not checked by choice, or one the program does
+ * not hold yet, leaves nothing to mend.
+ *
+ * | Checked                          | To mend |
+ * | -------------------------------- | ------- |
+ * | a law                            | no      |
+ * | none: no country, no code        | yes     |
+ * | none: so chosen, law not held    | no      |
+ */
+export function lawToMend(law: TaxLawView): boolean {
+  return law.check.kind === 'noCountry' || law.check.kind === 'notACountry';
+}
+
+/**
+ * The law the choice of a draft checks, taken from the choice itself, so that
+ * a choice the core has not answered yet is shown as it will be: no check,
+ * the country chosen, or what the core says automatic checks.
+ *
+ * | Chosen     | Checks                              |
+ * | ---------- | ----------------------------------- |
+ * | unchecked  | none: so chosen                     |
+ * | `DE`       | the law of Germany                  |
+ * | automatic  | what the core says it checks        |
+ */
+export function lawOfChoice(law: TaxLawView): TaxLawView['check'] {
+  switch (law.choice.kind) {
+    case 'unchecked':
+      return { kind: 'unchecked' };
+    case 'country':
+      return { kind: 'checked', country: law.choice.country };
+    case 'automatic':
+      return law.automatic;
+  }
+}
+
+// What the button says where automatic checks no law, by why it checks none.
+const AUTOMATIC_NAMES = {
+  notHeld: 'draft.taxLaw.buttonNotHeld',
+  notACountry: 'draft.taxLaw.buttonNotACountry',
+  noCountry: 'draft.taxLaw.buttonNotDetected',
+} as const satisfies Record<string, MessageKey>;
+
+// The name of what automatic checks: the country, or what came of it.
+function automaticName(
+  check: TaxLawView['check'],
+  countryName: (code: string) => string,
+): Message | string {
+  switch (check.kind) {
+    case 'checked':
+      return countryName(check.country);
+    case 'notHeld':
+      return { name: AUTOMATIC_NAMES.notHeld };
+    case 'notACountry':
+      return { name: AUTOMATIC_NAMES.notACountry };
+    case 'noCountry':
+    case 'unchecked':
+      return { name: AUTOMATIC_NAMES.noCountry };
+  }
+}
+
+/**
+ * Every name the button of the tax law may show (`taxLawName`): each country
+ * whose law can be checked, what automatic may come to, and no check. The
+ * button keeps the width of the widest, so that nothing beside it moves.
+ */
+export function taxLawNames(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): (Message | string)[] {
+  return [
+    ...law.countries.filter((each) => each.held).map((each) => countryName(each.country)),
+    ...Object.values(AUTOMATIC_NAMES).map((name): Message => ({ name })),
+    { name: NO_CHECK_NAME },
+  ];
+}
+
+/**
+ * The name of the tax law checked, as the button of the choice shows it:
+ * the country alone, so that the button stays narrow; whether it was chosen
+ * or found, the menu says, where automatic is ticked and names it.
+ *
+ * A country is named only where its law is checked (`lawOfChoice`): one
+ * found whose law is not held is no law of the draft, and the status bar
+ * says why. Automatic that checks nothing says what came of it, never
+ * "automatic" alone, which would read as a law that is checked.
+ *
+ * | Chosen     | Detected          | Checked | Name          |
+ * | ---------- | ----------------- | ------- | ------------- |
+ * | automatic  | `DE`              | `DE`    | Germany       |
+ * | automatic  | `AT`              | none    | Not supported |
+ * | automatic  | nothing           | none    | Not detected  |
+ * | automatic  | no code (`XX`)    | none    | No country code |
+ * | `DE`       | anything          | `DE`    | Germany       |
+ * | unchecked  | anything          | none    | Don't check   |
+ */
+export function taxLawName(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): Message | string {
+  switch (law.choice.kind) {
+    case 'automatic':
+      return automaticName(lawOfChoice(law), countryName);
+    case 'country':
+      return countryName(law.choice.country);
+    case 'unchecked':
+      return { name: NO_CHECK_NAME };
+  }
+}
+
+/**
+ * The menu of the tax law of a draft, as the ribbon shows it: the law
+ * checked on its button, which looks on while one is, and the choices as
+ * its entries.
+ */
+export interface TaxLawMenu {
+  readonly label: string;
+  readonly on: boolean;
+  /** Every text the button may show, so that it keeps the width of the widest. */
+  readonly labels: readonly string[];
+  readonly entries: readonly MenuEntry<TaxLawChoiceView>[];
+}
+
+/** One choice of a tax law, as the menu of the ribbon lists it. */
+export interface TaxLawEntry {
+  readonly choice: TaxLawChoiceView;
+  /** The text of the entry: a message, or the name of a country as it is. */
+  readonly label: Message | string;
+  /** What is said beside it, such as the country detected. */
+  readonly note: Message | undefined;
+  readonly chosen: boolean;
+  /** Whether it can be chosen: a country whose law is not held cannot. */
+  readonly available: boolean;
+  /** Whether a line parts it from the entries before it. */
+  readonly parted: boolean;
+}
+
+/**
+ * What the choice of automatic says beside it: what was found, as the status
+ * bar says it, so that the two never disagree.
+ *
+ * | Detected                 | Note                                 |
+ * | ------------------------ | ------------------------------------ |
+ * | `DE`                     | detected: Germany                    |
+ * | `Deutschland`, no code   | no country code: the text, as it stands |
+ * | nothing                  | not detected                         |
+ */
+function automaticNote(
+  detected: TaxLawView['detected'],
+  countryName: (code: string) => string,
+): Message {
+  switch (detected.kind) {
+    case 'country':
+      return {
+        name: 'draft.taxLaw.automaticNote',
+        values: { country: countryName(detected.country) },
+      };
+    case 'notACountry':
+      return { name: 'draft.taxLaw.notACountryNote', values: { code: detected.code } };
+    case 'nothing':
+      return { name: 'draft.taxLaw.notDetected' };
+  }
+}
+
+/**
+ * The choices of a tax law, in the order the menu lists them: automatic
+ * first, as it is what holds unless the user decides otherwise, then the
+ * countries of the core in their order, then no check at the end, as the
+ * choice that switches the check off.
+ *
+ * | Entry              | Note                       | Available     | Chosen                 |
+ * | ------------------ | -------------------------- | ------------- | ---------------------- |
+ * | automatic          | the country detected, or   | yes           | where chosen so        |
+ * |                    | the text that is no code,  |               |                        |
+ * |                    | or that none is            |               |                        |
+ * | a country held     | none                       | yes           | where that country is  |
+ * | a country not held | not supported yet          | no            | never                  |
+ * | don't check        | none                       | yes, parted   | where chosen so        |
+ */
+export function taxLawEntries(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): TaxLawEntry[] {
+  const { choice, detected } = law;
+  const automatic: TaxLawEntry = {
+    choice: { kind: 'automatic' },
+    label: { name: 'draft.taxLaw.automatic' },
+    note: automaticNote(detected, countryName),
+    chosen: choice.kind === 'automatic',
+    available: true,
+    parted: false,
+  };
+  const countries = law.countries.map((each, index): TaxLawEntry => ({
+    choice: { kind: 'country', country: each.country },
+    label: countryName(each.country),
+    note: each.held ? undefined : { name: 'draft.taxLaw.notSupported' },
+    chosen: choice.kind === 'country' && choice.country === each.country,
+    available: each.held,
+    parted: index === 0,
+  }));
+  const none: TaxLawEntry = {
+    choice: { kind: 'unchecked' },
+    label: { name: NO_CHECK_NAME },
+    note: undefined,
+    chosen: choice.kind === 'unchecked',
+    available: true,
+    parted: true,
+  };
+  return [automatic, ...countries, none];
+}
+
+/**
+ * Whether a problem is a value still to be given, whether the standard or
+ * tax law asks for it: such a value a provision of the law names is said by
+ * that provision alone.
+ *
+ * | Problem                                 | A value missing |
+ * | --------------------------------------- | --------------- |
+ * | missing by the standard, by tax law     | yes             |
+ * | an occurrence missing (gap), any other  | no              |
+ */
+export function isMissingValue(kind: ProblemKindView): boolean {
+  return kind === 'missing' || kind === 'missingByLaw';
+}
+
 /**
  * How urgently a problem is shown: a value still to be filled in is a task
  * that lies ahead, a value that is wrong is an error.
@@ -230,10 +556,11 @@ export function conversionMessage(draft: InvoiceDraft): Message {
  * | Problem                                        | Tone     |
  * | ---------------------------------------------- | -------- |
  * | a value or an occurrence the invoice still needs | warning |
+ * | a value tax law still asks for                 | warning  |
  * | any other                                      | danger   |
  */
 export function problemTone(kind: ProblemKindView): 'warning' | 'danger' {
-  return kind === 'missing' || kind === 'gap' ? 'warning' : 'danger';
+  return isMissingValue(kind) || kind === 'gap' ? 'warning' : 'danger';
 }
 
 /** The examples of values, by the identifier of their term, as the model makes them. */
@@ -386,6 +713,16 @@ export function codesInOrder(
 
 /** Every code the standard allows, by its list, as the core writes them. */
 export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
+
+/**
+ * The lists whose fields take nothing but their codes, in every field that
+ * takes a code of them, such as the country of the seller, of the buyer or
+ * of the delivery. A country outside the list is wrong in each, and in
+ * that of the seller it would switch the check of the tax law off as well.
+ * The other lists still leave a code outside them to the conversion, which
+ * names it.
+ */
+export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set([COUNTRY_LIST]);
 
 /** The list of codes a business term takes, if it takes codes of one. */
 export function codeListOf(identifier: string): string | undefined {

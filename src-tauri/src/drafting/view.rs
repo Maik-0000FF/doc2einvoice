@@ -25,7 +25,10 @@ use ts_rs::TS;
 use super::conversion::Converted;
 use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
-use super::legal::{LegalPlace, legal_places, offered_places};
+use super::legal::{
+    Detected, FoundIn, LawCheck, LegalPlace, TaxLawChoice, detected, law_check, legal_places,
+    listed_countries, offered_places, seller_country,
+};
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -41,7 +44,7 @@ pub enum DraftOutcome {
     /// The file is a PDF with text, and what was found on it is the draft.
     Drafted {
         /// What was found.
-        draft: InvoiceDraft,
+        draft: Box<InvoiceDraft>,
     },
     /// The file could not be read.
     Refused {
@@ -244,67 +247,112 @@ pub struct InvoiceDraft {
     pub saved_name: Option<String>,
     /// Whether the draft was opened read-only: saving asks for a new file.
     pub read_only: bool,
+    /// The tax law of the draft: the one chosen, the country found, which law
+    /// is checked, and if none is, why: the interface says so, as a draft
+    /// checked against no tax law may lack what one demands.
+    pub tax_law: TaxLawView,
 }
 
-/// The places of a draft that are shown though they may hold nothing.
-#[derive(Debug, Default)]
+/// The places of a draft that are shown though they may hold nothing. Its
+/// default, asking nothing, serves the tests alone.
+#[derive(Debug)]
+#[cfg_attr(test, derive(Default))]
 struct Asked {
     /// What the rules of the profile demand and the draft lacks: each is a
     /// problem, and the draft is no invoice of its profile yet.
     by_rules: Vec<Slot>,
     /// The fields of an address, offered whatever demands them.
     offered: Vec<Slot>,
-    /// What the tax law of the seller's country demands and the draft
-    /// lacks, each with its provisions.
+    /// What the tax law checked demands and the draft lacks, each with its
+    /// provisions.
     by_law: Vec<LegalPlace>,
+    /// The tax law of the draft: chosen, found, and checked.
+    law: TaxLawView,
 }
 
 impl Asked {
     fn of(held: &Held) -> Self {
+        let entries = &held.draft.entries;
+        let found = detected(entries);
+        let check = law_check(held.tax_law, &found);
         Self {
-            by_rules: demanded_places(&held.draft.entries, held.profile),
+            by_rules: demanded_places(entries, held.profile),
             offered: offered_places(),
-            by_law: legal_places(&held.draft.entries),
+            by_law: legal_places(entries, check),
+            law: TaxLawView::of(held.tax_law, &found, check, seller_country(entries)),
         }
     }
 
-    /// Marks the places asked: what a rule of the profile demands is shown
+    /// Marks the places asked. What a rule of the profile demands is shown
     /// as missing, so that the user sees it before the invoice is checked.
-    /// The fields of an address are offered whatever demands them, and what
-    /// the tax law of the seller's country demands is named at its place;
-    /// neither is a problem.
+    /// What the tax law checked demands is missing as well, as a problem of
+    /// its own kind that names its provisions, so that the two are told
+    /// apart. A value both demand lacks once, as missing by the law, whose
+    /// provisions the place names; the profile still keeps the draft from
+    /// becoming an invoice. A place that holds a value the law does not take,
+    /// such as one of spaces alone, is left to the conversion where it names
+    /// what is wrong with it, so that the place says one thing; where it
+    /// names nothing, the law names it as missing, so that every lock has its
+    /// reason. The fields of an address are offered whatever demands them,
+    /// which is no problem.
     fn mark(&self, slots: &mut BTreeMap<Slot, DraftSlot>) {
-        for place in &self.by_rules {
-            let slot = slot_at(slots, place.term, &place.within);
-            if !slot.problems.contains(&ProblemKindView::Missing) {
-                slot.problems.push(ProblemKindView::Missing);
+        let lacking = |slot: &mut DraftSlot, kind: ProblemKindView| {
+            if !slot.problems.contains(&kind) {
+                slot.problems.push(kind);
             }
+        };
+        for place in &self.by_rules {
+            lacking(
+                slot_at(slots, place.term, &place.within),
+                ProblemKindView::Missing,
+            );
         }
         for place in &self.offered {
             slot_at(slots, place.term, &place.within).offered = true;
         }
         for place in &self.by_law {
-            slot_at(slots, place.slot.term, &place.slot.within).demanded_by = place
+            let slot = slot_at(slots, place.slot.term, &place.slot.within);
+            // A value stands and the conversion names what is wrong with it: the
+            // law adds nothing. Where it names nothing, the law says why the
+            // draft is locked, so that no lock stands without its reason.
+            let wrong = slot
+                .problems
+                .iter()
+                .any(|kind| *kind != ProblemKindView::Missing);
+            if !slot.entries.is_empty() && wrong {
+                continue;
+            }
+            slot.demanded_by = place
                 .demands
                 .iter()
                 .copied()
                 .map(LegalDemandView::from)
                 .collect();
+            // A value both demand lacks once, as missing by the law whose
+            // provisions the place names, so that its text and its source agree.
+            slot.problems
+                .retain(|kind| *kind != ProblemKindView::Missing);
+            lacking(slot, ProblemKindView::MissingByLaw);
         }
     }
 
     /// Whether the draft becomes an invoice, given what the conversion made
-    /// of it and what is asked of it.
+    /// of it and what is asked of it. The lock is set here, in the view, and
+    /// not in the conversion, which makes an invoice of what the rules of the
+    /// standard take whatever the law asks: what creates or exports an
+    /// invoice later has to ask for this answer, not for the conversion
+    /// alone, or it passes the lock by.
     ///
-    /// | Conversion  | Asked                               | Becomes an invoice |
-    /// |-------------|-------------------------------------|--------------------|
-    /// | complete    | nothing                             | complete           |
-    /// | complete    | a place the rules demand            | incomplete: an invoice that lacks what a rule demands is none of its profile yet, though the conversion made one |
-    /// | complete    | a place the law demands, or offered | complete: neither is a problem of the draft |
-    /// | incomplete  | anything                            | incomplete         |
-    /// | failed      | anything                            | failed             |
+    /// | Conversion  | Asked                    | Becomes an invoice |
+    /// |-------------|--------------------------|--------------------|
+    /// | complete    | nothing, or only offered | complete           |
+    /// | complete    | a place the rules demand | incomplete: an invoice that lacks what a rule demands is none of its profile yet, though the conversion made one |
+    /// | complete    | a place the law demands  | incomplete: an invoice that lacks what tax law demands is of no use, though it conforms to its profile |
+    /// | incomplete  | anything                 | incomplete         |
+    /// | failed      | anything                 | failed             |
     fn settle(&self, conversion: ConversionKind) -> ConversionKind {
-        if conversion == ConversionKind::Complete && !self.by_rules.is_empty() {
+        let lacks = !self.by_rules.is_empty() || !self.by_law.is_empty();
+        if conversion == ConversionKind::Complete && lacks {
             ConversionKind::Incomplete
         } else {
             conversion
@@ -420,6 +468,7 @@ impl InvoiceDraft {
                 .and_then(|path| path.file_name())
                 .map(|name| name.to_string_lossy().into_owned()),
             read_only: held.read_only,
+            tax_law: asked.law.clone(),
         }
     }
 }
@@ -512,10 +561,9 @@ pub struct DraftSlot {
     /// the address of the seller or of the buyer. Set by the core alone; an
     /// offered place that nothing demands is no problem while it is empty.
     pub offered: bool,
-    /// What the tax law of the seller's country asks for here while the place
-    /// holds no value, each provision with what may stand instead; empty where
-    /// none does. That the place lacks the value is no problem of the draft:
-    /// the rules of its profile alone say whether it becomes an invoice.
+    /// What the tax law checked asks for here while the place holds no value,
+    /// each provision with what may stand instead; empty where none does. The
+    /// place then has the problem that the law lacks the value as well.
     pub demanded_by: Vec<LegalDemandView>,
 }
 
@@ -635,6 +683,9 @@ impl GroupProblem {
 pub enum ProblemKindView {
     /// The standard asks for a value, and the draft holds none.
     Missing,
+    /// The tax law checked asks for a value, and the draft holds none: the
+    /// place names the provisions.
+    MissingByLaw,
     /// The draft holds values that say different things about a term that
     /// occurs once.
     Conflict,
@@ -762,7 +813,7 @@ pub enum SaveOutcome {
     /// The draft is saved; it is shown as it is now, nothing unsaved.
     Saved {
         /// The draft after it was saved.
-        draft: InvoiceDraft,
+        draft: Box<InvoiceDraft>,
     },
     /// The draft file was changed by another program, window or computer
     /// since the draft was opened from it or saved to it last; nothing was
@@ -807,7 +858,7 @@ pub enum EditOutcome {
     /// is shown as it is now.
     Changed {
         /// The draft after the change.
-        draft: InvoiceDraft,
+        draft: Box<InvoiceDraft>,
     },
     /// The change was not made.
     Refused {
@@ -843,6 +894,9 @@ pub enum EditRefusal {
     NotLast,
     /// Something was read in the occurrence: it is not discarded whole.
     ReadThere,
+    /// The tax law chosen is that of a country whose law the program does
+    /// not hold.
+    LawNotHeld,
     /// The change failed for a reason that lies in the program: the work
     /// ended without an answer.
     Internal,
@@ -1003,6 +1057,220 @@ impl From<&Duty> for DutyView {
             category: category_of(duty.rule).map(str::to_owned),
         }
     }
+}
+
+/// The tax law of a draft as the interface shows it and offers to choose it:
+/// what the user chose, what was found in the draft, which law that checks,
+/// and the countries the choice lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaxLawView {
+    /// The choice of the user.
+    pub choice: TaxLawChoiceView,
+    /// The country the draft most likely owes its tax law to.
+    pub detected: DetectedView,
+    /// The code of the seller's country (BT-40), where one stands: said
+    /// beside a law found elsewhere, such as by the tax representative.
+    pub seller: Option<String>,
+    /// Which law is checked, or why none is.
+    pub check: LawCheckView,
+    /// Which law choosing automatic checks, or why none: what the interface
+    /// shows of that choice before the core answers it.
+    pub automatic: LawCheckView,
+    /// The countries the choice lists, in their order, each with whether
+    /// its law can be chosen.
+    pub countries: Vec<TaxCountryView>,
+}
+
+/// A draft that names no country and is checked automatically: no law. For
+/// the tests alone, as a draft always has its own.
+#[cfg(test)]
+impl Default for TaxLawView {
+    fn default() -> Self {
+        Self::of(
+            TaxLawChoice::Automatic,
+            &Detected::Nothing,
+            LawCheck::NoCountry,
+            None,
+        )
+    }
+}
+
+impl TaxLawView {
+    fn of(
+        choice: TaxLawChoice,
+        detected: &Detected,
+        check: LawCheck,
+        seller: Option<&str>,
+    ) -> Self {
+        Self {
+            choice: choice.into(),
+            detected: detected.into(),
+            seller: seller.map(str::to_owned),
+            check: check.into(),
+            automatic: law_check(TaxLawChoice::Automatic, detected).into(),
+            countries: listed_countries()
+                .into_iter()
+                .map(|(country, held)| TaxCountryView {
+                    country: country.to_owned(),
+                    held,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A tax law the user can choose, as the interface names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaxLawChoiceView {
+    /// The law of the country found in the draft.
+    Automatic,
+    /// The law of this country.
+    Country {
+        /// The code of the country.
+        country: String,
+    },
+    /// No tax law.
+    Unchecked,
+}
+
+impl TaxLawChoiceView {
+    /// The choice this names; none for a country whose law the program does
+    /// not hold, which cannot be chosen.
+    #[must_use]
+    pub fn chosen(&self) -> Option<TaxLawChoice> {
+        match self {
+            Self::Automatic => Some(TaxLawChoice::Automatic),
+            Self::Country { country } => TaxLawChoice::country(country),
+            Self::Unchecked => Some(TaxLawChoice::Unchecked),
+        }
+    }
+}
+
+impl From<TaxLawChoice> for TaxLawChoiceView {
+    fn from(choice: TaxLawChoice) -> Self {
+        match choice {
+            TaxLawChoice::Automatic => Self::Automatic,
+            TaxLawChoice::Country(country) => Self::Country {
+                country: country.to_owned(),
+            },
+            TaxLawChoice::Unchecked => Self::Unchecked,
+        }
+    }
+}
+
+/// The country a draft most likely owes its tax law to, as the interface
+/// says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum DetectedView {
+    /// This country, found there.
+    Country {
+        /// The code of the country.
+        country: String,
+        /// Where it was found.
+        found: FoundInView,
+    },
+    /// Nothing names a country, and the country of the seller holds what is
+    /// no code of one.
+    NotACountry {
+        /// What stands there.
+        code: String,
+    },
+    /// Nothing names a country.
+    Nothing,
+}
+
+impl From<&Detected> for DetectedView {
+    fn from(detected: &Detected) -> Self {
+        match detected {
+            Detected::Country(country, found) => Self::Country {
+                country: country.clone(),
+                found: (*found).into(),
+            },
+            Detected::NotACountry(code) => Self::NotACountry { code: code.clone() },
+            Detected::Nothing => Self::Nothing,
+        }
+    }
+}
+
+/// Where the country of a tax law was found, as the interface says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FoundInView {
+    /// The country of the seller (BT-40).
+    SellerCountry,
+    /// The prefix of the seller's VAT identifier (BT-31).
+    SellerVatIdentifier,
+    /// The prefix of the tax representative's VAT identifier (BT-63).
+    TaxRepresentativeVatIdentifier,
+}
+
+impl From<FoundIn> for FoundInView {
+    fn from(found: FoundIn) -> Self {
+        match found {
+            FoundIn::SellerCountry => Self::SellerCountry,
+            FoundIn::SellerVatIdentifier => Self::SellerVatIdentifier,
+            FoundIn::TaxRepresentativeVatIdentifier => Self::TaxRepresentativeVatIdentifier,
+        }
+    }
+}
+
+/// Which tax law is checked for a draft, or why none is, as the interface
+/// says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum LawCheckView {
+    /// The law of this country is checked.
+    Checked {
+        /// The code of the country.
+        country: String,
+    },
+    /// The user chose to check none.
+    Unchecked,
+    /// Chosen automatically, and nothing names a country.
+    NoCountry,
+    /// Chosen automatically, and the country of the seller is no code of a
+    /// country.
+    NotACountry,
+    /// The program does not hold the law of the country chosen or found.
+    NotHeld {
+        /// The code of the country.
+        country: String,
+    },
+}
+
+impl From<LawCheck> for LawCheckView {
+    fn from(check: LawCheck) -> Self {
+        match check {
+            LawCheck::Checked(law) => Self::Checked {
+                country: law.country.to_owned(),
+            },
+            LawCheck::Unchecked => Self::Unchecked,
+            LawCheck::NoCountry => Self::NoCountry,
+            LawCheck::NotACountry => Self::NotACountry,
+            LawCheck::NotHeld(country) => Self::NotHeld {
+                country: country.to_owned(),
+            },
+        }
+    }
+}
+
+/// A country the choice of a tax law lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaxCountryView {
+    /// The code of the country.
+    pub country: String,
+    /// Whether the program holds its law, so that it can be chosen.
+    pub held: bool,
 }
 
 /// What a provision of tax law asks for at a place, as the interface says
@@ -1392,16 +1660,19 @@ mod tests {
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
 
     use super::{
-        AdjustmentReasonKind, AdjustmentView, Asked, ConversionKind, DataTypeKind, DraftRefusal,
-        DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
-        GroupStep, InvoiceDraft, KeptPlace, KnownTerm, LegalDemandView, OriginKind, PageLocation,
-        ProblemKindView, StructureView, bytes, path_of,
+        AdjustmentReasonKind, AdjustmentView, Asked, ConversionKind, DataTypeKind, DetectedView,
+        DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, FoundInView,
+        GroupOccurrence, GroupProblem, GroupStep, InvoiceDraft, KeptPlace, KnownTerm, LawCheckView,
+        LegalDemandView, OriginKind, PageLocation, ProblemKindView, StructureView,
+        TaxLawChoiceView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
-    use crate::drafting::conversion::Converted;
+    use crate::drafting::conversion::{self, Converted};
     use crate::drafting::edit::{EditError, Slot};
-    use crate::drafting::legal::{OFFERED, legal_places, offered_places};
+    use crate::drafting::legal::{
+        Detected, OFFERED, TaxLawChoice, law_check, legal_places, offered_places,
+    };
     use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
 
@@ -1477,6 +1748,10 @@ mod tests {
     #[test]
     fn what_is_asked_settles_the_conversion_as_its_table_says() {
         let nothing = Asked::default();
+        let offered = Asked {
+            offered: offered_places(),
+            ..Asked::default()
+        };
         let by_rules = Asked {
             by_rules: vec![Slot {
                 term: bt::INVOICE_NUMBER,
@@ -1485,25 +1760,33 @@ mod tests {
             ..Asked::default()
         };
         let by_law = Asked {
-            offered: offered_places(),
-            by_law: legal_places(&[entry(bt::SELLER_COUNTRY_CODE, &[], "DE")]),
+            by_law: legal_places(
+                &[],
+                law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
+            ),
             ..Asked::default()
         };
         assert!(!by_law.by_law.is_empty());
         let rows = [
             (&nothing, ConversionKind::Complete, ConversionKind::Complete),
+            (&offered, ConversionKind::Complete, ConversionKind::Complete),
             (
                 &by_rules,
                 ConversionKind::Complete,
                 ConversionKind::Incomplete,
             ),
-            (&by_law, ConversionKind::Complete, ConversionKind::Complete),
+            (
+                &by_law,
+                ConversionKind::Complete,
+                ConversionKind::Incomplete,
+            ),
             (
                 &by_law,
                 ConversionKind::Incomplete,
                 ConversionKind::Incomplete,
             ),
             (&by_rules, ConversionKind::Failed, ConversionKind::Failed),
+            (&by_law, ConversionKind::Failed, ConversionKind::Failed),
         ];
         for (asked, conversion, expected) in rows {
             assert_eq!(
@@ -1519,9 +1802,10 @@ mod tests {
     ///
     /// | Draft                         | Place                    | Offered | Demanded by            | Problem |
     /// |-------------------------------|--------------------------|---------|------------------------|---------|
-    /// | seller in Germany             | the seller's city        | yes     | § 14 (4) no. 1         | none: the law names it, the profile does not demand it |
-    /// | the same                      | the delivery date        | no      | § 14 (4) no. 6, or BG-14 or BG-26 instead | none |
+    /// | seller in Germany             | the seller's city        | yes     | § 14 (4) no. 1         | missing by law |
+    /// | the same                      | the delivery date        | no      | § 14 (4) no. 6, or BG-14 or BG-26 instead | missing by law |
     /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
+    /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing by law, once: its text names the provision; the rule still locks |
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
     /// | the same                      | the delivery date        | not shown |                      |         |
@@ -1549,6 +1833,7 @@ mod tests {
             source: "§ 14 Abs. 4 Satz 1 Nr. 6 UStG".to_owned(),
             or: vec!["BG-14".to_owned(), "BG-26".to_owned()],
         };
+        let by_law = ProblemKindView::MissingByLaw;
 
         let german = view(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")]);
         for term in OFFERED {
@@ -1559,15 +1844,30 @@ mod tests {
         }
         assert_eq!(
             place(&german, bt::SELLER_CITY),
-            Some((true, vec![address], vec![]))
+            Some((true, vec![address.clone()], vec![by_law]))
         );
         assert_eq!(
             place(&german, bt::ACTUAL_DELIVERY_DATE),
-            Some((false, vec![time], vec![]))
+            Some((false, vec![time], vec![by_law]))
         );
         assert_eq!(
             place(&german, bt::BUYER_COUNTRY_CODE),
             Some((true, vec![], vec![ProblemKindView::Missing]))
+        );
+        assert_eq!(
+            german.tax_law.check,
+            LawCheckView::Checked {
+                country: "DE".to_owned()
+            }
+        );
+        assert_eq!(german.tax_law.choice, TaxLawChoiceView::Automatic);
+
+        let mut for_xrechnung = held(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")]);
+        for_xrechnung.write_for(Profile::XRechnung);
+        let xrechnung = InvoiceDraft::of(ID, &for_xrechnung, &Converted::Failed);
+        assert_eq!(
+            place(&xrechnung, bt::SELLER_CITY),
+            Some((true, vec![address], vec![by_law]))
         );
 
         let with_city = view(vec![
@@ -1585,6 +1885,140 @@ mod tests {
             Some((true, vec![], vec![]))
         );
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
+    }
+
+    /// A place the law asks for that holds spaces alone has a reason at it
+    /// whichever way: the blank value where the conversion names it, else
+    /// the law. So no draft is locked without a reason.
+    ///
+    /// | Conversion                    | The place of spaces alone          |
+    /// |-------------------------------|------------------------------------|
+    /// | names the blank value         | that problem alone, no provision   |
+    /// | names nothing there           | missing by law, with its provision |
+    #[test]
+    fn a_blank_value_the_law_asks_for_is_named_once_and_never_without_a_reason() {
+        let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")];
+        let lacking: Vec<u16> = legal_places(
+            &entries,
+            law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
+        )
+        .iter()
+        .map(|place| place.slot.term)
+        .collect();
+        assert!(!lacking.is_empty());
+        entries.extend(lacking.iter().map(|term| entry(*term, &[], "  ")));
+        let blank = held(entries);
+        let converted = InvoiceDraft::of(
+            ID,
+            &blank,
+            &conversion::convert(&blank.draft, blank.profile),
+        );
+        let failed = InvoiceDraft::of(ID, &blank, &Converted::Failed);
+        assert_ne!(converted.conversion, ConversionKind::Complete);
+        for term in lacking {
+            let at = |view: &InvoiceDraft| {
+                view.slots
+                    .iter()
+                    .find(|slot| slot.number == term)
+                    .map(|slot| (slot.demanded_by.is_empty(), slot.problems.clone()))
+            };
+            let (unnamed, problems) = at(&converted).unwrap_or_default();
+            assert!(!problems.is_empty(), "BT-{term} locks without a reason");
+            assert_eq!(
+                unnamed,
+                !problems.contains(&ProblemKindView::MissingByLaw),
+                "BT-{term}"
+            );
+            assert_eq!(
+                at(&failed).map(|(_, problems)| problems),
+                Some(vec![ProblemKindView::MissingByLaw]),
+                "BT-{term}"
+            );
+        }
+    }
+
+    /// The tax law of a draft as the view names it: which is checked, what
+    /// was found, and the countries the choice lists.
+    ///
+    /// | Seller's country | Checked                | Detected                 |
+    /// |------------------|------------------------|--------------------------|
+    /// | none             | none: no country       | nothing                  |
+    /// | `IE`             | none: not held, `IE`   | `IE`, by the seller      |
+    /// | `Deutschland`    | none: no code          | no code, as it was typed |
+    #[test]
+    fn the_tax_law_of_a_draft_is_named_as_found() {
+        let view = |entries: Vec<Entry>| InvoiceDraft::of(ID, &held(entries), &Converted::Failed);
+        let without_country = view(vec![]);
+        assert_eq!(without_country.tax_law.check, LawCheckView::NoCountry);
+        assert_eq!(without_country.tax_law.detected, DetectedView::Nothing);
+        let abroad = view(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "IE")]);
+        assert_eq!(
+            abroad.tax_law.check,
+            LawCheckView::NotHeld {
+                country: "IE".to_owned()
+            }
+        );
+        assert_eq!(
+            abroad.tax_law.detected,
+            DetectedView::Country {
+                country: "IE".to_owned(),
+                found: FoundInView::SellerCountry,
+            }
+        );
+        let mistyped = view(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "Deutschland")]);
+        assert_eq!(mistyped.tax_law.check, LawCheckView::NotACountry);
+        assert_eq!(
+            mistyped.tax_law.detected,
+            DetectedView::NotACountry {
+                code: "Deutschland".to_owned()
+            }
+        );
+        assert_eq!(
+            mistyped
+                .tax_law
+                .countries
+                .iter()
+                .map(|each| (each.country.as_str(), each.held))
+                .collect::<Vec<_>>(),
+            vec![("AT", false), ("CH", false), ("DE", true), ("FR", false)]
+        );
+    }
+
+    /// The tax law chosen decides what the law asks of a draft, whatever was
+    /// found in it.
+    ///
+    /// | Draft                 | Chosen     | Checked | The delivery date     |
+    /// |-----------------------|------------|---------|-----------------------|
+    /// | seller in Austria     | automatic  | none    | not shown             |
+    /// | the same              | Germany    | Germany | missing by law        |
+    /// | seller in Germany     | unchecked  | none    | not shown             |
+    #[test]
+    fn the_tax_law_chosen_decides_what_the_law_asks() {
+        let shown_with = |country: &str, choice: TaxLawChoice| {
+            let mut draft = held(vec![entry(bt::SELLER_COUNTRY_CODE, &[], country)]);
+            assert!(draft.check_by(choice) || choice == TaxLawChoice::Automatic);
+            InvoiceDraft::of(ID, &draft, &Converted::Failed)
+        };
+        let delivery = |draft: &InvoiceDraft| {
+            draft
+                .slots
+                .iter()
+                .find(|slot| slot.number == bt::ACTUAL_DELIVERY_DATE)
+                .map(|slot| slot.problems.clone())
+        };
+        let austrian = shown_with("AT", TaxLawChoice::Automatic);
+        assert_eq!(delivery(&austrian), None);
+        let chosen = shown_with("AT", TaxLawChoice::Country("DE"));
+        assert_eq!(delivery(&chosen), Some(vec![ProblemKindView::MissingByLaw]));
+        assert_eq!(
+            chosen.tax_law.choice,
+            TaxLawChoiceView::Country {
+                country: "DE".to_owned()
+            }
+        );
+        let unchecked = shown_with("DE", TaxLawChoice::Unchecked);
+        assert_eq!(delivery(&unchecked), None);
+        assert_eq!(unchecked.tax_law.check, LawCheckView::Unchecked);
     }
 
     /// A draft as it is shown, when the conversion was of no help.
