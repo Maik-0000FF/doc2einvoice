@@ -483,7 +483,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // A problem as an entry of the menu of the status bar.
   function problemItem(each: DraftProblem): MenuItem<ProblemTarget> {
-    const said = i18n.t(PROBLEM_KEYS[each.problem]);
+    const said =
+      'slot' in each
+        ? slotProblemText(each.slot, each.problem)
+        : i18n.t(PROBLEM_KEYS[each.problem]);
     const label =
       'slot' in each
         ? i18n.t('draft.status.fieldProblem', {
@@ -1926,6 +1929,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return `${name} (${identifier})`;
   }
 
+  // What a problem of a field says, at the field and in the status bar alike:
+  // a missing value a provision of tax law names is said by its provisions,
+  // whether the profile or the law counts it (`fieldProblems`).
+  function slotProblemText(slot: DraftSlot, problem: ProblemKindView): string {
+    return slot.demandedBy.length > 0 && (problem === 'missing' || problem === 'missingByLaw')
+      ? slot.demandedBy.map(lawText).join(' ')
+      : i18n.t(PROBLEM_KEYS[problem]);
+  }
+
   // The problems a field says itself: where a provision of tax law names the
   // value, its note says that it is missing, so no problem of a missing value
   // is said beside it.
@@ -2175,7 +2187,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note tone="warning">{lawText(demand)}</Note>
   {/each}
   {#each fieldProblems(slot) as problem (problem)}
-    <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
+    <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>
   {/each}
   {#if slot.adjustment !== null}
     <Note tone="warning">

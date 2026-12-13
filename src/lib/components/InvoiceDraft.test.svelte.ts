@@ -679,6 +679,16 @@ describe('InvoiceDraft and its status', () => {
     expect(status?.lawNotice).toBeUndefined();
   });
 
+  it('says a value a provision of tax law names by that provision, as its field does', async () => {
+    const source = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
+    await drawStatus([
+      { ...READ_NUMBER, entries: [], problems: ['missing'], demandedBy: [{ source, or: [] }] },
+    ]);
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
+    expect(only?.label).toContain(i18n.t('draft.field.demandedByLaw', { source }));
+    expect(only?.label).not.toContain(i18n.t('draft.problem.missing'));
+  });
+
   it('counts what a source still lacks and what is wrong apart', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing', 'blank'] }]);
     expect(status?.problems[0]?.label).toBe(

@@ -288,9 +288,10 @@ impl Asked {
     /// apart. A value both demand lacks once: it counts as missing by the
     /// profile, which is checked first, and still names the provisions. A
     /// place that holds a value the law does not take, such as one of spaces
-    /// alone, is left to the conversion, which names what is wrong with it:
-    /// it says nothing of the law, so that it says one thing. The fields of an
-    /// address are offered whatever demands them, which is no problem.
+    /// alone, is left to the conversion where it names what is wrong with
+    /// it, so that the place says one thing; where it names nothing, the law
+    /// names it as missing, so that every lock has its reason. The fields of
+    /// an address are offered whatever demands them, which is no problem.
     fn mark(&self, slots: &mut BTreeMap<Slot, DraftSlot>) {
         let lacking = |slot: &mut DraftSlot, kind: ProblemKindView| {
             if !slot.problems.contains(&kind) {
@@ -308,7 +309,10 @@ impl Asked {
         }
         for place in &self.by_law {
             let slot = slot_at(slots, place.slot.term, &place.slot.within);
-            if !slot.entries.is_empty() {
+            // A value stands and the conversion names what is wrong with it: the
+            // law adds nothing. Where it names nothing, the law says why the
+            // draft is locked, so that no lock stands without its reason.
+            if !slot.entries.is_empty() && !slot.problems.is_empty() {
                 continue;
             }
             slot.demanded_by = place
@@ -1641,7 +1645,7 @@ mod tests {
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
-    use crate::drafting::conversion::Converted;
+    use crate::drafting::conversion::{self, Converted};
     use crate::drafting::edit::{EditError, Slot};
     use crate::drafting::legal::{
         Detected, OFFERED, TaxLawChoice, law_check, legal_places, offered_places,
@@ -1780,7 +1784,6 @@ mod tests {
     /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
     /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing, once: the rule is checked first; the law still names its provision |
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
-    /// | the same, spaces as the city  | the seller's city        | yes     | nothing                | none: the conversion names the blank value |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
     /// | the same                      | the delivery date        | not shown |                      |         |
     #[test]
@@ -1861,24 +1864,54 @@ mod tests {
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
     }
 
-    /// A place the law asks for that holds spaces alone is left to the
-    /// conversion, which names the blank value: the law adds nothing to it.
+    /// A place the law asks for that holds spaces alone has a reason at it
+    /// whichever way: the blank value where the conversion names it, else
+    /// the law. So no draft is locked without a reason.
+    ///
+    /// | Conversion                    | The place of spaces alone          |
+    /// |-------------------------------|------------------------------------|
+    /// | names the blank value         | that problem alone, no provision   |
+    /// | names nothing there           | missing by law, with its provision |
     #[test]
-    fn a_blank_value_the_law_asks_for_is_not_missing_by_law() {
-        let blank = InvoiceDraft::of(
+    fn a_blank_value_the_law_asks_for_is_named_once_and_never_without_a_reason() {
+        let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")];
+        let lacking: Vec<u16> = legal_places(
+            &entries,
+            law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
+        )
+        .iter()
+        .map(|place| place.slot.term)
+        .collect();
+        assert!(!lacking.is_empty());
+        entries.extend(lacking.iter().map(|term| entry(*term, &[], "  ")));
+        let blank = held(entries);
+        let converted = InvoiceDraft::of(
             ID,
-            &held(vec![
-                entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
-                entry(bt::SELLER_CITY, &[], "  "),
-            ]),
-            &Converted::Failed,
+            &blank,
+            &conversion::convert(&blank.draft, blank.profile),
         );
-        let city = blank
-            .slots
-            .iter()
-            .find(|slot| slot.number == bt::SELLER_CITY);
-        assert_eq!(city.map(|slot| slot.demanded_by.len()), Some(0));
-        assert_eq!(city.map(|slot| slot.problems.clone()), Some(vec![]));
+        let failed = InvoiceDraft::of(ID, &blank, &Converted::Failed);
+        assert_ne!(converted.conversion, ConversionKind::Complete);
+        for term in lacking {
+            let at = |view: &InvoiceDraft| {
+                view.slots
+                    .iter()
+                    .find(|slot| slot.number == term)
+                    .map(|slot| (slot.demanded_by.is_empty(), slot.problems.clone()))
+            };
+            let (unnamed, problems) = at(&converted).unwrap_or_default();
+            assert!(!problems.is_empty(), "BT-{term} locks without a reason");
+            assert_eq!(
+                unnamed,
+                !problems.contains(&ProblemKindView::MissingByLaw),
+                "BT-{term}"
+            );
+            assert_eq!(
+                at(&failed).map(|(_, problems)| problems),
+                Some(vec![ProblemKindView::MissingByLaw]),
+                "BT-{term}"
+            );
+        }
     }
 
     /// The tax law of a draft as the view names it: which is checked, what
