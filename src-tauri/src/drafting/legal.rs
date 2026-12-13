@@ -227,20 +227,42 @@ fn vat_country(entry: &Entry) -> Option<String> {
     looks_like.then(|| (*country).to_owned())
 }
 
-/// The country of the seller (BT-40), where a code of a country stands there,
-/// compared as the rules compare codes.
+/// What the country of the seller (BT-40) says, as it was given without the
+/// space around it: one value, where every value that gives one is the same
+/// code. Values that differ say nothing, as taking the first would decide
+/// the tax law at random; the conversion names them as a conflict.
+///
+/// | Country of the seller       | Says                                 |
+/// |-----------------------------|--------------------------------------|
+/// | `DE`; ` de `                | `DE`; `de`                           |
+/// | `DE` and ` de `             | `DE`: the same code twice            |
+/// | `DE` and `AT`, `XX` and `DE` | nothing: they differ                |
+/// | empty and `DE`              | `DE`: an empty value says nothing    |
+/// | `Deutschland`               | `Deutschland`                        |
+/// | empty, none                 | nothing                              |
+fn seller_written(entries: &[Entry]) -> Option<String> {
+    let mut given = entries
+        .iter()
+        .filter(|entry| entry.term == bt::SELLER_COUNTRY_CODE && gives(entry));
+    let first = given.next()?;
+    let written = code(first);
+    given
+        .all(|entry| code(entry) == written)
+        .then(|| first.text.trim().to_owned())
+}
+
+/// The country of the seller (BT-40), where it says a code of a country
+/// ([`seller_written`]), compared as the rules compare codes.
 ///
 /// | Country of the seller | Code    |
 /// |-----------------------|---------|
 /// | `DE`, ` de `          | `DE`    |
+/// | `DE` and `AT`         | none    |
 /// | `XX`, `Deutschland`   | none    |
 /// | empty, none           | none    |
 #[must_use]
 pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
-    let written = entries
-        .iter()
-        .find(|entry| entry.term == bt::SELLER_COUNTRY_CODE && gives(entry))
-        .map(code)?;
+    let written = seller_written(entries)?.to_uppercase();
     COUNTRY_CODES
         .iter()
         .copied()
@@ -265,6 +287,8 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// | none           | none           | `XI123456789`  | `XI`, as at the seller's country |
 /// | none           | `XX`           | `DE123456789`  | `DE`, by the VAT identifier    |
 /// | none           | `XX`, ` Deutschland ` | none, `QQ1` | no code of a country, named as it stands, without the space around it |
+/// | none           | `DE` and `AT`  | `DE123456789`  | `DE`, by the VAT identifier: the countries differ |
+/// | none           | `XX` and `DE`  | none           | nothing: the countries differ  |
 /// | none           | none           | none           | nothing                        |
 #[must_use]
 pub fn detected(entries: &[Entry]) -> Detected {
@@ -277,9 +301,9 @@ pub fn detected(entries: &[Entry]) -> Detected {
     if let Some(country) = by_vat(bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER) {
         return Detected::Country(country, FoundIn::TaxRepresentativeVatIdentifier);
     }
-    // What stands as the country of the seller, as it was given: compared as
-    // a code, but named, where it is none, as it stands.
-    let seller = first(bt::SELLER_COUNTRY_CODE).map(|entry| entry.text.trim().to_owned());
+    // What the country of the seller says, as it was given: compared as a
+    // code, but named, where it is none, as it stands.
+    let seller = seller_written(entries);
     if let Some(country) = seller_country(entries) {
         return Detected::Country(country.to_owned(), FoundIn::SellerCountry);
     }
@@ -1087,6 +1111,23 @@ mod tests {
         assert_eq!(of("Deutschland"), None);
         assert_eq!(of("  "), None);
         assert_eq!(seller_country(&[]), None);
+        let both = |first: &str, second: &str| {
+            vec![
+                value(bt::SELLER_COUNTRY_CODE, first),
+                value(bt::SELLER_COUNTRY_CODE, second),
+            ]
+        };
+        assert_eq!(seller_country(&both("DE", " de ")), Some("DE"));
+        assert_eq!(seller_country(&both("  ", "DE")), Some("DE"));
+        assert_eq!(seller_country(&both("DE", "AT")), None);
+        assert_eq!(seller_country(&both("XX", "DE")), None);
+        let mut with_vat = both("DE", "AT");
+        with_vat.push(value(bt::SELLER_VAT_IDENTIFIER, "DE123456789"));
+        assert_eq!(
+            detected(&with_vat),
+            Detected::Country("DE".to_owned(), FoundIn::SellerVatIdentifier)
+        );
+        assert_eq!(detected(&both("XX", "DE")), Detected::Nothing);
     }
 
     #[test]

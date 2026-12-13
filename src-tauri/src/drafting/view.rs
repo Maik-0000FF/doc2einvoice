@@ -13,9 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, DataType, Entry, GROUPS, Location, Occurrence, Origin,
-    ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id, stands_at,
-    term_by_number,
+    Adjustment, AdjustmentReason, COUNTRY_CODES, DataType, Entry, GROUPS, Location, Occurrence,
+    Origin, ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id,
+    stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
@@ -897,6 +897,8 @@ pub enum EditRefusal {
     /// The tax law chosen is that of a country whose law the program does
     /// not hold.
     LawNotHeld,
+    /// The tax law chosen names no code of a country.
+    NotACountry,
     /// The change failed for a reason that lies in the program: the work
     /// ended without an answer.
     Internal,
@@ -1138,14 +1140,29 @@ pub enum TaxLawChoiceView {
 }
 
 impl TaxLawChoiceView {
-    /// The choice this names; none for a country whose law the program does
-    /// not hold, which cannot be chosen.
-    #[must_use]
-    pub fn chosen(&self) -> Option<TaxLawChoice> {
+    /// The choice this names, or why it cannot be chosen.
+    ///
+    /// | Named                        | Chosen                          |
+    /// |------------------------------|---------------------------------|
+    /// | automatic, unchecked         | that                            |
+    /// | `DE`, ` de `                 | the law of Germany              |
+    /// | `AT`                         | refused: its law is not held    |
+    /// | `XX`, empty, `Deutschland`   | refused: no code of a country   |
+    ///
+    /// # Errors
+    ///
+    /// The refusal that says why the country named cannot be chosen.
+    pub fn chosen(&self) -> Result<TaxLawChoice, EditRefusal> {
         match self {
-            Self::Automatic => Some(TaxLawChoice::Automatic),
-            Self::Country { country } => TaxLawChoice::country(country),
-            Self::Unchecked => Some(TaxLawChoice::Unchecked),
+            Self::Automatic => Ok(TaxLawChoice::Automatic),
+            Self::Country { country } => TaxLawChoice::country(country).ok_or_else(|| {
+                if COUNTRY_CODES.contains(&country.trim().to_uppercase().as_str()) {
+                    EditRefusal::LawNotHeld
+                } else {
+                    EditRefusal::NotACountry
+                }
+            }),
+            Self::Unchecked => Ok(TaxLawChoice::Unchecked),
         }
     }
 }
@@ -1933,6 +1950,32 @@ mod tests {
                 at(&failed).map(|(_, problems)| problems),
                 Some(vec![ProblemKindView::MissingByLaw]),
                 "BT-{term}"
+            );
+        }
+    }
+
+    // The table of TaxLawChoiceView::chosen, row by row.
+    #[test]
+    fn a_tax_law_named_is_chosen_or_refused_as_its_table_says() {
+        let country = |code: &str| TaxLawChoiceView::Country {
+            country: code.to_owned(),
+        };
+        assert_eq!(
+            TaxLawChoiceView::Automatic.chosen(),
+            Ok(TaxLawChoice::Automatic)
+        );
+        assert_eq!(
+            TaxLawChoiceView::Unchecked.chosen(),
+            Ok(TaxLawChoice::Unchecked)
+        );
+        assert_eq!(country("DE").chosen(), Ok(TaxLawChoice::Country("DE")));
+        assert_eq!(country(" de ").chosen(), Ok(TaxLawChoice::Country("DE")));
+        assert_eq!(country("AT").chosen(), Err(EditRefusal::LawNotHeld));
+        for code in ["XX", "", "Deutschland"] {
+            assert_eq!(
+                country(code).chosen(),
+                Err(EditRefusal::NotACountry),
+                "{code}"
             );
         }
     }

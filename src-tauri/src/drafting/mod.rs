@@ -174,22 +174,23 @@ pub fn change_profile(session: &DraftSession, id: DocumentId, profile: Profile) 
 /// | Choice                                   | Answer                     |
 /// |------------------------------------------|----------------------------|
 /// | one that can be chosen, the draft held   | changed: the draft as now  |
-/// | none: a country whose law is not held    | refused: the law is not held; nothing changed |
+/// | refused: a country whose law is not held, or no code of a country | refused for that reason; nothing changed |
 /// | anything, the draft not held             | closed                     |
 #[must_use]
 pub fn change_tax_law(
     session: &DraftSession,
     id: DocumentId,
-    tax_law: Option<TaxLawChoice>,
+    tax_law: Result<TaxLawChoice, EditRefusal>,
 ) -> EditOutcome {
-    let Some(tax_law) = tax_law else {
-        return if session.standing(id).is_some() {
-            EditOutcome::Refused {
-                refusal: EditRefusal::LawNotHeld,
-            }
-        } else {
-            EditOutcome::Closed
-        };
+    let tax_law = match tax_law {
+        Ok(tax_law) => tax_law,
+        Err(refusal) => {
+            return if session.standing(id).is_some() {
+                EditOutcome::Refused { refusal }
+            } else {
+                EditOutcome::Closed
+            };
+        }
     };
     let changed = session.change(id, |held| {
         held.check_by(tax_law);
@@ -285,6 +286,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         added,
         profile,
         tax_law,
+        tax_law_unread,
     } = saved;
     let document = document::of_bytes(file_name, pdf)?;
     let on_a_page = |entry: &doc2einvoice_model::Entry| {
@@ -324,6 +326,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.added = added;
     held.profile = profile;
     held.tax_law = tax_law;
+    held.tax_law_unread = tax_law_unread;
     held.saved_as = Some(path.to_path_buf());
     held.saved_stamp = file::stamp_holding(path, bytes);
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
@@ -394,6 +397,7 @@ pub fn saved_of(held: &Held) -> Saved {
         added: held.added.clone(),
         profile: held.profile,
         tax_law: held.tax_law,
+        tax_law_unread: held.tax_law_unread.clone(),
     }
 }
 
@@ -788,12 +792,12 @@ mod tests {
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         };
 
-        let chosen = change_tax_law(&session, id, Some(TaxLawChoice::Unchecked));
-        let same = change_tax_law(&session, id, Some(TaxLawChoice::Unchecked));
+        let chosen = change_tax_law(&session, id, Ok(TaxLawChoice::Unchecked));
+        let same = change_tax_law(&session, id, Ok(TaxLawChoice::Unchecked));
         assert_eq!(revision_of(&chosen), Some(1));
         assert_eq!(revision_of(&same), Some(1));
         assert_eq!(
-            change_tax_law(&session, id, None),
+            change_tax_law(&session, id, Err(EditRefusal::LawNotHeld)),
             EditOutcome::Refused {
                 refusal: EditRefusal::LawNotHeld
             }
@@ -803,9 +807,12 @@ mod tests {
             Some((1, TaxLawChoice::Unchecked))
         );
         session.let_go(id);
-        assert_eq!(change_tax_law(&session, id, None), EditOutcome::Closed);
         assert_eq!(
-            change_tax_law(&session, id, Some(TaxLawChoice::Automatic)),
+            change_tax_law(&session, id, Err(EditRefusal::NotACountry)),
+            EditOutcome::Closed
+        );
+        assert_eq!(
+            change_tax_law(&session, id, Ok(TaxLawChoice::Automatic)),
             EditOutcome::Closed
         );
         Ok(())
@@ -1079,6 +1086,7 @@ mod tests {
             added: std::collections::BTreeSet::new(),
             profile: Profile::En16931,
             tax_law: super::legal::TaxLawChoice::Automatic,
+            tax_law_unread: None,
         })?;
         let path = written(&directory, "invoice.d2e", &bytes)?;
         assert_eq!(

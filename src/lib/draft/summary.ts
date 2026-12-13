@@ -159,6 +159,8 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.readThere' };
     case 'lawNotHeld':
       return { name: 'draft.edit.refusal.lawNotHeld' };
+    case 'notACountry':
+      return { name: 'draft.edit.refusal.notACountry' };
     case 'internal':
       return { name: 'draft.edit.refusal.internal' };
   }
@@ -241,6 +243,36 @@ const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
   taxRepresentativeVatIdentifier: 'draft.taxLaw.differsByRepresentative',
 };
 
+// What the status bar says beside a law chosen by hand that the draft
+// disagrees with: the country found elsewhere, or the seller's country that
+// is no code, which the choice does not mend.
+function chosenMessage(
+  law: TaxLawView,
+  chosen: string,
+  countryName: (code: string) => string,
+): Message | undefined {
+  const { choice, detected } = law;
+  if (choice.kind !== 'country') {
+    return undefined;
+  }
+  switch (detected.kind) {
+    case 'country':
+      return detected.country === chosen
+        ? undefined
+        : {
+            name: DIFFERS_KEYS[detected.found],
+            values: { chosen: countryName(chosen), detected: countryName(detected.country) },
+          };
+    case 'notACountry':
+      return {
+        name: 'draft.taxLaw.chosenNotACountry',
+        values: { chosen: countryName(chosen), code: detected.code },
+      };
+    case 'nothing':
+      return undefined;
+  }
+}
+
 /**
  * The text the status bar shows of the tax law of a draft, where there is
  * anything to say: a draft checked against no tax law may lack what one
@@ -255,7 +287,7 @@ const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
  * | `DE`                | `DE`       | `DE`, nothing   | none                                 |
  * | `DE`                | `DE`       | `AT`            | `DE` chosen, and where `AT` was found: |
  * |                     |            |                 | the seller's country or a VAT identifier |
- * | `DE`                | `DE`       | `XX`, no code   | none: no country is named            |
+ * | `DE`                | `DE`       | `XX`, no code   | `DE` chosen, `XX` is no country code |
  * | none: so chosen     | unchecked  | anything        | tax law is not checked               |
  * | none: no country    | automatic  | nothing         | none detected, choose one            |
  * | none: no code       | automatic  | `XX`            | that it is no code, with what stands |
@@ -271,14 +303,7 @@ export function taxLawMessage(
   const { check, detected } = law;
   switch (check.kind) {
     case 'checked':
-      return law.choice.kind === 'country' &&
-        detected.kind === 'country' &&
-        detected.country !== check.country
-        ? {
-            name: DIFFERS_KEYS[detected.found],
-            values: { chosen: countryName(check.country), detected: countryName(detected.country) },
-          }
-        : undefined;
+      return chosenMessage(law, check.country, countryName);
     case 'unchecked':
       return { name: 'draft.taxLaw.unchecked' };
     case 'noCountry':

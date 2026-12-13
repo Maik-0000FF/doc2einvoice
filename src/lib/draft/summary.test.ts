@@ -500,13 +500,16 @@ describe('the tax law of a draft', () => {
   const CHOSEN_DE: TaxLawView['choice'] = { kind: 'country', country: 'DE' };
   const AUTOMATIC: TaxLawView['choice'] = { kind: 'automatic' };
 
-  it('says nothing where the law checked is that the draft names, or none is named', () => {
+  it('says nothing where the law checked agrees with the draft, and names a seller code that is none beside a chosen law', () => {
     expect(taxLawMessage(law(AUTOMATIC, found('DE'), GERMANY), name, MENU)).toBeUndefined();
     expect(taxLawMessage(law(CHOSEN_DE, found('DE'), GERMANY), name, MENU)).toBeUndefined();
     expect(taxLawMessage(law(CHOSEN_DE, { kind: 'nothing' }, GERMANY), name, MENU)).toBeUndefined();
     expect(
       taxLawMessage(law(CHOSEN_DE, { kind: 'notACountry', code: 'XX' }, GERMANY), name, MENU),
-    ).toBeUndefined();
+    ).toEqual({
+      name: 'draft.taxLaw.chosenNotACountry',
+      values: { chosen: 'country DE', code: 'XX' },
+    });
   });
 
   it('says that a law chosen differs from the country found, and where it was found', () => {
