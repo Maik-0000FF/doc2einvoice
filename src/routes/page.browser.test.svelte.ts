@@ -141,6 +141,12 @@ function draftOf(
     unsaved,
     savedName,
     readOnly: false,
+    taxLaw: {
+      choice: { kind: 'automatic' },
+      detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      check: { kind: 'checked', country: 'DE' },
+      countries: [{ country: 'DE', held: true }],
+    },
   };
 }
 

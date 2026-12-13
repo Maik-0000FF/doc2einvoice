@@ -92,10 +92,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takes,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
-  import { type DraftStatus, problemsOf, type ProblemTarget } from '#lib/draft/problems.ts';
+  import {
+    countBySource,
+    type DraftProblem,
+    type DraftStatus,
+    PROBLEM_SOURCE_KEYS,
+    PROBLEM_SOURCES,
+    type ProblemSource,
+    problemsOf,
+    type ProblemTarget,
+    type SourceProblems,
+    sourceOf,
+  } from '#lib/draft/problems.ts';
   import {
     adjustmentMessage,
     conversionMessage,
+    taxLawMessage,
+    taxLawEntries,
+    taxLawName,
     ORIGIN_KEYS,
     pageNoteMessages,
     occurrenceNumber,
@@ -113,6 +127,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PROBLEM_KEYS,
     problemTone,
     ALL_CODES,
+    CLOSED_CODE_LISTS,
     codeListOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
@@ -130,6 +145,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
+  import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
+  import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import { isGroupIdentifier } from '#lib/i18n/translate.ts';
@@ -145,6 +162,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     removeDraftValue,
     restoreDraftValue,
     setDraftProfile,
+    setDraftTaxLaw,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
 
@@ -170,7 +188,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { Fact } from './base/facts.ts';
-  import type { MenuEntry } from './base/menu.ts';
+  import type { MenuEntry, MenuItem } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import Section from './base/Section.svelte';
   import {
@@ -195,6 +213,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard = $bindable(),
     status = $bindable(),
     additions = $bindable([]),
+    taxLaw = $bindable(),
     covered = false,
   }: {
     /**
@@ -240,6 +259,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * with the entry chosen.
      */
     additions?: readonly MenuEntry<Addition>[];
+    /**
+     * The tax law of the draft: the name of the law chosen, and the choices
+     * as the entries of a menu; none without a draft. The owner shows the
+     * menu and calls `chooseTaxLaw` with the entry chosen.
+     */
+    taxLaw?: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
     /**
      * Something stands over the draft, such as the start page: the draft is
      * not seen, and the keys of its form rest.
@@ -428,29 +453,43 @@ SPDX-License-Identifier: GPL-3.0-or-later
   };
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
-  // The problems of the draft as the entries of the menu of the status bar:
-  // a field named with where it stands, a group as its note named it.
-  const problemEntries: readonly MenuEntry<ProblemTarget>[] = $derived(
-    problemsOf(draft).map((each): MenuEntry<ProblemTarget> => {
-      const said = i18n.t(PROBLEM_KEYS[each.problem]);
-      const label =
-        'slot' in each
-          ? i18n.t('draft.status.fieldProblem', {
-              field: [nameOf(each.slot), placeOf(each.slot, groupNameOf)]
-                .filter((part) => part !== '')
-                .join(', '),
-              problem: said,
-            })
-          : groupProblemText(each.group);
+  // The problems of the draft as the menus of the status bar, one for each
+  // source that asks for any, named with its count: a field named with
+  // where it stands, a group as its note named it.
+  const draftProblems = $derived(problemsOf(draft));
+  const problemCounts = $derived(countBySource(draftProblems));
+  const problemLists: readonly SourceProblems[] = $derived(
+    PROBLEM_SOURCES.filter((source) => problemCounts[source] > 0).map((source) => {
+      const own = draftProblems.filter((each) => sourceOf(each.problem) === source);
       return {
-        kind: 'item',
-        id: each.target,
-        label,
-        icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
-        disabled: false,
+        source,
+        label: sourceCount(source, problemCounts[source]),
+        entries: own.map(problemItem),
+        wrong: own.some((each) => problemTone(each.problem) === 'danger'),
       };
     }),
   );
+
+  // A problem as an entry of the menu of the status bar.
+  function problemItem(each: DraftProblem): MenuItem<ProblemTarget> {
+    const said = i18n.t(PROBLEM_KEYS[each.problem]);
+    const label =
+      'slot' in each
+        ? i18n.t('draft.status.fieldProblem', {
+            field: [nameOf(each.slot), placeOf(each.slot, groupNameOf)]
+              .filter((part) => part !== '')
+              .join(', '),
+            problem: said,
+          })
+        : groupProblemText(each.group);
+    return {
+      kind: 'item',
+      id: each.target,
+      label,
+      icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
+      disabled: false,
+    };
+  }
 
   // The profile the user chose and the core has not answered yet. It is
   // shown at once: a choice that waited for its answer would jump back to
@@ -1247,14 +1286,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? undefined
         : {
             text: messageText(conversionMessage(draft)),
-            problems: problemEntries,
-            missing: problemsOf(draft).filter((each) => problemTone(each.problem) === 'warning')
-              .length,
-            errors: problemsOf(draft).filter((each) => problemTone(each.problem) === 'danger')
-              .length,
+            problems: problemLists,
+            missing: draftProblems.filter((each) => problemTone(each.problem) === 'warning').length,
+            errors: draftProblems.filter((each) => problemTone(each.problem) === 'danger').length,
+            lawNotice: lawNotice(draft),
             conversion: draft.conversion,
           };
   });
+
+  // A source of problems named with how many it asks to be solved.
+  function sourceCount(source: ProblemSource, count: number): string {
+    return i18n.t('app.problemsOfSource', { source: i18n.t(PROBLEM_SOURCE_KEYS[source]), count });
+  }
+
+  // Why no tax law is checked for the draft, where none is; a country is
+  // named as the suggestions of its field name it.
+  function lawNotice(of: InvoiceDraftData): string | undefined {
+    const message = taxLawMessage(of.taxLaw, countryName);
+    return message === undefined ? undefined : messageText(message);
+  }
 
   /**
    * Leads to where a problem of the status bar stands.
@@ -1346,6 +1396,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     openName = draft?.savedName ?? draft?.fileName;
     unsaved = draft?.unsaved ?? false;
     standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
+    taxLaw = draft === undefined ? undefined : taxLawMenu(draft.taxLaw);
   });
 
   /**
@@ -1547,6 +1598,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** Checks the draft against another tax law; not while there is none. */
+  export function chooseTaxLaw(choice: TaxLawChoiceView): void {
+    if (draft !== undefined) {
+      void change(WHOLE_DRAFT, (draftId) => setDraftTaxLaw(draftId, choice));
+    }
+  }
+
   /** Shows the PDF beside the form, or hides it. */
   export function togglePdf(): void {
     if (draft === undefined) {
@@ -1691,6 +1749,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function messageText(message: Message): string {
     return i18n.t(message.name, message.values);
+  }
+
+  // A text that is a message, or already a name, such as that of a country.
+  function textOf(text: Message | string): string {
+    return typeof text === 'string' ? text : messageText(text);
+  }
+
+  // A country named in the language shown, as the suggestions of its field
+  // name it.
+  function countryName(code: string): string {
+    return i18n.systemCodeName('country', code);
+  }
+
+  // The menu of the tax law: the law chosen on its button, and each choice
+  // as an entry, a line before the countries and before no check.
+  function taxLawMenu(law: TaxLawView): {
+    label: string;
+    entries: MenuEntry<TaxLawChoiceView>[];
+  } {
+    return {
+      label: textOf(taxLawName(law, countryName)),
+      entries: taxLawEntries(law, countryName).flatMap((each): MenuEntry<TaxLawChoiceView>[] => {
+        const item: MenuEntry<TaxLawChoiceView> = {
+          kind: 'item',
+          id: each.choice,
+          label: textOf(each.label),
+          disabled: !each.available,
+          check: 'radio',
+          checked: each.chosen,
+          note: each.note === undefined ? undefined : messageText(each.note),
+        };
+        return each.parted ? [{ kind: 'separator' }, item] : [item];
+      }),
+    };
   }
 
   // The term of a row as assistive technology names it: identifier, name and
@@ -1869,6 +1961,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       i18n.notation,
       i18n.notationChosen,
       list === undefined ? undefined : ALL_CODES[list],
+      list !== undefined && CLOSED_CODE_LISTS.has(list),
     );
   }
 

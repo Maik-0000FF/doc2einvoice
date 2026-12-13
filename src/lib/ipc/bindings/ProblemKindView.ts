@@ -5,4 +5,4 @@
  * kind the conversion knows is named here: one it gains is settled here
  * before the program builds again.
  */
-export type ProblemKindView = "missing" | "conflict" | "blank" | "notADate" | "notANumber" | "tooManyDecimals" | "negativePrice" | "baseQuantityNotPositive" | "lineSignsDisagree" | "totalsDoNotAddUp" | "unknownCode" | "schemeMissing" | "schemeNotAllowed" | "schemeBlank" | "schemeVersionNotAllowed" | "givenByProfile" | "bothVatPoints" | "unknownTerm" | "misplaced" | "gap" | "notSupported" | "notTakenUp" | "unfinished";
+export type ProblemKindView = "missing" | "missingByLaw" | "conflict" | "blank" | "notADate" | "notANumber" | "tooManyDecimals" | "negativePrice" | "baseQuantityNotPositive" | "lineSignsDisagree" | "totalsDoNotAddUp" | "unknownCode" | "schemeMissing" | "schemeNotAllowed" | "schemeBlank" | "schemeVersionNotAllowed" | "givenByProfile" | "bothVatPoints" | "unknownTerm" | "misplaced" | "gap" | "notSupported" | "notTakenUp" | "unfinished";

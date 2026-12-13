@@ -7,6 +7,7 @@
 // form, then those of the groups, as the conversion found them.
 
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
@@ -25,17 +26,79 @@ export type ProblemTarget =
   | { readonly kind: 'group'; readonly index: number };
 
 /**
+ * The problems one source asks to be solved, as the status bar lists them:
+ * named with their count, as the entries of a menu that leads to each.
+ */
+export interface SourceProblems {
+  readonly source: ProblemSource;
+  readonly label: string;
+  readonly entries: readonly MenuEntry<ProblemTarget>[];
+  /** Whether one of them is a value that is wrong, not one still lacking. */
+  readonly wrong: boolean;
+}
+
+/**
  * What the status bar says of a draft: the state of the invoice in words,
- * and its problems as the entries of a menu that leads to each.
+ * and its problems, a list for each source that asks for any, in the order
+ * of `PROBLEM_SOURCES`.
  */
 export interface DraftStatus {
   readonly text: string;
-  readonly problems: readonly MenuEntry<ProblemTarget>[];
+  readonly problems: readonly SourceProblems[];
   /** How many of them are values still lacking, and how many are wrong. */
   readonly missing: number;
   readonly errors: number;
+  /** Why no tax law is checked for the draft, where none is. */
+  readonly lawNotice: string | undefined;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */
   readonly conversion: ConversionKind;
+}
+
+/**
+ * What asks for a problem to be solved: the standard of the e-invoice, by the
+ * profile of the draft, or the tax law of the seller's country. The core tells
+ * them apart by the kind of the problem; the interface only groups them.
+ */
+export type ProblemSource = 'standard' | 'taxLaw';
+
+/** The sources in the order they are listed: the standard first, as the form asks for it first. */
+export const PROBLEM_SOURCES: readonly ProblemSource[] = ['standard', 'taxLaw'];
+
+/** The name of each source, as the status bar heads its problems with it. */
+export const PROBLEM_SOURCE_KEYS: Readonly<Record<ProblemSource, MessageKey>> = {
+  standard: 'draft.problemSource.standard',
+  taxLaw: 'draft.problemSource.taxLaw',
+};
+
+/**
+ * The source of a problem.
+ *
+ * | Problem                              | Source   |
+ * | ------------------------------------ | -------- |
+ * | a value tax law asks for is missing  | tax law  |
+ * | any other                            | standard |
+ */
+export function sourceOf(kind: ProblemKindView): ProblemSource {
+  return kind === 'missingByLaw' ? 'taxLaw' : 'standard';
+}
+
+/**
+ * How many problems each source asks to be solved.
+ *
+ * | Problems                         | Counted                        |
+ * | -------------------------------- | ------------------------------ |
+ * | none                             | none of either                 |
+ * | of the standard only             | those, none of tax law         |
+ * | of both, of fields and of groups | each by its source             |
+ */
+export function countBySource(
+  problems: readonly DraftProblem[],
+): Readonly<Record<ProblemSource, number>> {
+  const counts: Record<ProblemSource, number> = { standard: 0, taxLaw: 0 };
+  for (const each of problems) {
+    counts[sourceOf(each.problem)] += 1;
+  }
+  return counts;
 }
 
 /** The tone of the status bar of a draft. */

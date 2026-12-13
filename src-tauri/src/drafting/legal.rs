@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The places at which the tax law of the seller's country demands a value
-//! the draft lacks, after the table of that law
+//! The places at which the tax law checked for a draft demands a value the
+//! draft lacks, after the table of that law
 //! ([`doc2einvoice_validation::TAX_LAWS`]), and the places of an address
 //! the form offers whatever demands them.
 //!
 //! These places stand beside those the rules of the profile demand
 //! ([`super::demands`]): a rule of the profile says whether an invoice
 //! conforms to the standard, the law whether it is complete as an invoice.
-//! Which law holds is told by the country of the seller (BT-40); a draft
-//! that names none, or one whose law the program does not know, is asked for
-//! nothing here.
+//! Which law holds the user chooses; by default it is that of the country
+//! the draft most likely owes it to ([`detected`]). A draft checked against
+//! no law, or against one the program does not hold, is asked for nothing
+//! here.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -21,7 +22,7 @@ use doc2einvoice_model::{
 };
 use doc2einvoice_validation::{
     CATEGORY_SCOPES, LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,
-    SMALL_AMOUNT_EXCLUDED_CATEGORIES, SMALL_AMOUNT_LIMIT, SMALL_BUSINESS_PHRASES, Subject,
+    SMALL_AMOUNT_EXCLUDED_CATEGORIES, SMALL_AMOUNT_LIMIT, SMALL_BUSINESS_PHRASES, Subject, TaxLaw,
     tax_law_of,
 };
 use rust_decimal::Decimal;
@@ -68,27 +69,200 @@ pub fn offered_places() -> Vec<Slot> {
         .collect()
 }
 
-/// The places at which the law of the seller's country demands a value and
-/// none is given, in the order of the places.
+/// Which tax law the user chose for a draft. It is saved with the draft.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TaxLawChoice {
+    /// The law of the country found in the draft ([`detected`]).
+    #[default]
+    Automatic,
+    /// The law of this country, whatever the draft says; only a country
+    /// whose law the program holds can be chosen ([`TaxLawChoice::country`]).
+    Country(&'static str),
+    /// No tax law is checked; the standard is checked all the same.
+    Unchecked,
+}
+
+impl TaxLawChoice {
+    /// The choice of the law of the country `code` names, where the program
+    /// holds that law; none for any other code, which cannot be chosen.
+    ///
+    /// | Code          | Choice              |
+    /// |---------------|---------------------|
+    /// | `DE`, ` de `  | the law of Germany  |
+    /// | `AT`          | none: not held      |
+    /// | `XX`, empty   | none                |
+    #[must_use]
+    pub fn country(code: &str) -> Option<Self> {
+        tax_law_of(code).map(|law| Self::Country(law.country))
+    }
+}
+
+/// The countries the choice of a tax law lists, in their order, each with
+/// whether the program holds its law: those of the table of places, whose
+/// addresses the program can check, and of which the others follow.
+#[must_use]
+pub fn listed_countries() -> Vec<(&'static str, bool)> {
+    PLACE_TABLE_COUNTRIES
+        .iter()
+        .map(|country| (*country, tax_law_of(country).is_some()))
+        .collect()
+}
+
+/// Where the country of a draft's tax law was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundIn {
+    /// The country of the seller (BT-40), read or worked out.
+    SellerCountry,
+    /// The prefix of the seller's VAT identifier (BT-31).
+    SellerVatIdentifier,
+    /// The prefix of the VAT identifier of the seller's tax representative
+    /// (BT-63).
+    TaxRepresentativeVatIdentifier,
+}
+
+/// The country the draft most likely owes its tax law to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Detected {
+    /// This country, found there.
+    Country(String, FoundIn),
+    /// Nothing names a country, but the country of the seller holds what is
+    /// no code of one: it is named, as it would else switch the check off
+    /// unseen.
+    NotACountry(String),
+    /// Nothing names a country.
+    Nothing,
+}
+
+/// The prefixes of a VAT identifier that are no code of their country, with
+/// that country: Greece writes `EL`, Northern Ireland `XI`.
+const VAT_PREFIX_COUNTRIES: [(&str, &str); 2] = [("EL", "GR"), ("XI", "GB")];
+
+/// The letters of a VAT identifier that name its country.
+const VAT_PREFIX_LENGTH: usize = 2;
+
+/// The country a VAT identifier names by its prefix, if it names one.
+fn vat_country(entry: &Entry) -> Option<String> {
+    let prefix: String = code(entry).chars().take(VAT_PREFIX_LENGTH).collect();
+    let country = VAT_PREFIX_COUNTRIES
+        .iter()
+        .find(|(written, _)| *written == prefix)
+        .map_or(prefix.as_str(), |(_, country)| country);
+    COUNTRY_CODES.contains(&country).then(|| country.to_owned())
+}
+
+/// The country a draft most likely owes its tax law to, by what it says,
+/// in this order: the country of the seller, the prefix of the seller's VAT
+/// identifier, that of the tax representative's. An empty value says
+/// nothing.
+///
+/// | BT-40          | BT-31          | BT-63          | Detected                       |
+/// |----------------|----------------|----------------|--------------------------------|
+/// | `DE`, ` de `   | anything       | anything       | `DE`, by the seller's country  |
+/// | `IE`           | `DE123456789`  |                | `IE`: the country comes first  |
+/// | none, empty    | `DE123456789`  | anything       | `DE`, by the VAT identifier    |
+/// | none           | `EL123456789`  |                | `GR`                           |
+/// | none           | `XI123456789`  |                | `GB`                           |
+/// | none           | `123456789`, `D` | `ATU12345678` | `AT`, by the representative   |
+/// | `XX`           | `DE123456789`  |                | `DE`, by the VAT identifier    |
+/// | `XX`, `Deutschland` | none, `QQ1` | none          | no code of a country, named in capitals |
+/// | none           | none           | none           | nothing                        |
+#[must_use]
+pub fn detected(entries: &[Entry]) -> Detected {
+    let first = |term: u16| {
+        entries
+            .iter()
+            .find(|entry| entry.term == term && gives(entry))
+    };
+    let seller = first(bt::SELLER_COUNTRY_CODE).map(code);
+    if let Some(country) = seller
+        .as_ref()
+        .filter(|country| COUNTRY_CODES.contains(&country.as_str()))
+    {
+        return Detected::Country(country.clone(), FoundIn::SellerCountry);
+    }
+    let by_vat = [
+        (bt::SELLER_VAT_IDENTIFIER, FoundIn::SellerVatIdentifier),
+        (
+            bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
+            FoundIn::TaxRepresentativeVatIdentifier,
+        ),
+    ]
+    .into_iter()
+    .find_map(|(term, found)| {
+        first(term)
+            .and_then(vat_country)
+            .map(|country| (country, found))
+    });
+    match (by_vat, seller) {
+        (Some((country, found)), _) => Detected::Country(country, found),
+        (None, Some(written)) => Detected::NotACountry(written),
+        (None, None) => Detected::Nothing,
+    }
+}
+
+/// Whether the tax law of a country is checked for a draft, and if it is
+/// not, why: what is not checked is never passed over in silence.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LawCheck {
+    /// The law of this country is checked.
+    Checked(&'static TaxLaw),
+    /// The user chose to check none.
+    Unchecked,
+    /// Chosen automatically, and nothing names a country.
+    #[default]
+    NoCountry,
+    /// Chosen automatically, and the country of the seller is no code of a
+    /// country ([`Detected::NotACountry`]).
+    NotACountry,
+    /// Chosen automatically, and the country found is one whose law the
+    /// program does not hold.
+    NotHeld,
+}
+
+/// Which tax law is checked for a draft, by the choice of the user and what
+/// was found in the draft.
+///
+/// | Choice     | Detected            | Checked                       |
+/// |------------|---------------------|-------------------------------|
+/// | automatic  | `DE`                | the law of Germany            |
+/// | automatic  | `AT`, `IE`          | none: its law is not held     |
+/// | automatic  | no code of a country | none: no code of a country   |
+/// | automatic  | nothing             | none: no country              |
+/// | `DE`       | anything            | the law of Germany            |
+/// | unchecked  | anything            | none: so chosen               |
+#[must_use]
+pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
+    let chosen = match choice {
+        TaxLawChoice::Unchecked => return LawCheck::Unchecked,
+        TaxLawChoice::Country(country) => tax_law_of(country),
+        TaxLawChoice::Automatic => match detected {
+            Detected::Country(country, _) => match tax_law_of(country) {
+                Some(law) => Some(law),
+                None => return LawCheck::NotHeld,
+            },
+            Detected::NotACountry(_) => return LawCheck::NotACountry,
+            Detected::Nothing => return LawCheck::NoCountry,
+        },
+    };
+    chosen.map_or(LawCheck::NoCountry, LawCheck::Checked)
+}
+
+/// The places at which the law checked demands a value and none is given,
+/// in the order of the places.
 ///
 /// | Draft                                              | Places                         |
 /// |----------------------------------------------------|--------------------------------|
-/// | no country of the seller                           | none: no law is known to hold  |
-/// | a country whose law the program does not know      | none                           |
-/// | `DE`, nothing else                                 | the seller's and the buyer's address line, post code and city, the seller's VAT identifier, the delivery date |
-/// | `DE`, a value at a demanded place                  | not that place                 |
-/// | `DE`, an empty value at a demanded place           | that place still: an empty value gives nothing |
-/// | `DE`, the tax number given                         | not the VAT identifier: either meets the provision |
-/// | `DE`, the tax number set empty                     | the VAT identifier still       |
-/// | `DE`, a period of the invoice, or of any line      | not the delivery date          |
-/// | `DE`, a relief holds ([`holds`])                   | not the places it frees        |
+/// | no law checked                                     | none                           |
+/// | Germany, nothing else                              | the seller's and the buyer's address line, post code and city, the seller's VAT identifier, the delivery date |
+/// | Germany, a value at a demanded place               | not that place                 |
+/// | Germany, an empty value at a demanded place        | that place still: an empty value gives nothing |
+/// | Germany, the tax number given                      | not the VAT identifier: either meets the provision |
+/// | Germany, the tax number set empty                  | the VAT identifier still       |
+/// | Germany, a period of the invoice, or of any line   | not the delivery date          |
+/// | Germany, a relief holds ([`holds`])                | not the places it frees        |
 #[must_use]
-pub fn legal_places(entries: &[Entry]) -> Vec<LegalPlace> {
-    let law = entries
-        .iter()
-        .find(|entry| entry.term == bt::SELLER_COUNTRY_CODE)
-        .and_then(|country| tax_law_of(&country.text));
-    let Some(law) = law else {
+pub fn legal_places(entries: &[Entry], check: LawCheck) -> Vec<LegalPlace> {
+    let LawCheck::Checked(law) = check else {
         return Vec::new();
     };
     let mut places: BTreeMap<Slot, Vec<&'static LegalDuty>> = BTreeMap::new();
@@ -272,9 +446,12 @@ fn names(text: &str, phrase: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use doc2einvoice_model::{Entry, Occurrence, Origin, bg, bt};
-    use doc2einvoice_validation::{Relief, Subject};
+    use doc2einvoice_validation::{Relief, Subject, tax_law_of};
 
-    use super::{OFFERED, holds, legal_places, offered_places};
+    use super::{
+        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, TaxLawChoice, detected, holds, law_check,
+        legal_places, listed_countries, offered_places,
+    };
 
     fn value(term: u16, text: &str) -> Entry {
         Entry::new(term, text, Origin::User)
@@ -287,9 +464,17 @@ mod tests {
         }])
     }
 
+    /// The places the law of the country found demands of a draft.
+    fn automatic(entries: &[Entry]) -> Vec<LegalPlace> {
+        legal_places(
+            entries,
+            law_check(TaxLawChoice::Automatic, &detected(entries)),
+        )
+    }
+
     /// The terms the law demands of a draft.
     fn demanded(entries: &[Entry]) -> Vec<u16> {
-        legal_places(entries)
+        automatic(entries)
             .iter()
             .map(|place| place.slot.term)
             .collect()
@@ -357,7 +542,7 @@ mod tests {
 
     #[test]
     fn every_place_names_its_provision_and_what_may_stand_instead() {
-        let places = legal_places(&german(vec![]));
+        let places = automatic(&german(vec![]));
         assert!(places.iter().all(|place| place.demands.len() == 1));
         let demand_of = |term: u16| {
             places
@@ -557,6 +742,134 @@ mod tests {
                 "{country:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_country_detected_follows_its_table() {
+        let of = |seller: Option<&str>, vat: Option<&str>, representative: Option<&str>| {
+            let entries: Vec<Entry> = [
+                (bt::SELLER_COUNTRY_CODE, seller),
+                (bt::SELLER_VAT_IDENTIFIER, vat),
+                (bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER, representative),
+            ]
+            .into_iter()
+            .filter_map(|(term, text)| text.map(|text| value(term, text)))
+            .collect();
+            detected(&entries)
+        };
+        let found = |country: &str, found: FoundIn| Detected::Country(country.to_owned(), found);
+        let seller = FoundIn::SellerCountry;
+        let vat = FoundIn::SellerVatIdentifier;
+        let representative = FoundIn::TaxRepresentativeVatIdentifier;
+        assert_eq!(of(Some("DE"), Some("ATU1"), None), found("DE", seller));
+        assert_eq!(of(Some(" de "), None, None), found("DE", seller));
+        assert_eq!(
+            of(Some("IE"), Some("DE123456789"), None),
+            found("IE", seller)
+        );
+        assert_eq!(of(None, Some("DE123456789"), Some("AT1")), found("DE", vat));
+        assert_eq!(of(Some(" "), Some("DE123456789"), None), found("DE", vat));
+        assert_eq!(of(None, Some("EL123456789"), None), found("GR", vat));
+        assert_eq!(of(None, Some("XI123456789"), None), found("GB", vat));
+        assert_eq!(
+            of(None, Some("123456789"), Some("ATU12345678")),
+            found("AT", representative)
+        );
+        assert_eq!(
+            of(None, Some("D"), Some("ATU1")),
+            found("AT", representative)
+        );
+        assert_eq!(of(Some("XX"), Some("DE123456789"), None), found("DE", vat));
+        assert_eq!(
+            of(Some("XX"), None, None),
+            Detected::NotACountry("XX".to_owned())
+        );
+        assert_eq!(
+            of(Some("Deutschland"), Some("QQ1"), None),
+            Detected::NotACountry("DEUTSCHLAND".to_owned())
+        );
+        assert_eq!(of(None, None, None), Detected::Nothing);
+    }
+
+    #[test]
+    fn the_law_checked_follows_its_table() -> Result<(), &'static str> {
+        let germany = tax_law_of("DE").ok_or("the law of Germany is held")?;
+        let country = |code: &str| Detected::Country(code.to_owned(), FoundIn::SellerCountry);
+        let rows = [
+            (
+                TaxLawChoice::Automatic,
+                country("DE"),
+                LawCheck::Checked(germany),
+            ),
+            (TaxLawChoice::Automatic, country("AT"), LawCheck::NotHeld),
+            (TaxLawChoice::Automatic, country("IE"), LawCheck::NotHeld),
+            (
+                TaxLawChoice::Automatic,
+                Detected::NotACountry("XX".to_owned()),
+                LawCheck::NotACountry,
+            ),
+            (
+                TaxLawChoice::Automatic,
+                Detected::Nothing,
+                LawCheck::NoCountry,
+            ),
+            (
+                TaxLawChoice::Country("DE"),
+                country("AT"),
+                LawCheck::Checked(germany),
+            ),
+            (
+                TaxLawChoice::Country("DE"),
+                Detected::Nothing,
+                LawCheck::Checked(germany),
+            ),
+            (TaxLawChoice::Unchecked, country("DE"), LawCheck::Unchecked),
+        ];
+        for (choice, detected, expected) in rows {
+            assert_eq!(
+                law_check(choice, &detected),
+                expected,
+                "{choice:?}, {detected:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_country_whose_law_is_held_can_be_chosen() {
+        assert_eq!(
+            TaxLawChoice::country("DE"),
+            Some(TaxLawChoice::Country("DE"))
+        );
+        assert_eq!(
+            TaxLawChoice::country(" de "),
+            Some(TaxLawChoice::Country("DE"))
+        );
+        assert_eq!(TaxLawChoice::country("AT"), None);
+        assert_eq!(TaxLawChoice::country("XX"), None);
+        assert_eq!(TaxLawChoice::country(""), None);
+        assert_eq!(
+            listed_countries(),
+            vec![("AT", false), ("CH", false), ("DE", true), ("FR", false)]
+        );
+    }
+
+    #[test]
+    fn a_law_chosen_or_switched_off_decides_the_places() {
+        let austrian = vec![value(bt::SELLER_COUNTRY_CODE, "AT")];
+        let found = detected(&austrian);
+        assert!(legal_places(&austrian, law_check(TaxLawChoice::Automatic, &found)).is_empty());
+        assert!(
+            !legal_places(&austrian, law_check(TaxLawChoice::Country("DE"), &found)).is_empty()
+        );
+        let german = german(vec![]);
+        assert!(
+            legal_places(
+                &german,
+                law_check(TaxLawChoice::Unchecked, &detected(&german))
+            )
+            .is_empty()
+        );
     }
 
     #[test]

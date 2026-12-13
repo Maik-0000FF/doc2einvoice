@@ -58,7 +58,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
-  import { joinParts } from '#lib/i18n/format.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
@@ -71,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+  import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { checkInvoice, checkStartFile } from '#lib/ipc/check-invoice.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
@@ -116,6 +116,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   interface DraftActions {
     togglePdf: () => void;
     chooseStandard: (profile: ProfileKind) => void;
+    chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
     save: (choose: boolean) => Promise<boolean>;
@@ -139,6 +140,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
     additions: readonly MenuEntry<Addition>[];
+    taxLaw: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
   }
 
   // A check open in a tab.
@@ -162,16 +164,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** The part of the draft shown, if a draft is. */
   const shownDraft = (): DraftActions | undefined =>
     activeDraft === undefined ? undefined : (draftParts[activeDraft.id] ?? undefined);
-
-  // The counts of the status bar: values still lacking and values that are
-  // wrong, each only where there is one.
-  function problemCounts(status: DraftStatus): string {
-    const parts = [
-      status.missing > 0 ? i18n.t('app.problemsMissing', { count: status.missing }) : '',
-      status.errors > 0 ? i18n.t('app.problemsWrong', { count: status.errors }) : '',
-    ];
-    return joinParts(parts.filter((part) => part !== ''));
-  }
 
   // A file is read, or checked: counted, as several may be asked for in
   // turn, such as backups recovered one after the other.
@@ -339,6 +331,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           standard: undefined,
           status: undefined,
           additions: [],
+          taxLaw: undefined,
         });
         return;
       case 'open':
@@ -850,6 +843,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {recent}
       onrecent={openRecent}
       additions={startShown ? [] : (activeDraft?.additions ?? [])}
+      taxLaw={startShown ? undefined : activeDraft?.taxLaw}
+      ontaxlaw={(choice: TaxLawChoiceView) => {
+        shownDraft()?.chooseTaxLaw(choice);
+      }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',
@@ -914,6 +911,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 bind:standard={tab.standard}
                 bind:status={tab.status}
                 bind:additions={tab.additions}
+                bind:taxLaw={tab.taxLaw}
                 covered={startShown || tab.id !== tabs.active}
               />
             {:else}
@@ -928,8 +926,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/each}
       </div>
     </main>
-    <!-- The state of the draft seen: its problems as a menu that leads to
-         each, or, where there are none, what becomes of it. -->
+    <!-- The state of the draft seen: its problems as a menu for each source,
+         the standard and tax law, that leads to each, or, where there are
+         none, what becomes of it; then what is to say of the tax law. -->
     <!-- What saving all came to stands before what the draft shown says,
          whether a draft is shown or not. -->
     {#if barStatus !== undefined || notice !== undefined}
@@ -940,18 +939,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
         {#if status !== undefined}
           {#if status.problems.length > 0}
-            <Menu
-              label={problemCounts(status)}
-              icon={status.errors > 0 ? CircleAlert : TriangleAlert}
-              size="small"
-              hint={i18n.t('app.problemsHint')}
-              entries={status.problems}
-              onchoose={(target: ProblemTarget) => {
-                void shownDraft()?.showProblem(target);
-              }}
-            />
+            {#each status.problems as list (list.source)}
+              <Menu
+                label={list.label}
+                icon={list.wrong ? CircleAlert : TriangleAlert}
+                size="small"
+                hint={i18n.t('app.problemsHint')}
+                entries={list.entries}
+                onchoose={(target: ProblemTarget) => {
+                  void shownDraft()?.showProblem(target);
+                }}
+              />
+            {/each}
           {:else}
             <span>{status.text}</span>
+          {/if}
+          {#if status.lawNotice !== undefined}
+            <span>{status.lawNotice}</span>
           {/if}
         {/if}
       </StatusBar>

@@ -16,6 +16,7 @@ use doc2einvoice_validation::Profile;
 
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
+use super::legal::TaxLawChoice;
 use super::pages::Original;
 use super::text::PageText;
 use super::view::DraftPage;
@@ -51,8 +52,10 @@ pub struct Held {
     pub added: BTreeSet<Slot>,
     /// The profile the invoice is written for.
     pub profile: Profile,
-    /// How often the draft was changed since it was read: its values or its
-    /// profile.
+    /// The tax law the invoice is checked against, as the user chose it.
+    pub tax_law: TaxLawChoice,
+    /// How often the draft was changed since it was read: its values, its
+    /// profile or its tax law.
     pub revision: u64,
     /// The draft file the draft was saved to or opened from last; none while
     /// it was never saved.
@@ -91,6 +94,7 @@ impl Held {
             read: BTreeMap::new(),
             added: BTreeSet::new(),
             profile: DEFAULT_PROFILE,
+            tax_law: TaxLawChoice::Automatic,
             revision: FIRST_REVISION,
             saved_as: None,
             saved_revision: FIRST_REVISION,
@@ -130,6 +134,17 @@ impl Held {
         let changed = self.profile != profile;
         if changed {
             self.profile = profile;
+            self.count_change();
+        }
+        changed
+    }
+
+    /// Checks the draft against the tax law chosen. Returns whether that
+    /// changed it.
+    pub fn check_by(&mut self, tax_law: TaxLawChoice) -> bool {
+        let changed = self.tax_law != tax_law;
+        if changed {
+            self.tax_law = tax_law;
             self.count_change();
         }
         changed

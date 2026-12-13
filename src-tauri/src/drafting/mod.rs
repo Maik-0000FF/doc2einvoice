@@ -41,6 +41,7 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, Slot};
+use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
 use self::session::{DraftSession, Held, Reserved};
@@ -142,7 +143,7 @@ pub fn discard_occurrence(
 fn answered(id: DocumentId, changed: Option<Result<Held, edit::EditError>>) -> EditOutcome {
     match changed {
         Some(Ok(held)) => EditOutcome::Changed {
-            draft: described(id, &held),
+            draft: Box::new(described(id, &held)),
         },
         Some(Err(error)) => EditOutcome::Refused {
             refusal: error.into(),
@@ -161,7 +162,28 @@ pub fn change_profile(session: &DraftSession, id: DocumentId, profile: Profile) 
         held.clone()
     });
     changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
-        draft: described(id, &held),
+        draft: Box::new(described(id, &held)),
+    })
+}
+
+/// Checks the draft named against the tax law chosen, if that draft is held,
+/// and describes the whole draft afterwards. The same choice again changes
+/// nothing and is not counted, nor does none: a country whose law the
+/// program does not hold cannot be chosen ([`TaxLawChoice::country`]).
+#[must_use]
+pub fn change_tax_law(
+    session: &DraftSession,
+    id: DocumentId,
+    tax_law: Option<TaxLawChoice>,
+) -> EditOutcome {
+    let changed = session.change(id, |held| {
+        if let Some(tax_law) = tax_law {
+            held.check_by(tax_law);
+        }
+        held.clone()
+    });
+    changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
+        draft: Box::new(described(id, &held)),
     })
 }
 
@@ -249,6 +271,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
         read,
         added,
         profile,
+        tax_law,
     } = saved;
     let document = document::of_bytes(file_name, pdf)?;
     let on_a_page = |entry: &doc2einvoice_model::Entry| {
@@ -287,6 +310,7 @@ fn reopened(path: &Path, bytes: &[u8]) -> Result<Held, DraftRefusal> {
     held.read = read;
     held.added = added;
     held.profile = profile;
+    held.tax_law = tax_law;
     held.saved_as = Some(path.to_path_buf());
     held.saved_stamp = file::stamp_holding(path, bytes);
     Ok(match Original::of(path.to_path_buf(), document.bytes) {
@@ -342,7 +366,7 @@ pub fn save_draft(session: &DraftSession, id: DocumentId, path: &Path) -> SaveOu
     session
         .saved_to(id, path, held.revision, file::stamp_holding(path, &bytes))
         .map_or(SaveOutcome::Closed, |now| SaveOutcome::Saved {
-            draft: described(id, &now),
+            draft: Box::new(described(id, &now)),
         })
 }
 
@@ -356,6 +380,7 @@ pub fn saved_of(held: &Held) -> Saved {
         read: held.read.clone(),
         added: held.added.clone(),
         profile: held.profile,
+        tax_law: held.tax_law,
     }
 }
 
@@ -1002,6 +1027,7 @@ mod tests {
             read: std::collections::BTreeMap::new(),
             added: std::collections::BTreeSet::new(),
             profile: Profile::En16931,
+            tax_law: super::legal::TaxLawChoice::Automatic,
         })?;
         let path = written(&directory, "invoice.d2e", &bytes)?;
         assert_eq!(

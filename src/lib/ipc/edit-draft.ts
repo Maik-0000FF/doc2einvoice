@@ -7,6 +7,7 @@ import type { EditOutcome } from './bindings/EditOutcome.ts';
 import type { EntryScheme } from './bindings/EntryScheme.ts';
 import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
 import type { ProfileKind } from './bindings/ProfileKind.ts';
+import type { TaxLawChoiceView } from './bindings/TaxLawChoiceView.ts';
 
 // Names of the commands as registered by the application core.
 export const ADD_DRAFT_PLACE_COMMAND = 'add_draft_place';
@@ -15,6 +16,7 @@ export const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
 export const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 export const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
 export const SET_DRAFT_PROFILE_COMMAND = 'set_draft_profile';
+export const SET_DRAFT_TAX_LAW_COMMAND = 'set_draft_tax_law';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -65,4 +67,9 @@ export function discardDraftOccurrence(
 /** Writes the draft for another profile. */
 export function setDraftProfile(draft: number, profile: ProfileKind): Promise<EditOutcome> {
   return invoke<EditOutcome>(SET_DRAFT_PROFILE_COMMAND, { draft, profile });
+}
+
+/** Checks the draft against another tax law. */
+export function setDraftTaxLaw(draft: number, taxLaw: TaxLawChoiceView): Promise<EditOutcome> {
+  return invoke<EditOutcome>(SET_DRAFT_TAX_LAW_COMMAND, { draft, taxLaw });
 }

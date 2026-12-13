@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The tables of problemsOf and statusTone (problems.ts), row by row.
+// The tables of problemsOf, sourceOf, countBySource and statusTone
+// (problems.ts), row by row.
 
 import { describe, expect, it } from 'vitest';
 
@@ -9,7 +10,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
-import { type DraftStatus, problemsOf, statusTone } from './problems.ts';
+import { countBySource, type DraftStatus, problemsOf, sourceOf, statusTone } from './problems.ts';
 import { keyOf } from './slots.ts';
 
 function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
@@ -47,6 +48,12 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     unsaved: false,
     savedName: null,
     readOnly: false,
+    taxLaw: {
+      choice: { kind: 'automatic' },
+      detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      check: { kind: 'checked', country: 'DE' },
+      countries: [{ country: 'DE', held: true }],
+    },
   };
 }
 
@@ -91,6 +98,7 @@ describe('statusTone', () => {
     problems: [],
     missing: 0,
     errors: 0,
+    lawNotice: undefined,
     conversion: 'incomplete',
     ...part,
   });
@@ -108,5 +116,31 @@ describe('statusTone', () => {
   it('is green only where the draft becomes an invoice', () => {
     expect(statusTone(status({ conversion: 'complete' }))).toBe('success');
     expect(statusTone(status({ conversion: 'complete', missing: 1 }))).toBe('warning');
+  });
+});
+
+// The tables of sourceOf and countBySource (problems.ts), row by row.
+describe('sourceOf and countBySource', () => {
+  it('take only a value tax law asks for as a problem of tax law', () => {
+    expect(sourceOf('missingByLaw')).toBe('taxLaw');
+    expect(sourceOf('missing')).toBe('standard');
+    expect(sourceOf('gap')).toBe('standard');
+    expect(sourceOf('unknownCode')).toBe('standard');
+  });
+
+  it('count none of either without problems', () => {
+    expect(countBySource([])).toEqual({ standard: 0, taxLaw: 0 });
+  });
+
+  it('count those of the standard alone where tax law asks for nothing', () => {
+    const problems = problemsOf(draft([slot(1, ['missing', 'blank'])], [GAP]));
+    expect(countBySource(problems)).toEqual({ standard: 3, taxLaw: 0 });
+  });
+
+  it('count each problem by its source, of fields and of groups', () => {
+    const problems = problemsOf(
+      draft([slot(1, ['missing', 'missingByLaw']), slot(37, ['missingByLaw'])], [GAP]),
+    );
+    expect(countBySource(problems)).toEqual({ standard: 2, taxLaw: 2 });
   });
 });

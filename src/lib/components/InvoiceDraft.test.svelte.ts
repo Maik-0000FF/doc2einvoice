@@ -92,7 +92,7 @@ import type { SaveAllResult } from '#lib/draft/summary.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 
-import type { MenuEntry } from '#lib/components/base/menu.ts';
+import { itemsOf, type MenuEntry } from '#lib/components/base/menu.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
 import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
 import type { Addition } from '#lib/draft/additions.ts';
@@ -248,6 +248,12 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     unsaved: false,
     savedName: null,
     readOnly: false,
+    taxLaw: {
+      choice: { kind: 'automatic' },
+      detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      check: { kind: 'checked', country: 'DE' },
+      countries: [{ country: 'DE', held: true }],
+    },
   };
   return { kind: 'drafted', draft };
 }
@@ -637,14 +643,81 @@ describe('InvoiceDraft and its status', () => {
   it('lists the problems of the draft, and says its state', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
     expect(status?.problems).toHaveLength(1);
-    const [only] = status?.problems ?? [];
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
     expect(only?.kind === 'item' ? only.label : '').toContain(i18n.termName('BT-1'));
     expect(status?.text).toBe(i18n.t('draft.conversion.incomplete', { count: 1 }));
   });
 
+  it('lists the problems apart by what asks for them, each named with its count', async () => {
+    const city = {
+      ...READ_NUMBER,
+      number: 37,
+      term: { identifier: 'BT-37', dataType: 'text' },
+      entries: [],
+      problems: ['missingByLaw'],
+    } satisfies DraftSlot;
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }, city]);
+    const standard = i18n.t('app.problemsOfSource', {
+      source: i18n.t('draft.problemSource.standard'),
+      count: 1,
+    });
+    const taxLaw = i18n.t('app.problemsOfSource', {
+      source: i18n.t('draft.problemSource.taxLaw'),
+      count: 1,
+    });
+    expect(status?.problems.map((list) => list.label)).toEqual([standard, taxLaw]);
+    expect(status?.problems.map((list) => list.entries.length)).toEqual([1, 1]);
+    expect(status?.missing).toBe(2);
+    expect(status?.lawNotice).toBeUndefined();
+  });
+
+  it('names the source of the standard alone where tax law asks for nothing', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+    expect(status?.problems.map((list) => list.source)).toEqual(['standard']);
+    expect(status?.problems[0]?.label).toBe(
+      i18n.t('app.problemsOfSource', {
+        source: i18n.t('draft.problemSource.standard'),
+        count: 1,
+      }),
+    );
+  });
+
+  it('says why no tax law is checked, where none is', async () => {
+    status = undefined;
+    const outcome = drafted(94, 1, [READ_NUMBER]);
+    if (outcome.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...outcome.draft,
+        taxLaw: {
+          ...outcome.draft.taxLaw,
+          detected: { kind: 'notACountry', code: 'XX' },
+          check: { kind: 'notACountry' },
+        },
+      },
+    });
+    prepare({
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    expect(statusNow()?.lawNotice).toBe(i18n.t('draft.taxLaw.notACountry', { code: 'XX' }));
+  });
+
   it('leads to the field of a problem chosen', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
-    const [only] = status?.problems ?? [];
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
     if (only?.kind !== 'item') {
       throw new Error('no problem listed');
     }
@@ -667,7 +740,7 @@ describe('InvoiceDraft and its status', () => {
       ?.click();
     flushSync();
     expect(target.querySelector('.draft__form [data-field]')).toBeNull();
-    const [only] = status?.problems ?? [];
+    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
     if (only?.kind !== 'item') {
       throw new Error('no problem listed');
     }
@@ -704,7 +777,7 @@ describe('InvoiceDraft and its status', () => {
     });
     flushSync();
     await readNext();
-    const [only] = statusNow()?.problems ?? [];
+    const [only] = itemsOf(statusNow()?.problems.flatMap((list) => list.entries) ?? []);
     if (only?.kind !== 'item') {
       throw new Error('no problem listed');
     }

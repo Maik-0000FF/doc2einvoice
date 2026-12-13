@@ -19,6 +19,7 @@ import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
+import Scale from '@lucide/svelte/icons/scale';
 import Save from '@lucide/svelte/icons/save';
 import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
@@ -256,9 +257,10 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
 /**
  * What the ribbon opens a list for. A menu is no action of the window: what
  * it lists, and what choosing does, the part that knows it says. `add` adds
- * a field or a group to the draft.
+ * a field or a group to the draft; `taxLaw` chooses the tax law it is
+ * checked against.
  */
-export type RibbonMenu = 'add';
+export type RibbonMenu = 'add' | 'taxLaw';
 
 /**
  * How the button of each menu of the ribbon is drawn and named, and the keys
@@ -277,6 +279,11 @@ export const RIBBON_MENUS: Readonly<
     empty: 'app.addEmptyHint',
     // The key that inserts a row in a table.
     keys: [{ key: KEY.Insert }],
+  },
+  taxLaw: {
+    button: { icon: Scale, label: 'app.taxLaw', hint: 'app.taxLawHint' },
+    empty: 'app.taxLawEmptyHint',
+    keys: [],
   },
 };
 
@@ -347,6 +354,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
+      // The tax law after the standard: both decide which details are
+      // mandatory, so both stand before what adds them.
+      { label: 'app.groupTaxLaw', items: ['taxLaw'] },
       { label: 'app.groupDraft', items: ['add'] },
     ],
   },

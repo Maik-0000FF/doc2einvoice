@@ -36,6 +36,7 @@ import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
 import type { MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
 import AppBar from './AppBar.svelte';
 
@@ -87,11 +88,13 @@ let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let reported: (AppAction | number)[];
 let added: Addition[];
+let taxLawsChosen: TaxLawChoiceView[];
 
 function draw(
   states: AppActionStates,
   recent: readonly RecentEntry[] = [],
   additions: readonly MenuEntry<Addition>[] = [],
+  taxLaw?: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] },
 ): void {
   component = mount(AppBar, {
     target,
@@ -107,6 +110,10 @@ function draw(
       additions,
       onadd: (places: Addition) => {
         added.push(places);
+      },
+      taxLaw,
+      ontaxlaw: (choice: TaxLawChoiceView) => {
+        taxLawsChosen.push(choice);
       },
     },
   });
@@ -136,6 +143,7 @@ function pressCtrl(key: string): void {
 beforeEach(() => {
   reported = [];
   added = [];
+  taxLawsChosen = [];
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -162,8 +170,57 @@ describe('AppBar', () => {
       'Check XML',
       'EN 16931',
       'XRechnung',
+      'Tax law',
       'Add',
     ]);
+  });
+
+  it('disables the menu of the tax law while no draft is shown', () => {
+    draw(STATES);
+    expect(ribbonButton('Tax law')?.disabled).toBe(true);
+  });
+
+  it('names the tax law chosen on its button, and reports the choice', () => {
+    const automatic: TaxLawChoiceView = { kind: 'automatic' };
+    draw(STATES, [], [], {
+      label: 'Germany',
+      entries: [
+        {
+          kind: 'item',
+          id: automatic,
+          label: 'Automatic',
+          check: 'radio',
+          checked: true,
+          disabled: false,
+        },
+        { kind: 'separator' },
+        {
+          kind: 'item',
+          id: { kind: 'country', country: 'AT' },
+          label: 'Austria',
+          check: 'radio',
+          checked: false,
+          disabled: true,
+        },
+        {
+          kind: 'item',
+          id: { kind: 'unchecked' },
+          label: "Don't check",
+          check: 'radio',
+          checked: false,
+          disabled: false,
+        },
+      ],
+    });
+    const button = ribbonButton('Germany');
+    expect(button?.disabled).toBe(false);
+    button?.click();
+    flushSync();
+    const entries = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    entries.find((each) => each.textContent.includes('Austria'))?.click();
+    entries.find((each) => each.textContent.includes("Don't check"))?.click();
+    flushSync();
+    expect(taxLawsChosen).toEqual([{ kind: 'unchecked' }]);
   });
 
   it('disables the menu that adds while there is nothing to add', () => {

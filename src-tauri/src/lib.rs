@@ -157,6 +157,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::remove_draft_value,
             commands::restore_draft_value,
             commands::set_draft_profile,
+            commands::set_draft_tax_law,
             commands::set_draft_value,
         ])
         .setup(move |app| {

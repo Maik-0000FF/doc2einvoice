@@ -31,6 +31,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::edit::Slot;
+use super::legal::TaxLawChoice;
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -77,6 +78,8 @@ pub struct Saved {
     pub added: BTreeSet<Slot>,
     /// The profile the invoice is written for.
     pub profile: Profile,
+    /// The tax law the invoice is checked against.
+    pub tax_law: TaxLawChoice,
 }
 
 /// Why a draft file was not opened.
@@ -111,6 +114,10 @@ struct SavedDraft {
     /// The SHA-256 of the PDF, in lower-case hexadecimal.
     pdf_sha256: String,
     profile: ProfileKind,
+    /// The tax law chosen ([`saved_tax_law`]); a file written before the
+    /// choice existed holds none, and is checked automatically.
+    #[serde(default = "automatic")]
+    tax_law: String,
     entries: Vec<SavedEntry>,
     read: Vec<SavedRead>,
     added: Vec<SavedSlot>,
@@ -174,6 +181,41 @@ struct SavedRead {
     entries: Vec<SavedEntry>,
 }
 
+/// How a draft file names the tax law checked automatically.
+const AUTOMATIC: &str = "automatic";
+/// How a draft file names that no tax law is checked.
+const UNCHECKED: &str = "unchecked";
+
+/// The tax law a file written before the choice existed is checked against.
+fn automatic() -> String {
+    AUTOMATIC.to_owned()
+}
+
+/// How a draft file names a tax law chosen: by a word, or by the code of
+/// its country.
+fn saved_tax_law(choice: TaxLawChoice) -> String {
+    match choice {
+        TaxLawChoice::Automatic => automatic(),
+        TaxLawChoice::Unchecked => UNCHECKED.to_owned(),
+        TaxLawChoice::Country(country) => country.to_owned(),
+    }
+}
+
+/// The tax law a draft file names.
+///
+/// | Named                    | Chosen                                   |
+/// |--------------------------|------------------------------------------|
+/// | `automatic`, none        | automatic                                |
+/// | `unchecked`              | none checked                             |
+/// | `DE`                     | the law of Germany                       |
+/// | `AT`, `XX`, `Automatic`  | automatic: a law this program does not hold, as a later one may write, is found anew |
+fn chosen_tax_law(named: &str) -> TaxLawChoice {
+    match named {
+        UNCHECKED => TaxLawChoice::Unchecked,
+        country => TaxLawChoice::country(country).unwrap_or_default(),
+    }
+}
+
 /// The draft file of `saved`, as bytes to write whole.
 ///
 /// # Errors
@@ -194,6 +236,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
         file_name: saved.file_name.clone(),
         pdf_sha256: sha256_hex(&saved.pdf),
         profile: saved.profile.into(),
+        tax_law: saved_tax_law(saved.tax_law),
         entries: saved.draft.entries.iter().map(SavedEntry::of).collect(),
         read: saved
             .read
@@ -326,6 +369,7 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
             .collect(),
         added: draft.added.into_iter().map(SavedSlot::into_slot).collect(),
         profile: draft.profile.into(),
+        tax_law: chosen_tax_law(&draft.tax_law),
     };
     if is_sound(&saved) {
         Ok(saved)
@@ -458,7 +502,10 @@ mod tests {
     use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, bg, bt};
     use doc2einvoice_validation::Profile;
 
-    use super::{FORMAT, OpenRefusal, Saved, Slot, looks_like, read, write, write_as};
+    use super::{
+        FORMAT, OpenRefusal, Saved, Slot, TaxLawChoice, automatic, chosen_tax_law, looks_like,
+        read, write, write_as,
+    };
 
     /// The largest PDF these tests read.
     const LARGEST_PDF: u64 = 1024 * 1024;
@@ -531,6 +578,7 @@ mod tests {
             }]
             .into(),
             profile: Profile::XRechnung,
+            tax_law: TaxLawChoice::Automatic,
         }
     }
 
@@ -541,6 +589,29 @@ mod tests {
         assert!(looks_like(&bytes));
         assert_eq!(read(&bytes, LARGEST_PDF), Ok(saved));
         Ok(())
+    }
+
+    #[test]
+    fn the_tax_law_chosen_is_read_as_it_was_written() -> std::io::Result<()> {
+        for tax_law in [TaxLawChoice::Country("DE"), TaxLawChoice::Unchecked] {
+            let saved = Saved {
+                tax_law,
+                ..sample()
+            };
+            assert_eq!(read(&write(&saved)?, LARGEST_PDF), Ok(saved));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_tax_law_named_is_chosen_as_its_table_says() {
+        assert_eq!(chosen_tax_law("automatic"), TaxLawChoice::Automatic);
+        assert_eq!(chosen_tax_law("unchecked"), TaxLawChoice::Unchecked);
+        assert_eq!(chosen_tax_law("DE"), TaxLawChoice::Country("DE"));
+        for named in ["AT", "XX", "Automatic", ""] {
+            assert_eq!(chosen_tax_law(named), TaxLawChoice::Automatic, "{named}");
+        }
+        assert_eq!(automatic(), "automatic");
     }
 
     #[test]
