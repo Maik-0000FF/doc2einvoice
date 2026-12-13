@@ -84,8 +84,8 @@ savedName: string | null,
  */
 readOnly: boolean, 
 /**
- * Whether the tax law of the seller's country is checked, and if not,
- * why: the interface says so, as a draft that is checked against no tax
- * law may lack what one demands.
+ * The tax law of the draft: the one chosen, the country found, which law
+ * is checked, and if none is, why: the interface says so, as a draft
+ * checked against no tax law may lack what one demands.
  */
 taxLaw: TaxLawView, };

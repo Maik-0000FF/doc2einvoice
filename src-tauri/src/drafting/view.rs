@@ -247,9 +247,9 @@ pub struct InvoiceDraft {
     pub saved_name: Option<String>,
     /// Whether the draft was opened read-only: saving asks for a new file.
     pub read_only: bool,
-    /// Whether the tax law of the seller's country is checked, and if not,
-    /// why: the interface says so, as a draft that is checked against no tax
-    /// law may lack what one demands.
+    /// The tax law of the draft: the one chosen, the country found, which law
+    /// is checked, and if none is, why: the interface says so, as a draft
+    /// checked against no tax law may lack what one demands.
     pub tax_law: TaxLawView,
 }
 
@@ -283,7 +283,7 @@ impl Asked {
 
     /// Marks the places asked. What a rule of the profile demands is shown
     /// as missing, so that the user sees it before the invoice is checked.
-    /// What the tax law of the seller's country demands is missing as well,
+    /// What the tax law checked demands is missing as well,
     /// as a problem of its own kind that names its provisions, so that the
     /// two are told apart. The fields of an address are offered whatever
     /// demands them, which is no problem.
@@ -537,10 +537,9 @@ pub struct DraftSlot {
     /// the address of the seller or of the buyer. Set by the core alone; an
     /// offered place that nothing demands is no problem while it is empty.
     pub offered: bool,
-    /// What the tax law of the seller's country asks for here while the place
-    /// holds no value, each provision with what may stand instead; empty where
-    /// none does. That the place lacks the value is no problem of the draft:
-    /// the rules of its profile alone say whether it becomes an invoice.
+    /// What the tax law checked asks for here while the place holds no value,
+    /// each provision with what may stand instead; empty where none does. The
+    /// place then has the problem that the law lacks the value as well.
     pub demanded_by: Vec<LegalDemandView>,
 }
 
@@ -660,8 +659,8 @@ impl GroupProblem {
 pub enum ProblemKindView {
     /// The standard asks for a value, and the draft holds none.
     Missing,
-    /// The tax law of the seller's country asks for a value, and the draft
-    /// holds none: the place names the provisions.
+    /// The tax law checked asks for a value, and the draft holds none: the
+    /// place names the provisions.
     MissingByLaw,
     /// The draft holds values that say different things about a term that
     /// occurs once.

@@ -56,8 +56,8 @@ export interface DraftStatus {
 
 /**
  * What asks for a problem to be solved: the standard of the e-invoice, by the
- * profile of the draft, or the tax law of the seller's country. The core tells
- * them apart by the kind of the problem; the interface only groups them.
+ * profile of the draft, or the tax law checked. The core tells them apart by
+ * the kind of the problem; the interface only groups them.
  */
 export type ProblemSource = 'standard' | 'taxLaw';
 

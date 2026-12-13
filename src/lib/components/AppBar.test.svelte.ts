@@ -32,8 +32,8 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AppAction, AppActionStates } from '#lib/app/actions.ts';
-import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { AppAction, AppActionStates, RibbonChoice } from '#lib/app/actions.ts';
+import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
@@ -94,7 +94,7 @@ function draw(
   states: AppActionStates,
   recent: readonly RecentEntry[] = [],
   additions: readonly MenuEntry<Addition>[] = [],
-  taxLaw?: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] },
+  taxLaw?: { label: string; on?: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] },
 ): void {
   component = mount(AppBar, {
     target,
@@ -107,13 +107,25 @@ function draw(
       onrecent: (entry: RecentEntry) => {
         reported.push(entry.id);
       },
-      additions,
-      onadd: (places: Addition) => {
-        added.push(places);
+      menus: {
+        add: {
+          entries: mapEntries(additions, (places): RibbonChoice => ({ menu: 'add', places })),
+        },
+        taxLaw: {
+          label: taxLaw?.label,
+          on: taxLaw?.on,
+          entries: mapEntries(taxLaw?.entries ?? [], (choice): RibbonChoice => ({
+            menu: 'taxLaw',
+            choice,
+          })),
+        },
       },
-      taxLaw,
-      ontaxlaw: (choice: TaxLawChoiceView) => {
-        taxLawsChosen.push(choice);
+      onmenu: (choice: RibbonChoice) => {
+        if (choice.menu === 'add') {
+          added.push(choice.places);
+        } else {
+          taxLawsChosen.push(choice.choice);
+        }
       },
     },
   });
@@ -178,6 +190,20 @@ describe('AppBar', () => {
   it('disables the menu of the tax law while no draft is shown', () => {
     draw(STATES);
     expect(ribbonButton('Tax law')?.disabled).toBe(true);
+  });
+
+  it('shows the button of the tax law on while a law is checked, and never as a switch', () => {
+    const entries: MenuEntry<TaxLawChoiceView>[] = [
+      { kind: 'item', id: { kind: 'unchecked' }, label: "Don't check", disabled: false },
+    ];
+    draw(STATES, [], [], { label: 'Germany', on: true, entries });
+    expect(ribbonButton('Germany')?.dataset['on']).toBe('true');
+    expect(ribbonButton('Germany')?.hasAttribute('aria-pressed')).toBe(false);
+    if (component !== undefined) {
+      void unmount(component);
+    }
+    draw(STATES, [], [], { label: "Don't check", on: false, entries });
+    expect(ribbonButton("Don't check")?.dataset['on']).toBeUndefined();
   });
 
   it('names the tax law chosen on its button, and reports the choice', () => {

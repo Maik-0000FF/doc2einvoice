@@ -78,6 +78,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint,
     disabled = false,
     single = false,
+    on = false,
     opensAt,
     entries,
     onchoose,
@@ -114,6 +115,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * of entries to tick stays open, so that several are set in one go.
      */
     single?: boolean;
+    /** The button names a setting in effect and looks on (Button.svelte). */
+    on?: boolean;
     /**
      * The element of the owner a context menu opens at, in place of a
      * button of its own; its name is then the name of its list.
@@ -350,6 +353,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {size}
       {hint}
       {disabled}
+      {on}
       menu={{ id: menuId, open }}
       onclick={toggle}
     >

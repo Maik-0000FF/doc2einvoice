@@ -45,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     layout = 'row',
     size = 'normal',
     pressed,
+    on = false,
     menu,
     badge,
     onclick,
@@ -83,6 +84,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** A button that switches something on and off: whether it is on. */
     pressed?: boolean | undefined;
     /**
+     * The button names a setting that is in effect, as a menu of its values
+     * does: it looks on, as a pressed button does, without being one to
+     * switch, since a click opens its menu and its text says the value.
+     */
+    on?: boolean;
+    /**
      * A button that opens a menu: the id of the menu, and whether it is open.
      * The menu is named as controlled only while it is open, since only then
      * is it there.
@@ -111,6 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <button
     class="control-button control-button--{emphasis}"
     data-control="surface"
+    data-on={on ? 'true' : undefined}
     class:control-button--icon={children === undefined}
     class:control-button--busy={busy}
     class:control-button--stacked={layout === 'stacked'}

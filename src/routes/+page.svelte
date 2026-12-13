@@ -10,6 +10,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type AppAction,
     type AppActionState,
     type AppActionStates,
+    NO_RIBBON_MENUS,
+    type RibbonChoice,
+    type RibbonMenus,
     type ViewSwitch,
     APP_ACTIONS,
     UNSAVED_MARK,
@@ -50,7 +53,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/summary.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-  import type { MenuEntry } from '#lib/components/base/menu.ts';
+  import { type MenuEntry, mapEntries } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
   import TabPanel from '#lib/components/base/TabPanel.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
@@ -140,7 +143,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
     additions: readonly MenuEntry<Addition>[];
-    taxLaw: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
+    taxLaw:
+      { label: string; on: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
   }
 
   // A check open in a tab.
@@ -759,6 +763,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  // What the menus of the ribbon list: those of the draft shown, nothing
+  // while none is, or while the start page stands over it.
+  const ribbonMenus: RibbonMenus = $derived.by(() => {
+    const shown = startShown ? undefined : activeDraft;
+    if (shown === undefined) {
+      return NO_RIBBON_MENUS;
+    }
+    return {
+      add: {
+        entries: mapEntries(shown.additions, (places): RibbonChoice => ({ menu: 'add', places })),
+      },
+      taxLaw: {
+        label: shown.taxLaw?.label,
+        on: shown.taxLaw?.on,
+        entries: mapEntries(shown.taxLaw?.entries ?? [], (choice): RibbonChoice => ({
+          menu: 'taxLaw',
+          choice,
+        })),
+      },
+    };
+  });
+
+  // Does what was chosen in a menu of the ribbon, to the draft shown.
+  function chooseInRibbon(choice: RibbonChoice): void {
+    switch (choice.menu) {
+      case 'add':
+        void shownDraft()?.add(choice.places);
+        return;
+      case 'taxLaw':
+        shownDraft()?.chooseTaxLaw(choice.choice);
+        return;
+    }
+  }
+
   // The tone of the status bar: what is worst of the notice and the draft.
   function barTone(status: DraftStatus | undefined): 'neutral' | 'success' | 'warning' | 'danger' {
     const noticed = notice?.tone ?? 'neutral';
@@ -842,11 +880,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onaction={act}
       {recent}
       onrecent={openRecent}
-      additions={startShown ? [] : (activeDraft?.additions ?? [])}
-      taxLaw={startShown ? undefined : activeDraft?.taxLaw}
-      ontaxlaw={(choice: TaxLawChoiceView) => {
-        shownDraft()?.chooseTaxLaw(choice);
-      }}
+      menus={ribbonMenus}
+      onmenu={chooseInRibbon}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',
@@ -859,9 +894,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ontabmenu={chooseInTab}
       onmovedocument={(key: number, place: number) => {
         tabs = moved(tabs, key, place);
-      }}
-      onadd={(places: Addition) => {
-        void shownDraft()?.add(places);
       }}
     />
     {#if startShown}

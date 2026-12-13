@@ -279,12 +279,16 @@ export function taxLawMessage(
  * the country alone, so that the button stays narrow; whether it was chosen
  * or found, the menu says, where automatic is ticked and names it.
  *
- * | Chosen     | Detected        | Name                       |
- * | ---------- | --------------- | -------------------------- |
- * | automatic  | `DE`            | Germany                    |
- * | automatic  | nothing, no code | Automatic                 |
- * | `DE`       | anything        | Germany                    |
- * | unchecked  | anything        | Don't check                |
+ * A country is named only where its law is checked: one found whose law is
+ * not held is no law of the draft, and the status bar says why.
+ *
+ * | Chosen     | Detected          | Checked | Name          |
+ * | ---------- | ----------------- | ------- | ------------- |
+ * | automatic  | `DE`              | `DE`    | Germany       |
+ * | automatic  | `AT`              | none    | Automatic     |
+ * | automatic  | nothing, no code  | none    | Automatic     |
+ * | `DE`       | anything          | `DE`    | Germany       |
+ * | unchecked  | anything          | none    | Don't check   |
  */
 export function taxLawName(
   law: TaxLawView,
@@ -292,8 +296,8 @@ export function taxLawName(
 ): Message | string {
   switch (law.choice.kind) {
     case 'automatic':
-      return law.detected.kind === 'country'
-        ? countryName(law.detected.country)
+      return law.check.kind === 'checked'
+        ? countryName(law.check.country)
         : { name: 'draft.taxLaw.automatic' };
     case 'country':
       return countryName(law.choice.country);

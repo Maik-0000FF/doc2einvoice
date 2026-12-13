@@ -71,9 +71,8 @@ adjustment: AdjustmentView | null,
  */
 offered: boolean, 
 /**
- * What the tax law of the seller's country asks for here while the place
- * holds no value, each provision with what may stand instead; empty where
- * none does. That the place lacks the value is no problem of the draft:
- * the rules of its profile alone say whether it becomes an invoice.
+ * What the tax law checked asks for here while the place holds no value,
+ * each provision with what may stand instead; empty where none does. The
+ * place then has the problem that the law lacks the value as well.
  */
 demandedBy: Array<LegalDemandView>, };

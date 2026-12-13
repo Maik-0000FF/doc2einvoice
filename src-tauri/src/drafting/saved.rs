@@ -13,7 +13,9 @@
 //! | `manifest.json` | the version of the format and of the program            |
 //! | `draft.json`    | the whole draft: every value with where it came from,   |
 //! |                 | what stood before a change, the places added, the       |
-//! |                 | profile, and the checksum of the PDF                     |
+//! |                 | profile, the tax law chosen (`taxLaw`: `automatic`,     |
+//! |                 | `unchecked` or the code of a country; a file without it |
+//! |                 | is checked automatically), and the checksum of the PDF  |
 //! | `source.pdf`    | the PDF the draft was read from, as it was read          |
 //!
 //! The draft is kept whole, not as the changes of the user alone: opening the

@@ -522,6 +522,9 @@ describe('the tax law of a draft', () => {
 
   it('names the law chosen as the button shows it', () => {
     expect(taxLawName(law(AUTOMATIC, found('DE'), GERMANY), name)).toBe('country DE');
+    expect(taxLawName(law(AUTOMATIC, found('AT'), { kind: 'notHeld' }), name)).toEqual({
+      name: 'draft.taxLaw.automatic',
+    });
     expect(taxLawName(law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }), name)).toEqual({
       name: 'draft.taxLaw.automatic',
     });

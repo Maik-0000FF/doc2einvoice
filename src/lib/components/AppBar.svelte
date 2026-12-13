@@ -7,9 +7,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // main actions in named groups on tabs. Both, and the keys of the window,
   // are taken from the one table of actions (app/actions.ts); what an action
   // does, the window says with `onaction`, and where it stands, with `states`.
-  // The ribbon also holds the menu that adds to a draft: what it lists the
-  // window says with `additions`, and what was chosen it hears with `onadd`;
-  // and the menu of the tax law, with `taxLaw` and `ontaxlaw`.
+  // The ribbon also holds menus, such as the one that adds to a draft: what
+  // they list the window says with `menus`, and what was chosen it hears
+  // with `onmenu`.
   import { tick } from 'svelte';
 
   import {
@@ -25,17 +25,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     UNSAVED_MARK,
     RIBBON,
     RIBBON_MENUS,
+    type RibbonChoice,
     type RibbonMenu,
+    type RibbonMenus,
     ribbonMenuOfKey,
     tabOfMenu,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
-  import type { Addition } from '#lib/draft/additions.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
-  import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
   import Button from './base/Button.svelte';
   import DocumentTab from './base/DocumentTab.svelte';
@@ -47,10 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onaction,
     recent,
     onrecent,
-    additions,
-    onadd,
-    taxLaw,
-    ontaxlaw,
+    menus,
+    onmenu,
     documents = [],
     ondocument,
     onclosedocument,
@@ -63,15 +61,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The files opened last; the menu names the first few. */
     recent: readonly RecentEntry[];
     onrecent: (entry: RecentEntry) => void;
-    /** What can be added to the draft now, as the entries of the menu that adds. */
-    additions: readonly MenuEntry<Addition>[];
-    onadd: (places: Addition) => void;
     /**
-     * The tax law of the draft shown: the name of the law chosen, and the
-     * choices as the entries of its menu; none while no draft is shown.
+     * What each menu of the ribbon lists now: what can be added to the draft,
+     * the tax laws it can be checked against with the one chosen.
      */
-    taxLaw: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
-    ontaxlaw: (choice: TaxLawChoiceView) => void;
+    menus: RibbonMenus;
+    onmenu: (choice: RibbonChoice) => void;
     /**
      * The documents open, in the order of their tabs, each by its key, its
      * name, whether it is seen, and whether it has changes that are not
@@ -173,10 +168,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menus of the ribbon that are drawn, by their names.
   const ribbonMenus: Partial<Record<RibbonMenu, { openMenu: () => void }>> = $state({});
 
-  // Whether a menu of the ribbon has anything to list: what can be added,
-  // or the tax laws of a draft shown.
+  // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
-    return menu === 'add' ? additions.length > 0 : taxLaw !== undefined;
+    return menus[menu].entries.length > 0;
   }
 
   // Opens a menu of the ribbon by its key: its tab is chosen first, since a
@@ -206,35 +200,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <svelte:window {onkeydown} />
 
 {#snippet menuControl(menu: RibbonMenu)}
-  <!-- A menu with nothing to list stays where it is, and says why. The menu
-       of the tax law names the law chosen on its button. -->
-  {@const hint = filled(menu)
-    ? hintOf(RIBBON_MENUS[menu], say, MAC_OS)
-    : say(RIBBON_MENUS[menu].empty)}
-  {#if menu === 'add'}
-    <Menu
-      bind:this={ribbonMenus[menu]}
-      label={say(RIBBON_MENUS[menu].button.label)}
-      icon={RIBBON_MENUS[menu].button.icon}
-      layout="stacked"
-      {hint}
-      disabled={!filled(menu)}
-      entries={additions}
-      onchoose={onadd}
-    />
-  {:else}
-    <Menu
-      bind:this={ribbonMenus[menu]}
-      label={taxLaw?.label ?? say(RIBBON_MENUS[menu].button.label)}
-      icon={RIBBON_MENUS[menu].button.icon}
-      layout="stacked"
-      {hint}
-      disabled={!filled(menu)}
-      entries={taxLaw?.entries ?? []}
-      single
-      onchoose={ontaxlaw}
-    />
-  {/if}
+  <!-- A menu with nothing to list stays where it is, and says why. A menu
+       that names what is chosen shows it on its button. Each choice closes
+       the menu, a ticked one as well: a menu of the ribbon is one choice. -->
+  <Menu
+    bind:this={ribbonMenus[menu]}
+    label={menus[menu].label ?? say(RIBBON_MENUS[menu].button.label)}
+    icon={RIBBON_MENUS[menu].button.icon}
+    layout="stacked"
+    hint={filled(menu) ? hintOf(RIBBON_MENUS[menu], say, MAC_OS) : say(RIBBON_MENUS[menu].empty)}
+    disabled={!filled(menu)}
+    entries={menus[menu].entries}
+    on={menus[menu].on ?? false}
+    single
+    onchoose={onmenu}
+  />
 {/snippet}
 
 {#snippet item(entry: AppAction | RibbonMenu)}

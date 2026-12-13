@@ -34,9 +34,12 @@ import {
   type KeyPress,
   MAC_OS,
 } from '#lib/components/base/actions.ts';
+import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
@@ -261,6 +264,29 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
  * checked against.
  */
 export type RibbonMenu = 'add' | 'taxLaw';
+
+/** What was chosen in a menu of the ribbon, with the menu it was chosen in. */
+export type RibbonChoice =
+  | { readonly menu: 'add'; readonly places: Addition }
+  | { readonly menu: 'taxLaw'; readonly choice: TaxLawChoiceView };
+
+/**
+ * What a menu of the ribbon lists, and the name its button shows in place of
+ * its own where it names what is chosen. A menu that lists nothing cannot be
+ * opened.
+ */
+export interface RibbonMenuContent {
+  readonly label?: string | undefined;
+  /** Whether what it names is in effect: its button then looks on. */
+  readonly on?: boolean | undefined;
+  readonly entries: readonly MenuEntry<RibbonChoice>[];
+}
+
+/** What each menu of the ribbon lists. */
+export type RibbonMenus = Readonly<Record<RibbonMenu, RibbonMenuContent>>;
+
+/** The menus of the ribbon while no draft is shown: none lists anything. */
+export const NO_RIBBON_MENUS: RibbonMenus = { add: { entries: [] }, taxLaw: { entries: [] } };
 
 /**
  * How the button of each menu of the ribbon is drawn and named, and the keys

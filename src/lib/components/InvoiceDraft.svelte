@@ -264,7 +264,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * as the entries of a menu; none without a draft. The owner shows the
      * menu and calls `chooseTaxLaw` with the entry chosen.
      */
-    taxLaw?: { label: string; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
+    taxLaw?:
+      { label: string; on: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
     /**
      * Something stands over the draft, such as the start page: the draft is
      * not seen, and the keys of its form rest.
@@ -1762,14 +1763,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return i18n.systemCodeName('country', code);
   }
 
-  // The menu of the tax law: the law chosen on its button, and each choice
-  // as an entry, a line before the countries and before no check.
+  // The menu of the tax law: the law checked on its button, which looks on
+  // while one is, and each choice as an entry, a line before the countries
+  // and before no check.
   function taxLawMenu(law: TaxLawView): {
     label: string;
+    on: boolean;
     entries: MenuEntry<TaxLawChoiceView>[];
   } {
     return {
       label: textOf(taxLawName(law, countryName)),
+      on: law.check.kind === 'checked',
       entries: taxLawEntries(law, countryName).flatMap((each): MenuEntry<TaxLawChoiceView>[] => {
         const item: MenuEntry<TaxLawChoiceView> = {
           kind: 'item',
