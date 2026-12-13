@@ -70,7 +70,13 @@ const LABEL_END: char = ':';
 
 /// How far apart two lines of an address may stand, as a multiple of the
 /// font size: the distance of a line, with room for a little more.
-const ADDRESS_PITCH: f64 = 2.5;
+pub const ADDRESS_PITCH: f64 = 2.5;
+
+/// How far apart two lines of the address in a letter window may stand, as a
+/// multiple of the font size: a line may be left empty between them, as the
+/// one older letters leave above the postal code. The window holds nothing
+/// but the address, so a wider gap there parts nothing else from it.
+pub const WINDOW_PITCH: f64 = 4.0;
 
 /// How far left or right of the line of the postal code a line may start
 /// and still stand in its column, as a multiple of the font size.
@@ -245,6 +251,8 @@ fn country_named(words: &[&str]) -> Option<&'static str> {
 /// as "Persönlich", a label, or a line
 /// with text beside it other than a label of the address, as "Anschrift:".
 /// Only text whose left edge lies in `across`, in points, counts as beside.
+/// `pitch` is how far apart two of its lines may stand, as a multiple of the
+/// font size: [`ADDRESS_PITCH`], or [`WINDOW_PITCH`] in a letter window.
 ///
 /// | Lines from the top                                   | Name, address lines        |
 /// |------------------------------------------------------|----------------------------|
@@ -257,10 +265,13 @@ fn country_named(words: &[&str]) -> Option<&'static str> {
 /// | `Kunden AG` with `Kundennummer: 4711` outside `across`, street, place | `Kunden AG`; street |
 /// | `Kunden AG`, place                                   | `Kunden AG`; none          |
 /// | `Hauptstr. 1` beside `Anschrift:`, place             | `Hauptstr. 1`; none (the caller knows a labelled name) |
+/// | `Kunden AG`, an empty line, street, two empty lines, place, in a window | `Kunden AG`; street |
+/// | the same under a heading, not in a window            | none; none (the gap ends it) |
 pub fn in_region<'a>(
     lines: &[Line<'a>],
     region: &[usize],
     across: &RangeInclusive<f64>,
+    pitch: f64,
 ) -> Option<Address<'a>> {
     let (at, postcode) = region.iter().find_map(|index| {
         postcode_starting(&lines[*index].texts()).map(|postcode| (*index, postcode))
@@ -268,7 +279,7 @@ pub fn in_region<'a>(
     let place_line = &lines[at];
     let head = place_line.words.first()?;
     let slack = head.font_size * COLUMN_SLACK;
-    let reach = head.font_size * ADDRESS_PITCH;
+    let reach = head.font_size * pitch;
     let mut column: Vec<usize> = region
         .iter()
         .copied()

@@ -506,7 +506,12 @@ fn addresses<'a>(lines: &[Line<'a>], labelled: &[Labelled]) -> Vec<(Party, Addre
         let own: Vec<&Vec<usize>> = blocks.iter().filter(|block| under_heading(block)).collect();
         let in_column = |block: &Vec<usize>| {
             let across = block.first().and_then(|index| head_of(*index))?;
-            address::in_region(lines, block, &address::column_of(across))
+            address::in_region(
+                lines,
+                block,
+                &address::column_of(across),
+                address::ADDRESS_PITCH,
+            )
         };
         if let ([own], true) = (own.as_slice(), blocks.len() > 1) {
             let own = in_column(own);
@@ -524,12 +529,19 @@ fn addresses<'a>(lines: &[Line<'a>], labelled: &[Labelled]) -> Vec<(Party, Addre
                 );
             }
             found.extend(own.map(|address| (party, address)));
-        } else if let Some(address) = address::in_region(lines, &region, &address::WHOLE_PAGE) {
+        } else if let Some(address) =
+            address::in_region(lines, &region, &address::WHOLE_PAGE, address::ADDRESS_PITCH)
+        {
             found.push((party, address));
         }
     }
     let window = address::window(lines);
-    if let Some(address) = address::in_region(lines, &window, &address::window_across()) {
+    if let Some(address) = address::in_region(
+        lines,
+        &window,
+        &address::window_across(),
+        address::WINDOW_PITCH,
+    ) {
         found.push((Party::Buyer, address));
     }
     if let Some(address) = address::return_address(lines) {
@@ -2096,6 +2108,37 @@ mod tests {
             [None, None]
         );
         assert_eq!(value(&pages, bt::BUYER_POST_CODE).as_deref(), Some("69876"));
+    }
+
+    /// An address whose lines leave lines empty between them, as older
+    /// letters do above the postal code:
+    ///
+    /// | Where                         | Name and first line                 |
+    /// |-------------------------------|-------------------------------------|
+    /// | in the letter window          | both read                           |
+    /// | under the heading of a party  | neither, nor the place below them: the gap ends the section |
+    #[test]
+    fn an_address_in_the_window_may_leave_lines_empty() {
+        let spaced = |left: f64, top: f64| {
+            vec![
+                block(left, top, &["Theodor", "Est"]),
+                block(left, top + 2.7 * FONT, &["Bahnstr.", "42"]),
+                block(left, top + 6.7 * FONT, &["80333", "München"]),
+            ]
+        };
+        let terms = [bt::BUYER_NAME, BUYER_ADDRESS_LINES[0], bt::BUYER_POST_CODE];
+        let window = [page(spaced(mm(25.0), mm(60.0)))];
+        assert_eq!(
+            values(&window, &terms),
+            [
+                Some("Theodor Est".to_owned()),
+                Some("Bahnstr. 42".to_owned()),
+                Some("80333".to_owned()),
+            ]
+        );
+        let mut headed = vec![block(300.0, 500.0, &["Käufer"])];
+        headed.extend(spaced(300.0, 500.0 + 1.2 * FONT));
+        assert_eq!(values(&[page(headed)], &terms), [None, None, None]);
     }
 
     #[test]
