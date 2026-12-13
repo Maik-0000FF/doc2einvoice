@@ -777,6 +777,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       taxLaw: {
         label: shown.taxLaw?.label,
         on: shown.taxLaw?.on,
+        labels: shown.taxLaw?.labels,
         entries: mapEntries(shown.taxLaw?.entries ?? [], (choice): RibbonChoice => ({
           menu: 'taxLaw',
           choice,

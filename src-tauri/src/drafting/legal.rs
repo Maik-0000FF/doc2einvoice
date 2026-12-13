@@ -435,6 +435,7 @@ fn code(entry: &Entry) -> String {
 /// | `100`   | `EUR`    | `K` at a line    | no    |
 /// | `100`   | `EUR`    | `AE` in the VAT breakdown | no |
 /// | `100`   | ` eur `  | none             | yes   |
+/// | `100`   | empty, then `EUR` | `S`     | yes (an empty value says nothing) |
 ///
 /// A small business, by the reason of an exemption (BT-120), in small
 /// letters and without the white space after a section sign:
@@ -453,6 +454,7 @@ fn code(entry: &Entry) -> String {
 /// | Type          | Holds |
 /// |---------------|-------|
 /// | `386`, ` 386 `| yes   |
+/// | empty, then `386` | yes |
 /// | `380`, `381`, `384` | no |
 /// | none          | no (the type is not told) |
 ///
@@ -462,13 +464,20 @@ fn code(entry: &Entry) -> String {
 /// | Country       | Holds |
 /// |---------------|-------|
 /// | `IE`, `us`    | yes   |
+/// | empty, then `IE` | yes (an empty value says nothing) |
 /// | `DE`, `FR`    | no    |
 /// | empty, spaces | no (no country is told) |
 /// | `XX`, `Irland` | no (no code of a country: nothing says where the buyer sits) |
 /// | none          | no (the country is not told) |
 #[must_use]
 pub fn holds(relief: Relief, entries: &[Entry]) -> bool {
-    let values = |term: u16| entries.iter().filter(move |entry| entry.term == term);
+    // The values a term gives, an empty one passed over as it gives none:
+    // one read empty and one typed after it is the typed one.
+    let values = |term: u16| {
+        entries
+            .iter()
+            .filter(move |entry| entry.term == term && gives(entry))
+    };
     match relief {
         Relief::SmallAmount => {
             let in_euro = values(bt::INVOICE_CURRENCY_CODE)
@@ -769,6 +778,27 @@ mod tests {
                 "{total:?} {currency:?} {category:?}"
             );
         }
+    }
+
+    // An empty value read first and a value typed after it: the empty one
+    // says nothing, and the typed one counts.
+    #[test]
+    fn an_empty_value_is_passed_over_by_every_relief() {
+        let with_empty_first = |term: u16, text: &str| vec![value(term, "  "), value(term, text)];
+        let mut small = with_empty_first(bt::INVOICE_CURRENCY_CODE, "EUR");
+        small.push(value(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100"));
+        assert!(holds(Relief::SmallAmount, &small));
+        let mut total_after_empty = with_empty_first(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100");
+        total_after_empty.push(value(bt::INVOICE_CURRENCY_CODE, "EUR"));
+        assert!(holds(Relief::SmallAmount, &total_after_empty));
+        assert!(holds(
+            Relief::PaidBeforeSupply,
+            &with_empty_first(bt::INVOICE_TYPE_CODE, "386")
+        ));
+        assert!(holds(
+            Relief::BuyerOutsidePlaceTable,
+            &with_empty_first(bt::BUYER_COUNTRY_CODE, "IE")
+        ));
     }
 
     #[test]

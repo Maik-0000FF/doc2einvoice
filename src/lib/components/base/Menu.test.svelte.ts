@@ -301,6 +301,29 @@ describe('Menu with entries to tick', () => {
   });
 });
 
+describe('Menu that shows a value', () => {
+  it('holds every text it may show, hidden but the one shown, so that it keeps its width', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const shown = mount(Menu<string>, {
+      target: host,
+      props: {
+        label: 'Germany',
+        labels: ['Tax law', 'Not detected', 'Germany'],
+        entries: [{ kind: 'item', id: 'auto', label: 'Automatic', disabled: false }],
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    const rooms = [...(button?.querySelectorAll('[aria-hidden="true"]') ?? [])];
+    expect(rooms.map((each) => each.textContent)).toEqual(['Tax law', 'Not detected', 'Germany']);
+    expect(button?.textContent).toContain('Germany');
+    void unmount(shown);
+    host.remove();
+  });
+});
+
 describe('Menu of one choice', () => {
   it('closes once an entry is ticked, the focus back on its button', () => {
     const picked: string[] = [];

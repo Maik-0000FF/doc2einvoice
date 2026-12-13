@@ -178,6 +178,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : say('app.menuValue', { menu: say(RIBBON_MENUS[menu].button.label), value });
   }
 
+  // The texts the button of a menu may show where it shows a value: its own
+  // name, shown while there is no value, and every value.
+  function roomFor(menu: RibbonMenu): readonly string[] | undefined {
+    const values = menus[menu].labels;
+    return values === undefined ? undefined : [say(RIBBON_MENUS[menu].button.label), ...values];
+  }
+
   // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
     return menus[menu].entries.length > 0;
@@ -222,6 +229,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled={!filled(menu)}
     entries={menus[menu].entries}
     on={menus[menu].on ?? false}
+    labels={roomFor(menu)}
     name={valueName(menu)}
     single
     onchoose={onmenu}

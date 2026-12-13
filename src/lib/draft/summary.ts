@@ -360,6 +360,13 @@ export function lawOfChoice(law: TaxLawView): TaxLawView['check'] {
   }
 }
 
+// What the button says where automatic checks no law, by why it checks none.
+const AUTOMATIC_NAMES = {
+  notHeld: 'draft.taxLaw.buttonNotHeld',
+  notACountry: 'draft.taxLaw.buttonNotACountry',
+  noCountry: 'draft.taxLaw.buttonNotDetected',
+} as const satisfies Record<string, MessageKey>;
+
 // The name of what automatic checks: the country, or what came of it.
 function automaticName(
   check: TaxLawView['check'],
@@ -369,13 +376,29 @@ function automaticName(
     case 'checked':
       return countryName(check.country);
     case 'notHeld':
-      return { name: 'draft.taxLaw.buttonNotHeld' };
+      return { name: AUTOMATIC_NAMES.notHeld };
     case 'notACountry':
-      return { name: 'draft.taxLaw.buttonNotACountry' };
+      return { name: AUTOMATIC_NAMES.notACountry };
     case 'noCountry':
     case 'unchecked':
-      return { name: 'draft.taxLaw.buttonNotDetected' };
+      return { name: AUTOMATIC_NAMES.noCountry };
   }
+}
+
+/**
+ * Every name the button of the tax law may show (`taxLawName`): each country
+ * whose law can be checked, what automatic may come to, and no check. The
+ * button keeps the width of the widest, so that nothing beside it moves.
+ */
+export function taxLawNames(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): (Message | string)[] {
+  return [
+    ...law.countries.filter((each) => each.held).map((each) => countryName(each.country)),
+    ...Object.values(AUTOMATIC_NAMES).map((name): Message => ({ name })),
+    { name: NO_CHECK_NAME },
+  ];
 }
 
 /**
@@ -419,6 +442,8 @@ export function taxLawName(
 export interface TaxLawMenu {
   readonly label: string;
   readonly on: boolean;
+  /** Every text the button may show, so that it keeps the width of the widest. */
+  readonly labels: readonly string[];
   readonly entries: readonly MenuEntry<TaxLawChoiceView>[];
 }
 

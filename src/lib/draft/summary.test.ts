@@ -39,6 +39,7 @@ import {
   taxLawEntries,
   taxLawMessage,
   taxLawName,
+  taxLawNames,
   type SaveAllResult,
   type SavedAll,
 } from './summary.ts';
@@ -597,6 +598,16 @@ describe('the tax law of a draft', () => {
     expect(
       representativeMessage(law(CHOSEN_DE, byRepresentative, GERMANY, notHeld, 'DE'), name),
     ).toBeUndefined();
+  });
+
+  it('lists every name the button may show, a held country and what automatic may come to', () => {
+    expect(taxLawNames(law(AUTOMATIC, found('DE'), GERMANY), name)).toEqual([
+      'country DE',
+      { name: 'draft.taxLaw.buttonNotHeld' },
+      { name: 'draft.taxLaw.buttonNotACountry' },
+      { name: 'draft.taxLaw.buttonNotDetected' },
+      { name: 'draft.taxLaw.none' },
+    ]);
   });
 
   it('names the law chosen as the button shows it', () => {

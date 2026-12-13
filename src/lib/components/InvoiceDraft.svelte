@@ -116,6 +116,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taxLawEntries,
     type TaxLawMenu,
     taxLawName,
+    taxLawNames,
     ORIGIN_KEYS,
     pageNoteMessages,
     occurrenceNumber,
@@ -1820,6 +1821,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return {
       label: textOf(taxLawName(law, countryName)),
       on: lawOfChoice(law).kind === 'checked',
+      labels: taxLawNames(law, countryName).map(textOf),
       entries: taxLawEntries(law, countryName).flatMap((each): MenuEntry<TaxLawChoiceView>[] => {
         const item: MenuEntry<TaxLawChoiceView> = {
           kind: 'item',

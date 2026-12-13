@@ -282,6 +282,8 @@ export interface RibbonMenuContent {
   readonly label?: string | undefined;
   /** Whether what it names is in effect: its button then looks on. */
   readonly on?: boolean | undefined;
+  /** Every text its button may show, so that it keeps the width of the widest. */
+  readonly labels?: readonly string[] | undefined;
   readonly entries: readonly MenuEntry<RibbonChoice>[];
 }
 
