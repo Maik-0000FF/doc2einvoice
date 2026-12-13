@@ -284,7 +284,7 @@ impl Asked {
                 &found,
                 check,
                 seller_country(entries),
-                held.tax_law_unread.as_deref(),
+                held.tax_law_unread.as_deref().and_then(country_code),
             ),
         }
     }
@@ -1082,8 +1082,9 @@ pub struct TaxLawView {
     /// beside a law found elsewhere, such as by the tax representative.
     pub seller: Option<String>,
     /// The code of a tax law the draft file chose that this version does not
-    /// know: kept and written back while the draft is checked automatically,
-    /// and said, as the user has not seen it chosen.
+    /// know, in capitals: kept as the file wrote it and written back while the
+    /// draft is checked automatically, and said, as the user has not seen it
+    /// chosen.
     pub kept: Option<String>,
     /// Which law is checked, or why none is.
     pub check: LawCheckView,

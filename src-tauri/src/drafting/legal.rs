@@ -182,19 +182,24 @@ const VAT_GROUP_MARKS: [char; 2] = ['.', '-'];
 
 /// The labels a VAT identifier is read with, as they stand once white space,
 /// dots and hyphens are left out and the letters are capitals, the longer
-/// before the shorter they begin with: `USt-IdNr.`, `VAT ID`, `UID-Nr.`,
-/// `N° TVA` and the like.
-const VAT_LABELS: [&str; 11] = [
+/// before the shorter they begin with: `USt-IdNr.`, `VAT ID`, `VAT ID No.`,
+/// `VAT-Nr.`, `UID-Nr.`, `N° TVA`, `Nº TVA`, `N° de TVA` and the like.
+const VAT_LABELS: [&str; 16] = [
     "UMSATZSTEUERIDENTIFIKATIONSNUMMER",
     "USTIDNR",
     "USTID",
     "VATREGNO",
+    "VATIDNO",
     "VATNO",
+    "VATNR",
     "VATID",
     "VAT",
     "UIDNR",
     "UID",
+    "N°DETVA",
+    "NºDETVA",
     "N°TVA",
+    "NºTVA",
     "TVA",
 ];
 
@@ -212,8 +217,8 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 /// among them. Anything else names no country, as a wrong country is worse
 /// than none. White space, dots and hyphens inside are left out, as an
 /// identifier is often written in groups, and a label before it
-/// ([`VAT_LABELS`]) with a colon after it, as a value is often read with
-/// its label.
+/// ([`VAT_LABELS`]), with or without a colon after it, as a value is often
+/// read with its label.
 ///
 /// | Value                      | Country                               |
 /// |----------------------------|---------------------------------------|
@@ -229,6 +234,8 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 /// | `USt-IdNr. DE123456789`, `USt-IdNr.: DE 123 456 789` | `DE`: the label is left out |
 /// | `VAT ID: ATU12345678`, `UID ATU12345678` | `AT`                     |
 /// | `N° TVA FRXX999999999`     | `FR`                                  |
+/// | `VAT ID No.: DE123456789`, `VAT-Nr. DE123456789` | `DE`            |
+/// | `Nº TVA FRXX999999999`, `N° de TVA FRXX999999999` | `FR`           |
 /// | `USt-IdNr. 123456789`      | none: no prefix after the label       |
 /// | `Steuernummer DE123456789` | none: no label of a VAT identifier    |
 /// | `DE:123456789`             | none: a colon only after a label      |
@@ -425,7 +432,9 @@ pub fn detected(entries: &[Entry]) -> Detected {
     // What the country of the seller says, as it was given: compared as a
     // code, but named, where it is none, as it stands.
     let seller = says(entries, bt::SELLER_COUNTRY_CODE);
-    if let Some(country) = seller_country(entries) {
+    if let Says::One(written) = &seller
+        && let Some(country) = country_code(written)
+    {
         return Detected::Country(country.to_owned(), FoundIn::SellerCountry);
     }
     match says_by(entries, bt::SELLER_VAT_IDENTIFIER, vat_written) {
@@ -1167,6 +1176,10 @@ mod tests {
             ("VAT ID: ATU12345678", Some("AT")),
             ("UID ATU12345678", Some("AT")),
             ("N° TVA FRXX999999999", Some("FR")),
+            ("VAT ID No.: DE123456789", Some("DE")),
+            ("VAT-Nr. DE123456789", Some("DE")),
+            ("Nº TVA FRXX999999999", Some("FR")),
+            ("N° de TVA FRXX999999999", Some("FR")),
             ("USt-IdNr. 123456789", None),
             ("Steuernummer DE123456789", None),
             ("DE:123456789", None),

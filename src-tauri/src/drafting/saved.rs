@@ -231,6 +231,7 @@ fn saved_tax_law(choice: TaxLawChoice, unread: Option<&str>) -> String {
 /// | `unchecked`              | none checked                             | none      |
 /// | `DE`                     | the law of Germany                       | none      |
 /// | `AT`                     | automatic: a law this version does not hold, as a later one may write, is found anew | `AT`, kept |
+/// | `at`                     | the same                                 | `at`, kept as written |
 /// | `XX`, `Automatic`, empty | automatic: no version writes such a name  | none: a damaged value is not kept |
 fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
     match named {
@@ -238,7 +239,8 @@ fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
         UNCHECKED => (TaxLawChoice::Unchecked, None),
         country => TaxLawChoice::country(country).map_or_else(
             || {
-                let kept = country_code(country).map(str::to_owned);
+                // Kept as the file wrote it; only its meaning is checked.
+                let kept = country_code(country).map(|_| named.to_owned());
                 (TaxLawChoice::Automatic, kept)
             },
             |known| (known, None),
@@ -637,7 +639,7 @@ mod tests {
         // automatically.
         let later = Saved {
             tax_law: TaxLawChoice::Automatic,
-            tax_law_unread: Some("AT".to_owned()),
+            tax_law_unread: Some("at".to_owned()),
             ..sample()
         };
         assert_eq!(read(&write(&later)?, LARGEST_PDF), Ok(later));
@@ -652,6 +654,10 @@ mod tests {
         assert_eq!(
             chosen_tax_law("AT"),
             (TaxLawChoice::Automatic, Some("AT".to_owned()))
+        );
+        assert_eq!(
+            chosen_tax_law("at"),
+            (TaxLawChoice::Automatic, Some("at".to_owned()))
         );
         for named in ["XX", "Automatic", ""] {
             assert_eq!(
