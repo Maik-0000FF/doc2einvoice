@@ -526,7 +526,7 @@ describe('the tax law of a draft', () => {
 
   it('says that a law chosen differs from the country found, and where it was found', () => {
     expect(taxLawMessage(law(CHOSEN_DE, found('AT'), GERMANY), name, MENU, FOUND)).toEqual({
-      name: 'draft.taxLaw.chosenDiffersCountry',
+      name: 'draft.taxLaw.chosenDiffers',
       values: { chosen: 'country DE', what: 'found sellerCountry', detected: 'country AT' },
     });
     const byVat: TaxLawView['detected'] = {
@@ -535,7 +535,7 @@ describe('the tax law of a draft', () => {
       found: 'sellerVatIdentifier',
     };
     expect(taxLawMessage(law(CHOSEN_DE, byVat, GERMANY), name, MENU, FOUND)).toEqual({
-      name: 'draft.taxLaw.chosenDiffersIdentifier',
+      name: 'draft.taxLaw.chosenDiffers',
       values: { chosen: 'country DE', what: 'found sellerVatIdentifier', detected: 'country AT' },
     });
     expect(

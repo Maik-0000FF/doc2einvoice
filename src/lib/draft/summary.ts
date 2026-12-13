@@ -236,13 +236,6 @@ export function conversionMessage(draft: InvoiceDraft): Message {
 /** The name of the choice to check no tax law, on the button and in its menu. */
 const NO_CHECK_NAME: MessageKey = 'draft.taxLaw.none';
 
-/** The text that says a law chosen differs from the country found, by where it was found. */
-const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
-  sellerCountry: 'draft.taxLaw.chosenDiffersCountry',
-  sellerVatIdentifier: 'draft.taxLaw.chosenDiffersIdentifier',
-  taxRepresentativeVatIdentifier: 'draft.taxLaw.chosenDiffersIdentifier',
-};
-
 /** What the texts name where values that differ were found, as `{what}`. */
 export const FOUND_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
   sellerCountry: 'draft.taxLaw.found.sellerCountry',
@@ -268,7 +261,7 @@ function chosenMessage(
       return detected.country === chosen
         ? undefined
         : {
-            name: DIFFERS_KEYS[detected.found],
+            name: 'draft.taxLaw.chosenDiffers',
             values: {
               chosen: countryName(chosen),
               what: foundName(detected.found),

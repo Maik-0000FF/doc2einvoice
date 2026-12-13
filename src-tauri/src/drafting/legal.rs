@@ -180,45 +180,37 @@ const VAT_PREFIX_LENGTH: usize = 2;
 /// `BE 0123.456.789`; left out with the white space.
 const VAT_GROUP_MARKS: [char; 2] = ['.', '-'];
 
-/// The labels a VAT identifier is read with, as they stand once white space,
-/// dots and hyphens are left out and the letters are capitals, the longer
-/// before the shorter they begin with: `USt-IdNr.`, `VAT ID`, `VAT ID No.`,
-/// `VAT-Nr.`, `UID-Nr.`, `N° TVA`, `Nº TVA`, `N° de TVA` and the like.
-const VAT_LABELS: [&str; 16] = [
-    "UMSATZSTEUERIDENTIFIKATIONSNUMMER",
-    "USTIDNR",
-    "USTID",
-    "VATREGNO",
-    "VATIDNO",
-    "VATNO",
-    "VATNR",
-    "VATID",
-    "VAT",
-    "UIDNR",
-    "UID",
-    "N°DETVA",
-    "NºDETVA",
-    "N°TVA",
-    "NºTVA",
-    "TVA",
-];
-
-/// The mark that may end a label of a VAT identifier.
-const VAT_LABEL_END: char = ':';
+/// The marks that part the words of a value a VAT identifier is looked for
+/// in, beside white space: a label often ends with a colon.
+const VAT_WORD_MARKS: [char; 1] = [':'];
 
 /// The characters other than letters and digits a VAT identifier may hold
 /// after its prefix, as some member states write them.
 const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 
-/// The country a VAT identifier names by its prefix, if it names one. The
-/// prefix counts only where it is one of [`VAT_PREFIXES`] and the whole
-/// value looks like a VAT identifier of its country: as many characters
-/// after the prefix as that country gives, letters and digits, with a digit
-/// among them. Anything else names no country, as a wrong country is worse
-/// than none. White space, dots and hyphens inside are left out, as an
-/// identifier is often written in groups, and a label before it
-/// ([`VAT_LABELS`]), with or without a colon after it, as a value is often
-/// read with its label.
+/// The country a VAT identifier names, as it stands without white space or
+/// marks of groups: a prefix of [`VAT_PREFIXES`], then as many characters
+/// as its country gives, letters and digits, with a digit among them.
+fn vat_number_country(number: &str) -> Option<String> {
+    let prefix: String = number.chars().take(VAT_PREFIX_LENGTH).collect();
+    let rest: Vec<char> = number.chars().skip(VAT_PREFIX_LENGTH).collect();
+    let (_, country, lengths) = VAT_PREFIXES
+        .iter()
+        .find(|(written, _, _)| *written == prefix)?;
+    let looks_like = lengths.contains(&rest.len())
+        && rest
+            .iter()
+            .all(|sign| sign.is_ascii_alphanumeric() || VAT_NUMBER_SIGNS.contains(sign))
+        && rest.iter().any(char::is_ascii_digit);
+    looks_like.then(|| (*country).to_owned())
+}
+
+/// The country of the first VAT identifier a value holds, wherever it
+/// stands in it: no label needs to be known, as no list of labels is ever
+/// whole. The value is read in words parted by white space and a colon; an
+/// identifier begins a word and may run over the next, as it is often
+/// written in groups, with dots and hyphens between them as well. A value
+/// that holds none names no country, as a wrong country is worse than none.
 ///
 /// | Value                      | Country                               |
 /// |----------------------------|---------------------------------------|
@@ -231,14 +223,12 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 /// | `EL123456789`              | `GR`: Greece writes `EL`              |
 /// | `XI123456789`, `XIGD999`   | `XI`                                  |
 /// | `RO12`, `RO1234567890`     | `RO`                                  |
-/// | `USt-IdNr. DE123456789`, `USt-IdNr.: DE 123 456 789` | `DE`: the label is left out |
-/// | `VAT ID: ATU12345678`, `UID ATU12345678` | `AT`                     |
-/// | `N° TVA FRXX999999999`     | `FR`                                  |
-/// | `VAT ID No.: DE123456789`, `VAT-Nr. DE123456789` | `DE`            |
-/// | `Nº TVA FRXX999999999`, `N° de TVA FRXX999999999` | `FR`           |
-/// | `USt-IdNr. 123456789`      | none: no prefix after the label       |
-/// | `Steuernummer DE123456789` | none: no label of a VAT identifier    |
-/// | `DE:123456789`             | none: a colon only after a label      |
+/// | `USt-IdNr. DE123456789`, `VAT number: DE 123 456 789` | `DE`: found behind any label |
+/// | `UID ATU12345678`, `N° de TVA FRXX999999999` | `AT`, `FR`          |
+/// | `DE:123456789`             | `DE`: the colon parts words           |
+/// | `DE123456789 GmbH`         | `DE`: what follows is not taken       |
+/// | `USt-IdNr. 123456789`      | none: no prefix                       |
+/// | `USt-IdNr.DE123456789`     | none: no word begins with the prefix  |
 /// | `DE/123456789`             | none: a sign that is none of its own  |
 /// | `ATU1`, `AT12`, `DE12345678` | none: too short for its country     |
 /// | `DE1234567890`             | none: too long for its country        |
@@ -248,31 +238,21 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 /// | `QQ123456789`, `US12345678`, `CHE123456789` | none: no prefix of a VAT identifier |
 /// | `GR123456789`              | none: Greece writes `EL`              |
 fn vat_written(written: &str) -> Option<String> {
-    let whole: String = written
-        .trim()
-        .to_uppercase()
-        .chars()
-        .filter(|letter| !letter.is_whitespace() && !VAT_GROUP_MARKS.contains(letter))
+    let upper = written.to_uppercase();
+    let words: Vec<&str> = upper
+        .split(|letter: char| letter.is_whitespace() || VAT_WORD_MARKS.contains(&letter))
+        .filter(|word| !word.is_empty())
         .collect();
-    // A label is left out, with the colon after it; a colon anywhere else
-    // makes the value none.
-    let value = VAT_LABELS
-        .iter()
-        .find_map(|label| whole.strip_prefix(label))
-        .map_or(whole.as_str(), |rest| {
-            rest.strip_prefix(VAT_LABEL_END).unwrap_or(rest)
-        });
-    let prefix: String = value.chars().take(VAT_PREFIX_LENGTH).collect();
-    let number: Vec<char> = value.chars().skip(VAT_PREFIX_LENGTH).collect();
-    let (_, country, lengths) = VAT_PREFIXES
-        .iter()
-        .find(|(written, _, _)| *written == prefix)?;
-    let looks_like = lengths.contains(&number.len())
-        && number
-            .iter()
-            .all(|sign| sign.is_ascii_alphanumeric() || VAT_NUMBER_SIGNS.contains(sign))
-        && number.iter().any(char::is_ascii_digit);
-    looks_like.then(|| (*country).to_owned())
+    (0..words.len()).find_map(|first| {
+        let mut joined = String::new();
+        words[first..].iter().find_map(|word| {
+            joined.extend(
+                word.chars()
+                    .filter(|letter| !VAT_GROUP_MARKS.contains(letter)),
+            );
+            vat_number_country(&joined)
+        })
+    })
 }
 
 /// The code of the list of countries a value names, compared as the rules
@@ -310,17 +290,13 @@ enum Says {
 /// means nothing beside one that means something is a contradiction as
 /// well: passing it over could leave a wrong value standing, as `100` for a
 /// total read as `5000,00`, and a wrong value is worse than none. The value
-/// said is the first, as it was given without the space around it.
-///
-/// What a value means, by the term:
+/// said is the first, as it was given without the space around it. VAT
+/// identifiers are compared otherwise ([`vat_says`]).
 ///
 /// | Term                              | Compared by                         |
 /// |-----------------------------------|-------------------------------------|
 /// | a code (BT-40, BT-55, BT-5, BT-3) | the code, in capitals ([`says`]); every value means one |
-/// | a VAT identifier (BT-31, BT-63)   | the country it names ([`vat_written`]), its label left out; nothing where it names none |
 /// | an amount (BT-112)                | the number ([`amount`]); nothing where it is none |
-///
-/// The table of the values, for each kind:
 ///
 /// | Values                                    | Says                         |
 /// |-------------------------------------------|------------------------------|
@@ -329,13 +305,6 @@ enum Says {
 /// | `DE` and `AT`, `XX` and `DE`              | they differ                  |
 /// | empty and `DE`                            | `DE`: an empty value says nothing |
 /// | `Deutschland`                             | `Deutschland`                |
-/// | `DE123456789` and `DE 123 456 789`        | the first: both name `DE`    |
-/// | `DE123456789` and `DE987654321`           | the first: both name `DE`    |
-/// | `DE123456789` and `ATU12345678`           | they differ: `DE` and `AT`   |
-/// | `DE123456789` and `USt-IdNr. DE123456789` | the first: both name `DE`, the label left out |
-/// | `USt-IdNr. ATU12345678` and `DE123456789` | they differ: `AT` and `DE`   |
-/// | `DE123456789` and `Steuernummer DE123456789` | they differ: `DE` and none |
-/// | `123` and `456`                           | `123`: neither names a country |
 /// | `100` and `100.00`, `100` and ` 100.0 `   | the first: the same number   |
 /// | `100` and `100.01`                        | they differ                  |
 /// | `100` and `abc`, `5000,00` and `100`      | they differ: a number and none |
@@ -365,6 +334,36 @@ fn says(entries: &[Entry], term: u16) -> Says {
     says_by(entries, term, |written| Some(written.trim().to_uppercase()))
 }
 
+/// What the VAT identifiers of a term that occurs once say: the country
+/// they name ([`vat_written`]). A value that holds no VAT identifier says
+/// nothing, as an empty one: a label this program does not know must not
+/// make one; only two countries are a contradiction. The country is said
+/// as its code.
+///
+/// | Values                                    | Says                         |
+/// |-------------------------------------------|------------------------------|
+/// | `DE123456789`                             | `DE`                         |
+/// | `DE123456789` and `DE 123 456 789`        | `DE`: both name it           |
+/// | `DE123456789` and `DE987654321`           | `DE`: both name it           |
+/// | `DE123456789` and `VAT number: DE123456789` | `DE`: both name it         |
+/// | `DE123456789` and `12/345/67890`          | `DE`: the second names no country and says nothing |
+/// | `DE123456789` and `ATU12345678`           | they differ: `DE` and `AT`   |
+/// | `123` and `456`, empty, none              | nothing                      |
+fn vat_says(entries: &[Entry], term: u16) -> Says {
+    let mut countries = entries
+        .iter()
+        .filter(|entry| entry.term == term)
+        .filter_map(|entry| vat_written(&entry.text));
+    let Some(first) = countries.next() else {
+        return Says::Nothing;
+    };
+    if countries.all(|country| country == first) {
+        Says::One(first)
+    } else {
+        Says::Differs
+    }
+}
+
 /// The number an amount is, where it is one.
 fn amount(written: &str) -> Option<Decimal> {
     Decimal::from_str(written.trim()).ok()
@@ -392,13 +391,16 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// the country of the seller, the prefix of the seller's VAT identifier. A
 /// tax representative is named where a seller from elsewhere owes tax in
 /// one country, whose law then holds for the invoice; so it comes first.
-/// An empty value says nothing; values of one term that differ decide
-/// nothing, and are named where nothing before them names a country.
+/// An empty value says nothing, and so does a VAT identifier that names no
+/// country; values of one term that differ decide nothing, and are named
+/// where nothing names a country.
 ///
 /// | BT-63          | BT-40          | BT-31          | Detected                       |
 /// |----------------|----------------|----------------|--------------------------------|
 /// | `DE123456789`  | `CH`           | anything       | `DE`, by the representative    |
-/// | `DE…` and `AT…` | anything      | anything       | that the representative's differ |
+/// | `DE…` and `AT…` | `DE`         | anything       | `DE`: the representative's differ, the seller's country decides |
+/// | `DE…` and `AT…` | none          | none           | that the representative's differ |
+/// | `DE…` and `12/345/67890` | `CH` | anything      | `DE`: the second names no country |
 /// | `123456789`    | `CH`           | anything       | `CH`: no VAT identifier, the country follows |
 /// | none           | `DE`, ` de `   | anything       | `DE`, by the seller's country  |
 /// | none           | `IE`           | `DE123456789`  | `IE`: the country comes before the seller's identifier |
@@ -415,19 +417,9 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// | none           | none           | none           | nothing                        |
 #[must_use]
 pub fn detected(entries: &[Entry]) -> Detected {
-    let representative = FoundIn::TaxRepresentativeVatIdentifier;
-    match says_by(
-        entries,
-        bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
-        vat_written,
-    ) {
-        Says::One(written) => {
-            if let Some(country) = vat_written(&written) {
-                return Detected::Country(country, representative);
-            }
-        }
-        Says::Differs => return Detected::Differs(representative),
-        Says::Nothing => {}
+    let representative = vat_says(entries, bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER);
+    if let Says::One(country) = &representative {
+        return Detected::Country(country.clone(), FoundIn::TaxRepresentativeVatIdentifier);
     }
     // What the country of the seller says, as it was given: compared as a
     // code, but named, where it is none, as it stands.
@@ -437,19 +429,18 @@ pub fn detected(entries: &[Entry]) -> Detected {
     {
         return Detected::Country(country.to_owned(), FoundIn::SellerCountry);
     }
-    match says_by(entries, bt::SELLER_VAT_IDENTIFIER, vat_written) {
-        Says::One(written) => {
-            if let Some(country) = vat_written(&written) {
-                return Detected::Country(country, FoundIn::SellerVatIdentifier);
-            }
-        }
-        Says::Differs => return Detected::Differs(FoundIn::SellerVatIdentifier),
-        Says::Nothing => {}
+    let identifier = vat_says(entries, bt::SELLER_VAT_IDENTIFIER);
+    if let Says::One(country) = &identifier {
+        return Detected::Country(country.clone(), FoundIn::SellerVatIdentifier);
     }
-    match seller {
-        Says::One(written) => Detected::NotACountry(written),
-        Says::Differs => Detected::Differs(FoundIn::SellerCountry),
-        Says::Nothing => Detected::Nothing,
+    // Nothing names a country: what keeps it from it is said, one thing at
+    // a time, in the order the terms are asked.
+    match (representative, seller, identifier) {
+        (Says::Differs, _, _) => Detected::Differs(FoundIn::TaxRepresentativeVatIdentifier),
+        (_, Says::Differs, _) => Detected::Differs(FoundIn::SellerCountry),
+        (_, _, Says::Differs) => Detected::Differs(FoundIn::SellerVatIdentifier),
+        (_, Says::One(written), _) => Detected::NotACountry(written),
+        _ => Detected::Nothing,
     }
 }
 
@@ -720,7 +711,7 @@ mod tests {
     use super::{
         Detected, FoundIn, LawCheck, LegalPlace, OFFERED, Says, TaxLawChoice, VAT_PREFIXES, amount,
         country_code, detected, holds, law_check, legal_places, listed_countries, offered_places,
-        says, says_by, seller_country, vat_written,
+        says, says_by, seller_country, vat_says, vat_written,
     };
 
     fn value(term: u16, text: &str) -> Entry {
@@ -961,20 +952,21 @@ mod tests {
         );
         assert_eq!(says(&[], country), Says::Nothing);
         let vat = bt::SELLER_VAT_IDENTIFIER;
-        let by_vat =
-            |first: &str, second: &str| says_by(&two(vat, first, second), vat, vat_written);
+        let by_vat = |first: &str, second: &str| vat_says(&two(vat, first, second), vat);
+        assert_eq!(vat_says(&[value(vat, "DE123456789")], vat), one("DE"));
         let rows = [
-            ("DE123456789", "DE 123 456 789", one("DE123456789")),
-            ("DE123456789", "DE987654321", one("DE123456789")),
+            ("DE123456789", "DE 123 456 789", one("DE")),
+            ("DE123456789", "DE987654321", one("DE")),
+            ("DE123456789", "VAT number: DE123456789", one("DE")),
+            ("DE123456789", "12/345/67890", one("DE")),
             ("DE123456789", "ATU12345678", Says::Differs),
-            ("DE123456789", "USt-IdNr. DE123456789", one("DE123456789")),
-            ("USt-IdNr. ATU12345678", "DE123456789", Says::Differs),
-            ("DE123456789", "Steuernummer DE123456789", Says::Differs),
-            ("123", "456", one("123")),
+            ("123", "456", Says::Nothing),
+            ("  ", "", Says::Nothing),
         ];
         for (first, second, said) in rows {
             assert_eq!(by_vat(first, second), said, "{first} and {second}");
         }
+        assert_eq!(vat_says(&[], vat), Says::Nothing);
         let total = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
         let by_amount =
             |first: &str, second: &str| says_by(&two(total, first, second), total, amount);
@@ -1158,39 +1150,32 @@ mod tests {
             ("DE123456789", Some("DE")),
             ("de123456789", Some("DE")),
             ("DE 123 456 789", Some("DE")),
+            ("BE 0123.456.789", Some("BE")),
+            ("DE-123456789", Some("DE")),
             ("ATU12345678", Some("AT")),
-            ("ATU1", None),
-            ("AT12", None),
-            ("DE12345678", None),
-            ("DE1234567890", None),
-            ("RO12", Some("RO")),
-            ("RO1234567890", Some("RO")),
-            ("XIGD999", Some("XI")),
-            ("DEABCDEFGHI", None),
             ("FRXX999999999", Some("FR")),
             ("NL123456789B01", Some("NL")),
             ("EL123456789", Some("GR")),
             ("XI123456789", Some("XI")),
+            ("XIGD999", Some("XI")),
+            ("RO12", Some("RO")),
+            ("RO1234567890", Some("RO")),
             ("USt-IdNr. DE123456789", Some("DE")),
-            ("USt-IdNr.: DE 123 456 789", Some("DE")),
-            ("VAT ID: ATU12345678", Some("AT")),
+            ("VAT number: DE 123 456 789", Some("DE")),
             ("UID ATU12345678", Some("AT")),
-            ("N° TVA FRXX999999999", Some("FR")),
-            ("VAT ID No.: DE123456789", Some("DE")),
-            ("VAT-Nr. DE123456789", Some("DE")),
-            ("Nº TVA FRXX999999999", Some("FR")),
             ("N° de TVA FRXX999999999", Some("FR")),
+            ("DE:123456789", Some("DE")),
+            ("DE123456789 GmbH", Some("DE")),
             ("USt-IdNr. 123456789", None),
-            ("Steuernummer DE123456789", None),
-            ("DE:123456789", None),
-            ("DE-123456789", Some("DE")),
-            ("BE 0123.456.789", Some("BE")),
+            ("USt-IdNr.DE123456789", None),
             ("DE/123456789", None),
+            ("ATU1", None),
+            ("AT12", None),
+            ("DE12345678", None),
+            ("DE1234567890", None),
             ("DE", None),
             ("D", None),
-            ("DE1", None),
-            ("DE1234567890123", None),
-            ("DEABCDEFG", None),
+            ("DEABCDEFGHI", None),
             ("123456789", None),
             ("QQ123456789", None),
             ("US12345678", None),
@@ -1389,10 +1374,16 @@ mod tests {
             Detected::Differs(FoundIn::SellerVatIdentifier)
         );
         let mut representatives = vats(bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER);
-        representatives.push(value(bt::SELLER_COUNTRY_CODE, "DE"));
         assert_eq!(
             detected(&representatives),
             Detected::Differs(FoundIn::TaxRepresentativeVatIdentifier)
+        );
+        // Where the representative's differ, a clear country of the seller
+        // decides.
+        representatives.push(value(bt::SELLER_COUNTRY_CODE, "DE"));
+        assert_eq!(
+            detected(&representatives),
+            Detected::Country("DE".to_owned(), FoundIn::SellerCountry)
         );
         assert_eq!(country_code(" de "), Some("DE"));
         assert_eq!(country_code("Deutschland"), None);
