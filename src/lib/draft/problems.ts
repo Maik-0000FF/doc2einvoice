@@ -15,6 +15,7 @@ import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
 import { keyOf } from './slots.ts';
+import { problemTone } from './summary.ts';
 
 /**
  * What a problem concerns, as plain data a menu can carry: the place of a
@@ -83,22 +84,23 @@ export function sourceOf(kind: ProblemKindView): ProblemSource {
 }
 
 /**
- * How many problems each source asks to be solved.
+ * How many problems are values still lacking, and how many are values that
+ * are wrong, by the tone each is shown in (`problemTone`).
  *
- * | Problems                         | Counted                        |
- * | -------------------------------- | ------------------------------ |
- * | none                             | none of either                 |
- * | of the standard only             | those, none of tax law         |
- * | of both, of fields and of groups | each by its source             |
+ * | Problems                                   | Lacking | Wrong |
+ * | ------------------------------------------ | ------- | ----- |
+ * | none                                       | 0       | 0     |
+ * | a value missing by the standard or by law, | each    | 0     |
+ * | an occurrence missing                      |         |       |
+ * | a value that is wrong, such as a blank one | 0       | each  |
+ * | of fields and of groups, mixed             | each counted by its tone |
  */
-export function countBySource(
-  problems: readonly DraftProblem[],
-): Readonly<Record<ProblemSource, number>> {
-  const counts: Record<ProblemSource, number> = { standard: 0, taxLaw: 0 };
-  for (const each of problems) {
-    counts[sourceOf(each.problem)] += 1;
-  }
-  return counts;
+export function countByTone(problems: readonly DraftProblem[]): {
+  readonly lacking: number;
+  readonly wrong: number;
+} {
+  const wrong = problems.filter((each) => problemTone(each.problem) === 'danger').length;
+  return { lacking: problems.length - wrong, wrong };
 }
 
 /** The tone of the status bar of a draft. */

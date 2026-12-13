@@ -93,7 +93,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
   import {
-    countBySource,
+    countByTone,
     type DraftProblem,
     type DraftStatus,
     PROBLEM_SOURCE_KEYS,
@@ -109,6 +109,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     conversionMessage,
     taxLawMessage,
     taxLawEntries,
+    type TaxLawMenu,
     taxLawName,
     ORIGIN_KEYS,
     pageNoteMessages,
@@ -264,8 +265,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * as the entries of a menu; none without a draft. The owner shows the
      * menu and calls `chooseTaxLaw` with the entry chosen.
      */
-    taxLaw?:
-      { label: string; on: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
+    taxLaw?: TaxLawMenu | undefined;
     /**
      * Something stands over the draft, such as the start page: the draft is
      * not seen, and the keys of its form rest.
@@ -455,19 +455,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
   // The problems of the draft as the menus of the status bar, one for each
-  // source that asks for any, named with its count: a field named with
-  // where it stands, a group as its note named it.
+  // source that asks for any, named with how many values it still lacks and
+  // how many are wrong: a field named with where it stands, a group as its
+  // note named it.
   const draftProblems = $derived(problemsOf(draft));
-  const problemCounts = $derived(countBySource(draftProblems));
   const problemLists: readonly SourceProblems[] = $derived(
-    PROBLEM_SOURCES.filter((source) => problemCounts[source] > 0).map((source) => {
+    PROBLEM_SOURCES.flatMap((source): SourceProblems[] => {
       const own = draftProblems.filter((each) => sourceOf(each.problem) === source);
-      return {
-        source,
-        label: sourceCount(source, problemCounts[source]),
-        entries: own.map(problemItem),
-        wrong: own.some((each) => problemTone(each.problem) === 'danger'),
-      };
+      if (own.length === 0) {
+        return [];
+      }
+      const { lacking, wrong } = countByTone(own);
+      return [
+        {
+          source,
+          label: sourceCount(source, lacking, wrong),
+          entries: own.map(problemItem),
+          wrong: wrong > 0,
+        },
+      ];
     }),
   );
 
@@ -1288,16 +1294,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : {
             text: messageText(conversionMessage(draft)),
             problems: problemLists,
-            missing: draftProblems.filter((each) => problemTone(each.problem) === 'warning').length,
-            errors: draftProblems.filter((each) => problemTone(each.problem) === 'danger').length,
+            missing: countByTone(draftProblems).lacking,
+            errors: countByTone(draftProblems).wrong,
             lawNotice: lawNotice(draft),
             conversion: draft.conversion,
           };
   });
 
-  // A source of problems named with how many it asks to be solved.
-  function sourceCount(source: ProblemSource, count: number): string {
-    return i18n.t('app.problemsOfSource', { source: i18n.t(PROBLEM_SOURCE_KEYS[source]), count });
+  // A source of problems named with how many values it still lacks and how
+  // many are wrong, each only where there is one.
+  function sourceCount(source: ProblemSource, lacking: number, wrong: number): string {
+    const counts = joinParts(
+      [
+        lacking > 0 ? i18n.t('app.problemsLacking', { count: lacking }) : '',
+        wrong > 0 ? i18n.t('app.problemsWrong', { count: wrong }) : '',
+      ].filter((part) => part !== ''),
+    );
+    return i18n.t('app.problemsOfSource', { source: i18n.t(PROBLEM_SOURCE_KEYS[source]), counts });
   }
 
   // Why no tax law is checked for the draft, where none is; a country is
@@ -1766,11 +1779,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menu of the tax law: the law checked on its button, which looks on
   // while one is, and each choice as an entry, a line before the countries
   // and before no check.
-  function taxLawMenu(law: TaxLawView): {
-    label: string;
-    on: boolean;
-    entries: MenuEntry<TaxLawChoiceView>[];
-  } {
+  function taxLawMenu(law: TaxLawView): TaxLawMenu {
     return {
       label: textOf(taxLawName(law, countryName)),
       on: law.check.kind === 'checked',

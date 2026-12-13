@@ -134,8 +134,10 @@ pub enum Detected {
 }
 
 /// The prefixes of a VAT identifier that are no code of their country, with
-/// that country: Greece writes `EL`, Northern Ireland `XI`.
-const VAT_PREFIX_COUNTRIES: [(&str, &str); 2] = [("EL", "GR"), ("XI", "GB")];
+/// that country: Greece writes `EL`. Northern Ireland writes `XI`, which is
+/// a code of the list of countries as well, and stays as it is, as at the
+/// country of the seller.
+const VAT_PREFIX_COUNTRIES: [(&str, &str); 1] = [("EL", "GR")];
 
 /// The letters of a VAT identifier that name its country.
 const VAT_PREFIX_LENGTH: usize = 2;
@@ -161,7 +163,7 @@ fn vat_country(entry: &Entry) -> Option<String> {
 /// | `IE`           | `DE123456789`  |                | `IE`: the country comes first  |
 /// | none, empty    | `DE123456789`  | anything       | `DE`, by the VAT identifier    |
 /// | none           | `EL123456789`  |                | `GR`                           |
-/// | none           | `XI123456789`  |                | `GB`                           |
+/// | none           | `XI123456789`  |                | `XI`, as at the seller's country |
 /// | none           | `123456789`, `D` | `ATU12345678` | `AT`, by the representative   |
 /// | `XX`           | `DE123456789`  |                | `DE`, by the VAT identifier    |
 /// | `XX`, `Deutschland` | none, `QQ1` | none          | no code of a country, named in capitals |
@@ -214,37 +216,45 @@ pub enum LawCheck {
     /// Chosen automatically, and the country of the seller is no code of a
     /// country ([`Detected::NotACountry`]).
     NotACountry,
-    /// Chosen automatically, and the country found is one whose law the
-    /// program does not hold.
-    NotHeld,
+    /// The country chosen or found is one whose law the program does not
+    /// hold.
+    NotHeld(&'static str),
 }
 
 /// Which tax law is checked for a draft, by the choice of the user and what
-/// was found in the draft.
+/// was found in the draft. A country whose law is not held cannot be chosen
+/// through the interface ([`TaxLawChoice::country`]); chosen all the same, it
+/// is named as found.
 ///
 /// | Choice     | Detected            | Checked                       |
 /// |------------|---------------------|-------------------------------|
 /// | automatic  | `DE`                | the law of Germany            |
-/// | automatic  | `AT`, `IE`          | none: its law is not held     |
+/// | automatic  | `AT`, `IE`          | none: its law is not held, named |
 /// | automatic  | no code of a country | none: no code of a country   |
 /// | automatic  | nothing             | none: no country              |
 /// | `DE`       | anything            | the law of Germany            |
+/// | `AT`       | anything            | none: its law is not held, named |
 /// | unchecked  | anything            | none: so chosen               |
 #[must_use]
 pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
-    let chosen = match choice {
+    let country: &str = match choice {
         TaxLawChoice::Unchecked => return LawCheck::Unchecked,
-        TaxLawChoice::Country(country) => tax_law_of(country),
+        TaxLawChoice::Country(country) => country,
         TaxLawChoice::Automatic => match detected {
-            Detected::Country(country, _) => match tax_law_of(country) {
-                Some(law) => Some(law),
-                None => return LawCheck::NotHeld,
-            },
+            Detected::Country(country, _) => country,
             Detected::NotACountry(_) => return LawCheck::NotACountry,
             Detected::Nothing => return LawCheck::NoCountry,
         },
     };
-    chosen.map_or(LawCheck::NoCountry, LawCheck::Checked)
+    tax_law_of(country).map_or_else(
+        || {
+            COUNTRY_CODES
+                .iter()
+                .find(|code| **code == country)
+                .map_or(LawCheck::NotACountry, |code| LawCheck::NotHeld(code))
+        },
+        LawCheck::Checked,
+    )
 }
 
 /// The places at which the law checked demands a value and none is given,
@@ -770,7 +780,7 @@ mod tests {
         assert_eq!(of(None, Some("DE123456789"), Some("AT1")), found("DE", vat));
         assert_eq!(of(Some(" "), Some("DE123456789"), None), found("DE", vat));
         assert_eq!(of(None, Some("EL123456789"), None), found("GR", vat));
-        assert_eq!(of(None, Some("XI123456789"), None), found("GB", vat));
+        assert_eq!(of(None, Some("XI123456789"), None), found("XI", vat));
         assert_eq!(
             of(None, Some("123456789"), Some("ATU12345678")),
             found("AT", representative)
@@ -801,8 +811,16 @@ mod tests {
                 country("DE"),
                 LawCheck::Checked(germany),
             ),
-            (TaxLawChoice::Automatic, country("AT"), LawCheck::NotHeld),
-            (TaxLawChoice::Automatic, country("IE"), LawCheck::NotHeld),
+            (
+                TaxLawChoice::Automatic,
+                country("AT"),
+                LawCheck::NotHeld("AT"),
+            ),
+            (
+                TaxLawChoice::Automatic,
+                country("IE"),
+                LawCheck::NotHeld("IE"),
+            ),
             (
                 TaxLawChoice::Automatic,
                 Detected::NotACountry("XX".to_owned()),
@@ -822,6 +840,11 @@ mod tests {
                 TaxLawChoice::Country("DE"),
                 Detected::Nothing,
                 LawCheck::Checked(germany),
+            ),
+            (
+                TaxLawChoice::Country("AT"),
+                country("DE"),
+                LawCheck::NotHeld("AT"),
             ),
             (TaxLawChoice::Unchecked, country("DE"), LawCheck::Unchecked),
         ];

@@ -1196,9 +1196,11 @@ pub enum LawCheckView {
     /// Chosen automatically, and the country of the seller is no code of a
     /// country.
     NotACountry,
-    /// Chosen automatically, and the program does not hold the law of the
-    /// country found.
-    NotHeld,
+    /// The program does not hold the law of the country chosen or found.
+    NotHeld {
+        /// The code of the country.
+        country: String,
+    },
 }
 
 impl From<LawCheck> for LawCheckView {
@@ -1210,7 +1212,9 @@ impl From<LawCheck> for LawCheckView {
             LawCheck::Unchecked => Self::Unchecked,
             LawCheck::NoCountry => Self::NoCountry,
             LawCheck::NotACountry => Self::NotACountry,
-            LawCheck::NotHeld => Self::NotHeld,
+            LawCheck::NotHeld(country) => Self::NotHeld {
+                country: country.to_owned(),
+            },
         }
     }
 }
@@ -1838,10 +1842,29 @@ mod tests {
             Some((true, vec![], vec![]))
         );
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
+    }
+
+    /// The tax law of a draft as the view names it: which is checked, what
+    /// was found, and the countries the choice lists.
+    ///
+    /// | Seller's country | Checked                | Detected                 |
+    /// |------------------|------------------------|--------------------------|
+    /// | none             | none: no country       | nothing                  |
+    /// | `IE`             | none: not held, `IE`   | `IE`, by the seller      |
+    /// | `Deutschland`    | none: no code          | no code, in capitals     |
+    #[test]
+    fn the_tax_law_of_a_draft_is_named_as_found() {
+        let view = |entries: Vec<Entry>| InvoiceDraft::of(ID, &held(entries), &Converted::Failed);
+        let without_country = view(vec![]);
         assert_eq!(without_country.tax_law.check, LawCheckView::NoCountry);
         assert_eq!(without_country.tax_law.detected, DetectedView::Nothing);
         let abroad = view(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "IE")]);
-        assert_eq!(abroad.tax_law.check, LawCheckView::NotHeld);
+        assert_eq!(
+            abroad.tax_law.check,
+            LawCheckView::NotHeld {
+                country: "IE".to_owned()
+            }
+        );
         assert_eq!(
             abroad.tax_law.detected,
             DetectedView::Country {

@@ -91,6 +91,7 @@ import type { SaveAllResult } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
+import { joinParts } from '#lib/i18n/format.ts';
 
 import { itemsOf, type MenuEntry } from '#lib/components/base/menu.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
@@ -659,16 +660,30 @@ describe('InvoiceDraft and its status', () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }, city]);
     const standard = i18n.t('app.problemsOfSource', {
       source: i18n.t('draft.problemSource.standard'),
-      count: 1,
+      counts: i18n.t('app.problemsLacking', { count: 1 }),
     });
     const taxLaw = i18n.t('app.problemsOfSource', {
       source: i18n.t('draft.problemSource.taxLaw'),
-      count: 1,
+      counts: i18n.t('app.problemsLacking', { count: 1 }),
     });
     expect(status?.problems.map((list) => list.label)).toEqual([standard, taxLaw]);
     expect(status?.problems.map((list) => list.entries.length)).toEqual([1, 1]);
     expect(status?.missing).toBe(2);
     expect(status?.lawNotice).toBeUndefined();
+  });
+
+  it('counts what a source still lacks and what is wrong apart', async () => {
+    await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing', 'blank'] }]);
+    expect(status?.problems[0]?.label).toBe(
+      i18n.t('app.problemsOfSource', {
+        source: i18n.t('draft.problemSource.standard'),
+        counts: joinParts([
+          i18n.t('app.problemsLacking', { count: 1 }),
+          i18n.t('app.problemsWrong', { count: 1 }),
+        ]),
+      }),
+    );
+    expect(status?.problems[0]?.wrong).toBe(true);
   });
 
   it('names the source of the standard alone where tax law asks for nothing', async () => {
@@ -677,7 +692,7 @@ describe('InvoiceDraft and its status', () => {
     expect(status?.problems[0]?.label).toBe(
       i18n.t('app.problemsOfSource', {
         source: i18n.t('draft.problemSource.standard'),
-        count: 1,
+        counts: i18n.t('app.problemsLacking', { count: 1 }),
       }),
     );
   });

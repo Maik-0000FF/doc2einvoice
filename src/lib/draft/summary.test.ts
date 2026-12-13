@@ -514,7 +514,9 @@ describe('the tax law of a draft', () => {
         name,
       ),
     ).toEqual({ name: 'draft.taxLaw.notACountry', values: { code: 'XX' } });
-    expect(taxLawMessage(law(AUTOMATIC, found('AT'), { kind: 'notHeld' }), name)).toEqual({
+    expect(
+      taxLawMessage(law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }), name),
+    ).toEqual({
       name: 'draft.taxLaw.notHeld',
       values: { country: 'country AT' },
     });
@@ -522,7 +524,9 @@ describe('the tax law of a draft', () => {
 
   it('names the law chosen as the button shows it', () => {
     expect(taxLawName(law(AUTOMATIC, found('DE'), GERMANY), name)).toBe('country DE');
-    expect(taxLawName(law(AUTOMATIC, found('AT'), { kind: 'notHeld' }), name)).toEqual({
+    expect(
+      taxLawName(law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }), name),
+    ).toEqual({
       name: 'draft.taxLaw.automatic',
     });
     expect(taxLawName(law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }), name)).toEqual({

@@ -32,6 +32,7 @@ import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
 import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
+import type { MenuEntry } from '#lib/components/base/menu.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
 
@@ -243,6 +244,7 @@ export function conversionMessage(draft: InvoiceDraft): Message {
  * | none: no country    | automatic  | nothing         | none detected, choose one            |
  * | none: no code       | automatic  | `XX`            | that it is no code, with what stands |
  * | none: not held      | automatic  | `AT`            | that it is not supported, named      |
+ * | none: not held      | `AT`       | anything        | the same                             |
  */
 export function taxLawMessage(
   law: TaxLawView,
@@ -268,9 +270,7 @@ export function taxLawMessage(
         ? { name: 'draft.taxLaw.notACountry', values: { code: detected.code } }
         : { name: 'draft.taxLaw.noCountry' };
     case 'notHeld':
-      return detected.kind === 'country'
-        ? { name: 'draft.taxLaw.notHeld', values: { country: countryName(detected.country) } }
-        : { name: 'draft.taxLaw.noCountry' };
+      return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
   }
 }
 
@@ -304,6 +304,17 @@ export function taxLawName(
     case 'unchecked':
       return { name: 'draft.taxLaw.none' };
   }
+}
+
+/**
+ * The menu of the tax law of a draft, as the ribbon shows it: the law
+ * checked on its button, which looks on while one is, and the choices as
+ * its entries.
+ */
+export interface TaxLawMenu {
+  readonly label: string;
+  readonly on: boolean;
+  readonly entries: readonly MenuEntry<TaxLawChoiceView>[];
 }
 
 /** One choice of a tax law, as the menu of the ribbon lists it. */

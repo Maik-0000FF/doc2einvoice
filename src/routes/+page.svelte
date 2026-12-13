@@ -50,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     savedAllMessage,
     type SaveAllResult,
     type SavedAll,
+    type TaxLawMenu,
   } from '#lib/draft/summary.ts';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -143,8 +144,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
     additions: readonly MenuEntry<Addition>[];
-    taxLaw:
-      { label: string; on: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] } | undefined;
+    taxLaw: TaxLawMenu | undefined;
   }
 
   // A check open in a tab.

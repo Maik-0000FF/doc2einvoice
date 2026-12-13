@@ -22,6 +22,12 @@
 //! file reads nothing of the PDF anew but its pages, so that a reader that
 //! has changed since never puts the values of the user on another ground,
 //! and what was read stays as it was read.
+//!
+//! A field added to `draft.json` that an older program can do without keeps
+//! the version of the format: the older program opens the file, ignores the
+//! field, and saves without it. So `taxLaw` came with version 1, and a draft
+//! saved by a program before it is checked automatically again. The version
+//! goes up only for what an older program would read wrongly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
