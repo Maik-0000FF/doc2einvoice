@@ -32,7 +32,8 @@ use crate::address::{self, Address};
 use crate::breakdown::{self, Breakdown};
 use crate::kinds;
 use crate::labels::{
-    self, BUYER_ADDRESS_LINES, Found, Names, Party, SELLER_ADDRESS_LINES, Scope, Section, Weight,
+    self, BUYER_ADDRESS_LINES, Found, Names, Party, PartyField, SELLER_ADDRESS_LINES, Scope,
+    Section, Weight,
 };
 use crate::lines::{self, Line as InvoiceLine};
 use crate::page::{self, Line, Span};
@@ -111,7 +112,7 @@ struct Rule {
 }
 
 /// The terms read, the invoice number first: the issue date may follow it.
-const RULES: [Rule; 19] = [
+const RULES: [Rule; 22] = [
     header(bt::INVOICE_NUMBER, values::identifier),
     header(bt::INVOICE_ISSUE_DATE, values::date),
     header(bt::INVOICE_CURRENCY_CODE, values::currency),
@@ -127,6 +128,13 @@ const RULES: [Rule; 19] = [
         values::iban,
         bg::CREDIT_TRANSFER,
     ),
+    account_name_in(bt::PAYMENT_ACCOUNT_NAME, bg::CREDIT_TRANSFER),
+    header_in(
+        bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER,
+        values::bic,
+        bg::CREDIT_TRANSFER,
+    ),
+    header(bt::SELLER_TAX_REGISTRATION_IDENTIFIER, values::tax_number),
     total(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT),
     total(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
     total(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL),
@@ -161,6 +169,16 @@ const fn name(term: u16) -> Rule {
         read: values::text,
         kind: Kind::Name,
         group: None,
+    }
+}
+
+/// The name of an account, which stands in the repeated group `group`.
+const fn account_name_in(term: u16, group: u16) -> Rule {
+    Rule {
+        term,
+        read: values::account_name,
+        kind: Kind::Name,
+        group: Some(group),
     }
 }
 
@@ -214,7 +232,8 @@ struct Labelled<'a> {
 /// The values the rules find on `pages`.
 pub fn draft(pages: &[PageLayout]) -> Draft {
     let lines = page::lines(pages);
-    let labelled = labelled(&lines);
+    let mut labelled = labelled(&lines);
+    give_seller_its_identifier(&lines, &mut labelled);
     let mut draft = Draft::default();
     let mut number: Option<(usize, usize)> = None;
     let mut number_line: Option<usize> = None;
@@ -487,7 +506,12 @@ fn addresses<'a>(lines: &[Line<'a>], labelled: &[Labelled]) -> Vec<(Party, Addre
         let own: Vec<&Vec<usize>> = blocks.iter().filter(|block| under_heading(block)).collect();
         let in_column = |block: &Vec<usize>| {
             let across = block.first().and_then(|index| head_of(*index))?;
-            address::in_region(lines, block, &address::column_of(across))
+            address::in_region(
+                lines,
+                block,
+                &address::column_of(across),
+                address::ADDRESS_PITCH,
+            )
         };
         if let ([own], true) = (own.as_slice(), blocks.len() > 1) {
             let own = in_column(own);
@@ -505,12 +529,19 @@ fn addresses<'a>(lines: &[Line<'a>], labelled: &[Labelled]) -> Vec<(Party, Addre
                 );
             }
             found.extend(own.map(|address| (party, address)));
-        } else if let Some(address) = address::in_region(lines, &region, &address::WHOLE_PAGE) {
+        } else if let Some(address) =
+            address::in_region(lines, &region, &address::WHOLE_PAGE, address::ADDRESS_PITCH)
+        {
             found.push((party, address));
         }
     }
     let window = address::window(lines);
-    if let Some(address) = address::in_region(lines, &window, &address::window_across()) {
+    if let Some(address) = address::in_region(
+        lines,
+        &window,
+        &address::window_across(),
+        address::WINDOW_PITCH,
+    ) {
         found.push((Party::Buyer, address));
     }
     if let Some(address) = address::return_address(lines) {
@@ -627,6 +658,17 @@ fn add_address(draft: &mut Draft, party: Party, found: &Address) {
             .found_at(country.word.location(0, country.word.words.len())),
         );
     }
+    // An address that writes no country lies in the one the table of places
+    // has its postal code and place in: worked out and marked so, at the
+    // place of the postal code that tells it.
+    if let Some(code) = address::country_by_place(found)
+        && draft.values_of(terms.country).next().is_none()
+    {
+        draft.entries.push(
+            Entry::new(terms.country, code.to_owned(), Origin::Derived)
+                .found_at(found.postcode.location(0, found.postcode.words.len())),
+        );
+    }
 }
 
 /// How many lines above the postal code and place tell without doubt which
@@ -682,6 +724,109 @@ fn labelled<'a>(lines: &[Line<'a>]) -> Vec<Labelled<'a>> {
         });
     }
     labelled
+}
+
+/// The terms whose labels outside any section tell of the seller: the
+/// account to transfer to with its name and its bank, and the tax number.
+const SELLERS_OWN: [u16; 4] = [
+    bt::PAYMENT_ACCOUNT_IDENTIFIER,
+    bt::PAYMENT_ACCOUNT_NAME,
+    bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER,
+    bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+];
+
+/// How a VAT identifier is read, whosever it is.
+const VAT_IDENTIFIER: Rule = header(bt::SELLER_VAT_IDENTIFIER, values::vat_identifier);
+
+/// Takes the VAT identifier printed outside any section for the seller's
+/// where its place says so: near a value of the seller's own, as a footer
+/// prints it beside the account. It is the seller's only where nothing
+/// speaks against it. A VAT identifier that could be the buyer's is left to
+/// the user: none is the lesser fault. That holds for one in the letterhead
+/// too, which nothing but its place tells from one among the references of
+/// the invoice; that is decided, not left open.
+///
+/// | VAT identifiers labelled outside any section                 | The seller's |
+/// |--------------------------------------------------------------|--------------|
+/// | one, in the line above `IBAN` …                              | yes          |
+/// | one, beside `St.-Nr.` … in another block at the same height  | yes          |
+/// | one, below the name of the sender at the top, no account near | no          |
+/// | the same one in the footer of each page                      | yes          |
+/// | one, among the references of the invoice, far from the account | no         |
+/// | two that differ, both near the account                       | no           |
+/// | one near the account, one elsewhere                          | no           |
+/// | one near the account, the same labelled as the buyer's       | no           |
+/// | one near the account, another under the heading of the seller | no (that one is read) |
+/// | a label without an identifier after it, anywhere             | not counted  |
+/// | one near the account of a direct debit                       | no (no value of the seller) |
+fn give_seller_its_identifier(lines: &[Line], labelled: &mut [Labelled]) {
+    let names = |line: &Labelled, term: u16| {
+        line.found
+            .iter()
+            .any(|found| found.names == Names::Term(term))
+    };
+    if labelled
+        .iter()
+        .any(|line| names(line, bt::SELLER_VAT_IDENTIFIER))
+    {
+        return;
+    }
+    let unsettled = |found: &Found| found.names == Names::PartyField(PartyField::VatIdentifier);
+    let read = |line: &Labelled, index: usize| {
+        let found = line.found.get(index)?;
+        let end = line
+            .found
+            .get(index + 1)
+            .map_or(line.words.len(), |next| next.first);
+        candidate(&VAT_IDENTIFIER, lines, line.line, found, end).map(|read| read.entry.text)
+    };
+    let own: Vec<&Line> = labelled
+        .iter()
+        .filter(|line| line.section.is_none() && SELLERS_OWN.iter().any(|term| names(line, *term)))
+        .filter_map(|line| lines.get(line.line))
+        .collect();
+    let near_own = |printed: &Line| {
+        printed.words.first().is_some_and(|head| {
+            own.iter().any(|other| {
+                other.page == printed.page
+                    && other.words.first().is_some_and(|own| {
+                        (own.baseline - head.baseline).abs() <= head.font_size * SECTION_GAP
+                    })
+            })
+        })
+    };
+    let mut identifiers: Vec<String> = Vec::new();
+    let mut places: Vec<(usize, usize)> = Vec::new();
+    for (at, line) in labelled.iter().enumerate() {
+        for (index, found) in line.found.iter().enumerate() {
+            if line.section.is_some() || !unsettled(found) {
+                continue;
+            }
+            let Some(identifier) = read(line, index) else {
+                continue;
+            };
+            if !lines.get(line.line).is_some_and(&near_own) {
+                return;
+            }
+            identifiers.push(identifier);
+            places.push((at, index));
+        }
+    }
+    let Some(identifier) = identifiers.first() else {
+        return;
+    };
+    let buyers = labelled.iter().any(|line| {
+        line.found.iter().enumerate().any(|(index, found)| {
+            found.names == Names::Term(bt::BUYER_VAT_IDENTIFIER)
+                && read(line, index).as_ref() == Some(identifier)
+        })
+    });
+    if buyers || identifiers.iter().any(|other| other != identifier) {
+        return;
+    }
+    for (at, index) in places {
+        labelled[at].found[index].names = Names::Term(bt::SELLER_VAT_IDENTIFIER);
+    }
 }
 
 /// How far below the lowest line of a section the next line may start and
@@ -1105,6 +1250,137 @@ mod tests {
             .collect()
     }
 
+    /// The rows of a table of lines, whose heading names a column of numbers
+    /// if `headed`, with the number `numbers` gives each row in that column,
+    /// if any.
+    fn table_of_lines(headed: bool, numbers: [Option<&str>; 2]) -> [PageLayout; 1] {
+        let mut blocks = vec![
+            block(90.0, 100.0, &["Beschreibung"]),
+            block(300.0, 100.0, &["Menge"]),
+            block(380.0, 100.0, &["Preis"]),
+            block(460.0, 100.0, &["Betrag"]),
+            block(90.0, 112.0, &["Miete"]),
+            block(300.0, 112.0, &["2"]),
+            block(380.0, 112.0, &["100,00", "€"]),
+            block(460.0, 112.0, &["200,00", "€"]),
+            block(90.0, 124.0, &["Strom"]),
+            block(300.0, 124.0, &["1"]),
+            block(380.0, 124.0, &["35,50", "€"]),
+            block(460.0, 124.0, &["35,50", "€"]),
+            block(300.0, 160.0, &["Summe", "netto"]),
+            block(460.0, 160.0, &["235,50", "€"]),
+        ];
+        if headed {
+            blocks.push(block(50.0, 100.0, &["Pos"]));
+        }
+        for (number, baseline) in numbers.into_iter().zip([112.0, 124.0]) {
+            if let Some(number) = number {
+                blocks.push(block(50.0, baseline, &[number]));
+            }
+        }
+        [page(blocks)]
+    }
+
+    #[test]
+    fn lines_without_a_number_are_counted_as_their_table_says() {
+        let numbers = |pages: &[PageLayout]| origins(pages, bt::INVOICE_LINE_IDENTIFIER);
+        let of = |texts: &[&str], origin: Origin| -> Vec<(String, Origin)> {
+            texts
+                .iter()
+                .map(|text| ((*text).to_owned(), origin))
+                .collect()
+        };
+        let unnumbered = table_of_lines(false, [None, None]);
+        assert_eq!(numbers(&unnumbered), of(&["1", "2"], Origin::Derived));
+        // A number counted stands where the quantity of its line does.
+        let found = draft(&unnumbered);
+        let place = |term: u16| {
+            found
+                .values_of(term)
+                .next()
+                .and_then(|entry| entry.location)
+        };
+        assert!(place(bt::INVOICE_LINE_IDENTIFIER).is_some());
+        assert_eq!(
+            place(bt::INVOICE_LINE_IDENTIFIER),
+            place(bt::INVOICED_QUANTITY)
+        );
+        let printed = table_of_lines(true, [Some("10"), Some("20")]);
+        assert_eq!(numbers(&printed), of(&["10", "20"], Origin::Rule));
+        let in_part = table_of_lines(true, [Some("2"), None]);
+        assert_eq!(numbers(&in_part), of(&["2"], Origin::Rule));
+        // A column of numbers none of which is read: the page prints numbers.
+        let unread = table_of_lines(true, [None, None]);
+        assert_eq!(numbers(&unread), []);
+    }
+
+    /// A footer with the account to transfer to, and a VAT identifier at
+    /// `baseline` on the left or in another block at `left`.
+    fn footer_with(identifier: Block) -> Vec<Block> {
+        vec![
+            block(50.0, 100.0, &["Rechnung", "Nr.", "17"]),
+            block(50.0, 712.0, &["IBAN", "DE02120300000000202051"]),
+            identifier,
+        ]
+    }
+
+    #[test]
+    fn the_identifier_of_the_seller_follows_its_table() {
+        let sellers = |blocks: Vec<Block>| value(&[page(blocks)], bt::SELLER_VAT_IDENTIFIER);
+        let own = Some("DE136695976".to_owned());
+        let labelled =
+            |left: f64, baseline: f64| block(left, baseline, &["USt-ID:", "DE136695976"]);
+
+        assert_eq!(sellers(footer_with(labelled(50.0, 700.0))), own);
+        let beside = vec![
+            block(50.0, 100.0, &["Rechnung", "Nr.", "17"]),
+            block(50.0, 700.0, &["St.-Nr.", "201/113/40209"]),
+            block(300.0, 700.0, &["USt-ID", "DE136695976"]),
+        ];
+        assert_eq!(sellers(beside), own);
+        let letterhead = vec![
+            block(50.0, 50.0, &["Muster", "GmbH"]),
+            block(50.0, 62.0, &["USt-IdNr.", "DE136695976"]),
+            block(50.0, 200.0, &["Rechnung", "Nr.", "17"]),
+        ];
+        assert_eq!(sellers(letterhead), None);
+        let mut on_each_page = footer_with(labelled(50.0, 700.0));
+        on_each_page.push(labelled(300.0, 700.0));
+        assert_eq!(sellers(on_each_page), own);
+
+        assert_eq!(sellers(footer_with(labelled(50.0, 200.0))), None);
+        let mut differing = footer_with(labelled(50.0, 700.0));
+        differing.push(block(300.0, 700.0, &["USt-ID:", "DE811907980"]));
+        assert_eq!(sellers(differing), None);
+        let mut elsewhere = footer_with(labelled(50.0, 700.0));
+        elsewhere.push(block(50.0, 200.0, &["USt-ID:", "DE811907980"]));
+        assert_eq!(sellers(elsewhere), None);
+        let mut buyers = footer_with(labelled(50.0, 700.0));
+        buyers.push(block(50.0, 200.0, &["Ihre", "USt-IdNr.", "DE136695976"]));
+        assert_eq!(sellers(buyers), None);
+        let mut unread = footer_with(labelled(50.0, 700.0));
+        unread.push(block(50.0, 200.0, &["USt-ID:", "folgt"]));
+        assert_eq!(sellers(unread), own);
+        let debited = vec![
+            block(50.0, 100.0, &["Rechnung", "Nr.", "17"]),
+            block(50.0, 688.0, &["Der", "Betrag", "wird", "abgebucht", "von:"]),
+            block(50.0, 700.0, &["IBAN", "DE02120300000000202051"]),
+            block(50.0, 712.0, &["USt-ID:", "DE136695976"]),
+        ];
+        assert_eq!(sellers(debited), None);
+    }
+
+    #[test]
+    fn a_seller_under_its_heading_keeps_its_identifier() {
+        let mut blocks = footer_with(block(50.0, 700.0, &["USt-ID:", "DE811907980"]));
+        blocks.push(block(50.0, 200.0, &["Verkäufer"]));
+        blocks.push(block(50.0, 212.0, &["USt-IdNr.:", "DE136695976"]));
+        assert_eq!(
+            value(&[page(blocks)], bt::SELLER_VAT_IDENTIFIER).as_deref(),
+            Some("DE136695976")
+        );
+    }
+
     #[test]
     fn the_lines_of_an_invoice_are_read_with_their_place() {
         let pages = [page(vec![
@@ -1440,6 +1716,78 @@ mod tests {
         );
     }
 
+    /// The values of the account to transfer to and the tax number of the
+    /// seller, as a footer prints them:
+    ///
+    /// | Printed                                         | Read                  |
+    /// |-------------------------------------------------|-----------------------|
+    /// | `Kontoinhaber:` `Max` `Mustermann` `BIC` `COBADEFFXXX` | BT-85, and BT-86 without a colon |
+    /// | `St.-Nr.` `201/113/40209`                       | BT-32                 |
+    /// | `Kontoname` `:` above a line `IBAN` `:` …       | no BT-85 (the line below is no name) |
+    /// | `BIC` `COBADEFFXX` (ten characters)             | no BT-86              |
+    /// | a BIC after a line that says the amount is debited | no BT-86 (the bank of the buyer) |
+    #[test]
+    fn the_values_of_a_footer_follow_their_table() {
+        let footer = [page(vec![
+            block(
+                50.0,
+                700.0,
+                &["Kontoinhaber:", "Max", "Mustermann", "BIC", "COBADEFFXXX"],
+            ),
+            block(50.0, 720.0, &["St.-Nr.", "201/113/40209"]),
+        ])];
+        assert_eq!(
+            value(&footer, bt::PAYMENT_ACCOUNT_NAME).as_deref(),
+            Some("Max Mustermann")
+        );
+        assert_eq!(
+            value(&footer, bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER).as_deref(),
+            Some("COBADEFFXXX")
+        );
+        assert_eq!(
+            value(&footer, bt::SELLER_TAX_REGISTRATION_IDENTIFIER).as_deref(),
+            Some("201/113/40209")
+        );
+        let found = draft(&footer);
+        for term in [
+            bt::PAYMENT_ACCOUNT_NAME,
+            bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER,
+        ] {
+            let within = found
+                .values_of(term)
+                .next()
+                .map(|entry| entry.within.clone());
+            assert_eq!(
+                within,
+                Some(vec![doc2einvoice_model::Occurrence {
+                    group: bg::CREDIT_TRANSFER,
+                    index: 0
+                }]),
+                "BT-{term}"
+            );
+        }
+
+        let unnamed = [page(vec![
+            block(50.0, 700.0, &["Kontoname", ":"]),
+            block(50.0, 712.0, &["IBAN", ":", "DE02120300000000202051"]),
+            block(50.0, 724.0, &["BIC", "COBADEFFXX"]),
+        ])];
+        assert_eq!(value(&unnamed, bt::PAYMENT_ACCOUNT_NAME), None);
+        assert_eq!(
+            value(&unnamed, bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER),
+            None
+        );
+
+        let debited = [page(vec![
+            block(50.0, 700.0, &["Der", "Betrag", "wird", "abgebucht", "von:"]),
+            block(50.0, 712.0, &["BIC", "COBADEFFXXX"]),
+        ])];
+        assert_eq!(
+            value(&debited, bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER),
+            None
+        );
+    }
+
     #[test]
     fn a_line_above_the_heading_ends_its_section() {
         let pages = [page(vec![
@@ -1587,6 +1935,37 @@ mod tests {
         )])]
     }
 
+    /// The country of an address that writes none, as the table of places
+    /// tells it:
+    ///
+    /// | Last line of the address   | Country                               |
+    /// |----------------------------|---------------------------------------|
+    /// | `80333` `München`          | `DE`, worked out, at the postal code  |
+    /// | `75001` `Paris`            | `FR`, worked out                      |
+    /// | `FR` `75001` `Paris`       | `FR`, read (the address writes it)    |
+    /// | `99199` `Musterhausen`     | none (the table does not hold it)     |
+    #[test]
+    fn the_country_of_a_place_the_table_holds_is_worked_out() {
+        let country = |place: &[&str]| origins(&seller_in(place), bt::SELLER_COUNTRY_CODE);
+        let worked_out = |text: &str| vec![(text.to_owned(), Origin::Derived)];
+        assert_eq!(country(&["80333", "München"]), worked_out("DE"));
+        assert_eq!(country(&["75001", "Paris"]), worked_out("FR"));
+        assert_eq!(
+            country(&["FR", "75001", "Paris"]),
+            [("FR".to_owned(), Origin::Rule)]
+        );
+        assert_eq!(country(&["99199", "Musterhausen"]), []);
+        let found = draft(&seller_in(&["80333", "München"]));
+        let place = |term: u16| {
+            found
+                .values_of(term)
+                .next()
+                .and_then(|entry| entry.location)
+        };
+        assert!(place(bt::SELLER_COUNTRY_CODE).is_some());
+        assert_eq!(place(bt::SELLER_COUNTRY_CODE), place(bt::SELLER_POST_CODE));
+    }
+
     #[test]
     fn the_country_before_a_postal_code_is_read_and_an_older_mark_of_it_worked_out() {
         let read = |text: &str| vec![(text.to_owned(), Origin::Rule)];
@@ -1729,6 +2108,87 @@ mod tests {
             [None, None]
         );
         assert_eq!(value(&pages, bt::BUYER_POST_CODE).as_deref(), Some("69876"));
+    }
+
+    /// An address whose lines leave lines empty between them, as older
+    /// letters do above the postal code:
+    ///
+    /// | Where                         | Name and first line                 |
+    /// |-------------------------------|-------------------------------------|
+    /// | in the letter window          | both read                           |
+    /// | under the heading of a party  | neither, nor the place below them: the gap ends the section |
+    /// | in the window, below a line of the sender with a place of its own | both read (that line ends the address) |
+    /// | in the window, below a line of the sender with a place the table does not hold | neither (too many lines for a name to be told) |
+    /// | a name with a year, as `TSV 1860 München e.V.`, in the window or under a heading | both read |
+    #[test]
+    fn an_address_in_the_window_may_leave_lines_empty() {
+        let spaced = |left: f64, top: f64| {
+            vec![
+                block(left, top, &["Theodor", "Est"]),
+                block(left, top + 2.7 * FONT, &["Bahnstr.", "42"]),
+                block(left, top + 6.3 * FONT, &["80333", "München"]),
+            ]
+        };
+        let terms = [bt::BUYER_NAME, BUYER_ADDRESS_LINES[0], bt::BUYER_POST_CODE];
+        let window = [page(spaced(mm(25.0), mm(60.0)))];
+        assert_eq!(
+            values(&window, &terms),
+            [
+                Some("Theodor Est".to_owned()),
+                Some("Bahnstr. 42".to_owned()),
+                Some("80333".to_owned()),
+            ]
+        );
+        let mut headed = vec![block(300.0, 500.0, &["Käufer"])];
+        headed.extend(spaced(300.0, 500.0 + 1.2 * FONT));
+        assert_eq!(values(&[page(headed)], &terms), [None, None, None]);
+        // A line of the sender above the address, without the separators
+        // of a return address, is told by its own postal code and place.
+        let mut below_sender = spaced(mm(25.0), mm(60.0));
+        below_sender.push(block(
+            mm(25.0),
+            mm(60.0) - 2.7 * FONT,
+            &["Muster", "GmbH,", "Hauptstr.", "1,", "80333", "München"],
+        ));
+        assert_eq!(
+            values(&[page(below_sender)], &terms),
+            [
+                Some("Theodor Est".to_owned()),
+                Some("Bahnstr. 42".to_owned()),
+                Some("80333".to_owned()),
+            ]
+        );
+        // The place of the sender is one the table does not hold: its line
+        // counts with the address, which then has too many lines for a name
+        // to be told. None is read; none is passed off as another.
+        let mut below_unknown = spaced(mm(25.0), mm(60.0));
+        below_unknown.push(block(
+            mm(25.0),
+            mm(60.0) - 2.7 * FONT,
+            &["Muster", "GmbH,", "Hauptstr.", "1,", "12345", "Stadthausen"],
+        ));
+        assert_eq!(
+            values(&[page(below_unknown)], &terms),
+            [None, None, Some("80333".to_owned())]
+        );
+        // A year in a name is no postal code: the name stays the name, in
+        // the window and under a heading.
+        let club = |left: f64, top: f64| {
+            vec![
+                block(left, top, &["TSV", "1860", "München", "e.V."]),
+                block(left, top + 1.2 * FONT, &["Bahnstr.", "42"]),
+                block(left, top + 2.4 * FONT, &["88802", "Spielkreis"]),
+            ]
+        };
+        let named = [
+            Some("TSV 1860 München e.V.".to_owned()),
+            Some("Bahnstr. 42".to_owned()),
+            Some("88802".to_owned()),
+        ];
+        assert_eq!(values(&[page(club(mm(25.0), mm(60.0)))], &terms), named);
+        let mut headed_club = vec![block(300.0, 500.0, &["Käufer"])];
+        headed_club.extend(club(300.0, 500.0 + 1.2 * FONT));
+        assert_eq!(values(&[page(headed_club)], &terms), named);
     }
 
     #[test]
