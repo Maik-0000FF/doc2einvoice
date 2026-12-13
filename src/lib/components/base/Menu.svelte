@@ -14,6 +14,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click on the button                  | opens, or closes if open          |
   // | click on an entry                    | does it and closes, focus back    |
   // | click on an entry to tick            | ticks it, stays open, focus stays |
+  // | the same, the entries one choice     | ticks it and closes, focus back   |
+  // | (`single`)                           |                                   |
   // | click on a disabled entry            | stays open                        |
   // | press on the heading of a group, a   | stays open, the focus stays on    |
   // | line between entries or the edge     | its entry: nothing there takes it |
@@ -75,6 +77,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     size = 'normal',
     hint,
     disabled = false,
+    single = false,
     opensAt,
     entries,
     onchoose,
@@ -105,6 +108,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
+    /**
+     * The entries are one choice, such as a setting with its values: ticking
+     * one closes the menu, as choosing from a list does. Without it, a menu
+     * of entries to tick stays open, so that several are set in one go.
+     */
+    single?: boolean;
     /**
      * The element of the owner a context menu opens at, in place of a
      * button of its own; its name is then the name of its list.
@@ -205,7 +214,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (item === undefined || item.disabled) {
       return;
     }
-    if (item.check === undefined) {
+    if (item.check === undefined || single) {
       close(true, false);
       onchoose(item.id);
       onclose?.();

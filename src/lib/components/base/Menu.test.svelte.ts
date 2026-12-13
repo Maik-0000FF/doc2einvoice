@@ -13,6 +13,7 @@
 // | clicks beside the menu                | closed                                 |
 // | moves the focus out of the menu       | closed                                 |
 // | ticks an entry to tick                | chosen, stays open                     |
+// | the same, its entries one choice      | chosen, closed, focus on the button    |
 // | its entries fewer while open          | the keys on the last that is left      |
 // | its entries none while open           | closed, focus back on the button       |
 
@@ -297,6 +298,53 @@ describe('Menu with entries to tick', () => {
     flushSync();
     expect(picked).toEqual(['problems']);
     expect(host.querySelector('[role="menu"]')).not.toBeNull();
+  });
+});
+
+describe('Menu of one choice', () => {
+  it('closes once an entry is ticked, the focus back on its button', () => {
+    const picked: string[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    const single = mount(Menu<string>, {
+      target: host,
+      props: {
+        label: 'Tax law',
+        single: true,
+        entries: [
+          {
+            kind: 'item',
+            id: 'auto',
+            label: 'Automatic',
+            disabled: false,
+            check: 'radio',
+            checked: true,
+          },
+          {
+            kind: 'item',
+            id: 'none',
+            label: 'None',
+            disabled: false,
+            check: 'radio',
+            checked: false,
+          },
+        ],
+        onchoose: (id: string) => {
+          picked.push(id);
+        },
+      },
+    });
+    flushSync();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    button?.click();
+    flushSync();
+    [...host.querySelectorAll<HTMLElement>('[role="menuitemradio"]')][1]?.click();
+    flushSync();
+    expect(picked).toEqual(['none']);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    void unmount(single);
+    host.remove();
   });
 });
 

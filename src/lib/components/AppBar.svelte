@@ -231,6 +231,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {hint}
       disabled={!filled(menu)}
       entries={taxLaw?.entries ?? []}
+      single
       onchoose={ontaxlaw}
     />
   {/if}
