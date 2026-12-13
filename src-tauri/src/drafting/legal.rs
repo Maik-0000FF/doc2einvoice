@@ -262,30 +262,60 @@ enum Says {
     Differs,
 }
 
-/// What a term that occurs once says, its values compared as the rules
-/// compare codes, an empty value passed over.
+/// What a term that occurs once says, its values compared by what they
+/// mean for the term (`meaning`), an empty value passed over. The value
+/// said is the first, as it was given without the space around it.
 ///
-/// | Values                       | Says                                |
-/// |------------------------------|-------------------------------------|
-/// | `DE`; ` de `                 | `DE`; `de`                          |
-/// | `DE` and ` de `              | `DE`: the same code twice           |
-/// | `DE` and `AT`, `XX` and `DE` | they differ                         |
-/// | empty and `DE`               | `DE`: an empty value says nothing   |
-/// | `Deutschland`                | `Deutschland`                       |
-/// | empty, none                  | nothing                             |
-fn says(entries: &[Entry], term: u16) -> Says {
+/// What a value means, by the term:
+///
+/// | Term                              | Compared by                         |
+/// |-----------------------------------|-------------------------------------|
+/// | a code (BT-40, BT-55, BT-5, BT-3) | the code, in capitals ([`says`])    |
+/// | a VAT identifier (BT-31, BT-63)   | the country it names ([`vat_written`]), none where it names none |
+/// | an amount (BT-112)                | the number ([`amount`]), none where it is none |
+///
+/// The table of the values, for each kind:
+///
+/// | Values                                    | Says                         |
+/// |-------------------------------------------|------------------------------|
+/// | `DE`; ` de `                              | `DE`; `de`                   |
+/// | `DE` and ` de `                           | `DE`: the same code          |
+/// | `DE` and `AT`, `XX` and `DE`              | they differ                  |
+/// | empty and `DE`                            | `DE`: an empty value says nothing |
+/// | `Deutschland`                             | `Deutschland`                |
+/// | `DE123456789` and `DE 123 456 789`        | the first: both name `DE`    |
+/// | `DE123456789` and `DE987654321`           | the first: both name `DE`    |
+/// | `DE123456789` and `ATU12345678`           | they differ: `DE` and `AT`   |
+/// | `DE123456789` and `USt-IdNr. DE123456789` | they differ: `DE` and none   |
+/// | `123` and `456`                           | the first: neither names a country |
+/// | `100` and `100.00`, `100` and ` 100.0 `   | the first: the same number   |
+/// | `100` and `100.01`                        | they differ                  |
+/// | `100` and `abc`                           | they differ: a number and none |
+/// | empty, none                               | nothing                      |
+fn says_by<K: PartialEq>(entries: &[Entry], term: u16, meaning: impl Fn(&str) -> K) -> Says {
     let mut given = entries
         .iter()
         .filter(|entry| entry.term == term && gives(entry));
     let Some(first) = given.next() else {
         return Says::Nothing;
     };
-    let written = code(first);
-    if given.all(|entry| code(entry) == written) {
+    let meant = meaning(&first.text);
+    if given.all(|entry| meaning(&entry.text) == meant) {
         Says::One(first.text.trim().to_owned())
     } else {
         Says::Differs
     }
+}
+
+/// What a term of a code that occurs once says ([`says_by`]): its values
+/// compared as the rules compare codes.
+fn says(entries: &[Entry], term: u16) -> Says {
+    says_by(entries, term, |written| written.trim().to_uppercase())
+}
+
+/// The number an amount is, where it is one.
+fn amount(written: &str) -> Option<Decimal> {
+    Decimal::from_str(written.trim()).ok()
 }
 
 /// The country of the seller (BT-40), where it says one code of a country
@@ -322,6 +352,7 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// | none           | `IE`           | `DE123456789`  | `IE`: the country comes before the seller's identifier |
 /// | none           | none, empty    | `DE123456789`  | `DE`, by the VAT identifier    |
 /// | none           | none           | `DE…` and `AT…` | that the seller's identifiers differ |
+/// | none           | none           | `DE…` and `DE …` | `DE`: both name it            |
 /// | none           | none           | `EL123456789`  | `GR`                           |
 /// | none           | none           | `XI123456789`  | `XI`, as at the seller's country |
 /// | none           | `XX`           | `DE123456789`  | `DE`, by the VAT identifier    |
@@ -332,7 +363,11 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 #[must_use]
 pub fn detected(entries: &[Entry]) -> Detected {
     let representative = FoundIn::TaxRepresentativeVatIdentifier;
-    match says(entries, bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER) {
+    match says_by(
+        entries,
+        bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
+        vat_written,
+    ) {
         Says::One(written) => {
             if let Some(country) = vat_written(&written) {
                 return Detected::Country(country, representative);
@@ -347,7 +382,7 @@ pub fn detected(entries: &[Entry]) -> Detected {
     if let Some(country) = seller_country(entries) {
         return Detected::Country(country.to_owned(), FoundIn::SellerCountry);
     }
-    match says(entries, bt::SELLER_VAT_IDENTIFIER) {
+    match says_by(entries, bt::SELLER_VAT_IDENTIFIER, vat_written) {
         Says::One(written) => {
             if let Some(country) = vat_written(&written) {
                 return Detected::Country(country, FoundIn::SellerVatIdentifier);
@@ -558,9 +593,12 @@ pub fn holds(relief: Relief, entries: &[Entry]) -> bool {
         Relief::SmallAmount => {
             let in_euro = one(bt::INVOICE_CURRENCY_CODE)
                 .is_some_and(|currency| currency.to_uppercase() == SMALL_AMOUNT_CURRENCY);
-            let small = one(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT)
-                .and_then(|total| Decimal::from_str(&total).ok())
-                .is_some_and(|total| total.abs() <= Decimal::from(SMALL_AMOUNT_LIMIT));
+            // The total compared as a number: `100` and `100.00` are one.
+            let small = match says_by(entries, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, amount) {
+                Says::One(total) => amount(&total),
+                Says::Nothing | Says::Differs => None,
+            }
+            .is_some_and(|total| total.abs() <= Decimal::from(SMALL_AMOUNT_LIMIT));
             let excluded = entries.iter().any(|entry| {
                 CATEGORY_SCOPES.iter().any(|(_, term)| *term == entry.term)
                     && SMALL_AMOUNT_EXCLUDED_CATEGORIES.contains(&code(entry).as_str())
@@ -625,9 +663,9 @@ mod tests {
     use doc2einvoice_validation::{Relief, Subject, TAX_LAWS, tax_law_of};
 
     use super::{
-        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, TaxLawChoice, VAT_PREFIXES, country_code,
-        detected, holds, law_check, legal_places, listed_countries, offered_places, seller_country,
-        vat_written,
+        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, Says, TaxLawChoice, VAT_PREFIXES, amount,
+        country_code, detected, holds, law_check, legal_places, listed_countries, offered_places,
+        says, says_by, seller_country, vat_written,
     };
 
     fn value(term: u16, text: &str) -> Entry {
@@ -846,6 +884,67 @@ mod tests {
                 holds(Relief::SmallAmount, &entries),
                 expected,
                 "{total:?} {currency:?} {category:?}"
+            );
+        }
+    }
+
+    // The table of says_by, row by row, for each kind of term.
+    #[test]
+    fn values_are_compared_as_their_table_says() {
+        let two =
+            |term: u16, first: &str, second: &str| vec![value(term, first), value(term, second)];
+        let one = |written: &str| Says::One(written.to_owned());
+        let country = bt::SELLER_COUNTRY_CODE;
+        assert_eq!(says(&[value(country, " de ")], country), one("de"));
+        assert_eq!(says(&two(country, "DE", " de "), country), one("DE"));
+        assert_eq!(says(&two(country, "DE", "AT"), country), Says::Differs);
+        assert_eq!(says(&two(country, "XX", "DE"), country), Says::Differs);
+        assert_eq!(says(&two(country, "  ", "DE"), country), one("DE"));
+        assert_eq!(
+            says(&[value(country, "Deutschland")], country),
+            one("Deutschland")
+        );
+        assert_eq!(says(&[], country), Says::Nothing);
+        let vat = bt::SELLER_VAT_IDENTIFIER;
+        let by_vat =
+            |first: &str, second: &str| says_by(&two(vat, first, second), vat, vat_written);
+        assert_eq!(by_vat("DE123456789", "DE 123 456 789"), one("DE123456789"));
+        assert_eq!(by_vat("DE123456789", "DE987654321"), one("DE123456789"));
+        assert_eq!(by_vat("DE123456789", "ATU12345678"), Says::Differs);
+        assert_eq!(
+            by_vat("DE123456789", "USt-IdNr. DE123456789"),
+            Says::Differs
+        );
+        assert_eq!(by_vat("123", "456"), one("123"));
+        let total = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
+        let by_amount =
+            |first: &str, second: &str| says_by(&two(total, first, second), total, amount);
+        assert_eq!(by_amount("100", "100.00"), one("100"));
+        assert_eq!(by_amount("100", " 100.0 "), one("100"));
+        assert_eq!(by_amount("100", "100.01"), Says::Differs);
+        assert_eq!(by_amount("100", "abc"), Says::Differs);
+    }
+
+    // One total written two ways, and two VAT identifiers of one country,
+    // tell one value: the small amount holds, and the country is found.
+    #[test]
+    fn values_written_two_ways_tell_one() {
+        let mut small = vec![
+            value(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100"),
+            value(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100.00"),
+            value(bt::INVOICE_CURRENCY_CODE, "EUR"),
+        ];
+        assert!(holds(Relief::SmallAmount, &small));
+        small.push(value(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100.01"));
+        assert!(!holds(Relief::SmallAmount, &small));
+        for term in [
+            bt::SELLER_VAT_IDENTIFIER,
+            bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
+        ] {
+            let entries = vec![value(term, "DE123456789"), value(term, "DE 987 654 321")];
+            assert!(
+                matches!(detected(&entries), Detected::Country(country, _) if country == "DE"),
+                "BT-{term}"
             );
         }
     }
