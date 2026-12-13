@@ -73,9 +73,10 @@ const LABEL_END: char = ':';
 pub const ADDRESS_PITCH: f64 = 2.5;
 
 /// How far apart two lines of the address in a letter window may stand, as a
-/// multiple of the font size: a line may be left empty between them, as the
-/// one older letters leave above the postal code. The window holds nothing
-/// but the address, so a wider gap there parts nothing else from it.
+/// multiple of the font size: one or two lines may be left empty between
+/// them, as older letters leave them above the postal code. A line of the
+/// sender above the address is told by its own postal code and place, not by
+/// the gap.
 pub const WINDOW_PITCH: f64 = 4.0;
 
 /// How far left or right of the line of the postal code a line may start
@@ -223,6 +224,25 @@ fn postcode_starting(words: &[&str]) -> Option<Postcode> {
     })
 }
 
+/// Whether a line holds a postal code with its place anywhere in it: the
+/// last line of an address, or an address written in one line, as that of
+/// the sender above a letter window. Neither is a line of the address below
+/// it.
+///
+/// | Words                                               | Holds |
+/// |-----------------------------------------------------|-------|
+/// | `80333` `München`                                   | yes   |
+/// | `Muster` `GmbH,` `Hauptstr.` `1,` `80333` `München` | yes   |
+/// | `Muster` `GmbH,` `D-80333` `München`                | yes   |
+/// | `Bahnstr.` `42`                                     | no    |
+/// | `Postfach` `10203`                                  | no (no place after it) |
+/// | `Kunden` `AG`                                       | no    |
+/// | `Industriestr.` `1200` `Halle` `3`                  | yes (a number of a house taken for a postal code: the address ends there, and a name left unread is the lesser fault) |
+/// | nothing                                             | no    |
+fn holds_place(words: &[&str]) -> bool {
+    (0..words.len()).any(|from| postcode_starting(&words[from..]).is_some())
+}
+
 /// The country a line names that holds nothing else.
 ///
 /// | Line               | Country |
@@ -247,9 +267,10 @@ fn country_named(words: &[&str]) -> Option<&'static str> {
 
 /// The address that ends in `region`, lines of one page in reading order:
 /// the first line that starts with a postal code, and the lines above it in
-/// its column, up to a gap wider than a line, a heading, a note of the window
-/// as "Persönlich", a label, or a line
-/// with text beside it other than a label of the address, as "Anschrift:".
+/// its column, up to a gap wider than `pitch` allows, a heading, a note of
+/// the window as "Persönlich", a label, a line that holds a postal code and
+/// place of its own, or a line with text beside it other than a label of the
+/// address, as "Anschrift:".
 /// Only text whose left edge lies in `across`, in points, counts as beside.
 /// `pitch` is how far apart two of its lines may stand, as a multiple of the
 /// font size: [`ADDRESS_PITCH`], or [`WINDOW_PITCH`] in a letter window.
@@ -267,6 +288,7 @@ fn country_named(words: &[&str]) -> Option<&'static str> {
 /// | `Hauptstr. 1` beside `Anschrift:`, place             | `Hauptstr. 1`; none (the caller knows a labelled name) |
 /// | `Kunden AG`, an empty line, street, two empty lines, place, in a window | `Kunden AG`; street |
 /// | the same under a heading, not in a window            | none; none (the gap ends it) |
+/// | `Muster GmbH, Hauptstr. 1, 80333 München`, an empty line, `Kunden AG`, street, place, in a window | `Kunden AG`; street (the line of the sender ends it) |
 pub fn in_region<'a>(
     lines: &[Line<'a>],
     region: &[usize],
@@ -304,6 +326,7 @@ pub fn in_region<'a>(
             || labels::heading(&texts).is_some()
             || labels::is_window_note(&texts)
             || texts.iter().any(|text| text.ends_with(LABEL_END))
+            || holds_place(&texts)
             || beside_is_other(lines, index, across);
         if ends {
             break;
@@ -684,7 +707,7 @@ mod tests {
 
     use super::{
         ADDRESS_ZONE_MM, Address, Postcode, RETURN_ZONE_MM, Written, confirmed, country_named,
-        postcode_starting, same_name,
+        holds_place, postcode_starting, same_name,
     };
     use crate::page::Span;
 
@@ -787,6 +810,26 @@ mod tests {
         ];
         for (words, expected) in table {
             assert_eq!(country_named(words), expected, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn lines_hold_a_place_as_their_table_says() {
+        let rows: [(&[&str], bool); 8] = [
+            (&["80333", "München"], true),
+            (
+                &["Muster", "GmbH,", "Hauptstr.", "1,", "80333", "München"],
+                true,
+            ),
+            (&["Muster", "GmbH,", "D-80333", "München"], true),
+            (&["Bahnstr.", "42"], false),
+            (&["Postfach", "10203"], false),
+            (&["Kunden", "AG"], false),
+            (&["Industriestr.", "1200", "Halle", "3"], true),
+            (&[], false),
+        ];
+        for (words, holds) in rows {
+            assert_eq!(holds_place(words), holds, "{words:?}");
         }
     }
 

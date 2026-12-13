@@ -2117,13 +2117,14 @@ mod tests {
     /// |-------------------------------|-------------------------------------|
     /// | in the letter window          | both read                           |
     /// | under the heading of a party  | neither, nor the place below them: the gap ends the section |
+    /// | in the window, below a line of the sender with a place of its own | both read (that line ends the address) |
     #[test]
     fn an_address_in_the_window_may_leave_lines_empty() {
         let spaced = |left: f64, top: f64| {
             vec![
                 block(left, top, &["Theodor", "Est"]),
                 block(left, top + 2.7 * FONT, &["Bahnstr.", "42"]),
-                block(left, top + 6.7 * FONT, &["80333", "München"]),
+                block(left, top + 6.3 * FONT, &["80333", "München"]),
             ]
         };
         let terms = [bt::BUYER_NAME, BUYER_ADDRESS_LINES[0], bt::BUYER_POST_CODE];
@@ -2139,6 +2140,22 @@ mod tests {
         let mut headed = vec![block(300.0, 500.0, &["Käufer"])];
         headed.extend(spaced(300.0, 500.0 + 1.2 * FONT));
         assert_eq!(values(&[page(headed)], &terms), [None, None, None]);
+        // A line of the sender above the address, without the separators
+        // of a return address, is told by its own postal code and place.
+        let mut below_sender = spaced(mm(25.0), mm(60.0));
+        below_sender.push(block(
+            mm(25.0),
+            mm(60.0) - 2.7 * FONT,
+            &["Muster", "GmbH,", "Hauptstr.", "1,", "80333", "München"],
+        ));
+        assert_eq!(
+            values(&[page(below_sender)], &terms),
+            [
+                Some("Theodor Est".to_owned()),
+                Some("Bahnstr. 42".to_owned()),
+                Some("80333".to_owned()),
+            ]
+        );
     }
 
     #[test]

@@ -749,6 +749,7 @@ pub fn iban(words: &[&str]) -> Option<Read> {
 /// | `COBA` `DEFF` `XXX`   | none (printed in groups, which is not put together) |
 /// | `COBADEFFÄXX`         | none (a letter outside the alphabet of a BIC) |
 /// | `Musterbank`          | none          |
+/// | `POSTBANK`            | `POSTBANK`: a word of capitals in the form of a BIC is taken for one. Nothing but a list of the banks could tell them apart, and it is read only after its label. That is decided, not left open. |
 /// | nothing               | none          |
 pub fn bic(words: &[&str]) -> Option<Read> {
     let word = words.first()?.trim_end_matches(TRAILING);
@@ -1137,7 +1138,7 @@ mod tests {
 
     #[test]
     fn bics_follow_their_table() {
-        let rows: [Row; 11] = [
+        let rows: [Row; 12] = [
             (&["COBADEFFXXX"], Some(("COBADEFFXXX", 1))),
             (&["COBADEFF"], Some(("COBADEFF", 1))),
             (&["BYLADEM1001,"], Some(("BYLADEM1001", 1))),
@@ -1148,6 +1149,7 @@ mod tests {
             (&["COBA", "DEFF", "XXX"], None),
             (&["COBADEFFÄXX"], None),
             (&["Musterbank"], None),
+            (&["POSTBANK"], Some(("POSTBANK", 1))),
             (&[], None),
         ];
         for (words, expected) in rows {
