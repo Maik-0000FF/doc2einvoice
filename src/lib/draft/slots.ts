@@ -27,9 +27,10 @@ import { editRefusalMessage, pageOf } from './summary.ts';
 
 /**
  * Where a row stands: the origin of its value, that it was removed, that it
- * lacks one, or that the user added it to fill it.
+ * lacks one, that the user added it to fill it, or that it is offered empty
+ * and nothing asks for its value.
  */
-export type RowOrigin = OriginKind | 'removed' | 'missing' | 'added';
+export type RowOrigin = OriginKind | 'removed' | 'missing' | 'added' | 'empty';
 
 /** What the window shows of a draft. */
 export interface Shown {
@@ -188,7 +189,10 @@ export function schemeOf(slot: DraftSlot): EntryScheme | null {
  * | one value                               | its origin             |
  * | several values                          | none                   |
  * | none, the user removed what was read    | removed                |
- * | none, never held one                    | missing                |
+ * | none, never held one, a rule or the law | missing                |
+ * | asks for it                             |                        |
+ * | none, never held one, offered, and      | empty                  |
+ * | nothing asks for it                     |                        |
  * | none, the user added the place          | added                  |
  * | none, added, filled and emptied again   | added                  |
  */
@@ -198,7 +202,11 @@ export function originOf(slot: DraftSlot): RowOrigin | null {
     if (slot.added) {
       return 'added';
     }
-    return slot.read === null ? 'missing' : 'removed';
+    if (slot.read !== null) {
+      return 'removed';
+    }
+    const asked = slot.problems.length > 0 || slot.demandedBy.length > 0;
+    return slot.offered && !asked ? 'empty' : 'missing';
   }
   return others.length === 0 ? only.origin : null;
 }

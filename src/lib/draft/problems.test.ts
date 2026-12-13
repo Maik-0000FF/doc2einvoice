@@ -24,6 +24,8 @@ function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
     added: false,
     problems,
     adjustment: null,
+    offered: false,
+    demandedBy: [],
   };
 }
 

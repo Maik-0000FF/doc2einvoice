@@ -88,6 +88,8 @@ const SLOT: DraftSlot = {
   added: false,
   problems: [],
   adjustment: null,
+  offered: false,
+  demandedBy: [],
 };
 // The styles draw the focus of the keyboard by what was used last, as in the
 // window (+layout.svelte).

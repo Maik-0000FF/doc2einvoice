@@ -25,6 +25,7 @@ use ts_rs::TS;
 use super::conversion::Converted;
 use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
+use super::legal::{LegalPlace, legal_places, offered_places};
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -245,6 +246,71 @@ pub struct InvoiceDraft {
     pub read_only: bool,
 }
 
+/// The places of a draft that are shown though they may hold nothing.
+#[derive(Debug, Default)]
+struct Asked {
+    /// What the rules of the profile demand and the draft lacks: each is a
+    /// problem, and the draft is no invoice of its profile yet.
+    by_rules: Vec<Slot>,
+    /// The fields of an address, offered whatever demands them.
+    offered: Vec<Slot>,
+    /// What the tax law of the seller's country demands and the draft
+    /// lacks, each with its provisions.
+    by_law: Vec<LegalPlace>,
+}
+
+impl Asked {
+    fn of(held: &Held) -> Self {
+        Self {
+            by_rules: demanded_places(&held.draft.entries, held.profile),
+            offered: offered_places(),
+            by_law: legal_places(&held.draft.entries),
+        }
+    }
+
+    /// Marks the places asked: what a rule of the profile demands is shown
+    /// as missing, so that the user sees it before the invoice is checked.
+    /// The fields of an address are offered whatever demands them, and what
+    /// the tax law of the seller's country demands is named at its place;
+    /// neither is a problem.
+    fn mark(&self, slots: &mut BTreeMap<Slot, DraftSlot>) {
+        for place in &self.by_rules {
+            let slot = slot_at(slots, place.term, &place.within);
+            if !slot.problems.contains(&ProblemKindView::Missing) {
+                slot.problems.push(ProblemKindView::Missing);
+            }
+        }
+        for place in &self.offered {
+            slot_at(slots, place.term, &place.within).offered = true;
+        }
+        for place in &self.by_law {
+            slot_at(slots, place.slot.term, &place.slot.within).demanded_by = place
+                .sources
+                .iter()
+                .map(|source| (*source).to_owned())
+                .collect();
+        }
+    }
+
+    /// Whether the draft becomes an invoice, given what the conversion made
+    /// of it and what is asked of it.
+    ///
+    /// | Conversion  | Asked                               | Becomes an invoice |
+    /// |-------------|-------------------------------------|--------------------|
+    /// | complete    | nothing                             | complete           |
+    /// | complete    | a place the rules demand            | incomplete: an invoice that lacks what a rule demands is none of its profile yet, though the conversion made one |
+    /// | complete    | a place the law demands, or offered | complete: neither is a problem of the draft |
+    /// | incomplete  | anything                            | incomplete         |
+    /// | failed      | anything                            | failed             |
+    fn settle(&self, conversion: ConversionKind) -> ConversionKind {
+        if conversion == ConversionKind::Complete && !self.by_rules.is_empty() {
+            ConversionKind::Incomplete
+        } else {
+            conversion
+        }
+    }
+}
+
 impl InvoiceDraft {
     /// The view of a draft held, with what the conversion made of it.
     ///
@@ -260,18 +326,13 @@ impl InvoiceDraft {
     /// | a problem concerns a group                               | no place: among the group problems |
     #[must_use]
     pub fn of(id: DocumentId, held: &Held, converted: &Converted) -> Self {
-        Self::with_demands(
-            id,
-            held,
-            converted,
-            &demanded_places(&held.draft.entries, held.profile),
-        )
+        Self::with_asked(id, held, converted, &Asked::of(held))
     }
 
     /// The view of a draft held, with what the conversion made of it and the
-    /// places the rules of its profile demand (`demanded`), as [`Self::of`]
+    /// places shown though they may hold nothing (`asked`), as [`Self::of`]
     /// finds them.
-    fn with_demands(id: DocumentId, held: &Held, converted: &Converted, demanded: &[Slot]) -> Self {
+    fn with_asked(id: DocumentId, held: &Held, converted: &Converted, asked: &Asked) -> Self {
         let mut slots: BTreeMap<Slot, DraftSlot> = BTreeMap::new();
         for entry in &held.draft.entries {
             slot_at(&mut slots, entry.term, &entry.within)
@@ -286,7 +347,7 @@ impl InvoiceDraft {
             slot_at(&mut slots, slot.term, &slot.within).added = true;
         }
         let mut group_problems = Vec::new();
-        let mut conversion = match converted {
+        let conversion = match converted {
             Converted::Invoice(conversion) => {
                 for adjustment in &conversion.adjustments {
                     slot_at(&mut slots, adjustment.term, &adjustment.within).adjustment =
@@ -313,21 +374,10 @@ impl InvoiceDraft {
             }
             Converted::Failed => ConversionKind::Failed,
         };
-        // What a rule of the profile demands is shown as well, so that the
-        // user sees it before the invoice is checked.
-        for place in demanded {
-            let slot = slot_at(&mut slots, place.term, &place.within);
-            if !slot.problems.contains(&ProblemKindView::Missing) {
-                slot.problems.push(ProblemKindView::Missing);
-            }
-        }
-        // An invoice that lacks what a rule demands is no invoice of its
-        // profile yet, though the conversion made one.
-        if conversion == ConversionKind::Complete && !demanded.is_empty() {
-            conversion = ConversionKind::Incomplete;
-        }
+        asked.mark(&mut slots);
+        let conversion = asked.settle(conversion);
         // What is set aside for a place alone does not show it.
-        slots.retain(|_, slot| !slot.entries.is_empty() || slot.added || !slot.problems.is_empty());
+        slots.retain(|_, slot| slot.is_shown());
         let kept = held
             .read
             .iter()
@@ -457,9 +507,29 @@ pub struct DraftSlot {
     /// How the invoice states the value otherwise than the draft holds it,
     /// if it does.
     pub adjustment: Option<AdjustmentView>,
+    /// Whether the form offers the place whatever stands there: a field of
+    /// the address of the seller or of the buyer. Set by the core alone; an
+    /// offered place that nothing demands is no problem while it is empty.
+    pub offered: bool,
+    /// The provisions of the tax law of the seller's country that demand a
+    /// value here while the place holds none, as they are cited; empty where
+    /// none does. That the place lacks the value is no problem of the draft:
+    /// the rules of its profile alone say whether it becomes an invoice.
+    pub demanded_by: Vec<String>,
 }
 
 impl DraftSlot {
+    /// Whether the form shows the place: it holds a value, the user added
+    /// it, something stands in the way of its value, it is offered, or the
+    /// law demands a value there.
+    fn is_shown(&self) -> bool {
+        !self.entries.is_empty()
+            || self.added
+            || !self.problems.is_empty()
+            || self.offered
+            || !self.demanded_by.is_empty()
+    }
+
     fn empty(term: u16, within: &[Occurrence]) -> Self {
         Self {
             number: term,
@@ -472,6 +542,8 @@ impl DraftSlot {
             added: false,
             problems: Vec::new(),
             adjustment: None,
+            offered: false,
+            demanded_by: Vec::new(),
         }
     }
 }
@@ -1297,7 +1369,7 @@ mod tests {
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
 
     use super::{
-        AdjustmentReasonKind, AdjustmentView, ConversionKind, DataTypeKind, DraftRefusal,
+        AdjustmentReasonKind, AdjustmentView, Asked, ConversionKind, DataTypeKind, DraftRefusal,
         DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
         GroupStep, InvoiceDraft, KeptPlace, KnownTerm, OriginKind, PageLocation, ProblemKindView,
         StructureView, bytes, path_of,
@@ -1306,6 +1378,7 @@ mod tests {
     use crate::documents::DocumentId;
     use crate::drafting::conversion::Converted;
     use crate::drafting::edit::{EditError, Slot};
+    use crate::drafting::legal::{OFFERED, legal_places, offered_places};
     use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
 
@@ -1378,9 +1451,115 @@ mod tests {
         )
     }
 
+    #[test]
+    fn what_is_asked_settles_the_conversion_as_its_table_says() {
+        let nothing = Asked::default();
+        let by_rules = Asked {
+            by_rules: vec![Slot {
+                term: bt::INVOICE_NUMBER,
+                within: Vec::new(),
+            }],
+            ..Asked::default()
+        };
+        let by_law = Asked {
+            offered: offered_places(),
+            by_law: legal_places(&[entry(bt::SELLER_COUNTRY_CODE, &[], "DE")]),
+            ..Asked::default()
+        };
+        assert!(!by_law.by_law.is_empty());
+        let rows = [
+            (&nothing, ConversionKind::Complete, ConversionKind::Complete),
+            (
+                &by_rules,
+                ConversionKind::Complete,
+                ConversionKind::Incomplete,
+            ),
+            (&by_law, ConversionKind::Complete, ConversionKind::Complete),
+            (
+                &by_law,
+                ConversionKind::Incomplete,
+                ConversionKind::Incomplete,
+            ),
+            (&by_rules, ConversionKind::Failed, ConversionKind::Failed),
+        ];
+        for (asked, conversion, expected) in rows {
+            assert_eq!(
+                asked.settle(conversion),
+                expected,
+                "{asked:?} {conversion:?}"
+            );
+        }
+    }
+
+    /// The places shown though they may hold nothing, beside those the rules
+    /// of the profile demand:
+    ///
+    /// | Draft                         | Place                    | Offered | Demanded by            | Problem |
+    /// |-------------------------------|--------------------------|---------|------------------------|---------|
+    /// | seller in Germany             | the seller's city        | yes     | § 14 (4) no. 1         | none: the law names it, the profile does not demand it |
+    /// | the same                      | the delivery date        | no      | § 14 (4) no. 6         | none    |
+    /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
+    /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
+    /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
+    /// | the same                      | the delivery date        | not shown |                      |         |
+    #[test]
+    fn the_fields_of_an_address_are_offered_and_what_the_law_demands_is_named() {
+        let view = |entries: Vec<Entry>| InvoiceDraft::of(ID, &held(entries), &Converted::Failed);
+        let place = |view: &InvoiceDraft, term: u16| {
+            view.slots
+                .iter()
+                .find(|slot| slot.number == term)
+                .map(|slot| {
+                    (
+                        slot.offered,
+                        slot.demanded_by.clone(),
+                        slot.problems.clone(),
+                    )
+                })
+        };
+        let address = "§ 14 Abs. 4 Satz 1 Nr. 1 UStG".to_owned();
+        let time = "§ 14 Abs. 4 Satz 1 Nr. 6 UStG".to_owned();
+
+        let german = view(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")]);
+        for term in OFFERED {
+            assert!(
+                place(&german, term).is_some_and(|(offered, _, _)| offered),
+                "BT-{term}"
+            );
+        }
+        assert_eq!(
+            place(&german, bt::SELLER_CITY),
+            Some((true, vec![address], vec![]))
+        );
+        assert_eq!(
+            place(&german, bt::ACTUAL_DELIVERY_DATE),
+            Some((false, vec![time], vec![]))
+        );
+        assert_eq!(
+            place(&german, bt::BUYER_COUNTRY_CODE),
+            Some((true, vec![], vec![ProblemKindView::Missing]))
+        );
+
+        let with_city = view(vec![
+            entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+            entry(bt::SELLER_CITY, &[], "Hof"),
+        ]);
+        assert_eq!(
+            place(&with_city, bt::SELLER_CITY),
+            Some((true, vec![], vec![]))
+        );
+
+        let without_country = view(vec![]);
+        assert_eq!(
+            place(&without_country, bt::SELLER_CITY),
+            Some((true, vec![], vec![]))
+        );
+        assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
+    }
+
     /// A draft as it is shown, when the conversion was of no help.
     fn shown(held: &Held) -> InvoiceDraft {
-        InvoiceDraft::with_demands(ID, held, &Converted::Failed, &[])
+        InvoiceDraft::with_asked(ID, held, &Converted::Failed, &Asked::default())
     }
 
     fn problem(subject: Subject, within: &[Occurrence], kind: ProblemKind) -> Problem {
@@ -1603,7 +1782,7 @@ mod tests {
             &[],
             ProblemKind::Missing,
         )]);
-        let view = InvoiceDraft::with_demands(ID, &removed, &lacking, &[]);
+        let view = InvoiceDraft::with_asked(ID, &removed, &lacking, &Asked::default());
         // Shown, it is not named as kept: what was read is brought back there.
         assert_eq!(view.kept, []);
         let [slot] = view.slots.as_slice() else {
@@ -1663,7 +1842,7 @@ mod tests {
             problem(Subject::Group(bg::LINE), &gap, ProblemKind::Gap),
         ]);
 
-        let view = InvoiceDraft::with_demands(ID, &held, &converted, &[]);
+        let view = InvoiceDraft::with_asked(ID, &held, &converted, &Asked::default());
 
         assert_eq!(view.conversion, ConversionKind::Incomplete);
         let at_place = |term: u16| view.slots.iter().find(|slot| slot.number == term);
@@ -2157,7 +2336,7 @@ mod tests {
         added.added.insert(number);
 
         let marks = |held: &Held| -> Vec<(u16, bool, usize)> {
-            InvoiceDraft::with_demands(ID, held, &lacking, &[])
+            InvoiceDraft::with_asked(ID, held, &lacking, &Asked::default())
                 .slots
                 .iter()
                 .map(|slot| (slot.number, slot.added, slot.problems.len()))

@@ -228,6 +228,8 @@ const READ_NUMBER: DraftSlot = {
   added: false,
   problems: [],
   adjustment: null,
+  offered: false,
+  demandedBy: [],
 };
 
 function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutcome {
@@ -2126,5 +2128,50 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
     component?.togglePdf();
     await settle();
     expect(target.querySelectorAll('.pdf-view__mark--focused')).toHaveLength(0);
+  });
+});
+
+describe('InvoiceDraft and what the tax law asks for', () => {
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
+  const ADDRESS = { group: 5, groupIdentifier: 'BG-5', index: null };
+  /** A provision of tax law, as the core cites it. */
+  const PROVISION = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
+  /** The seller's city, offered with the address, holding nothing. */
+  const CITY: DraftSlot = {
+    ...READ_NUMBER,
+    number: 37,
+    term: { identifier: 'BT-37', dataType: 'text' },
+    path: [SELLER, ADDRESS],
+    entries: [],
+    offered: true,
+  };
+
+  async function drawWith(slot: DraftSlot): Promise<void> {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(99, 1, [slot]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+  }
+
+  // | Place                              | Named as | Note of the law |
+  // | ---------------------------------- | -------- | --------------- |
+  // | offered, nothing asks for it       | empty    | none            |
+  // | offered, a provision asks for it   | missing  | its provision   |
+  it('shows an offered field nothing asks for as empty, without a note', async () => {
+    await drawWith(CITY);
+    const text = target.textContent;
+    expect(text).toContain(i18n.t('draft.origin.empty'));
+    expect(text).not.toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
+    expect(text).not.toContain(i18n.t('draft.problem.missing'));
+  });
+
+  it('names the provision at a field the law asks for', async () => {
+    await drawWith({ ...CITY, demandedBy: [PROVISION] });
+    const text = target.textContent;
+    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
+    expect(text).toContain(i18n.t('draft.origin.missing'));
+    // The law names the value; the profile does not count it as a problem.
+    expect(text).not.toContain(i18n.t('draft.problem.missing'));
   });
 });

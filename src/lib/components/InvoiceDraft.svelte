@@ -1938,6 +1938,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return i18n.t('draft.origin.removed');
       case 'missing':
         return i18n.t('draft.origin.missing');
+      case 'empty':
+        return i18n.t('draft.origin.empty');
       case 'added':
         return i18n.t('draft.origin.added');
       default:
@@ -2001,6 +2003,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note>{i18n.t('draft.field.notSettable')}</Note>
   {/if}
   <!-- Each kind of problem stands once at a place. -->
+  <!-- Each provision of the tax law that asks for the value stands once. -->
+  {#each slot.demandedBy as source (source)}
+    <Note tone="warning">{i18n.t('draft.field.demandedByLaw', { source })}</Note>
+  {/each}
   {#each slot.problems as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}

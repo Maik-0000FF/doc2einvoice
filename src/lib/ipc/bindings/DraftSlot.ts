@@ -62,4 +62,17 @@ problems: Array<ProblemKindView>,
  * How the invoice states the value otherwise than the draft holds it,
  * if it does.
  */
-adjustment: AdjustmentView | null, };
+adjustment: AdjustmentView | null, 
+/**
+ * Whether the form offers the place whatever stands there: a field of
+ * the address of the seller or of the buyer. Set by the core alone; an
+ * offered place that nothing demands is no problem while it is empty.
+ */
+offered: boolean, 
+/**
+ * The provisions of the tax law of the seller's country that demand a
+ * value here while the place holds none, as they are cited; empty where
+ * none does. That the place lacks the value is no problem of the draft:
+ * the rules of its profile alone say whether it becomes an invoice.
+ */
+demandedBy: Array<string>, };

@@ -232,6 +232,8 @@ describe('the texts of the conversion', () => {
       added: false,
       problems: ['missing', 'blank'] as const,
       adjustment: null,
+      offered: false,
+      demandedBy: [],
     };
 
     expect(conversionMessage(base)).toEqual({ name: 'draft.conversion.complete' });

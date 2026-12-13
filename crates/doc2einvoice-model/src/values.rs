@@ -253,6 +253,12 @@ pub const EU_COUNTRY_CODES: [&str; 27] = [
     "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
 ];
 
+/// The countries whose postal codes and places the program holds a table of,
+/// in the order of their codes. An address is confirmed and its country
+/// worked out only for these, and the tax law of a country is checked only
+/// where the country is one of them.
+pub const PLACE_TABLE_COUNTRIES: [&str; 4] = ["AT", "CH", "DE", "FR"];
+
 /// The currencies the help of a currency field lists: the ten most traded
 /// in the Triennial Central Bank Survey of the Bank for International
 /// Settlements of April 2025 (table 25.2, turnover by currency), the euro

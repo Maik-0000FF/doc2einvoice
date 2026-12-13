@@ -1043,6 +1043,7 @@ dependencies = [
  "machine-uid",
  "percent-encoding",
  "png",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.11.1",
