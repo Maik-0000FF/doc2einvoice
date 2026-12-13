@@ -667,11 +667,11 @@ describe('InvoiceDraft and its status', () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }, city]);
     const standard = i18n.t('app.problemsOfSource', {
       source: i18n.t('draft.problemSource.standard'),
-      counts: i18n.t('app.problemsLacking', { count: 1 }),
+      counts: i18n.t('app.problemsLackingOne', { count: 1 }),
     });
     const taxLaw = i18n.t('app.problemsOfSource', {
       source: i18n.t('draft.problemSource.taxLaw'),
-      counts: i18n.t('app.problemsLacking', { count: 1 }),
+      counts: i18n.t('app.problemsLackingOne', { count: 1 }),
     });
     expect(status?.problems.map((list) => list.label)).toEqual([standard, taxLaw]);
     expect(status?.problems.map((list) => list.entries.length)).toEqual([1, 1]);
@@ -695,8 +695,8 @@ describe('InvoiceDraft and its status', () => {
       i18n.t('app.problemsOfSource', {
         source: i18n.t('draft.problemSource.standard'),
         counts: joinParts([
-          i18n.t('app.problemsLacking', { count: 1 }),
-          i18n.t('app.problemsWrong', { count: 1 }),
+          i18n.t('app.problemsLackingOne', { count: 1 }),
+          i18n.t('app.problemsWrongOne', { count: 1 }),
         ]),
       }),
     );
@@ -709,7 +709,7 @@ describe('InvoiceDraft and its status', () => {
     expect(status?.problems[0]?.label).toBe(
       i18n.t('app.problemsOfSource', {
         source: i18n.t('draft.problemSource.standard'),
-        counts: i18n.t('app.problemsLacking', { count: 1 }),
+        counts: i18n.t('app.problemsLackingOne', { count: 1 }),
       }),
     );
   });

@@ -207,14 +207,13 @@ pub fn detected(entries: &[Entry]) -> Detected {
 
 /// Whether the tax law of a country is checked for a draft, and if it is
 /// not, why: what is not checked is never passed over in silence.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LawCheck {
     /// The law of this country is checked.
     Checked(&'static TaxLaw),
     /// The user chose to check none.
     Unchecked,
     /// Chosen automatically, and nothing names a country.
-    #[default]
     NoCountry,
     /// Chosen automatically, and the country of the seller is no code of a
     /// country ([`Detected::NotACountry`]).

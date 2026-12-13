@@ -94,6 +94,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/slots.ts';
   import {
     countByTone,
+    countMessages,
     type DraftProblem,
     type DraftStatus,
     PROBLEM_SOURCE_KEYS,
@@ -1344,12 +1345,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A source of problems named with how many values it still lacks and how
   // many are wrong, each only where there is one.
   function sourceCount(source: ProblemSource, lacking: number, wrong: number): string {
-    const counts = joinParts(
-      [
-        lacking > 0 ? i18n.t('app.problemsLacking', { count: lacking }) : '',
-        wrong > 0 ? i18n.t('app.problemsWrong', { count: wrong }) : '',
-      ].filter((part) => part !== ''),
-    );
+    const counts = joinParts(countMessages(lacking, wrong).map(messageText));
     return i18n.t('app.problemsOfSource', { source: i18n.t(PROBLEM_SOURCE_KEYS[source]), counts });
   }
 

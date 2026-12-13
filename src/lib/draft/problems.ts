@@ -7,6 +7,7 @@
 // form, then those of the groups, as the conversion found them.
 
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
@@ -106,6 +107,28 @@ export function countByTone(problems: readonly DraftProblem[]): {
 } {
   const wrong = problems.filter((each) => problemTone(each.problem) === 'danger').length;
   return { lacking: problems.length - wrong, wrong };
+}
+
+/**
+ * What the count of a source says, in the form for one and for more: how
+ * many values it still lacks and how many are wrong, each only where there
+ * is one.
+ *
+ * | Lacking | Wrong | Said                       |
+ * | ------- | ----- | -------------------------- |
+ * | 1       | 0     | 1 is missing               |
+ * | 3       | 0     | 3 are missing              |
+ * | 0       | 1     | 1 error                    |
+ * | 3       | 2     | 3 are missing, 2 errors    |
+ * | 0       | 0     | nothing                    |
+ */
+export function countMessages(lacking: number, wrong: number): Message[] {
+  const said = (count: number, one: MessageKey, more: MessageKey): Message[] =>
+    count === 0 ? [] : [{ name: count === 1 ? one : more, values: { count } }];
+  return [
+    ...said(lacking, 'app.problemsLackingOne', 'app.problemsLacking'),
+    ...said(wrong, 'app.problemsWrongOne', 'app.problemsWrong'),
+  ];
 }
 
 /** The tone of the status bar of a draft. */

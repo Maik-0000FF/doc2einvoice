@@ -253,8 +253,10 @@ pub struct InvoiceDraft {
     pub tax_law: TaxLawView,
 }
 
-/// The places of a draft that are shown though they may hold nothing.
-#[derive(Debug, Default)]
+/// The places of a draft that are shown though they may hold nothing. Its
+/// default, asking nothing, serves the tests alone.
+#[derive(Debug)]
+#[cfg_attr(test, derive(Default))]
 struct Asked {
     /// What the rules of the profile demand and the draft lacks: each is a
     /// problem, and the draft is no invoice of its profile yet.
@@ -285,13 +287,14 @@ impl Asked {
     /// as missing, so that the user sees it before the invoice is checked.
     /// What the tax law checked demands is missing as well, as a problem of
     /// its own kind that names its provisions, so that the two are told
-    /// apart. A value both demand lacks once: it counts as missing by the
-    /// profile, which is checked first, and still names the provisions. A
-    /// place that holds a value the law does not take, such as one of spaces
-    /// alone, is left to the conversion where it names what is wrong with
-    /// it, so that the place says one thing; where it names nothing, the law
-    /// names it as missing, so that every lock has its reason. The fields of
-    /// an address are offered whatever demands them, which is no problem.
+    /// apart. A value both demand lacks once, as missing by the law, whose
+    /// provisions the place names; the profile still keeps the draft from
+    /// becoming an invoice. A place that holds a value the law does not take,
+    /// such as one of spaces alone, is left to the conversion where it names
+    /// what is wrong with it, so that the place says one thing; where it
+    /// names nothing, the law names it as missing, so that every lock has its
+    /// reason. The fields of an address are offered whatever demands them,
+    /// which is no problem.
     fn mark(&self, slots: &mut BTreeMap<Slot, DraftSlot>) {
         let lacking = |slot: &mut DraftSlot, kind: ProblemKindView| {
             if !slot.problems.contains(&kind) {
@@ -312,7 +315,11 @@ impl Asked {
             // A value stands and the conversion names what is wrong with it: the
             // law adds nothing. Where it names nothing, the law says why the
             // draft is locked, so that no lock stands without its reason.
-            if !slot.entries.is_empty() && !slot.problems.is_empty() {
+            let wrong = slot
+                .problems
+                .iter()
+                .any(|kind| *kind != ProblemKindView::Missing);
+            if !slot.entries.is_empty() && wrong {
                 continue;
             }
             slot.demanded_by = place
@@ -321,16 +328,20 @@ impl Asked {
                 .copied()
                 .map(LegalDemandView::from)
                 .collect();
-            if !slot.problems.contains(&ProblemKindView::Missing) {
-                lacking(slot, ProblemKindView::MissingByLaw);
-            }
+            // A value both demand lacks once, as missing by the law whose
+            // provisions the place names, so that its text and its source agree.
+            slot.problems
+                .retain(|kind| *kind != ProblemKindView::Missing);
+            lacking(slot, ProblemKindView::MissingByLaw);
         }
     }
 
     /// Whether the draft becomes an invoice, given what the conversion made
-    /// of it and what is asked of it. This is the one place that says so:
-    /// whatever creates or exports an invoice later asks for a complete
-    /// conversion and so inherits every lock set here.
+    /// of it and what is asked of it. The lock is set here, in the view, and
+    /// not in the conversion, which makes an invoice of what the rules of the
+    /// standard take whatever the law asks: what creates or exports an
+    /// invoice later has to ask for this answer, not for the conversion
+    /// alone, or it passes the lock by.
     ///
     /// | Conversion  | Asked                    | Becomes an invoice |
     /// |-------------|--------------------------|--------------------|
@@ -1069,7 +1080,9 @@ pub struct TaxLawView {
     pub countries: Vec<TaxCountryView>,
 }
 
-/// A draft that names no country and is checked automatically: no law.
+/// A draft that names no country and is checked automatically: no law. For
+/// the tests alone, as a draft always has its own.
+#[cfg(test)]
 impl Default for TaxLawView {
     fn default() -> Self {
         Self::of(
@@ -1782,7 +1795,7 @@ mod tests {
     /// | seller in Germany             | the seller's city        | yes     | § 14 (4) no. 1         | missing by law |
     /// | the same                      | the delivery date        | no      | § 14 (4) no. 6, or BG-14 or BG-26 instead | missing by law |
     /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
-    /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing, once: the rule is checked first; the law still names its provision |
+    /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing by law, once: its text names the provision; the rule still locks |
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
     /// | the same                      | the delivery date        | not shown |                      |         |
@@ -1844,7 +1857,7 @@ mod tests {
         let xrechnung = InvoiceDraft::of(ID, &for_xrechnung, &Converted::Failed);
         assert_eq!(
             place(&xrechnung, bt::SELLER_CITY),
-            Some((true, vec![address], vec![ProblemKindView::Missing]))
+            Some((true, vec![address], vec![by_law]))
         );
 
         let with_city = view(vec![

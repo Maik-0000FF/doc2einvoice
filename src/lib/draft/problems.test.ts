@@ -10,7 +10,14 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 
-import { countByTone, type DraftStatus, problemsOf, sourceOf, statusTone } from './problems.ts';
+import {
+  countByTone,
+  countMessages,
+  type DraftStatus,
+  problemsOf,
+  sourceOf,
+  statusTone,
+} from './problems.ts';
 import { keyOf } from './slots.ts';
 
 function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
@@ -148,5 +155,19 @@ describe('sourceOf and countByTone', () => {
       draft([slot(1, ['missing', 'blank']), slot(37, ['unknownCode'])], [GAP]),
     );
     expect(countByTone(problems)).toEqual({ lacking: 2, wrong: 2 });
+  });
+});
+
+// The table of countMessages (problems.ts), row by row.
+describe('countMessages', () => {
+  it('says each count in the form for one or for more, only where there is one', () => {
+    expect(countMessages(1, 0)).toEqual([{ name: 'app.problemsLackingOne', values: { count: 1 } }]);
+    expect(countMessages(3, 0)).toEqual([{ name: 'app.problemsLacking', values: { count: 3 } }]);
+    expect(countMessages(0, 1)).toEqual([{ name: 'app.problemsWrongOne', values: { count: 1 } }]);
+    expect(countMessages(3, 2)).toEqual([
+      { name: 'app.problemsLacking', values: { count: 3 } },
+      { name: 'app.problemsWrong', values: { count: 2 } },
+    ]);
+    expect(countMessages(0, 0)).toEqual([]);
   });
 });
