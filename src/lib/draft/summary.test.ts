@@ -682,6 +682,10 @@ describe('the tax law of a draft', () => {
     });
     expect(keptMessage(kept(CHOSEN_DE), name)).toBeUndefined();
     expect(keptMessage(law(AUTOMATIC, found('DE'), GERMANY), name)).toBeUndefined();
+    const notHeld: TaxLawView['check'] = { kind: 'notHeld', country: 'AT' };
+    expect(
+      keptMessage(law(AUTOMATIC, found('AT'), notHeld, notHeld, null, 'AT'), name),
+    ).toBeUndefined();
   });
 
   it('names the law chosen as the button shows it', () => {

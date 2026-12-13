@@ -55,7 +55,8 @@ export interface DraftStatus {
   readonly lawNotice: string | undefined;
   /**
    * Whether no tax law is checked for a reason the user can mend: none was
-   * found, or the country of the seller is no code of one (`lawToMend`).
+   * found, the country of the seller is no code of one, or values that name
+   * the country differ (`lawToMend`).
    */
   readonly lawToMend: boolean;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */

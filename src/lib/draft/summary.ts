@@ -346,6 +346,7 @@ export function taxLawMessage(
  * | Chosen     | Kept   | Text                                   |
  * | ---------- | ------ | -------------------------------------- |
  * | automatic  | `AT`   | the file chooses `AT`, checked automatically |
+ * | automatic, `AT` found and not held | `AT` | none: the status bar says `AT` already |
  * | automatic  | none   | none                                   |
  * | anything else | any | none: the choice gave it up            |
  */
@@ -353,8 +354,11 @@ export function keptMessage(
   law: TaxLawView,
   countryName: (code: string) => string,
 ): Message | undefined {
-  return law.choice.kind === 'automatic' && law.kept !== null
-    ? { name: 'draft.taxLaw.keptChoice', values: { country: countryName(law.kept) } }
+  const { choice, check, kept } = law;
+  // The law found is that country: the status bar names it once.
+  const named = (check.kind === 'notHeld' || check.kind === 'checked') && check.country === kept;
+  return choice.kind === 'automatic' && kept !== null && !named
+    ? { name: 'draft.taxLaw.keptChoice', values: { country: countryName(kept) } }
     : undefined;
 }
 

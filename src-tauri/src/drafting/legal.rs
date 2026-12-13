@@ -263,16 +263,19 @@ enum Says {
 }
 
 /// What a term that occurs once says, its values compared by what they
-/// mean for the term (`meaning`), an empty value passed over. The value
-/// said is the first, as it was given without the space around it.
+/// mean for the term (`meaning`). An empty value is passed over, and so is
+/// one that means nothing for the term where another means something, such
+/// as a VAT identifier read with its label beside one without: it cannot
+/// contradict. The value said is the first that means something, as it was
+/// given without the space around it; where none does, the first.
 ///
 /// What a value means, by the term:
 ///
 /// | Term                              | Compared by                         |
 /// |-----------------------------------|-------------------------------------|
-/// | a code (BT-40, BT-55, BT-5, BT-3) | the code, in capitals ([`says`])    |
-/// | a VAT identifier (BT-31, BT-63)   | the country it names ([`vat_written`]), none where it names none |
-/// | an amount (BT-112)                | the number ([`amount`]), none where it is none |
+/// | a code (BT-40, BT-55, BT-5, BT-3) | the code, in capitals ([`says`]); every value means one |
+/// | a VAT identifier (BT-31, BT-63)   | the country it names ([`vat_written`]); nothing where it names none |
+/// | an amount (BT-112)                | the number ([`amount`]); nothing where it is none |
 ///
 /// The table of the values, for each kind:
 ///
@@ -286,31 +289,42 @@ enum Says {
 /// | `DE123456789` and `DE 123 456 789`        | the first: both name `DE`    |
 /// | `DE123456789` and `DE987654321`           | the first: both name `DE`    |
 /// | `DE123456789` and `ATU12345678`           | they differ: `DE` and `AT`   |
-/// | `DE123456789` and `USt-IdNr. DE123456789` | they differ: `DE` and none   |
-/// | `123` and `456`                           | the first: neither names a country |
+/// | `DE123456789` and `USt-IdNr. DE123456789` | `DE123456789`: the second names no country |
+/// | `USt-IdNr. DE123456789` and `DE123456789` | `DE123456789`: the first names no country |
+/// | `123` and `456`                           | `123`: neither names a country |
 /// | `100` and `100.00`, `100` and ` 100.0 `   | the first: the same number   |
 /// | `100` and `100.01`                        | they differ                  |
-/// | `100` and `abc`                           | they differ: a number and none |
+/// | `100` and `abc`                           | `100`: `abc` is no number    |
 /// | empty, none                               | nothing                      |
-fn says_by<K: PartialEq>(entries: &[Entry], term: u16, meaning: impl Fn(&str) -> K) -> Says {
-    let mut given = entries
+fn says_by<K: PartialEq>(
+    entries: &[Entry],
+    term: u16,
+    meaning: impl Fn(&str) -> Option<K>,
+) -> Says {
+    let given: Vec<&Entry> = entries
         .iter()
-        .filter(|entry| entry.term == term && gives(entry));
-    let Some(first) = given.next() else {
+        .filter(|entry| entry.term == term && gives(entry))
+        .collect();
+    let Some(first) = given.first() else {
         return Says::Nothing;
     };
-    let meant = meaning(&first.text);
-    if given.all(|entry| meaning(&entry.text) == meant) {
-        Says::One(first.text.trim().to_owned())
-    } else {
-        Says::Differs
+    let meant: Vec<(&Entry, K)> = given
+        .iter()
+        .filter_map(|entry| meaning(&entry.text).map(|key| (*entry, key)))
+        .collect();
+    match meant.split_first() {
+        None => Says::One(first.text.trim().to_owned()),
+        Some(((entry, key), rest)) if rest.iter().all(|(_, other)| other == key) => {
+            Says::One(entry.text.trim().to_owned())
+        }
+        Some(_) => Says::Differs,
     }
 }
 
 /// What a term of a code that occurs once says ([`says_by`]): its values
 /// compared as the rules compare codes.
 fn says(entries: &[Entry], term: u16) -> Says {
-    says_by(entries, term, |written| written.trim().to_uppercase())
+    says_by(entries, term, |written| Some(written.trim().to_uppercase()))
 }
 
 /// The number an amount is, where it is one.
@@ -352,6 +366,7 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// | none           | `IE`           | `DE123456789`  | `IE`: the country comes before the seller's identifier |
 /// | none           | none, empty    | `DE123456789`  | `DE`, by the VAT identifier    |
 /// | none           | none           | `DE…` and `AT…` | that the seller's identifiers differ |
+/// | none           | `Deutschland`  | `DE…` and `AT…` | that the identifiers differ: one thing at a time, the code that is none once they agree |
 /// | none           | none           | `DE…` and `DE …` | `DE`: both name it            |
 /// | none           | none           | `EL123456789`  | `GR`                           |
 /// | none           | none           | `XI123456789`  | `XI`, as at the seller's country |
@@ -913,7 +928,11 @@ mod tests {
         assert_eq!(by_vat("DE123456789", "ATU12345678"), Says::Differs);
         assert_eq!(
             by_vat("DE123456789", "USt-IdNr. DE123456789"),
-            Says::Differs
+            one("DE123456789")
+        );
+        assert_eq!(
+            by_vat("USt-IdNr. DE123456789", "DE123456789"),
+            one("DE123456789")
         );
         assert_eq!(by_vat("123", "456"), one("123"));
         let total = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
@@ -922,7 +941,7 @@ mod tests {
         assert_eq!(by_amount("100", "100.00"), one("100"));
         assert_eq!(by_amount("100", " 100.0 "), one("100"));
         assert_eq!(by_amount("100", "100.01"), Says::Differs);
-        assert_eq!(by_amount("100", "abc"), Says::Differs);
+        assert_eq!(by_amount("100", "abc"), one("100"));
     }
 
     // One total written two ways, and two VAT identifiers of one country,
@@ -941,6 +960,14 @@ mod tests {
             bt::SELLER_VAT_IDENTIFIER,
             bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER,
         ] {
+            let labelled = vec![
+                value(term, "USt-IdNr. DE123456789"),
+                value(term, "DE123456789"),
+            ];
+            assert!(
+                matches!(detected(&labelled), Detected::Country(country, _) if country == "DE"),
+                "BT-{term} labelled"
+            );
             let entries = vec![value(term, "DE123456789"), value(term, "DE 987 654 321")];
             assert!(
                 matches!(detected(&entries), Detected::Country(country, _) if country == "DE"),
