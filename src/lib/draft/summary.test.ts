@@ -566,7 +566,7 @@ describe('the tax law of a draft', () => {
     expect(lawOfChoice(pending(CHOSEN_DE))).toEqual(GERMANY);
     expect(lawOfChoice(pending(AUTOMATIC))).toEqual({ kind: 'notHeld', country: 'AT' });
     // Automatic chosen, not answered yet: the button names what it will check.
-    expect(taxLawName(pending(AUTOMATIC), name)).toEqual({ name: 'draft.taxLaw.automatic' });
+    expect(taxLawName(pending(AUTOMATIC), name)).toEqual({ name: 'draft.taxLaw.buttonNotHeld' });
   });
 
   it('names the law chosen as the button shows it', () => {
@@ -574,11 +574,17 @@ describe('the tax law of a draft', () => {
     expect(
       taxLawName(law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }), name),
     ).toEqual({
-      name: 'draft.taxLaw.automatic',
+      name: 'draft.taxLaw.buttonNotHeld',
     });
     expect(taxLawName(law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }), name)).toEqual({
-      name: 'draft.taxLaw.automatic',
+      name: 'draft.taxLaw.buttonNotDetected',
     });
+    expect(
+      taxLawName(
+        law(AUTOMATIC, { kind: 'notACountry', code: 'XX' }, { kind: 'notACountry' }),
+        name,
+      ),
+    ).toEqual({ name: 'draft.taxLaw.buttonNotDetected' });
     expect(taxLawName(law(CHOSEN_DE, found('AT'), GERMANY), name)).toBe('country DE');
     expect(
       taxLawName(law({ kind: 'unchecked' }, found('DE'), { kind: 'unchecked' }), name),

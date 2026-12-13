@@ -183,7 +183,7 @@ pub fn change_tax_law(
     tax_law: Option<TaxLawChoice>,
 ) -> EditOutcome {
     let Some(tax_law) = tax_law else {
-        return if session.held(id).is_some() {
+        return if session.standing(id).is_some() {
             EditOutcome::Refused {
                 refusal: EditRefusal::LawNotHeld,
             }

@@ -346,6 +346,8 @@
   "draft.taxLaw.differsByVat": "Tax law of {chosen} chosen; the seller's VAT identifier points to {detected}.",
   "draft.taxLaw.differsByRepresentative": "Tax law of {chosen} chosen; the tax representative's VAT identifier points to {detected}.",
   "draft.taxLaw.automatic": "Automatic",
+  "draft.taxLaw.buttonNotDetected": "Not detected",
+  "draft.taxLaw.buttonNotHeld": "Not supported",
   "draft.taxLaw.none": "Don't check",
   "draft.taxLaw.notSupported": "not supported yet",
   "draft.taxLaw.notDetected": "not detected",

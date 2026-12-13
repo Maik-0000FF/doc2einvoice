@@ -346,6 +346,8 @@
   "draft.taxLaw.differsByVat": "Steuerrecht {chosen} gewählt; die USt-IdNr. des Verkäufers weist auf {detected}.",
   "draft.taxLaw.differsByRepresentative": "Steuerrecht {chosen} gewählt; die USt-IdNr. des Steuervertreters weist auf {detected}.",
   "draft.taxLaw.automatic": "Automatisch",
+  "draft.taxLaw.buttonNotDetected": "Nicht erkannt",
+  "draft.taxLaw.buttonNotHeld": "Nicht unterstützt",
   "draft.taxLaw.none": "Nicht prüfen",
   "draft.taxLaw.notSupported": "noch nicht unterstützt",
   "draft.taxLaw.notDetected": "nicht erkannt",

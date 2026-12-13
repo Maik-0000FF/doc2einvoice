@@ -326,6 +326,23 @@ export function lawOfChoice(law: TaxLawView): TaxLawView['check'] {
   }
 }
 
+// The name of what automatic checks: the country, or what came of it.
+function automaticName(
+  check: TaxLawView['check'],
+  countryName: (code: string) => string,
+): Message | string {
+  switch (check.kind) {
+    case 'checked':
+      return countryName(check.country);
+    case 'notHeld':
+      return { name: 'draft.taxLaw.buttonNotHeld' };
+    case 'noCountry':
+    case 'notACountry':
+    case 'unchecked':
+      return { name: 'draft.taxLaw.buttonNotDetected' };
+  }
+}
+
 /**
  * The name of the tax law checked, as the button of the choice shows it:
  * the country alone, so that the button stays narrow; whether it was chosen
@@ -333,13 +350,14 @@ export function lawOfChoice(law: TaxLawView): TaxLawView['check'] {
  *
  * A country is named only where its law is checked (`lawOfChoice`): one
  * found whose law is not held is no law of the draft, and the status bar
- * says why.
+ * says why. Automatic that checks nothing says what came of it, never
+ * "automatic" alone, which would read as a law that is checked.
  *
  * | Chosen     | Detected          | Checked | Name          |
  * | ---------- | ----------------- | ------- | ------------- |
  * | automatic  | `DE`              | `DE`    | Germany       |
- * | automatic  | `AT`              | none    | Automatic     |
- * | automatic  | nothing, no code  | none    | Automatic     |
+ * | automatic  | `AT`              | none    | Not supported |
+ * | automatic  | nothing, no code  | none    | Not detected  |
  * | `DE`       | anything          | `DE`    | Germany       |
  * | unchecked  | anything          | none    | Don't check   |
  */
@@ -348,12 +366,8 @@ export function taxLawName(
   countryName: (code: string) => string,
 ): Message | string {
   switch (law.choice.kind) {
-    case 'automatic': {
-      const check = lawOfChoice(law);
-      return check.kind === 'checked'
-        ? countryName(check.country)
-        : { name: 'draft.taxLaw.automatic' };
-    }
+    case 'automatic':
+      return automaticName(lawOfChoice(law), countryName);
     case 'country':
       return countryName(law.choice.country);
     case 'unchecked':
