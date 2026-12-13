@@ -108,6 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     adjustmentMessage,
     conversionMessage,
+    representativeMessage,
     taxLawMessage,
     isMissingValue,
     lawOfChoice,
@@ -1349,11 +1350,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return i18n.t('app.problemsOfSource', { source: i18n.t(PROBLEM_SOURCE_KEYS[source]), counts });
   }
 
-  // Why no tax law is checked for the draft, where none is; a country is
-  // named as the suggestions of its field name it.
+  // What the status bar says of the tax law of the draft: why none is
+  // checked, where none is, and the country of the seller beside a law found
+  // by the tax representative. A country is named as the suggestions of its
+  // field name it.
   function lawNotice(of: InvoiceDraftData): string | undefined {
-    const message = taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label));
-    return message === undefined ? undefined : messageText(message);
+    const said = [
+      taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label)),
+      representativeMessage(of.taxLaw, countryName),
+    ].flatMap((message) => (message === undefined ? [] : [messageText(message)]));
+    return said.length === 0 ? undefined : joinParts(said);
   }
 
   /**

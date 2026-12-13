@@ -290,6 +290,36 @@ export function taxLawMessage(
 }
 
 /**
+ * What the status bar adds where the tax law was found by the tax
+ * representative and the seller sits in another country: the law of the
+ * place of supply holds, but the seller's country is said beside it, as the
+ * user may expect that one.
+ *
+ * | Chosen     | Found by                | Seller's country | Text                    |
+ * | ---------- | ----------------------- | ---------------- | ----------------------- |
+ * | automatic  | the representative, `AT` | `DE`           | `AT` by the representative; the seller's is `DE` |
+ * | automatic  | the representative, `AT` | `AT`, none     | none                    |
+ * | automatic  | the seller, a VAT identifier | anything    | none                    |
+ * | a country, unchecked | anything      | anything         | none: the choice says it |
+ */
+export function representativeMessage(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): Message | undefined {
+  const { choice, detected, seller } = law;
+  return choice.kind === 'automatic' &&
+    detected.kind === 'country' &&
+    detected.found === 'taxRepresentativeVatIdentifier' &&
+    seller !== null &&
+    seller !== detected.country
+    ? {
+        name: 'draft.taxLaw.byRepresentative',
+        values: { detected: countryName(detected.country), seller: countryName(seller) },
+      }
+    : undefined;
+}
+
+/**
  * Whether no tax law is checked for a reason the user can mend, so that the
  * status bar asks for it: no country was found, or the country of the seller
  * is no code of one. A law not checked by choice, or one the program does

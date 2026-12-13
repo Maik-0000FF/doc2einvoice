@@ -343,6 +343,7 @@
   "draft.taxLaw.differs": "Tax law of {chosen} chosen; the seller's country is {detected}.",
   "draft.taxLaw.differsByVat": "Tax law of {chosen} chosen; the seller's VAT identifier points to {detected}.",
   "draft.taxLaw.differsByRepresentative": "Tax law of {chosen} chosen; the tax representative's VAT identifier points to {detected}.",
+  "draft.taxLaw.byRepresentative": "Tax law of {detected} by the tax representative's VAT identifier; the seller's country is {seller}.",
   "country.XI": "Northern Ireland",
   "draft.taxLaw.automatic": "Automatic",
   "draft.taxLaw.buttonNotDetected": "Not detected",

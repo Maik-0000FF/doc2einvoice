@@ -265,6 +265,9 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
  */
 export type RibbonMenu = 'add' | 'taxLaw';
 
+/** The name of the tax law, as the ribbon, its group and the status bar say it. */
+export const TAX_LAW_NAME: MessageKey = 'app.taxLaw';
+
 /** What was chosen in a menu of the ribbon, with the menu it was chosen in. */
 export type RibbonChoice =
   | { readonly menu: 'add'; readonly places: Addition }
@@ -307,7 +310,7 @@ export const RIBBON_MENUS: Readonly<
     keys: [{ key: KEY.Insert }],
   },
   taxLaw: {
-    button: { icon: Scale, label: 'app.taxLaw', hint: 'app.taxLawHint' },
+    button: { icon: Scale, label: TAX_LAW_NAME, hint: 'app.taxLawHint' },
     empty: 'app.taxLawEmptyHint',
     keys: [],
   },
@@ -382,7 +385,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
       // The tax law after the standard: both decide which details are
       // mandatory, so both stand before what adds them.
-      { label: 'app.taxLaw', items: ['taxLaw'] },
+      { label: TAX_LAW_NAME, items: ['taxLaw'] },
       { label: 'app.groupDraft', items: ['add'] },
     ],
   },

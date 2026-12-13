@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use doc2einvoice_model::{
-    COUNTRY_CODES, EU_COUNTRY_CODES, Entry, PLACE_TABLE_COUNTRIES, bt, group_chain, term_by_number,
+    COUNTRY_CODES, Entry, PLACE_TABLE_COUNTRIES, bt, group_chain, term_by_number,
 };
 use doc2einvoice_validation::{
     CATEGORY_SCOPES, LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,
@@ -133,51 +133,76 @@ pub enum Detected {
     Nothing,
 }
 
-/// The prefixes of a VAT identifier beyond the codes of the member states,
-/// with their country: Greece writes `EL`, Northern Ireland `XI`, which
-/// stays `XI` as at the country of the seller.
-const VAT_PREFIX_COUNTRIES: [(&str, &str); 2] = [("EL", "GR"), ("XI", "XI")];
-
-/// The code of a member state that begins no VAT identifier: Greece writes
-/// `EL` there.
-const NO_VAT_PREFIX: &str = "GR";
+/// Every prefix of a VAT identifier, with the country it names and how many
+/// characters may follow it, without white space: the structure the
+/// European Commission gives for its VAT information exchange system (VIES,
+/// version 7.4.0, 19 November 2026). Greece writes `EL`; Northern Ireland
+/// writes `XI`, which stays `XI` as at the country of the seller. Romania
+/// gives from 2 to 10 digits.
+const VAT_PREFIXES: [(&str, &str, &[usize]); 28] = [
+    ("AT", "AT", &[9]),
+    ("BE", "BE", &[10]),
+    ("BG", "BG", &[9, 10]),
+    ("CY", "CY", &[9]),
+    ("CZ", "CZ", &[8, 9, 10]),
+    ("DE", "DE", &[9]),
+    ("DK", "DK", &[8]),
+    ("EE", "EE", &[9]),
+    ("EL", "GR", &[9]),
+    ("ES", "ES", &[9]),
+    ("FI", "FI", &[8]),
+    ("FR", "FR", &[11]),
+    ("HR", "HR", &[11]),
+    ("HU", "HU", &[8]),
+    ("IE", "IE", &[8, 9]),
+    ("IT", "IT", &[11]),
+    ("LT", "LT", &[9, 12]),
+    ("LU", "LU", &[8]),
+    ("LV", "LV", &[11]),
+    ("MT", "MT", &[8]),
+    ("NL", "NL", &[12]),
+    ("PL", "PL", &[10]),
+    ("PT", "PT", &[9]),
+    ("RO", "RO", &[2, 3, 4, 5, 6, 7, 8, 9, 10]),
+    ("SE", "SE", &[12]),
+    ("SI", "SI", &[8]),
+    ("SK", "SK", &[10]),
+    ("XI", "XI", &[5, 9, 12]),
+];
 
 /// The letters of a VAT identifier that name its country.
 const VAT_PREFIX_LENGTH: usize = 2;
-
-/// How many characters follow the prefix of a VAT identifier, at least and
-/// at most: the shortest and the longest number the member states give.
-const VAT_NUMBER_LENGTHS: core::ops::RangeInclusive<usize> = 2..=12;
 
 /// The characters other than letters and digits a VAT identifier may hold
 /// after its prefix, as some member states write them.
 const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 
 /// The country a VAT identifier names by its prefix, if it names one. The
-/// prefix counts only where it is one of a VAT identifier, that of a member
-/// state, `EL` or `XI`, and the whole value looks like a VAT identifier:
-/// two letters, then a number of the lengths the member states give, of
-/// letters and digits, with a digit in it. Anything else names no country,
-/// as a wrong country is worse than none. White space inside is left out,
-/// as an identifier is often written in groups.
+/// prefix counts only where it is one of [`VAT_PREFIXES`] and the whole
+/// value looks like a VAT identifier of its country: as many characters
+/// after the prefix as that country gives, letters and digits, with a digit
+/// among them. Anything else names no country, as a wrong country is worse
+/// than none. White space inside is left out, as an identifier is often
+/// written in groups.
 ///
 /// | Value                      | Country                               |
 /// |----------------------------|---------------------------------------|
 /// | `DE123456789`, `de123456789` | `DE`                                |
 /// | `DE 123 456 789`           | `DE`                                  |
-/// | `ATU12345678`, `ATU1`      | `AT`                                  |
+/// | `ATU12345678`              | `AT`                                  |
 /// | `FRXX999999999`            | `FR`                                  |
 /// | `NL123456789B01`           | `NL`                                  |
 /// | `EL123456789`              | `GR`: Greece writes `EL`              |
-/// | `XI123456789`              | `XI`                                  |
+/// | `XI123456789`, `XIGD999`   | `XI`                                  |
+/// | `RO12`, `RO1234567890`     | `RO`                                  |
 /// | `USt-IdNr. DE123456789`    | none: a label before it               |
 /// | `DE-123456789`             | none: a sign that is none of its own  |
-/// | `DE`, `D`, `DE1`           | none: too short                       |
-/// | `DE1234567890123`          | none: too long                        |
-/// | `DEABCDEFG`                | none: no digit                        |
+/// | `ATU1`, `AT12`, `DE12345678` | none: too short for its country     |
+/// | `DE1234567890`             | none: too long for its country        |
+/// | `DE`, `D`                  | none                                  |
+/// | `DEABCDEFGHI`              | none: no digit                        |
 /// | `123456789`                | none: no prefix                       |
-/// | `QQ123456789`              | none: no country                      |
-/// | `US12345678`, `CHE123456789` | none: no prefix of a VAT identifier |
+/// | `QQ123456789`, `US12345678`, `CHE123456789` | none: no prefix of a VAT identifier |
 /// | `GR123456789`              | none: Greece writes `EL`              |
 fn vat_country(entry: &Entry) -> Option<String> {
     let value: String = code(entry)
@@ -186,25 +211,35 @@ fn vat_country(entry: &Entry) -> Option<String> {
         .collect();
     let prefix: String = value.chars().take(VAT_PREFIX_LENGTH).collect();
     let number: Vec<char> = value.chars().skip(VAT_PREFIX_LENGTH).collect();
-    let looks_like = prefix.chars().count() == VAT_PREFIX_LENGTH
-        && prefix.chars().all(|letter| letter.is_ascii_uppercase())
-        && VAT_NUMBER_LENGTHS.contains(&number.len())
+    let (_, country, lengths) = VAT_PREFIXES
+        .iter()
+        .find(|(written, _, _)| *written == prefix)?;
+    let looks_like = lengths.contains(&number.len())
         && number
             .iter()
             .all(|sign| sign.is_ascii_alphanumeric() || VAT_NUMBER_SIGNS.contains(sign))
         && number.iter().any(char::is_ascii_digit);
-    if !looks_like {
-        return None;
-    }
-    // Only a prefix of a VAT identifier names a country: that of a member
-    // state, or one beyond them. Another code of a country before a number
-    // is a number of another kind, such as a register number.
-    let member = EU_COUNTRY_CODES.contains(&prefix.as_str()) && prefix != NO_VAT_PREFIX;
-    VAT_PREFIX_COUNTRIES
+    looks_like.then(|| (*country).to_owned())
+}
+
+/// The country of the seller (BT-40), where a code of a country stands there,
+/// compared as the rules compare codes.
+///
+/// | Country of the seller | Code    |
+/// |-----------------------|---------|
+/// | `DE`, ` de `          | `DE`    |
+/// | `XX`, `Deutschland`   | none    |
+/// | empty, none           | none    |
+#[must_use]
+pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
+    let written = entries
         .iter()
-        .find(|(written, _)| *written == prefix)
-        .map(|(_, country)| (*country).to_owned())
-        .or_else(|| member.then_some(prefix))
+        .find(|entry| entry.term == bt::SELLER_COUNTRY_CODE && gives(entry))
+        .map(code)?;
+    COUNTRY_CODES
+        .iter()
+        .copied()
+        .find(|country| *country == written)
 }
 
 /// The country a draft most likely owes its tax law to, by what it says,
@@ -240,12 +275,8 @@ pub fn detected(entries: &[Entry]) -> Detected {
     // What stands as the country of the seller, as it was given: compared as
     // a code, but named, where it is none, as it stands.
     let seller = first(bt::SELLER_COUNTRY_CODE).map(|entry| entry.text.trim().to_owned());
-    if let Some(country) = seller
-        .as_ref()
-        .map(|written| written.to_uppercase())
-        .filter(|country| COUNTRY_CODES.contains(&country.as_str()))
-    {
-        return Detected::Country(country, FoundIn::SellerCountry);
+    if let Some(country) = seller_country(entries) {
+        return Detected::Country(country.to_owned(), FoundIn::SellerCountry);
     }
     match (by_vat(bt::SELLER_VAT_IDENTIFIER), seller) {
         (Some(country), _) => Detected::Country(country, FoundIn::SellerVatIdentifier),
@@ -506,12 +537,13 @@ fn names(text: &str, phrase: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{Entry, Occurrence, Origin, bg, bt};
+    use doc2einvoice_model::{EU_COUNTRY_CODES, Entry, Occurrence, Origin, bg, bt};
     use doc2einvoice_validation::{Relief, Subject, TAX_LAWS, tax_law_of};
 
     use super::{
-        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, TaxLawChoice, detected, holds, law_check,
-        legal_places, listed_countries, offered_places, vat_country,
+        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, TaxLawChoice, VAT_PREFIXES, detected,
+        holds, law_check, legal_places, listed_countries, offered_places, seller_country,
+        vat_country,
     };
 
     fn value(term: u16, text: &str) -> Entry {
@@ -807,13 +839,32 @@ mod tests {
 
     // The table of vat_country, row by row.
     #[test]
+    fn the_vat_prefixes_name_every_member_state_and_northern_ireland() {
+        let mut named: Vec<&str> = VAT_PREFIXES
+            .iter()
+            .map(|(_, country, _)| *country)
+            .collect();
+        named.sort_unstable();
+        let mut expected: Vec<&str> = EU_COUNTRY_CODES.iter().copied().chain(["XI"]).collect();
+        expected.sort_unstable();
+        assert_eq!(named, expected);
+    }
+
+    #[test]
     fn a_vat_identifier_names_its_country_only_as_its_table_says() {
         let rows = [
             ("DE123456789", Some("DE")),
             ("de123456789", Some("DE")),
             ("DE 123 456 789", Some("DE")),
             ("ATU12345678", Some("AT")),
-            ("ATU1", Some("AT")),
+            ("ATU1", None),
+            ("AT12", None),
+            ("DE12345678", None),
+            ("DE1234567890", None),
+            ("RO12", Some("RO")),
+            ("RO1234567890", Some("RO")),
+            ("XIGD999", Some("XI")),
+            ("DEABCDEFGHI", None),
             ("FRXX999999999", Some("FR")),
             ("NL123456789B01", Some("NL")),
             ("EL123456789", Some("GR")),
@@ -877,7 +928,7 @@ mod tests {
             found("AT", representative)
         );
         assert_eq!(
-            of(None, Some("D"), Some("ATU1")),
+            of(None, Some("D"), Some("ATU12345678")),
             found("AT", representative)
         );
         assert_eq!(of(Some("XX"), Some("DE123456789"), None), found("DE", vat));
@@ -988,6 +1039,17 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn the_country_of_the_seller_is_a_code_of_a_country() {
+        let of = |text: &str| seller_country(&[value(bt::SELLER_COUNTRY_CODE, text)]);
+        assert_eq!(of("DE"), Some("DE"));
+        assert_eq!(of(" de "), Some("DE"));
+        assert_eq!(of("XX"), None);
+        assert_eq!(of("Deutschland"), None);
+        assert_eq!(of("  "), None);
+        assert_eq!(seller_country(&[]), None);
     }
 
     #[test]

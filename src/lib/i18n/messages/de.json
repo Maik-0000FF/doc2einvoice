@@ -343,6 +343,7 @@
   "draft.taxLaw.differs": "Steuerrecht {chosen} gewählt; das Land des Verkäufers ist {detected}.",
   "draft.taxLaw.differsByVat": "Steuerrecht {chosen} gewählt; die USt-IdNr. des Verkäufers weist auf {detected}.",
   "draft.taxLaw.differsByRepresentative": "Steuerrecht {chosen} gewählt; die USt-IdNr. des Steuervertreters weist auf {detected}.",
+  "draft.taxLaw.byRepresentative": "Steuerrecht {detected} nach der USt-IdNr. des Steuervertreters; das Land des Verkäufers ist {seller}.",
   "country.XI": "Nordirland",
   "draft.taxLaw.automatic": "Automatisch",
   "draft.taxLaw.buttonNotDetected": "Nicht erkannt",

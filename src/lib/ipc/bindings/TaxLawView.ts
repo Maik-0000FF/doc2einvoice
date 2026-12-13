@@ -19,6 +19,11 @@ choice: TaxLawChoiceView,
  */
 detected: DetectedView, 
 /**
+ * The code of the seller's country (BT-40), where one stands: said
+ * beside a law found elsewhere, such as by the tax representative.
+ */
+seller: string | null, 
+/**
  * Which law is checked, or why none is.
  */
 check: LawCheckView, 

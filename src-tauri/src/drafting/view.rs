@@ -27,7 +27,7 @@ use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
 use super::legal::{
     Detected, FoundIn, LawCheck, LegalPlace, TaxLawChoice, detected, law_check, legal_places,
-    listed_countries, offered_places,
+    listed_countries, offered_places, seller_country,
 };
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
@@ -279,7 +279,7 @@ impl Asked {
             by_rules: demanded_places(entries, held.profile),
             offered: offered_places(),
             by_law: legal_places(entries, check),
-            law: TaxLawView::of(held.tax_law, &found, check),
+            law: TaxLawView::of(held.tax_law, &found, check, seller_country(entries)),
         }
     }
 
@@ -1070,6 +1070,9 @@ pub struct TaxLawView {
     pub choice: TaxLawChoiceView,
     /// The country the draft most likely owes its tax law to.
     pub detected: DetectedView,
+    /// The code of the seller's country (BT-40), where one stands: said
+    /// beside a law found elsewhere, such as by the tax representative.
+    pub seller: Option<String>,
     /// Which law is checked, or why none is.
     pub check: LawCheckView,
     /// Which law choosing automatic checks, or why none: what the interface
@@ -1089,15 +1092,22 @@ impl Default for TaxLawView {
             TaxLawChoice::Automatic,
             &Detected::Nothing,
             LawCheck::NoCountry,
+            None,
         )
     }
 }
 
 impl TaxLawView {
-    fn of(choice: TaxLawChoice, detected: &Detected, check: LawCheck) -> Self {
+    fn of(
+        choice: TaxLawChoice,
+        detected: &Detected,
+        check: LawCheck,
+        seller: Option<&str>,
+    ) -> Self {
         Self {
             choice: choice.into(),
             detected: detected.into(),
+            seller: seller.map(str::to_owned),
             check: check.into(),
             automatic: law_check(TaxLawChoice::Automatic, detected).into(),
             countries: listed_countries()

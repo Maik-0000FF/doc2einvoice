@@ -6,6 +6,7 @@
 // leads there. The problems of the fields come first, in the order of the
 // form, then those of the groups, as the conversion found them.
 
+import { TAX_LAW_NAME } from '#lib/app/actions.ts';
 import type { MenuEntry } from '#lib/components/base/menu.ts';
 import type { Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
@@ -74,7 +75,7 @@ export const PROBLEM_SOURCES: readonly ProblemSource[] = ['standard', 'taxLaw'];
 /** The name of each source, as the status bar heads its problems with it. */
 export const PROBLEM_SOURCE_KEYS: Readonly<Record<ProblemSource, MessageKey>> = {
   standard: 'draft.problemSource.standard',
-  taxLaw: 'app.taxLaw',
+  taxLaw: TAX_LAW_NAME,
 };
 
 /**

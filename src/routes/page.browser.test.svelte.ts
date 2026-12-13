@@ -144,6 +144,7 @@ function draftOf(
     taxLaw: {
       choice: { kind: 'automatic' },
       detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      seller: 'DE',
       check: { kind: 'checked', country: 'DE' },
       automatic: { kind: 'checked', country: 'DE' },
       countries: [{ country: 'DE', held: true }],

@@ -35,6 +35,7 @@ import {
   isMissingValue,
   lawOfChoice,
   lawToMend,
+  representativeMessage,
   taxLawEntries,
   taxLawMessage,
   taxLawName,
@@ -230,6 +231,7 @@ describe('the texts of the conversion', () => {
       taxLaw: {
         choice: { kind: 'automatic' },
         detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+        seller: 'DE',
         check: { kind: 'checked', country: 'DE' },
         automatic: { kind: 'checked', country: 'DE' },
         countries: [{ country: 'DE', held: true }],
@@ -491,7 +493,8 @@ describe('the tax law of a draft', () => {
     detected: TaxLawView['detected'],
     check: TaxLawView['check'],
     automatic: TaxLawView['check'] = check,
-  ): TaxLawView => ({ choice, detected, check, automatic, countries: COUNTRIES });
+    seller: string | null = null,
+  ): TaxLawView => ({ choice, detected, check, automatic, seller, countries: COUNTRIES });
   const GERMANY: TaxLawView['check'] = { kind: 'checked', country: 'DE' };
   const CHOSEN_DE: TaxLawView['choice'] = { kind: 'country', country: 'DE' };
   const AUTOMATIC: TaxLawView['choice'] = { kind: 'automatic' };
@@ -567,6 +570,33 @@ describe('the tax law of a draft', () => {
     expect(lawOfChoice(pending(AUTOMATIC))).toEqual({ kind: 'notHeld', country: 'AT' });
     // Automatic chosen, not answered yet: the button names what it will check.
     expect(taxLawName(pending(AUTOMATIC), name)).toEqual({ name: 'draft.taxLaw.buttonNotHeld' });
+  });
+
+  it('names the seller beside a law found by the tax representative in another country', () => {
+    const byRepresentative: TaxLawView['detected'] = {
+      kind: 'country',
+      country: 'AT',
+      found: 'taxRepresentativeVatIdentifier',
+    };
+    const notHeld: TaxLawView['check'] = { kind: 'notHeld', country: 'AT' };
+    expect(
+      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, 'DE'), name),
+    ).toEqual({
+      name: 'draft.taxLaw.byRepresentative',
+      values: { detected: 'country AT', seller: 'country DE' },
+    });
+    expect(
+      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, 'AT'), name),
+    ).toBeUndefined();
+    expect(
+      representativeMessage(law(AUTOMATIC, byRepresentative, notHeld, notHeld, null), name),
+    ).toBeUndefined();
+    expect(
+      representativeMessage(law(AUTOMATIC, found('AT'), notHeld, notHeld, 'DE'), name),
+    ).toBeUndefined();
+    expect(
+      representativeMessage(law(CHOSEN_DE, byRepresentative, GERMANY, notHeld, 'DE'), name),
+    ).toBeUndefined();
   });
 
   it('names the law chosen as the button shows it', () => {
