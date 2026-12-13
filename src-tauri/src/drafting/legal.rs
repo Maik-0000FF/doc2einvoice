@@ -173,6 +173,10 @@ const VAT_PREFIXES: [(&str, &str, &[usize]); 28] = [
 /// The letters of a VAT identifier that name its country.
 const VAT_PREFIX_LENGTH: usize = 2;
 
+/// The marks an identifier is often written in groups with, as
+/// `BE 0123.456.789`; left out with the white space.
+const VAT_GROUP_MARKS: [char; 2] = ['.', '-'];
+
 /// The characters other than letters and digits a VAT identifier may hold
 /// after its prefix, as some member states write them.
 const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
@@ -182,13 +186,14 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 /// value looks like a VAT identifier of its country: as many characters
 /// after the prefix as that country gives, letters and digits, with a digit
 /// among them. Anything else names no country, as a wrong country is worse
-/// than none. White space inside is left out, as an identifier is often
-/// written in groups.
+/// than none. White space, dots and hyphens inside are left out, as an
+/// identifier is often written in groups.
 ///
 /// | Value                      | Country                               |
 /// |----------------------------|---------------------------------------|
 /// | `DE123456789`, `de123456789` | `DE`                                |
 /// | `DE 123 456 789`           | `DE`                                  |
+/// | `BE 0123.456.789`, `DE-123456789` | `BE`, `DE`: marks of groups left out |
 /// | `ATU12345678`              | `AT`                                  |
 /// | `FRXX999999999`            | `FR`                                  |
 /// | `NL123456789B01`           | `NL`                                  |
@@ -196,7 +201,7 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 /// | `XI123456789`, `XIGD999`   | `XI`                                  |
 /// | `RO12`, `RO1234567890`     | `RO`                                  |
 /// | `USt-IdNr. DE123456789`    | none: a label before it               |
-/// | `DE-123456789`             | none: a sign that is none of its own  |
+/// | `DE/123456789`             | none: a sign that is none of its own  |
 /// | `ATU1`, `AT12`, `DE12345678` | none: too short for its country     |
 /// | `DE1234567890`             | none: too long for its country        |
 /// | `DE`, `D`                  | none                                  |
@@ -207,7 +212,7 @@ const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 fn vat_country(entry: &Entry) -> Option<String> {
     let value: String = code(entry)
         .chars()
-        .filter(|letter| !letter.is_whitespace())
+        .filter(|letter| !letter.is_whitespace() && !VAT_GROUP_MARKS.contains(letter))
         .collect();
     let prefix: String = value.chars().take(VAT_PREFIX_LENGTH).collect();
     let number: Vec<char> = value.chars().skip(VAT_PREFIX_LENGTH).collect();
@@ -870,7 +875,9 @@ mod tests {
             ("EL123456789", Some("GR")),
             ("XI123456789", Some("XI")),
             ("USt-IdNr. DE123456789", None),
-            ("DE-123456789", None),
+            ("DE-123456789", Some("DE")),
+            ("BE 0123.456.789", Some("BE")),
+            ("DE/123456789", None),
             ("DE", None),
             ("D", None),
             ("DE1", None),

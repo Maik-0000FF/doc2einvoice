@@ -69,7 +69,7 @@
   "app.taxLaw": "Steuerrecht",
   "app.menuValue": "{menu}: {value}",
   "app.taxLawHint": "Wählt das Steuerrecht, nach dem die Pflichtangaben der Rechnung geprüft werden. Automatisch nimmt das Land, das der Entwurf nennt.",
-  "app.taxLawEmptyHint": "Ohne geöffneten Entwurf gibt es kein Steuerrecht zu wählen.",
+  "app.taxLawEmptyHint": "Das Steuerrecht lässt sich wählen, solange ein Entwurf angezeigt wird.",
   "app.groupPdf": "PDF",
   "app.groupMarks": "Markierungen",
   "app.groupForm": "Formular",

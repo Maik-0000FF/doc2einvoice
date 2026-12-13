@@ -69,7 +69,7 @@
   "app.taxLaw": "Tax law",
   "app.menuValue": "{menu}: {value}",
   "app.taxLawHint": "Chooses the tax law the mandatory details of the invoice are checked against. Automatic takes the country the draft names.",
-  "app.taxLawEmptyHint": "Without an open draft there is no tax law to choose.",
+  "app.taxLawEmptyHint": "The tax law can be chosen while a draft is shown.",
   "app.groupPdf": "PDF",
   "app.groupMarks": "Marks",
   "app.groupForm": "Form",

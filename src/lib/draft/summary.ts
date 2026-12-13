@@ -231,6 +231,9 @@ export function conversionMessage(draft: InvoiceDraft): Message {
   }
 }
 
+/** The name of the choice to check no tax law, on the button and in its menu. */
+const NO_CHECK_NAME: MessageKey = 'draft.taxLaw.none';
+
 /** The text that says a law chosen differs from the country found, by where it was found. */
 const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
   sellerCountry: 'draft.taxLaw.differs',
@@ -404,7 +407,7 @@ export function taxLawName(
     case 'country':
       return countryName(law.choice.country);
     case 'unchecked':
-      return { name: 'draft.taxLaw.none' };
+      return { name: NO_CHECK_NAME };
   }
 }
 
@@ -498,7 +501,7 @@ export function taxLawEntries(
   }));
   const none: TaxLawEntry = {
     choice: { kind: 'unchecked' },
-    label: { name: 'draft.taxLaw.none' },
+    label: { name: NO_CHECK_NAME },
     note: undefined,
     chosen: choice.kind === 'unchecked',
     available: true,
