@@ -670,7 +670,7 @@ describe('InvoiceDraft and its status', () => {
       counts: i18n.t('app.problemsLackingOne', { count: 1 }),
     });
     const taxLaw = i18n.t('app.problemsOfSource', {
-      source: i18n.t('draft.problemSource.taxLaw'),
+      source: i18n.t('app.taxLaw'),
       counts: i18n.t('app.problemsLackingOne', { count: 1 }),
     });
     expect(status?.problems.map((list) => list.label)).toEqual([standard, taxLaw]);

@@ -74,7 +74,7 @@ export const PROBLEM_SOURCES: readonly ProblemSource[] = ['standard', 'taxLaw'];
 /** The name of each source, as the status bar heads its problems with it. */
 export const PROBLEM_SOURCE_KEYS: Readonly<Record<ProblemSource, MessageKey>> = {
   standard: 'draft.problemSource.standard',
-  taxLaw: 'draft.problemSource.taxLaw',
+  taxLaw: 'app.taxLaw',
 };
 
 /**

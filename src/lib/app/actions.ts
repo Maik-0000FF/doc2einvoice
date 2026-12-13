@@ -382,7 +382,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
       // The tax law after the standard: both decide which details are
       // mandatory, so both stand before what adds them.
-      { label: 'app.groupTaxLaw', items: ['taxLaw'] },
+      { label: 'app.taxLaw', items: ['taxLaw'] },
       { label: 'app.groupDraft', items: ['add'] },
     ],
   },

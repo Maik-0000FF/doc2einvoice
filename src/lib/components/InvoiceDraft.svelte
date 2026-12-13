@@ -133,7 +133,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     problemTone,
     ALL_CODES,
     CLOSED_CODE_LISTS,
-    COUNTRY_LIST,
     codeListOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
@@ -156,7 +155,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
-  import { isGroupIdentifier } from '#lib/i18n/translate.ts';
+  import { COUNTRY_LIST, isGroupIdentifier } from '#lib/i18n/translate.ts';
   import type { MessageKey } from '#lib/i18n/translate.ts';
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';

@@ -157,6 +157,9 @@ export function fill(text: string, values: MessageValues): string {
 /** A list of codes the system names: countries (ISO 3166-1) and currencies (ISO 4217). */
 export type SystemNamedCodeList = 'country' | 'currency';
 
+/** The list of the codes of countries, as the core names it. */
+export const COUNTRY_LIST: SystemNamedCodeList = 'country';
+
 /** What the system calls each such list. */
 const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>> = {
   country: 'region',
@@ -192,7 +195,7 @@ const namers = new Map<string, Intl.DisplayNames>();
  */
 export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: string): string {
   const own =
-    list === 'country' && Object.hasOwn(OWN_COUNTRY_NAMES, code)
+    list === COUNTRY_LIST && Object.hasOwn(OWN_COUNTRY_NAMES, code)
       ? OWN_COUNTRY_NAMES[code]
       : undefined;
   if (own !== undefined) {

@@ -15,6 +15,7 @@ import allCodes from '#lib/ipc/bindings/all-codes.json';
 import xrechnungRecommended from '#lib/ipc/bindings/xrechnung-recommended-codes.json';
 import {
   CODE_NAMES,
+  COUNTRY_LIST,
   type MessageKey,
   type NamedCodeList,
   type SystemNamedCodeList,
@@ -651,9 +652,6 @@ export function codesInOrder(
       .map((code) => ({ code, recommended: false })),
   ];
 }
-
-/** The list of the codes of countries, as the core names it. */
-export const COUNTRY_LIST: SystemNamedCodeList = 'country';
 
 /** Every code the standard allows, by its list, as the core writes them. */
 export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
