@@ -49,8 +49,13 @@ export interface DraftStatus {
   /** How many of them are values still lacking, and how many are wrong. */
   readonly missing: number;
   readonly errors: number;
-  /** Why no tax law is checked for the draft, where none is. */
+  /** What is to say of the tax law of the draft, where anything is. */
   readonly lawNotice: string | undefined;
+  /**
+   * Whether no tax law is checked for a reason the user can mend: none was
+   * found, or the country of the seller is no code of one (`lawToMend`).
+   */
+  readonly lawToMend: boolean;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */
   readonly conversion: ConversionKind;
 }
@@ -115,13 +120,18 @@ export type StatusTone = 'success' | 'warning' | 'danger';
  * | a value that is wrong                       | danger  |
  * | values lacking, none wrong                  | warning |
  * | no invoice yet, nothing listed              | warning |
- * | becomes an invoice                          | success |
+ * | becomes an invoice, but no tax law is       | warning |
+ * | checked for a reason the user can mend      |         |
+ * | becomes an invoice, the tax law checked, or | success |
+ * | none by choice or for a country not held    |         |
  */
 export function statusTone(status: DraftStatus): StatusTone {
   if (status.conversion === 'failed' || status.errors > 0) {
     return 'danger';
   }
-  return status.conversion === 'complete' && status.missing === 0 ? 'success' : 'warning';
+  return status.conversion === 'complete' && status.missing === 0 && !status.lawToMend
+    ? 'success'
+    : 'warning';
 }
 
 /** One problem of a draft, with what it concerns. */

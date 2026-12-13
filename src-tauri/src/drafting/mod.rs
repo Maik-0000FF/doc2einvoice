@@ -47,7 +47,8 @@ use self::saved::{OpenRefusal, Saved};
 use self::session::{DraftSession, Held, Reserved};
 use self::text::PageText;
 use self::view::{
-    DraftOutcome, DraftPage, DraftRefusal, EditOutcome, InvoiceDraft, SaveFailure, SaveOutcome,
+    DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, SaveFailure,
+    SaveOutcome,
 };
 use crate::documents::DocumentId;
 use crate::file;
@@ -168,18 +169,30 @@ pub fn change_profile(session: &DraftSession, id: DocumentId, profile: Profile) 
 
 /// Checks the draft named against the tax law chosen, if that draft is held,
 /// and describes the whole draft afterwards. The same choice again changes
-/// nothing and is not counted, nor does none: a country whose law the
-/// program does not hold cannot be chosen ([`TaxLawChoice::country`]).
+/// nothing and is not counted.
+///
+/// | Choice                                   | Answer                     |
+/// |------------------------------------------|----------------------------|
+/// | one that can be chosen, the draft held   | changed: the draft as now  |
+/// | none: a country whose law is not held    | refused: the law is not held; nothing changed |
+/// | anything, the draft not held             | closed                     |
 #[must_use]
 pub fn change_tax_law(
     session: &DraftSession,
     id: DocumentId,
     tax_law: Option<TaxLawChoice>,
 ) -> EditOutcome {
+    let Some(tax_law) = tax_law else {
+        return if session.held(id).is_some() {
+            EditOutcome::Refused {
+                refusal: EditRefusal::LawNotHeld,
+            }
+        } else {
+            EditOutcome::Closed
+        };
+    };
     let changed = session.change(id, |held| {
-        if let Some(tax_law) = tax_law {
-            held.check_by(tax_law);
-        }
+        held.check_by(tax_law);
         held.clone()
     });
     changed.map_or(EditOutcome::Closed, |held| EditOutcome::Changed {
@@ -472,13 +485,16 @@ mod tests {
     use tempfile::TempDir;
 
     use super::edit::{Change, Slot};
+    use super::legal::TaxLawChoice;
     use super::session::{DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{
         DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, PageNotes, SaveFailure,
         SaveOutcome,
     };
-    use super::{change_profile, change_value, draft_file, guarded, recover_file, save_draft};
+    use super::{
+        change_profile, change_tax_law, change_value, draft_file, guarded, recover_file, save_draft,
+    };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
 
@@ -755,6 +771,41 @@ mod tests {
         session.let_go(id);
         assert_eq!(
             change_profile(&session, id, Profile::En16931),
+            EditOutcome::Closed
+        );
+        Ok(())
+    }
+
+    // The table of change_tax_law, row by row.
+    #[test]
+    fn a_tax_law_is_chosen_as_its_table_says() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let path = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &path);
+        let revision_of = |outcome: &EditOutcome| match outcome {
+            EditOutcome::Changed { draft } => Some(draft.revision),
+            EditOutcome::Refused { .. } | EditOutcome::Closed => None,
+        };
+
+        let chosen = change_tax_law(&session, id, Some(TaxLawChoice::Unchecked));
+        let same = change_tax_law(&session, id, Some(TaxLawChoice::Unchecked));
+        assert_eq!(revision_of(&chosen), Some(1));
+        assert_eq!(revision_of(&same), Some(1));
+        assert_eq!(
+            change_tax_law(&session, id, None),
+            EditOutcome::Refused {
+                refusal: EditRefusal::LawNotHeld
+            }
+        );
+        assert_eq!(
+            session.held(id).map(|held| (held.revision, held.tax_law)),
+            Some((1, TaxLawChoice::Unchecked))
+        );
+        session.let_go(id);
+        assert_eq!(change_tax_law(&session, id, None), EditOutcome::Closed);
+        assert_eq!(
+            change_tax_law(&session, id, Some(TaxLawChoice::Automatic)),
             EditOutcome::Closed
         );
         Ok(())

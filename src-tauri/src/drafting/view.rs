@@ -870,6 +870,9 @@ pub enum EditRefusal {
     NotLast,
     /// Something was read in the occurrence: it is not discarded whole.
     ReadThere,
+    /// The tax law chosen is that of a country whose law the program does
+    /// not hold.
+    LawNotHeld,
     /// The change failed for a reason that lies in the program: the work
     /// ended without an answer.
     Internal,

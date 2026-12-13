@@ -168,6 +168,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menus of the ribbon that are drawn, by their names.
   const ribbonMenus: Partial<Record<RibbonMenu, { openMenu: () => void }>> = $state({});
 
+  // The name of a menu that shows a value on its button, as assistive
+  // technology says it: what the menu is for, then the value; none where
+  // the button shows the name of the menu itself.
+  function valueName(menu: RibbonMenu): string | undefined {
+    const value = menus[menu].label;
+    return value === undefined
+      ? undefined
+      : say('app.menuValue', { menu: say(RIBBON_MENUS[menu].button.label), value });
+  }
+
   // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
     return menus[menu].entries.length > 0;
@@ -212,6 +222,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled={!filled(menu)}
     entries={menus[menu].entries}
     on={menus[menu].on ?? false}
+    name={valueName(menu)}
     single
     onchoose={onmenu}
   />

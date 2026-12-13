@@ -240,6 +240,7 @@ describe('AppBar', () => {
     });
     const button = ribbonButton('Germany');
     expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-label')).toBe('Tax law: Germany');
     button?.click();
     flushSync();
     const entries = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];

@@ -32,6 +32,7 @@ import {
   PROBLEM_KEYS,
   problemTone,
   savedAllMessage,
+  lawToMend,
   taxLawEntries,
   taxLawMessage,
   taxLawName,
@@ -522,6 +523,16 @@ describe('the tax law of a draft', () => {
     });
   });
 
+  it('asks to mend the law only where none was found, or no code stands', () => {
+    expect(lawToMend(law(AUTOMATIC, found('DE'), GERMANY))).toBe(false);
+    expect(lawToMend(law(AUTOMATIC, { kind: 'nothing' }, { kind: 'noCountry' }))).toBe(true);
+    expect(
+      lawToMend(law(AUTOMATIC, { kind: 'notACountry', code: 'XX' }, { kind: 'notACountry' })),
+    ).toBe(true);
+    expect(lawToMend(law({ kind: 'unchecked' }, found('DE'), { kind: 'unchecked' }))).toBe(false);
+    expect(lawToMend(law(AUTOMATIC, found('AT'), { kind: 'notHeld', country: 'AT' }))).toBe(false);
+  });
+
   it('names the law chosen as the button shows it', () => {
     expect(taxLawName(law(AUTOMATIC, found('DE'), GERMANY), name)).toBe('country DE');
     expect(
@@ -558,6 +569,17 @@ describe('the tax law of a draft', () => {
     });
     expect(entries[1]?.note).toEqual({ name: 'draft.taxLaw.notSupported' });
     expect(entries[2]?.note).toBeUndefined();
+  });
+
+  it('notes at automatic what stands that is no code of a country, as the status bar does', () => {
+    const [automatic] = taxLawEntries(
+      law(AUTOMATIC, { kind: 'notACountry', code: 'DEUTSCHLAND' }, { kind: 'notACountry' }),
+      name,
+    );
+    expect(automatic?.note).toEqual({
+      name: 'draft.taxLaw.notACountryNote',
+      values: { code: 'DEUTSCHLAND' },
+    });
   });
 
   it('notes at automatic that no country was detected', () => {

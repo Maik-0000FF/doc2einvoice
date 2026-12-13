@@ -108,6 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     adjustmentMessage,
     conversionMessage,
     taxLawMessage,
+    lawToMend,
     taxLawEntries,
     type TaxLawMenu,
     taxLawName,
@@ -1297,6 +1298,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,
             lawNotice: lawNotice(draft),
+            lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
           };
   });
@@ -2121,11 +2123,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note>{i18n.t('draft.field.notSettable')}</Note>
   {/if}
   <!-- Each kind of problem stands once at a place. -->
-  <!-- Each provision of the tax law that asks for the value stands once. -->
+  <!-- Each provision of the tax law that asks for the value stands once, and
+       says that it is missing: the problem of the law is not said again. -->
   {#each slot.demandedBy as demand (demand.source)}
     <Note tone="warning">{lawText(demand)}</Note>
   {/each}
-  {#each slot.problems as problem (problem)}
+  {#each slot.problems.filter((problem) => problem !== 'missingByLaw') as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}
   {#if slot.adjustment !== null}

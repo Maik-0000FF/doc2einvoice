@@ -99,6 +99,7 @@ describe('statusTone', () => {
     missing: 0,
     errors: 0,
     lawNotice: undefined,
+    lawToMend: false,
     conversion: 'incomplete',
     ...part,
   });
@@ -116,6 +117,10 @@ describe('statusTone', () => {
   it('is green only where the draft becomes an invoice', () => {
     expect(statusTone(status({ conversion: 'complete' }))).toBe('success');
     expect(statusTone(status({ conversion: 'complete', missing: 1 }))).toBe('warning');
+  });
+
+  it('is yellow where no tax law is checked for a reason the user can mend', () => {
+    expect(statusTone(status({ conversion: 'complete', lawToMend: true }))).toBe('warning');
   });
 });
 

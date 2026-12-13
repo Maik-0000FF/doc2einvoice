@@ -2245,7 +2245,7 @@ describe('InvoiceDraft and what the tax law asks for', () => {
   // | Place                                         | Named as | Note of the law                    |
   // | --------------------------------------------- | -------- | ---------------------------------- |
   // | offered, nothing asks for it                  | empty    | none                               |
-  // | offered, a provision asks for it              | missing  | its provision                      |
+  // | offered, a provision asks for it              | missing  | its provision, once                |
   // | a provision asks for it, another value will do | missing | its provision, and what will do    |
   it('shows an offered field nothing asks for as empty, without a note', async () => {
     await drawWith(CITY);
@@ -2255,8 +2255,12 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     expect(text).not.toContain(i18n.t('draft.problem.missing'));
   });
 
-  it('names the provision at a field the law asks for', async () => {
-    await drawWith({ ...CITY, demandedBy: [{ source: PROVISION, or: [] }] });
+  it('names the provision at a field the law asks for, once', async () => {
+    await drawWith({
+      ...CITY,
+      demandedBy: [{ source: PROVISION, or: [] }],
+      problems: ['missingByLaw'],
+    });
     const text = target.textContent;
     expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
     expect(text).toContain(i18n.t('draft.origin.missing'));
@@ -2264,6 +2268,9 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     expect(text).not.toContain(i18n.t('draft.duty.or', { others: '' }).split(':')[0] ?? '');
     // The law names the value; the profile does not count it as a problem.
     expect(text).not.toContain(i18n.t('draft.problem.missing'));
+    // The note of the provision says that the value is missing; the problem
+    // of the law is not said again beside it.
+    expect(text).not.toContain(i18n.t('draft.problem.missingByLaw'));
   });
 
   it('names what will do instead of the value the law asks for', async () => {

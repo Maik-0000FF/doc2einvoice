@@ -67,7 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * contain the visible text, so that a user who speaks that text still
      * finds the button (WCAG 2.5.3, label in name).
      */
-    label?: string;
+    label?: string | undefined;
     /** What pressing the button does, shown as a hint where its text does not say it. */
     hint?: string | undefined;
     /**

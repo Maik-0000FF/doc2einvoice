@@ -79,6 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     disabled = false,
     single = false,
     on = false,
+    name,
     opensAt,
     entries,
     onchoose,
@@ -117,6 +118,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     single?: boolean;
     /** The button names a setting in effect and looks on (Button.svelte). */
     on?: boolean;
+    /**
+     * The name of the button for assistive technology where its text alone
+     * does not say what the menu is for, as where it shows the value of a
+     * setting; it contains the text (Button.svelte).
+     */
+    name?: string | undefined;
     /**
      * The element of the owner a context menu opens at, in place of a
      * button of its own; its name is then the name of its list.
@@ -354,6 +361,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {hint}
       {disabled}
       {on}
+      label={name}
       menu={{ id: menuId, open }}
       onclick={toggle}
     >
