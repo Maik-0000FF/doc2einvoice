@@ -2154,10 +2154,11 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     await readNext();
   }
 
-  // | Place                              | Named as | Note of the law |
-  // | ---------------------------------- | -------- | --------------- |
-  // | offered, nothing asks for it       | empty    | none            |
-  // | offered, a provision asks for it   | missing  | its provision   |
+  // | Place                                         | Named as | Note of the law                    |
+  // | --------------------------------------------- | -------- | ---------------------------------- |
+  // | offered, nothing asks for it                  | empty    | none                               |
+  // | offered, a provision asks for it              | missing  | its provision                      |
+  // | a provision asks for it, another value will do | missing | its provision, and what will do    |
   it('shows an offered field nothing asks for as empty, without a note', async () => {
     await drawWith(CITY);
     const text = target.textContent;
@@ -2167,11 +2168,32 @@ describe('InvoiceDraft and what the tax law asks for', () => {
   });
 
   it('names the provision at a field the law asks for', async () => {
-    await drawWith({ ...CITY, demandedBy: [PROVISION] });
+    await drawWith({ ...CITY, demandedBy: [{ source: PROVISION, or: [] }] });
     const text = target.textContent;
     expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
     expect(text).toContain(i18n.t('draft.origin.missing'));
+    // Nothing else will do for the city, so nothing is offered instead.
+    expect(text).not.toContain(i18n.t('draft.duty.or', { others: '' }).split(':')[0] ?? '');
     // The law names the value; the profile does not count it as a problem.
     expect(text).not.toContain(i18n.t('draft.problem.missing'));
+  });
+
+  it('names what will do instead of the value the law asks for', async () => {
+    const source = '§ 14 Abs. 4 Satz 1 Nr. 6 UStG';
+    await drawWith({
+      ...CITY,
+      number: 72,
+      term: { identifier: 'BT-72', dataType: 'date' },
+      path: [],
+      offered: false,
+      demandedBy: [{ source, or: ['BT-32', 'BG-14'] }],
+    });
+    const others = i18n.either([
+      `${i18n.termName('BT-32')} (BT-32)`,
+      `${i18n.groupName('BG-14')} (BG-14)`,
+    ]);
+    expect(target.textContent).toContain(
+      `${i18n.t('draft.field.demandedByLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
+    );
   });
 });

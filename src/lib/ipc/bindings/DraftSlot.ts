@@ -4,6 +4,7 @@ import type { DraftEntry } from "./DraftEntry";
 import type { EntryPlace } from "./EntryPlace";
 import type { GroupStep } from "./GroupStep";
 import type { KnownTerm } from "./KnownTerm";
+import type { LegalDemandView } from "./LegalDemandView";
 import type { ProblemKindView } from "./ProblemKindView";
 
 /**
@@ -70,9 +71,9 @@ adjustment: AdjustmentView | null,
  */
 offered: boolean, 
 /**
- * The provisions of the tax law of the seller's country that demand a
- * value here while the place holds none, as they are cited; empty where
+ * What the tax law of the seller's country asks for here while the place
+ * holds no value, each provision with what may stand instead; empty where
  * none does. That the place lacks the value is no problem of the draft:
  * the rules of its profile alone say whether it becomes an invoice.
  */
-demandedBy: Array<string>, };
+demandedBy: Array<LegalDemandView>, };

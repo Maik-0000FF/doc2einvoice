@@ -18,7 +18,7 @@ use doc2einvoice_model::{
     term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
-use doc2einvoice_validation::{Duty, Need, Subject as RuleSubject, category_of};
+use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -285,9 +285,10 @@ impl Asked {
         }
         for place in &self.by_law {
             slot_at(slots, place.slot.term, &place.slot.within).demanded_by = place
-                .sources
+                .demands
                 .iter()
-                .map(|source| (*source).to_owned())
+                .copied()
+                .map(LegalDemandView::from)
                 .collect();
         }
     }
@@ -511,11 +512,11 @@ pub struct DraftSlot {
     /// the address of the seller or of the buyer. Set by the core alone; an
     /// offered place that nothing demands is no problem while it is empty.
     pub offered: bool,
-    /// The provisions of the tax law of the seller's country that demand a
-    /// value here while the place holds none, as they are cited; empty where
+    /// What the tax law of the seller's country asks for here while the place
+    /// holds no value, each provision with what may stand instead; empty where
     /// none does. That the place lacks the value is no problem of the draft:
     /// the rules of its profile alone say whether it becomes an invoice.
-    pub demanded_by: Vec<String>,
+    pub demanded_by: Vec<LegalDemandView>,
 }
 
 impl DraftSlot {
@@ -1004,6 +1005,28 @@ impl From<&Duty> for DutyView {
     }
 }
 
+/// What a provision of tax law asks for at a place, as the interface says
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LegalDemandView {
+    /// The provision that demands the value, as it is cited.
+    pub source: String,
+    /// What may stand instead, such as `BT-32` or `BG-14`: the provision is
+    /// met by the value or by any of these.
+    pub or: Vec<String>,
+}
+
+impl From<&LegalDuty> for LegalDemandView {
+    fn from(duty: &LegalDuty) -> Self {
+        Self {
+            source: duty.source.to_owned(),
+            or: duty.or.iter().copied().map(subject_id).collect(),
+        }
+    }
+}
+
 /// A business term as the standard describes it. Its name is not part of it:
 /// the interface takes it from its language files, by the identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -1371,8 +1394,8 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, Asked, ConversionKind, DataTypeKind, DraftRefusal,
         DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, GroupOccurrence, GroupProblem,
-        GroupStep, InvoiceDraft, KeptPlace, KnownTerm, OriginKind, PageLocation, ProblemKindView,
-        StructureView, bytes, path_of,
+        GroupStep, InvoiceDraft, KeptPlace, KnownTerm, LegalDemandView, OriginKind, PageLocation,
+        ProblemKindView, StructureView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
@@ -1497,7 +1520,7 @@ mod tests {
     /// | Draft                         | Place                    | Offered | Demanded by            | Problem |
     /// |-------------------------------|--------------------------|---------|------------------------|---------|
     /// | seller in Germany             | the seller's city        | yes     | § 14 (4) no. 1         | none: the law names it, the profile does not demand it |
-    /// | the same                      | the delivery date        | no      | § 14 (4) no. 6         | none    |
+    /// | the same                      | the delivery date        | no      | § 14 (4) no. 6, or BG-14 or BG-26 instead | none |
     /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
@@ -1517,8 +1540,15 @@ mod tests {
                     )
                 })
         };
-        let address = "§ 14 Abs. 4 Satz 1 Nr. 1 UStG".to_owned();
-        let time = "§ 14 Abs. 4 Satz 1 Nr. 6 UStG".to_owned();
+        let address = LegalDemandView {
+            source: "§ 14 Abs. 4 Satz 1 Nr. 1 UStG".to_owned(),
+            or: Vec::new(),
+        };
+        // The period of the invoice or of a line stands for the date as well.
+        let time = LegalDemandView {
+            source: "§ 14 Abs. 4 Satz 1 Nr. 6 UStG".to_owned(),
+            or: vec!["BG-14".to_owned(), "BG-26".to_owned()],
+        };
 
         let german = view(vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")]);
         for term in OFFERED {

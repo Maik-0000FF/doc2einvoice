@@ -152,7 +152,7 @@ describe('what a row shows', () => {
   const typed = entry({ text: 'RE-2', origin: 'user' });
   const emptied = entry({ text: '', origin: 'user' });
   // A provision of tax law, as the core cites it.
-  const PROVISION = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
+  const PROVISION = { source: '§ 14 Abs. 4 Satz 1 Nr. 1 UStG', or: [] };
 
   // | Place                           | Field   | Origin    | Pages  | Candidates     |
   const table: [string, Partial<DraftSlot>, string, string | null, string, DraftEntry[]][] = [

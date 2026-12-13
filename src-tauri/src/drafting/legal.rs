@@ -16,7 +16,9 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use doc2einvoice_model::{Entry, PLACE_TABLE_COUNTRIES, bt, group_chain, term_by_number};
+use doc2einvoice_model::{
+    COUNTRY_CODES, Entry, PLACE_TABLE_COUNTRIES, bt, group_chain, term_by_number,
+};
 use doc2einvoice_validation::{
     CATEGORY_SCOPES, LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,
     SMALL_AMOUNT_EXCLUDED_CATEGORIES, SMALL_AMOUNT_LIMIT, SMALL_BUSINESS_PHRASES, Subject,
@@ -43,13 +45,14 @@ pub const OFFERED: [u16; 8] = [
 ];
 
 /// A place at which the law demands a value the draft lacks, with the
-/// provisions that demand it.
+/// details of the table that demand it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegalPlace {
     /// The place.
     pub slot: Slot,
-    /// The provisions, as they are cited, in the order of the table.
-    pub sources: Vec<&'static str>,
+    /// The details, in the order of the table: each names its provision and
+    /// what may stand instead of the value.
+    pub demands: Vec<&'static LegalDuty>,
 }
 
 /// The places of an address the form offers: each of [`OFFERED`], at the
@@ -74,7 +77,9 @@ pub fn offered_places() -> Vec<Slot> {
 /// | a country whose law the program does not know      | none                           |
 /// | `DE`, nothing else                                 | the seller's and the buyer's address line, post code and city, the seller's VAT identifier, the delivery date |
 /// | `DE`, a value at a demanded place                  | not that place                 |
+/// | `DE`, an empty value at a demanded place           | that place still: an empty value gives nothing |
 /// | `DE`, the tax number given                         | not the VAT identifier: either meets the provision |
+/// | `DE`, the tax number set empty                     | the VAT identifier still       |
 /// | `DE`, a period of the invoice, or of any line      | not the delivery date          |
 /// | `DE`, a relief holds ([`holds`])                   | not the places it frees        |
 #[must_use]
@@ -86,7 +91,7 @@ pub fn legal_places(entries: &[Entry]) -> Vec<LegalPlace> {
     let Some(law) = law else {
         return Vec::new();
     };
-    let mut places: BTreeMap<Slot, Vec<&'static str>> = BTreeMap::new();
+    let mut places: BTreeMap<Slot, Vec<&'static LegalDuty>> = BTreeMap::new();
     for duty in law.duties {
         let relieved = duty.unless.iter().any(|relief| holds(*relief, entries));
         let Subject::Term(term) = duty.subject else {
@@ -101,23 +106,30 @@ pub fn legal_places(entries: &[Entry]) -> Vec<LegalPlace> {
                 within: Vec::new(),
             })
             .or_default()
-            .push(duty.source);
+            .push(duty);
     }
     places
         .into_iter()
-        .map(|(slot, sources)| LegalPlace { slot, sources })
+        .map(|(slot, demands)| LegalPlace { slot, demands })
         .collect()
+}
+
+/// Whether an entry gives a value: one that is empty or only spaces gives
+/// none. The conversion names such a value blank at its own place.
+fn gives(entry: &Entry) -> bool {
+    !entry.text.trim().is_empty()
 }
 
 /// Whether the draft gives what a provision demands: a value of its subject
 /// or of one of the terms that may stand instead, or any value in one of the
 /// groups that may.
 fn met(duty: &LegalDuty, entries: &[Entry]) -> bool {
+    let given: Vec<&Entry> = entries.iter().filter(|entry| gives(entry)).collect();
     core::iter::once(&duty.subject)
         .chain(duty.or)
         .any(|subject| match *subject {
-            Subject::Term(term) => entries.iter().any(|entry| entry.term == term),
-            Subject::Group(group) => entries.iter().any(|entry| {
+            Subject::Term(term) => given.iter().any(|entry| entry.term == term),
+            Subject::Group(group) => given.iter().any(|entry| {
                 term_by_number(entry.term).is_some_and(|term| {
                     group_chain(term.group)
                         .iter()
@@ -180,6 +192,8 @@ fn code(entry: &Entry) -> String {
 /// |---------------|-------|
 /// | `IE`, `us`    | yes   |
 /// | `DE`, `FR`    | no    |
+/// | empty, spaces | no (no country is told) |
+/// | `XX`, `Irland` | no (no code of a country: nothing says where the buyer sits) |
 /// | none          | no (the country is not told) |
 #[must_use]
 pub fn holds(relief: Relief, entries: &[Entry]) -> bool {
@@ -208,9 +222,18 @@ pub fn holds(relief: Relief, entries: &[Entry]) -> bool {
         Relief::PaidBeforeSupply => values(bt::INVOICE_TYPE_CODE)
             .next()
             .is_some_and(|kind| code(kind) == PREPAYMENT_INVOICE_TYPE),
-        Relief::BuyerOutsidePlaceTable => values(bt::BUYER_COUNTRY_CODE)
-            .next()
-            .is_some_and(|country| !PLACE_TABLE_COUNTRIES.contains(&code(country).as_str())),
+        // Only a country the list of countries holds is one told: an empty
+        // code or one that names no country says nothing of where the buyer
+        // sits.
+        Relief::BuyerOutsidePlaceTable => {
+            values(bt::BUYER_COUNTRY_CODE)
+                .next()
+                .is_some_and(|country| {
+                    let country = code(country);
+                    COUNTRY_CODES.contains(&country.as_str())
+                        && !PLACE_TABLE_COUNTRIES.contains(&country.as_str())
+                })
+        }
     }
 }
 
@@ -249,7 +272,7 @@ fn names(text: &str, phrase: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use doc2einvoice_model::{Entry, Occurrence, Origin, bg, bt};
-    use doc2einvoice_validation::Relief;
+    use doc2einvoice_validation::{Relief, Subject};
 
     use super::{OFFERED, holds, legal_places, offered_places};
 
@@ -333,23 +356,65 @@ mod tests {
     }
 
     #[test]
-    fn every_place_names_its_provision() {
+    fn every_place_names_its_provision_and_what_may_stand_instead() {
         let places = legal_places(&german(vec![]));
-        assert!(places.iter().all(|place| place.sources.len() == 1));
-        let source_of = |term: u16| {
+        assert!(places.iter().all(|place| place.demands.len() == 1));
+        let demand_of = |term: u16| {
             places
                 .iter()
                 .find(|place| place.slot.term == term)
-                .map(|place| place.sources.clone())
+                .and_then(|place| place.demands.first())
+                .map(|demand| (demand.source, demand.or.to_vec()))
         };
         assert_eq!(
-            source_of(bt::SELLER_CITY),
-            Some(vec!["§ 14 Abs. 4 Satz 1 Nr. 1 UStG"])
+            demand_of(bt::SELLER_CITY),
+            Some(("§ 14 Abs. 4 Satz 1 Nr. 1 UStG", vec![]))
         );
         assert_eq!(
-            source_of(bt::ACTUAL_DELIVERY_DATE),
-            Some(vec!["§ 14 Abs. 4 Satz 1 Nr. 6 UStG"])
+            demand_of(bt::SELLER_VAT_IDENTIFIER),
+            Some((
+                "§ 14 Abs. 4 Satz 1 Nr. 2 UStG",
+                vec![Subject::Term(bt::SELLER_TAX_REGISTRATION_IDENTIFIER)]
+            ))
         );
+        assert_eq!(
+            demand_of(bt::ACTUAL_DELIVERY_DATE),
+            Some((
+                "§ 14 Abs. 4 Satz 1 Nr. 6 UStG",
+                vec![
+                    Subject::Group(bg::INVOICING_PERIOD),
+                    Subject::Group(bg::LINE_PERIOD)
+                ]
+            ))
+        );
+    }
+
+    #[test]
+    fn an_empty_value_gives_nothing() {
+        for blank in ["", "   "] {
+            assert_eq!(
+                demanded(&german(vec![value(bt::SELLER_CITY, blank)])),
+                ALL,
+                "{blank:?}"
+            );
+            assert_eq!(
+                demanded(&german(vec![value(
+                    bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+                    blank
+                )])),
+                ALL,
+                "{blank:?}"
+            );
+            assert_eq!(
+                demanded(&german(vec![at_line(
+                    bt::INVOICE_LINE_PERIOD_END_DATE,
+                    blank,
+                    0
+                )])),
+                ALL,
+                "{blank:?}"
+            );
+        }
     }
 
     #[test]
@@ -476,6 +541,10 @@ mod tests {
             (Some("us"), true),
             (Some("DE"), false),
             (Some("FR"), false),
+            (Some(""), false),
+            (Some("  "), false),
+            (Some("XX"), false),
+            (Some("Irland"), false),
             (None, false),
         ];
         for (country, expected) in countries {
