@@ -163,6 +163,13 @@ const DISPLAY_TYPES: Readonly<Record<SystemNamedCodeList, Intl.DisplayNamesType>
   currency: 'currency',
 };
 
+// The countries of the standard the system has no name for, named by the
+// program: Northern Ireland, whose code `XI` the VAT rules of the European
+// Union brought in.
+const OWN_COUNTRY_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
+  XI: 'country.XI',
+};
+
 // The namers of the system, made once for each language and list: a field
 // that suggests every country names some 250 codes at a time.
 const namers = new Map<string, Intl.DisplayNames>();
@@ -179,10 +186,18 @@ const namers = new Map<string, Intl.DisplayNames>();
  * | `country`  | `GR`  | Griechenland   |
  * | `country`  | `XX`  | `XX`           |
  * | `country`  | `1A`  | `1A`: Kosovo in the standard, which the system refuses as a code |
+ * | `country`  | `XI`  | Nordirland: a code of the standard the system does not know, named by the program |
  * | `currency` | `EUR` | Euro           |
  * | `currency` | `XXY` | `XXY`          |
  */
 export function systemCodeName(locale: Locale, list: SystemNamedCodeList, code: string): string {
+  const own =
+    list === 'country' && Object.hasOwn(OWN_COUNTRY_NAMES, code)
+      ? OWN_COUNTRY_NAMES[code]
+      : undefined;
+  if (own !== undefined) {
+    return translate(locale, own);
+  }
   const key = `${locale} ${list}`;
   let namer = namers.get(key);
   if (namer === undefined) {

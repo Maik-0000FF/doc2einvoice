@@ -584,7 +584,7 @@ describe('the tax law of a draft', () => {
         law(AUTOMATIC, { kind: 'notACountry', code: 'XX' }, { kind: 'notACountry' }),
         name,
       ),
-    ).toEqual({ name: 'draft.taxLaw.buttonNotDetected' });
+    ).toEqual({ name: 'draft.taxLaw.buttonNotACountry' });
     expect(taxLawName(law(CHOSEN_DE, found('AT'), GERMANY), name)).toBe('country DE');
     expect(
       taxLawName(law({ kind: 'unchecked' }, found('DE'), { kind: 'unchecked' }), name),

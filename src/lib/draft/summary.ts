@@ -336,8 +336,9 @@ function automaticName(
       return countryName(check.country);
     case 'notHeld':
       return { name: 'draft.taxLaw.buttonNotHeld' };
-    case 'noCountry':
     case 'notACountry':
+      return { name: 'draft.taxLaw.buttonNotACountry' };
+    case 'noCountry':
     case 'unchecked':
       return { name: 'draft.taxLaw.buttonNotDetected' };
   }
@@ -357,7 +358,8 @@ function automaticName(
  * | ---------- | ----------------- | ------- | ------------- |
  * | automatic  | `DE`              | `DE`    | Germany       |
  * | automatic  | `AT`              | none    | Not supported |
- * | automatic  | nothing, no code  | none    | Not detected  |
+ * | automatic  | nothing           | none    | Not detected  |
+ * | automatic  | no code (`XX`)    | none    | No country code |
  * | `DE`       | anything          | `DE`    | Germany       |
  * | unchecked  | anything          | none    | Don't check   |
  */

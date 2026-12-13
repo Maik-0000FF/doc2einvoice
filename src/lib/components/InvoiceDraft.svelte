@@ -1931,7 +1931,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // by its provisions (`fieldProblems`).
   function slotProblemText(slot: DraftSlot, problem: ProblemKindView): string {
     return slot.demandedBy.length > 0 && isMissingValue(problem)
-      ? slot.demandedBy.map(lawText).join(' ')
+      ? lawText(slot.demandedBy)
       : i18n.t(PROBLEM_KEYS[problem]);
   }
 
@@ -1950,14 +1950,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : slot.problems.filter((problem) => !isMissingValue(problem));
   }
 
-  // What a provision of tax law asks for at a field: the provision, and
-  // what will do instead of the value, where anything does.
-  function lawText(demand: LegalDemandView): string {
-    const demanded = i18n.t('draft.field.demandedByLaw', { source: demand.source });
-    if (demand.or.length === 0) {
+  // What the provisions of tax law ask for at a field, said once: that the
+  // value is missing, by which provisions, and what will do instead of it,
+  // where anything does.
+  //
+  // | Provisions                       | Said                                   |
+  // | -------------------------------- | -------------------------------------- |
+  // | one                              | missing: required by it                |
+  // | two                              | missing: required by the one and the other, once |
+  // | one with other values that will do | and what will do instead             |
+  // | two naming the same other value  | that value once                        |
+  function lawText(demands: readonly LegalDemandView[]): string {
+    const demanded = i18n.t('draft.field.demandedByLaw', {
+      source: i18n.together(demands.map((demand) => demand.source)),
+    });
+    const or = [...new Set(demands.flatMap((demand) => demand.or))];
+    if (or.length === 0) {
       return demanded;
     }
-    const others = i18n.either(demand.or.map(subjectName));
+    const others = i18n.either(or.map(subjectName));
     return `${demanded} ${i18n.t('draft.duty.or', { others })}`;
   }
 
@@ -2177,12 +2188,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note>{i18n.t('draft.field.notSettable')}</Note>
   {/if}
   <!-- Each kind of problem stands once at a place. -->
-  <!-- Each provision of the tax law that asks for the value stands once, and
-       says that it is missing: that the value is missing is not said again,
-       whether the law or the profile asks for it as well. -->
-  {#each slot.demandedBy as demand (demand.source)}
-    <Note tone="warning">{lawText(demand)}</Note>
-  {/each}
+  <!-- The provisions of the tax law that ask for the value stand in one note
+       that says once that it is missing: that is not said again, whether
+       the law or the profile asks for it as well. -->
+  {#if slot.demandedBy.length > 0}
+    <Note tone="warning">{lawText(slot.demandedBy)}</Note>
+  {/if}
   {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>
   {/each}

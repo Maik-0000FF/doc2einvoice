@@ -2369,4 +2369,23 @@ describe('InvoiceDraft and what the tax law asks for', () => {
       `${i18n.t('draft.field.demandedByLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
     );
   });
+
+  it('says once that a value is missing where two provisions ask for it', async () => {
+    const first = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
+    const second = '§ 14 Abs. 4 Satz 1 Nr. 2 UStG';
+    await drawWith({
+      ...CITY,
+      demandedBy: [
+        { source: first, or: ['BT-32'] },
+        { source: second, or: ['BT-32'] },
+      ],
+      problems: ['missingByLaw'],
+    });
+    const text = target.textContent;
+    expect(text).toContain(
+      i18n.t('draft.field.demandedByLaw', { source: i18n.together([first, second]) }),
+    );
+    const others = i18n.either([`${i18n.termName('BT-32')} (BT-32)`]);
+    expect(text.split(i18n.t('draft.duty.or', { others })).length).toBe(2);
+  });
 });
