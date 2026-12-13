@@ -111,6 +111,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     representativeMessage,
     taxLawMessage,
     isMissingValue,
+    keptMessage,
     lawOfChoice,
     lawToMend,
     taxLawEntries,
@@ -1359,6 +1360,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const said = [
       taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label)),
       representativeMessage(of.taxLaw, countryName),
+      keptMessage(of.taxLaw, countryName),
     ].flatMap((message) => (message === undefined ? [] : [messageText(message)]));
     return said.length === 0 ? undefined : joinParts(said);
   }

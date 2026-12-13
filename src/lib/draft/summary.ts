@@ -268,6 +268,7 @@ function chosenMessage(
         name: 'draft.taxLaw.chosenNotACountry',
         values: { chosen: countryName(chosen), code: detected.code },
       };
+    case 'differs':
     case 'nothing':
       return undefined;
   }
@@ -312,9 +313,31 @@ export function taxLawMessage(
       return detected.kind === 'notACountry'
         ? { name: 'draft.taxLaw.notACountry', values: { code: detected.code } }
         : noCountry;
+    case 'sellerDiffers':
+      return { name: 'draft.taxLaw.sellerDiffers', values: { menu: menuName } };
     case 'notHeld':
       return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
   }
+}
+
+/**
+ * What the status bar says of a tax law the draft file chose that this
+ * version does not check yet: it is kept and written back while the draft is
+ * checked automatically, and the user has not seen it chosen.
+ *
+ * | Chosen     | Kept   | Text                                   |
+ * | ---------- | ------ | -------------------------------------- |
+ * | automatic  | `AT`   | the file chooses `AT`, checked automatically |
+ * | automatic  | none   | none                                   |
+ * | anything else | any | none: the choice gave it up            |
+ */
+export function keptMessage(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): Message | undefined {
+  return law.choice.kind === 'automatic' && law.kept !== null
+    ? { name: 'draft.taxLaw.keptChoice', values: { country: countryName(law.kept) } }
+    : undefined;
 }
 
 /**
@@ -360,7 +383,11 @@ export function representativeMessage(
  * | none: so chosen, law not held    | no      |
  */
 export function lawToMend(law: TaxLawView): boolean {
-  return law.check.kind === 'noCountry' || law.check.kind === 'notACountry';
+  return (
+    law.check.kind === 'noCountry' ||
+    law.check.kind === 'notACountry' ||
+    law.check.kind === 'sellerDiffers'
+  );
 }
 
 /**
@@ -390,6 +417,7 @@ const AUTOMATIC_NAMES = {
   notHeld: 'draft.taxLaw.buttonNotHeld',
   notACountry: 'draft.taxLaw.buttonNotACountry',
   noCountry: 'draft.taxLaw.buttonNotDetected',
+  sellerDiffers: 'draft.taxLaw.buttonSellerDiffers',
 } as const satisfies Record<string, MessageKey>;
 
 // The name of what automatic checks: the country, or what came of it.
@@ -404,6 +432,8 @@ function automaticName(
       return { name: AUTOMATIC_NAMES.notHeld };
     case 'notACountry':
       return { name: AUTOMATIC_NAMES.notACountry };
+    case 'sellerDiffers':
+      return { name: AUTOMATIC_NAMES.sellerDiffers };
     case 'noCountry':
     case 'unchecked':
       return { name: AUTOMATIC_NAMES.noCountry };
@@ -508,6 +538,8 @@ function automaticNote(
       };
     case 'notACountry':
       return { name: 'draft.taxLaw.notACountryNote', values: { code: detected.code } };
+    case 'differs':
+      return { name: 'draft.taxLaw.sellerDiffersNote' };
     case 'nothing':
       return { name: 'draft.taxLaw.notDetected' };
   }

@@ -24,6 +24,12 @@ detected: DetectedView,
  */
 seller: string | null, 
 /**
+ * The code of a tax law the draft file chose that this version does not
+ * know: kept and written back while the draft is checked automatically,
+ * and said, as the user has not seen it chosen.
+ */
+kept: string | null, 
+/**
  * Which law is checked, or why none is.
  */
 check: LawCheckView, 

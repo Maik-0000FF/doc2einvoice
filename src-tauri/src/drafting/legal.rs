@@ -129,6 +129,9 @@ pub enum Detected {
     /// no code of one: it is named, as it would else switch the check off
     /// unseen.
     NotACountry(String),
+    /// Nothing else names a country, and the country of the seller holds
+    /// values that differ.
+    Differs,
     /// Nothing names a country.
     Nothing,
 }
@@ -227,32 +230,63 @@ fn vat_country(entry: &Entry) -> Option<String> {
     looks_like.then(|| (*country).to_owned())
 }
 
-/// What the country of the seller (BT-40) says, as it was given without the
-/// space around it: one value, where every value that gives one is the same
-/// code. Values that differ say nothing, as taking the first would decide
-/// the tax law at random; the conversion names them as a conflict.
+/// The code of the list of countries a value names, compared as the rules
+/// compare codes: without the space around it, in capitals.
 ///
-/// | Country of the seller       | Says                                 |
-/// |-----------------------------|--------------------------------------|
-/// | `DE`; ` de `                | `DE`; `de`                           |
-/// | `DE` and ` de `             | `DE`: the same code twice            |
-/// | `DE` and `AT`, `XX` and `DE` | nothing: they differ                |
-/// | empty and `DE`              | `DE`: an empty value says nothing    |
-/// | `Deutschland`               | `Deutschland`                        |
-/// | empty, none                 | nothing                              |
-fn seller_written(entries: &[Entry]) -> Option<String> {
+/// | Value              | Code   |
+/// |--------------------|--------|
+/// | `DE`, ` de `       | `DE`   |
+/// | `XI`               | `XI`   |
+/// | `XX`, `Deutschland`, empty | none |
+#[must_use]
+pub fn country_code(written: &str) -> Option<&'static str> {
+    let written = written.trim().to_uppercase();
+    COUNTRY_CODES
+        .iter()
+        .copied()
+        .find(|country| *country == written)
+}
+
+/// What the country of the seller (BT-40) says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SellerSays {
+    /// No value is given.
+    Nothing,
+    /// One value, as it was given without the space around it: every value
+    /// given is the same code.
+    One(String),
+    /// Values that differ: taking the first would decide the tax law at
+    /// random; the conversion names them as a conflict.
+    Differs,
+}
+
+/// What the country of the seller (BT-40) says.
+///
+/// | Country of the seller        | Says                                |
+/// |------------------------------|-------------------------------------|
+/// | `DE`; ` de `                 | `DE`; `de`                          |
+/// | `DE` and ` de `              | `DE`: the same code twice           |
+/// | `DE` and `AT`, `XX` and `DE` | they differ                         |
+/// | empty and `DE`               | `DE`: an empty value says nothing   |
+/// | `Deutschland`                | `Deutschland`                       |
+/// | empty, none                  | nothing                             |
+fn seller_says(entries: &[Entry]) -> SellerSays {
     let mut given = entries
         .iter()
         .filter(|entry| entry.term == bt::SELLER_COUNTRY_CODE && gives(entry));
-    let first = given.next()?;
+    let Some(first) = given.next() else {
+        return SellerSays::Nothing;
+    };
     let written = code(first);
-    given
-        .all(|entry| code(entry) == written)
-        .then(|| first.text.trim().to_owned())
+    if given.all(|entry| code(entry) == written) {
+        SellerSays::One(first.text.trim().to_owned())
+    } else {
+        SellerSays::Differs
+    }
 }
 
-/// The country of the seller (BT-40), where it says a code of a country
-/// ([`seller_written`]), compared as the rules compare codes.
+/// The country of the seller (BT-40), where it says one code of a country
+/// ([`seller_says`]).
 ///
 /// | Country of the seller | Code    |
 /// |-----------------------|---------|
@@ -262,11 +296,10 @@ fn seller_written(entries: &[Entry]) -> Option<String> {
 /// | empty, none           | none    |
 #[must_use]
 pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
-    let written = seller_written(entries)?.to_uppercase();
-    COUNTRY_CODES
-        .iter()
-        .copied()
-        .find(|country| *country == written)
+    match seller_says(entries) {
+        SellerSays::One(written) => country_code(&written),
+        SellerSays::Nothing | SellerSays::Differs => None,
+    }
 }
 
 /// The country a draft most likely owes its tax law to, by what it says,
@@ -288,7 +321,7 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// | none           | `XX`           | `DE123456789`  | `DE`, by the VAT identifier    |
 /// | none           | `XX`, ` Deutschland ` | none, `QQ1` | no code of a country, named as it stands, without the space around it |
 /// | none           | `DE` and `AT`  | `DE123456789`  | `DE`, by the VAT identifier: the countries differ |
-/// | none           | `XX` and `DE`  | none           | nothing: the countries differ  |
+/// | none           | `XX` and `DE`  | none           | that the countries differ      |
 /// | none           | none           | none           | nothing                        |
 #[must_use]
 pub fn detected(entries: &[Entry]) -> Detected {
@@ -303,14 +336,15 @@ pub fn detected(entries: &[Entry]) -> Detected {
     }
     // What the country of the seller says, as it was given: compared as a
     // code, but named, where it is none, as it stands.
-    let seller = seller_written(entries);
+    let seller = seller_says(entries);
     if let Some(country) = seller_country(entries) {
         return Detected::Country(country.to_owned(), FoundIn::SellerCountry);
     }
     match (by_vat(bt::SELLER_VAT_IDENTIFIER), seller) {
         (Some(country), _) => Detected::Country(country, FoundIn::SellerVatIdentifier),
-        (None, Some(written)) => Detected::NotACountry(written),
-        (None, None) => Detected::Nothing,
+        (None, SellerSays::One(written)) => Detected::NotACountry(written),
+        (None, SellerSays::Differs) => Detected::Differs,
+        (None, SellerSays::Nothing) => Detected::Nothing,
     }
 }
 
@@ -327,6 +361,9 @@ pub enum LawCheck {
     /// Chosen automatically, and the country of the seller is no code of a
     /// country ([`Detected::NotACountry`]).
     NotACountry,
+    /// Chosen automatically, and the country of the seller holds values that
+    /// differ ([`Detected::Differs`]).
+    SellerDiffers,
     /// The country chosen or found is one whose law the program does not
     /// hold.
     NotHeld(&'static str),
@@ -343,6 +380,7 @@ pub enum LawCheck {
 /// | automatic  | `AT`, `IE`          | none: its law is not held, named |
 /// | automatic  | no code of a country | none: no code of a country   |
 /// | automatic  | nothing             | none: no country              |
+/// | automatic  | the seller's countries differ | none: they differ   |
 /// | `DE`       | anything            | the law of Germany            |
 /// | `AT`       | anything            | none: its law is not held, named |
 /// | unchecked  | anything            | none: so chosen               |
@@ -354,16 +392,12 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
         TaxLawChoice::Automatic => match detected {
             Detected::Country(country, _) => country,
             Detected::NotACountry(_) => return LawCheck::NotACountry,
+            Detected::Differs => return LawCheck::SellerDiffers,
             Detected::Nothing => return LawCheck::NoCountry,
         },
     };
     tax_law_of(country).map_or_else(
-        || {
-            COUNTRY_CODES
-                .iter()
-                .find(|code| **code == country)
-                .map_or(LawCheck::NotACountry, |code| LawCheck::NotHeld(code))
-        },
+        || country_code(country).map_or(LawCheck::NotACountry, LawCheck::NotHeld),
         LawCheck::Checked,
     )
 }
@@ -529,15 +563,10 @@ pub fn holds(relief: Relief, entries: &[Entry]) -> bool {
         // Only a country the list of countries holds is one told: an empty
         // code or one that names no country says nothing of where the buyer
         // sits.
-        Relief::BuyerOutsidePlaceTable => {
-            values(bt::BUYER_COUNTRY_CODE)
-                .next()
-                .is_some_and(|country| {
-                    let country = code(country);
-                    COUNTRY_CODES.contains(&country.as_str())
-                        && !PLACE_TABLE_COUNTRIES.contains(&country.as_str())
-                })
-        }
+        Relief::BuyerOutsidePlaceTable => values(bt::BUYER_COUNTRY_CODE)
+            .next()
+            .and_then(|country| country_code(&country.text))
+            .is_some_and(|country| !PLACE_TABLE_COUNTRIES.contains(&country)),
     }
 }
 
@@ -579,8 +608,8 @@ mod tests {
     use doc2einvoice_validation::{Relief, Subject, TAX_LAWS, tax_law_of};
 
     use super::{
-        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, TaxLawChoice, VAT_PREFIXES, detected,
-        holds, law_check, legal_places, listed_countries, offered_places, seller_country,
+        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, TaxLawChoice, VAT_PREFIXES, country_code,
+        detected, holds, law_check, legal_places, listed_countries, offered_places, seller_country,
         vat_country,
     };
 
@@ -1127,7 +1156,13 @@ mod tests {
             detected(&with_vat),
             Detected::Country("DE".to_owned(), FoundIn::SellerVatIdentifier)
         );
-        assert_eq!(detected(&both("XX", "DE")), Detected::Nothing);
+        assert_eq!(detected(&both("XX", "DE")), Detected::Differs);
+        assert_eq!(
+            law_check(TaxLawChoice::Automatic, &Detected::Differs),
+            LawCheck::SellerDiffers
+        );
+        assert_eq!(country_code(" de "), Some("DE"));
+        assert_eq!(country_code("Deutschland"), None);
     }
 
     #[test]

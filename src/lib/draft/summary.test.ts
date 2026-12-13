@@ -33,6 +33,7 @@ import {
   problemTone,
   savedAllMessage,
   isMissingValue,
+  keptMessage,
   lawOfChoice,
   lawToMend,
   representativeMessage,
@@ -233,6 +234,7 @@ describe('the texts of the conversion', () => {
         choice: { kind: 'automatic' },
         detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
         seller: 'DE',
+        kept: null,
         check: { kind: 'checked', country: 'DE' },
         automatic: { kind: 'checked', country: 'DE' },
         countries: [{ country: 'DE', held: true }],
@@ -495,7 +497,8 @@ describe('the tax law of a draft', () => {
     check: TaxLawView['check'],
     automatic: TaxLawView['check'] = check,
     seller: string | null = null,
-  ): TaxLawView => ({ choice, detected, check, automatic, seller, countries: COUNTRIES });
+    kept: string | null = null,
+  ): TaxLawView => ({ choice, detected, check, automatic, seller, kept, countries: COUNTRIES });
   const GERMANY: TaxLawView['check'] = { kind: 'checked', country: 'DE' };
   const CHOSEN_DE: TaxLawView['choice'] = { kind: 'country', country: 'DE' };
   const AUTOMATIC: TaxLawView['choice'] = { kind: 'automatic' };
@@ -609,8 +612,34 @@ describe('the tax law of a draft', () => {
       { name: 'draft.taxLaw.buttonNotHeld' },
       { name: 'draft.taxLaw.buttonNotACountry' },
       { name: 'draft.taxLaw.buttonNotDetected' },
+      { name: 'draft.taxLaw.buttonSellerDiffers' },
       { name: 'draft.taxLaw.none' },
     ]);
+  });
+
+  it('says where the countries of the seller differ, and asks to mend it', () => {
+    const differs = law(AUTOMATIC, { kind: 'differs' }, { kind: 'sellerDiffers' });
+    expect(taxLawMessage(differs, name, MENU)).toEqual({
+      name: 'draft.taxLaw.sellerDiffers',
+      values: { menu: MENU },
+    });
+    expect(lawToMend(differs)).toBe(true);
+    expect(taxLawName(differs, name)).toEqual({ name: 'draft.taxLaw.buttonSellerDiffers' });
+    expect(taxLawEntries(differs, name)[0]?.note).toEqual({
+      name: 'draft.taxLaw.sellerDiffersNote',
+    });
+    expect(taxLawMessage(law(CHOSEN_DE, { kind: 'differs' }, GERMANY), name, MENU)).toBeUndefined();
+  });
+
+  it('names a tax law the draft file chose that this version does not check, while automatic', () => {
+    const kept = (choice: TaxLawView['choice']): TaxLawView =>
+      law(choice, found('DE'), GERMANY, GERMANY, null, 'AT');
+    expect(keptMessage(kept(AUTOMATIC), name)).toEqual({
+      name: 'draft.taxLaw.keptChoice',
+      values: { country: 'country AT' },
+    });
+    expect(keptMessage(kept(CHOSEN_DE), name)).toBeUndefined();
+    expect(keptMessage(law(AUTOMATIC, found('DE'), GERMANY), name)).toBeUndefined();
   });
 
   it('names the law chosen as the button shows it', () => {

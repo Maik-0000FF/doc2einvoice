@@ -8,7 +8,7 @@ export type LawCheckView = { "kind": "checked",
 /**
  * The code of the country.
  */
-country: string, } | { "kind": "unchecked" } | { "kind": "noCountry" } | { "kind": "notACountry" } | { "kind": "notHeld", 
+country: string, } | { "kind": "unchecked" } | { "kind": "noCountry" } | { "kind": "notACountry" } | { "kind": "sellerDiffers" } | { "kind": "notHeld", 
 /**
  * The code of the country.
  */

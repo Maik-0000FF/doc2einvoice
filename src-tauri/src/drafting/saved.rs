@@ -39,7 +39,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::edit::Slot;
-use super::legal::TaxLawChoice;
+use super::legal::{TaxLawChoice, country_code};
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -230,13 +230,17 @@ fn saved_tax_law(choice: TaxLawChoice, unread: Option<&str>) -> String {
 /// | `automatic`, none        | automatic                                | none      |
 /// | `unchecked`              | none checked                             | none      |
 /// | `DE`                     | the law of Germany                       | none      |
-/// | `AT`, `XX`, `Automatic`  | automatic: a law this version does not hold, as a later one may write, is found anew | the name, kept |
+/// | `AT`                     | automatic: a law this version does not hold, as a later one may write, is found anew | `AT`, kept |
+/// | `XX`, `Automatic`, empty | automatic: no version writes such a name  | none: a damaged value is not kept |
 fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
     match named {
         AUTOMATIC => (TaxLawChoice::Automatic, None),
         UNCHECKED => (TaxLawChoice::Unchecked, None),
         country => TaxLawChoice::country(country).map_or_else(
-            || (TaxLawChoice::Automatic, Some(named.to_owned())),
+            || {
+                let kept = country_code(country).map(str::to_owned);
+                (TaxLawChoice::Automatic, kept)
+            },
             |known| (known, None),
         ),
     }
@@ -645,10 +649,14 @@ mod tests {
         assert_eq!(chosen_tax_law("automatic"), (TaxLawChoice::Automatic, None));
         assert_eq!(chosen_tax_law("unchecked"), (TaxLawChoice::Unchecked, None));
         assert_eq!(chosen_tax_law("DE"), (TaxLawChoice::Country("DE"), None));
-        for named in ["AT", "XX", "Automatic", ""] {
+        assert_eq!(
+            chosen_tax_law("AT"),
+            (TaxLawChoice::Automatic, Some("AT".to_owned()))
+        );
+        for named in ["XX", "Automatic", ""] {
             assert_eq!(
                 chosen_tax_law(named),
-                (TaxLawChoice::Automatic, Some(named.to_owned())),
+                (TaxLawChoice::Automatic, None),
                 "{named}"
             );
         }

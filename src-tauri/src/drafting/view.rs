@@ -13,9 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, COUNTRY_CODES, DataType, Entry, GROUPS, Location, Occurrence,
-    Origin, ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id,
-    stands_at, term_by_number,
+    Adjustment, AdjustmentReason, DataType, Entry, GROUPS, Location, Occurrence, Origin,
+    ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id, stands_at,
+    term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
@@ -26,8 +26,8 @@ use super::conversion::Converted;
 use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
 use super::legal::{
-    Detected, FoundIn, LawCheck, LegalPlace, TaxLawChoice, detected, law_check, legal_places,
-    listed_countries, offered_places, seller_country,
+    Detected, FoundIn, LawCheck, LegalPlace, TaxLawChoice, country_code, detected, law_check,
+    legal_places, listed_countries, offered_places, seller_country,
 };
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
@@ -279,7 +279,13 @@ impl Asked {
             by_rules: demanded_places(entries, held.profile),
             offered: offered_places(),
             by_law: legal_places(entries, check),
-            law: TaxLawView::of(held.tax_law, &found, check, seller_country(entries)),
+            law: TaxLawView::of(
+                held.tax_law,
+                &found,
+                check,
+                seller_country(entries),
+                held.tax_law_unread.as_deref(),
+            ),
         }
     }
 
@@ -1075,6 +1081,10 @@ pub struct TaxLawView {
     /// The code of the seller's country (BT-40), where one stands: said
     /// beside a law found elsewhere, such as by the tax representative.
     pub seller: Option<String>,
+    /// The code of a tax law the draft file chose that this version does not
+    /// know: kept and written back while the draft is checked automatically,
+    /// and said, as the user has not seen it chosen.
+    pub kept: Option<String>,
     /// Which law is checked, or why none is.
     pub check: LawCheckView,
     /// Which law choosing automatic checks, or why none: what the interface
@@ -1095,6 +1105,7 @@ impl Default for TaxLawView {
             &Detected::Nothing,
             LawCheck::NoCountry,
             None,
+            None,
         )
     }
 }
@@ -1105,11 +1116,13 @@ impl TaxLawView {
         detected: &Detected,
         check: LawCheck,
         seller: Option<&str>,
+        kept: Option<&str>,
     ) -> Self {
         Self {
             choice: choice.into(),
             detected: detected.into(),
             seller: seller.map(str::to_owned),
+            kept: kept.map(str::to_owned),
             check: check.into(),
             automatic: law_check(TaxLawChoice::Automatic, detected).into(),
             countries: listed_countries()
@@ -1156,7 +1169,7 @@ impl TaxLawChoiceView {
         match self {
             Self::Automatic => Ok(TaxLawChoice::Automatic),
             Self::Country { country } => TaxLawChoice::country(country).ok_or_else(|| {
-                if COUNTRY_CODES.contains(&country.trim().to_uppercase().as_str()) {
+                if country_code(country).is_some() {
                     EditRefusal::LawNotHeld
                 } else {
                     EditRefusal::NotACountry
@@ -1198,6 +1211,9 @@ pub enum DetectedView {
         /// What stands there.
         code: String,
     },
+    /// Nothing else names a country, and the country of the seller holds
+    /// values that differ.
+    Differs,
     /// Nothing names a country.
     Nothing,
 }
@@ -1210,6 +1226,7 @@ impl From<&Detected> for DetectedView {
                 found: (*found).into(),
             },
             Detected::NotACountry(code) => Self::NotACountry { code: code.clone() },
+            Detected::Differs => Self::Differs,
             Detected::Nothing => Self::Nothing,
         }
     }
@@ -1256,6 +1273,9 @@ pub enum LawCheckView {
     /// Chosen automatically, and the country of the seller is no code of a
     /// country.
     NotACountry,
+    /// Chosen automatically, and the country of the seller holds values
+    /// that differ.
+    SellerDiffers,
     /// The program does not hold the law of the country chosen or found.
     NotHeld {
         /// The code of the country.
@@ -1272,6 +1292,7 @@ impl From<LawCheck> for LawCheckView {
             LawCheck::Unchecked => Self::Unchecked,
             LawCheck::NoCountry => Self::NoCountry,
             LawCheck::NotACountry => Self::NotACountry,
+            LawCheck::SellerDiffers => Self::SellerDiffers,
             LawCheck::NotHeld(country) => Self::NotHeld {
                 country: country.to_owned(),
             },
