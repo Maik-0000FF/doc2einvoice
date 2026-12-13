@@ -1944,7 +1944,7 @@ mod tests {
     /// |------------------|------------------------|--------------------------|
     /// | none             | none: no country       | nothing                  |
     /// | `IE`             | none: not held, `IE`   | `IE`, by the seller      |
-    /// | `Deutschland`    | none: no code          | no code, in capitals     |
+    /// | `Deutschland`    | none: no code          | no code, as it was typed |
     #[test]
     fn the_tax_law_of_a_draft_is_named_as_found() {
         let view = |entries: Vec<Entry>| InvoiceDraft::of(ID, &held(entries), &Converted::Failed);
