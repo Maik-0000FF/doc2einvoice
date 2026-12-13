@@ -32,6 +32,7 @@ import {
   PROBLEM_KEYS,
   problemTone,
   savedAllMessage,
+  isMissingValue,
   lawOfChoice,
   lawToMend,
   taxLawEntries,
@@ -272,6 +273,11 @@ describe('problemTone and exampleOf', () => {
     const warnings = tones.filter(([, tone]) => tone === 'warning').map(([kind]) => kind);
 
     expect(warnings).toEqual(['missing', 'missingByLaw', 'gap']);
+  });
+
+  it('takes a value missing by the standard or by tax law as missing, and nothing else', () => {
+    const missing = Object.keys(PROBLEM_KEYS).filter((kind) => isMissingValue(kind as never));
+    expect(missing).toEqual(['missing', 'missingByLaw']);
   });
 
   // The examples are made and tested in the model; here only that they are

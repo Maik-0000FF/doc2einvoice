@@ -109,6 +109,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     adjustmentMessage,
     conversionMessage,
     taxLawMessage,
+    isMissingValue,
     lawOfChoice,
     lawToMend,
     taxLawEntries,
@@ -1926,10 +1927,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // What a problem of a field says, at the field and in the status bar alike:
-  // a missing value a provision of tax law names is said by its provisions,
-  // whether the profile or the law counts it (`fieldProblems`).
+  // a missing value (`isMissingValue`) a provision of tax law names is said
+  // by its provisions (`fieldProblems`).
   function slotProblemText(slot: DraftSlot, problem: ProblemKindView): string {
-    return slot.demandedBy.length > 0 && (problem === 'missing' || problem === 'missingByLaw')
+    return slot.demandedBy.length > 0 && isMissingValue(problem)
       ? slot.demandedBy.map(lawText).join(' ')
       : i18n.t(PROBLEM_KEYS[problem]);
   }
@@ -1941,12 +1942,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | Field                                | Problems said                 |
   // | ------------------------------------ | ----------------------------- |
   // | no provision names it                | each of its own               |
-  // | a provision names it, missing by the | the others, not the missing   |
-  // | profile or by the law                | one                           |
+  // | a provision names it                 | the others, not a missing     |
+  // |                                      | value (`isMissingValue`)      |
   function fieldProblems(slot: DraftSlot): ProblemKindView[] {
     return slot.demandedBy.length === 0
       ? [...slot.problems]
-      : slot.problems.filter((problem) => problem !== 'missing' && problem !== 'missingByLaw');
+      : slot.problems.filter((problem) => !isMissingValue(problem));
   }
 
   // What a provision of tax law asks for at a field: the provision, and

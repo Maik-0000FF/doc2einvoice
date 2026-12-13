@@ -461,6 +461,20 @@ export function taxLawEntries(
 }
 
 /**
+ * Whether a problem is a value still to be given, whether the standard or
+ * tax law asks for it: such a value a provision of the law names is said by
+ * that provision alone.
+ *
+ * | Problem                                 | A value missing |
+ * | --------------------------------------- | --------------- |
+ * | missing by the standard, by tax law     | yes             |
+ * | an occurrence missing (gap), any other  | no              |
+ */
+export function isMissingValue(kind: ProblemKindView): boolean {
+  return kind === 'missing' || kind === 'missingByLaw';
+}
+
+/**
  * How urgently a problem is shown: a value still to be filled in is a task
  * that lies ahead, a value that is wrong is an error.
  *
@@ -471,7 +485,7 @@ export function taxLawEntries(
  * | any other                                      | danger   |
  */
 export function problemTone(kind: ProblemKindView): 'warning' | 'danger' {
-  return kind === 'missing' || kind === 'missingByLaw' || kind === 'gap' ? 'warning' : 'danger';
+  return isMissingValue(kind) || kind === 'gap' ? 'warning' : 'danger';
 }
 
 /** The examples of values, by the identifier of their term, as the model makes them. */
