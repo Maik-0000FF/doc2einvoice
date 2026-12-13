@@ -33,6 +33,7 @@ import type { PageNotes } from '#lib/ipc/bindings/PageNotes.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
 
@@ -229,6 +230,13 @@ export function conversionMessage(draft: InvoiceDraft): Message {
   }
 }
 
+/** The text that says a law chosen differs from the country found, by where it was found. */
+const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
+  sellerCountry: 'draft.taxLaw.differs',
+  sellerVatIdentifier: 'draft.taxLaw.differsByVat',
+  taxRepresentativeVatIdentifier: 'draft.taxLaw.differsByRepresentative',
+};
+
 /**
  * The text the status bar shows of the tax law of a draft, where there is
  * anything to say: a draft checked against no tax law may lack what one
@@ -241,7 +249,8 @@ export function conversionMessage(draft: InvoiceDraft): Message {
  * | ------------------- | ---------- | --------------- | ------------------------------------ |
  * | `DE`                | automatic  | `DE`            | none                                 |
  * | `DE`                | `DE`       | `DE`, nothing   | none                                 |
- * | `DE`                | `DE`       | `AT`            | `DE` chosen, the draft names `AT`    |
+ * | `DE`                | `DE`       | `AT`            | `DE` chosen, and where `AT` was found: |
+ * |                     |            |                 | the seller's country or a VAT identifier |
  * | `DE`                | `DE`       | `XX`, no code   | none: no country is named            |
  * | none: so chosen     | unchecked  | anything        | tax law is not checked               |
  * | none: no country    | automatic  | nothing         | none detected, choose one            |
@@ -262,7 +271,7 @@ export function taxLawMessage(
         detected.kind === 'country' &&
         detected.country !== check.country
         ? {
-            name: 'draft.taxLaw.differs',
+            name: DIFFERS_KEYS[detected.found],
             values: { chosen: countryName(check.country), detected: countryName(detected.country) },
           }
         : undefined;

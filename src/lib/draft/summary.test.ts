@@ -499,11 +499,26 @@ describe('the tax law of a draft', () => {
     ).toBeUndefined();
   });
 
-  it('says that a law chosen differs from the country the draft names', () => {
+  it('says that a law chosen differs from the country found, and where it was found', () => {
     expect(taxLawMessage(law(CHOSEN_DE, found('AT'), GERMANY), name, MENU)).toEqual({
       name: 'draft.taxLaw.differs',
       values: { chosen: 'country DE', detected: 'country AT' },
     });
+    const byVat: TaxLawView['detected'] = {
+      kind: 'country',
+      country: 'AT',
+      found: 'sellerVatIdentifier',
+    };
+    expect(taxLawMessage(law(CHOSEN_DE, byVat, GERMANY), name, MENU)?.name).toBe(
+      'draft.taxLaw.differsByVat',
+    );
+    expect(
+      taxLawMessage(
+        law(CHOSEN_DE, { ...byVat, found: 'taxRepresentativeVatIdentifier' }, GERMANY),
+        name,
+        MENU,
+      )?.name,
+    ).toBe('draft.taxLaw.differsByRepresentative');
   });
 
   it('says why no tax law is checked', () => {

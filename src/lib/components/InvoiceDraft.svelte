@@ -514,6 +514,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the core refuses, or cannot be reached    | that of the draft: the old one   |
   // | a second is chosen before the first is answered | the second, until its own answer |
   // | another draft is read meanwhile           | that of the new draft (`forget`) |
+  //
+  // Only the control of the choice shows it at once. What follows from the
+  // choice, such as the problems in the status bar, is the answer of the
+  // core and follows with it: decided, as its wait is short and the status
+  // bar would else count what no one has checked.
   class Unanswered<Value> {
     value = $state<Value>();
     // Counts the choices, so that the answer to an earlier one does not end

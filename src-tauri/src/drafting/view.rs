@@ -286,9 +286,11 @@ impl Asked {
     /// What the tax law checked demands is missing as well, as a problem of
     /// its own kind that names its provisions, so that the two are told
     /// apart. A value both demand lacks once: it counts as missing by the
-    /// profile, which is checked first, and still names the provisions. The
-    /// fields of an address are offered whatever demands them, which is no
-    /// problem.
+    /// profile, which is checked first, and still names the provisions. A
+    /// place that holds a value the law does not take, such as one of spaces
+    /// alone, is left to the conversion, which names what is wrong with it:
+    /// it says nothing of the law, so that it says one thing. The fields of an
+    /// address are offered whatever demands them, which is no problem.
     fn mark(&self, slots: &mut BTreeMap<Slot, DraftSlot>) {
         let lacking = |slot: &mut DraftSlot, kind: ProblemKindView| {
             if !slot.problems.contains(&kind) {
@@ -306,6 +308,9 @@ impl Asked {
         }
         for place in &self.by_law {
             let slot = slot_at(slots, place.slot.term, &place.slot.within);
+            if !slot.entries.is_empty() {
+                continue;
+            }
             slot.demanded_by = place
                 .demands
                 .iter()
@@ -1775,6 +1780,7 @@ mod tests {
     /// | the same                      | the buyer's country code | yes     | nothing                | missing: a rule of the profile demands it |
     /// | the same, under XRechnung     | the seller's city        | yes     | § 14 (4) no. 1         | missing, once: the rule is checked first; the law still names its provision |
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
+    /// | the same, spaces as the city  | the seller's city        | yes     | nothing                | none: the conversion names the blank value |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
     /// | the same                      | the delivery date        | not shown |                      |         |
     #[test]
@@ -1853,6 +1859,26 @@ mod tests {
             Some((true, vec![], vec![]))
         );
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
+    }
+
+    /// A place the law asks for that holds spaces alone is left to the
+    /// conversion, which names the blank value: the law adds nothing to it.
+    #[test]
+    fn a_blank_value_the_law_asks_for_is_not_missing_by_law() {
+        let blank = InvoiceDraft::of(
+            ID,
+            &held(vec![
+                entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+                entry(bt::SELLER_CITY, &[], "  "),
+            ]),
+            &Converted::Failed,
+        );
+        let city = blank
+            .slots
+            .iter()
+            .find(|slot| slot.number == bt::SELLER_CITY);
+        assert_eq!(city.map(|slot| slot.demanded_by.len()), Some(0));
+        assert_eq!(city.map(|slot| slot.problems.clone()), Some(vec![]));
     }
 
     /// The tax law of a draft as the view names it: which is checked, what
