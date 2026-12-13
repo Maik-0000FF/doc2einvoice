@@ -109,29 +109,69 @@ fn compared(place: &str) -> Place {
 /// | none    | `99199`     | `Musterhausen` | no (no such code) |
 /// | none    | `80333`     | `M`            | no (too short) |
 pub fn confirms(country: Option<&str>, postcode: &str, place: &str) -> bool {
-    let printed = compared(place);
-    if printed.concat().chars().count() < SHORTEST_PLACE {
-        return false;
+    match country {
+        Some(country) => holds(country, postcode, &compared(place)),
+        None => !countries_of(postcode, place).is_empty(),
     }
-    let countries: Vec<&str> = match country {
-        Some(country) => vec![country],
-        None => COUNTRIES_BY_DIGITS
-            .iter()
-            .find(|(digits, _)| *digits == postcode.len())
-            .map_or_else(Vec::new, |(_, countries)| countries.to_vec()),
-    };
-    countries.iter().any(|country| {
-        PLACES.get(&(*country, postcode)).is_some_and(|places| {
+}
+
+/// The country `place` with the postal code `postcode` lies in, where the
+/// table holds the two together for one country alone. A place that two
+/// countries have under the same code is in neither: the line does not say
+/// which.
+///
+/// | Postal code | Place          | Country |
+/// |-------------|----------------|---------|
+/// | `80333`     | `München`      | DE      |
+/// | `40235`     | `DUESSELDORF`  | DE      |
+/// | `75001`     | `Paris`        | FR      |
+/// | `1010`      | `Wien`         | AT      |
+/// | `1010`      | `Lausanne`     | CH      |
+/// | `8001`      | `Zürich`       | CH      |
+/// | `69876`     | `Frankfurt`    | none (another place has that code) |
+/// | `99199`     | `Musterhausen` | none (no such code) |
+/// | `41700`     | `Dos Hermanas` | none (a country whose places the table does not hold) |
+/// | `80333`     | `M`            | none (too short) |
+/// | `803333`    | `München`      | none (no country has codes of six digits) |
+/// | a code and a place two countries share | none |
+pub fn country_of(postcode: &str, place: &str) -> Option<&'static str> {
+    match countries_of(postcode, place)[..] {
+        [country] => Some(country),
+        _ => None,
+    }
+}
+
+/// The countries with postal codes of the length of `postcode` in which
+/// `place` is a place of it.
+fn countries_of(postcode: &str, place: &str) -> Vec<&'static str> {
+    let printed = compared(place);
+    COUNTRIES_BY_DIGITS
+        .iter()
+        .find(|(digits, _)| *digits == postcode.len())
+        .map_or_else(Vec::new, |(_, countries)| {
+            countries
+                .iter()
+                .copied()
+                .filter(|country| holds(country, postcode, &printed))
+                .collect()
+        })
+}
+
+/// Whether the table holds `printed`, a place as it is compared, under
+/// `postcode` in `country`: the words of the one are the first words of the
+/// other, and the place is long enough to confirm anything.
+fn holds(country: &str, postcode: &str, printed: &Place) -> bool {
+    printed.concat().chars().count() >= SHORTEST_PLACE
+        && PLACES.get(&(country, postcode)).is_some_and(|places| {
             places
                 .iter()
-                .any(|known| known.starts_with(&printed) || printed.starts_with(known))
+                .any(|known| known.starts_with(printed) || printed.starts_with(known))
         })
-    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{compared, confirms};
+    use super::{compared, confirms, country_of};
 
     #[test]
     fn places_are_compared_after_their_table() {
@@ -146,6 +186,26 @@ mod tests {
         ];
         for (place, expected) in rows {
             assert_eq!(compared(place), expected, "{place}");
+        }
+    }
+
+    #[test]
+    fn countries_follow_their_table() {
+        let rows = [
+            ("80333", "München", Some("DE")),
+            ("40235", "DUESSELDORF", Some("DE")),
+            ("75001", "Paris", Some("FR")),
+            ("1010", "Wien", Some("AT")),
+            ("1010", "Lausanne", Some("CH")),
+            ("8001", "Zürich", Some("CH")),
+            ("69876", "Frankfurt", None),
+            ("99199", "Musterhausen", None),
+            ("41700", "Dos Hermanas", None),
+            ("80333", "M", None),
+            ("803333", "München", None),
+        ];
+        for (postcode, place, country) in rows {
+            assert_eq!(country_of(postcode, place), country, "{postcode} {place}");
         }
     }
 

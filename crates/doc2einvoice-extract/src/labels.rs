@@ -339,6 +339,11 @@ pub const LABELS: &[Label] = &[
     label(&[Is("stnr")], bt::SELLER_TAX_REGISTRATION_IDENTIFIER, Anywhere),
     // The VAT identifier of the party whose section it stands in.
     party(&[Is("ust-idnr")], PartyField::VatIdentifier),
+    party(&[Is("ustidnr")], PartyField::VatIdentifier),
+    party(&[Is("ustid")], PartyField::VatIdentifier),
+    party(&[Is("ust.-id")], PartyField::VatIdentifier),
+    party(&[Is("vat-id")], PartyField::VatIdentifier),
+    party(&[Is("vat-no")], PartyField::VatIdentifier),
     party(&[Is("ust.-id.-nr")], PartyField::VatIdentifier),
     party(&[Is("ust-id")], PartyField::VatIdentifier),
     party(&[Is("ust-id-nr")], PartyField::VatIdentifier),

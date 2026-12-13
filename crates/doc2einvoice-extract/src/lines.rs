@@ -962,14 +962,50 @@ pub fn read(rows: &[Row], printed: &[page::Line], totals: [Option<&Entry>; 2]) -
         rows.iter()
             .enumerate()
             .filter_map(|(at, row)| {
-                heading(&row.words)
-                    .map(|table| table_lines(rows, at, &table, printed, proof, &sums))
+                heading(&row.words).map(|table| {
+                    let lines = table_lines(rows, at, &table, printed, proof, &sums);
+                    (table, lines)
+                })
             })
-            .find(|found| !found.is_empty() && add_up(found, &sums))
+            .find(|(_, found)| !found.is_empty() && add_up(found, &sums))
     };
     read_with(Proof::Row)
         .or_else(|| read_with(Proof::Sum))
+        .map(|(table, lines)| counted(&table, lines))
         .unwrap_or_default()
+}
+
+/// The number of the first line of a table that prints none.
+const FIRST_LINE_NUMBER: usize = 1;
+
+/// The lines of `table`, each with its place in the order of the rows for
+/// its number where the table prints none: the standard asks for a number
+/// that tells the lines apart, and the order of the rows is the one the page
+/// gives them. A number counted is marked as worked out and stands where the
+/// quantity of its line does.
+///
+/// | Table                                               | Numbers                   |
+/// |-----------------------------------------------------|---------------------------|
+/// | no column of numbers, no row with a number          | `1`, `2`, `3`, worked out |
+/// | a column of numbers, every row read with its number | as printed                |
+/// | a column of numbers, some rows read with a number   | those, the others none    |
+/// | a column of numbers, no row read with its number, as `01.01` | none: the page prints numbers, and one counted would stand against them |
+fn counted(table: &Table, mut lines: Vec<Line>) -> Vec<Line> {
+    let prints_numbers =
+        table.has(Column::Position) || lines.iter().any(|line| line.identifier.is_some());
+    if prints_numbers {
+        return lines;
+    }
+    for (index, line) in lines.iter_mut().enumerate() {
+        let number = index + FIRST_LINE_NUMBER;
+        line.identifier = Some(Part {
+            text: number.to_string(),
+            location: line.quantity.location,
+            value: Decimal::from(number),
+            origin: Origin::Derived,
+        });
+    }
+    lines
 }
 
 #[cfg(test)]

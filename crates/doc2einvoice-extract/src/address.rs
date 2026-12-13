@@ -614,6 +614,24 @@ pub fn confirmed(address: &Address) -> bool {
     )
 }
 
+/// The country an address without one lies in, as the table of places
+/// tells it from the postal code and the place: the one country that has
+/// the two together.
+///
+/// | Line that ends the address | Country |
+/// |----------------------------|---------|
+/// | `69001 Lyon`               | FR      |
+/// | `80333 München`            | DE      |
+/// | `DE 80333 München`         | none (the address writes its country) |
+/// | `99199 Musterhausen`       | none (the table does not hold it) |
+/// | `41700 Dos Hermanas`       | none (the same) |
+pub fn country_by_place(address: &Address) -> Option<&'static str> {
+    if address.country.is_some() {
+        return None;
+    }
+    postcodes::country_of(&address.postcode_digits, &address.place.texts().join(" "))
+}
+
 /// Whether two addresses are headed by the same name, whatever the case of
 /// its letters: two addresses of one party, as where it is invoiced and
 /// where it is delivered to.
