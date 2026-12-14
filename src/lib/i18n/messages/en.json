@@ -208,6 +208,8 @@
   "draft.origin.derived": "calculated",
   "draft.origin.model": "proposed by a model",
   "draft.origin.user": "entered",
+  "draft.origin.suggested": "suggested",
+  "draft.originCount": "{count} {origin}",
   "draft.note.unreadable": "Page {page}, characters that are drawn but could not be read: {count}.",
   "draft.note.offAxis": "Page {page}, characters left out because they do not run horizontally, as a watermark across the page does: {count}.",
   "draft.note.copied": "Page {page}, characters left out because they repeat a character at the same place, as bold print drawn twice does: {count}.",

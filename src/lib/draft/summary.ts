@@ -48,6 +48,17 @@ export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   user: 'draft.origin.user',
 };
 
+/**
+ * The word each origin is counted with in the status bar: that of the
+ * origin, a suggestion said short, as a count stands in a narrow bar.
+ */
+export const ORIGIN_COUNT_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
+  rule: 'draft.origin.rule',
+  derived: 'draft.origin.derived',
+  model: 'draft.origin.suggested',
+  user: 'draft.origin.user',
+};
+
 /** The text that explains each thing the reader leaves out of a page. */
 const NOTE_KEYS: Readonly<Record<keyof PageNotes, MessageKey>> = {
   unreadable: 'draft.note.unreadable',

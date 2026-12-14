@@ -75,6 +75,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takeOverOf,
     occurrencesOf,
     originOf,
+    originCounts,
+    valueOriginOf,
     occurrencesKey,
     pagesOf,
     placeKey,
@@ -126,6 +128,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taxLawName,
     taxLawNames,
     ORIGIN_KEYS,
+    ORIGIN_COUNT_KEYS,
     pageNoteMessages,
     occurrenceNumber,
     pageOf,
@@ -1392,6 +1395,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
             text: messageText(conversionMessage(draft)),
             problems: problemLists,
             hints: hintList,
+            origins: originCounts(draft).map(({ origin, count }) => ({
+              origin,
+              text: i18n.t('draft.originCount', {
+                count,
+                origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
+              }),
+            })),
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,
             lawNotice: lawNotice(draft),
@@ -2315,6 +2325,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
     mark={keyOf(slot)}
     meta={metaOf(slot)}
+    origin={valueOriginOf(slot)}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);

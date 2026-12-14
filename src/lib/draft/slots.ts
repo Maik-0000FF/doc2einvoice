@@ -212,6 +212,54 @@ export function originOf(slot: DraftSlot): RowOrigin | null {
 }
 
 /**
+ * The origin of the one value of a place, which its field marks; none for
+ * a place without a value or with several, each of which names its own.
+ */
+export function valueOriginOf(slot: DraftSlot): OriginKind | undefined {
+  const [only, ...others] = slot.entries;
+  return others.length === 0 ? only?.origin : undefined;
+}
+
+/** The origins in the order the status bar counts them: as the values come about. */
+export const ORIGIN_ORDER: readonly OriginKind[] = ['rule', 'derived', 'model', 'user'];
+
+/** How many places of a draft hold a value of an origin. */
+export interface OriginCount {
+  readonly origin: OriginKind;
+  readonly count: number;
+}
+
+/**
+ * How many places of a draft hold a value, by the origin of that value, in
+ * the order of `ORIGIN_ORDER`; an origin no place has is left out. A place
+ * counts once, as its field shows it: one with several values, which only
+ * values read that disagree give it, by the origin of the first.
+ *
+ * | Draft                                          | Counts                    |
+ * | ---------------------------------------------- | ------------------------- |
+ * | none                                           | none                      |
+ * | 12 places read, 2 calculated, 3 entered        | read 12, calculated 2, entered 3 |
+ * | only places read                               | read                      |
+ * | a place with two values read                   | read 1                    |
+ * | a place removed, missing, empty or added empty | not counted               |
+ * | a value read, typed over by the user           | entered                   |
+ * | a value suggested                              | suggested                 |
+ */
+export function originCounts(draft: InvoiceDraft | undefined): OriginCount[] {
+  const counted = new Map<OriginKind, number>();
+  for (const slot of draft?.slots ?? []) {
+    const origin = slot.entries[0]?.origin;
+    if (origin !== undefined) {
+      counted.set(origin, (counted.get(origin) ?? 0) + 1);
+    }
+  }
+  return ORIGIN_ORDER.flatMap((origin) => {
+    const count = counted.get(origin) ?? 0;
+    return count === 0 ? [] : [{ origin, count }];
+  });
+}
+
+/**
  * Whether a place can be brought back to what was read from the PDF: only
  * where something was read there.
  *

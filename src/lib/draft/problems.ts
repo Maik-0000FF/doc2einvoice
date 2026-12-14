@@ -13,6 +13,7 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { HintView } from '#lib/ipc/bindings/HintView.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
@@ -80,9 +81,12 @@ export function hintsOf(draft: InvoiceDraft | undefined): DraftHint[] {
 /**
  * What the status bar says of a draft: the state of the invoice in words,
  * and its problems, a list for each source that asks for any, in the order
- * of `PROBLEM_SOURCES`; after them its hints, where it has any.
+ * of `PROBLEM_SOURCES`; after them its hints, where it has any, and how
+ * many of its values came from where.
  */
 export interface DraftStatus {
+  /** Each origin its values have, with the words that count it. */
+  readonly origins: readonly { readonly origin: OriginKind; readonly text: string }[];
   readonly text: string;
   readonly problems: readonly SourceProblems[];
   readonly hints: DraftHints | undefined;

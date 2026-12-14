@@ -208,6 +208,8 @@
   "draft.origin.derived": "berechnet",
   "draft.origin.model": "von einem Modell vorgeschlagen",
   "draft.origin.user": "eingegeben",
+  "draft.origin.suggested": "vorgeschlagen",
+  "draft.originCount": "{count} {origin}",
   "draft.note.unreadable": "Seite {page}, gezeichnete Zeichen, die nicht gelesen werden konnten: {count}.",
   "draft.note.offAxis": "Seite {page}, ausgelassene Zeichen, die nicht waagrecht verlaufen, etwa ein Wasserzeichen quer über die Seite: {count}.",
   "draft.note.copied": "Seite {page}, ausgelassene Zeichen, die ein Zeichen an derselben Stelle wiederholen, etwa Fettdruck durch doppeltes Zeichnen: {count}.",

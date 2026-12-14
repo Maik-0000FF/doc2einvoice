@@ -109,6 +109,7 @@ describe('statusTone', () => {
     text: '',
     problems: [],
     hints: undefined,
+    origins: [],
     missing: 0,
     errors: 0,
     lawNotice: undefined,

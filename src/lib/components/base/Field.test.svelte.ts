@@ -54,6 +54,7 @@ beforeEach(() => {
                 name: 'One',
                 identifier: 'ID-One',
                 meta: 'read · page 1',
+                origin: 'rule',
                 control: input,
                 onpoint: () => reports.push('point One'),
                 onfocus: () => reports.push('focus One'),
@@ -91,6 +92,13 @@ describe('Field', () => {
     expect(document.getElementById(label?.htmlFor ?? '')).toBe(inputs()[0]);
     expect(target.querySelector('[role="group"]')?.textContent).toContain('ID-One');
     expect(target.querySelector('[role="group"]')?.textContent).toContain('read · page 1');
+  });
+
+  it('marks the origin of its value with an icon hidden from assistive technology', () => {
+    const [first, second] = target.querySelectorAll('[role="group"]');
+    const mark = first?.querySelector('.origin-mark--rule svg');
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    expect(second?.querySelector('.origin-mark')).toBeNull();
   });
 
   it('reports the pointer and the focus coming to it', () => {

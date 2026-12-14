@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
   import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
+  import OriginMark from '#lib/components/base/OriginMark.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
@@ -1002,6 +1003,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
               }}
             />
           {/if}
+          <!-- How many values came from where, after problems and hints:
+               they decide nothing, they only tell. -->
+          {#each status.origins as each (each.origin)}
+            <OriginMark origin={each.origin} text={each.text} />
+          {/each}
           {#if status.lawNotice !== undefined}
             <span>{status.lawNotice}</span>
           {/if}
