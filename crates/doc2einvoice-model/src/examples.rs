@@ -7,8 +7,13 @@
 //! the model holds, and a test makes sure the conversion takes every one of
 //! them.
 
+use crate::code_lists::{
+    ALLOWANCE_REASON_CODES, CHARGE_REASON_CODES, NOTE_SUBJECT_CODES, PAYMENT_MEANS_CODES,
+    VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
+};
 use crate::numbers::bt;
 use crate::terms::{DataType, term_by_number};
+use crate::terms::{ValueForm, term_form};
 use crate::unit_codes::UNIT_CODES;
 use crate::values::{CURRENCY_CODES, INVOICE_TYPE_CODES, VatCategory};
 
@@ -32,6 +37,18 @@ pub enum CodeList {
     /// The units of measure of UN/ECE Recommendations 20 and 21 (rule
     /// BR-CL-23).
     Unit,
+    /// The days VAT becomes chargeable on (UNTDID 2005, rule BR-CL-06).
+    VatPointDate,
+    /// The subjects of an invoice note (UNTDID 4451, rule BR-CL-08).
+    NoteSubject,
+    /// The means of payment (UNTDID 4461, rule BR-CL-16).
+    PaymentMeans,
+    /// The reasons for an allowance (UNTDID 5189, rule BR-CL-19).
+    AllowanceReason,
+    /// The reasons for a charge (UNTDID 7161, rule BR-CL-20).
+    ChargeReason,
+    /// The reasons for an exemption from VAT (VATEX, rule BR-CL-22).
+    VatExemptionReason,
 }
 
 /// The kind of invoice of the examples: a commercial invoice.
@@ -42,6 +59,19 @@ const EXAMPLE_CURRENCY: &str = "EUR";
 const EXAMPLE_COUNTRY: &str = "DE";
 /// The unit of the examples: one piece.
 const EXAMPLE_UNIT: &str = "C62";
+/// The day VAT becomes chargeable on of the examples: the day the invoice is
+/// issued.
+const EXAMPLE_VAT_POINT_DATE: &str = "3";
+/// The subject of a note of the examples: general information.
+const EXAMPLE_NOTE_SUBJECT: &str = "AAI";
+/// The means of payment of the examples: a SEPA credit transfer.
+const EXAMPLE_PAYMENT_MEANS: &str = "58";
+/// The reason for an allowance of the examples: a discount.
+const EXAMPLE_ALLOWANCE_REASON: &str = "95";
+/// The reason for a charge of the examples: freight.
+const EXAMPLE_CHARGE_REASON: &str = "FC";
+/// The reason for an exemption of the examples: the reverse charge.
+const EXAMPLE_VAT_EXEMPTION_REASON: &str = "VATEX-EU-AE";
 
 /// The day of the examples, in the form a draft writes a day.
 const EXAMPLE_DAY: &str = "2026-11-21";
@@ -71,7 +101,38 @@ impl CodeList {
                     .collect(),
             ),
             Self::Unit => Some(UNIT_CODES.to_vec()),
+            Self::VatPointDate => Some(VAT_POINT_DATE_CODES.to_vec()),
+            Self::NoteSubject => Some(NOTE_SUBJECT_CODES.to_vec()),
+            Self::PaymentMeans => Some(PAYMENT_MEANS_CODES.to_vec()),
+            Self::AllowanceReason => Some(ALLOWANCE_REASON_CODES.to_vec()),
+            Self::ChargeReason => Some(CHARGE_REASON_CODES.to_vec()),
+            Self::VatExemptionReason => Some(VAT_EXEMPTION_REASON_CODES.to_vec()),
         }
+    }
+
+    /// The code of the list a value stands for, as the rule of the list
+    /// compares them: without spaces around it, and for the reasons of an
+    /// exemption without regard to case. Asked of the closed lists a draft
+    /// takes a code of (`ValueForm::Listed`).
+    ///
+    /// | List                   | Value           | Code            |
+    /// |------------------------|-----------------|-----------------|
+    /// | means of payment       | `58`, ` 58 `    | `58`            |
+    /// | means of payment       | `5 8`, `999`    | none            |
+    /// | reason of an exemption | `vatex-eu-ae`   | `VATEX-EU-AE`   |
+    /// | reason of a charge     | `fc`            | none: the rule compares the letters as they are |
+    /// | any                    | empty           | none            |
+    #[must_use]
+    pub fn code_of(self, value: &str) -> Option<&'static str> {
+        let value = value.trim();
+        let ignores_case = matches!(self, Self::VatExemptionReason);
+        self.codes()?.into_iter().find(|code| {
+            if ignores_case {
+                code.eq_ignore_ascii_case(value)
+            } else {
+                *code == value
+            }
+        })
     }
 
     /// A code of the list, as an example.
@@ -83,6 +144,12 @@ impl CodeList {
             Self::Country => EXAMPLE_COUNTRY,
             Self::VatCategory => VatCategory::StandardRate.code(),
             Self::Unit => EXAMPLE_UNIT,
+            Self::VatPointDate => EXAMPLE_VAT_POINT_DATE,
+            Self::NoteSubject => EXAMPLE_NOTE_SUBJECT,
+            Self::PaymentMeans => EXAMPLE_PAYMENT_MEANS,
+            Self::AllowanceReason => EXAMPLE_ALLOWANCE_REASON,
+            Self::ChargeReason => EXAMPLE_CHARGE_REASON,
+            Self::VatExemptionReason => EXAMPLE_VAT_EXEMPTION_REASON,
         }
     }
 }
@@ -97,9 +164,13 @@ impl CodeList {
 /// | BT-40, BT-55, BT-69, BT-80                   | country       |
 /// | BT-95, BT-102, BT-118, BT-151                | VAT category  |
 /// | BT-130, BT-150                               | unit          |
+/// | a term of the form of a closed list (BT-81)  | that list, as its form names it |
 /// | any other code, and every term not a code    | none          |
 #[must_use]
-pub const fn code_list(term: u16) -> Option<CodeList> {
+pub fn code_list(term: u16) -> Option<CodeList> {
+    if let Some(ValueForm::Listed(list)) = term_form(term) {
+        return Some(list);
+    }
     match term {
         bt::INVOICE_TYPE_CODE => Some(CodeList::InvoiceType),
         bt::INVOICE_CURRENCY_CODE | bt::VAT_ACCOUNTING_CURRENCY_CODE => Some(CodeList::Currency),
@@ -204,11 +275,38 @@ mod tests {
             CodeList::Country,
             CodeList::VatCategory,
             CodeList::Unit,
+            CodeList::VatPointDate,
+            CodeList::NoteSubject,
+            CodeList::PaymentMeans,
+            CodeList::AllowanceReason,
+            CodeList::ChargeReason,
+            CodeList::VatExemptionReason,
         ];
         for list in lists {
             if let Some(codes) = list.codes() {
                 assert!(codes.contains(&list.example()), "{list:?}");
             }
+        }
+    }
+
+    /// The table of `code_of`, row by row.
+    #[test]
+    fn a_value_stands_for_a_code_as_the_rule_of_its_list_compares_them() {
+        let rows = [
+            (CodeList::PaymentMeans, "58", Some("58")),
+            (CodeList::PaymentMeans, " 58 ", Some("58")),
+            (CodeList::PaymentMeans, "5 8", None),
+            (CodeList::PaymentMeans, "999", None),
+            (
+                CodeList::VatExemptionReason,
+                "vatex-eu-ae",
+                Some("VATEX-EU-AE"),
+            ),
+            (CodeList::ChargeReason, "fc", None),
+            (CodeList::PaymentMeans, "", None),
+        ];
+        for (list, value, expected) in rows {
+            assert_eq!(list.code_of(value), expected, "{list:?} {value:?}");
         }
     }
 

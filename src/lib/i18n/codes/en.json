@@ -96,5 +96,71 @@
     "MON": "Month",
     "ANN": "Year",
     "KWH": "Kilowatt hour"
+  },
+  "vatPointDate": {
+    "3": "Date of issue of the invoice",
+    "35": "Actual date of delivery",
+    "432": "Date of payment"
+  },
+  "noteSubject": {
+    "AAB": "Payment terms",
+    "AAI": "General information",
+    "ABL": "Information on government matters",
+    "PMT": "Payment information",
+    "REG": "Information for a regulatory authority",
+    "SUR": "Remarks of the supplier",
+    "TXD": "Tax declaration"
+  },
+  "paymentMeans": {
+    "1": "Not specified",
+    "10": "Cash",
+    "30": "Credit transfer",
+    "42": "Payment to a bank account",
+    "48": "Bank card",
+    "49": "Direct debit",
+    "57": "Agreed in advance",
+    "58": "SEPA credit transfer",
+    "59": "SEPA direct debit",
+    "97": "Settlement between the parties"
+  },
+  "allowanceReason": {
+    "41": "Bonus for work done ahead of schedule",
+    "42": "Other bonus",
+    "60": "Consumer discount of the manufacturer",
+    "62": "Due to military status",
+    "63": "Due to an accident at work",
+    "64": "Special agreement",
+    "65": "Discount for a production error",
+    "66": "Discount for a new outlet",
+    "67": "Discount on samples",
+    "68": "Discount at the end of a range",
+    "70": "Discount under the Incoterm",
+    "71": "Allowance for reaching a sales threshold",
+    "88": "Surcharge or deduction for material",
+    "95": "Discount",
+    "100": "Special rebate",
+    "102": "Fixed long-term rebate",
+    "103": "Temporary rebate",
+    "104": "Standard rebate",
+    "105": "Rebate on yearly turnover"
+  },
+  "chargeReason": {
+    "ADR": "Other services",
+    "FC": "Freight",
+    "FI": "Financing",
+    "LA": "Labelling",
+    "PC": "Packing",
+    "SAA": "Shipping and handling",
+    "ZZZ": "Agreed between the parties"
+  },
+  "vatExemptionReason": {
+    "VATEX-EU-132": "Exempt under Article 132 of the VAT Directive: activities in the public interest",
+    "VATEX-EU-143": "Exempt under Article 143 of the VAT Directive: importation",
+    "VATEX-EU-148": "Exempt under Article 148 of the VAT Directive: international transport",
+    "VATEX-EU-151": "Exempt under Article 151 of the VAT Directive: transactions treated as exports",
+    "VATEX-EU-G": "Export outside the EU",
+    "VATEX-EU-O": "Not subject to VAT",
+    "VATEX-EU-IC": "Intra-Community supply",
+    "VATEX-EU-AE": "Reverse charge"
   }
 }

@@ -685,6 +685,12 @@ const CODE_LIST_KEYS: Readonly<Record<string, MessageKey>> = {
   country: 'draft.codeList.country',
   vatCategory: 'draft.codeList.vatCategory',
   unit: 'draft.codeList.unit',
+  vatPointDate: 'draft.codeList.vatPointDate',
+  noteSubject: 'draft.codeList.noteSubject',
+  paymentMeans: 'draft.codeList.paymentMeans',
+  allowanceReason: 'draft.codeList.allowanceReason',
+  chargeReason: 'draft.codeList.chargeReason',
+  vatExemptionReason: 'draft.codeList.vatExemptionReason',
 };
 
 /**
@@ -813,10 +819,21 @@ export const ALL_CODES: Readonly<Record<string, readonly string[]>> = allCodes;
  * takes a code of them, such as the country of the seller, of the buyer or
  * of the delivery. A country outside the list is wrong in each, and in
  * that of the seller it would switch the check of the tax law off as well.
- * The other lists still leave a code outside them to the conversion, which
- * names it.
+ * The lists the conversion checks a code against are closed as well, so
+ * that the field refuses what the conversion would. The other lists still
+ * leave a code outside them to the conversion and the rules.
  */
-export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set([COUNTRY_LIST]);
+export const CLOSED_CODE_LISTS: ReadonlySet<string> = new Set([
+  COUNTRY_LIST,
+  ...([
+    'vatPointDate',
+    'noteSubject',
+    'paymentMeans',
+    'allowanceReason',
+    'chargeReason',
+    'vatExemptionReason',
+  ] satisfies (keyof typeof CODE_LIST_KEYS)[]),
+]);
 
 /** The list of codes a business term takes, if it takes codes of one. */
 export function codeListOf(identifier: string): string | undefined {
