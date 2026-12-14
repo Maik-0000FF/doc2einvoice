@@ -136,123 +136,206 @@ pub enum Detected {
     Nothing,
 }
 
-/// Every prefix of a VAT identifier, with the country it names and how many
-/// characters may follow it, without white space: the structure the
+/// Every prefix of a VAT identifier, with the country it names and the
+/// structures that may follow it, without white space: the structure the
 /// European Commission gives for its VAT information exchange system (VIES,
-/// version 7.4.0, 19 November 2026). Greece writes `EL`; Northern Ireland
-/// writes `XI`, which stays `XI` as at the country of the seller. Romania
-/// gives from 2 to 10 digits.
-const VAT_PREFIXES: [(&str, &str, &[usize]); 28] = [
-    ("AT", "AT", &[9]),
-    ("BE", "BE", &[10]),
-    ("BG", "BG", &[9, 10]),
-    ("CY", "CY", &[9]),
-    ("CZ", "CZ", &[8, 9, 10]),
-    ("DE", "DE", &[9]),
-    ("DK", "DK", &[8]),
-    ("EE", "EE", &[9]),
-    ("EL", "GR", &[9]),
-    ("ES", "ES", &[9]),
-    ("FI", "FI", &[8]),
-    ("FR", "FR", &[11]),
-    ("HR", "HR", &[11]),
-    ("HU", "HU", &[8]),
-    ("IE", "IE", &[8, 9]),
-    ("IT", "IT", &[11]),
-    ("LT", "LT", &[9, 12]),
-    ("LU", "LU", &[8]),
-    ("LV", "LV", &[11]),
-    ("MT", "MT", &[8]),
-    ("NL", "NL", &[12]),
-    ("PL", "PL", &[10]),
-    ("PT", "PT", &[9]),
-    ("RO", "RO", &[2, 3, 4, 5, 6, 7, 8, 9, 10]),
-    ("SE", "SE", &[12]),
-    ("SI", "SI", &[8]),
-    ("SK", "SK", &[10]),
-    ("XI", "XI", &[5, 9, 12]),
+/// version 7.4.0, 19 November 2026), one character of a structure for one of
+/// the identifier ([`VAT_SYMBOLS`]). Greece writes `EL`; Northern Ireland
+/// writes `XI`, which stays `XI` as at the country of the seller. Spain gives
+/// `X9999999X` with first and last not both digits, written here as the two
+/// structures that allows.
+const VAT_PREFIXES: [(&str, &str, &[&str]); 28] = [
+    ("AT", "AT", &["U99999999"]),
+    ("BE", "BE", &["0999999999", "1999999999"]),
+    ("BG", "BG", &["999999999", "9999999999"]),
+    ("CY", "CY", &["99999999L"]),
+    ("CZ", "CZ", &["99999999", "999999999", "9999999999"]),
+    ("DE", "DE", &["999999999"]),
+    ("DK", "DK", &["99999999"]),
+    ("EE", "EE", &["999999999"]),
+    ("EL", "GR", &["999999999"]),
+    ("ES", "ES", &["L9999999X", "99999999L"]),
+    ("FI", "FI", &["99999999"]),
+    ("FR", "FR", &["XX999999999"]),
+    ("HR", "HR", &["99999999999"]),
+    ("HU", "HU", &["99999999"]),
+    ("IE", "IE", &["9S99999L", "9999999LL"]),
+    ("IT", "IT", &["99999999999"]),
+    ("LT", "LT", &["999999999", "999999999999"]),
+    ("LU", "LU", &["99999999"]),
+    ("LV", "LV", &["99999999999"]),
+    ("MT", "MT", &["99999999"]),
+    ("NL", "NL", &["SSSSSSSSSSSS"]),
+    ("PL", "PL", &["9999999999"]),
+    ("PT", "PT", &["999999999"]),
+    (
+        "RO",
+        "RO",
+        &[
+            "99",
+            "999",
+            "9999",
+            "99999",
+            "999999",
+            "9999999",
+            "99999999",
+            "999999999",
+            "9999999999",
+        ],
+    ),
+    ("SE", "SE", &["999999999999"]),
+    ("SI", "SI", &["99999999"]),
+    ("SK", "SK", &["9999999999"]),
+    ("XI", "XI", &["999999999", "999999999999", "GD999", "HA999"]),
 ];
+
+/// What a character of a structure in [`VAT_PREFIXES`] stands for, as VIES
+/// names it; any other character stands for itself.
+struct VatSymbols {
+    /// A digit.
+    digit: char,
+    /// A letter.
+    letter: char,
+    /// A letter or a digit.
+    letter_or_digit: char,
+    /// A letter, a digit or one of [`VAT_NUMBER_SIGNS`].
+    any: char,
+}
+
+/// The characters of a structure in [`VAT_PREFIXES`].
+const VAT_SYMBOLS: VatSymbols = VatSymbols {
+    digit: '9',
+    letter: 'L',
+    letter_or_digit: 'X',
+    any: 'S',
+};
+
+/// The characters other than letters and digits a VAT identifier may hold
+/// after its prefix, where its structure allows them.
+const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
 
 /// The letters of a VAT identifier that name its country.
 const VAT_PREFIX_LENGTH: usize = 2;
+
+/// The marks that part the items of a list in a value, as two identifiers
+/// written `DE123456789, ATU12345678`: an identifier never runs over one.
+const VAT_LIST_MARKS: [char; 2] = [',', ';'];
+
+/// The marks that part the words of an item, beside white space: a label
+/// often ends with a colon.
+const VAT_WORD_MARKS: [char; 1] = [':'];
 
 /// The marks an identifier is often written in groups with, as
 /// `BE 0123.456.789`; left out with the white space.
 const VAT_GROUP_MARKS: [char; 2] = ['.', '-'];
 
-/// The marks that part the words of a value a VAT identifier is looked for
-/// in, beside white space: a label often ends with a colon.
-const VAT_WORD_MARKS: [char; 1] = [':'];
-
-/// The characters other than letters and digits a VAT identifier may hold
-/// after its prefix, as some member states write them.
-const VAT_NUMBER_SIGNS: [char; 2] = ['+', '*'];
-
-/// The country a VAT identifier names, as it stands without white space or
-/// marks of groups: a prefix of [`VAT_PREFIXES`], then as many characters
-/// as its country gives, letters and digits, with a digit among them.
-fn vat_number_country(number: &str) -> Option<String> {
-    let prefix: String = number.chars().take(VAT_PREFIX_LENGTH).collect();
-    let rest: Vec<char> = number.chars().skip(VAT_PREFIX_LENGTH).collect();
-    let (_, country, lengths) = VAT_PREFIXES
-        .iter()
-        .find(|(written, _, _)| *written == prefix)?;
-    let looks_like = lengths.contains(&rest.len())
-        && rest
-            .iter()
-            .all(|sign| sign.is_ascii_alphanumeric() || VAT_NUMBER_SIGNS.contains(sign))
-        && rest.iter().any(char::is_ascii_digit);
-    looks_like.then(|| (*country).to_owned())
+/// Whether a character of an identifier fits a character of its structure.
+fn fits(symbol: char, sign: char) -> bool {
+    let VatSymbols {
+        digit,
+        letter,
+        letter_or_digit,
+        any,
+    } = VAT_SYMBOLS;
+    match symbol {
+        _ if symbol == digit => sign.is_ascii_digit(),
+        _ if symbol == letter => sign.is_ascii_alphabetic(),
+        _ if symbol == letter_or_digit => sign.is_ascii_alphanumeric(),
+        _ if symbol == any => sign.is_ascii_alphanumeric() || VAT_NUMBER_SIGNS.contains(&sign),
+        _ => sign == symbol,
+    }
 }
 
-/// The country of the first VAT identifier a value holds, wherever it
-/// stands in it: no label needs to be known, as no list of labels is ever
-/// whole. The value is read in words parted by white space and a colon; an
-/// identifier begins a word and may run over the next, as it is often
-/// written in groups, with dots and hyphens between them as well. A value
-/// that holds none names no country, as a wrong country is worse than none.
+/// The country a VAT identifier names, as it stands in capitals without
+/// white space or marks of groups: a prefix of [`VAT_PREFIXES`], then the
+/// whole of what follows fits one structure of its country.
+fn vat_number_country(number: &str) -> Option<&'static str> {
+    let prefix: String = number.chars().take(VAT_PREFIX_LENGTH).collect();
+    let rest: Vec<char> = number.chars().skip(VAT_PREFIX_LENGTH).collect();
+    let (_, country, structures) = VAT_PREFIXES
+        .iter()
+        .find(|(written, _, _)| *written == prefix)?;
+    structures
+        .iter()
+        .any(|structure| {
+            structure.chars().count() == rest.len()
+                && structure
+                    .chars()
+                    .zip(rest.iter())
+                    .all(|(symbol, sign)| fits(symbol, *sign))
+        })
+        .then_some(*country)
+}
+
+/// The countries of every VAT identifier a value holds, wherever it stands
+/// in it: no label needs to be known, as no list of labels is ever whole.
+/// The value is read in items parted by a comma or a semicolon, and each in
+/// words parted by white space and a colon. An identifier begins a word with
+/// its prefix and takes in every word after it that begins with a digit, as
+/// it is often written in groups; dots and hyphens between groups are left
+/// out. Only the whole of that is compared with the structures of VIES: a
+/// longer number, as an IBAN, is none, nor is a word that merely begins
+/// with the letters of a prefix. A value that holds none names no country,
+/// as a wrong country is worse than none.
 ///
-/// | Value                      | Country                               |
+/// | Value                      | Countries                             |
 /// |----------------------------|---------------------------------------|
 /// | `DE123456789`, `de123456789` | `DE`                                |
-/// | `DE 123 456 789`           | `DE`                                  |
+/// | `DE 123 456 789`, `BE 0123 456 789` | `DE`, `BE`: every group taken |
 /// | `BE 0123.456.789`, `DE-123456789` | `BE`, `DE`: marks of groups left out |
 /// | `ATU12345678`              | `AT`                                  |
-/// | `FRXX999999999`            | `FR`                                  |
-/// | `NL123456789B01`           | `NL`                                  |
+/// | `FRXX999999999`, `FR 12 345678901` | `FR`                          |
+/// | `NL123456789B01`, `NL12345678+*01` | `NL`                          |
+/// | `ESA1234567B`, `ES12345678Z` | `ES`                                |
+/// | `CY12345678L`, `IE1S23456A`, `IE1234567WA` | `CY`, `IE`, `IE`      |
 /// | `EL123456789`              | `GR`: Greece writes `EL`              |
-/// | `XI123456789`, `XIGD999`   | `XI`                                  |
+/// | `XI123456789`, `XI123456789012`, `XIGD999` | `XI`                  |
 /// | `RO12`, `RO1234567890`     | `RO`                                  |
 /// | `USt-IdNr. DE123456789`, `VAT number: DE 123 456 789` | `DE`: found behind any label |
 /// | `UID ATU12345678`, `N° de TVA FRXX999999999` | `AT`, `FR`          |
 /// | `DE:123456789`             | `DE`: the colon parts words           |
-/// | `DE123456789 GmbH`         | `DE`: what follows is not taken       |
+/// | `DE123456789 GmbH`         | `DE`: a word of letters is not taken  |
+/// | `DE123456789, 2024`        | `DE`: the comma ends the identifier   |
+/// | `DE123456789, ATU12345678`, `DE123456789 / ATU12345678` | `DE` and `AT` |
+/// | `DE123456789 DE 987 654 321` | `DE` and `DE`                       |
+/// | `Seller VAT 12345`, `Firma 12345`, `ESt-Nr. 123456` | none: a word that only begins with a prefix |
+/// | `BE68 5390 0754 7034`, `PL61 1090 1014 0000 0712 1981 2874`, `CZ65 0800 0000 1920 0014 5399` | none: an IBAN, longer than any structure |
+/// | `DE123456789 2024`         | none: the group after it is taken in  |
 /// | `USt-IdNr. 123456789`      | none: no prefix                       |
 /// | `USt-IdNr.DE123456789`     | none: no word begins with the prefix  |
 /// | `DE/123456789`             | none: a sign that is none of its own  |
 /// | `ATU1`, `AT12`, `DE12345678` | none: too short for its country     |
 /// | `DE1234567890`             | none: too long for its country        |
-/// | `DE`, `D`                  | none                                  |
-/// | `DEABCDEFGHI`              | none: no digit                        |
+/// | `AT123456789`, `BE2123456789`, `ES123456789`, `CY123456789` | none: no structure of its country |
+/// | `DE`, `D`, empty           | none                                  |
+/// | `DEABCDEFGHI`              | none: no digit where its country has one |
 /// | `123456789`                | none: no prefix                       |
 /// | `QQ123456789`, `US12345678`, `CHE123456789` | none: no prefix of a VAT identifier |
 /// | `GR123456789`              | none: Greece writes `EL`              |
-fn vat_written(written: &str) -> Option<String> {
+fn vat_countries(written: &str) -> Vec<&'static str> {
     let upper = written.to_uppercase();
-    let words: Vec<&str> = upper
-        .split(|letter: char| letter.is_whitespace() || VAT_WORD_MARKS.contains(&letter))
-        .filter(|word| !word.is_empty())
-        .collect();
-    (0..words.len()).find_map(|first| {
-        let mut joined = String::new();
-        words[first..].iter().find_map(|word| {
-            joined.extend(
-                word.chars()
-                    .filter(|letter| !VAT_GROUP_MARKS.contains(letter)),
-            );
-            vat_number_country(&joined)
+    upper
+        .split(|sign: char| VAT_LIST_MARKS.contains(&sign))
+        .flat_map(|item| {
+            let words: Vec<&str> = item
+                .split(|sign: char| sign.is_whitespace() || VAT_WORD_MARKS.contains(&sign))
+                .filter(|word| !word.is_empty())
+                .collect();
+            (0..words.len())
+                .filter_map(|first| {
+                    let groups = words[first + 1..]
+                        .iter()
+                        .take_while(|word| word.starts_with(|sign: char| sign.is_ascii_digit()));
+                    let joined: String = std::iter::once(&words[first])
+                        .chain(groups)
+                        .flat_map(|word| word.chars())
+                        .filter(|sign| !VAT_GROUP_MARKS.contains(sign))
+                        .collect();
+                    vat_number_country(&joined)
+                })
+                .collect::<Vec<_>>()
         })
-    })
+        .collect()
 }
 
 /// The code of the list of countries a value names, compared as the rules
@@ -335,30 +418,32 @@ fn says(entries: &[Entry], term: u16) -> Says {
 }
 
 /// What the VAT identifiers of a term that occurs once say: the country
-/// they name ([`vat_written`]). A value that holds no VAT identifier says
-/// nothing, as an empty one: a label this program does not know must not
-/// make one; only two countries are a contradiction. The country is said
-/// as its code.
+/// every identifier in its values names ([`vat_countries`]), in one value
+/// or in several. A value that holds no VAT identifier says nothing, as an
+/// empty one: a label this program does not know must not make one; only
+/// two countries are a contradiction. The country is said as its code.
 ///
 /// | Values                                    | Says                         |
 /// |-------------------------------------------|------------------------------|
 /// | `DE123456789`                             | `DE`                         |
 /// | `DE123456789` and `DE 123 456 789`        | `DE`: both name it           |
 /// | `DE123456789` and `DE987654321`           | `DE`: both name it           |
+/// | `DE123456789 DE987654321` in one value    | `DE`: both name it           |
 /// | `DE123456789` and `VAT number: DE123456789` | `DE`: both name it         |
 /// | `DE123456789` and `12/345/67890`          | `DE`: the second names no country and says nothing |
 /// | `DE123456789` and `ATU12345678`           | they differ: `DE` and `AT`   |
+/// | `DE123456789, ATU12345678` in one value   | they differ: `DE` and `AT`   |
 /// | `123` and `456`, empty, none              | nothing                      |
 fn vat_says(entries: &[Entry], term: u16) -> Says {
     let mut countries = entries
         .iter()
         .filter(|entry| entry.term == term)
-        .filter_map(|entry| vat_written(&entry.text));
+        .flat_map(|entry| vat_countries(&entry.text));
     let Some(first) = countries.next() else {
         return Says::Nothing;
     };
     if countries.all(|country| country == first) {
-        Says::One(first)
+        Says::One(first.to_owned())
     } else {
         Says::Differs
     }
@@ -711,7 +796,7 @@ mod tests {
     use super::{
         Detected, FoundIn, LawCheck, LegalPlace, OFFERED, Says, TaxLawChoice, VAT_PREFIXES, amount,
         country_code, detected, holds, law_check, legal_places, listed_countries, offered_places,
-        says, says_by, seller_country, vat_says, vat_written,
+        says, says_by, seller_country, vat_countries, vat_says,
     };
 
     fn value(term: u16, text: &str) -> Entry {
@@ -954,6 +1039,9 @@ mod tests {
         let vat = bt::SELLER_VAT_IDENTIFIER;
         let by_vat = |first: &str, second: &str| vat_says(&two(vat, first, second), vat);
         assert_eq!(vat_says(&[value(vat, "DE123456789")], vat), one("DE"));
+        let in_one = |written: &str| vat_says(&[value(vat, written)], vat);
+        assert_eq!(in_one("DE123456789 DE987654321"), one("DE"));
+        assert_eq!(in_one("DE123456789, ATU12345678"), Says::Differs);
         let rows = [
             ("DE123456789", "DE 123 456 789", one("DE")),
             ("DE123456789", "DE987654321", one("DE")),
@@ -1131,7 +1219,7 @@ mod tests {
         }
     }
 
-    // The table of vat_written, row by row.
+    // The table of vat_countries, row by row.
     #[test]
     fn the_vat_prefixes_name_every_member_state_and_northern_ireland() {
         let mut named: Vec<&str> = VAT_PREFIXES
@@ -1145,45 +1233,82 @@ mod tests {
     }
 
     #[test]
-    fn a_vat_identifier_names_its_country_only_as_its_table_says() {
-        let rows = [
-            ("DE123456789", Some("DE")),
-            ("de123456789", Some("DE")),
-            ("DE 123 456 789", Some("DE")),
-            ("BE 0123.456.789", Some("BE")),
-            ("DE-123456789", Some("DE")),
-            ("ATU12345678", Some("AT")),
-            ("FRXX999999999", Some("FR")),
-            ("NL123456789B01", Some("NL")),
-            ("EL123456789", Some("GR")),
-            ("XI123456789", Some("XI")),
-            ("XIGD999", Some("XI")),
-            ("RO12", Some("RO")),
-            ("RO1234567890", Some("RO")),
-            ("USt-IdNr. DE123456789", Some("DE")),
-            ("VAT number: DE 123 456 789", Some("DE")),
-            ("UID ATU12345678", Some("AT")),
-            ("N° de TVA FRXX999999999", Some("FR")),
-            ("DE:123456789", Some("DE")),
-            ("DE123456789 GmbH", Some("DE")),
-            ("USt-IdNr. 123456789", None),
-            ("USt-IdNr.DE123456789", None),
-            ("DE/123456789", None),
-            ("ATU1", None),
-            ("AT12", None),
-            ("DE12345678", None),
-            ("DE1234567890", None),
-            ("DE", None),
-            ("D", None),
-            ("DEABCDEFGHI", None),
-            ("123456789", None),
-            ("QQ123456789", None),
-            ("US12345678", None),
-            ("CHE123456789", None),
-            ("GR123456789", None),
+    fn the_vat_identifiers_of_a_value_follow_their_table() {
+        let rows: [(&str, &[&str]); 70] = [
+            ("DE123456789", &["DE"]),
+            ("de123456789", &["DE"]),
+            ("DE 123 456 789", &["DE"]),
+            ("BE 0123 456 789", &["BE"]),
+            ("BE 0123.456.789", &["BE"]),
+            ("DE-123456789", &["DE"]),
+            ("ATU12345678", &["AT"]),
+            ("FRXX999999999", &["FR"]),
+            ("FR 12 345678901", &["FR"]),
+            ("NL123456789B01", &["NL"]),
+            ("NL12345678+*01", &["NL"]),
+            ("ESA1234567B", &["ES"]),
+            ("ES12345678Z", &["ES"]),
+            ("CY12345678L", &["CY"]),
+            ("IE1S23456A", &["IE"]),
+            ("IE1234567WA", &["IE"]),
+            ("EL123456789", &["GR"]),
+            ("XI123456789", &["XI"]),
+            ("XI123456789012", &["XI"]),
+            ("XIGD999", &["XI"]),
+            ("RO12", &["RO"]),
+            ("RO1234567890", &["RO"]),
+            ("USt-IdNr. DE123456789", &["DE"]),
+            ("VAT number: DE 123 456 789", &["DE"]),
+            ("UID ATU12345678", &["AT"]),
+            ("N° de TVA FRXX999999999", &["FR"]),
+            ("DE:123456789", &["DE"]),
+            ("DE123456789 GmbH", &["DE"]),
+            ("DE123456789, 2024", &["DE"]),
+            ("DE123456789, ATU12345678", &["DE", "AT"]),
+            ("DE123456789 / ATU12345678", &["DE", "AT"]),
+            ("DE123456789 DE 987 654 321", &["DE", "DE"]),
+            ("Seller VAT 12345", &[]),
+            ("Firma 12345", &[]),
+            ("ESt-Nr. 123456", &[]),
+            ("BE68 5390 0754 7034", &[]),
+            ("PL61 1090 1014 0000 0712 1981 2874", &[]),
+            ("CZ65 0800 0000 1920 0014 5399", &[]),
+            ("DE123456789 2024", &[]),
+            ("USt-IdNr. 123456789", &[]),
+            ("USt-IdNr.DE123456789", &[]),
+            ("DE/123456789", &[]),
+            ("ATU1", &[]),
+            ("AT12", &[]),
+            ("DE12345678", &[]),
+            ("DE1234567890", &[]),
+            ("AT123456789", &[]),
+            ("BE2123456789", &[]),
+            ("ES123456789", &[]),
+            ("CY123456789", &[]),
+            ("DE", &[]),
+            ("D", &[]),
+            ("", &[]),
+            ("DEABCDEFGHI", &[]),
+            ("123456789", &[]),
+            ("QQ123456789", &[]),
+            ("US12345678", &[]),
+            ("CHE123456789", &[]),
+            ("GR123456789", &[]),
+            // Every structure of the table of prefixes at its length.
+            ("BG123456789", &["BG"]),
+            ("BG1234567890", &["BG"]),
+            ("CZ12345678", &["CZ"]),
+            ("CZ1234567890", &["CZ"]),
+            ("DK12 34 56 78", &["DK"]),
+            ("HR12345678901", &["HR"]),
+            ("LT123456789012", &["LT"]),
+            ("PL1234567890", &["PL"]),
+            ("SE123456789012", &["SE"]),
+            ("SK1234567890", &["SK"]),
+            ("XIHA999", &["XI"]),
         ];
-        for (text, country) in rows {
-            assert_eq!(vat_written(text).as_deref(), country, "{text}");
+        for (text, countries) in rows {
+            assert_eq!(vat_countries(text), countries, "{text}");
         }
     }
 
