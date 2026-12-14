@@ -104,9 +104,14 @@
   "BT-104": "Why the charge is made, as text.",
   "BT-105": "Why the charge is made, as a code. Where both are given, they must say the same.",
   "BT-106": "The sum of the net amounts of all lines.",
+  "BT-107": "The sum of all allowances on the invoice as a whole, without VAT. Allowances on single lines are already part of their net amounts.",
+  "BT-108": "The sum of all charges on the invoice as a whole, without VAT. Charges on single lines are already part of their net amounts.",
   "BT-109": "The sum of the lines, less allowances and plus charges on the whole invoice, without VAT.",
   "BT-110": "The VAT of the whole invoice.",
+  "BT-111": "The VAT of the whole invoice in the currency in which the seller accounts for it, where that is not the invoice currency. It does not count towards the totals of the invoice.",
   "BT-112": "The total without VAT plus the VAT.",
+  "BT-113": "What the buyer has already paid in advance. It is taken off the total with VAT.",
+  "BT-114": "An amount by which the total is raised or lowered so that the amount to pay is rounded.",
   "BT-115": "What is left to pay: the total with VAT, less what was paid in advance, plus a rounding amount.",
   "BT-116": "The net amount the VAT of this category is worked out on.",
   "BT-117": "The VAT of this category.",
@@ -144,5 +149,6 @@
   "BG-18": "The payment card the buyer pays with, such as a credit or debit card.",
   "BG-19": "Details showing that the amount is collected by direct debit, such as a SEPA direct debit.",
   "BG-20": "An allowance on the invoice as a whole, not on a single line.",
-  "BG-21": "A charge on the invoice as a whole, not on a single line."
+  "BG-21": "A charge on the invoice as a whole, not on a single line.",
+  "BG-22": "The totals of the whole invoice, from the net amounts of the lines to the amount due."
 }

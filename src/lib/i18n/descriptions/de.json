@@ -103,10 +103,15 @@
   "BT-103": "Der Umsatzsteuersatz des Zuschlags, in Prozent.",
   "BT-104": "Warum der Zuschlag erhoben wird, als Text.",
   "BT-105": "Warum der Zuschlag erhoben wird, als Code. Stehen Code und Text, müssen beide dasselbe sagen.",
-  "BT-106": "Die Summe der Nettobeträge aller Positionen.",
+  "BT-106": "Die Nettobeträge aller Positionen, zusammengezählt.",
+  "BT-107": "Die Summe aller Nachlässe auf die ganze Rechnung, ohne Umsatzsteuer. Nachlässe auf einzelne Positionen stecken schon in deren Nettobeträgen.",
+  "BT-108": "Die Summe aller Zuschläge auf die ganze Rechnung, ohne Umsatzsteuer. Zuschläge auf einzelne Positionen stecken schon in deren Nettobeträgen.",
   "BT-109": "Die Summe der Positionen, abzüglich Nachlässen und zuzüglich Zuschlägen auf die ganze Rechnung, ohne Umsatzsteuer.",
   "BT-110": "Die Umsatzsteuer der ganzen Rechnung.",
+  "BT-111": "Die Umsatzsteuer der ganzen Rechnung in der Währung, in der der Verkäufer sie verbucht, wenn das nicht die Rechnungswährung ist. Sie zählt nicht zu den Summen der Rechnung.",
   "BT-112": "Die Gesamtsumme ohne Umsatzsteuer plus die Umsatzsteuer.",
+  "BT-113": "Was der Käufer schon vorab gezahlt hat. Es wird von der Gesamtsumme mit Umsatzsteuer abgezogen.",
+  "BT-114": "Ein Betrag, um den die Gesamtsumme erhöht oder verringert wird, damit der zu zahlende Betrag gerundet ist.",
   "BT-115": "Was noch zu zahlen ist: die Gesamtsumme mit Umsatzsteuer, abzüglich bereits gezahlter Beträge, zuzüglich eines Rundungsbetrags.",
   "BT-116": "Der Nettobetrag, auf den die Umsatzsteuer dieser Kategorie berechnet wird.",
   "BT-117": "Die Umsatzsteuer dieser Kategorie.",
@@ -144,5 +149,6 @@
   "BG-18": "Die Zahlungskarte, mit der der Käufer bezahlt, etwa eine Kredit- oder Debitkarte.",
   "BG-19": "Angaben dazu, dass der Betrag per Lastschrift eingezogen wird, etwa per SEPA-Lastschrift.",
   "BG-20": "Ein Nachlass, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
-  "BG-21": "Ein Zuschlag, der für die ganze Rechnung gilt und nicht für eine einzelne Position."
+  "BG-21": "Ein Zuschlag, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
+  "BG-22": "Die Summen der ganzen Rechnung, von den Nettobeträgen der Positionen bis zum fälligen Betrag."
 }
