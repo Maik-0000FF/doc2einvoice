@@ -122,7 +122,7 @@ describe('groupName', () => {
 });
 
 describe('description', () => {
-  it('describes a term or a group in the given language, and none it does not describe yet', () => {
+  it('describes a term or a group in the given language, and nothing for any other identifier', () => {
     expect(description('en', 'BT-2')).toBe('The day the invoice was issued.');
     expect(description('de', 'BT-2')).toBe('Der Tag, an dem die Rechnung ausgestellt wurde.');
     expect(description('en', 'BG-2')).toBe(
@@ -132,17 +132,17 @@ describe('description', () => {
     expect(description('en', 'toString')).toBeUndefined();
   });
 
-  // The descriptions come step by step; what is there is a business term or
-  // group, and every language describes the same ones.
-  it.each(LOCALES)('%s describes only terms and groups, the same as every language', (locale) => {
-    const described = Object.keys(DESCRIPTIONS[locale]);
+  // Every business term and group is described in every language, and
+  // nothing else is; a term or group the model adds without a description
+  // fails here (and the type of DESCRIPTIONS fails to compile).
+  it.each(LOCALES)('%s describes every term and group, and nothing else', (locale) => {
+    const expected = [
+      ...Object.keys(TERM_NAMES[DEFAULT_LOCALE]),
+      ...Object.keys(GROUP_NAMES[DEFAULT_LOCALE]),
+    ].sort();
 
-    expect(described).toEqual(Object.keys(DESCRIPTIONS[DEFAULT_LOCALE]));
-    for (const identifier of described) {
-      const named =
-        Object.hasOwn(TERM_NAMES[DEFAULT_LOCALE], identifier) ||
-        Object.hasOwn(GROUP_NAMES[DEFAULT_LOCALE], identifier);
-      expect(named, identifier).toBe(true);
+    expect(Object.keys(DESCRIPTIONS[locale]).sort()).toEqual(expected);
+    for (const identifier of expected) {
       expect(description(locale, identifier)?.trim(), identifier).not.toBe('');
     }
   });
