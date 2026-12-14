@@ -43,7 +43,6 @@ export function isFieldRefusal(message: Message): boolean {
   return (Object.values(REFUSAL) as string[]).includes(message.name);
 }
 
-/** A value of a type that is written as the page prints it. */
 /**
  * What a field sends when it is emptied: no value. The core then holds none at
  * its place, and the field stays shown.
@@ -58,6 +57,7 @@ function emptiedOr(read: FieldForm['read']): FieldForm['read'] {
   return (typed) => (typed.trim() === EMPTIED ? { value: EMPTIED } : read(typed));
 }
 
+/** A value of a type that is written as the page prints it. */
 const AS_IT_IS: FieldForm = {
   show: (value) => value,
   read: emptiedOr((typed) => ({ value: typed })),
