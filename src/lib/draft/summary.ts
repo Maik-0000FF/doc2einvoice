@@ -159,6 +159,8 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.readThere' };
     case 'lawNotHeld':
       return { name: 'draft.edit.refusal.lawNotHeld' };
+    case 'notACountry':
+      return { name: 'draft.edit.refusal.notACountry' };
     case 'internal':
       return { name: 'draft.edit.refusal.internal' };
   }
@@ -234,12 +236,56 @@ export function conversionMessage(draft: InvoiceDraft): Message {
 /** The name of the choice to check no tax law, on the button and in its menu. */
 const NO_CHECK_NAME: MessageKey = 'draft.taxLaw.none';
 
-/** The text that says a law chosen differs from the country found, by where it was found. */
-const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
-  sellerCountry: 'draft.taxLaw.differs',
-  sellerVatIdentifier: 'draft.taxLaw.differsByVat',
-  taxRepresentativeVatIdentifier: 'draft.taxLaw.differsByRepresentative',
+/** What the texts name where values that differ were found, as `{what}`. */
+export const FOUND_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
+  sellerCountry: 'draft.taxLaw.found.sellerCountry',
+  sellerVatIdentifier: 'draft.taxLaw.found.sellerVatIdentifier',
+  taxRepresentativeVatIdentifier: 'draft.taxLaw.found.taxRepresentativeVatIdentifier',
 };
+
+// What the status bar says beside a law chosen by hand that the draft
+// disagrees with: the country found elsewhere, or the seller's country that
+// is no code, which the choice does not mend.
+function chosenMessage(
+  law: TaxLawView,
+  chosen: string,
+  countryName: (code: string) => string,
+  foundName: (found: FoundInView) => string,
+): Message | undefined {
+  const { choice, detected } = law;
+  if (choice.kind !== 'country') {
+    return undefined;
+  }
+  switch (detected.kind) {
+    case 'country':
+      return detected.country === chosen
+        ? undefined
+        : {
+            name: 'draft.taxLaw.chosenDiffers',
+            values: {
+              chosen: countryName(chosen),
+              what: foundName(detected.found),
+              detected: countryName(detected.country),
+            },
+          };
+    case 'notACountry':
+      return {
+        name: 'draft.taxLaw.chosenNotACountry',
+        values: {
+          chosen: countryName(chosen),
+          what: foundName('sellerCountry'),
+          code: detected.code,
+        },
+      };
+    case 'differs':
+      return {
+        name: 'draft.taxLaw.chosenValuesDiffer',
+        values: { chosen: countryName(chosen), what: foundName(detected.found) },
+      };
+    case 'nothing':
+      return undefined;
+  }
+}
 
 /**
  * The text the status bar shows of the tax law of a draft, where there is
@@ -255,10 +301,12 @@ const DIFFERS_KEYS: Readonly<Record<FoundInView, MessageKey>> = {
  * | `DE`                | `DE`       | `DE`, nothing   | none                                 |
  * | `DE`                | `DE`       | `AT`            | `DE` chosen, and where `AT` was found: |
  * |                     |            |                 | the seller's country or a VAT identifier |
- * | `DE`                | `DE`       | `XX`, no code   | none: no country is named            |
+ * | `DE`                | `DE`       | `XX`, no code   | `DE` chosen, `XX` is no country code |
+ * | `DE`                | `DE`       | they differ     | `DE` chosen, and where they differ   |
  * | none: so chosen     | unchecked  | anything        | tax law is not checked               |
  * | none: no country    | automatic  | nothing         | none detected, choose one            |
  * | none: no code       | automatic  | `XX`            | that it is no code, with what stands |
+ * | none: values differ | automatic  | they differ     | that they differ, and where; choose one |
  * | none: not held      | automatic  | `AT`            | that it is not supported, named      |
  * | none: not held      | `AT`       | anything        | the same                             |
  */
@@ -266,19 +314,13 @@ export function taxLawMessage(
   law: TaxLawView,
   countryName: (code: string) => string,
   menuName: string,
+  foundName: (found: FoundInView) => string,
 ): Message | undefined {
   const noCountry: Message = { name: 'draft.taxLaw.noCountry', values: { menu: menuName } };
   const { check, detected } = law;
   switch (check.kind) {
     case 'checked':
-      return law.choice.kind === 'country' &&
-        detected.kind === 'country' &&
-        detected.country !== check.country
-        ? {
-            name: DIFFERS_KEYS[detected.found],
-            values: { chosen: countryName(check.country), detected: countryName(detected.country) },
-          }
-        : undefined;
+      return chosenMessage(law, check.country, countryName, foundName);
     case 'unchecked':
       return { name: 'draft.taxLaw.unchecked' };
     case 'noCountry':
@@ -287,9 +329,39 @@ export function taxLawMessage(
       return detected.kind === 'notACountry'
         ? { name: 'draft.taxLaw.notACountry', values: { code: detected.code } }
         : noCountry;
+    case 'differs':
+      return {
+        name: 'draft.taxLaw.valuesDiffer',
+        values: { what: foundName(check.found), menu: menuName },
+      };
     case 'notHeld':
       return { name: 'draft.taxLaw.notHeld', values: { country: countryName(check.country) } };
   }
+}
+
+/**
+ * What the status bar says of a tax law the draft file chose that this
+ * version does not check yet: it is kept and written back while the draft is
+ * checked automatically, and the user has not seen it chosen.
+ *
+ * | Chosen     | Kept   | Text                                   |
+ * | ---------- | ------ | -------------------------------------- |
+ * | automatic  | `AT`   | the file chooses `AT`, checked automatically |
+ * | automatic, `AT` found and not held | `AT` | none: the status bar says `AT` already |
+ * | automatic  | none   | none                                   |
+ * | anything else | any | none: the choice gave it up            |
+ */
+export function keptMessage(
+  law: TaxLawView,
+  countryName: (code: string) => string,
+): Message | undefined {
+  const { choice, check, kept } = law;
+  // The law found is that country, not held as the kept one is not: the
+  // status bar names it once.
+  const named = check.kind === 'notHeld' && check.country === kept;
+  return choice.kind === 'automatic' && kept !== null && !named
+    ? { name: 'draft.taxLaw.keptChoice', values: { country: countryName(kept) } }
+    : undefined;
 }
 
 /**
@@ -308,6 +380,7 @@ export function taxLawMessage(
 export function representativeMessage(
   law: TaxLawView,
   countryName: (code: string) => string,
+  foundName: (found: FoundInView) => string,
 ): Message | undefined {
   const { choice, detected, seller } = law;
   return choice.kind === 'automatic' &&
@@ -317,25 +390,34 @@ export function representativeMessage(
     seller !== detected.country
     ? {
         name: 'draft.taxLaw.byRepresentative',
-        values: { detected: countryName(detected.country), seller: countryName(seller) },
+        values: {
+          detected: countryName(detected.country),
+          what: foundName(detected.found),
+          sellerWhat: foundName('sellerCountry'),
+          seller: countryName(seller),
+        },
       }
     : undefined;
 }
 
 /**
  * Whether no tax law is checked for a reason the user can mend, so that the
- * status bar asks for it: no country was found, or the country of the seller
- * is no code of one. A law not checked by choice, or one the program does
- * not hold yet, leaves nothing to mend.
+ * status bar asks for it: no country was found, the country of the seller is
+ * no code of one, or values that name the country differ. A law not checked
+ * by choice, or one the program does not hold yet, leaves nothing to mend.
  *
  * | Checked                          | To mend |
  * | -------------------------------- | ------- |
  * | a law                            | no      |
- * | none: no country, no code        | yes     |
+ * | none: no country, no code, values that differ | yes |
  * | none: so chosen, law not held    | no      |
  */
 export function lawToMend(law: TaxLawView): boolean {
-  return law.check.kind === 'noCountry' || law.check.kind === 'notACountry';
+  return (
+    law.check.kind === 'noCountry' ||
+    law.check.kind === 'notACountry' ||
+    law.check.kind === 'differs'
+  );
 }
 
 /**
@@ -365,6 +447,7 @@ const AUTOMATIC_NAMES = {
   notHeld: 'draft.taxLaw.buttonNotHeld',
   notACountry: 'draft.taxLaw.buttonNotACountry',
   noCountry: 'draft.taxLaw.buttonNotDetected',
+  differs: 'draft.taxLaw.buttonDiffers',
 } as const satisfies Record<string, MessageKey>;
 
 // The name of what automatic checks: the country, or what came of it.
@@ -379,6 +462,8 @@ function automaticName(
       return { name: AUTOMATIC_NAMES.notHeld };
     case 'notACountry':
       return { name: AUTOMATIC_NAMES.notACountry };
+    case 'differs':
+      return { name: AUTOMATIC_NAMES.differs };
     case 'noCountry':
     case 'unchecked':
       return { name: AUTOMATIC_NAMES.noCountry };
@@ -416,6 +501,7 @@ export function taxLawNames(
  * | automatic  | `DE`              | `DE`    | Germany       |
  * | automatic  | `AT`              | none    | Not supported |
  * | automatic  | nothing           | none    | Not detected  |
+ * | automatic  | values that differ | none   | Ambiguous     |
  * | automatic  | no code (`XX`)    | none    | No country code |
  * | `DE`       | anything          | `DE`    | Germany       |
  * | unchecked  | anything          | none    | Don't check   |
@@ -469,11 +555,13 @@ export interface TaxLawEntry {
  * | ------------------------ | ------------------------------------ |
  * | `DE`                     | detected: Germany                    |
  * | `Deutschland`, no code   | no country code: the text, as it stands |
+ * | values that differ       | that they differ, and where          |
  * | nothing                  | not detected                         |
  */
 function automaticNote(
   detected: TaxLawView['detected'],
   countryName: (code: string) => string,
+  foundName: (found: FoundInView) => string,
 ): Message {
   switch (detected.kind) {
     case 'country':
@@ -483,6 +571,8 @@ function automaticNote(
       };
     case 'notACountry':
       return { name: 'draft.taxLaw.notACountryNote', values: { code: detected.code } };
+    case 'differs':
+      return { name: 'draft.taxLaw.valuesDifferNote', values: { what: foundName(detected.found) } };
     case 'nothing':
       return { name: 'draft.taxLaw.notDetected' };
   }
@@ -506,12 +596,13 @@ function automaticNote(
 export function taxLawEntries(
   law: TaxLawView,
   countryName: (code: string) => string,
+  foundName: (found: FoundInView) => string,
 ): TaxLawEntry[] {
   const { choice, detected } = law;
   const automatic: TaxLawEntry = {
     choice: { kind: 'automatic' },
     label: { name: 'draft.taxLaw.automatic' },
-    note: automaticNote(detected, countryName),
+    note: automaticNote(detected, countryName, foundName),
     chosen: choice.kind === 'automatic',
     available: true,
     parted: false,

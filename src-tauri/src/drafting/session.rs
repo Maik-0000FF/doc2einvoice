@@ -54,6 +54,9 @@ pub struct Held {
     pub profile: Profile,
     /// The tax law the invoice is checked against, as the user chose it.
     pub tax_law: TaxLawChoice,
+    /// The name of a tax law the draft file chose that this version does not
+    /// know, written back on saving until the user chooses a law.
+    pub tax_law_unread: Option<String>,
     /// How often the draft was changed since it was read: its values, its
     /// profile or its tax law.
     pub revision: u64,
@@ -95,6 +98,7 @@ impl Held {
             added: BTreeSet::new(),
             profile: DEFAULT_PROFILE,
             tax_law: TaxLawChoice::Automatic,
+            tax_law_unread: None,
             revision: FIRST_REVISION,
             saved_as: None,
             saved_revision: FIRST_REVISION,
@@ -140,11 +144,14 @@ impl Held {
     }
 
     /// Checks the draft against the tax law chosen. Returns whether that
-    /// changed it.
+    /// changed it: a choice the draft file named and this version does not
+    /// know is given up by any choice, automatic as well, as the status bar
+    /// names it and the user chose on seeing it.
     pub fn check_by(&mut self, tax_law: TaxLawChoice) -> bool {
-        let changed = self.tax_law != tax_law;
+        let changed = self.tax_law != tax_law || self.tax_law_unread.is_some();
         if changed {
             self.tax_law = tax_law;
+            self.tax_law_unread = None;
             self.count_change();
         }
         changed
@@ -470,7 +477,7 @@ mod tests {
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::{DraftSession, FIRST_REVISION, Held, Reserved};
+    use super::{DraftSession, FIRST_REVISION, Held, Reserved, TaxLawChoice};
     use crate::documents::{DocumentId, normalized};
     use crate::drafting::conversion::DEFAULT_PROFILE;
 
@@ -483,6 +490,19 @@ mod tests {
                 entries: vec![Entry::new(bt::INVOICE_NUMBER, file_name, Origin::Rule)],
             },
         )
+    }
+
+    /// A choice of a later version is kept until the user chooses a law; any
+    /// choice gives it up, automatic as well, as a change.
+    #[test]
+    fn a_choice_gives_up_a_tax_law_this_version_does_not_know() {
+        let mut draft = held("invoice.pdf");
+        assert!(!draft.check_by(TaxLawChoice::Automatic));
+        draft.tax_law_unread = Some("AT".to_owned());
+        assert!(draft.check_by(TaxLawChoice::Automatic));
+        assert_eq!(draft.tax_law_unread, None);
+        assert_eq!(draft.revision, FIRST_REVISION + 1);
+        assert!(!draft.check_by(TaxLawChoice::Automatic));
     }
 
     /// The name of the file of the draft named, as a change sees it.

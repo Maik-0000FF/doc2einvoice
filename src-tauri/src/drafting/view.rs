@@ -26,8 +26,8 @@ use super::conversion::Converted;
 use super::demands::demanded_places;
 use super::edit::{EditError, Slot, discardable};
 use super::legal::{
-    Detected, FoundIn, LawCheck, LegalPlace, TaxLawChoice, detected, law_check, legal_places,
-    listed_countries, offered_places, seller_country,
+    Detected, FoundIn, LawCheck, LegalPlace, TaxLawChoice, country_code, detected, law_check,
+    legal_places, listed_countries, offered_places, seller_country,
 };
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
@@ -279,7 +279,13 @@ impl Asked {
             by_rules: demanded_places(entries, held.profile),
             offered: offered_places(),
             by_law: legal_places(entries, check),
-            law: TaxLawView::of(held.tax_law, &found, check, seller_country(entries)),
+            law: TaxLawView::of(
+                held.tax_law,
+                &found,
+                check,
+                seller_country(entries),
+                held.tax_law_unread.as_deref().and_then(country_code),
+            ),
         }
     }
 
@@ -897,6 +903,8 @@ pub enum EditRefusal {
     /// The tax law chosen is that of a country whose law the program does
     /// not hold.
     LawNotHeld,
+    /// The tax law chosen names no code of a country.
+    NotACountry,
     /// The change failed for a reason that lies in the program: the work
     /// ended without an answer.
     Internal,
@@ -1073,6 +1081,11 @@ pub struct TaxLawView {
     /// The code of the seller's country (BT-40), where one stands: said
     /// beside a law found elsewhere, such as by the tax representative.
     pub seller: Option<String>,
+    /// The code of a tax law the draft file chose that this version does not
+    /// know, in capitals: kept as the file wrote it and written back while the
+    /// draft is checked automatically, and said, as the user has not seen it
+    /// chosen.
+    pub kept: Option<String>,
     /// Which law is checked, or why none is.
     pub check: LawCheckView,
     /// Which law choosing automatic checks, or why none: what the interface
@@ -1093,6 +1106,7 @@ impl Default for TaxLawView {
             &Detected::Nothing,
             LawCheck::NoCountry,
             None,
+            None,
         )
     }
 }
@@ -1103,11 +1117,13 @@ impl TaxLawView {
         detected: &Detected,
         check: LawCheck,
         seller: Option<&str>,
+        kept: Option<&str>,
     ) -> Self {
         Self {
             choice: choice.into(),
             detected: detected.into(),
             seller: seller.map(str::to_owned),
+            kept: kept.map(str::to_owned),
             check: check.into(),
             automatic: law_check(TaxLawChoice::Automatic, detected).into(),
             countries: listed_countries()
@@ -1138,14 +1154,29 @@ pub enum TaxLawChoiceView {
 }
 
 impl TaxLawChoiceView {
-    /// The choice this names; none for a country whose law the program does
-    /// not hold, which cannot be chosen.
-    #[must_use]
-    pub fn chosen(&self) -> Option<TaxLawChoice> {
+    /// The choice this names, or why it cannot be chosen.
+    ///
+    /// | Named                        | Chosen                          |
+    /// |------------------------------|---------------------------------|
+    /// | automatic, unchecked         | that                            |
+    /// | `DE`, ` de `                 | the law of Germany              |
+    /// | `AT`                         | refused: its law is not held    |
+    /// | `XX`, empty, `Deutschland`   | refused: no code of a country   |
+    ///
+    /// # Errors
+    ///
+    /// The refusal that says why the country named cannot be chosen.
+    pub fn chosen(&self) -> Result<TaxLawChoice, EditRefusal> {
         match self {
-            Self::Automatic => Some(TaxLawChoice::Automatic),
-            Self::Country { country } => TaxLawChoice::country(country),
-            Self::Unchecked => Some(TaxLawChoice::Unchecked),
+            Self::Automatic => Ok(TaxLawChoice::Automatic),
+            Self::Country { country } => TaxLawChoice::country(country).ok_or_else(|| {
+                if country_code(country).is_some() {
+                    EditRefusal::LawNotHeld
+                } else {
+                    EditRefusal::NotACountry
+                }
+            }),
+            Self::Unchecked => Ok(TaxLawChoice::Unchecked),
         }
     }
 }
@@ -1181,6 +1212,12 @@ pub enum DetectedView {
         /// What stands there.
         code: String,
     },
+    /// Nothing before it names a country, and the term found there holds
+    /// values that differ.
+    Differs {
+        /// Where the values differ.
+        found: FoundInView,
+    },
     /// Nothing names a country.
     Nothing,
 }
@@ -1193,6 +1230,9 @@ impl From<&Detected> for DetectedView {
                 found: (*found).into(),
             },
             Detected::NotACountry(code) => Self::NotACountry { code: code.clone() },
+            Detected::Differs(found) => Self::Differs {
+                found: (*found).into(),
+            },
             Detected::Nothing => Self::Nothing,
         }
     }
@@ -1239,6 +1279,12 @@ pub enum LawCheckView {
     /// Chosen automatically, and the country of the seller is no code of a
     /// country.
     NotACountry,
+    /// Chosen automatically, and a term that names the country holds values
+    /// that differ.
+    Differs {
+        /// Where the values differ.
+        found: FoundInView,
+    },
     /// The program does not hold the law of the country chosen or found.
     NotHeld {
         /// The code of the country.
@@ -1255,6 +1301,9 @@ impl From<LawCheck> for LawCheckView {
             LawCheck::Unchecked => Self::Unchecked,
             LawCheck::NoCountry => Self::NoCountry,
             LawCheck::NotACountry => Self::NotACountry,
+            LawCheck::Differs(found) => Self::Differs {
+                found: found.into(),
+            },
             LawCheck::NotHeld(country) => Self::NotHeld {
                 country: country.to_owned(),
             },
@@ -1933,6 +1982,32 @@ mod tests {
                 at(&failed).map(|(_, problems)| problems),
                 Some(vec![ProblemKindView::MissingByLaw]),
                 "BT-{term}"
+            );
+        }
+    }
+
+    // The table of TaxLawChoiceView::chosen, row by row.
+    #[test]
+    fn a_tax_law_named_is_chosen_or_refused_as_its_table_says() {
+        let country = |code: &str| TaxLawChoiceView::Country {
+            country: code.to_owned(),
+        };
+        assert_eq!(
+            TaxLawChoiceView::Automatic.chosen(),
+            Ok(TaxLawChoice::Automatic)
+        );
+        assert_eq!(
+            TaxLawChoiceView::Unchecked.chosen(),
+            Ok(TaxLawChoice::Unchecked)
+        );
+        assert_eq!(country("DE").chosen(), Ok(TaxLawChoice::Country("DE")));
+        assert_eq!(country(" de ").chosen(), Ok(TaxLawChoice::Country("DE")));
+        assert_eq!(country("AT").chosen(), Err(EditRefusal::LawNotHeld));
+        for code in ["XX", "", "Deutschland"] {
+            assert_eq!(
+                country(code).chosen(),
+                Err(EditRefusal::NotACountry),
+                "{code}"
             );
         }
     }

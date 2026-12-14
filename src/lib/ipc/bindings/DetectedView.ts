@@ -17,4 +17,8 @@ found: FoundInView, } | { "kind": "notACountry",
 /**
  * What stands there.
  */
-code: string, } | { "kind": "nothing" };
+code: string, } | { "kind": "differs", 
+/**
+ * Where the values differ.
+ */
+found: FoundInView, } | { "kind": "nothing" };

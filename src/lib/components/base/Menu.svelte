@@ -349,12 +349,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if opensAt !== undefined}
     <!-- A context menu: opened from outside, no button. -->
   {:else if compact}
+    <!-- An icon alone: its name says what the menu is for, and the value of
+         a setting where it shows one, in its hint as well; it looks on and
+         is disabled as the full form is. -->
     <Button
       bind:this={button}
       {icon}
-      {label}
-      hint={hint ?? label}
+      label={name ?? label}
+      hint={hint ?? name ?? label}
       {badge}
+      {on}
+      {disabled}
       menu={{ id: menuId, open }}
       onclick={toggle}
     />

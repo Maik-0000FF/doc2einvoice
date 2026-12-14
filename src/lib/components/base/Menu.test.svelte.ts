@@ -302,6 +302,29 @@ describe('Menu with entries to tick', () => {
 });
 
 describe('Menu that shows a value', () => {
+  it('names a compact button by its value and shows it on, as the full form does', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const compact = mount(Menu<string>, {
+      target: host,
+      props: {
+        label: 'Tax law',
+        name: 'Tax law: Germany',
+        on: true,
+        compact: true,
+        entries: [{ kind: 'item', id: 'auto', label: 'Automatic', disabled: false }],
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+    const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(button?.getAttribute('aria-label')).toBe('Tax law: Germany');
+    expect(button?.dataset['on']).toBe('true');
+    expect(button?.disabled).toBe(false);
+    void unmount(compact);
+    host.remove();
+  });
+
   it('holds every text it may show, hidden but the one shown, so that it keeps its width', () => {
     const host = document.createElement('div');
     document.body.append(host);
