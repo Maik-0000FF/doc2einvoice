@@ -14,7 +14,7 @@
   "BT-14": "Die Nummer, unter der der Verkäufer den Auftrag führt.",
   "BT-15": "Die Kennung der Meldung, mit der der Käufer den Eingang der Ware bestätigt hat.",
   "BT-16": "Die Kennung der Mitteilung, mit der der Verkäufer die Lieferung angekündigt hat.",
-  "BT-17": "Die Kennung des Vergabeverfahrens, in dem der Auftrag vergeben wurde, also einer Ausschreibung oder eines Loses.",
+  "BT-17": "Die Kennung der Ausschreibung, aus der der Auftrag stammt, oder des Loses darin.",
   "BT-18": "Die Kennung dessen, wofür abgerechnet wird, etwa ein Abonnement, ein Anschluss, ein Zähler oder ein Fahrzeug.",
   "BT-19": "Die Stelle in der Buchhaltung des Käufers, auf die die Rechnung zu buchen ist, etwa ein Konto oder eine Kostenstelle.",
   "BT-20": "Die Bedingungen, zu denen der Betrag zu zahlen ist, als Text, etwa Skonto, Teilzahlungen oder Verzugszinsen.",

@@ -14,7 +14,7 @@
   "BT-14": "The number under which the seller keeps the sales order.",
   "BT-15": "The identifier of the notice in which the buyer confirmed receiving the goods.",
   "BT-16": "The identifier of the notice in which the seller announced the delivery.",
-  "BT-17": "The identifier of the award procedure the order came from, that is a tender or a lot.",
+  "BT-17": "The identifier of the tender, or of the lot within it, the order came from.",
   "BT-18": "The identifier of what is invoiced for, such as a subscription, a connection, a meter or a vehicle.",
   "BT-19": "Where the invoice is to be booked in the buyer's accounts, such as an account or a cost centre.",
   "BT-20": "The terms on which the amount is to be paid, as text, such as a cash discount, instalments or interest on late payment.",
