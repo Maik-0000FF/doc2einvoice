@@ -79,6 +79,7 @@
 mod build;
 mod form;
 mod reader;
+mod sign;
 
 use rust_decimal::Decimal;
 
