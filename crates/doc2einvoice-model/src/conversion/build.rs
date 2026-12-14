@@ -16,6 +16,7 @@ use super::reader::{Found, Reader};
 use super::{Adjustment, AdjustmentReason, InvoiceProfile, Problem, ProblemKind, Subject};
 use crate::delivery::{DeliveryInformation, Period};
 use crate::draft::{Entry, Occurrence};
+use crate::examples::CodeList;
 use crate::invoice::{
     Invoice, InvoiceNote, PrecedingInvoice, ProcessControl, SupportingDocument, VatPoint,
 };
@@ -92,6 +93,8 @@ struct DocumentAdjustmentTerms {
     vat_rate: u16,
     reason: u16,
     reason_code: u16,
+    /// How the code of the reason is read: from the list of its kind.
+    reason_codes: Reading<Code>,
 }
 
 const ALLOWANCE: DocumentAdjustmentTerms = DocumentAdjustmentTerms {
@@ -102,6 +105,7 @@ const ALLOWANCE: DocumentAdjustmentTerms = DocumentAdjustmentTerms {
     vat_rate: bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE,
     reason: bt::DOCUMENT_LEVEL_ALLOWANCE_REASON,
     reason_code: bt::DOCUMENT_LEVEL_ALLOWANCE_REASON_CODE,
+    reason_codes: ALLOWANCE_REASON,
 };
 const CHARGE: DocumentAdjustmentTerms = DocumentAdjustmentTerms {
     amount: bt::DOCUMENT_LEVEL_CHARGE_AMOUNT,
@@ -111,6 +115,7 @@ const CHARGE: DocumentAdjustmentTerms = DocumentAdjustmentTerms {
     vat_rate: bt::DOCUMENT_LEVEL_CHARGE_VAT_RATE,
     reason: bt::DOCUMENT_LEVEL_CHARGE_REASON,
     reason_code: bt::DOCUMENT_LEVEL_CHARGE_REASON_CODE,
+    reason_codes: CHARGE_REASON,
 };
 
 /// The business terms of an allowance or a charge on an invoice line.
@@ -120,6 +125,8 @@ struct LineAdjustmentTerms {
     percentage: u16,
     reason: u16,
     reason_code: u16,
+    /// How the code of the reason is read: from the list of its kind.
+    reason_codes: Reading<Code>,
 }
 
 const LINE_ALLOWANCE: LineAdjustmentTerms = LineAdjustmentTerms {
@@ -128,6 +135,7 @@ const LINE_ALLOWANCE: LineAdjustmentTerms = LineAdjustmentTerms {
     percentage: bt::INVOICE_LINE_ALLOWANCE_PERCENTAGE,
     reason: bt::INVOICE_LINE_ALLOWANCE_REASON,
     reason_code: bt::INVOICE_LINE_ALLOWANCE_REASON_CODE,
+    reason_codes: ALLOWANCE_REASON,
 };
 const LINE_CHARGE: LineAdjustmentTerms = LineAdjustmentTerms {
     amount: bt::INVOICE_LINE_CHARGE_AMOUNT,
@@ -135,6 +143,7 @@ const LINE_CHARGE: LineAdjustmentTerms = LineAdjustmentTerms {
     percentage: bt::INVOICE_LINE_CHARGE_PERCENTAGE,
     reason: bt::INVOICE_LINE_CHARGE_REASON,
     reason_code: bt::INVOICE_LINE_CHARGE_REASON_CODE,
+    reason_codes: CHARGE_REASON,
 };
 
 /// A value that stands beside no scheme, as its text.
@@ -145,6 +154,15 @@ fn plain(entry: &Entry) -> Result<String, ProblemKind> {
 
 fn code(entry: &Entry) -> Result<Code, ProblemKind> {
     plain(entry).map(Code)
+}
+
+/// A code of a closed list, as the list writes it: the rule of the list
+/// takes it with spaces around it, and a reason of an exemption in other
+/// letters ([`CodeList::code_of`]).
+fn listed(entry: &Entry, list: CodeList) -> Result<Code, ProblemKind> {
+    list.code_of(&plain(entry)?)
+        .map(|code| Code(code.to_owned()))
+        .ok_or(ProblemKind::UnknownCode)
 }
 
 fn identifier(entry: &Entry) -> Result<Identifier, ProblemKind> {
@@ -232,6 +250,30 @@ const CODE: Reading<Code> = Reading {
     form: ValueForm::Code,
     parse: code,
 };
+const VAT_POINT_DATE: Reading<Code> = Reading {
+    form: ValueForm::Listed(CodeList::VatPointDate),
+    parse: |entry| listed(entry, CodeList::VatPointDate),
+};
+const NOTE_SUBJECT: Reading<Code> = Reading {
+    form: ValueForm::Listed(CodeList::NoteSubject),
+    parse: |entry| listed(entry, CodeList::NoteSubject),
+};
+const PAYMENT_MEANS: Reading<Code> = Reading {
+    form: ValueForm::Listed(CodeList::PaymentMeans),
+    parse: |entry| listed(entry, CodeList::PaymentMeans),
+};
+const ALLOWANCE_REASON: Reading<Code> = Reading {
+    form: ValueForm::Listed(CodeList::AllowanceReason),
+    parse: |entry| listed(entry, CodeList::AllowanceReason),
+};
+const CHARGE_REASON: Reading<Code> = Reading {
+    form: ValueForm::Listed(CodeList::ChargeReason),
+    parse: |entry| listed(entry, CodeList::ChargeReason),
+};
+const VAT_EXEMPTION_REASON: Reading<Code> = Reading {
+    form: ValueForm::Listed(CodeList::VatExemptionReason),
+    parse: |entry| listed(entry, CodeList::VatExemptionReason),
+};
 const IDENTIFIER: Reading<Identifier> = Reading {
     form: ValueForm::Identifier,
     parse: identifier,
@@ -312,6 +354,7 @@ impl ValueForm {
         match self {
             Self::Text => plain(entry).map(drop),
             Self::Code => code(entry).map(drop),
+            Self::Listed(list) => listed(entry, list).map(drop),
             Self::Identifier => identifier(entry).map(drop),
             Self::OptionalScheme => optional_scheme(entry).map(drop),
             Self::RequiredScheme => required_scheme(entry).map(drop),
@@ -355,7 +398,12 @@ impl ValueForm {
 /// | percentage                              | `19`, `7.5`                   | taken                      |
 /// | currency, country, VAT category         | `EUR`, `DE`, `S`              | taken                      |
 /// | currency, country, VAT category         | `EURO`, `Deutschland`, `X`    | unknown code               |
-/// | code without a list yet                 | `999`                         | taken                      |
+/// | code of no closed list (BT-3, BT-130)   | `999`                         | taken                      |
+/// | code of a closed list (BT-81)           | `58`, ` 58 `                  | taken, as the rule takes it |
+/// | code of a closed list (BT-81)           | `999`, `5 8`                  | unknown code               |
+/// | reason of an exemption (BT-121)         | `vatex-eu-ae`                 | taken: its rule ignores case |
+/// | reason of a charge (BT-105)             | `fc`                          | unknown code: its rule compares the letters as they are |
+/// | date VAT is due on (BT-8)               | `29`, a code of the CII syntax | unknown code: a draft holds the codes of the model |
 /// | identifier without a scheme             | beside a scheme               | scheme not allowed         |
 /// | identifier, scheme required             | beside none                   | scheme missing             |
 /// | identifier, scheme required             | beside a scheme with a version | scheme version not allowed |
@@ -1019,7 +1067,7 @@ impl<'a> Builder<'a> {
     /// When VAT becomes accountable: the day or its code, never both.
     fn vat_point(&mut self) -> Option<VatPoint> {
         let date = self.optional(bt::VALUE_ADDED_TAX_POINT_DATE, &[], DATE);
-        let code = self.optional(bt::VALUE_ADDED_TAX_POINT_DATE_CODE, &[], CODE);
+        let code = self.optional(bt::VALUE_ADDED_TAX_POINT_DATE_CODE, &[], VAT_POINT_DATE);
         match (date, code) {
             (Some(_), Some(_)) => {
                 self.note(
@@ -1039,7 +1087,7 @@ impl<'a> Builder<'a> {
         let mut notes = Vec::new();
         for index in self.reader.occurrences(bg::NOTE, &[]) {
             let within = deeper(&[], bg::NOTE, index);
-            let subject_code = self.optional(bt::INVOICE_NOTE_SUBJECT_CODE, &within, CODE);
+            let subject_code = self.optional(bt::INVOICE_NOTE_SUBJECT_CODE, &within, NOTE_SUBJECT);
             let text = self.required(bt::INVOICE_NOTE, &within, TEXT);
             notes.extend(text.map(|text| InvoiceNote { subject_code, text }));
         }
@@ -1312,7 +1360,7 @@ impl<'a> Builder<'a> {
 
     fn payment_instructions(&mut self) -> Part<PaymentInstructions> {
         self.group(bg::PAYMENT, &[], |builder| {
-            let means_code = builder.required(bt::PAYMENT_MEANS_TYPE_CODE, &[], CODE);
+            let means_code = builder.required(bt::PAYMENT_MEANS_TYPE_CODE, &[], PAYMENT_MEANS);
             let means_text = builder.optional(bt::PAYMENT_MEANS_TEXT, &[], TEXT);
             let remittance_information = builder.optional(bt::REMITTANCE_INFORMATION, &[], TEXT);
             let credit_transfers = builder.credit_transfers();
@@ -1398,7 +1446,7 @@ impl<'a> Builder<'a> {
             let category = self.required(terms.vat_category, &within, VAT_CATEGORY);
             let vat_rate = self.optional(terms.vat_rate, &within, PERCENTAGE);
             let reason = self.optional(terms.reason, &within, TEXT);
-            let reason_code = self.optional(terms.reason_code, &within, CODE);
+            let reason_code = self.optional(terms.reason_code, &within, terms.reason_codes);
             if let (Some(amount), Some(vat_category)) = (amount, category) {
                 adjustments.push(DocumentAdjustment {
                     amount,
@@ -1490,7 +1538,8 @@ impl<'a> Builder<'a> {
             let category = self.required(bt::VAT_CATEGORY_CODE, &within, VAT_CATEGORY);
             let rate = self.optional(bt::VAT_CATEGORY_RATE, &within, PERCENTAGE);
             let exemption_reason = self.optional(bt::VAT_EXEMPTION_REASON_TEXT, &within, TEXT);
-            let exemption_reason_code = self.optional(bt::VAT_EXEMPTION_REASON_CODE, &within, CODE);
+            let exemption_reason_code =
+                self.optional(bt::VAT_EXEMPTION_REASON_CODE, &within, VAT_EXEMPTION_REASON);
             rows.push(match (taxable_amount, tax_amount, category) {
                 (Some(taxable_amount), Some(tax_amount), Some(category)) => Some(VatBreakdown {
                     taxable_amount,
@@ -1545,7 +1594,7 @@ impl<'a> Builder<'a> {
             let base_amount = self.amount(terms.base_amount, &within, false);
             let rate = self.optional(terms.percentage, &within, PERCENTAGE);
             let reason = self.optional(terms.reason, &within, TEXT);
-            let reason_code = self.optional(terms.reason_code, &within, CODE);
+            let reason_code = self.optional(terms.reason_code, &within, terms.reason_codes);
             adjustments.extend(amount.map(|amount| LineAdjustment {
                 amount,
                 base_amount,

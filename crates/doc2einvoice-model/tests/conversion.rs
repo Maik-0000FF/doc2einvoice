@@ -9,8 +9,8 @@ use std::str::FromStr;
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice,
     InvoiceProfile, LAST_TERM, Occurrence, Origin, Problem, ProblemKind, Quantity, Scheme, Subject,
-    TERMS, UNASSIGNED_TERMS, UnitPriceAmount, VatPoint, bg, bt, invoice_from_draft,
-    repeatable_groups,
+    TERMS, UNASSIGNED_TERMS, UnitPriceAmount, ValueForm, VatPoint, bg, bt, invoice_from_draft,
+    repeatable_groups, term_form,
 };
 use doc2einvoice_validation::Profile;
 use rust_decimal::Decimal;
@@ -308,7 +308,11 @@ fn readable(term: u16, data_type: DataType) -> &'static str {
         (_, DataType::Percentage) => "19",
         (_, DataType::Quantity) => "1",
         (_, DataType::UnitPriceAmount) => "10",
-        (_, _) => "Value",
+        // A code of a closed list: the example the model gives for the list.
+        (_, _) => match term_form(term) {
+            Some(ValueForm::Listed(list)) => list.example(),
+            _ => "Value",
+        },
     }
 }
 
@@ -2053,7 +2057,31 @@ fn a_day_a_number_and_a_code_are_checked_as_the_conversion_reads_them() {
             Some(ProblemKind::UnknownCode),
         ),
         (bt::VAT_CATEGORY_CODE, "X", Some(ProblemKind::UnknownCode)),
-        (bt::PAYMENT_MEANS_TYPE_CODE, "999", None),
+        (bt::INVOICE_TYPE_CODE, "999", None),
+        (bt::PAYMENT_MEANS_TYPE_CODE, "58", None),
+        (bt::PAYMENT_MEANS_TYPE_CODE, " 58 ", None),
+        (
+            bt::PAYMENT_MEANS_TYPE_CODE,
+            "999",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (
+            bt::PAYMENT_MEANS_TYPE_CODE,
+            "5 8",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (bt::VAT_EXEMPTION_REASON_CODE, "vatex-eu-ae", None),
+        (
+            bt::DOCUMENT_LEVEL_CHARGE_REASON_CODE,
+            "fc",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (bt::VALUE_ADDED_TAX_POINT_DATE_CODE, "3", None),
+        (
+            bt::VALUE_ADDED_TAX_POINT_DATE_CODE,
+            "29",
+            Some(ProblemKind::UnknownCode),
+        ),
     ];
     for (number, text, expected) in rows {
         assert_eq!(

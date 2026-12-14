@@ -96,5 +96,71 @@
     "MON": "Monat",
     "ANN": "Jahr",
     "KWH": "Kilowattstunde"
+  },
+  "vatPointDate": {
+    "3": "Ausstellungsdatum der Rechnung",
+    "35": "Tatsächliches Lieferdatum",
+    "432": "Zahlungsdatum"
+  },
+  "noteSubject": {
+    "AAB": "Zahlungsbedingungen",
+    "AAI": "Allgemeine Angaben",
+    "ABL": "Behördliche Angaben",
+    "PMT": "Zahlungsangaben",
+    "REG": "Angaben für eine Aufsichtsbehörde",
+    "SUR": "Anmerkungen des Lieferanten",
+    "TXD": "Steuerliche Erklärung"
+  },
+  "paymentMeans": {
+    "1": "Nicht festgelegt",
+    "10": "Barzahlung",
+    "30": "Überweisung",
+    "42": "Zahlung auf ein Bankkonto",
+    "48": "Bankkarte",
+    "49": "Lastschrift",
+    "57": "Vorab vereinbart",
+    "58": "SEPA-Überweisung",
+    "59": "SEPA-Lastschrift",
+    "97": "Verrechnung zwischen den Parteien"
+  },
+  "allowanceReason": {
+    "41": "Bonus für vorzeitige Fertigstellung",
+    "42": "Sonstiger Bonus",
+    "60": "Herstellerrabatt für Verbraucher",
+    "62": "Wegen Militärstatus",
+    "63": "Wegen eines Arbeitsunfalls",
+    "64": "Sondervereinbarung",
+    "65": "Nachlass wegen eines Produktionsfehlers",
+    "66": "Nachlass für eine neue Verkaufsstelle",
+    "67": "Nachlass auf Muster",
+    "68": "Nachlass zum Auslauf eines Sortiments",
+    "70": "Nachlass nach Incoterm",
+    "71": "Nachlass für eine erreichte Verkaufsschwelle",
+    "88": "Materialzuschlag oder -abzug",
+    "95": "Rabatt",
+    "100": "Sonderrabatt",
+    "102": "Langfristig fester Rabatt",
+    "103": "Befristeter Rabatt",
+    "104": "Standardrabatt",
+    "105": "Jahresumsatzrabatt"
+  },
+  "chargeReason": {
+    "ADR": "Sonstige Leistungen",
+    "FC": "Fracht",
+    "FI": "Finanzierung",
+    "LA": "Etikettierung",
+    "PC": "Verpackung",
+    "SAA": "Versand und Bearbeitung",
+    "ZZZ": "Zwischen den Parteien vereinbart"
+  },
+  "vatExemptionReason": {
+    "VATEX-EU-132": "Steuerfrei nach Artikel 132 MwStSystRL: dem Gemeinwohl dienende Tätigkeiten",
+    "VATEX-EU-143": "Steuerfrei nach Artikel 143 MwStSystRL: Einfuhr",
+    "VATEX-EU-148": "Steuerfrei nach Artikel 148 MwStSystRL: internationaler Verkehr",
+    "VATEX-EU-151": "Steuerfrei nach Artikel 151 MwStSystRL: den Ausfuhren gleichgestellte Umsätze",
+    "VATEX-EU-G": "Ausfuhr aus der EU",
+    "VATEX-EU-O": "Nicht steuerbar",
+    "VATEX-EU-IC": "Innergemeinschaftliche Lieferung",
+    "VATEX-EU-AE": "Umkehr der Steuerschuld"
   }
 }

@@ -1674,10 +1674,14 @@ mod tests {
     use std::io;
 
     use doc2einvoice_model::{
-        Adjustment, AdjustmentReason, COMMON_CURRENCY_CODES, COMMON_UNIT_CODES, COUNTRY_CODES,
-        CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry, GROUPS, ICD_CODES,
-        INVOICE_TYPE_CODES, Location, Occurrence, Origin, Problem, ProblemKind, Scheme, SchemeList,
-        Subject, TERMS, UNIT_CODES, VatCategory, bg, bt, code_list, example_of, scheme_of,
+        ALLOWANCE_REASON_CODES, Adjustment, AdjustmentReason, CHARGE_REASON_CODES,
+        COMMON_CHARGE_REASON_CODES, COMMON_CURRENCY_CODES, COMMON_NOTE_SUBJECT_CODES,
+        COMMON_PAYMENT_MEANS_CODES, COMMON_UNIT_CODES, COMMON_VAT_EXEMPTION_REASON_CODES,
+        COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry, GROUPS,
+        ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence, Origin,
+        PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS, UNIT_CODES,
+        VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt, code_list,
+        example_of, scheme_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -2521,6 +2525,12 @@ mod tests {
             CodeList::Country => "country",
             CodeList::VatCategory => "vatCategory",
             CodeList::Unit => "unit",
+            CodeList::VatPointDate => "vatPointDate",
+            CodeList::NoteSubject => "noteSubject",
+            CodeList::PaymentMeans => "paymentMeans",
+            CodeList::AllowanceReason => "allowanceReason",
+            CodeList::ChargeReason => "chargeReason",
+            CodeList::VatExemptionReason => "vatExemptionReason",
         }
     }
 
@@ -2629,7 +2639,9 @@ mod tests {
 
     /// The file that lists the codes the interface names, by the name of
     /// their list: the kinds of invoice the standard allows, the VAT
-    /// categories, and the common units. The interface keeps a name for each
+    /// categories, the dates VAT becomes due on, the reasons for an
+    /// allowance, and the common units, subjects of notes, means of payment,
+    /// reasons for a charge and reasons for an exemption. The interface keeps a name for each
     /// in every language, and its tests hold the names to this file, so that
     /// a code the model gains or loses does not go unnoticed.
     const NAMED_CODES_FILE: &str = "named-codes.json";
@@ -2641,7 +2653,7 @@ mod tests {
     const SYSTEM_NAMED_CODES_FILE: &str = "system-named-codes.json";
 
     /// The codes the interface names, by the name of their list.
-    fn named_codes() -> [(CodeList, Vec<&'static str>); 3] {
+    fn named_codes() -> [(CodeList, Vec<&'static str>); 9] {
         [
             (CodeList::InvoiceType, INVOICE_TYPE_CODES.to_vec()),
             (
@@ -2652,6 +2664,15 @@ mod tests {
                     .collect(),
             ),
             (CodeList::Unit, COMMON_UNIT_CODES.to_vec()),
+            (CodeList::VatPointDate, VAT_POINT_DATE_CODES.to_vec()),
+            (CodeList::NoteSubject, COMMON_NOTE_SUBJECT_CODES.to_vec()),
+            (CodeList::PaymentMeans, COMMON_PAYMENT_MEANS_CODES.to_vec()),
+            (CodeList::AllowanceReason, ALLOWANCE_REASON_CODES.to_vec()),
+            (CodeList::ChargeReason, COMMON_CHARGE_REASON_CODES.to_vec()),
+            (
+                CodeList::VatExemptionReason,
+                COMMON_VAT_EXEMPTION_REASON_CODES.to_vec(),
+            ),
         ]
     }
 
@@ -2716,6 +2737,15 @@ mod tests {
                         .collect(),
                 ),
                 (CodeList::Unit, UNIT_CODES.to_vec()),
+                (CodeList::VatPointDate, VAT_POINT_DATE_CODES.to_vec()),
+                (CodeList::NoteSubject, NOTE_SUBJECT_CODES.to_vec()),
+                (CodeList::PaymentMeans, PAYMENT_MEANS_CODES.to_vec()),
+                (CodeList::AllowanceReason, ALLOWANCE_REASON_CODES.to_vec()),
+                (CodeList::ChargeReason, CHARGE_REASON_CODES.to_vec()),
+                (
+                    CodeList::VatExemptionReason,
+                    VAT_EXEMPTION_REASON_CODES.to_vec(),
+                ),
             ],
         )
     }

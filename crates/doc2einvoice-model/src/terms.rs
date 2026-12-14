@@ -7,6 +7,7 @@
 //! page take them from here.
 
 use crate::draft::Occurrence;
+use crate::examples::CodeList;
 use crate::numbers::{LAST_GROUP, bg, bt};
 
 /// What the identifier of a business term starts with, as in `BT-27`.
@@ -25,6 +26,9 @@ pub enum ValueForm {
     Text,
     /// A code, beside no scheme; whether its list holds it is not asked.
     Code,
+    /// A code of a closed list, beside no scheme, with spaces around it
+    /// allowed, as the rule of the list allows them.
+    Listed(CodeList),
     /// An identifier, beside no scheme.
     Identifier,
     /// An identifier, beside a scheme or none.
@@ -171,7 +175,7 @@ pub const TERMS: [Term; 164] = [
         "Value added tax point date code",
         DataType::Code,
         None,
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::VatPointDate),
     ),
     term(
         bt::PAYMENT_DUE_DATE,
@@ -262,7 +266,7 @@ pub const TERMS: [Term; 164] = [
         "Invoice note subject code",
         DataType::Code,
         Some(bg::NOTE),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::NoteSubject),
     ),
     term(
         bt::INVOICE_NOTE,
@@ -682,7 +686,7 @@ pub const TERMS: [Term; 164] = [
         "Payment means type code",
         DataType::Code,
         Some(bg::PAYMENT),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::PaymentMeans),
     ),
     term(
         bt::PAYMENT_MEANS_TEXT,
@@ -801,7 +805,7 @@ pub const TERMS: [Term; 164] = [
         "Document level allowance reason code",
         DataType::Code,
         Some(bg::ALLOWANCE),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::AllowanceReason),
     ),
     term(
         bt::DOCUMENT_LEVEL_CHARGE_AMOUNT,
@@ -850,7 +854,7 @@ pub const TERMS: [Term; 164] = [
         "Document level charge reason code",
         DataType::Code,
         Some(bg::CHARGE),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::ChargeReason),
     ),
     term(
         bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
@@ -962,7 +966,7 @@ pub const TERMS: [Term; 164] = [
         "VAT exemption reason code",
         DataType::Code,
         Some(bg::VAT_BREAKDOWN),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::VatExemptionReason),
     ),
     term(
         bt::SUPPORTING_DOCUMENT_REFERENCE,
@@ -1095,7 +1099,7 @@ pub const TERMS: [Term; 164] = [
         "Invoice line allowance reason code",
         DataType::Code,
         Some(bg::LINE_ALLOWANCE),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::AllowanceReason),
     ),
     term(
         bt::INVOICE_LINE_CHARGE_AMOUNT,
@@ -1130,7 +1134,7 @@ pub const TERMS: [Term; 164] = [
         "Invoice line charge reason code",
         DataType::Code,
         Some(bg::LINE_CHARGE),
-        ValueForm::Code,
+        ValueForm::Listed(CodeList::ChargeReason),
     ),
     term(
         bt::ITEM_NET_PRICE,
