@@ -144,6 +144,11 @@ pub enum Detected {
 /// writes `XI`, which stays `XI` as at the country of the seller. Spain gives
 /// `X9999999X` with first and last not both digits, written here as the two
 /// structures that allows.
+///
+/// The structures are © European Union, licensed under CC BY 4.0
+/// (<https://creativecommons.org/licenses/by/4.0/>), as published at
+/// <https://ec.europa.eu/taxation_customs/vies/>. Changed: gathered into this
+/// table without white space, and the structure of Spain written as two.
 const VAT_PREFIXES: [(&str, &str, &[&str]); 28] = [
     ("AT", "AT", &["U99999999"]),
     ("BE", "BE", &["0999999999", "1999999999"]),
