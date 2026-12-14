@@ -153,15 +153,16 @@ The specifications and rule sets this project works against:
   (ISO 19005-3)
 
 The text of the standard EN 16931 itself is not part of this repository.
-The program implements the semantic data model of EN 16931-1:2017. The English
-names and the structure of its business terms and groups are reproduced with
-the permission of CEN and the relevant member national standardisation bodies
-as copyright owners, under the licence agreement between the European
-Commission and CEN of 18 December 2018. CEN and the national standardisation
-bodies bear no liability from the use of the content of the standard and its
-implementation in this program, and give no warranties, expressed or implied,
-for any purpose of it. Only the official text of the standard, available from
-the national standardisation bodies, is authoritative.
+The program implements the semantic data model of EN 16931-1:2017+A1:2019. The
+English names and the structure of its business terms and groups are
+reproduced with the permission of CEN and the relevant member national
+standardisation bodies as copyright owners, under the licence agreement between
+the European Commission and CEN of 18 December 2018. CEN and the national
+standardisation bodies bear no liability from the use of the content of the
+standard and its implementation in this program, and give no warranties,
+expressed or implied, for any purpose of it. Only the official text of the
+standard, available from the national standardisation bodies, is
+authoritative.
 
 ## Downloads
 

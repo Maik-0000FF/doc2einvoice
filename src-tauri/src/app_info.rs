@@ -212,7 +212,7 @@ const LICENCE_AGREEMENT_SIGNED: &str = "2018-12-18";
 #[ts(export)]
 pub struct StandardNotice {
     /// The edition of EN 16931-1 the program implements, as
-    /// `EN 16931-1:2017`; none newer is claimed.
+    /// `EN 16931-1:2017+A1:2019`; none newer is claimed.
     pub edition: String,
     /// The date the agreement was signed, as `YYYY-MM-DD`.
     pub agreement: String,
