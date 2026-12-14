@@ -477,8 +477,10 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// tax representative is named where a seller from elsewhere owes tax in
 /// one country, whose law then holds for the invoice; so it comes first.
 /// An empty value says nothing, and so does a VAT identifier that names no
-/// country; values of one term that differ decide nothing, and are named
-/// where nothing names a country.
+/// country; values of one term that differ decide nothing. Where nothing
+/// names a country, a country of the seller that is no code is named first,
+/// as it is mended in the draft and, once a code, decides; else the values
+/// that differ, in the order the terms are asked.
 ///
 /// | BT-63          | BT-40          | BT-31          | Detected                       |
 /// |----------------|----------------|----------------|--------------------------------|
@@ -491,7 +493,8 @@ pub fn seller_country(entries: &[Entry]) -> Option<&'static str> {
 /// | none           | `IE`           | `DE123456789`  | `IE`: the country comes before the seller's identifier |
 /// | none           | none, empty    | `DE123456789`  | `DE`, by the VAT identifier    |
 /// | none           | none           | `DE…` and `AT…` | that the seller's identifiers differ |
-/// | none           | `Deutschland`  | `DE…` and `AT…` | that the identifiers differ: one thing at a time, the code that is none once they agree |
+/// | none           | `Deutschland`  | `DE…` and `AT…` | no code of a country, `Deutschland`: mended, it decides |
+/// | `DE…` and `AT…` | `Deutschland` | anything       | no code of a country, `Deutschland`: mended, it decides |
 /// | none           | none           | `DE…` and `DE …` | `DE`: both name it            |
 /// | none           | none           | `EL123456789`  | `GR`                           |
 /// | none           | none           | `XI123456789`  | `XI`, as at the seller's country |
@@ -519,12 +522,12 @@ pub fn detected(entries: &[Entry]) -> Detected {
         return Detected::Country(country.clone(), FoundIn::SellerVatIdentifier);
     }
     // Nothing names a country: what keeps it from it is said, one thing at
-    // a time, in the order the terms are asked.
+    // a time, a country that is no code first, as mending it decides.
     match (representative, seller, identifier) {
+        (_, Says::One(written), _) => Detected::NotACountry(written),
         (Says::Differs, _, _) => Detected::Differs(FoundIn::TaxRepresentativeVatIdentifier),
         (_, Says::Differs, _) => Detected::Differs(FoundIn::SellerCountry),
         (_, _, Says::Differs) => Detected::Differs(FoundIn::SellerVatIdentifier),
-        (_, Says::One(written), _) => Detected::NotACountry(written),
         _ => Detected::Nothing,
     }
 }
@@ -1503,6 +1506,15 @@ mod tests {
             detected(&representatives),
             Detected::Differs(FoundIn::TaxRepresentativeVatIdentifier)
         );
+        // Where identifiers differ, a country of the seller that is no code
+        // is named first: mended, it decides.
+        let not_a_code = || Detected::NotACountry("Deutschland".to_owned());
+        let mut sellers = vats(bt::SELLER_VAT_IDENTIFIER);
+        sellers.push(value(bt::SELLER_COUNTRY_CODE, "Deutschland"));
+        assert_eq!(detected(&sellers), not_a_code());
+        let mut named = representatives.clone();
+        named.push(value(bt::SELLER_COUNTRY_CODE, "Deutschland"));
+        assert_eq!(detected(&named), not_a_code());
         // Where the representative's differ, a clear country of the seller
         // decides.
         representatives.push(value(bt::SELLER_COUNTRY_CODE, "DE"));
