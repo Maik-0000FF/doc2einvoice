@@ -125,6 +125,9 @@ describe('description', () => {
   it('describes a term or a group in the given language, and none it does not describe yet', () => {
     expect(description('en', 'BT-2')).toBe('The day the invoice was issued.');
     expect(description('de', 'BT-2')).toBe('Der Tag, an dem die Rechnung ausgestellt wurde.');
+    expect(description('en', 'BG-2')).toBe(
+      'The business process the invoice belongs to and the rules it is built by.',
+    );
     expect(description('en', 'BT-999')).toBeUndefined();
     expect(description('en', 'toString')).toBeUndefined();
   });
