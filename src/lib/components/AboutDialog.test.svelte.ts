@@ -27,6 +27,7 @@ import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
 import type { Material } from '#lib/ipc/bindings/Material.ts';
+import type { StandardNotice } from '#lib/ipc/bindings/StandardNotice.ts';
 
 import AboutDialog from './AboutDialog.svelte';
 
@@ -47,6 +48,8 @@ const CHANGED: Material = {
   source: 'https://example.org/table',
   changes: 'Reduced to two columns.',
 };
+
+const STANDARD: StandardNotice = { edition: 'EN 0000-1:2001', agreement: '2002-03-04' };
 
 const LIBRARIES: LibraryNotices = {
   texts: ['The terms of the sample libraries.', 'The notice of the other sample library.'],
@@ -80,6 +83,7 @@ function info(materials: Material[]): AppInfo {
     ruleSets: [],
     xmlSchemas: [],
     materials,
+    standard: STANDARD,
   };
 }
 
@@ -119,6 +123,16 @@ afterEach(() => {
 });
 
 describe('AboutDialog', () => {
+  it('states the edition of the standard, its agreement and the disclaimer of CEN', () => {
+    const text = shown([]);
+
+    expect(text).toContain(i18n.t('about.standard.heading'));
+    expect(text).toContain(STANDARD.edition);
+    expect(text).toContain(i18n.date(STANDARD.agreement));
+    expect(text).toContain(i18n.t('about.standard.disclaimer'));
+    expect(text).toContain(i18n.t('about.standard.authority'));
+  });
+
   it('names a material with what its licence asks for', () => {
     const text = shown([UNCHANGED]);
 

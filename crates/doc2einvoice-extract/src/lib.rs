@@ -31,3 +31,22 @@ use doc2einvoice_pdf::PageLayout;
 pub fn extract(pages: &[PageLayout]) -> Draft {
     rules::draft(pages)
 }
+
+/// Material of another author this crate contains, with what its licence
+/// asks to be stated wherever it is passed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaterialNotice {
+    /// The name its author gives it.
+    pub title: &'static str,
+    /// The copyright notice of its author, word for word.
+    pub copyright: &'static str,
+    /// SPDX identifier of its licence.
+    pub license: &'static str,
+    /// Where its author publishes it.
+    pub source: &'static str,
+    /// What was changed from the original.
+    pub changes: &'static str,
+}
+
+/// The material of other authors this crate contains.
+pub const MATERIALS: [MaterialNotice; 1] = [postcodes::NOTICE];

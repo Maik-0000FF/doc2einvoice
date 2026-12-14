@@ -49,7 +49,7 @@ pub use line::{
     InvoiceLine, ItemAttribute, ItemInformation, LineAdjustment, LineVat, PriceDetails,
 };
 pub use list::NonEmpty;
-pub use numbers::{LAST_GROUP, LAST_TERM, UNASSIGNED_TERMS, bg, bt};
+pub use numbers::{LAST_GROUP, LAST_TERM, STANDARD_EDITION, UNASSIGNED_TERMS, bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{

@@ -5,7 +5,11 @@
 //! name. Whatever names a term or a group in code takes its number from
 //! here, so that a number stands in one place and reads as what it means.
 
-/// The highest number of a business term in EN 16931-1:2017.
+/// The edition of EN 16931-1 whose business terms and groups these numbers
+/// and the model follow.
+pub const STANDARD_EDITION: &str = "EN 16931-1:2017";
+
+/// The highest number of a business term in [`STANDARD_EDITION`].
 pub const LAST_TERM: u16 = bt::DELIVER_TO_ADDRESS_LINE_3;
 
 /// The numbers up to [`LAST_TERM`] the standard assigns no term: BT-4.
