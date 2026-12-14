@@ -89,12 +89,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 0;
   }
 
-  /* What only informs gives way first where the window is narrow: it is cut
-     off at its right, and what the bar says stays whole, as the state of the
-     draft weighs more than the counts that only tell. */
+  /* What only informs gives way first where the window is narrow, and what
+     the bar says stays whole, as the state of the draft weighs more than the
+     counts that only tell. An item that no longer fits goes whole: it wraps
+     into a second line the bar does not show, as a count cut in half would
+     read as another number. */
   .status-bar__items--start {
     flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-self: stretch;
     overflow: hidden;
+  }
+
+  .status-bar__items--start > :global(*) {
+    height: 100%;
   }
 
   /* What the bar says stands at its right end, with or without items at its
