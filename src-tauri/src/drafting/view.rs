@@ -2639,7 +2639,7 @@ mod tests {
 
     /// The file that lists the codes the interface names, by the name of
     /// their list: the kinds of invoice the standard allows, the VAT
-    /// categories, the dates VAT becomes due on, the reasons for an
+    /// categories, the days VAT becomes chargeable on, the reasons for an
     /// allowance, and the common units, subjects of notes, means of payment,
     /// reasons for a charge and reasons for an exemption. The interface keeps a name for each
     /// in every language, and its tests hold the names to this file, so that

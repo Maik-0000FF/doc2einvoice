@@ -318,11 +318,11 @@ mod code_list_tests {
         );
     }
 
-    /// The dates VAT becomes due on, as the UBL rule set lists them: a draft
+    /// The days VAT becomes chargeable on, as the UBL rule set lists them: a draft
     /// holds the codes of the model, which the CII syntax writes with codes
     /// of another list.
     #[test]
-    fn the_dates_vat_becomes_due_on_are_those_of_the_model() {
+    fn the_days_vat_becomes_chargeable_on_are_those_of_the_model() {
         assert_eq!(
             set(&VAT_POINT_DATE_CODES),
             codes_of_list(RuleSet::En16931Ubl, "BR-CL-06", 0)

@@ -37,7 +37,7 @@ pub enum CodeList {
     /// The units of measure of UN/ECE Recommendations 20 and 21 (rule
     /// BR-CL-23).
     Unit,
-    /// The dates on which VAT becomes due (UNTDID 2005, rule BR-CL-06).
+    /// The days VAT becomes chargeable on (UNTDID 2005, rule BR-CL-06).
     VatPointDate,
     /// The subjects of an invoice note (UNTDID 4451, rule BR-CL-08).
     NoteSubject,
@@ -59,7 +59,7 @@ const EXAMPLE_CURRENCY: &str = "EUR";
 const EXAMPLE_COUNTRY: &str = "DE";
 /// The unit of the examples: one piece.
 const EXAMPLE_UNIT: &str = "C62";
-/// The date VAT becomes due on of the examples: the day the invoice is
+/// The day VAT becomes chargeable on of the examples: the day the invoice is
 /// issued.
 const EXAMPLE_VAT_POINT_DATE: &str = "3";
 /// The subject of a note of the examples: general information.

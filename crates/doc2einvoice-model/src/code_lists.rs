@@ -6,7 +6,7 @@
 //! codes, in the order of the rule, and the codes of each that invoices
 //! commonly use, which the interface names and offers first.
 
-/// The codes that say on which date VAT becomes due (BT-8, rule BR-CL-06):
+/// The codes that say which day VAT becomes chargeable on (BT-8, rule BR-CL-06):
 /// the part of UNTDID 2005 the standard allows. The CII syntax writes them
 /// with codes of UNTDID 2475; a draft holds those of the model.
 pub static VAT_POINT_DATE_CODES: [&str; 3] = ["3", "35", "432"];
