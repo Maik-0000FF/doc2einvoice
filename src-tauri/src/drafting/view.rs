@@ -865,6 +865,12 @@ pub enum EditRefusal {
     NotLast,
     /// Something was read in the occurrence: it is not discarded whole.
     ReadThere,
+    /// The value is not one the conversion takes; the draft keeps what stood
+    /// there. The field says why, as it says it for a value read.
+    Invalid {
+        /// Why not.
+        problem: ProblemKindView,
+    },
     /// The tax law chosen is that of a country whose law the program does
     /// not hold.
     LawNotHeld,
@@ -885,6 +891,9 @@ impl From<EditError> for EditRefusal {
             EditError::NothingToRestore => Self::NothingToRestore,
             EditError::NotLast => Self::NotLast,
             EditError::ReadThere => Self::ReadThere,
+            EditError::Invalid(problem) => Self::Invalid {
+                problem: problem.into(),
+            },
         }
     }
 }

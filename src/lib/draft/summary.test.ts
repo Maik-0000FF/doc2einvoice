@@ -187,6 +187,16 @@ describe('editRefusalMessage', () => {
 
     expect(new Set(keys).size).toBe(EDIT_REFUSALS.length);
   });
+
+  // A value refused when it is confirmed says why in the text a value read
+  // gets for the same problem: one case, one text.
+  it('says why an invalid value is refused in the text of its problem', () => {
+    for (const problem of Object.keys(PROBLEM_KEYS) as (keyof typeof PROBLEM_KEYS)[]) {
+      expect(editRefusalMessage({ reason: 'invalid', problem })).toEqual({
+        name: PROBLEM_KEYS[problem],
+      });
+    }
+  });
 });
 
 describe('the texts of the conversion', () => {

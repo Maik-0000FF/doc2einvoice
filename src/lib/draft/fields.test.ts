@@ -46,7 +46,7 @@ describe('fieldForm', () => {
     ['Germany', 'Germany'],
     [' xx ', ' xx '],
     ['', ''],
-    ['  ', '  '],
+    ['  ', ''],
   ])('reads the code %j of a list as %j', (typed, read) => {
     const form = fieldForm('code', NOTATION, false, ['DE', 'FR', 'EUR']);
 
@@ -63,7 +63,7 @@ describe('fieldForm', () => {
     ['Germany', { refused: { name: 'draft.read.unknownCode' } }],
     ['D E', { refused: { name: 'draft.read.unknownCode' } }],
     ['', { value: '' }],
-    ['  ', { value: '  ' }],
+    ['  ', { value: '' }],
   ])('reads the code %j of a closed list as %j', (typed, read) => {
     const form = fieldForm('code', NOTATION, false, ['DE', 'FR'], true);
 
@@ -145,5 +145,25 @@ describe('fieldForm', () => {
         expect(placeholdersOf(MESSAGES[locale][key as keyof typeof asked]), key).toEqual(values);
       }
     }
+  });
+});
+
+// An emptied field of any kind sends no value: the core empties the place.
+describe('an emptied field', () => {
+  it.each([
+    'amount',
+    'quantity',
+    'percentage',
+    'unitPriceAmount',
+    'date',
+    'code',
+    'identifier',
+    'text',
+    undefined,
+  ] as const)('of the kind %s reads as no value', (dataType) => {
+    const form = fieldForm(dataType, NOTATION);
+
+    expect(form.read('')).toEqual({ value: '' });
+    expect(form.read('   ')).toEqual({ value: '' });
   });
 });
