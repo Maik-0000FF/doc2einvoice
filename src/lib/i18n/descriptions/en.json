@@ -119,6 +119,10 @@
   "BT-119": "The rate of VAT of this category, in percent.",
   "BT-120": "Why no VAT is charged on the amount, as text, such as a reference to the exemption or a note that the buyer owes the tax.",
   "BT-121": "Why no VAT is charged on the amount, as a code.",
+  "BT-122": "The identifier of a document that supports the invoice, such as the number of a timesheet.",
+  "BT-123": "What the document is, such as a timesheet or a report on usage.",
+  "BT-124": "The internet address at which the document can be fetched. It is not part of the invoice, and the invoice is meant to be handled without it.",
+  "BT-125": "The document itself, attached to the invoice as a file, such as a PDF.",
   "BT-126": "The number of the line within the invoice, such as 1, 2, 3.",
   "BT-129": "How many units of the item are invoiced on this line.",
   "BT-130": "The unit the quantity is counted in.",
@@ -153,5 +157,6 @@
   "BG-20": "An allowance on the invoice as a whole, not on a single line.",
   "BG-21": "A charge on the invoice as a whole, not on a single line.",
   "BG-22": "The totals of the whole invoice, from the net amounts of the lines to the amount due.",
-  "BG-23": "The VAT, broken down by category and rate: per row the net amount, the tax and, where none is charged, the reason."
+  "BG-23": "The VAT, broken down by category and rate: per row the net amount, the tax and, where none is charged, the reason.",
+  "BG-24": "Documents that support the invoice, such as a timesheet: as an identifier, as an internet address or as an attached file."
 }

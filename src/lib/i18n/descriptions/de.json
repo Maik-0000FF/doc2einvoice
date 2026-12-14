@@ -119,6 +119,10 @@
   "BT-119": "Der Umsatzsteuersatz dieser Kategorie, in Prozent.",
   "BT-120": "Warum auf den Betrag keine Umsatzsteuer berechnet wird, als Text, etwa der Hinweis auf die Steuerbefreiung oder darauf, dass der Käufer die Steuer schuldet.",
   "BT-121": "Warum auf den Betrag keine Umsatzsteuer berechnet wird, als Code.",
+  "BT-122": "Die Kennung einer Unterlage, die die Rechnung belegt, etwa die Nummer eines Stundenzettels.",
+  "BT-123": "Was die Unterlage ist, etwa ein Stundenzettel oder ein Bericht über den Verbrauch.",
+  "BT-124": "Die Internetadresse, unter der die Unterlage abrufbar ist. Sie gehört nicht zur Rechnung, und die Rechnung soll auch ohne sie zu bearbeiten sein.",
+  "BT-125": "Die Unterlage selbst, als Datei an die Rechnung angehängt, etwa als PDF.",
   "BT-126": "Die Nummer der Position innerhalb der Rechnung, etwa 1, 2, 3.",
   "BT-129": "Wie viele Einheiten des Artikels in dieser Position berechnet werden.",
   "BT-130": "Die Einheit, in der die Menge gezählt wird.",
@@ -153,5 +157,6 @@
   "BG-20": "Ein Nachlass, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
   "BG-21": "Ein Zuschlag, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
   "BG-22": "Die Summen der ganzen Rechnung, von den Nettobeträgen der Positionen bis zum fälligen Betrag.",
-  "BG-23": "Die Umsatzsteuer, aufgeteilt nach Kategorie und Satz: je Zeile der Nettobetrag, die Steuer und, wo keine berechnet wird, der Grund."
+  "BG-23": "Die Umsatzsteuer, aufgeteilt nach Kategorie und Satz: je Zeile der Nettobetrag, die Steuer und, wo keine berechnet wird, der Grund.",
+  "BG-24": "Unterlagen, die die Rechnung belegen, etwa ein Stundenzettel: als Kennung, als Internetadresse oder als angehängte Datei."
 }
