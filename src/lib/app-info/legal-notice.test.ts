@@ -16,6 +16,7 @@ const SAMPLE_INFO: AppInfo = {
   ruleSets: [],
   xmlSchemas: [],
   materials: [],
+  standard: { edition: 'EN 16931-1:2017', agreement: '2018-12-18' },
 };
 
 describe('formatLegalNotice', () => {

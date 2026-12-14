@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Program identity, the data of the legal notice, the published files the
-//! validation works with, and the material of other authors the application
-//! contains.
+//! validation works with, the material of other authors the application
+//! contains, and what it states of the European standard it implements.
 //!
 //! Nothing is stated here a second time: identity and licence are read from
 //! the crate manifest at compile time, and the rule sets and schemas describe
 //! themselves in the validation crate.
 
+use doc2einvoice_model::STANDARD_EDITION;
 use doc2einvoice_validation::{RuleSet, RuleSetInfo, Syntax, XmlSchemaInfo};
 use serde::Serialize;
 use ts_rs::TS;
@@ -39,6 +40,9 @@ pub struct AppInfo {
     /// The material of other authors the application contains, besides the
     /// rule sets and the schemas.
     pub materials: Vec<Material>,
+    /// What the program states of the European standard whose semantic data
+    /// model it implements.
+    pub standard: StandardNotice,
 }
 
 /// Material of another author that the application contains, with what its
@@ -128,8 +132,33 @@ impl AppInfo {
             rule_sets: rule_sets(),
             xml_schemas: xml_schemas(),
             materials: materials(),
+            standard: StandardNotice {
+                edition: STANDARD_EDITION.to_owned(),
+                agreement: LICENCE_AGREEMENT_SIGNED.to_owned(),
+            },
         }
     }
+}
+
+/// The date the European Commission and CEN signed the licence agreement
+/// that gives access to EN 16931-1 and lets a program reproduce the names
+/// and the structure of its business terms, as `YYYY-MM-DD`.
+const LICENCE_AGREEMENT_SIGNED: &str = "2018-12-18";
+
+/// What the licence agreement between the European Commission and CEN asks a
+/// program to state, well visible to its users, that reproduces the names and
+/// the structure of the business terms of EN 16931-1: which edition of the
+/// semantic data model it implements, under which agreement. The interface
+/// words the statement and the disclaimer the agreement asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StandardNotice {
+    /// The edition of EN 16931-1 the program implements, as
+    /// `EN 16931-1:2017`; none newer is claimed.
+    pub edition: String,
+    /// The date the agreement was signed, as `YYYY-MM-DD`.
+    pub agreement: String,
 }
 
 /// The embedded rule sets. A release that serves several syntaxes is one
@@ -342,7 +371,13 @@ mod tests {
     {
         let json = serde_json::to_value(AppInfo::current())?;
 
-        for field in ["copyrightHolder", "ruleSets", "xmlSchemas", "materials"] {
+        for field in [
+            "copyrightHolder",
+            "ruleSets",
+            "xmlSchemas",
+            "materials",
+            "standard",
+        ] {
             assert!(json.get(field).is_some(), "{field}");
         }
         Ok(())
