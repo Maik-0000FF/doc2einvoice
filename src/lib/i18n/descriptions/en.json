@@ -56,6 +56,9 @@
   "BT-56": "Who at the buyer can be reached about the invoice, such as a person, a department or an office.",
   "BT-57": "A telephone number at which the contact point of the buyer can be reached.",
   "BT-58": "An email address at which the contact point of the buyer can be reached.",
+  "BT-59": "The full name of the payee.",
+  "BT-60": "An identifier the payee is known by. A scheme can say which register it comes from.",
+  "BT-61": "The number under which the payee is entered in an official register, such as the commercial register. A scheme can name the register.",
   "BT-72": "The day the goods were delivered or the service was rendered.",
   "BT-81": "How the invoice is to be paid, as a code: 58 for a SEPA credit transfer, 59 for a SEPA direct debit, 48 for a payment card.",
   "BT-84": "The account the amount is to be paid into. For a SEPA credit transfer this is the IBAN, such as DE89370400440532013000; other accounts may be named by another number.",
@@ -87,5 +90,6 @@
   "BG-6": "How the seller can be reached about the invoice.",
   "BG-7": "Details of the buyer, to whom the invoice is addressed.",
   "BG-8": "Where the buyer can be reached by post.",
-  "BG-9": "How the buyer can be reached about the invoice. To make the invoice reach the right place at the buyer, the buyer reference serves instead."
+  "BG-9": "How the buyer can be reached about the invoice. To make the invoice reach the right place at the buyer, the buyer reference serves instead.",
+  "BG-10": "Who receives the payment where it is not the seller, such as a factoring company."
 }

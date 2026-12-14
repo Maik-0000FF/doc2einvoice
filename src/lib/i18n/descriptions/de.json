@@ -56,6 +56,9 @@
   "BT-56": "Wer beim Käufer für Rückfragen zur Rechnung erreichbar ist, etwa eine Person, eine Abteilung oder ein Büro.",
   "BT-57": "Eine Telefonnummer, unter der die Kontaktstelle des Käufers erreichbar ist.",
   "BT-58": "Eine E-Mail-Adresse, unter der die Kontaktstelle des Käufers erreichbar ist.",
+  "BT-59": "Der vollständige Name des Zahlungsempfängers.",
+  "BT-60": "Eine Kennung, unter der der Zahlungsempfänger geführt wird. Ein Schema kann angeben, aus welchem Verzeichnis sie stammt.",
+  "BT-61": "Die Nummer, unter der der Zahlungsempfänger in einem amtlichen Register geführt wird, etwa die Handelsregisternummer. Ein Schema kann das Register näher bestimmen.",
   "BT-72": "Der Tag, an dem geliefert oder die Leistung erbracht wurde.",
   "BT-81": "Wie die Rechnung bezahlt wird, als Code: 58 für eine SEPA-Überweisung, 59 für eine SEPA-Lastschrift, 48 für eine Zahlungskarte.",
   "BT-84": "Das Konto, auf das der Betrag zu zahlen ist. Bei einer SEPA-Überweisung ist das die IBAN, etwa DE89370400440532013000; andere Konten können eine andere Nummer tragen.",
@@ -87,5 +90,6 @@
   "BG-6": "Wie der Verkäufer bei Rückfragen zur Rechnung erreichbar ist.",
   "BG-7": "Angaben zum Käufer, an den die Rechnung gerichtet ist.",
   "BG-8": "Wo der Käufer postalisch erreichbar ist.",
-  "BG-9": "Wie der Käufer bei Rückfragen erreichbar ist. Damit die Rechnung bei ihm an die richtige Stelle gelangt, dient dagegen die Referenz des Käufers."
+  "BG-9": "Wie der Käufer bei Rückfragen erreichbar ist. Damit die Rechnung bei ihm an die richtige Stelle gelangt, dient dagegen die Referenz des Käufers.",
+  "BG-10": "Wer die Zahlung erhält, wenn das nicht der Verkäufer ist, etwa ein Factoring-Unternehmen."
 }
