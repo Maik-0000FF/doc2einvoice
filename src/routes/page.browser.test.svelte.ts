@@ -117,7 +117,7 @@ const APP_INFO: AppInfo = {
   ruleSets: [],
   xmlSchemas: [],
   materials: [],
-  standard: { edition: 'EN 16931-1:2017', agreement: '2018-12-18' },
+  standard: { edition: 'EN 16931-1:2017+A1:2019', agreement: '2018-12-18' },
 };
 
 /** A draft as the core answers it, of the file named. */

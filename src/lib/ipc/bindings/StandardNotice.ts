@@ -10,7 +10,7 @@
 export type StandardNotice = { 
 /**
  * The edition of EN 16931-1 the program implements, as
- * `EN 16931-1:2017`; none newer is claimed.
+ * `EN 16931-1:2017+A1:2019`; none newer is claimed.
  */
 edition: string, 
 /**

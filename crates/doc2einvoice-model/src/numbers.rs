@@ -7,7 +7,7 @@
 
 /// The edition of EN 16931-1 whose business terms and groups these numbers
 /// and the model follow.
-pub const STANDARD_EDITION: &str = "EN 16931-1:2017";
+pub const STANDARD_EDITION: &str = "EN 16931-1:2017+A1:2019";
 
 /// The highest number of a business term in [`STANDARD_EDITION`].
 pub const LAST_TERM: u16 = bt::DELIVER_TO_ADDRESS_LINE_3;
