@@ -253,23 +253,30 @@ fn fits(symbol: char, sign: char) -> bool {
 
 /// The country a VAT identifier names, as it stands in capitals without
 /// white space or marks of groups: a prefix of [`VAT_PREFIXES`], then the
-/// whole of what follows fits one structure of its country.
+/// whole of what follows fits one structure of its country, with a digit
+/// among it.
+///
+/// The digit is asked beyond VIES, whose structure of the Netherlands
+/// (`SSSSSSSSSSSS`) needs none: a word of letters that begins with `NL`
+/// would else name the Netherlands. The tax authority of the Netherlands
+/// gives every identifier as 9 digits, the letter `B` and 2 digits, so none
+/// that is given is refused: only a value of letters names no country, and
+/// no country is better than a wrong one. Every other structure holds a
+/// digit already.
 fn vat_number_country(number: &str) -> Option<&'static str> {
     let prefix: String = number.chars().take(VAT_PREFIX_LENGTH).collect();
     let rest: Vec<char> = number.chars().skip(VAT_PREFIX_LENGTH).collect();
     let (_, country, structures) = VAT_PREFIXES
         .iter()
         .find(|(written, _, _)| *written == prefix)?;
-    structures
-        .iter()
-        .any(|structure| {
-            structure.chars().count() == rest.len()
-                && structure
-                    .chars()
-                    .zip(rest.iter())
-                    .all(|(symbol, sign)| fits(symbol, *sign))
-        })
-        .then_some(*country)
+    let fits_one = structures.iter().any(|structure| {
+        structure.chars().count() == rest.len()
+            && structure
+                .chars()
+                .zip(rest.iter())
+                .all(|(symbol, sign)| fits(symbol, *sign))
+    });
+    (fits_one && rest.iter().any(char::is_ascii_digit)).then_some(*country)
 }
 
 /// The countries of every VAT identifier a value holds, wherever it stands
@@ -314,6 +321,7 @@ fn vat_number_country(number: &str) -> Option<&'static str> {
 /// | `AT123456789`, `BE2123456789`, `ES123456789`, `CY123456789` | none: no structure of its country |
 /// | `DE`, `D`, empty           | none                                  |
 /// | `DEABCDEFGHI`              | none: no digit where its country has one |
+/// | `NLABCDEFGHIJKL`, `NL+*ABCDEFGHIJ` | none: no digit, though VIES asks none |
 /// | `123456789`                | none: no prefix                       |
 /// | `QQ123456789`, `US12345678`, `CHE123456789` | none: no prefix of a VAT identifier |
 /// | `GR123456789`              | none: Greece writes `EL`              |
@@ -1242,7 +1250,7 @@ mod tests {
 
     #[test]
     fn the_vat_identifiers_of_a_value_follow_their_table() {
-        let rows: [(&str, &[&str]); 70] = [
+        let rows: [(&str, &[&str]); 72] = [
             ("DE123456789", &["DE"]),
             ("de123456789", &["DE"]),
             ("DE 123 456 789", &["DE"]),
@@ -1297,6 +1305,8 @@ mod tests {
             ("D", &[]),
             ("", &[]),
             ("DEABCDEFGHI", &[]),
+            ("NLABCDEFGHIJKL", &[]),
+            ("NL+*ABCDEFGHIJ", &[]),
             ("123456789", &[]),
             ("QQ123456789", &[]),
             ("US12345678", &[]),
