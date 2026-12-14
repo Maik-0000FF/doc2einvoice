@@ -13,7 +13,7 @@
   "about.publications.notNumbered": "not numbered",
   "about.publications.ownTerms": "the publisher's own terms",
   "about.standard.heading": "European standard EN 16931",
-  "about.standard.text": "This program implements the semantic data model of {edition}. The English names and the structure of its business terms and groups are reproduced with the permission of CEN and the relevant member national standardisation bodies as copyright owners, under the licence agreement between the European Commission and CEN of {agreement}. The names in other languages the interface shows are listed under “{materials}”.",
+  "about.standard.text": "This program implements the semantic data model of {edition}. The English names and the structure of its business terms and groups are reproduced with the permission of CEN and the relevant member national standardisation bodies as copyright owners, under the licence agreement between the European Commission and CEN of {agreement}. The German names the interface shows are listed under “{materials}”.",
   "about.standard.disclaimer": "CEN and the national standardisation bodies bear no liability from the use of the content of the standard and its implementation in this program, and give no warranties, expressed or implied, for any purpose of it.",
   "about.standard.authority": "Only the official text of the standard, available from the national standardisation bodies, is authoritative.",
   "about.materials.heading": "Material of other authors",

@@ -79,9 +79,11 @@ const LABELS_TITLE: &str = "XRechnung visualisation, German labels";
 const LABELS_COPYRIGHT: &str = "Koordinierungsstelle für IT-Standards (KoSIT)";
 const LABELS_LICENSE: &str = "Apache-2.0";
 const LABELS_SOURCE: &str = "https://github.com/itplr-kosit/xrechnung-visualization";
-const LABELS_CHANGES: &str = "A label that names a term or a group only within the \
-     group around it names that group as well, a few labels are written out or made \
-     exact, and names the original lacks are added.";
+const LABELS_CHANGES: &str = "Terms: a label that names a term only within its group \
+     names the group as well, a few labels are written out or made exact, and names \
+     the original lacks are added. Groups: a label in the plural names one occurrence \
+     in the singular, and names of groups the original lacks or only heads are added \
+     in the wording of the names of the terms.";
 
 /// The full text of every licence of the material, by its SPDX identifier.
 const LICENSE_TEXTS: [(&str, &str); 3] = [
@@ -259,13 +261,13 @@ mod tests {
     /// repository leaves out.
     const COPYRIGHT_MARK: &str = "Copyright (c) ";
     /// What starts an entry of that statement, and the files of every
-    /// material in the order the application lists them, by which its entry
-    /// is told from the others.
+    /// material in the order the application lists them, each by which its
+    /// entry is told from the others.
     const ENTRY_MARK: &str = "[[annotations]]";
-    const MATERIAL_FILES: [&str; 3] = [
-        "src/lib/assets/fonts/inter/",
-        "src/lib/i18n/terms/de.json",
-        "crates/doc2einvoice-extract/data/postcodes.tsv",
+    const MATERIAL_FILES: [&[&str]; 3] = [
+        &["src/lib/assets/fonts/inter/"],
+        &["src/lib/i18n/terms/de.json", "src/lib/i18n/groups/de.json"],
+        &["crates/doc2einvoice-extract/data/postcodes.tsv"],
     ];
     /// The lines of an entry that state the holder and the licence.
     const HOLDER_LINE: &str = "SPDX-FileCopyrightText";
@@ -328,17 +330,22 @@ mod tests {
     }
 
     /// The repository states the terms of every material as well, in the
-    /// entry of its files; the two must say the same: the holder, without
-    /// the mark of a copyright notice, among those the entry names, and the
-    /// licence.
+    /// entry of each of its files; the two must say the same: the holder,
+    /// without the mark of a copyright notice, among those the entry names,
+    /// and the licence.
     #[test]
     fn every_material_is_stated_as_the_repository_states_it() {
         let info = AppInfo::current();
         assert_eq!(info.materials.len(), MATERIAL_FILES.len());
-        for (material, files) in info.materials.iter().zip(MATERIAL_FILES) {
+        let each_file = info
+            .materials
+            .iter()
+            .zip(MATERIAL_FILES)
+            .flat_map(|(material, files)| files.iter().map(move |file| (material, *file)));
+        for (material, file) in each_file {
             let entries: Vec<&str> = REPOSITORY_TERMS
                 .split(ENTRY_MARK)
-                .filter(|entry| entry.contains(files))
+                .filter(|entry| entry.contains(file))
                 .collect();
             let [entry] = entries[..] else {
                 unreachable!("not one entry of {}: {}", material.title, entries.len())
