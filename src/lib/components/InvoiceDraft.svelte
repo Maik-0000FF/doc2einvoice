@@ -1304,15 +1304,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await reveal(placeKey(first.term, first.within));
   }
 
-  // What the group of a section demands under the profile of the draft,
-  // opened from a mark beside its heading and named with the number of its
-  // occurrence, as the heading is; none where it demands nothing.
+  // What the group of a section means and what it demands under the profile
+  // of the draft, opened from a mark beside its heading and named with the
+  // number of its occurrence, as the heading is; none where it is neither
+  // described nor demands anything.
   function groupHelpOf(section: FormSection): ComponentProps<typeof Section>['help'] {
     if (section.step === undefined) {
       return undefined;
     }
     const identifier = section.step.groupIdentifier;
-    const paragraphs = dutyLinesOf(identifier);
+    const paragraphs = [i18n.description(identifier), ...dutyLinesOf(identifier)].filter(
+      (part) => part !== undefined,
+    );
     return paragraphs.length === 0
       ? undefined
       : {
@@ -1863,7 +1866,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (slot.term === null) {
       return undefined;
     }
-    const parts = [i18n.termDescription(slot.term.identifier), placeholderOf(slot)].filter(
+    const parts = [i18n.description(slot.term.identifier), placeholderOf(slot)].filter(
       (part) => part !== undefined,
     );
     return parts.length === 0 ? undefined : parts.join('\n');
@@ -2025,7 +2028,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const example = exampleOf(identifier);
     const list = codeListKey(identifier);
     const paragraphs = [
-      i18n.termDescription(identifier),
+      i18n.description(identifier),
       i18n.t(DATA_TYPE_KEYS[dataType]),
       example === undefined
         ? undefined
