@@ -37,7 +37,7 @@ mod values;
 
 pub use conversion::{
     Adjustment, AdjustmentReason, Conversion, InvoiceProfile, Problem, ProblemKind, Subject,
-    check_value, invoice_from_draft,
+    amount_value, check_value, invoice_from_draft,
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};

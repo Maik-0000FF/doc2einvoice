@@ -15,10 +15,9 @@
 //! here.
 
 use std::collections::BTreeMap;
-use std::str::FromStr;
 
 use doc2einvoice_model::{
-    COUNTRY_CODES, Entry, PLACE_TABLE_COUNTRIES, bt, group_chain, term_by_number,
+    COUNTRY_CODES, Entry, PLACE_TABLE_COUNTRIES, amount_value, bt, group_chain, term_by_number,
 };
 use doc2einvoice_validation::{
     CATEGORY_SCOPES, LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,
@@ -392,7 +391,7 @@ enum Says {
 /// | Term                              | Compared by                         |
 /// |-----------------------------------|-------------------------------------|
 /// | a code (BT-40, BT-55, BT-5, BT-3) | the code, in capitals ([`says`]); every value means one |
-/// | an amount (BT-112)                | the number ([`amount`]); nothing where it is none |
+/// | an amount (BT-112)                | the number, as the conversion reads it ([`amount_value`]); nothing where it is none |
 ///
 /// | Values                                    | Says                         |
 /// |-------------------------------------------|------------------------------|
@@ -401,7 +400,8 @@ enum Says {
 /// | `DE` and `AT`, `XX` and `DE`              | they differ                  |
 /// | empty and `DE`                            | `DE`: an empty value says nothing |
 /// | `Deutschland`                             | `Deutschland`                |
-/// | `100` and `100.00`, `100` and ` 100.0 `   | the first: the same number   |
+/// | `100` and `100.00`, `100` and `100.0`     | the first: the same number   |
+/// | `100` and ` 100.0 `                       | they differ: a draft writes no space, so the second is no number |
 /// | `100` and `100.01`                        | they differ                  |
 /// | `100` and `abc`, `5000,00` and `100`      | they differ: a number and none |
 /// | empty, none                               | nothing                      |
@@ -460,11 +460,6 @@ fn vat_says(entries: &[Entry], term: u16) -> Says {
     } else {
         Says::Differs
     }
-}
-
-/// The number an amount is, where it is one.
-fn amount(written: &str) -> Option<Decimal> {
-    Decimal::from_str(written.trim()).ok()
 }
 
 /// The country of the seller (BT-40), where it says one code of a country
@@ -741,8 +736,8 @@ pub fn holds(relief: Relief, entries: &[Entry]) -> bool {
             let in_euro = one(bt::INVOICE_CURRENCY_CODE)
                 .is_some_and(|currency| currency.to_uppercase() == SMALL_AMOUNT_CURRENCY);
             // The total compared as a number: `100` and `100.00` are one.
-            let small = match says_by(entries, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, amount) {
-                Says::One(total) => amount(&total),
+            let small = match says_by(entries, bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, amount_value) {
+                Says::One(total) => amount_value(&total),
                 Says::Nothing | Says::Differs => None,
             }
             .is_some_and(|total| total.abs() <= Decimal::from(SMALL_AMOUNT_LIMIT));
@@ -806,11 +801,11 @@ fn names(text: &str, phrase: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{EU_COUNTRY_CODES, Entry, Occurrence, Origin, bg, bt};
+    use doc2einvoice_model::{EU_COUNTRY_CODES, Entry, Occurrence, Origin, amount_value, bg, bt};
     use doc2einvoice_validation::{Relief, Subject, TAX_LAWS, tax_law_of};
 
     use super::{
-        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, Says, TaxLawChoice, VAT_PREFIXES, amount,
+        Detected, FoundIn, LawCheck, LegalPlace, OFFERED, Says, TaxLawChoice, VAT_PREFIXES,
         country_code, detected, holds, law_check, legal_places, listed_countries, offered_places,
         says, says_by, seller_country, vat_countries, vat_says,
     };
@@ -1073,10 +1068,12 @@ mod tests {
         assert_eq!(vat_says(&[], vat), Says::Nothing);
         let total = bt::INVOICE_TOTAL_AMOUNT_WITH_VAT;
         let by_amount =
-            |first: &str, second: &str| says_by(&two(total, first, second), total, amount);
+            |first: &str, second: &str| says_by(&two(total, first, second), total, amount_value);
         let rows = [
             ("100", "100.00", one("100")),
-            ("100", " 100.0 ", one("100")),
+            ("100", "100.0", one("100")),
+            // A draft writes no space: a number beside none, as the conversion reads it.
+            ("100", " 100.0 ", Says::Differs),
             ("100", "100.01", Says::Differs),
             ("100", "abc", Says::Differs),
             ("5000,00", "100", Says::Differs),

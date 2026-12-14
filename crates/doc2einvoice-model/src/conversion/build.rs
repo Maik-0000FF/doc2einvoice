@@ -283,6 +283,24 @@ fn amount_alone(entry: &Entry) -> Result<Amount, ProblemKind> {
     amount_of(number(entry)?)
 }
 
+/// The number an amount written in a draft is, read as the conversion reads an
+/// amount; none where it reads none. What else compares or weighs an amount,
+/// such as the tax law with a small amount, reads it here, so that it judges
+/// a text as the conversion does.
+///
+/// | Text                               | Number                          |
+/// |------------------------------------|---------------------------------|
+/// | `100`, `100.0`, `100.00`, `-100`   | the number                      |
+/// | ` 100 `                            | none: a draft writes no space   |
+/// | `1,50`, `abc`, empty               | none                            |
+/// | `1.234`                            | none: more than two decimal places |
+#[must_use]
+pub fn amount_value(text: &str) -> Option<Decimal> {
+    form::number(text)
+        .ok()
+        .filter(|value| amount_of(*value).is_ok())
+}
+
 impl ValueForm {
     /// Whether a value that is neither empty nor of spaces alone has this
     /// form, read by the same function the builder reads it with.
