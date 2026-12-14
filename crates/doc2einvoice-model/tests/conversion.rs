@@ -1821,3 +1821,108 @@ fn totals_too_large_to_be_reckoned_with_settle_no_sign() {
         (vec![decimal(HUGE), decimal(HUGE)], Vec::new())
     );
 }
+
+/// A draft that holds every business term at a place it can stand, with its
+/// example where the model has one: every place the conversion reads a term
+/// runs, so that a term read in another form than its own fails here.
+fn every_term(text_of: impl Fn(u16) -> String) -> Vec<Entry> {
+    TERMS
+        .iter()
+        .map(|term| {
+            let within: Vec<Occurrence> = doc2einvoice_model::repeatable_groups(term.group)
+                .into_iter()
+                .map(|group| at(group, 0))
+                .collect();
+            entry(term.number, &within, &text_of(term.number))
+        })
+        .collect()
+}
+
+#[test]
+fn every_term_is_read_in_its_form() {
+    let example = |number| {
+        doc2einvoice_model::example_of(number)
+            .unwrap_or("1")
+            .to_owned()
+    };
+    // All terms in one draft, and each term alone in a draft of its own:
+    // some terms are read only beside others, some only without them.
+    let _ = convert(every_term(example));
+    for term in &TERMS {
+        let alone: Vec<Entry> = every_term(example)
+            .into_iter()
+            .filter(|entry| entry.term == term.number)
+            .collect();
+        let _ = convert(alone);
+    }
+}
+
+/// What a single value can be refused for, whatever the other values say.
+const VALUE_PROBLEMS: [ProblemKind; 13] = [
+    ProblemKind::Blank,
+    ProblemKind::NotADate,
+    ProblemKind::NotANumber,
+    ProblemKind::TooManyDecimals,
+    ProblemKind::NegativePrice,
+    ProblemKind::BaseQuantityNotPositive,
+    ProblemKind::UnknownCode,
+    ProblemKind::SchemeMissing,
+    ProblemKind::SchemeNotAllowed,
+    ProblemKind::SchemeBlank,
+    ProblemKind::SchemeVersionNotAllowed,
+    ProblemKind::GivenByProfile,
+    ProblemKind::NotSupported,
+];
+
+/// The form of every term judges a value as the conversion does: for each
+/// term alone in a draft, with a text of several kinds and beside a scheme or
+/// none, the form refuses a value for the problem the conversion notes at
+/// it, and takes it where the conversion notes none of its own.
+#[test]
+fn the_form_of_every_term_judges_a_value_as_the_conversion() {
+    let texts = [
+        "1",
+        "2026-11-21",
+        "EUR",
+        "DE",
+        "S",
+        "?",
+        "-1",
+        "0",
+        "1.234",
+        "12.5",
+    ];
+    let schemes = [
+        None,
+        Some(scheme("0088", None)),
+        Some(scheme(" ", None)),
+        Some(scheme("X", Some("1"))),
+    ];
+    for term in &TERMS {
+        let within: Vec<Occurrence> = doc2einvoice_model::repeatable_groups(term.group)
+            .into_iter()
+            .map(|group| at(group, 0))
+            .collect();
+        let examples = doc2einvoice_model::example_of(term.number).into_iter();
+        for text in texts.into_iter().chain(examples) {
+            for given_scheme in &schemes {
+                let mut given = entry(term.number, &within, text);
+                given.scheme.clone_from(given_scheme);
+                let noted = convert(vec![given.clone()]).err().and_then(|problems| {
+                    problems
+                        .into_iter()
+                        .filter(|problem| problem.subject == Subject::Term(term.number))
+                        .map(|problem| problem.kind)
+                        .find(|kind| VALUE_PROBLEMS.contains(kind))
+                });
+                assert_eq!(
+                    term.form.check(&given).err(),
+                    noted,
+                    "{} {text:?} {:?}",
+                    term.id(),
+                    given.scheme
+                );
+            }
+        }
+    }
+}
