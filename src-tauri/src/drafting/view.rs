@@ -13,9 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, DataType, Entry, GROUPS, Location, Occurrence, Origin,
-    ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain, group_id, stands_at,
-    term_by_number,
+    Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, GROUPS, Location,
+    Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain,
+    group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
@@ -368,6 +368,11 @@ impl InvoiceDraft {
         for slot in &held.added {
             slot_at(&mut slots, slot.term, &slot.within).added = true;
         }
+        for difference in judged.differences() {
+            slot_at(&mut slots, difference.term, &difference.within)
+                .hints
+                .push(HintView::of(difference));
+        }
         let mut group_problems = Vec::new();
         match judged.converted() {
             Converted::Invoice(conversion) => {
@@ -528,6 +533,10 @@ pub struct DraftSlot {
     /// How the invoice states the value otherwise than the draft holds it,
     /// if it does.
     pub adjustment: Option<AdjustmentView>,
+    /// Where the value differs from what its parts make, as the
+    /// recalculation found it: hints, which never keep the draft from
+    /// becoming an invoice.
+    pub hints: Vec<HintView>,
     /// Whether the form offers the place whatever stands there: a field of
     /// the address of the seller or of the buyer. Set by the core alone; an
     /// offered place that nothing demands is no problem while it is empty.
@@ -562,6 +571,7 @@ impl DraftSlot {
             added: false,
             problems: Vec::new(),
             adjustment: None,
+            hints: Vec::new(),
             offered: false,
             demanded_by: Vec::new(),
         }
@@ -751,6 +761,131 @@ impl AdjustmentView {
         Self {
             reason: adjustment.reason.into(),
             written: adjustment.written.clone(),
+        }
+    }
+}
+
+/// A written amount that differs from what its parts make. Every number is
+/// written as a draft writes it; the interface shows it in the notation of
+/// the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HintView {
+    /// What the amount was recalculated as, with its parts.
+    pub calculation: CalculationView,
+    /// What its parts make.
+    pub calculated: String,
+    /// What the draft holds.
+    pub written: String,
+}
+
+impl HintView {
+    fn of(difference: &Difference) -> Self {
+        Self {
+            calculation: CalculationView::of(difference.calculation),
+            calculated: difference.calculated.to_string(),
+            written: difference.written.to_string(),
+        }
+    }
+}
+
+/// What an amount was recalculated as, with the parts a hint names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum CalculationView {
+    /// Quantity times the price of one base quantity, plus the charges, less
+    /// the allowances of a line.
+    LineNetAmount {
+        /// The invoiced quantity.
+        quantity: String,
+        /// The net price of one base quantity.
+        price: String,
+        /// The quantity the price is for, one where none is given.
+        #[serde(rename = "baseQuantity")]
+        base_quantity: String,
+        /// The sum of the charges of the line, zero without any.
+        charges: String,
+        /// The sum of the allowances of the line, zero without any.
+        allowances: String,
+    },
+    /// The amount an allowance or a charge is taken of, times its percentage.
+    AdjustmentAmount {
+        /// The amount it is taken of.
+        base: String,
+        /// Its percentage.
+        percentage: String,
+    },
+    /// The sum of the net amounts of the lines.
+    LineNetSum,
+    /// The sum of the allowances on document level.
+    AllowanceSum,
+    /// The sum of the charges on document level.
+    ChargeSum,
+    /// The lines, allowances and charges of a VAT category, and of its rate
+    /// where it is gathered by rate.
+    TaxableAmount {
+        /// The code of the VAT category.
+        category: String,
+        /// Its rate, where it is gathered by rate.
+        rate: Option<String>,
+    },
+    /// The taxable amount of a VAT category times its rate.
+    TaxAmount {
+        /// The taxable amount.
+        taxable: String,
+        /// The rate.
+        rate: String,
+    },
+    /// The sum of the tax of every category.
+    VatTotal,
+    /// The total without VAT plus the total VAT.
+    TotalWithVat {
+        /// The total without VAT.
+        #[serde(rename = "withoutVat")]
+        without_vat: String,
+        /// The total VAT.
+        vat: String,
+    },
+}
+
+impl CalculationView {
+    fn of(calculation: Calculation) -> Self {
+        match calculation {
+            Calculation::LineNetAmount {
+                quantity,
+                price,
+                base_quantity,
+                charges,
+                allowances,
+            } => Self::LineNetAmount {
+                quantity: quantity.to_string(),
+                price: price.to_string(),
+                base_quantity: base_quantity.to_string(),
+                charges: charges.to_string(),
+                allowances: allowances.to_string(),
+            },
+            Calculation::AdjustmentAmount { base, percentage } => Self::AdjustmentAmount {
+                base: base.to_string(),
+                percentage: percentage.to_string(),
+            },
+            Calculation::LineNetSum => Self::LineNetSum,
+            Calculation::AllowanceSum => Self::AllowanceSum,
+            Calculation::ChargeSum => Self::ChargeSum,
+            Calculation::TaxableAmount { category, rate } => Self::TaxableAmount {
+                category: category.code().to_owned(),
+                rate: rate.map(|rate| rate.to_string()),
+            },
+            Calculation::TaxAmount { taxable, rate } => Self::TaxAmount {
+                taxable: taxable.to_string(),
+                rate: rate.to_string(),
+            },
+            Calculation::VatTotal => Self::VatTotal,
+            Calculation::TotalWithVat { without_vat, vat } => Self::TotalWithVat {
+                without_vat: without_vat.to_string(),
+                vat: vat.to_string(),
+            },
         }
     }
 }
@@ -1687,11 +1822,11 @@ mod tests {
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
 
     use super::{
-        AdjustmentReasonKind, AdjustmentView, Asked, ConversionKind, DataTypeKind, DetectedView,
-        DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme, FoundInView,
-        GroupOccurrence, GroupProblem, GroupStep, InvoiceDraft, KeptPlace, KnownTerm, LawCheckView,
-        LegalDemandView, OriginKind, PageLocation, ProblemKindView, StructureView,
-        TaxLawChoiceView, bytes, path_of,
+        AdjustmentReasonKind, AdjustmentView, Asked, CalculationView, ConversionKind, DataTypeKind,
+        DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
+        FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KeptPlace,
+        KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, ProblemKindView,
+        StructureView, TaxLawChoiceView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
@@ -1777,6 +1912,49 @@ mod tests {
             Vec::new(),
             Draft { entries },
         )
+    }
+
+    /// A line whose net amount is not its quantity times its price carries
+    /// a hint at its net amount, beside no problem there: a hint is no
+    /// problem, and does not count among them.
+    #[test]
+    fn an_amount_that_differs_from_its_parts_carries_a_hint() {
+        let line = [Occurrence {
+            group: bg::LINE,
+            index: 0,
+        }];
+        let value = |term: u16, text: &str| {
+            Entry::new(term, text, Origin::User).in_occurrences(line.to_vec())
+        };
+        let held = held(vec![
+            value(bt::INVOICED_QUANTITY, "2"),
+            value(bt::ITEM_NET_PRICE, "10.00"),
+            value(bt::INVOICE_LINE_NET_AMOUNT, "20.01"),
+        ]);
+
+        let view = InvoiceDraft::of(ID, &held, &conversion::judge(&held));
+
+        let net = view
+            .slots
+            .iter()
+            .find(|slot| slot.number == bt::INVOICE_LINE_NET_AMOUNT);
+        assert_eq!(
+            net.map(|slot| (slot.hints.clone(), slot.problems.clone())),
+            Some((
+                vec![HintView {
+                    calculation: CalculationView::LineNetAmount {
+                        quantity: "2".to_owned(),
+                        price: "10.00".to_owned(),
+                        base_quantity: "1".to_owned(),
+                        charges: "0".to_owned(),
+                        allowances: "0".to_owned(),
+                    },
+                    calculated: "20.00".to_owned(),
+                    written: "20.01".to_owned(),
+                }],
+                Vec::new()
+            ))
+        );
     }
 
     /// The places shown though they may hold nothing, beside those the rules

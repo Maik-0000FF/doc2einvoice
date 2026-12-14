@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { LOCALES } from '#lib/i18n/locale.ts';
 import { MESSAGES, placeholdersOf } from '#lib/i18n/translate.ts';
 import codeLists from '#lib/ipc/bindings/code-lists.json';
+import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
@@ -18,6 +19,10 @@ import {
   draftRefusalMessage,
   adjustmentMessage,
   conversionMessage,
+  hintCountMessage,
+  hintFormula,
+  hintText,
+  type HintWords,
   editRefusalMessage,
   ORIGIN_KEYS,
   pageNoteMessages,
@@ -262,6 +267,7 @@ describe('the texts of the conversion', () => {
       added: false,
       problems: ['missing', 'blank'] as const,
       adjustment: null,
+      hints: [],
       offered: false,
       demandedBy: [],
     };
@@ -768,5 +774,79 @@ describe('the tax law of a draft', () => {
     );
     expect(automatic?.chosen).toBe(true);
     expect(automatic?.note).toEqual({ name: 'draft.taxLaw.notDetected' });
+  });
+});
+
+// The table of hintFormula (summary.ts), row by row, with words that mark
+// what was said how.
+describe('hintFormula', () => {
+  const words: HintWords = {
+    amount: (value) => `a${value}`,
+    number: (value) => `n${value}`,
+    say: (message) => `${message.name}${JSON.stringify(message.values ?? {})}`,
+    category: (code) => `c${code}`,
+  };
+  const percent = (value: string): string =>
+    `draft.recalculated.percent${JSON.stringify({ value: `n${value}` })}`;
+  const line = (base: string, charges: string, allowances: string): CalculationView => ({
+    kind: 'lineNetAmount',
+    quantity: '2',
+    price: '10.00',
+    baseQuantity: base,
+    charges,
+    allowances,
+  });
+
+  it.each<[string, CalculationView, string]>([
+    ['a line, base quantity one', line('1', '0', '0'), 'n2 × a10.00'],
+    ['a line for a base quantity of five', line('5', '0', '0'), 'n2 × (a10.00 / n5)'],
+    [
+      'a line with charges and allowances',
+      line('1', '1.00', '2.00'),
+      'n2 × a10.00 + a1.00 − a2.00',
+    ],
+    [
+      'an allowance',
+      { kind: 'adjustmentAmount', base: '200.00', percentage: '10' },
+      `a200.00 × ${percent('10')}`,
+    ],
+    [
+      'the tax of a rate',
+      { kind: 'taxAmount', taxable: '100.00', rate: '19' },
+      `a100.00 × ${percent('19')}`,
+    ],
+    [
+      'the total with VAT',
+      { kind: 'totalWithVat', withoutVat: '95.00', vat: '18.05' },
+      'a95.00 + a18.05',
+    ],
+    ['a sum', { kind: 'lineNetSum' }, 'draft.recalculated.lineNetSum{}'],
+    [
+      'a taxable amount gathered by rate',
+      { kind: 'taxableAmount', category: 'S', rate: '19' },
+      `draft.recalculated.taxableAtRate${JSON.stringify({ category: 'cS', rate: percent('19') })}`,
+    ],
+    [
+      'any other taxable amount',
+      { kind: 'taxableAmount', category: 'Z', rate: null },
+      `draft.recalculated.taxable${JSON.stringify({ category: 'cZ' })}`,
+    ],
+  ])('writes %s', (_, calculation, formula) => {
+    expect(hintFormula(calculation, words)).toBe(formula);
+  });
+
+  it('says the formula, what it makes and what the field holds', () => {
+    const text = hintText(
+      { calculation: line('1', '0', '0'), calculated: '20.00', written: '20.01' },
+      words,
+    );
+    expect(text).toBe(
+      `draft.recalculated.text${JSON.stringify({ formula: 'n2 × a10.00', calculated: 'a20.00', written: 'a20.01' })}`,
+    );
+  });
+
+  it('counts one difference apart from more', () => {
+    expect(hintCountMessage(1)).toEqual({ name: 'draft.recalculated.countOne' });
+    expect(hintCountMessage(3)).toEqual({ name: 'draft.recalculated.count', values: { count: 3 } });
   });
 });

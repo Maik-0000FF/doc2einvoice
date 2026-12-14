@@ -95,8 +95,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     countByTone,
     countMessages,
+    type DraftHint,
+    type DraftHints,
     type DraftProblem,
     type DraftStatus,
+    hintsOf,
     PROBLEM_SOURCE_KEYS,
     PROBLEM_SOURCES,
     type ProblemSource,
@@ -108,6 +111,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     adjustmentMessage,
     conversionMessage,
+    hintCountMessage,
+    hintText,
+    type HintWords,
     representativeMessage,
     taxLawMessage,
     isMissingValue,
@@ -144,6 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
+  import { AMOUNT_PLACES, showNumber } from '#lib/i18n/notation.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
@@ -178,6 +185,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
+  import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Funnel from '@lucide/svelte/icons/funnel';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -487,6 +495,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }),
   );
 
+  // A field as an entry of the menus of the status bar names it: its term,
+  // and where it stands, such as its line.
+  function fieldNameOf(slot: DraftSlot): string {
+    return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+  }
+
+  // How the parts of a recalculation are said: amounts and other numbers in
+  // the notation of the user, a VAT category by its name and its code.
+  const hintWords: HintWords = $derived({
+    amount: (value: string) => showNumber(value, i18n.notation, AMOUNT_PLACES),
+    number: (value: string) => showNumber(value, i18n.notation),
+    say: messageText,
+    category: (code: string) => {
+      const name = i18n.codeName('vatCategory', code);
+      return name === undefined ? code : `${name} (${code})`;
+    },
+  });
+
+  // The hints of the draft as the menu of the status bar, after its
+  // problems: named with their count, each entry short, the field with
+  // what it was recalculated as and what it holds.
+  const draftHints = $derived(hintsOf(draft));
+  const hintList: DraftHints | undefined = $derived(
+    draftHints.length === 0
+      ? undefined
+      : {
+          label: messageText(hintCountMessage(draftHints.length)),
+          entries: draftHints.map(hintItem),
+        },
+  );
+
+  // A hint as an entry of the menu of the status bar.
+  function hintItem(each: DraftHint): MenuItem<ProblemTarget> {
+    return {
+      kind: 'item',
+      id: each.target,
+      label: i18n.t('draft.recalculated.short', {
+        field: fieldNameOf(each.slot),
+        calculated: hintWords.amount(each.hint.calculated),
+        written: hintWords.amount(each.hint.written),
+      }),
+      icon: Calculator,
+      disabled: false,
+    };
+  }
+
   // A problem as an entry of the menu of the status bar.
   function problemItem(each: DraftProblem): MenuItem<ProblemTarget> {
     const said =
@@ -495,12 +549,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : i18n.t(PROBLEM_KEYS[each.problem]);
     const label =
       'slot' in each
-        ? i18n.t('draft.status.fieldProblem', {
-            field: [nameOf(each.slot), placeOf(each.slot, groupNameOf)]
-              .filter((part) => part !== '')
-              .join(', '),
-            problem: said,
-          })
+        ? i18n.t('draft.status.fieldProblem', { field: fieldNameOf(each.slot), problem: said })
         : groupProblemText(each.group);
     return {
       kind: 'item',
@@ -1342,6 +1391,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : {
             text: messageText(conversionMessage(draft)),
             problems: problemLists,
+            hints: hintList,
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,
             lawNotice: lawNotice(draft),
@@ -2228,6 +2278,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       )}
     </Note>
   {/if}
+  <!-- An amount that differs from what its parts make, after the problems:
+       it never stands in the way. -->
+  {#each slot.hints as hint, index (index)}
+    <Note tone="notice">{hintText(hint, hintWords)}</Note>
+  {/each}
   {#if changeProblem !== undefined}
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
   {/if}

@@ -88,6 +88,7 @@ const SLOT: DraftSlot = {
   added: false,
   problems: [],
   adjustment: null,
+  hints: [],
   offered: false,
   demandedBy: [],
 };

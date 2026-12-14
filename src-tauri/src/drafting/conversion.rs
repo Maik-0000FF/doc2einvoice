@@ -13,7 +13,10 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use doc2einvoice_model::{Conversion, Draft, Invoice, InvoiceProfile, Problem, invoice_from_draft};
+use doc2einvoice_model::{
+    Conversion, Difference, Draft, Invoice, InvoiceProfile, Problem, invoice_from_draft,
+    recalculate,
+};
 use doc2einvoice_validation::Profile;
 
 use super::demands::demanded_places;
@@ -101,6 +104,9 @@ pub struct Judged {
     found: Detected,
     /// Whether the tax law of a country is checked, and if not, why.
     check: LawCheck,
+    /// The amounts that differ from what their parts make: hints, which
+    /// never keep the draft from becoming an invoice.
+    differences: Vec<Difference>,
 }
 
 /// Judges the draft held: converts a copy of it, given outside the lock of
@@ -115,12 +121,18 @@ fn judged_as(held: &Held, converted: Converted) -> Judged {
     let entries = &held.draft.entries;
     let found = detected(entries);
     let check = law_check(held.tax_law, &found);
+    let differences = match &converted {
+        Converted::Invoice(_) => recalculate(&held.draft, &[]),
+        Converted::Problems(problems) => recalculate(&held.draft, problems),
+        Converted::Failed => Vec::new(),
+    };
     Judged {
         converted,
         by_rules: demanded_places(entries, held.profile),
         by_law: legal_places(entries, check),
         found,
         check,
+        differences,
     }
 }
 
@@ -150,6 +162,11 @@ impl Judged {
     /// What the conversion made of the draft.
     pub(super) const fn converted(&self) -> &Converted {
         &self.converted
+    }
+
+    /// The amounts of the draft that differ from what their parts make.
+    pub(super) fn differences(&self) -> &[Difference] {
+        &self.differences
     }
 
     /// What the rules of the profile demand and the draft lacks.
@@ -186,6 +203,7 @@ impl Judged {
             by_law,
             found: Detected::Nothing,
             check: LawCheck::NoCountry,
+            differences: Vec::new(),
         }
     }
 
