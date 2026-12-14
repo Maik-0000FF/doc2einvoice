@@ -147,3 +147,16 @@ describe('fieldForm', () => {
     }
   });
 });
+
+// An emptied number or day field sends no value: the core empties the place.
+describe('an emptied field', () => {
+  it.each(['amount', 'quantity', 'percentage', 'unitPriceAmount', 'date'] as const)(
+    'of the kind %s reads as no value',
+    (dataType) => {
+      const form = fieldForm(dataType, NOTATION);
+
+      expect(form.read('')).toEqual({ value: '' });
+      expect(form.read('   ')).toEqual({ value: '' });
+    },
+  );
+});

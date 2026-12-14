@@ -1930,3 +1930,180 @@ fn the_form_of_every_term_judges_a_value_as_the_conversion() {
         }
     }
 }
+
+/// What `check_value` says of a text, beside a scheme or none, for a term
+/// under a profile.
+fn checked(
+    number: u16,
+    profile: &InvoiceProfile<'_>,
+    text: &str,
+    given: Option<Scheme>,
+) -> Option<ProblemKind> {
+    let Some(term) = doc2einvoice_model::term_by_number(number) else {
+        unreachable!("BT-{number} is a term")
+    };
+    let entry = Entry {
+        scheme: given,
+        ..Entry::new(number, text, Origin::User)
+    };
+    doc2einvoice_model::check_value(term, &entry, profile).err()
+}
+
+// The table of `check_value`, row by row: what the profile gives, and blank.
+#[test]
+fn a_value_the_profile_gives_or_of_spaces_is_refused() {
+    let xrechnung = InvoiceProfile {
+        specification: SPECIFICATION,
+        business_process: Some("urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"),
+    };
+    let process = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
+    let rows = [
+        (bt::INVOICE_NOTE, &PROFILE, "   ", Some(ProblemKind::Blank)),
+        (
+            bt::SPECIFICATION_IDENTIFIER,
+            &PROFILE,
+            "urn:x",
+            Some(ProblemKind::GivenByProfile),
+        ),
+        (
+            bt::BUSINESS_PROCESS_TYPE,
+            &xrechnung,
+            "urn:x",
+            Some(ProblemKind::GivenByProfile),
+        ),
+        (bt::BUSINESS_PROCESS_TYPE, &PROFILE, process, None),
+        (
+            bt::ATTACHED_DOCUMENT,
+            &PROFILE,
+            "file",
+            Some(ProblemKind::NotSupported),
+        ),
+    ];
+    for (number, profile, text, expected) in rows {
+        assert_eq!(
+            checked(number, profile, text, None),
+            expected,
+            "BT-{number} {text:?}"
+        );
+    }
+}
+
+// The table of `check_value`, row by row: days, numbers and codes.
+#[test]
+fn a_day_a_number_and_a_code_are_checked_as_the_conversion_reads_them() {
+    let rows = [
+        (bt::INVOICE_ISSUE_DATE, "2026-11-21", None),
+        (
+            bt::INVOICE_ISSUE_DATE,
+            "21.11.2026",
+            Some(ProblemKind::NotADate),
+        ),
+        (
+            bt::INVOICE_ISSUE_DATE,
+            "2026-02-30",
+            Some(ProblemKind::NotADate),
+        ),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100", None),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "-100", None),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100.50", None),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            "1,50",
+            Some(ProblemKind::NotANumber),
+        ),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            "abc",
+            Some(ProblemKind::NotANumber),
+        ),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            "1.234",
+            Some(ProblemKind::TooManyDecimals),
+        ),
+        (bt::INVOICED_QUANTITY, "-2", None),
+        (bt::INVOICED_QUANTITY, "2.5", None),
+        (bt::ITEM_NET_PRICE, "0", None),
+        (bt::ITEM_NET_PRICE, "-0", None),
+        (bt::ITEM_NET_PRICE, "12.5", None),
+        (bt::ITEM_NET_PRICE, "-1", Some(ProblemKind::NegativePrice)),
+        (
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            "0",
+            Some(ProblemKind::BaseQuantityNotPositive),
+        ),
+        (
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            "-1",
+            Some(ProblemKind::BaseQuantityNotPositive),
+        ),
+        (bt::VAT_CATEGORY_RATE, "19", None),
+        (bt::VAT_CATEGORY_RATE, "7.5", None),
+        (bt::INVOICE_CURRENCY_CODE, "EUR", None),
+        (bt::SELLER_COUNTRY_CODE, "DE", None),
+        (bt::VAT_CATEGORY_CODE, "S", None),
+        (
+            bt::INVOICE_CURRENCY_CODE,
+            "EURO",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (
+            bt::SELLER_COUNTRY_CODE,
+            "Deutschland",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (bt::VAT_CATEGORY_CODE, "X", Some(ProblemKind::UnknownCode)),
+        (bt::PAYMENT_MEANS_TYPE_CODE, "999", None),
+    ];
+    for (number, text, expected) in rows {
+        assert_eq!(
+            checked(number, &PROFILE, text, None),
+            expected,
+            "BT-{number} {text:?}"
+        );
+    }
+}
+
+// The table of `check_value`, row by row: identifiers and their schemes.
+#[test]
+fn an_identifier_is_checked_with_its_scheme() {
+    let rows = [
+        (
+            bt::INVOICE_NUMBER,
+            Some(scheme("0088", None)),
+            Some(ProblemKind::SchemeNotAllowed),
+        ),
+        (
+            bt::SELLER_ELECTRONIC_ADDRESS,
+            None,
+            Some(ProblemKind::SchemeMissing),
+        ),
+        (
+            bt::SELLER_ELECTRONIC_ADDRESS,
+            Some(scheme("EM", Some("1"))),
+            Some(ProblemKind::SchemeVersionNotAllowed),
+        ),
+        (
+            bt::SELLER_IDENTIFIER,
+            Some(scheme(" ", None)),
+            Some(ProblemKind::SchemeBlank),
+        ),
+        (
+            bt::ITEM_CLASSIFICATION_IDENTIFIER,
+            Some(scheme("STI", None)),
+            None,
+        ),
+        (
+            bt::ITEM_CLASSIFICATION_IDENTIFIER,
+            None,
+            Some(ProblemKind::SchemeMissing),
+        ),
+    ];
+    for (number, given, expected) in rows {
+        assert_eq!(
+            checked(number, &PROFILE, "12345678", given.clone()),
+            expected,
+            "BT-{number} {given:?}"
+        );
+    }
+}

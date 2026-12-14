@@ -157,6 +157,9 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.notLast' };
     case 'readThere':
       return { name: 'draft.edit.refusal.readThere' };
+    case 'invalid':
+      // The same text as for a value read: one case, one text.
+      return { name: PROBLEM_KEYS[refusal.problem] };
     case 'lawNotHeld':
       return { name: 'draft.edit.refusal.lawNotHeld' };
     case 'notACountry':

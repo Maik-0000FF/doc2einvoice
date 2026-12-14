@@ -26,7 +26,7 @@ use crate::list::NonEmpty;
 use crate::numbers::{bg, bt};
 use crate::party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 use crate::payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
-use crate::terms::{ValueForm, term_form};
+use crate::terms::{Term, ValueForm, term_form};
 use crate::totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 use crate::values::{
     Amount, Code, CountryCode, CurrencyCode, Date, Identifier, ItemClassification,
@@ -311,6 +311,56 @@ impl ValueForm {
             Self::NotSupported => Err(ProblemKind::NotSupported),
         }
     }
+}
+
+/// Whether a value the user gives for a business term is one the conversion
+/// takes, judged as the conversion judges it: by the form of the term
+/// ([`Term::form`]) and by what the profile gives. Asked for a value that is
+/// not empty: an emptied field holds no value at all. Rules over several
+/// values (the signs of a credit note, the totals) stay the conversion's.
+///
+/// | Term, form                              | Value                         | Outcome                    |
+/// |-----------------------------------------|-------------------------------|----------------------------|
+/// | any                                     | only spaces                   | blank                      |
+/// | BT-24                                   | any                           | given by the profile       |
+/// | BT-23, the profile states a process     | any                           | given by the profile       |
+/// | BT-23, the profile states none          | `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` | taken      |
+/// | date                                    | `2026-11-21`                  | taken                      |
+/// | date                                    | `21.11.2026`, `2026-02-30`    | not a date: the field turns the notation of the user into this form first; arriving raw, it is none |
+/// | amount                                  | `100`, `-100`, `100.50`       | taken: the sign is the conversion's, also with 381 and 384 |
+/// | amount                                  | `1,50`, `abc`                 | not a number               |
+/// | amount                                  | `1.234`                       | too many decimals          |
+/// | quantity                                | `-2`, `2.5`                   | taken                      |
+/// | price                                   | `0`, `-0`, `12.5`             | taken                      |
+/// | price                                   | `-1`                          | negative price             |
+/// | base quantity                           | `0`, `-1`                     | base quantity not positive |
+/// | percentage                              | `19`, `7.5`                   | taken                      |
+/// | currency, country, VAT category         | `EUR`, `DE`, `S`              | taken                      |
+/// | currency, country, VAT category         | `EURO`, `Deutschland`, `X`    | unknown code               |
+/// | code without a list yet                 | `999`                         | taken                      |
+/// | identifier without a scheme             | beside a scheme               | scheme not allowed         |
+/// | identifier, scheme required             | beside none                   | scheme missing             |
+/// | identifier, scheme required             | beside a scheme with a version | scheme version not allowed |
+/// | identifier, scheme optional             | beside a scheme of spaces     | scheme blank               |
+/// | classification                          | beside a scheme without a version | taken                  |
+/// | classification                          | beside none                   | scheme missing             |
+/// | BT-125                                  | any                           | not supported              |
+///
+/// # Errors
+///
+/// The problem the conversion notes for the value.
+pub fn check_value(
+    term: &Term,
+    entry: &Entry,
+    profile: &InvoiceProfile<'_>,
+) -> Result<(), ProblemKind> {
+    if entry.text.trim().is_empty() {
+        return Err(ProblemKind::Blank);
+    }
+    if term.number == bt::BUSINESS_PROCESS_TYPE && profile.business_process.is_some() {
+        return Err(ProblemKind::GivenByProfile);
+    }
+    term.form.check(entry)
 }
 
 /// A group the standard does not ask for was begun in the draft and lacks

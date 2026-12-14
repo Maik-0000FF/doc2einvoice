@@ -83,6 +83,7 @@ mod reader;
 use rust_decimal::Decimal;
 
 use self::build::Builder;
+pub use self::build::check_value;
 use self::reader::Reader;
 use crate::draft::{Draft, Occurrence};
 use crate::invoice::Invoice;

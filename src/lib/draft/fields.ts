@@ -107,11 +107,26 @@ const CODE_FORMS = {
   closed: new WeakMap<readonly string[], FieldForm>(),
 };
 
+/**
+ * What a number or a day field sends when it is emptied: no value. The core
+ * then holds none at its place, and the field stays shown (an emptied field is
+ * not a value of spaces, which no number or day is).
+ */
+const EMPTIED = '';
+
+/** Whether a field was emptied: nothing typed, or only spaces. */
+function emptied(typed: string): boolean {
+  return typed.trim() === EMPTIED;
+}
+
 function numberForm(notation: string, places: number, strict: boolean): FieldForm {
   const example = showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES);
   return {
     show: (value) => showNumber(value, notation, places),
     read: (typed) => {
+      if (emptied(typed)) {
+        return { value: EMPTIED };
+      }
       const read = readNumber(typed, notation, strict);
       switch (read.kind) {
         case 'number':
@@ -136,6 +151,9 @@ function dayForm(notation: string): FieldForm {
   return {
     show: (value) => showDay(value, notation),
     read: (typed) => {
+      if (emptied(typed)) {
+        return { value: EMPTIED };
+      }
       const read = readDay(typed, notation);
       return read.kind === 'day'
         ? { value: read.value }
@@ -159,6 +177,8 @@ function dayForm(notation: string): FieldForm {
  * | code without a list, identifier, text,    | as it is                          |
  * | reference, file                           |                                   |
  * | none: a number that is no business term   | as it is                          |
+ * | amount, price, quantity, percentage or     | no value: the field is emptied    |
+ * | date, with nothing typed or only spaces   |                                   |
  *
  * `codes` are the codes of the list of the term, where it takes codes of one;
  * `closed`, whether the field takes nothing else (`codeForm`).
