@@ -39,7 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <footer class="status-bar status-bar--{tone}" aria-label={label}>
   {#if start !== undefined}
-    <div class="status-bar__items">{@render start()}</div>
+    <div class="status-bar__items status-bar__items--start">{@render start()}</div>
   {/if}
   <div class="status-bar__items status-bar__items--end">{@render children()}</div>
 </footer>
@@ -89,8 +89,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 0;
   }
 
-  /* What the bar says stands at its right end, with or without items at its left. */
+  /* What only informs gives way first where the window is narrow: it is cut
+     off at its right, and what the bar says stays whole, as the state of the
+     draft weighs more than the counts that only tell. */
+  .status-bar__items--start {
+    flex: 0 1 auto;
+    overflow: hidden;
+  }
+
+  /* What the bar says stands at its right end, with or without items at its
+     left, and never shrinks. */
   .status-bar__items--end {
+    flex: none;
     margin-left: auto;
   }
 
