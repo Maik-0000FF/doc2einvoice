@@ -147,6 +147,7 @@ const CALCULATION_PROBLEMS: [ProblemKind; 2] = [
 /// | BT-106 other than the sum of the lines                   | BT-106 |
 /// | BT-107 −5.00 for an allowance of 5.00                    | nothing: the conversion reverses it |
 /// | BT-107 that adds up with neither sign                    | nothing: the conversion names it |
+/// | the same, with an allowance of category S beside a breakdown of S | nothing at BT-116 either: the cause is named once |
 /// | BT-117 19.01 for 100.00 at 19 %                          | BT-117: 19.00, though the rule allows ± 1 |
 /// | a breakdown without a rate or without its tax            | nothing for that breakdown |
 /// | S 19 % lines 100.00 and Z lines 50.00, breakdowns 100.00 and 40.00 | BT-116 of Z: 50.00 |
@@ -206,7 +207,14 @@ fn document_sums(
 
     let allowance_sign = allowance_sign(reader);
     let allowances = reader.occurrences(bg::ALLOWANCE, &[]);
-    let allowance_parts = settled_allowances(reader, &allowances, allowance_sign);
+    // Where the totals settle no sign for the allowances, the conversion
+    // refuses them; nothing made of them is reckoned with, so that the same
+    // cause is not named a second time at a taxable amount.
+    let allowance_parts = if allowance_sign == Sign::Unsettled {
+        vec![None; allowances.len()]
+    } else {
+        settled_allowances(reader, &allowances, allowance_sign)
+    };
     if !allowances.is_empty() {
         let sum = settled(
             amount(reader, bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[]),
@@ -740,6 +748,38 @@ mod tests {
             ),
         ]);
         assert_eq!(named(entries, &[]), []);
+    }
+
+    #[test]
+    fn allowances_whose_sign_stays_open_are_not_reckoned_with() {
+        let mut entries = line(0, "1", "100.00", "100.00");
+        let first = [at(bg::LINE, 0)];
+        let allowance = [at(bg::ALLOWANCE, 0)];
+        let breakdown = [at(bg::VAT_BREAKDOWN, 0)];
+        entries.extend([
+            value(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &first, "S"),
+            value(bt::INVOICED_ITEM_VAT_RATE, &first, "19"),
+            value(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT, &[], "100.00"),
+            value(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL, &[], "5.00"),
+            value(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[], "97.00"),
+            value(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT, &allowance, "5.00"),
+            value(
+                bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+                &allowance,
+                "S",
+            ),
+            value(bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE, &allowance, "19"),
+            value(bt::VAT_CATEGORY_CODE, &breakdown, "S"),
+            value(bt::VAT_CATEGORY_RATE, &breakdown, "19"),
+            value(bt::VAT_CATEGORY_TAXABLE_AMOUNT, &breakdown, "97.00"),
+            value(bt::VAT_CATEGORY_TAX_AMOUNT, &breakdown, "18.43"),
+        ]);
+        let refused = Problem {
+            subject: Subject::Term(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
+            within: Vec::new(),
+            kind: ProblemKind::TotalsDoNotAddUp,
+        };
+        assert_eq!(named(entries, &[refused]), []);
     }
 
     #[test]
