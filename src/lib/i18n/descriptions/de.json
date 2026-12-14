@@ -59,6 +59,14 @@
   "BT-59": "Der vollständige Name des Zahlungsempfängers.",
   "BT-60": "Eine Kennung, unter der der Zahlungsempfänger geführt wird. Ein Schema kann angeben, aus welchem Verzeichnis sie stammt.",
   "BT-61": "Die Nummer, unter der der Zahlungsempfänger in einem amtlichen Register geführt wird, etwa die Handelsregisternummer. Ein Schema kann das Register näher bestimmen.",
+  "BT-62": "Der vollständige Name des Steuervertreters.",
+  "BT-63": "Die Umsatzsteuer-Identifikationsnummer des Steuervertreters, mit dem Ländercode davor, etwa DE123456789.",
+  "BT-64": "Die erste Zeile der Postanschrift des Steuervertreters, meist Straße und Hausnummer oder ein Postfach.",
+  "BT-65": "Die zweite Zeile der Postanschrift des Steuervertreters, für Angaben, die zur ersten hinzukommen, etwa ein Gebäude oder eine Etage.",
+  "BT-66": "Der Ort der Postanschrift des Steuervertreters.",
+  "BT-67": "Die Postleitzahl der Postanschrift des Steuervertreters.",
+  "BT-68": "Der Teil des Landes, in dem die Postanschrift des Steuervertreters liegt, etwa ein Bundesland, ein Kanton oder eine Region.",
+  "BT-69": "Das Land der Postanschrift des Steuervertreters.",
   "BT-72": "Der Tag, an dem geliefert oder die Leistung erbracht wurde.",
   "BT-81": "Wie die Rechnung bezahlt wird, als Code: 58 für eine SEPA-Überweisung, 59 für eine SEPA-Lastschrift, 48 für eine Zahlungskarte.",
   "BT-84": "Das Konto, auf das der Betrag zu zahlen ist. Bei einer SEPA-Überweisung ist das die IBAN, etwa DE89370400440532013000; andere Konten können eine andere Nummer tragen.",
@@ -82,6 +90,7 @@
   "BT-153": "Der Name des Artikels oder der Leistung.",
   "BT-162": "Die dritte Zeile der Postanschrift des Verkäufers, für weitere Angaben, die zu den ersten beiden hinzukommen.",
   "BT-163": "Die dritte Zeile der Postanschrift des Käufers, für weitere Angaben, die zu den ersten beiden hinzukommen.",
+  "BT-164": "Die dritte Zeile der Postanschrift des Steuervertreters, für weitere Angaben, die zu den ersten beiden hinzukommen.",
   "BG-1": "Bemerkungen zur ganzen Rechnung, jede wahlweise mit einem Code, der sagt, worum es geht.",
   "BG-2": "In welchem Geschäftsprozess und nach welchen Regeln die Rechnung entsteht.",
   "BG-3": "Eine frühere Rechnung, auf die sich diese bezieht, etwa weil sie korrigiert wird oder weil eine Schlussrechnung frühere Teilrechnungen nennt.",
@@ -91,5 +100,7 @@
   "BG-7": "Angaben zum Käufer, an den die Rechnung gerichtet ist.",
   "BG-8": "Wo der Käufer postalisch erreichbar ist.",
   "BG-9": "Wie der Käufer bei Rückfragen erreichbar ist. Damit die Rechnung bei ihm an die richtige Stelle gelangt, dient dagegen die Referenz des Käufers.",
-  "BG-10": "Wer die Zahlung erhält, wenn das nicht der Verkäufer ist, etwa ein Factoring-Unternehmen."
+  "BG-10": "Wer die Zahlung erhält, wenn das nicht der Verkäufer ist, etwa ein Factoring-Unternehmen.",
+  "BG-11": "Wer für einen Verkäufer aus einem anderen Land dessen umsatzsteuerliche Pflichten erfüllt.",
+  "BG-12": "Wo der Steuervertreter postalisch erreichbar ist."
 }
