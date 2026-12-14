@@ -12,6 +12,12 @@
 //! With `--differences`, the report also lists each place at which the draft
 //! differs from the XML, for the terms the extraction found anywhere.
 //!
+//! With `--recalculate`, the amounts are recalculated twice for each file:
+//! on a draft made of the values of the XML, where an invoice whose XML
+//! passes the rules of EN 16931 must give no hint, each one being listed; and on the draft the
+//! extraction made, where the hints are only counted, a hint there pointing
+//! at a value read wrongly.
+//!
 //! Every PDF below the folders is read; links to folders are not followed.
 //! The report goes to standard output as Markdown; the invoices themselves
 //! stay where they are. A folder that cannot be read ends the measurement
@@ -28,12 +34,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use doc2einvoice_extract::extract;
-use doc2einvoice_model::{Draft, Term, term_by_number};
+use doc2einvoice_model::{
+    Difference as Hint, Draft, Entry, Occurrence, Origin, Term, recalculate, repeatable_groups,
+    term_by_number,
+};
 use doc2einvoice_pdf::PageLayout;
+use doc2einvoice_validation::{Profile, Validator};
 use expected::{Expected, Place};
 
 /// The option that lists the differences.
 const DIFFERENCES: &str = "--differences";
+/// The option that recalculates the amounts of both drafts.
+const RECALCULATE: &str = "--recalculate";
 
 /// The extension of the files read.
 const PDF_EXTENSION: &str = "pdf";
@@ -81,8 +93,19 @@ struct Difference {
     found: Vec<String>,
 }
 
+/// The hints of the recalculation of one file: those on the draft made of
+/// the XML, and how many on the draft the extraction made.
+#[derive(Default)]
+struct Hints {
+    /// Whether the XML passes the rules of EN 16931: only then must its
+    /// draft give no hint.
+    conforms: bool,
+    of_the_xml: Vec<Hint>,
+    of_the_extraction: usize,
+}
+
 enum Measured {
-    Values(BTreeMap<u16, Count>, Vec<Difference>, Vec<u16>),
+    Values(BTreeMap<u16, Count>, Vec<Difference>, Vec<u16>, Hints),
     WithoutInvoice,
     Unreadable,
 }
@@ -90,13 +113,14 @@ enum Measured {
 fn main() -> ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let listed = arguments.iter().any(|argument| argument == DIFFERENCES);
+    let recalculated = arguments.iter().any(|argument| argument == RECALCULATE);
     let folders: Vec<PathBuf> = arguments
         .into_iter()
-        .filter(|argument| argument != DIFFERENCES)
+        .filter(|argument| argument != DIFFERENCES && argument != RECALCULATE)
         .map(PathBuf::from)
         .collect();
     if folders.is_empty() {
-        eprintln!("usage: measure [{DIFFERENCES}] <folder>...");
+        eprintln!("usage: measure [{DIFFERENCES}] [{RECALCULATE}] <folder>...");
         return ExitCode::FAILURE;
     }
     let mut paths = Vec::new();
@@ -110,12 +134,15 @@ fn main() -> ExitCode {
         }
     }
     let expected = Expected::new();
+    let mut validator = recalculated.then(Validator::new);
     let mut files = Files::default();
     let mut counts: BTreeMap<u16, Count> = BTreeMap::new();
     let mut differences: Vec<(PathBuf, Difference)> = Vec::new();
+    let mut hints: Vec<(PathBuf, Hints)> = Vec::new();
     for path in paths {
-        match measure(&path, &expected) {
-            Measured::Values(found, differing, unevaluated) => {
+        match measure(&path, &expected, validator.as_mut()) {
+            Measured::Values(found, differing, unevaluated, recalculation) => {
+                hints.push((path.clone(), recalculation));
                 files.measured += 1;
                 for term in unevaluated {
                     *files.unevaluated.entry(term).or_default() += 1;
@@ -136,6 +163,9 @@ fn main() -> ExitCode {
     print!("{}", report(&files, &counts));
     if listed {
         print!("{}", listing(&differences, &counts));
+    }
+    if recalculated {
+        print!("{}", recalculation(&hints));
     }
     ExitCode::SUCCESS
 }
@@ -172,7 +202,7 @@ fn is_pdf(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case(PDF_EXTENSION))
 }
 
-fn measure(path: &Path, expected: &Expected) -> Measured {
+fn measure(path: &Path, expected: &Expected, validator: Option<&mut Validator>) -> Measured {
     let Ok(bytes) = std::fs::read(path) else {
         return Measured::Unreadable;
     };
@@ -190,7 +220,89 @@ fn measure(path: &Path, expected: &Expected) -> Measured {
         return Measured::Unreadable;
     };
     let (counts, differing) = tally(&draft, &values.found);
-    Measured::Values(counts, differing, values.unevaluated)
+    let hints = if let Some(validator) = validator {
+        Hints {
+            conforms: validator
+                .validate(&xml, Profile::En16931)
+                .is_ok_and(|report| report.satisfies_rules()),
+            of_the_xml: hints_of(&draft_of(&values.found)),
+            of_the_extraction: hints_of(&draft).len(),
+        }
+    } else {
+        Hints::default()
+    };
+    Measured::Values(counts, differing, values.unevaluated, hints)
+}
+
+/// The hints of the recalculation of a draft. The measurement converts
+/// nothing, an invoice being released by the application alone: a total the
+/// conversion would refuse as not adding up counts here as a hint as well.
+fn hints_of(draft: &Draft) -> Vec<Hint> {
+    recalculate(draft, &[])
+}
+
+/// A draft of the values of the XML. A value stands in the occurrence of
+/// the outermost repeated group the XML gives it; in a repeatable group
+/// within that, as in an allowance of a line, the values of a term are
+/// counted in the order the XML holds them.
+fn draft_of(values: &BTreeMap<Place, Vec<String>>) -> Draft {
+    let mut entries = Vec::new();
+    for (place, texts) in values {
+        let Some(term) = term_by_number(place.term) else {
+            continue;
+        };
+        let inner: Vec<u16> = repeatable_groups(term.group)
+            .into_iter()
+            .filter(|group| Some(*group) != place.occurrence.map(|outer| outer.group))
+            .collect();
+        for (index, text) in texts.iter().enumerate() {
+            let mut within: Vec<Occurrence> = place.occurrence.into_iter().collect();
+            within.extend(inner.iter().map(|group| Occurrence {
+                group: *group,
+                index,
+            }));
+            entries
+                .push(Entry::new(place.term, text.as_str(), Origin::Rule).in_occurrences(within));
+        }
+    }
+    Draft { entries }
+}
+
+/// The hints of the recalculation: each one of a draft made of the XML, and
+/// how many the drafts of the extraction gave.
+fn recalculation(hints: &[(PathBuf, Hints)]) -> String {
+    let mut text = String::from("\n## Recalculation\n\n");
+    let conforming = hints.iter().filter(|(_, hints)| hints.conforms).count();
+    let of_the_xml: usize = hints
+        .iter()
+        .filter(|(_, hints)| hints.conforms)
+        .map(|(_, hints)| hints.of_the_xml.len())
+        .sum();
+    let of_the_extraction: usize = hints.iter().map(|(_, hints)| hints.of_the_extraction).sum();
+    let _ = writeln!(
+        text,
+        "Files whose XML passes the rules of EN 16931: {conforming}"
+    );
+    let _ = writeln!(text, "Hints on the drafts of their XML: {of_the_xml}");
+    let _ = writeln!(
+        text,
+        "Hints on the drafts of the extraction: {of_the_extraction}\n"
+    );
+    for (path, found) in hints.iter().filter(|(_, hints)| hints.conforms) {
+        for hint in &found.of_the_xml {
+            let _ = writeln!(
+                text,
+                "- {}: BT-{} {:?} at {:?}: calculated {}, written {}",
+                path.display(),
+                hint.term,
+                hint.calculation,
+                hint.within,
+                hint.calculated,
+                hint.written
+            );
+        }
+    }
+    text
 }
 
 /// The counts per business term, over every place the XML or the draft has

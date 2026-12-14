@@ -42,8 +42,8 @@ pub use code_lists::{
     NOTE_SUBJECT_CODES, PAYMENT_MEANS_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
 };
 pub use conversion::{
-    Adjustment, AdjustmentReason, Conversion, InvoiceProfile, Problem, ProblemKind, Subject,
-    amount_value, check_value, invoice_from_draft,
+    Adjustment, AdjustmentReason, Calculation, Conversion, Difference, InvoiceProfile, Problem,
+    ProblemKind, Subject, amount_value, check_value, invoice_from_draft, recalculate,
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
