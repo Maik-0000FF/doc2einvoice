@@ -1270,6 +1270,30 @@ describe('InvoiceDraft and its sections', () => {
     expect(fieldOf('BT-27')).not.toBeNull();
     expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
   });
+
+  it('describes a group in its help, though the group demands nothing', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    const processType: DraftSlot = {
+      ...READ_NUMBER,
+      number: 23,
+      term: { identifier: 'BT-23', dataType: 'text' },
+      path: [{ group: 2, groupIdentifier: 'BG-2', index: null }],
+    };
+    answers.push(drafted(55, 1, [READ_NUMBER, processType]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+
+    const label = i18n.t('field.help.label', { name: i18n.groupName('BG-2') });
+    const mark = [
+      ...target.querySelectorAll<HTMLButtonElement>('button[data-control="mark"]'),
+    ].find((each) => each.getAttribute('aria-label') === label);
+    mark?.click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
+      i18n.description('BG-2'),
+    );
+  });
 });
 
 describe('InvoiceDraft and the scheme of a value', () => {

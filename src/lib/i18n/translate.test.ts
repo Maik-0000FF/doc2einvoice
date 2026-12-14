@@ -21,7 +21,7 @@ import {
   MESSAGES,
   placeholdersOf,
   TERM_NAMES,
-  termDescription,
+  description,
   termName,
   translate,
 } from './translate.ts';
@@ -121,23 +121,29 @@ describe('groupName', () => {
   });
 });
 
-describe('termDescription', () => {
-  it('describes a term in the given language, and none it does not describe yet', () => {
-    expect(termDescription('en', 'BT-2')).toBe('The day the invoice was issued.');
-    expect(termDescription('de', 'BT-2')).toBe('Der Tag, an dem die Rechnung ausgestellt wurde.');
-    expect(termDescription('en', 'BT-999')).toBeUndefined();
-    expect(termDescription('en', 'toString')).toBeUndefined();
+describe('description', () => {
+  it('describes a term or a group in the given language, and none it does not describe yet', () => {
+    expect(description('en', 'BT-2')).toBe('The day the invoice was issued.');
+    expect(description('de', 'BT-2')).toBe('Der Tag, an dem die Rechnung ausgestellt wurde.');
+    expect(description('en', 'BG-2')).toBe(
+      'The business process the invoice belongs to and the rules it is built by.',
+    );
+    expect(description('en', 'BT-999')).toBeUndefined();
+    expect(description('en', 'toString')).toBeUndefined();
   });
 
-  // The descriptions come step by step; what is there is a business term, and
-  // every language describes the same ones.
-  it.each(LOCALES)('%s describes only business terms, the same as every language', (locale) => {
+  // The descriptions come step by step; what is there is a business term or
+  // group, and every language describes the same ones.
+  it.each(LOCALES)('%s describes only terms and groups, the same as every language', (locale) => {
     const described = Object.keys(DESCRIPTIONS[locale]);
 
     expect(described).toEqual(Object.keys(DESCRIPTIONS[DEFAULT_LOCALE]));
     for (const identifier of described) {
-      expect(Object.hasOwn(TERM_NAMES[DEFAULT_LOCALE], identifier), identifier).toBe(true);
-      expect(termDescription(locale, identifier)?.trim(), identifier).not.toBe('');
+      const named =
+        Object.hasOwn(TERM_NAMES[DEFAULT_LOCALE], identifier) ||
+        Object.hasOwn(GROUP_NAMES[DEFAULT_LOCALE], identifier);
+      expect(named, identifier).toBe(true);
+      expect(description(locale, identifier)?.trim(), identifier).not.toBe('');
     }
   });
 });

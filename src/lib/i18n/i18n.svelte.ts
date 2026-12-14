@@ -11,7 +11,7 @@ import {
   together,
   groupName,
   systemCodeName,
-  termDescription,
+  description,
   termName,
   translate,
 } from './translate.ts';
@@ -77,9 +77,9 @@ export const i18n = {
   termName(identifier: string): string {
     return termName(locale, identifier);
   },
-  /** What a business term means, if it is described yet. */
-  termDescription(identifier: string): string | undefined {
-    return termDescription(locale, identifier);
+  /** What a business term or group means, if it is described yet. */
+  description(identifier: string): string | undefined {
+    return description(locale, identifier);
   },
   /** The name of a code of a list, if it has one. */
   codeName(list: NamedCodeList, code: string): string | undefined {
