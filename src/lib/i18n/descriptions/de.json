@@ -151,6 +151,14 @@
   "BT-151": "Die Umsatzsteuerkategorie des Artikels.",
   "BT-152": "Der Umsatzsteuersatz des Artikels, in Prozent.",
   "BT-153": "Der Name des Artikels oder der Leistung.",
+  "BT-154": "Eine ausführlichere Beschreibung des Artikels, als der Name sie zulässt.",
+  "BT-155": "Die Nummer, die der Verkäufer dem Artikel gibt.",
+  "BT-156": "Die Nummer, die der Käufer dem Artikel gibt.",
+  "BT-157": "Eine Kennung des Artikels in einem allgemeinen System, etwa eine GTIN. Ein Schema gibt an, aus welchem Verzeichnis sie stammt.",
+  "BT-158": "Ein Code, der den Artikel einer Art von Waren oder Leistungen zuordnet, etwa nach CPV oder UNSPSC. Ein Schema gibt an, welche Einteilung gilt.",
+  "BT-159": "Das Land, aus dem der Artikel stammt.",
+  "BT-160": "Der Name einer Eigenschaft des Artikels, etwa Farbe.",
+  "BT-161": "Der Wert dieser Eigenschaft, etwa Rot.",
   "BT-162": "Die dritte Zeile der Postanschrift des Verkäufers, für weitere Angaben, die zu den ersten beiden hinzukommen.",
   "BT-163": "Die dritte Zeile der Postanschrift des Käufers, für weitere Angaben, die zu den ersten beiden hinzukommen.",
   "BT-164": "Die dritte Zeile der Postanschrift des Steuervertreters, für weitere Angaben, die zu den ersten beiden hinzukommen.",
@@ -184,5 +192,7 @@
   "BG-27": "Ein Nachlass, der nur für diese Position gilt. Er steckt schon in ihrem Nettobetrag.",
   "BG-28": "Ein Zuschlag, der nur für diese Position gilt. Er steckt schon in ihrem Nettobetrag. Hier kann auch eine andere Steuer als die Umsatzsteuer stehen, etwa eine Verbrauchsteuer.",
   "BG-29": "Wie sich der Preis zusammensetzt: Listenpreis, Rabatt, Nettopreis und die Menge, für die er gilt.",
-  "BG-30": "Die Umsatzsteuer, die für diese Position gilt: Kategorie und Satz."
+  "BG-30": "Die Umsatzsteuer, die für diese Position gilt: Kategorie und Satz.",
+  "BG-31": "Was in dieser Position geliefert oder geleistet wird: Name, Beschreibung, Kennungen und Herkunft.",
+  "BG-32": "Eine Eigenschaft des Artikels, als Name und Wert, etwa Farbe und Rot."
 }

@@ -151,6 +151,14 @@
   "BT-151": "The VAT category of the item.",
   "BT-152": "The rate of VAT of the item, in percent.",
   "BT-153": "The name of the item or the service.",
+  "BT-154": "A fuller description of the item than its name allows.",
+  "BT-155": "The number the seller gives the item.",
+  "BT-156": "The number the buyer gives the item.",
+  "BT-157": "An identifier of the item in a general system, such as a GTIN. A scheme says which list it comes from.",
+  "BT-158": "A code that assigns the item to a kind of goods or services, such as by CPV or UNSPSC. A scheme says which classification applies.",
+  "BT-159": "The country the item comes from.",
+  "BT-160": "The name of a property of the item, such as colour.",
+  "BT-161": "The value of that property, such as red.",
   "BT-162": "The third line of the postal address of the seller, for further details that add to the first two.",
   "BT-163": "The third line of the postal address of the buyer, for further details that add to the first two.",
   "BT-164": "The third line of the postal address of the tax representative, for further details that add to the first two.",
@@ -184,5 +192,7 @@
   "BG-27": "An allowance on this line alone. It is already part of the net amount of the line.",
   "BG-28": "A charge on this line alone. It is already part of the net amount of the line. A tax other than VAT, such as an excise duty, can be given here as well.",
   "BG-29": "How the price is made up: list price, discount, net price and the quantity it applies to.",
-  "BG-30": "The VAT that applies to this line: category and rate."
+  "BG-30": "The VAT that applies to this line: category and rate.",
+  "BG-31": "What this line supplies: name, description, identifiers and origin.",
+  "BG-32": "A property of the item, as a name and a value, such as colour and red."
 }
