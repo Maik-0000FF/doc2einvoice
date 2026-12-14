@@ -71,22 +71,77 @@ const TYPEFACE_TITLE: &str = "Inter";
 const TYPEFACE_COPYRIGHT: &str =
     "Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)";
 const TYPEFACE_LICENSE: &str = "OFL-1.1";
-const TYPEFACE_LICENSE_TEXT: &str = include_str!("../../LICENSES/OFL-1.1.txt");
 const TYPEFACE_SOURCE: &str = "https://rsms.me/inter/";
+
+/// The German labels of the XRechnung visualisation, which the German names
+/// of the business terms and groups the interface shows are based on.
+const LABELS_TITLE: &str = "XRechnung visualisation, German labels";
+const LABELS_COPYRIGHT: &str = "Koordinierungsstelle für IT-Standards (KoSIT)";
+const LABELS_LICENSE: &str = "Apache-2.0";
+const LABELS_SOURCE: &str = "https://github.com/itplr-kosit/xrechnung-visualization";
+const LABELS_CHANGES: &str = "A label that names a term or a group only within the \
+     group around it names that group as well, a few labels are written out or made \
+     exact, and names the original lacks are added.";
+
+/// The full text of every licence of the material, by its SPDX identifier.
+const LICENSE_TEXTS: [(&str, &str); 3] = [
+    ("OFL-1.1", include_str!("../../LICENSES/OFL-1.1.txt")),
+    ("Apache-2.0", include_str!("../../LICENSES/Apache-2.0.txt")),
+    ("CC-BY-4.0", include_str!("../../LICENSES/CC-BY-4.0.txt")),
+];
+
+/// The full text of the licence `license` names; empty for one not held,
+/// which a test refuses.
+fn license_text(license: &str) -> String {
+    LICENSE_TEXTS
+        .iter()
+        .find(|(named, _)| *named == license)
+        .map(|(_, text)| (*text).to_owned())
+        .unwrap_or_default()
+}
 
 /// The material of other authors the application contains. What belongs to
 /// the interface is stated here; a crate that holds material of its own
 /// states it itself, and it is listed here once the application depends on
 /// that crate.
 fn materials() -> Vec<Material> {
-    vec![Material {
-        title: TYPEFACE_TITLE.to_owned(),
-        copyright: TYPEFACE_COPYRIGHT.to_owned(),
-        license: TYPEFACE_LICENSE.to_owned(),
-        license_text: TYPEFACE_LICENSE_TEXT.to_owned(),
-        source: TYPEFACE_SOURCE.to_owned(),
-        changes: None,
-    }]
+    let interface = [
+        (
+            TYPEFACE_TITLE,
+            TYPEFACE_COPYRIGHT,
+            TYPEFACE_LICENSE,
+            TYPEFACE_SOURCE,
+            None,
+        ),
+        (
+            LABELS_TITLE,
+            LABELS_COPYRIGHT,
+            LABELS_LICENSE,
+            LABELS_SOURCE,
+            Some(LABELS_CHANGES),
+        ),
+    ];
+    let crates = doc2einvoice_extract::MATERIALS.map(|notice| {
+        (
+            notice.title,
+            notice.copyright,
+            notice.license,
+            notice.source,
+            Some(notice.changes),
+        )
+    });
+    interface
+        .into_iter()
+        .chain(crates)
+        .map(|(title, copyright, license, source, changes)| Material {
+            title: title.to_owned(),
+            copyright: copyright.to_owned(),
+            license: license.to_owned(),
+            license_text: license_text(license),
+            source: source.to_owned(),
+            changes: changes.map(str::to_owned),
+        })
+        .collect()
 }
 
 /// A file set of another publisher that the validation uses unchanged. A
@@ -196,17 +251,22 @@ mod tests {
 
     use doc2einvoice_validation::{RuleSet, Syntax};
 
-    use super::{AppInfo, Publication, TYPEFACE_COPYRIGHT, TYPEFACE_LICENSE};
+    use super::{AppInfo, Publication};
 
     /// The statement of the terms of every file of the repository.
     const REPOSITORY_TERMS: &str = include_str!("../../REUSE.toml");
     /// What a copyright notice starts with, which the statement of the
     /// repository leaves out.
     const COPYRIGHT_MARK: &str = "Copyright (c) ";
-    /// What starts an entry of that statement, and the files of the
-    /// typeface, by which its entry is told from the others.
+    /// What starts an entry of that statement, and the files of every
+    /// material in the order the application lists them, by which its entry
+    /// is told from the others.
     const ENTRY_MARK: &str = "[[annotations]]";
-    const TYPEFACE_FILES: &str = "src/lib/assets/fonts/inter/";
+    const MATERIAL_FILES: [&str; 3] = [
+        "src/lib/assets/fonts/inter/",
+        "src/lib/i18n/terms/de.json",
+        "crates/doc2einvoice-extract/data/postcodes.tsv",
+    ];
     /// The lines of an entry that state the holder and the licence.
     const HOLDER_LINE: &str = "SPDX-FileCopyrightText";
     const LICENSE_LINE: &str = "SPDX-License-Identifier";
@@ -267,23 +327,38 @@ mod tests {
         }
     }
 
-    /// The repository states the terms of the typeface as well, in the entry
-    /// of its files; the two must say the same.
+    /// The repository states the terms of every material as well, in the
+    /// entry of its files; the two must say the same: the holder, without
+    /// the mark of a copyright notice, among those the entry names, and the
+    /// licence.
     #[test]
-    fn the_typeface_is_stated_as_the_repository_states_it() {
-        let entries: Vec<&str> = REPOSITORY_TERMS
-            .split(ENTRY_MARK)
-            .filter(|entry| entry.contains(TYPEFACE_FILES))
-            .collect();
-        let [entry] = entries[..] else {
-            unreachable!("not one entry of the typeface: {}", entries.len())
-        };
-
-        assert_eq!(
-            stated(entry, HOLDER_LINE),
-            TYPEFACE_COPYRIGHT.strip_prefix(COPYRIGHT_MARK)
-        );
-        assert_eq!(stated(entry, LICENSE_LINE), Some(TYPEFACE_LICENSE));
+    fn every_material_is_stated_as_the_repository_states_it() {
+        let info = AppInfo::current();
+        assert_eq!(info.materials.len(), MATERIAL_FILES.len());
+        for (material, files) in info.materials.iter().zip(MATERIAL_FILES) {
+            let entries: Vec<&str> = REPOSITORY_TERMS
+                .split(ENTRY_MARK)
+                .filter(|entry| entry.contains(files))
+                .collect();
+            let [entry] = entries[..] else {
+                unreachable!("not one entry of {}: {}", material.title, entries.len())
+            };
+            let holder = material
+                .copyright
+                .strip_prefix(COPYRIGHT_MARK)
+                .unwrap_or(&material.copyright);
+            assert!(
+                entry.contains(&format!("\"{holder}\"")),
+                "{}",
+                material.title
+            );
+            assert_eq!(
+                stated(entry, LICENSE_LINE),
+                Some(material.license.as_str()),
+                "{}",
+                material.title
+            );
+        }
     }
 
     #[test]

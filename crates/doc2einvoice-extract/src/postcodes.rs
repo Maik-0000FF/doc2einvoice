@@ -15,9 +15,21 @@ use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::MaterialNotice;
+
 /// The table, a header line and one line per postal code and place, the
 /// fields separated by tabs: country, postal code, place.
 const TABLE: &str = include_str!("../data/postcodes.tsv");
+
+/// What the licence of the table asks to be stated wherever it is passed on,
+/// as the statement of the repository gives it (`REUSE.toml`).
+pub const NOTICE: MaterialNotice = MaterialNotice {
+    title: "GeoNames postal codes",
+    copyright: "GeoNames (https://www.geonames.org)",
+    license: "CC-BY-4.0",
+    source: "https://download.geonames.org/export/zip",
+    changes: "Reduced to the country, the postal code and the place.",
+};
 
 /// The fields of a line of the table.
 const FIELDS: usize = 3;
