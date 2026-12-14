@@ -34,6 +34,7 @@ const NO_VALUE: &str = "?";
 
 /// The problems with its own form a value of the term raises at a place it
 /// can stand.
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn form_problems(term: u16, group: Option<u16>, text: &str) -> Vec<ProblemKind> {
     let profile = InvoiceProfile {
         specification: Profile::En16931.specification_identifier(),

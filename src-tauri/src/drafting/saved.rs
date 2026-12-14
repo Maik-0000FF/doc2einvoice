@@ -13,13 +13,21 @@
 //! | `manifest.json` | the version of the format and of the program            |
 //! | `draft.json`    | the whole draft: every value with where it came from,   |
 //! |                 | what stood before a change, the places added, the       |
-//! |                 | profile, and the checksum of the PDF                     |
+//! |                 | profile, the tax law chosen (`taxLaw`: `automatic`,     |
+//! |                 | `unchecked` or the code of a country; a file without it |
+//! |                 | is checked automatically), and the checksum of the PDF  |
 //! | `source.pdf`    | the PDF the draft was read from, as it was read          |
 //!
 //! The draft is kept whole, not as the changes of the user alone: opening the
 //! file reads nothing of the PDF anew but its pages, so that a reader that
 //! has changed since never puts the values of the user on another ground,
 //! and what was read stays as it was read.
+//!
+//! A field added to `draft.json` that an older program can do without keeps
+//! the version of the format: the older program opens the file, ignores the
+//! field, and saves without it. So `taxLaw` came with version 1, and a draft
+//! saved by a program before it is checked automatically again. The version
+//! goes up only for what an older program would read wrongly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
@@ -31,6 +39,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::edit::Slot;
+use super::legal::{TaxLawChoice, country_code};
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -77,6 +86,12 @@ pub struct Saved {
     pub added: BTreeSet<Slot>,
     /// The profile the invoice is written for.
     pub profile: Profile,
+    /// The tax law the invoice is checked against.
+    pub tax_law: TaxLawChoice,
+    /// The name of a tax law the file chose that this version does not
+    /// know, as a later one may write: the draft is checked automatically,
+    /// and the name is written back while that stays so ([`saved_tax_law`]).
+    pub tax_law_unread: Option<String>,
 }
 
 /// Why a draft file was not opened.
@@ -111,6 +126,10 @@ struct SavedDraft {
     /// The SHA-256 of the PDF, in lower-case hexadecimal.
     pdf_sha256: String,
     profile: ProfileKind,
+    /// The tax law chosen ([`saved_tax_law`]); a file written before the
+    /// choice existed holds none, and is checked automatically.
+    #[serde(default = "automatic")]
+    tax_law: String,
     entries: Vec<SavedEntry>,
     read: Vec<SavedRead>,
     added: Vec<SavedSlot>,
@@ -174,6 +193,61 @@ struct SavedRead {
     entries: Vec<SavedEntry>,
 }
 
+/// How a draft file names the tax law checked automatically.
+const AUTOMATIC: &str = "automatic";
+/// How a draft file names that no tax law is checked.
+const UNCHECKED: &str = "unchecked";
+
+/// The tax law a file written before the choice existed is checked against.
+fn automatic() -> String {
+    AUTOMATIC.to_owned()
+}
+
+/// How a draft file names a tax law chosen: by a word, or by the code of
+/// its country. A name this version did not know when it read the file is
+/// written back as long as the draft is checked automatically, so that a
+/// choice of a later version is not lost by saving with this one.
+///
+/// | Chosen      | Name not known when read | Written       |
+/// |-------------|--------------------------|---------------|
+/// | automatic   | none                     | `automatic`   |
+/// | automatic   | `AT`                     | `AT`          |
+/// | `DE`        | anything                 | `DE`          |
+/// | unchecked   | anything                 | `unchecked`   |
+fn saved_tax_law(choice: TaxLawChoice, unread: Option<&str>) -> String {
+    match choice {
+        TaxLawChoice::Automatic => unread.map_or_else(automatic, str::to_owned),
+        TaxLawChoice::Unchecked => UNCHECKED.to_owned(),
+        TaxLawChoice::Country(country) => country.to_owned(),
+    }
+}
+
+/// The tax law a draft file names, and the name where this version does not
+/// know it.
+///
+/// | Named                    | Chosen                                   | Not known |
+/// |--------------------------|------------------------------------------|-----------|
+/// | `automatic`, none        | automatic                                | none      |
+/// | `unchecked`              | none checked                             | none      |
+/// | `DE`                     | the law of Germany                       | none      |
+/// | `AT`                     | automatic: a law this version does not hold, as a later one may write, is found anew | `AT`, kept |
+/// | `at`                     | the same                                 | `at`, kept as written |
+/// | `XX`, `Automatic`, empty | automatic: no version writes such a name  | none: a damaged value is not kept |
+fn chosen_tax_law(named: &str) -> (TaxLawChoice, Option<String>) {
+    match named {
+        AUTOMATIC => (TaxLawChoice::Automatic, None),
+        UNCHECKED => (TaxLawChoice::Unchecked, None),
+        country => TaxLawChoice::country(country).map_or_else(
+            || {
+                // Kept as the file wrote it; only its meaning is checked.
+                let kept = country_code(country).map(|_| named.to_owned());
+                (TaxLawChoice::Automatic, kept)
+            },
+            |known| (known, None),
+        ),
+    }
+}
+
 /// The draft file of `saved`, as bytes to write whole.
 ///
 /// # Errors
@@ -194,6 +268,7 @@ fn write_as(saved: &Saved, format: u32) -> std::io::Result<Vec<u8>> {
         file_name: saved.file_name.clone(),
         pdf_sha256: sha256_hex(&saved.pdf),
         profile: saved.profile.into(),
+        tax_law: saved_tax_law(saved.tax_law, saved.tax_law_unread.as_deref()),
         entries: saved.draft.entries.iter().map(SavedEntry::of).collect(),
         read: saved
             .read
@@ -300,6 +375,7 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
     if sha256_hex(&pdf) != draft.pdf_sha256 {
         return Err(OpenRefusal::Damaged);
     }
+    let (tax_law, tax_law_unread) = chosen_tax_law(&draft.tax_law);
     let saved = Saved {
         file_name: draft.file_name,
         pdf,
@@ -326,6 +402,8 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
             .collect(),
         added: draft.added.into_iter().map(SavedSlot::into_slot).collect(),
         profile: draft.profile.into(),
+        tax_law,
+        tax_law_unread,
     };
     if is_sound(&saved) {
         Ok(saved)
@@ -458,7 +536,10 @@ mod tests {
     use doc2einvoice_model::{Draft, Entry, Location, Occurrence, Origin, Scheme, bg, bt};
     use doc2einvoice_validation::Profile;
 
-    use super::{FORMAT, OpenRefusal, Saved, Slot, looks_like, read, write, write_as};
+    use super::{
+        FORMAT, OpenRefusal, Saved, Slot, TaxLawChoice, automatic, chosen_tax_law, looks_like,
+        read, saved_tax_law, write, write_as,
+    };
 
     /// The largest PDF these tests read.
     const LARGEST_PDF: u64 = 1024 * 1024;
@@ -531,6 +612,8 @@ mod tests {
             }]
             .into(),
             profile: Profile::XRechnung,
+            tax_law: TaxLawChoice::Automatic,
+            tax_law_unread: None,
         }
     }
 
@@ -541,6 +624,56 @@ mod tests {
         assert!(looks_like(&bytes));
         assert_eq!(read(&bytes, LARGEST_PDF), Ok(saved));
         Ok(())
+    }
+
+    #[test]
+    fn the_tax_law_chosen_is_read_as_it_was_written() -> std::io::Result<()> {
+        for tax_law in [TaxLawChoice::Country("DE"), TaxLawChoice::Unchecked] {
+            let saved = Saved {
+                tax_law,
+                ..sample()
+            };
+            assert_eq!(read(&write(&saved)?, LARGEST_PDF), Ok(saved));
+        }
+        // A choice a later version wrote is kept while the draft is checked
+        // automatically.
+        let later = Saved {
+            tax_law: TaxLawChoice::Automatic,
+            tax_law_unread: Some("at".to_owned()),
+            ..sample()
+        };
+        assert_eq!(read(&write(&later)?, LARGEST_PDF), Ok(later));
+        Ok(())
+    }
+
+    #[test]
+    fn a_tax_law_named_is_chosen_as_its_table_says() {
+        assert_eq!(chosen_tax_law("automatic"), (TaxLawChoice::Automatic, None));
+        assert_eq!(chosen_tax_law("unchecked"), (TaxLawChoice::Unchecked, None));
+        assert_eq!(chosen_tax_law("DE"), (TaxLawChoice::Country("DE"), None));
+        assert_eq!(
+            chosen_tax_law("AT"),
+            (TaxLawChoice::Automatic, Some("AT".to_owned()))
+        );
+        assert_eq!(
+            chosen_tax_law("at"),
+            (TaxLawChoice::Automatic, Some("at".to_owned()))
+        );
+        for named in ["XX", "Automatic", ""] {
+            assert_eq!(
+                chosen_tax_law(named),
+                (TaxLawChoice::Automatic, None),
+                "{named}"
+            );
+        }
+        assert_eq!(saved_tax_law(TaxLawChoice::Automatic, None), "automatic");
+        assert_eq!(saved_tax_law(TaxLawChoice::Automatic, Some("AT")), "AT");
+        assert_eq!(saved_tax_law(TaxLawChoice::Country("DE"), Some("AT")), "DE");
+        assert_eq!(
+            saved_tax_law(TaxLawChoice::Unchecked, Some("AT")),
+            "unchecked"
+        );
+        assert_eq!(automatic(), "automatic");
     }
 
     #[test]

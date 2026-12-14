@@ -3,7 +3,9 @@ import type { AdjustmentView } from "./AdjustmentView";
 import type { DraftEntry } from "./DraftEntry";
 import type { EntryPlace } from "./EntryPlace";
 import type { GroupStep } from "./GroupStep";
+import type { HintView } from "./HintView";
 import type { KnownTerm } from "./KnownTerm";
+import type { LegalDemandView } from "./LegalDemandView";
 import type { ProblemKindView } from "./ProblemKindView";
 
 /**
@@ -62,4 +64,22 @@ problems: Array<ProblemKindView>,
  * How the invoice states the value otherwise than the draft holds it,
  * if it does.
  */
-adjustment: AdjustmentView | null, };
+adjustment: AdjustmentView | null, 
+/**
+ * Where the value differs from what its parts make, as the
+ * recalculation found it: hints, which never keep the draft from
+ * becoming an invoice.
+ */
+hints: Array<HintView>, 
+/**
+ * Whether the form offers the place whatever stands there: a field of
+ * the address of the seller or of the buyer. Set by the core alone; an
+ * offered place that nothing demands is no problem while it is empty.
+ */
+offered: boolean, 
+/**
+ * What the tax law checked asks for here while the place holds no value,
+ * each provision with what may stand instead; empty where none does. The
+ * place then has the problem that the law lacks the value as well.
+ */
+demandedBy: Array<LegalDemandView>, };

@@ -88,6 +88,9 @@ const SLOT: DraftSlot = {
   added: false,
   problems: [],
   adjustment: null,
+  hints: [],
+  offered: false,
+  demandedBy: [],
 };
 // The styles draw the focus of the keyboard by what was used last, as in the
 // window (+layout.svelte).
@@ -115,6 +118,7 @@ const APP_INFO: AppInfo = {
   ruleSets: [],
   xmlSchemas: [],
   materials: [],
+  standard: { edition: 'EN 16931-1:2017+A1:2019', agreement: '2018-12-18' },
 };
 
 /** A draft as the core answers it, of the file named. */
@@ -139,6 +143,15 @@ function draftOf(
     unsaved,
     savedName,
     readOnly: false,
+    taxLaw: {
+      choice: { kind: 'automatic' },
+      detected: { kind: 'country', country: 'DE', found: 'sellerCountry' },
+      seller: 'DE',
+      kept: null,
+      check: { kind: 'checked', country: 'DE' },
+      automatic: { kind: 'checked', country: 'DE' },
+      countries: [{ country: 'DE', held: true }],
+    },
   };
 }
 

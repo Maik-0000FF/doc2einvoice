@@ -15,15 +15,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the help brings the focus back to where it was.
   import type { Snippet } from 'svelte';
 
+  import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+
   import { actionOfKey, MAC_OS } from './actions.ts';
   import { fieldActions } from './field-help.ts';
   import FieldHelp from './FieldHelp.svelte';
+  import OriginMark from './OriginMark.svelte';
 
   const {
     name,
     identifier,
     mark,
     meta,
+    origin,
     onpoint,
     onfocus,
     help,
@@ -42,6 +46,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     mark?: string | undefined;
     /** Where the value came from, such as "read · page 1". */
     meta?: string | undefined;
+    /**
+     * The origin of the value, where it has one: its mark stands before the
+     * meta, which names it in words (OriginMark.svelte).
+     */
+    origin?: OriginKind | undefined;
     /** Reports that the pointer came to the field. */
     onpoint?: () => void;
     /** Reports that the focus came into the field. */
@@ -113,7 +122,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {/if}
     <span class="field__identifier">{identifier}</span>
     {#if meta !== undefined}
-      <span class="field__meta">{meta}</span>
+      <span class="field__meta">
+        {#if origin !== undefined}<OriginMark {origin} />{/if}{meta}
+      </span>
     {/if}
   </div>
   <div class="field__row">
@@ -155,6 +166,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .field__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
     margin-left: auto;
   }
 

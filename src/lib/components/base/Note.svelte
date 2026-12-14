@@ -4,10 +4,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   // The one note of the interface: a line beside the content that explains,
-  // warns, reports a failure or a success, or a plain line of text of a
-  // dialog. Its tone says which; how large and how strong it is, and whether
-  // it stands in a line of other text, its owner says. Views take every
-  // coloured or sized text from here.
+  // warns, reports a failure or a success, points out what does not prevent
+  // anything (a notice), or a plain line of text of a dialog. Its tone says
+  // which; how large and how strong it is, and whether it stands in a line
+  // of other text, its owner says. Views take every coloured or sized text
+  // from here.
   import type { Snippet } from 'svelte';
 
   const {
@@ -21,7 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     role,
   }: {
     children: Snippet;
-    tone?: 'muted' | 'text' | 'success' | 'warning' | 'danger';
+    tone?: 'muted' | 'text' | 'success' | 'notice' | 'warning' | 'danger';
     /**
      * A small note accompanies the content; a body-sized one stands for it;
      * a large one is the result of the view, as a verdict.
@@ -64,6 +65,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .note--success {
     color: var(--color-success);
+  }
+
+  .note--notice {
+    color: var(--color-notice);
   }
 
   .note--warning {

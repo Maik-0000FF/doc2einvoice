@@ -10,6 +10,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type AppAction,
     type AppActionState,
     type AppActionStates,
+    NO_RIBBON_MENUS,
+    type RibbonChoice,
+    type RibbonMenus,
     type ViewSwitch,
     APP_ACTIONS,
     UNSAVED_MARK,
@@ -38,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
   import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
+  import OriginMark from '#lib/components/base/OriginMark.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
@@ -47,10 +51,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     savedAllMessage,
     type SaveAllResult,
     type SavedAll,
+    type TaxLawMenu,
   } from '#lib/draft/summary.ts';
+  import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-  import type { MenuEntry } from '#lib/components/base/menu.ts';
+  import { type MenuEntry, mapEntries } from '#lib/components/base/menu.ts';
   import Note from '#lib/components/base/Note.svelte';
   import TabPanel from '#lib/components/base/TabPanel.svelte';
   import InvoiceCheck from '#lib/components/InvoiceCheck.svelte';
@@ -58,7 +64,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
-  import { joinParts } from '#lib/i18n/format.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
@@ -71,6 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { LibraryNotices } from '#lib/ipc/bindings/LibraryNotices.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
+  import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import { checkInvoice, checkStartFile } from '#lib/ipc/check-invoice.ts';
   import { closeWindow, closeWindowAnyway, onCloseAsked } from '#lib/ipc/close-window.ts';
@@ -116,6 +122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   interface DraftActions {
     togglePdf: () => void;
     chooseStandard: (profile: ProfileKind) => void;
+    chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
     settle: () => Promise<void>;
     save: (choose: boolean) => Promise<boolean>;
@@ -139,6 +146,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
     additions: readonly MenuEntry<Addition>[];
+    taxLaw: TaxLawMenu | undefined;
   }
 
   // A check open in a tab.
@@ -162,16 +170,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** The part of the draft shown, if a draft is. */
   const shownDraft = (): DraftActions | undefined =>
     activeDraft === undefined ? undefined : (draftParts[activeDraft.id] ?? undefined);
-
-  // The counts of the status bar: values still lacking and values that are
-  // wrong, each only where there is one.
-  function problemCounts(status: DraftStatus): string {
-    const parts = [
-      status.missing > 0 ? i18n.t('app.problemsMissing', { count: status.missing }) : '',
-      status.errors > 0 ? i18n.t('app.problemsWrong', { count: status.errors }) : '',
-    ];
-    return joinParts(parts.filter((part) => part !== ''));
-  }
 
   // A file is read, or checked: counted, as several may be asked for in
   // turn, such as backups recovered one after the other.
@@ -339,6 +337,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           standard: undefined,
           status: undefined,
           additions: [],
+          taxLaw: undefined,
         });
         return;
       case 'open':
@@ -766,6 +765,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  // What the menus of the ribbon list: those of the draft shown, nothing
+  // while none is, or while the start page stands over it.
+  const ribbonMenus: RibbonMenus = $derived.by(() => {
+    const shown = startShown ? undefined : activeDraft;
+    if (shown === undefined) {
+      return NO_RIBBON_MENUS;
+    }
+    return {
+      add: {
+        entries: mapEntries(shown.additions, (places): RibbonChoice => ({ menu: 'add', places })),
+      },
+      taxLaw: {
+        label: shown.taxLaw?.label,
+        on: shown.taxLaw?.on,
+        labels: shown.taxLaw?.labels,
+        entries: mapEntries(shown.taxLaw?.entries ?? [], (choice): RibbonChoice => ({
+          menu: 'taxLaw',
+          choice,
+        })),
+      },
+    };
+  });
+
+  // Does what was chosen in a menu of the ribbon, to the draft shown.
+  function chooseInRibbon(choice: RibbonChoice): void {
+    switch (choice.menu) {
+      case 'add':
+        void shownDraft()?.add(choice.places);
+        return;
+      case 'taxLaw':
+        shownDraft()?.chooseTaxLaw(choice.choice);
+        return;
+    }
+  }
+
   // The tone of the status bar: what is worst of the notice and the draft.
   function barTone(status: DraftStatus | undefined): 'neutral' | 'success' | 'warning' | 'danger' {
     const noticed = notice?.tone ?? 'neutral';
@@ -849,7 +883,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onaction={act}
       {recent}
       onrecent={openRecent}
-      additions={startShown ? [] : (activeDraft?.additions ?? [])}
+      menus={ribbonMenus}
+      onmenu={chooseInRibbon}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',
@@ -862,9 +897,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ontabmenu={chooseInTab}
       onmovedocument={(key: number, place: number) => {
         tabs = moved(tabs, key, place);
-      }}
-      onadd={(places: Addition) => {
-        void shownDraft()?.add(places);
       }}
     />
     {#if startShown}
@@ -914,6 +946,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 bind:standard={tab.standard}
                 bind:status={tab.status}
                 bind:additions={tab.additions}
+                bind:taxLaw={tab.taxLaw}
                 covered={startShown || tab.id !== tabs.active}
               />
             {:else}
@@ -928,30 +961,61 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/each}
       </div>
     </main>
-    <!-- The state of the draft seen: its problems as a menu that leads to
-         each, or, where there are none, what becomes of it. -->
+    <!-- The state of the draft seen: its problems as a menu for each source,
+         the standard and tax law, that leads to each, or, where there are
+         none, what becomes of it; then what is to say of the tax law. -->
     <!-- What saving all came to stands before what the draft shown says,
          whether a draft is shown or not. -->
+    <!-- How many values came from where, at the left end of the bar where
+         there are any: they decide nothing, they only tell. -->
+    {#snippet originCounts()}
+      {#each barStatus?.origins ?? [] as each (each.origin)}
+        <OriginMark origin={each.origin} text={each.text} />
+      {/each}
+    {/snippet}
     {#if barStatus !== undefined || notice !== undefined}
       {@const status = barStatus}
-      <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
+      <StatusBar
+        label={i18n.t('app.statusBar')}
+        tone={barTone(status)}
+        start={(status?.origins.length ?? 0) > 0 ? originCounts : undefined}
+      >
         {#if notice !== undefined}
           <span>{noticeText(notice)}</span>
         {/if}
         {#if status !== undefined}
           {#if status.problems.length > 0}
+            {#each status.problems as list (list.source)}
+              <Menu
+                label={list.label}
+                icon={list.wrong ? CircleAlert : TriangleAlert}
+                size="small"
+                hint={i18n.t('app.problemsHint')}
+                entries={list.entries}
+                onchoose={(target: ProblemTarget) => {
+                  void shownDraft()?.showProblem(target);
+                }}
+              />
+            {/each}
+          {:else}
+            <span>{status.text}</span>
+          {/if}
+          <!-- The amounts that differ from what their parts make, after the
+               problems: they never stand in the way. -->
+          {#if status.hints !== undefined}
             <Menu
-              label={problemCounts(status)}
-              icon={status.errors > 0 ? CircleAlert : TriangleAlert}
+              label={status.hints.label}
+              icon={Calculator}
               size="small"
-              hint={i18n.t('app.problemsHint')}
-              entries={status.problems}
+              hint={i18n.t('app.hintsHint')}
+              entries={status.hints.entries}
               onchoose={(target: ProblemTarget) => {
                 void shownDraft()?.showProblem(target);
               }}
             />
-          {:else}
-            <span>{status.text}</span>
+          {/if}
+          {#if status.lawNotice !== undefined}
+            <span>{status.lawNotice}</span>
           {/if}
         {/if}
       </StatusBar>

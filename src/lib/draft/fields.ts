@@ -43,10 +43,24 @@ export function isFieldRefusal(message: Message): boolean {
   return (Object.values(REFUSAL) as string[]).includes(message.name);
 }
 
+/**
+ * What a field sends when it is emptied: no value. The core then holds none at
+ * its place, and the field stays shown.
+ */
+const EMPTIED = '';
+
+/**
+ * A reading that empties the field where nothing, or only spaces, was typed,
+ * whatever kind of field it is, and reads anything else as `read` does.
+ */
+function emptiedOr(read: FieldForm['read']): FieldForm['read'] {
+  return (typed) => (typed.trim() === EMPTIED ? { value: EMPTIED } : read(typed));
+}
+
 /** A value of a type that is written as the page prints it. */
 const AS_IT_IS: FieldForm = {
   show: (value) => value,
-  read: (typed) => ({ value: typed }),
+  read: emptiedOr((typed) => ({ value: typed })),
 };
 
 /**
@@ -55,16 +69,22 @@ const AS_IT_IS: FieldForm = {
  * the letters of its list only, and `de` can mean nothing but `DE`: no
  * list has two codes that differ in their letters alone, which a test holds.
  *
- * | Typed                                      | Read                            |
- * | ------------------------------------------ | ------------------------------- |
- * | a code as its list writes it (`DE`)        | that code                       |
- * | the code in other letters (`de`, `De`)     | the code as the list writes it  |
- * | the code with spaces around it (` eur `)   | the code, without them          |
- * | no code of the list (`XX`, `Germany`)      | as it is: the conversion names it |
- * | nothing, or only spaces                    | as it is                        |
+ * A closed list takes nothing but its codes: what is typed outside it is
+ * refused at the field. An open one leaves that to the conversion, which
+ * names it.
+ *
+ * | Typed                                      | Read, open list                 | Read, closed list   |
+ * | ------------------------------------------ | ------------------------------- | ------------------- |
+ * | a code as its list writes it (`DE`)        | that code                       | that code           |
+ * | the code in other letters (`de`, `De`)     | the code as the list writes it  | the same            |
+ * | the code with spaces around it (` eur `)   | the code, without them          | the same            |
+ * | no code of the list (`XX`, `Germany`)      | as it is: the conversion names it | refused           |
+ * | a code with a character inside (`D E`)     | as it is                        | refused             |
+ * | nothing, or only spaces                    | no value: the field is emptied  | the same            |
  */
-function codeForm(codes: readonly string[]): FieldForm {
-  const known = CODE_FORMS.get(codes);
+function codeForm(codes: readonly string[], closed: boolean): FieldForm {
+  const made = CODE_FORMS[closed ? 'closed' : 'open'];
+  const known = made.get(codes);
   if (known !== undefined) {
     return known;
   }
@@ -73,25 +93,38 @@ function codeForm(codes: readonly string[]): FieldForm {
   const written = new Map(codes.map((code) => [code.toLowerCase(), code]));
   const form: FieldForm = {
     show: (value) => value,
-    read: (typed) => ({ value: written.get(typed.trim().toLowerCase()) ?? typed }),
+    read: emptiedOr((typed) => {
+      const code = written.get(typed.trim().toLowerCase());
+      if (code !== undefined) {
+        return { value: code };
+      }
+      return closed ? { refused: { name: UNKNOWN_CODE } } : { value: typed };
+    }),
   };
-  CODE_FORMS.set(codes, form);
+  made.set(codes, form);
   return form;
 }
 
+/** Why a closed list refuses what was typed; it does not depend on the notation. */
+const UNKNOWN_CODE: MessageKey = 'draft.read.unknownCode';
+
 /**
- * The form of each list of codes, made once: a field asks for its form many
- * times while it is drawn, and a list such as that of the units has
- * thousands of codes. A list is told by itself, not by its codes: the lists
- * of the standard are the same objects as long as the program runs.
+ * The form of each list of codes, made once, open and closed apart: a field
+ * asks for its form many times while it is drawn, and a list such as that of
+ * the units has thousands of codes. A list is told by itself, not by its
+ * codes: the lists of the standard are the same objects as long as the
+ * program runs.
  */
-const CODE_FORMS = new WeakMap<readonly string[], FieldForm>();
+const CODE_FORMS = {
+  open: new WeakMap<readonly string[], FieldForm>(),
+  closed: new WeakMap<readonly string[], FieldForm>(),
+};
 
 function numberForm(notation: string, places: number, strict: boolean): FieldForm {
   const example = showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES);
   return {
     show: (value) => showNumber(value, notation, places),
-    read: (typed) => {
+    read: emptiedOr((typed) => {
       const read = readNumber(typed, notation, strict);
       switch (read.kind) {
         case 'number':
@@ -107,7 +140,7 @@ function numberForm(notation: string, places: number, strict: boolean): FieldFor
         case 'unreadable':
           return { refused: { name: REFUSAL.unreadableNumber, values: { example } } };
       }
-    },
+    }),
   };
 }
 
@@ -115,12 +148,12 @@ function dayForm(notation: string): FieldForm {
   const example = showDay(EXAMPLE_DAY, notation);
   return {
     show: (value) => showDay(value, notation),
-    read: (typed) => {
+    read: emptiedOr((typed) => {
       const read = readDay(typed, notation);
       return read.kind === 'day'
         ? { value: read.value }
         : { refused: { name: REFUSAL.unreadableDay, values: { example } } };
-    },
+    }),
   };
 }
 
@@ -139,14 +172,17 @@ function dayForm(notation: string): FieldForm {
  * | code without a list, identifier, text,    | as it is                          |
  * | reference, file                           |                                   |
  * | none: a number that is no business term   | as it is                          |
+ * | any, with nothing typed or only spaces    | no value: the field is emptied    |
  *
- * `codes` are the codes of the list of the term, where it takes codes of one.
+ * `codes` are the codes of the list of the term, where it takes codes of one;
+ * `closed`, whether the field takes nothing else (`codeForm`).
  */
 export function fieldForm(
   dataType: DataTypeKind | undefined,
   notation: string,
   strict = false,
   codes?: readonly string[],
+  closed = false,
 ): FieldForm {
   switch (dataType) {
     case 'amount':
@@ -158,7 +194,7 @@ export function fieldForm(
     case 'date':
       return dayForm(notation);
     case 'code':
-      return codes === undefined ? AS_IT_IS : codeForm(codes);
+      return codes === undefined ? AS_IT_IS : codeForm(codes, closed);
     case 'identifier':
     case 'text':
     case 'documentReference':

@@ -4,3 +4,10 @@
 # Proper names of standards and tools that appear in documentation. Without
 # this list the documentation lint takes them for code that lacks backticks.
 doc-valid-idents = ["XPath", "XRechnung", "SchXslt", "ZUGFeRD", "OpenPeppol", "KoSIT", ".."]
+
+# The conversion of a draft into an invoice is called in one place alone,
+# where what it makes is judged against what the profile and the tax law
+# demand: a call anywhere else would release an invoice past that judgement.
+disallowed-methods = [
+  { path = "doc2einvoice_model::invoice_from_draft", reason = "an invoice is released only by `drafting::conversion::judge`" },
+]

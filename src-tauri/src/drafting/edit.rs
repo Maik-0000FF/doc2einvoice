@@ -30,9 +30,11 @@
 use std::mem;
 
 use doc2einvoice_model::{
-    Entry, Misplacement, Occurrence, Origin, Scheme, repeatable_groups, stands_at,
+    Entry, Misplacement, Occurrence, Origin, ProblemKind, Scheme, check_value, repeatable_groups,
+    stands_at, term_by_number,
 };
 
+use super::conversion::invoice_profile;
 use super::session::Held;
 
 /// The most characters a value, the identifier of its scheme or the version
@@ -101,6 +103,9 @@ pub enum EditError {
     /// Something was read in the occurrence: what was found on a page is
     /// removed place by place, so that it can be brought back.
     ReadThere,
+    /// The value is not one the conversion takes, for the reason given: the
+    /// draft keeps what stood there.
+    Invalid(ProblemKind),
 }
 
 impl From<Misplacement> for EditError {
@@ -121,9 +126,12 @@ impl From<Misplacement> for EditError {
 /// | set where nothing was read                                | the value of the user; set aside: nothing      |
 /// | set a second time                                         | the second value; set aside: still what was read |
 /// | set the value that stands there already                   | the same, the revision does not count          |
-/// | set, empty text or only spaces                            | taken: the conversion names it blank           |
-/// | set, text in another form (`21.11.2026`)                  | taken as it is: the conversion names it        |
-/// | set, a scheme for a term that has none                    | taken: the conversion names it                 |
+/// | set, empty text (the field emptied), values were read     | nothing stands there, what was read set aside; the place added, so it stays shown |
+/// | set, empty text, only typed there before                  | nothing stands there, nothing set aside; the place added |
+/// | set, only spaces                                          | refused: invalid, blank; the draft keeps what stood there |
+/// | set, text in another form (`21.11.2026`)                  | refused: invalid, not a date ([`check_value`]) |
+/// | set, a scheme for a term that has none                    | refused: invalid, scheme not allowed           |
+/// | set, a value given by the profile (BT-24)                 | refused: invalid, given by the profile         |
 /// | set, an occurrence far beyond the last one                | taken: the conversion names the gap            |
 /// | set, a number that is no term (0, 4, 9999)                | refused: unknown term                          |
 /// | set, the term does not stand at the occurrences named     | refused: misplaced                             |
@@ -150,7 +158,8 @@ impl From<Misplacement> for EditError {
 /// | set at an added place                                     | the value of the user; still added             |
 /// | remove at an added place, with a value or without         | gone: not added, the value of the user with it |
 /// | remove at a place added again, what was read brought back | what was read set aside again: none of it is lost |
-/// | restore at an added place after set                       | what was read stands there, or nothing; still added |
+/// | restore at an added place after set, values were read     | what was read stands there; no more added      |
+/// | restore at an added place after set, nothing was read     | nothing stands there; still added              |
 /// | restore at an added place never filled, nothing read      | refused: nothing to restore                    |
 ///
 /// Removing never loses what was read: it is set aside the first time the
@@ -170,6 +179,7 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
     match change {
         Change::Set { text, scheme } => {
             stands_at(slot.term, &slot.within)?;
+            let term = term_by_number(slot.term).ok_or(EditError::UnknownTerm)?;
             within_limit(&text)?;
             if let Some(scheme) = &scheme {
                 within_limit(&scheme.identifier)?;
@@ -177,13 +187,23 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
                     within_limit(version)?;
                 }
             }
-            set_aside(held, slot);
-            let entry =
-                Entry::new(slot.term, text, Origin::User).in_occurrences(slot.within.clone());
-            held.draft.entries.push(match scheme {
-                Some(scheme) => entry.formed_after(scheme),
-                None => entry,
-            });
+            if text.is_empty() {
+                // An emptied field: no value, the place stays shown.
+                set_aside(held, slot);
+                forget_nothing_read(held, slot);
+                held.added.insert(slot.clone());
+            } else {
+                let entry =
+                    Entry::new(slot.term, text, Origin::User).in_occurrences(slot.within.clone());
+                let entry = match scheme {
+                    Some(scheme) => entry.formed_after(scheme),
+                    None => entry,
+                };
+                check_value(term, &entry, &invoice_profile(held.profile))
+                    .map_err(EditError::Invalid)?;
+                set_aside(held, slot);
+                held.draft.entries.push(entry);
+            }
         }
         Change::Remove => {
             if before.entries.is_empty() && !before.added && before.read.is_none() {
@@ -191,13 +211,17 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
             }
             set_aside(held, slot);
             held.added.remove(slot);
-            if held.read.get(slot).is_some_and(Vec::is_empty) {
-                held.read.remove(slot);
-            }
+            forget_nothing_read(held, slot);
         }
         Change::Restore => {
             let read = held.read.remove(slot).ok_or(EditError::NothingToRestore)?;
             let _users = take_out(held, slot);
+            // What was read stands again: the place is one read, no more one
+            // added, as after emptying its field. One the user added keeps
+            // being shown where nothing was read.
+            if !read.is_empty() {
+                held.added.remove(slot);
+            }
             held.draft.entries.extend(read);
         }
         Change::Add => {
@@ -339,6 +363,14 @@ fn set_aside(held: &mut Held, slot: &Slot) {
     held.read.entry(slot.clone()).or_insert(taken);
 }
 
+/// Drops what is set aside for a place where nothing was read there: it says
+/// nothing, and kept, the field would offer to bring back nothing.
+fn forget_nothing_read(held: &mut Held, slot: &Slot) {
+    if held.read.get(slot).is_some_and(Vec::is_empty) {
+        held.read.remove(slot);
+    }
+}
+
 /// Whether a text has no more characters than are taken.
 fn within_limit(text: &str) -> Result<(), EditError> {
     if text.chars().count() > VALUE_LIMIT {
@@ -351,10 +383,11 @@ fn within_limit(text: &str) -> Result<(), EditError> {
 #[cfg(test)]
 mod tests {
     use doc2einvoice_model::{
-        Draft, Entry, Location, Occurrence, Origin, Scheme, UNASSIGNED_TERMS, bg, bt,
+        Draft, Entry, Location, Occurrence, Origin, ProblemKind, Scheme, UNASSIGNED_TERMS, bg, bt,
     };
 
     use super::{Change, EditError, Slot, SlotState, VALUE_LIMIT, discard, state_at};
+    use crate::drafting::conversion::{Converted, judge};
     use crate::drafting::session::{FIRST_REVISION, Held};
 
     /// A place after a change: the revision of the draft, what stands there,
@@ -528,36 +561,98 @@ mod tests {
     }
 
     #[test]
-    fn a_value_is_taken_as_it_is_typed() {
+    fn an_emptied_field_holds_no_value_and_stays_shown() {
+        // Read there: what was read is set aside, to be brought back, and
+        // bringing it back makes the place one read again.
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let found = read(bt::INVOICE_NUMBER, &[], "RE-1");
+        let mut was_read = held(vec![found.clone()]);
+        assert_eq!(
+            apply(&mut was_read, &number, set("")),
+            Ok(added(1, Vec::new(), Some(vec![found.clone()])))
+        );
+        assert_eq!(
+            apply(&mut was_read, &number, Change::Restore),
+            Ok(state(2, vec![found], None))
+        );
+
+        // Only typed there, never read: nothing is set aside, so the field
+        // offers nothing to bring back.
+        let note = slot(bt::INVOICE_NOTE, &[at(bg::NOTE, 0)]);
+        let mut typed_only = held(Vec::new());
+        let _typed = apply(&mut typed_only, &note, set("Note"));
+        assert_eq!(
+            apply(&mut typed_only, &note, set("")),
+            Ok(added(2, Vec::new(), None))
+        );
+    }
+
+    #[test]
+    fn an_emptied_line_between_others_is_a_gap_the_conversion_names() {
+        let name = |index| slot(bt::ITEM_NAME, &[at(bg::LINE, index)]);
+        let mut held = held(Vec::new());
+        for index in 0..3 {
+            let _typed = apply(&mut held, &name(index), set("Item"));
+        }
+        let _emptied = apply(&mut held, &name(1), set(""));
+
+        assert!(held.added.contains(&name(1)));
+        let Converted::Problems(problems) = judge(&held).converted().clone() else {
+            unreachable!("a draft with a gap is no invoice")
+        };
+        assert!(problems.iter().any(|problem| {
+            problem.kind == ProblemKind::Gap && problem.within == [at(bg::LINE, 1)]
+        }));
+    }
+
+    #[test]
+    fn a_value_is_checked_when_it_is_confirmed() {
         let scheme = Scheme {
             identifier: "0088".to_owned(),
             version: None,
         };
-        let cases = [
-            (bt::INVOICE_ISSUE_DATE, "", None),
-            (bt::INVOICE_ISSUE_DATE, "   ", None),
-            (bt::INVOICE_ISSUE_DATE, "21.11.2026", None),
-            (bt::INVOICE_NUMBER, "RE-1", Some(scheme)),
+        let refused = [
+            (bt::INVOICE_ISSUE_DATE, "   ", None, ProblemKind::Blank),
+            (
+                bt::INVOICE_ISSUE_DATE,
+                "21.11.2026",
+                None,
+                ProblemKind::NotADate,
+            ),
+            (
+                bt::INVOICE_NUMBER,
+                "RE-1",
+                Some(scheme),
+                ProblemKind::SchemeNotAllowed,
+            ),
         ];
-        for (term, text, scheme) in cases {
+        for (term, text, scheme, problem) in refused {
             let place = slot(term, &[]);
-            let mut held = held(Vec::new());
+            let found = read(term, &[], "kept");
+            let mut held = held(vec![found.clone()]);
             let change = Change::Set {
                 text: text.to_owned(),
-                scheme: scheme.clone(),
+                scheme,
             };
 
-            let expected = users(term, &[], text);
-            let expected = match scheme {
-                Some(scheme) => expected.formed_after(scheme),
-                None => expected,
-            };
             assert_eq!(
                 apply(&mut held, &place, change),
-                Ok(state(1, vec![expected], Some(Vec::new()))),
+                Err(EditError::Invalid(problem)),
                 "{text:?}"
             );
+            // The draft keeps what stood there.
+            assert_eq!(held.draft.entries, vec![found], "{text:?}");
         }
+        let place = slot(bt::INVOICE_ISSUE_DATE, &[]);
+        let mut held = held(Vec::new());
+        assert_eq!(
+            apply(&mut held, &place, set("2026-11-21")),
+            Ok(state(
+                1,
+                vec![users(bt::INVOICE_ISSUE_DATE, &[], "2026-11-21")],
+                Some(Vec::new())
+            ))
+        );
     }
 
     #[test]
@@ -776,11 +871,12 @@ mod tests {
             apply(&mut held, &number, Change::Remove),
             Ok(state(3, Vec::new(), aside.clone()))
         );
-        // Added and brought back, what was read stands there.
+        // Added and brought back, what was read stands there, and the
+        // place is one read again, no more one added.
         let _added = apply(&mut held, &number, Change::Add);
         assert_eq!(
             apply(&mut held, &number, Change::Restore),
-            Ok(added(5, vec![found], None))
+            Ok(state(5, vec![found], None))
         );
         // Removed then, it is set aside once more: none of it is lost.
         assert_eq!(

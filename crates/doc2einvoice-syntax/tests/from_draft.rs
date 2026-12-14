@@ -108,6 +108,7 @@ const fn plain(specification: &'static str) -> InvoiceProfile<'static> {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn made(draft: &Draft, profile: &InvoiceProfile<'_>) -> Invoice {
     match invoice_from_draft(draft, profile) {
         Ok(conversion) => conversion.invoice,

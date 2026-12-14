@@ -45,7 +45,7 @@ use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
-    OpenElsewhereAnswer, SaveFailure, SaveOutcome,
+    OpenElsewhereAnswer, SaveFailure, SaveOutcome, TaxLawChoiceView,
 };
 use crate::file;
 use crate::notices;
@@ -906,6 +906,26 @@ pub async fn set_draft_profile(app: AppHandle, draft: u64, profile: ProfileKind)
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
                 profile.into(),
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Checks the draft named against another tax law.
+#[tauri::command]
+pub async fn set_draft_tax_law(
+    app: AppHandle,
+    draft: u64,
+    tax_law: TaxLawChoiceView,
+) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::change_tax_law(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                tax_law.chosen(),
             )
         },
         EDIT_LOST,

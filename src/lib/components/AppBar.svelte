@@ -7,8 +7,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // main actions in named groups on tabs. Both, and the keys of the window,
   // are taken from the one table of actions (app/actions.ts); what an action
   // does, the window says with `onaction`, and where it stands, with `states`.
-  // The ribbon also holds the menu that adds to a draft: what it lists the
-  // window says with `additions`, and what was chosen it hears with `onadd`.
+  // The ribbon also holds menus, such as the one that adds to a draft: what
+  // they list the window says with `menus`, and what was chosen it hears
+  // with `onmenu`.
   import { tick } from 'svelte';
 
   import {
@@ -24,14 +25,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     UNSAVED_MARK,
     RIBBON,
     RIBBON_MENUS,
+    type RibbonChoice,
     type RibbonMenu,
+    type RibbonMenus,
     ribbonMenuOfKey,
     tabOfMenu,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
-  import type { Addition } from '#lib/draft/additions.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 
@@ -45,8 +47,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onaction,
     recent,
     onrecent,
-    additions,
-    onadd,
+    menus,
+    onmenu,
     documents = [],
     ondocument,
     onclosedocument,
@@ -59,9 +61,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The files opened last; the menu names the first few. */
     recent: readonly RecentEntry[];
     onrecent: (entry: RecentEntry) => void;
-    /** What can be added to the draft now, as the entries of the menu that adds. */
-    additions: readonly MenuEntry<Addition>[];
-    onadd: (places: Addition) => void;
+    /**
+     * What each menu of the ribbon lists now: what can be added to the draft,
+     * the tax laws it can be checked against with the one chosen.
+     */
+    menus: RibbonMenus;
+    onmenu: (choice: RibbonChoice) => void;
     /**
      * The documents open, in the order of their tabs, each by its key, its
      * name, whether it is seen, and whether it has changes that are not
@@ -163,6 +168,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The menus of the ribbon that are drawn, by their names.
   const ribbonMenus: Partial<Record<RibbonMenu, { openMenu: () => void }>> = $state({});
 
+  // The name of a menu that shows a value on its button, as assistive
+  // technology says it: what the menu is for, then the value; none where
+  // the button shows the name of the menu itself.
+  function valueName(menu: RibbonMenu): string | undefined {
+    const value = menus[menu].label;
+    return value === undefined
+      ? undefined
+      : say('app.menuValue', { menu: say(RIBBON_MENUS[menu].button.label), value });
+  }
+
+  // The texts the button of a menu may show where it shows a value: its own
+  // name, shown while there is no value, and every value.
+  function roomFor(menu: RibbonMenu): readonly string[] | undefined {
+    const values = menus[menu].labels;
+    return values === undefined ? undefined : [say(RIBBON_MENUS[menu].button.label), ...values];
+  }
+
+  // Whether a menu of the ribbon has anything to list.
+  function filled(menu: RibbonMenu): boolean {
+    return menus[menu].entries.length > 0;
+  }
+
   // Opens a menu of the ribbon by its key: its tab is chosen first, since a
   // menu is drawn only while its tab is.
   async function openRibbonMenu(menu: RibbonMenu): Promise<void> {
@@ -179,7 +206,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onaction(action);
       return;
     }
-    const menu = ribbonMenuOfKey(event, () => additions.length > 0, dialogOpen);
+    const menu = ribbonMenuOfKey(event, filled, dialogOpen);
     if (menu !== undefined) {
       event.preventDefault();
       void openRibbonMenu(menu);
@@ -190,18 +217,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <svelte:window {onkeydown} />
 
 {#snippet menuControl(menu: RibbonMenu)}
-  <!-- A menu with nothing to list stays where it is, and says why. -->
+  <!-- A menu with nothing to list stays where it is, and says why. A menu
+       that names what is chosen shows it on its button. Each choice closes
+       the menu, a ticked one as well: a menu of the ribbon is one choice. -->
   <Menu
     bind:this={ribbonMenus[menu]}
-    label={say(RIBBON_MENUS[menu].button.label)}
+    label={menus[menu].label ?? say(RIBBON_MENUS[menu].button.label)}
     icon={RIBBON_MENUS[menu].button.icon}
     layout="stacked"
-    hint={additions.length === 0
-      ? say(RIBBON_MENUS[menu].empty)
-      : hintOf(RIBBON_MENUS[menu], say, MAC_OS)}
-    disabled={additions.length === 0}
-    entries={additions}
-    onchoose={onadd}
+    hint={filled(menu) ? hintOf(RIBBON_MENUS[menu], say, MAC_OS) : say(RIBBON_MENUS[menu].empty)}
+    disabled={!filled(menu)}
+    entries={menus[menu].entries}
+    on={menus[menu].on ?? false}
+    labels={roomFor(menu)}
+    name={valueName(menu)}
+    single
+    onchoose={onmenu}
   />
 {/snippet}
 

@@ -32,10 +32,58 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
   ['--color-danger', TEXT],
   ['--color-warning', TEXT],
   ['--color-success', TEXT],
+  ['--color-notice', TEXT],
   ['--color-control-border', NON_TEXT],
   ['--color-scrollbar', NON_TEXT],
   ['--color-focus', NON_TEXT],
 ];
+
+/**
+ * The colours of where a value came from (OriginMark.svelte). They stand as
+ * text and icon on every ground a field and the status bar have, the ground
+ * of a section the pointer is in and of a row chosen among them.
+ */
+const ORIGINS = [
+  '--color-origin-read',
+  '--color-origin-derived',
+  '--color-origin-model',
+  '--color-origin-user',
+];
+const ORIGIN_GROUNDS = [
+  ...GROUNDS,
+  '--color-section-hover',
+  '--color-hover',
+  '--color-accent-soft',
+];
+
+/**
+ * The tones the status bar takes, whose ground is a share of their colour
+ * over the ground of the window (`--tone-ground-share`): the counts of the
+ * origins stand on it.
+ */
+const STATUS_TONES = ['--color-danger', '--color-warning', '--color-success'];
+
+/** The token that sets how much of its colour a tinted ground takes. */
+const TONE_SHARE = '--tone-ground-share';
+
+/**
+ * The colours an origin must not be taken for: what is chosen or can be
+ * used, a problem, a success and a notice.
+ */
+const MEANINGS = [
+  '--color-accent',
+  '--color-selected-ink',
+  '--color-danger',
+  '--color-warning',
+  '--color-success',
+  '--color-notice',
+];
+
+/**
+ * How far apart two colours must lie in CIEDE2000 to be told apart at a
+ * glance, not only side by side.
+ */
+const APART = 10;
 
 /** Pairs that stand out from each other on their own. */
 const PAIRS: readonly (readonly [string, string, number])[] = [
@@ -122,7 +170,121 @@ function contrast(one: string, other: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** A colour written `#rrggbb` in CIELAB, under daylight (D65). */
+function lab(hex: string): [number, number, number] {
+  const [red, green, blue] = channels(hex).map((channel) => {
+    const share = channel / 255;
+    return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  const x = (0.4124 * red + 0.3576 * green + 0.1805 * blue) / 0.95047;
+  const y = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  const z = (0.0193 * red + 0.1192 * green + 0.9505 * blue) / 1.08883;
+  const part = (value: number): number =>
+    value > 216 / 24389 ? Math.cbrt(value) : ((24389 / 27) * value + 16) / 116;
+  return [116 * part(y) - 16, 500 * (part(x) - part(y)), 200 * (part(y) - part(z))];
+}
+
+/** The difference of two colours in CIELAB, by CIEDE2000. */
+function deltaE([l1, a1, b1]: number[], [l2, a2, b2]: number[]): number {
+  const [lOne, aOne, bOne, lTwo, aTwo, bTwo] = [l1, a1, b1, l2, a2, b2].map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const radians = Math.PI / 180;
+  const seventh = (value: number): number => Math.sqrt(value ** 7 / (value ** 7 + 25 ** 7));
+  const chromaMean = (Math.hypot(aOne, bOne) + Math.hypot(aTwo, bTwo)) / 2;
+  const g = 0.5 * (1 - seventh(chromaMean));
+  const [aOneP, aTwoP] = [(1 + g) * aOne, (1 + g) * aTwo];
+  const [cOne, cTwo] = [Math.hypot(aOneP, bOne), Math.hypot(aTwoP, bTwo)];
+  const hue = (b: number, a: number): number => {
+    const angle = Math.atan2(b, a) / radians;
+    return angle < 0 ? angle + 360 : angle;
+  };
+  const [hOne, hTwo] = [hue(bOne, aOneP), hue(bTwo, aTwoP)];
+  let hueStep = hTwo - hOne;
+  if (cOne * cTwo === 0) {
+    hueStep = 0;
+  } else if (hueStep > 180) {
+    hueStep -= 360;
+  } else if (hueStep < -180) {
+    hueStep += 360;
+  }
+  const lightnessStep = lTwo - lOne;
+  const chromaStep = cTwo - cOne;
+  const hueDistance = 2 * Math.sqrt(cOne * cTwo) * Math.sin((hueStep * radians) / 2);
+  const lightnessMean = (lOne + lTwo) / 2;
+  const chromaMeanP = (cOne + cTwo) / 2;
+  let hueMean = hOne + hTwo;
+  if (cOne * cTwo !== 0) {
+    if (Math.abs(hOne - hTwo) > 180) {
+      hueMean += hueMean < 360 ? 360 : -360;
+    }
+    hueMean /= 2;
+  }
+  const t =
+    1 -
+    0.17 * Math.cos((hueMean - 30) * radians) +
+    0.24 * Math.cos(2 * hueMean * radians) +
+    0.32 * Math.cos((3 * hueMean + 6) * radians) -
+    0.2 * Math.cos((4 * hueMean - 63) * radians);
+  const turn = 30 * Math.exp(-(((hueMean - 275) / 25) ** 2));
+  const rotation = -Math.sin(2 * turn * radians) * 2 * seventh(chromaMeanP);
+  const lightnessWeight =
+    1 + (0.015 * (lightnessMean - 50) ** 2) / Math.sqrt(20 + (lightnessMean - 50) ** 2);
+  const chromaWeight = 1 + 0.045 * chromaMeanP;
+  const hueWeight = 1 + 0.015 * chromaMeanP * t;
+  return Math.sqrt(
+    (lightnessStep / lightnessWeight) ** 2 +
+      (chromaStep / chromaWeight) ** 2 +
+      (hueDistance / hueWeight) ** 2 +
+      rotation * (chromaStep / chromaWeight) * (hueDistance / hueWeight),
+  );
+}
+
+/**
+ * A colour mixed over another in sRGB, as `color-mix(in srgb, one share,
+ * other)` mixes them: each channel the share of the one, the rest of the
+ * other.
+ */
+function mixed(one: string, share: number, other: string): string {
+  const under = channels(other);
+  const parts = channels(one).map((channel, at) =>
+    Math.round(channel * share + (under[at] ?? 0) * (1 - share)),
+  );
+  return `#${parts.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** The share of its colour a tinted ground takes, from 0 to 1, as tokens.css sets it once. */
+function toneShare(): number {
+  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const shares: string[] = [];
+  postcss.parse(css).walkDecls(TONE_SHARE, (declaration) => {
+    shares.push(declaration.value);
+  });
+  const [only] = shares;
+  if (shares.length !== 1 || only === undefined) {
+    throw new Error(`${TONE_SHARE} is not set once`);
+  }
+  return Number.parseFloat(only) / 100;
+}
+
 const { light, dark, both, elsewhere } = colours();
+
+describe('the colour difference formula', () => {
+  // Pairs of the reference data of Sharma, Wu and Dalal (2005) for CIEDE2000.
+  it.each([
+    [[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425],
+    [[50, 2.5, 0], [73, 25, -18], 27.1492],
+    [[60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644],
+    [[2.0776, 0.0795, -1.135], [0.9033, -0.0636, -0.5514], 0.9082],
+  ])('gives %j and %j a difference of %d', (one, other, difference) => {
+    expect(deltaE(one, other)).toBeCloseTo(difference, 4);
+  });
+});
 
 describe('the contrast formula', () => {
   it.each([
@@ -171,6 +333,30 @@ describe('tokens.css', () => {
 
     it.each(PAIRS)('%s stands out from %s by at least %d:1', (token, ground, least) => {
       expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(least);
+    });
+
+    it.each(ORIGIN_GROUNDS.flatMap((ground) => ORIGINS.map((token) => [token, ground])))(
+      '%s stands out from %s as text',
+      (token, ground) => {
+        expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(TEXT);
+      },
+    );
+
+    it.each(STATUS_TONES.flatMap((tone) => ORIGINS.map((token) => [token, tone])))(
+      '%s stands out from the status bar in the tone of %s',
+      (token, tone) => {
+        const share = toneShare();
+        const ground = mixed(value(tone), share, value('--color-ground'));
+        expect(contrast(value(token), ground)).toBeGreaterThanOrEqual(TEXT);
+      },
+    );
+
+    it.each(
+      ORIGINS.flatMap((token, at) =>
+        [...MEANINGS, ...ORIGINS.slice(at + 1)].map((other) => [token, other]),
+      ),
+    )('%s is told apart from %s', (token, other) => {
+      expect(deltaE(lab(value(token)), lab(value(other)))).toBeGreaterThanOrEqual(APART);
     });
 
     it.each(MARK_COLORS)('has %s as a highlighter and as a frame', (color) => {

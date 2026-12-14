@@ -6,14 +6,20 @@
 // leads there. The problems of the fields come first, in the order of the
 // form, then those of the groups, as the conversion found them.
 
+import { TAX_LAW_NAME } from '#lib/app/actions.ts';
 import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { Message } from '#lib/file/summary.ts';
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+import type { HintView } from '#lib/ipc/bindings/HintView.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
 import { keyOf } from './slots.ts';
+import { problemTone } from './summary.ts';
 
 /**
  * What a problem concerns, as plain data a menu can carry: the place of a
@@ -25,17 +31,148 @@ export type ProblemTarget =
   | { readonly kind: 'group'; readonly index: number };
 
 /**
+ * The problems one source asks to be solved, as the status bar lists them:
+ * named with their count, as the entries of a menu that leads to each.
+ */
+export interface SourceProblems {
+  readonly source: ProblemSource;
+  readonly label: string;
+  readonly entries: readonly MenuEntry<ProblemTarget>[];
+  /** Whether one of them is a value that is wrong, not one still lacking. */
+  readonly wrong: boolean;
+}
+
+/**
+ * The amounts of a draft that differ from what their parts make, as the
+ * status bar lists them after its problems: named with their count, as the
+ * entries of a menu that leads to each. They never stand in the way.
+ */
+export interface DraftHints {
+  readonly label: string;
+  readonly entries: readonly MenuEntry<ProblemTarget>[];
+}
+
+/** One hint of a draft, with the field it stands at. */
+export interface DraftHint {
+  readonly target: Extract<ProblemTarget, { kind: 'field' }>;
+  readonly hint: HintView;
+  readonly slot: DraftSlot;
+}
+
+/**
+ * The hints of a draft, in the order of the form.
+ *
+ * | Draft                          | Hints                          |
+ * | ------------------------------ | ------------------------------ |
+ * | none                           | none                           |
+ * | fields without hints           | none                           |
+ * | fields with hints              | each, at its field, in the order of the form |
+ */
+export function hintsOf(draft: InvoiceDraft | undefined): DraftHint[] {
+  return (draft?.slots ?? []).flatMap((slot) =>
+    slot.hints.map((hint): DraftHint => ({
+      target: { kind: 'field', key: keyOf(slot) },
+      hint,
+      slot,
+    })),
+  );
+}
+
+/**
  * What the status bar says of a draft: the state of the invoice in words,
- * and its problems as the entries of a menu that leads to each.
+ * and its problems, a list for each source that asks for any, in the order
+ * of `PROBLEM_SOURCES`; after them its hints, where it has any, and how
+ * many of its values came from where.
  */
 export interface DraftStatus {
+  /** Each origin its values have, with the words that count it. */
+  readonly origins: readonly { readonly origin: OriginKind; readonly text: string }[];
   readonly text: string;
-  readonly problems: readonly MenuEntry<ProblemTarget>[];
+  readonly problems: readonly SourceProblems[];
+  readonly hints: DraftHints | undefined;
   /** How many of them are values still lacking, and how many are wrong. */
   readonly missing: number;
   readonly errors: number;
+  /** What is to say of the tax law of the draft, where anything is. */
+  readonly lawNotice: string | undefined;
+  /**
+   * Whether no tax law is checked for a reason the user can mend: none was
+   * found, the country of the seller is no code of one, or values that name
+   * the country differ (`lawToMend`).
+   */
+  readonly lawToMend: boolean;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */
   readonly conversion: ConversionKind;
+}
+
+/**
+ * What asks for a problem to be solved: the standard of the e-invoice, by the
+ * profile of the draft, or the tax law checked. The core tells them apart by
+ * the kind of the problem; the interface only groups them.
+ */
+export type ProblemSource = 'standard' | 'taxLaw';
+
+/** The sources in the order they are listed: the standard first, as the form asks for it first. */
+export const PROBLEM_SOURCES: readonly ProblemSource[] = ['standard', 'taxLaw'];
+
+/** The name of each source, as the status bar heads its problems with it. */
+export const PROBLEM_SOURCE_KEYS: Readonly<Record<ProblemSource, MessageKey>> = {
+  standard: 'draft.problemSource.standard',
+  taxLaw: TAX_LAW_NAME,
+};
+
+/**
+ * The source of a problem.
+ *
+ * | Problem                              | Source   |
+ * | ------------------------------------ | -------- |
+ * | a value tax law asks for is missing  | tax law  |
+ * | any other                            | standard |
+ */
+export function sourceOf(kind: ProblemKindView): ProblemSource {
+  return kind === 'missingByLaw' ? 'taxLaw' : 'standard';
+}
+
+/**
+ * How many problems are values still lacking, and how many are values that
+ * are wrong, by the tone each is shown in (`problemTone`).
+ *
+ * | Problems                                   | Lacking | Wrong |
+ * | ------------------------------------------ | ------- | ----- |
+ * | none                                       | 0       | 0     |
+ * | a value missing by the standard or by law, | each    | 0     |
+ * | an occurrence missing                      |         |       |
+ * | a value that is wrong, such as a blank one | 0       | each  |
+ * | of fields and of groups, mixed             | each counted by its tone |
+ */
+export function countByTone(problems: readonly DraftProblem[]): {
+  readonly lacking: number;
+  readonly wrong: number;
+} {
+  const wrong = problems.filter((each) => problemTone(each.problem) === 'danger').length;
+  return { lacking: problems.length - wrong, wrong };
+}
+
+/**
+ * What the count of a source says, in the form for one and for more: how
+ * many values it still lacks and how many are wrong, each only where there
+ * is one.
+ *
+ * | Lacking | Wrong | Said                       |
+ * | ------- | ----- | -------------------------- |
+ * | 1       | 0     | 1 is missing               |
+ * | 3       | 0     | 3 are missing              |
+ * | 0       | 1     | 1 error                    |
+ * | 3       | 2     | 3 are missing, 2 errors    |
+ * | 0       | 0     | nothing                    |
+ */
+export function countMessages(lacking: number, wrong: number): Message[] {
+  const said = (count: number, one: MessageKey, more: MessageKey): Message[] =>
+    count === 0 ? [] : [{ name: count === 1 ? one : more, values: { count } }];
+  return [
+    ...said(lacking, 'app.problemsLackingOne', 'app.problemsLacking'),
+    ...said(wrong, 'app.problemsWrongOne', 'app.problemsWrong'),
+  ];
 }
 
 /** The tone of the status bar of a draft. */
@@ -50,13 +187,18 @@ export type StatusTone = 'success' | 'warning' | 'danger';
  * | a value that is wrong                       | danger  |
  * | values lacking, none wrong                  | warning |
  * | no invoice yet, nothing listed              | warning |
- * | becomes an invoice                          | success |
+ * | becomes an invoice, but no tax law is       | warning |
+ * | checked for a reason the user can mend      |         |
+ * | becomes an invoice, the tax law checked, or | success |
+ * | none by choice or for a country not held    |         |
  */
 export function statusTone(status: DraftStatus): StatusTone {
   if (status.conversion === 'failed' || status.errors > 0) {
     return 'danger';
   }
-  return status.conversion === 'complete' && status.missing === 0 ? 'success' : 'warning';
+  return status.conversion === 'complete' && status.missing === 0 && !status.lawToMend
+    ? 'success'
+    : 'warning';
 }
 
 /** One problem of a draft, with what it concerns. */

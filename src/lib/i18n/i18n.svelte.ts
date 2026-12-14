@@ -8,9 +8,10 @@ import type { Locale } from './locale.ts';
 import {
   codeName,
   either,
+  together,
   groupName,
   systemCodeName,
-  termDescription,
+  description,
   termName,
   translate,
 } from './translate.ts';
@@ -76,9 +77,9 @@ export const i18n = {
   termName(identifier: string): string {
     return termName(locale, identifier);
   },
-  /** What a business term means, if it is described yet. */
-  termDescription(identifier: string): string | undefined {
-    return termDescription(locale, identifier);
+  /** What a business term or group means; none for an identifier that names neither. */
+  description(identifier: string): string | undefined {
+    return description(locale, identifier);
   },
   /** The name of a code of a list, if it has one. */
   codeName(list: NamedCodeList, code: string): string | undefined {
@@ -91,6 +92,10 @@ export const i18n = {
   /** Names joined as alternatives, as "a, b or c". */
   either(names: readonly string[]): string {
     return either(locale, names);
+  },
+  /** Names joined as a list, as "a, b and c". */
+  together(names: readonly string[]): string {
+    return together(locale, names);
   },
   /** The name of a business group; its identifier if it names none. */
   groupName(identifier: string): string {

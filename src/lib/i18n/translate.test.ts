@@ -21,7 +21,7 @@ import {
   MESSAGES,
   placeholdersOf,
   TERM_NAMES,
-  termDescription,
+  description,
   termName,
   translate,
 } from './translate.ts';
@@ -121,23 +121,29 @@ describe('groupName', () => {
   });
 });
 
-describe('termDescription', () => {
-  it('describes a term in the given language, and none it does not describe yet', () => {
-    expect(termDescription('en', 'BT-2')).toBe('The day the invoice was issued.');
-    expect(termDescription('de', 'BT-2')).toBe('Der Tag, an dem die Rechnung ausgestellt wurde.');
-    expect(termDescription('en', 'BT-999')).toBeUndefined();
-    expect(termDescription('en', 'toString')).toBeUndefined();
+describe('description', () => {
+  it('describes a term or a group in the given language, and nothing for any other identifier', () => {
+    expect(description('en', 'BT-2')).toBe('The day the invoice was issued.');
+    expect(description('de', 'BT-2')).toBe('Der Tag, an dem die Rechnung ausgestellt wurde.');
+    expect(description('en', 'BG-2')).toBe(
+      'The business process the invoice belongs to and the rules it is built by.',
+    );
+    expect(description('en', 'BT-999')).toBeUndefined();
+    expect(description('en', 'toString')).toBeUndefined();
   });
 
-  // The descriptions come step by step; what is there is a business term, and
-  // every language describes the same ones.
-  it.each(LOCALES)('%s describes only business terms, the same as every language', (locale) => {
-    const described = Object.keys(DESCRIPTIONS[locale]);
+  // Every business term and group is described in every language, and
+  // nothing else is; a term or group the model adds without a description
+  // fails here (and the type of DESCRIPTIONS fails to compile).
+  it.each(LOCALES)('%s describes every term and group, and nothing else', (locale) => {
+    const expected = [
+      ...Object.keys(TERM_NAMES[DEFAULT_LOCALE]),
+      ...Object.keys(GROUP_NAMES[DEFAULT_LOCALE]),
+    ].sort();
 
-    expect(described).toEqual(Object.keys(DESCRIPTIONS[DEFAULT_LOCALE]));
-    for (const identifier of described) {
-      expect(Object.hasOwn(TERM_NAMES[DEFAULT_LOCALE], identifier), identifier).toBe(true);
-      expect(termDescription(locale, identifier)?.trim(), identifier).not.toBe('');
+    expect(Object.keys(DESCRIPTIONS[locale]).sort()).toEqual(expected);
+    for (const identifier of expected) {
+      expect(description(locale, identifier)?.trim(), identifier).not.toBe('');
     }
   });
 });
@@ -172,6 +178,8 @@ describe('systemCodeName', () => {
     ['country', 'GR', 'Griechenland'],
     ['country', 'XX', 'XX'],
     ['country', '1A', '1A'],
+    ['country', 'XI', 'Nordirland'],
+    ['country', 'toString', 'toString'],
     ['currency', 'EUR', 'Euro'],
     ['currency', 'XXY', 'XXY'],
   ] as const)('names the %s %s as %s in German', (list, code, name) => {

@@ -9,12 +9,16 @@
 //! and month could be swapped, or a number whose separator could group
 //! thousands or mark decimals.
 
+use std::ops::RangeInclusive;
+
 use chrono::NaiveDate;
-use doc2einvoice_model::{Amount, CurrencyCode, DATE_FORMAT};
+use doc2einvoice_model::{Amount, CountryCode, CurrencyCode, DATE_FORMAT};
 use iban::{Iban, IbanLike};
 use rust_decimal::Decimal;
 
-use crate::labels::{CLOSING_BRACKET, NUMBER_MARKERS, OPENING_BRACKET, bracketed, normalized};
+use crate::labels::{
+    self, CLOSING_BRACKET, NUMBER_MARKERS, OPENING_BRACKET, bracketed, normalized,
+};
 
 /// A value read from words: its text in the form of the draft, and how many
 /// of the words, from the first on, it was read from.
@@ -108,6 +112,21 @@ const VAT_WORDS_MOST: usize = 5;
 /// How many words an IBAN printed in groups of four spans at most: 34
 /// characters.
 const IBAN_WORDS_MOST: usize = 9;
+
+/// The lengths a BIC may have: without the code of a branch, and with it.
+const BIC_LENGTHS: [usize; 2] = [8, 11];
+
+/// The letters a BIC starts with, which name the bank, and the letters of
+/// its country after them.
+const BIC_BANK_LETTERS: usize = 4;
+const BIC_COUNTRY_LETTERS: usize = 2;
+
+/// How many digits a German tax number has: ten or eleven as a tax office
+/// writes it, thirteen in the form of the whole country.
+const TAX_NUMBER_DIGITS: RangeInclusive<usize> = 10..=13;
+
+/// What parts the groups of a tax number, as in `201/113/40209`.
+const TAX_NUMBER_SEPARATOR: char = '/';
 
 /// The sign of a rate, as in `19 %` or `19%`.
 const PERCENT: char = '%';
@@ -715,6 +734,80 @@ pub fn iban(words: &[&str]) -> Option<Read> {
     })
 }
 
+/// The BIC the first word stands for: capitals and digits in one of its two
+/// lengths, four letters of the bank, then the code of a country.
+///
+/// | Words                 | Read          |
+/// |-----------------------|---------------|
+/// | `COBADEFFXXX`         | `COBADEFFXXX` |
+/// | `COBADEFF`            | `COBADEFF`    |
+/// | `BYLADEM1001,`        | `BYLADEM1001` |
+/// | `COBADEFFXX`          | none (ten characters) |
+/// | `COBAZZFF`            | none (no country) |
+/// | `C0BADEFF`            | none (a digit in the letters of the bank) |
+/// | `cobadeffxxx`         | none (small letters) |
+/// | `COBA` `DEFF` `XXX`   | none (printed in groups, which is not put together) |
+/// | `COBADEFFÄXX`         | none (a letter outside the alphabet of a BIC) |
+/// | `Musterbank`          | none          |
+/// | `POSTBANK`            | `POSTBANK`: a word of capitals in the form of a BIC is taken for one. Nothing but a list of the banks could tell them apart, and it is read only after its label. That is decided, not left open. |
+/// | nothing               | none          |
+pub fn bic(words: &[&str]) -> Option<Read> {
+    let word = words.first()?.trim_end_matches(TRAILING);
+    let formed = word
+        .chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        && BIC_LENGTHS.contains(&word.len());
+    if !formed {
+        return None;
+    }
+    let (bank, rest) = word.split_at(BIC_BANK_LETTERS);
+    let country = rest.get(..BIC_COUNTRY_LETTERS)?;
+    let known = bank.chars().all(|c| c.is_ascii_uppercase()) && CountryCode::new(country).is_ok();
+    known.then(|| Read {
+        text: word.to_owned(),
+        skipped: 0,
+        used: 1,
+        worked_out: false,
+    })
+}
+
+/// The German tax number the first word stands for: digits, in groups parted
+/// by strokes or in one, as many as a tax number has. It is taken as
+/// printed.
+///
+/// | Words                       | Read            |
+/// |-----------------------------|-----------------|
+/// | `201/113/40209`             | `201/113/40209` |
+/// | `12/345/67890,`             | `12/345/67890`  |
+/// | `2011340209`                | `2011340209`    |
+/// | `201/113/40209` `Seite`     | `201/113/40209` |
+/// | `201` `113` `40209`         | none (printed in groups, which is not put together) |
+/// | `2011340209` `12`           | none (the same: digits follow) |
+/// | `201/113`                   | none (too few digits) |
+/// | `201//11340209`             | none (an empty group) |
+/// | `/2011340209`               | none (the same) |
+/// | `12345678901234`            | none (too many digits) |
+/// | `16.09.2026`                | none (a date)   |
+/// | `DE123456789`               | none (a VAT identifier) |
+/// | `201/113/4020٣`             | none (a digit of another script) |
+/// | nothing                     | none            |
+pub fn tax_number(words: &[&str]) -> Option<Read> {
+    let word = words.first()?.trim_end_matches(TRAILING);
+    let all_digits = |group: &str| !group.is_empty() && group.chars().all(|c| c.is_ascii_digit());
+    let digits = word.chars().filter(char::is_ascii_digit).count();
+    let formed =
+        word.split(TAX_NUMBER_SEPARATOR).all(all_digits) && TAX_NUMBER_DIGITS.contains(&digits);
+    let in_groups = words
+        .get(1)
+        .is_some_and(|next| all_digits(next.trim_end_matches(TRAILING)));
+    (formed && !in_groups).then(|| Read {
+        text: word.to_owned(),
+        skipped: 0,
+        used: 1,
+        worked_out: false,
+    })
+}
+
 /// A text as printed: all the words, one space between each, if one of
 /// them holds a letter.
 ///
@@ -734,6 +827,28 @@ pub fn text(words: &[&str]) -> Option<Read> {
         used: words.len(),
         worked_out: false,
     })
+}
+
+/// The name an account runs under: a text that does not start with what an
+/// account or its bank is told by, which stand beside and below the name.
+///
+/// | Words                              | Read             |
+/// |------------------------------------|------------------|
+/// | `Max` `Mustermann`                 | `Max Mustermann` |
+/// | `Kunden` `AG`                      | `Kunden AG`      |
+/// | `DE02120300000000202051`           | none (an IBAN)   |
+/// | `DE02` `1203` `0000` `0000` `2020` `51` | none (an IBAN in groups) |
+/// | `COBADEFFXXX`                      | none (a BIC)     |
+/// | `Kontoname` `:` `Kunden` `AG`      | none (a line with its label, not the value of another) |
+/// | `IBAN:` `DE02120300000000202051`   | none (the same)  |
+/// | `4711`                             | none (no letter) |
+/// | nothing                            | none             |
+pub fn account_name(words: &[&str]) -> Option<Read> {
+    let told_by = iban(words).is_some() || bic(words).is_some();
+    let labelled = labels::find(words)
+        .first()
+        .is_some_and(|found| found.first == 0);
+    text(words).filter(|_| !told_by && !labelled)
 }
 
 /// The currency the first word names.
@@ -758,9 +873,9 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        amount, currency, currency_mark, date, has_decimals, iban, identifier, is_further_group,
-        joined_symbol, may_be_rate, monetary, open_number, rate, text as text_of, total,
-        vat_identifier,
+        account_name, amount, bic, currency, currency_mark, date, has_decimals, iban, identifier,
+        is_further_group, joined_symbol, may_be_rate, monetary, open_number, rate, tax_number,
+        text as text_of, total, vat_identifier,
     };
 
     fn text(read: Option<super::Read>) -> Option<String> {
@@ -1019,6 +1134,74 @@ mod tests {
         );
         assert_eq!(iban(&["DE02", "1203", "0000", "0000", "2020", "52"]), None);
         assert_eq!(iban(&["4711"]), None);
+    }
+
+    #[test]
+    fn bics_follow_their_table() {
+        let rows: [Row; 12] = [
+            (&["COBADEFFXXX"], Some(("COBADEFFXXX", 1))),
+            (&["COBADEFF"], Some(("COBADEFF", 1))),
+            (&["BYLADEM1001,"], Some(("BYLADEM1001", 1))),
+            (&["COBADEFFXX"], None),
+            (&["COBAZZFF"], None),
+            (&["C0BADEFF"], None),
+            (&["cobadeffxxx"], None),
+            (&["COBA", "DEFF", "XXX"], None),
+            (&["COBADEFFÄXX"], None),
+            (&["Musterbank"], None),
+            (&["POSTBANK"], Some(("POSTBANK", 1))),
+            (&[], None),
+        ];
+        for (words, expected) in rows {
+            let read = bic(words).map(|read| (read.text, read.used));
+            let expected = expected.map(|(text, used)| (text.to_owned(), used));
+            assert_eq!(read, expected, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn tax_numbers_follow_their_table() {
+        let rows: [Row; 14] = [
+            (&["201/113/40209"], Some(("201/113/40209", 1))),
+            (&["12/345/67890,"], Some(("12/345/67890", 1))),
+            (&["2011340209"], Some(("2011340209", 1))),
+            (&["201/113/40209", "Seite"], Some(("201/113/40209", 1))),
+            (&["201", "113", "40209"], None),
+            (&["2011340209", "12"], None),
+            (&["201/113"], None),
+            (&["201//11340209"], None),
+            (&["/2011340209"], None),
+            (&["12345678901234"], None),
+            (&["16.09.2026"], None),
+            (&["DE123456789"], None),
+            (&["201/113/4020٣"], None),
+            (&[], None),
+        ];
+        for (words, expected) in rows {
+            let read = tax_number(words).map(|read| (read.text, read.used));
+            let expected = expected.map(|(text, used)| (text.to_owned(), used));
+            assert_eq!(read, expected, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn account_names_follow_their_table() {
+        let rows: [Row; 9] = [
+            (&["Max", "Mustermann"], Some(("Max Mustermann", 2))),
+            (&["Kunden", "AG"], Some(("Kunden AG", 2))),
+            (&["DE02120300000000202051"], None),
+            (&["DE02", "1203", "0000", "0000", "2020", "51"], None),
+            (&["COBADEFFXXX"], None),
+            (&["Kontoname", ":", "Kunden", "AG"], None),
+            (&["IBAN:", "DE02120300000000202051"], None),
+            (&["4711"], None),
+            (&[], None),
+        ];
+        for (words, expected) in rows {
+            let read = account_name(words).map(|read| (read.text, read.used));
+            let expected = expected.map(|(text, used)| (text.to_owned(), used));
+            assert_eq!(read, expected, "{words:?}");
+        }
     }
 
     #[test]

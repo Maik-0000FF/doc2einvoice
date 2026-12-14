@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Program identity, the data of the legal notice, the published files the
-//! validation works with, and the material of other authors the application
-//! contains.
+//! validation works with, the material of other authors the application
+//! contains, and what it states of the European standard it implements.
 //!
 //! Nothing is stated here a second time: identity and licence are read from
 //! the crate manifest at compile time, and the rule sets and schemas describe
 //! themselves in the validation crate.
 
+use doc2einvoice_model::STANDARD_EDITION;
 use doc2einvoice_validation::{RuleSet, RuleSetInfo, Syntax, XmlSchemaInfo};
 use serde::Serialize;
 use ts_rs::TS;
@@ -39,6 +40,9 @@ pub struct AppInfo {
     /// The material of other authors the application contains, besides the
     /// rule sets and the schemas.
     pub materials: Vec<Material>,
+    /// What the program states of the European standard whose semantic data
+    /// model it implements.
+    pub standard: StandardNotice,
 }
 
 /// Material of another author that the application contains, with what its
@@ -67,22 +71,79 @@ const TYPEFACE_TITLE: &str = "Inter";
 const TYPEFACE_COPYRIGHT: &str =
     "Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)";
 const TYPEFACE_LICENSE: &str = "OFL-1.1";
-const TYPEFACE_LICENSE_TEXT: &str = include_str!("../../LICENSES/OFL-1.1.txt");
 const TYPEFACE_SOURCE: &str = "https://rsms.me/inter/";
+
+/// The German labels of the XRechnung visualisation, which the German names
+/// of the business terms and groups the interface shows are based on.
+const LABELS_TITLE: &str = "XRechnung visualisation, German labels";
+const LABELS_COPYRIGHT: &str = "Koordinierungsstelle für IT-Standards (KoSIT)";
+const LABELS_LICENSE: &str = "Apache-2.0";
+const LABELS_SOURCE: &str = "https://github.com/itplr-kosit/xrechnung-visualization";
+const LABELS_CHANGES: &str = "Terms: a label that names a term only within its group \
+     names the group as well, a few labels are written out or made exact, and names \
+     the original lacks are added. Groups: a label in the plural names one occurrence \
+     in the singular, and names of groups the original lacks or only heads are added \
+     in the wording of the names of the terms.";
+
+/// The full text of every licence of the material, by its SPDX identifier.
+const LICENSE_TEXTS: [(&str, &str); 3] = [
+    ("OFL-1.1", include_str!("../../LICENSES/OFL-1.1.txt")),
+    ("Apache-2.0", include_str!("../../LICENSES/Apache-2.0.txt")),
+    ("CC-BY-4.0", include_str!("../../LICENSES/CC-BY-4.0.txt")),
+];
+
+/// The full text of the licence `license` names; empty for one not held,
+/// which a test refuses.
+fn license_text(license: &str) -> String {
+    LICENSE_TEXTS
+        .iter()
+        .find(|(named, _)| *named == license)
+        .map(|(_, text)| (*text).to_owned())
+        .unwrap_or_default()
+}
 
 /// The material of other authors the application contains. What belongs to
 /// the interface is stated here; a crate that holds material of its own
 /// states it itself, and it is listed here once the application depends on
 /// that crate.
 fn materials() -> Vec<Material> {
-    vec![Material {
-        title: TYPEFACE_TITLE.to_owned(),
-        copyright: TYPEFACE_COPYRIGHT.to_owned(),
-        license: TYPEFACE_LICENSE.to_owned(),
-        license_text: TYPEFACE_LICENSE_TEXT.to_owned(),
-        source: TYPEFACE_SOURCE.to_owned(),
-        changes: None,
-    }]
+    let interface = [
+        (
+            TYPEFACE_TITLE,
+            TYPEFACE_COPYRIGHT,
+            TYPEFACE_LICENSE,
+            TYPEFACE_SOURCE,
+            None,
+        ),
+        (
+            LABELS_TITLE,
+            LABELS_COPYRIGHT,
+            LABELS_LICENSE,
+            LABELS_SOURCE,
+            Some(LABELS_CHANGES),
+        ),
+    ];
+    let crates = doc2einvoice_extract::MATERIALS.map(|notice| {
+        (
+            notice.title,
+            notice.copyright,
+            notice.license,
+            notice.source,
+            Some(notice.changes),
+        )
+    });
+    interface
+        .into_iter()
+        .chain(crates)
+        .map(|(title, copyright, license, source, changes)| Material {
+            title: title.to_owned(),
+            copyright: copyright.to_owned(),
+            license: license.to_owned(),
+            license_text: license_text(license),
+            source: source.to_owned(),
+            changes: changes.map(str::to_owned),
+        })
+        .collect()
 }
 
 /// A file set of another publisher that the validation uses unchanged. A
@@ -128,8 +189,33 @@ impl AppInfo {
             rule_sets: rule_sets(),
             xml_schemas: xml_schemas(),
             materials: materials(),
+            standard: StandardNotice {
+                edition: STANDARD_EDITION.to_owned(),
+                agreement: LICENCE_AGREEMENT_SIGNED.to_owned(),
+            },
         }
     }
+}
+
+/// The date the European Commission and CEN signed the licence agreement
+/// that gives access to EN 16931-1 and lets a program reproduce the names
+/// and the structure of its business terms, as `YYYY-MM-DD`.
+const LICENCE_AGREEMENT_SIGNED: &str = "2018-12-18";
+
+/// What the licence agreement between the European Commission and CEN asks a
+/// program to state, well visible to its users, that reproduces the names and
+/// the structure of the business terms of EN 16931-1: which edition of the
+/// semantic data model it implements, under which agreement. The interface
+/// words the statement and the disclaimer the agreement asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StandardNotice {
+    /// The edition of EN 16931-1 the program implements, as
+    /// `EN 16931-1:2017+A1:2019`; none newer is claimed.
+    pub edition: String,
+    /// The date the agreement was signed, as `YYYY-MM-DD`.
+    pub agreement: String,
 }
 
 /// The embedded rule sets. A release that serves several syntaxes is one
@@ -167,17 +253,22 @@ mod tests {
 
     use doc2einvoice_validation::{RuleSet, Syntax};
 
-    use super::{AppInfo, Publication, TYPEFACE_COPYRIGHT, TYPEFACE_LICENSE};
+    use super::{AppInfo, Publication};
 
     /// The statement of the terms of every file of the repository.
     const REPOSITORY_TERMS: &str = include_str!("../../REUSE.toml");
     /// What a copyright notice starts with, which the statement of the
     /// repository leaves out.
     const COPYRIGHT_MARK: &str = "Copyright (c) ";
-    /// What starts an entry of that statement, and the files of the
-    /// typeface, by which its entry is told from the others.
+    /// What starts an entry of that statement, and the files of every
+    /// material in the order the application lists them, each by which its
+    /// entry is told from the others.
     const ENTRY_MARK: &str = "[[annotations]]";
-    const TYPEFACE_FILES: &str = "src/lib/assets/fonts/inter/";
+    const MATERIAL_FILES: [&[&str]; 3] = [
+        &["src/lib/assets/fonts/inter/"],
+        &["src/lib/i18n/terms/de.json", "src/lib/i18n/groups/de.json"],
+        &["crates/doc2einvoice-extract/data/postcodes.tsv"],
+    ];
     /// The lines of an entry that state the holder and the licence.
     const HOLDER_LINE: &str = "SPDX-FileCopyrightText";
     const LICENSE_LINE: &str = "SPDX-License-Identifier";
@@ -238,23 +329,43 @@ mod tests {
         }
     }
 
-    /// The repository states the terms of the typeface as well, in the entry
-    /// of its files; the two must say the same.
+    /// The repository states the terms of every material as well, in the
+    /// entry of each of its files; the two must say the same: the holder,
+    /// without the mark of a copyright notice, among those the entry names,
+    /// and the licence.
     #[test]
-    fn the_typeface_is_stated_as_the_repository_states_it() {
-        let entries: Vec<&str> = REPOSITORY_TERMS
-            .split(ENTRY_MARK)
-            .filter(|entry| entry.contains(TYPEFACE_FILES))
-            .collect();
-        let [entry] = entries[..] else {
-            unreachable!("not one entry of the typeface: {}", entries.len())
-        };
-
-        assert_eq!(
-            stated(entry, HOLDER_LINE),
-            TYPEFACE_COPYRIGHT.strip_prefix(COPYRIGHT_MARK)
-        );
-        assert_eq!(stated(entry, LICENSE_LINE), Some(TYPEFACE_LICENSE));
+    fn every_material_is_stated_as_the_repository_states_it() {
+        let info = AppInfo::current();
+        assert_eq!(info.materials.len(), MATERIAL_FILES.len());
+        let each_file = info
+            .materials
+            .iter()
+            .zip(MATERIAL_FILES)
+            .flat_map(|(material, files)| files.iter().map(move |file| (material, *file)));
+        for (material, file) in each_file {
+            let entries: Vec<&str> = REPOSITORY_TERMS
+                .split(ENTRY_MARK)
+                .filter(|entry| entry.contains(file))
+                .collect();
+            let [entry] = entries[..] else {
+                unreachable!("not one entry of {}: {}", material.title, entries.len())
+            };
+            let holder = material
+                .copyright
+                .strip_prefix(COPYRIGHT_MARK)
+                .unwrap_or(&material.copyright);
+            assert!(
+                entry.contains(&format!("\"{holder}\"")),
+                "{}",
+                material.title
+            );
+            assert_eq!(
+                stated(entry, LICENSE_LINE),
+                Some(material.license.as_str()),
+                "{}",
+                material.title
+            );
+        }
     }
 
     #[test]
@@ -342,7 +453,13 @@ mod tests {
     {
         let json = serde_json::to_value(AppInfo::current())?;
 
-        for field in ["copyrightHolder", "ruleSets", "xmlSchemas", "materials"] {
+        for field in [
+            "copyrightHolder",
+            "ruleSets",
+            "xmlSchemas",
+            "materials",
+            "standard",
+        ] {
             assert!(json.get(field).is_some(), "{field}");
         }
         Ok(())

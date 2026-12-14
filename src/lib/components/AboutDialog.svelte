@@ -120,6 +120,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Table {columns} rows={publications} key={byPosition} />
   </section>
 
+  <!-- What the licence agreement between the European Commission and CEN
+       asks to be stated, well visible: after the rule sets, which check
+       against the standard, and before the material of other authors. -->
+  <section>
+    <SectionHeading text={i18n.t('about.standard.heading')} />
+    <Note tone="text" spaced>
+      {i18n.t('about.standard.text', {
+        edition: info.standard.edition,
+        agreement: i18n.date(info.standard.agreement),
+        materials: i18n.t('about.materials.heading'),
+      })}
+    </Note>
+    <Note tone="text" spaced>{i18n.t('about.standard.disclaimer')}</Note>
+    <Note tone="text" spaced>{i18n.t('about.standard.authority')}</Note>
+  </section>
+
   <section>
     <SectionHeading text={i18n.t('about.materials.heading')} />
     <Note tone="text" spaced>{i18n.t('about.materials.text')}</Note>

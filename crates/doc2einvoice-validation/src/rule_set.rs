@@ -249,8 +249,9 @@ mod code_list_tests {
     use std::collections::BTreeSet;
 
     use doc2einvoice_model::{
-        COUNTRY_CODES, CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, EAS_CODES, ICD_CODES,
-        INVOICE_TYPE_CODES, UNIT_CODES,
+        ALLOWANCE_REASON_CODES, CHARGE_REASON_CODES, COUNTRY_CODES, CREDIT_NOTE_TYPE_CODES,
+        CURRENCY_CODES, EAS_CODES, ICD_CODES, INVOICE_TYPE_CODES, NOTE_SUBJECT_CODES,
+        PAYMENT_MEANS_CODES, UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
     };
 
     use super::RuleSet;
@@ -302,6 +303,30 @@ mod code_list_tests {
         assert_eq!(set(&EAS_CODES), codes_of("BR-CL-25"), "BR-CL-25");
         assert_eq!(set(&ICD_CODES), codes_of("BR-CL-10"), "BR-CL-10");
         assert_eq!(set(&ICD_CODES), codes_of("BR-CL-11"), "BR-CL-11");
+        assert_eq!(set(&NOTE_SUBJECT_CODES), codes_of("BR-CL-08"), "BR-CL-08");
+        assert_eq!(set(&PAYMENT_MEANS_CODES), codes_of("BR-CL-16"), "BR-CL-16");
+        assert_eq!(
+            set(&ALLOWANCE_REASON_CODES),
+            codes_of("BR-CL-19"),
+            "BR-CL-19"
+        );
+        assert_eq!(set(&CHARGE_REASON_CODES), codes_of("BR-CL-20"), "BR-CL-20");
+        assert_eq!(
+            set(&VAT_EXEMPTION_REASON_CODES),
+            codes_of("BR-CL-22"),
+            "BR-CL-22"
+        );
+    }
+
+    /// The days VAT becomes chargeable on, as the UBL rule set lists them: a draft
+    /// holds the codes of the model, which the CII syntax writes with codes
+    /// of another list.
+    #[test]
+    fn the_days_vat_becomes_chargeable_on_are_those_of_the_model() {
+        assert_eq!(
+            set(&VAT_POINT_DATE_CODES),
+            codes_of_list(RuleSet::En16931Ubl, "BR-CL-06", 0)
+        );
     }
 
     #[test]

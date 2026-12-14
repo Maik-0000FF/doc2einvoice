@@ -75,6 +75,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takeOverOf,
     occurrencesOf,
     originOf,
+    originCounts,
+    valueOriginOf,
     occurrencesKey,
     pagesOf,
     placeKey,
@@ -92,11 +94,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takes,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
-  import { type DraftStatus, problemsOf, type ProblemTarget } from '#lib/draft/problems.ts';
+  import {
+    countByTone,
+    countMessages,
+    type DraftHint,
+    type DraftHints,
+    type DraftProblem,
+    type DraftStatus,
+    hintsOf,
+    PROBLEM_SOURCE_KEYS,
+    PROBLEM_SOURCES,
+    type ProblemSource,
+    problemsOf,
+    type ProblemTarget,
+    type SourceProblems,
+    sourceOf,
+  } from '#lib/draft/problems.ts';
   import {
     adjustmentMessage,
     conversionMessage,
+    hintCountMessage,
+    hintText,
+    type HintWords,
+    representativeMessage,
+    taxLawMessage,
+    isMissingValue,
+    keptMessage,
+    FOUND_KEYS,
+    lawOfChoice,
+    lawToMend,
+    taxLawEntries,
+    type TaxLawMenu,
+    taxLawName,
+    taxLawNames,
     ORIGIN_KEYS,
+    ORIGIN_COUNT_KEYS,
     pageNoteMessages,
     occurrenceNumber,
     pageOf,
@@ -113,6 +145,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PROBLEM_KEYS,
     problemTone,
     ALL_CODES,
+    CLOSED_CODE_LISTS,
     codeListOf,
     SAVE_FAILURE_TEXT,
     type SaveAllResult,
@@ -120,18 +153,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Message } from '#lib/file/summary.ts';
   import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
+  import { AMOUNT_PLACES, showNumber } from '#lib/i18n/notation.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+  import type { LegalDemandView } from '#lib/ipc/bindings/LegalDemandView.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
   import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
+  import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
+  import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
+  import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
+  import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
   import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
   import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
-  import { isGroupIdentifier } from '#lib/i18n/translate.ts';
+  import { COUNTRY_LIST, isGroupIdentifier } from '#lib/i18n/translate.ts';
   import type { MessageKey } from '#lib/i18n/translate.ts';
   import { closeDraft, saveDraft } from '#lib/ipc/draft-invoice.ts';
   import type { SaveFailure } from '#lib/ipc/bindings/SaveFailure.ts';
@@ -144,10 +183,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     removeDraftValue,
     restoreDraftValue,
     setDraftProfile,
+    setDraftTaxLaw,
     setDraftValue,
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
+  import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Funnel from '@lucide/svelte/icons/funnel';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -169,7 +210,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { Fact } from './base/facts.ts';
-  import type { MenuEntry } from './base/menu.ts';
+  import type { MenuEntry, MenuItem } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import Section from './base/Section.svelte';
   import {
@@ -194,6 +235,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     standard = $bindable(),
     status = $bindable(),
     additions = $bindable([]),
+    taxLaw = $bindable(),
     covered = false,
   }: {
     /**
@@ -239,6 +281,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * with the entry chosen.
      */
     additions?: readonly MenuEntry<Addition>[];
+    /**
+     * The tax law of the draft: the name of the law chosen, and the choices
+     * as the entries of a menu; none without a draft. The owner shows the
+     * menu and calls `chooseTaxLaw` with the entry chosen.
+     */
+    taxLaw?: TaxLawMenu | undefined;
     /**
      * Something stands over the draft, such as the start page: the draft is
      * not seen, and the keys of its form rest.
@@ -427,38 +475,133 @@ SPDX-License-Identifier: GPL-3.0-or-later
   };
   const wholeProblem = $derived(shown?.problems.get(WHOLE_DRAFT));
 
-  // The problems of the draft as the entries of the menu of the status bar:
-  // a field named with where it stands, a group as its note named it.
-  const problemEntries: readonly MenuEntry<ProblemTarget>[] = $derived(
-    problemsOf(draft).map((each): MenuEntry<ProblemTarget> => {
-      const said = i18n.t(PROBLEM_KEYS[each.problem]);
-      const label =
-        'slot' in each
-          ? i18n.t('draft.status.fieldProblem', {
-              field: [nameOf(each.slot), placeOf(each.slot, groupNameOf)]
-                .filter((part) => part !== '')
-                .join(', '),
-              problem: said,
-            })
-          : groupProblemText(each.group);
-      return {
-        kind: 'item',
-        id: each.target,
-        label,
-        icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
-        disabled: false,
-      };
+  // The problems of the draft as the menus of the status bar, one for each
+  // source that asks for any, named with how many values it still lacks and
+  // how many are wrong: a field named with where it stands, a group as its
+  // note named it.
+  const draftProblems = $derived(problemsOf(draft));
+  const problemLists: readonly SourceProblems[] = $derived(
+    PROBLEM_SOURCES.flatMap((source): SourceProblems[] => {
+      const own = draftProblems.filter((each) => sourceOf(each.problem) === source);
+      if (own.length === 0) {
+        return [];
+      }
+      const { lacking, wrong } = countByTone(own);
+      return [
+        {
+          source,
+          label: sourceCount(source, lacking, wrong),
+          entries: own.map(problemItem),
+          wrong: wrong > 0,
+        },
+      ];
     }),
   );
 
-  // The profile the user chose and the core has not answered yet. It is
-  // shown at once: a choice that waited for its answer would jump back to
-  // the old profile meanwhile. The control stays usable, so the focus stays
-  // in it.
-  let profileChosen = $state<ProfileKind>();
-  // Counts the choices, so that the answer to an earlier one does not end
-  // the showing of a later one.
-  let profileChoices = 0;
+  // A field as an entry of the menus of the status bar names it: its term,
+  // and where it stands, such as its line.
+  function fieldNameOf(slot: DraftSlot): string {
+    return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+  }
+
+  // How the parts of a recalculation are said: amounts and other numbers in
+  // the notation of the user, a VAT category by its name and its code.
+  const hintWords: HintWords = $derived({
+    amount: (value: string) => showNumber(value, i18n.notation, AMOUNT_PLACES),
+    number: (value: string) => showNumber(value, i18n.notation),
+    say: messageText,
+    category: (code: string) => {
+      const name = i18n.codeName('vatCategory', code);
+      return name === undefined ? code : `${name} (${code})`;
+    },
+  });
+
+  // The hints of the draft as the menu of the status bar, after its
+  // problems: named with their count, each entry short, the field with
+  // what it was recalculated as and what it holds.
+  const draftHints = $derived(hintsOf(draft));
+  const hintList: DraftHints | undefined = $derived(
+    draftHints.length === 0
+      ? undefined
+      : {
+          label: messageText(hintCountMessage(draftHints.length)),
+          entries: draftHints.map(hintItem),
+        },
+  );
+
+  // A hint as an entry of the menu of the status bar.
+  function hintItem(each: DraftHint): MenuItem<ProblemTarget> {
+    return {
+      kind: 'item',
+      id: each.target,
+      label: i18n.t('draft.recalculated.short', {
+        field: fieldNameOf(each.slot),
+        calculated: hintWords.amount(each.hint.calculated),
+        written: hintWords.amount(each.hint.written),
+      }),
+      icon: Calculator,
+      disabled: false,
+    };
+  }
+
+  // A problem as an entry of the menu of the status bar.
+  function problemItem(each: DraftProblem): MenuItem<ProblemTarget> {
+    const said =
+      'slot' in each
+        ? slotProblemText(each.slot, each.problem)
+        : i18n.t(PROBLEM_KEYS[each.problem]);
+    const label =
+      'slot' in each
+        ? i18n.t('draft.status.fieldProblem', { field: fieldNameOf(each.slot), problem: said })
+        : groupProblemText(each.group);
+    return {
+      kind: 'item',
+      id: each.target,
+      label,
+      icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
+      disabled: false,
+    };
+  }
+
+  // A choice of the whole draft the core has not answered yet, such as the
+  // profile or the tax law. It is shown at once: a choice that waited for its
+  // answer would jump back to the old one meanwhile. The control stays
+  // usable, so the focus stays in it.
+  //
+  // | What happens                              | The choice shown                 |
+  // | ----------------------------------------- | -------------------------------- |
+  // | a value is chosen                         | the chosen one, at once          |
+  // | the core answers with the draft           | that of the draft                |
+  // | the core refuses, or cannot be reached    | that of the draft: the old one   |
+  // | a second is chosen before the first is answered | the second, until its own answer |
+  // | another draft is read meanwhile           | that of the new draft (`forget`) |
+  //
+  // Only the control of the choice shows it at once. What follows from the
+  // choice, such as the problems in the status bar, is the answer of the
+  // core and follows with it: decided, as its wait is short and the status
+  // bar would else count what no one has checked.
+  class Unanswered<Value> {
+    value = $state<Value>();
+    // Counts the choices, so that the answer to an earlier one does not end
+    // the showing of a later one.
+    #choices = 0;
+
+    async choose(value: Value, send: () => Promise<unknown>): Promise<void> {
+      this.#choices += 1;
+      const choice = this.#choices;
+      this.value = value;
+      await send();
+      if (choice === this.#choices) {
+        this.value = undefined;
+      }
+    }
+
+    forget(): void {
+      this.value = undefined;
+    }
+  }
+  const profileChosen = new Unanswered<ProfileKind>();
+  const taxLawChosen = new Unanswered<TaxLawChoiceView>();
 
   // The form by the groups of the standard, built from the paths of the
   // places; the sections of groups follow those of the invoice itself.
@@ -487,7 +630,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusedKey = undefined;
     fieldFocused = undefined;
     placeFocused = false;
-    profileChosen = undefined;
+    profileChosen.forget();
+    taxLawChosen.forget();
     worksIn = undefined;
     asked = undefined;
     schemesChosen.clear();
@@ -1212,15 +1356,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await reveal(placeKey(first.term, first.within));
   }
 
-  // What the group of a section demands under the profile of the draft,
-  // opened from a mark beside its heading and named with the number of its
-  // occurrence, as the heading is; none where it demands nothing.
+  // What the group of a section means and what it demands under the profile
+  // of the draft, opened from a mark beside its heading and named with the
+  // number of its occurrence, as the heading is; none where it is neither
+  // described nor demands anything.
   function groupHelpOf(section: FormSection): ComponentProps<typeof Section>['help'] {
     if (section.step === undefined) {
       return undefined;
     }
     const identifier = section.step.groupIdentifier;
-    const paragraphs = dutyLinesOf(identifier);
+    const paragraphs = [i18n.description(identifier), ...dutyLinesOf(identifier)].filter(
+      (part) => part !== undefined,
+    );
     return paragraphs.length === 0
       ? undefined
       : {
@@ -1246,14 +1393,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? undefined
         : {
             text: messageText(conversionMessage(draft)),
-            problems: problemEntries,
-            missing: problemsOf(draft).filter((each) => problemTone(each.problem) === 'warning')
-              .length,
-            errors: problemsOf(draft).filter((each) => problemTone(each.problem) === 'danger')
-              .length,
+            problems: problemLists,
+            hints: hintList,
+            origins: originCounts(draft).map(({ origin, count }) => ({
+              origin,
+              text: i18n.t('draft.originCount', {
+                count,
+                origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
+              }),
+            })),
+            missing: countByTone(draftProblems).lacking,
+            errors: countByTone(draftProblems).wrong,
+            lawNotice: lawNotice(draft),
+            lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
           };
   });
+
+  // A source of problems named with how many values it still lacks and how
+  // many are wrong, each only where there is one.
+  function sourceCount(source: ProblemSource, lacking: number, wrong: number): string {
+    const counts = joinParts(countMessages(lacking, wrong).map(messageText));
+    return i18n.t('app.problemsOfSource', { source: i18n.t(PROBLEM_SOURCE_KEYS[source]), counts });
+  }
+
+  // What the status bar says of the tax law of the draft: why none is
+  // checked, where none is, and the country of the seller beside a law found
+  // by the tax representative. A country is named as the suggestions of its
+  // field name it.
+  function lawNotice(of: InvoiceDraftData): string | undefined {
+    const said = [
+      taxLawMessage(of.taxLaw, countryName, i18n.t(RIBBON_MENUS.taxLaw.button.label), foundName),
+      representativeMessage(of.taxLaw, countryName, foundName),
+      keptMessage(of.taxLaw, countryName),
+    ].flatMap((message) => (message === undefined ? [] : [messageText(message)]));
+    return said.length === 0 ? undefined : joinParts(said);
+  }
 
   /**
    * Leads to where a problem of the status bar stands.
@@ -1344,7 +1519,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     showing = draft !== undefined;
     openName = draft?.savedName ?? draft?.fileName;
     unsaved = draft?.unsaved ?? false;
-    standard = draft === undefined ? undefined : (profileChosen ?? draft.profile);
+    standard = draft === undefined ? undefined : (profileChosen.value ?? draft.profile);
+    taxLaw =
+      draft === undefined
+        ? undefined
+        : taxLawMenu({ ...draft.taxLaw, choice: taxLawChosen.value ?? draft.taxLaw.choice });
   });
 
   /**
@@ -1546,6 +1725,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** Checks the draft against another tax law; not while there is none. */
+  export function chooseTaxLaw(choice: TaxLawChoiceView): void {
+    if (draft !== undefined) {
+      void taxLawChosen.choose(choice, () =>
+        change(WHOLE_DRAFT, (draftId) => setDraftTaxLaw(draftId, choice)),
+      );
+    }
+  }
+
   /** Shows the PDF beside the form, or hides it. */
   export function togglePdf(): void {
     if (draft === undefined) {
@@ -1659,21 +1847,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
   }
 
-  // | What happens                              | The profile shown                |
-  // | ----------------------------------------- | -------------------------------- |
-  // | a profile is chosen                       | the chosen one, at once          |
-  // | the core answers with the draft           | that of the draft                |
-  // | the core refuses, or cannot be reached    | that of the draft: the old one   |
-  // | a second is chosen before the first is answered | the second, until its own answer |
-  // | another draft is read meanwhile           | that of the new draft            |
+  // Writes the draft for a profile, shown at once (`Unanswered`).
   async function changeProfile(profile: ProfileKind): Promise<void> {
-    profileChoices += 1;
-    const choice = profileChoices;
-    profileChosen = profile;
-    await change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile));
-    if (choice === profileChoices) {
-      profileChosen = undefined;
-    }
+    await profileChosen.choose(profile, () =>
+      change(WHOLE_DRAFT, (draftId) => setDraftProfile(draftId, profile)),
+    );
   }
 
   // What is shown now, read anew after a wait.
@@ -1692,6 +1870,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return i18n.t(message.name, message.values);
   }
 
+  // A text that is a message, or already a name, such as that of a country.
+  function textOf(text: Message | string): string {
+    return typeof text === 'string' ? text : messageText(text);
+  }
+
+  // Where values that differ were found, as the texts of the tax law name it.
+  function foundName(found: FoundInView): string {
+    return i18n.t(FOUND_KEYS[found]);
+  }
+
+  // A country named in the language shown, as the suggestions of its field
+  // name it.
+  function countryName(code: string): string {
+    return i18n.systemCodeName(COUNTRY_LIST, code);
+  }
+
+  // The menu of the tax law: the law checked on its button, which looks on
+  // while one is, and each choice as an entry, a line before the countries
+  // and before no check.
+  function taxLawMenu(law: TaxLawView): TaxLawMenu {
+    return {
+      label: textOf(taxLawName(law, countryName)),
+      on: lawOfChoice(law).kind === 'checked',
+      labels: taxLawNames(law, countryName).map(textOf),
+      entries: taxLawEntries(law, countryName, foundName).flatMap(
+        (each): MenuEntry<TaxLawChoiceView>[] => {
+          const item: MenuEntry<TaxLawChoiceView> = {
+            kind: 'item',
+            id: each.choice,
+            label: textOf(each.label),
+            disabled: !each.available,
+            check: 'radio',
+            checked: each.chosen,
+            note: each.note === undefined ? undefined : messageText(each.note),
+          };
+          return each.parted ? [{ kind: 'separator' }, item] : [item];
+        },
+      ),
+    };
+  }
+
   // The term of a row as assistive technology names it: identifier, name and
   // place, so that the many fields and buttons of the table tell apart.
   function termOf(slot: DraftSlot): string {
@@ -1707,7 +1926,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (slot.term === null) {
       return undefined;
     }
-    const parts = [i18n.termDescription(slot.term.identifier), placeholderOf(slot)].filter(
+    const parts = [i18n.description(slot.term.identifier), placeholderOf(slot)].filter(
       (part) => part !== undefined,
     );
     return parts.length === 0 ? undefined : parts.join('\n');
@@ -1788,6 +2007,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return `${name} (${identifier})`;
   }
 
+  // What a problem of a field says, at the field and in the status bar alike:
+  // a missing value (`isMissingValue`) a provision of tax law names is said
+  // by its provisions (`fieldProblems`).
+  function slotProblemText(slot: DraftSlot, problem: ProblemKindView): string {
+    return slot.demandedBy.length > 0 && isMissingValue(problem)
+      ? lawText(slot.demandedBy)
+      : i18n.t(PROBLEM_KEYS[problem]);
+  }
+
+  // The problems a field says itself: where a provision of tax law names the
+  // value, its note says that it is missing, so no problem of a missing value
+  // is said beside it.
+  //
+  // | Field                                | Problems said                 |
+  // | ------------------------------------ | ----------------------------- |
+  // | no provision names it                | each of its own               |
+  // | a provision names it                 | the others, not a missing     |
+  // |                                      | value (`isMissingValue`)      |
+  function fieldProblems(slot: DraftSlot): ProblemKindView[] {
+    return slot.demandedBy.length === 0
+      ? [...slot.problems]
+      : slot.problems.filter((problem) => !isMissingValue(problem));
+  }
+
+  // What the provisions of tax law ask for at a field, said once: that the
+  // value is missing, by which provisions, and what will do instead of it,
+  // where anything does.
+  //
+  // | Provisions                       | Said                                   |
+  // | -------------------------------- | -------------------------------------- |
+  // | one                              | missing: required by it                |
+  // | two                              | missing: required by the one and the other, once |
+  // | one with other values that will do | and what will do instead             |
+  // | two naming the same other value  | that value once                        |
+  function lawText(demands: readonly LegalDemandView[]): string {
+    const demanded = i18n.t('draft.field.demandedByLaw', {
+      source: i18n.together(demands.map((demand) => demand.source)),
+    });
+    const or = [...new Set(demands.flatMap((demand) => demand.or))];
+    if (or.length === 0) {
+      return demanded;
+    }
+    const others = i18n.either(or.map(subjectName));
+    return `${demanded} ${i18n.t('draft.duty.or', { others })}`;
+  }
+
   // Whether and when the value of a place is required under the profile of
   // the draft, a line for each demand of the rules.
   function dutyLinesOf(identifier: string): string[] {
@@ -1823,7 +2088,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const example = exampleOf(identifier);
     const list = codeListKey(identifier);
     const paragraphs = [
-      i18n.termDescription(identifier),
+      i18n.description(identifier),
       i18n.t(DATA_TYPE_KEYS[dataType]),
       example === undefined
         ? undefined
@@ -1857,6 +2122,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       i18n.notation,
       i18n.notationChosen,
       list === undefined ? undefined : ALL_CODES[list],
+      list !== undefined && CLOSED_CODE_LISTS.has(list),
     );
   }
 
@@ -1938,6 +2204,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return i18n.t('draft.origin.removed');
       case 'missing':
         return i18n.t('draft.origin.missing');
+      case 'empty':
+        return i18n.t('draft.origin.empty');
       case 'added':
         return i18n.t('draft.origin.added');
       default:
@@ -2001,8 +2269,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note>{i18n.t('draft.field.notSettable')}</Note>
   {/if}
   <!-- Each kind of problem stands once at a place. -->
-  {#each slot.problems as problem (problem)}
-    <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
+  <!-- The provisions of the tax law that ask for the value stand in one note
+       that says once that it is missing: that is not said again, whether
+       the law or the profile asks for it as well. -->
+  {#if slot.demandedBy.length > 0}
+    <Note tone="warning">{lawText(slot.demandedBy)}</Note>
+  {/if}
+  {#each fieldProblems(slot) as problem (problem)}
+    <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>
   {/each}
   {#if slot.adjustment !== null}
     <Note tone="warning">
@@ -2014,6 +2288,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       )}
     </Note>
   {/if}
+  <!-- An amount that differs from what its parts make, after the problems:
+       it never stands in the way. -->
+  {#each slot.hints as hint, index (index)}
+    <Note tone="notice">{hintText(hint, hintWords)}</Note>
+  {/each}
   {#if changeProblem !== undefined}
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
   {/if}
@@ -2046,6 +2325,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
     mark={keyOf(slot)}
     meta={metaOf(slot)}
+    origin={valueOriginOf(slot)}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);

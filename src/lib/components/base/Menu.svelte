@@ -14,6 +14,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | click on the button                  | opens, or closes if open          |
   // | click on an entry                    | does it and closes, focus back    |
   // | click on an entry to tick            | ticks it, stays open, focus stays |
+  // | the same, the entries one choice     | ticks it and closes, focus back   |
+  // | (`single`)                           |                                   |
   // | click on a disabled entry            | stays open                        |
   // | press on the heading of a group, a   | stays open, the focus stays on    |
   // | line between entries or the edge     | its entry: nothing there takes it |
@@ -75,6 +77,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     size = 'normal',
     hint,
     disabled = false,
+    single = false,
+    on = false,
+    name,
+    labels,
     opensAt,
     entries,
     onchoose,
@@ -105,6 +111,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint?: string | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
+    /**
+     * The entries are one choice, such as a setting with its values: ticking
+     * one closes the menu, as choosing from a list does. Without it, a menu
+     * of entries to tick stays open, so that several are set in one go.
+     */
+    single?: boolean;
+    /** The button names a setting in effect and looks on (Button.svelte). */
+    on?: boolean;
+    /**
+     * The name of the button and of its list for assistive technology where
+     * its text alone does not say what the menu is for, as where it shows the
+     * value of a setting; it contains the text (Button.svelte).
+     */
+    name?: string | undefined;
+    /**
+     * Every text the button may show, where it shows a value: it keeps the
+     * width of the widest, so that nothing beside it moves when the value
+     * changes.
+     */
+    labels?: readonly string[] | undefined;
     /**
      * The element of the owner a context menu opens at, in place of a
      * button of its own; its name is then the name of its list.
@@ -205,7 +231,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (item === undefined || item.disabled) {
       return;
     }
-    if (item.check === undefined) {
+    if (item.check === undefined || single) {
       close(true, false);
       onchoose(item.id);
       onclose?.();
@@ -323,12 +349,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if opensAt !== undefined}
     <!-- A context menu: opened from outside, no button. -->
   {:else if compact}
+    <!-- An icon alone: its name says what the menu is for, and the value of
+         a setting where it shows one, in its hint as well; it looks on and
+         is disabled as the full form is. -->
     <Button
       bind:this={button}
       {icon}
-      {label}
-      hint={hint ?? label}
+      label={name ?? label}
+      hint={hint ?? name ?? label}
       {badge}
+      {on}
+      {disabled}
       menu={{ id: menuId, open }}
       onclick={toggle}
     />
@@ -341,10 +372,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {size}
       {hint}
       {disabled}
+      {on}
+      label={name}
       menu={{ id: menuId, open }}
       onclick={toggle}
     >
-      {label}
+      {#if labels === undefined}
+        {label}
+      {:else}
+        <!-- Every text the button may show stands in one cell, the others
+             hidden from sight and from assistive technology: the button
+             keeps the width of the widest. -->
+        <span class="menu__value">
+          <span>{label}</span>
+          {#each labels as other, index (index)}
+            <span class="menu__value-room" aria-hidden="true">{other}</span>
+          {/each}
+        </span>
+      {/if}
     </Button>
   {/if}
   <Overlay
@@ -369,7 +414,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     bind:element={list}
     id={menuId}
     role="menu"
-    aria-label={label}
+    aria-label={name ?? label}
     onpointerdown={(event: PointerEvent) => {
       // What is no entry cannot take the focus; a press on it would send
       // the focus to nothing, which closes the menu as the focus leaving it.
@@ -404,6 +449,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
      higher than a button beside it in a toolbar. */
   .menu {
     display: inline-flex;
+  }
+
+  /* The texts a button may show, one over the other: the widest sets the
+     width, only the one shown is seen. */
+  .menu__value {
+    display: inline-grid;
+    justify-items: center;
+  }
+
+  .menu__value > * {
+    grid-area: 1 / 1;
+  }
+
+  .menu__value-room {
+    visibility: hidden;
   }
 
   /* A context menu has no button: it takes no place of its own, its list

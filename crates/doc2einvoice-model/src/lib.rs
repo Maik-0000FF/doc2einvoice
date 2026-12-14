@@ -20,6 +20,7 @@
 //! more terms mandatory, such as XRechnung. Such a usage is checked by its own
 //! validation rules.
 
+mod code_lists;
 mod conversion;
 mod delivery;
 mod draft;
@@ -35,9 +36,14 @@ mod totals;
 mod unit_codes;
 mod values;
 
+pub use code_lists::{
+    ALLOWANCE_REASON_CODES, CHARGE_REASON_CODES, COMMON_CHARGE_REASON_CODES,
+    COMMON_NOTE_SUBJECT_CODES, COMMON_PAYMENT_MEANS_CODES, COMMON_VAT_EXEMPTION_REASON_CODES,
+    NOTE_SUBJECT_CODES, PAYMENT_MEANS_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES,
+};
 pub use conversion::{
-    Adjustment, AdjustmentReason, Conversion, InvoiceProfile, Problem, ProblemKind, Subject,
-    invoice_from_draft,
+    Adjustment, AdjustmentReason, Calculation, Conversion, Difference, InvoiceProfile, Problem,
+    ProblemKind, Subject, amount_value, check_value, invoice_from_draft, recalculate,
 };
 pub use delivery::{DeliveryInformation, Period};
 pub use draft::{DATE_FORMAT, Draft, Entry, Location, Occurrence, Origin, Scheme};
@@ -49,12 +55,12 @@ pub use line::{
     InvoiceLine, ItemAttribute, ItemInformation, LineAdjustment, LineVat, PriceDetails,
 };
 pub use list::NonEmpty;
-pub use numbers::{LAST_GROUP, LAST_TERM, UNASSIGNED_TERMS, bg, bt};
+pub use numbers::{LAST_GROUP, LAST_TERM, STANDARD_EDITION, UNASSIGNED_TERMS, bg, bt};
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
-    DataType, GROUPS, Group, Misplacement, TERMS, Term, group_by_number, group_chain, group_id,
-    group_number, repeatable_groups, stands_at, term_by_id, term_by_number,
+    DataType, GROUPS, Group, Misplacement, TERMS, Term, ValueForm, group_by_number, group_chain,
+    group_id, group_number, repeatable_groups, stands_at, term_by_id, term_by_number, term_form,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::{COMMON_UNIT_CODES, UNIT_CODES};
@@ -62,6 +68,7 @@ pub use values::{
     AMOUNT_DECIMAL_PLACES, Amount, BinaryObject, COMMON_CURRENCY_CODES, COUNTRY_CODES,
     CREDIT_NOTE_TYPE_CODES, CURRENCY_CODES, Code, CountryCode, CurrencyCode, Date,
     DocumentReference, EAS_CODES, EU_COUNTRY_CODES, FIRST_YEAR, ICD_CODES, INVOICE_TYPE_CODES,
-    Identifier, ItemClassification, LAST_YEAR, LetterCode, OptionalSchemeIdentifier, Percentage,
-    Quantity, RequiredSchemeIdentifier, Text, UnitPriceAmount, ValueError, VatCategory,
+    Identifier, ItemClassification, LAST_YEAR, LetterCode, OptionalSchemeIdentifier,
+    PLACE_TABLE_COUNTRIES, Percentage, Quantity, RequiredSchemeIdentifier, Text, UnitPriceAmount,
+    ValueError, VatCategory,
 };

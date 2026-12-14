@@ -46,12 +46,40 @@ describe('fieldForm', () => {
     ['Germany', 'Germany'],
     [' xx ', ' xx '],
     ['', ''],
-    ['  ', '  '],
+    ['  ', ''],
   ])('reads the code %j of a list as %j', (typed, read) => {
     const form = fieldForm('code', NOTATION, false, ['DE', 'FR', 'EUR']);
 
     expect(form.read(typed)).toEqual({ value: read });
     expect(form.show(read)).toBe(read);
+  });
+
+  // The table of a code of a closed list (fields.ts), row by row.
+  it.each([
+    ['DE', { value: 'DE' }],
+    ['de', { value: 'DE' }],
+    [' fr ', { value: 'FR' }],
+    ['XX', { refused: { name: 'draft.read.unknownCode' } }],
+    ['Germany', { refused: { name: 'draft.read.unknownCode' } }],
+    ['D E', { refused: { name: 'draft.read.unknownCode' } }],
+    ['', { value: '' }],
+    ['  ', { value: '' }],
+  ])('reads the code %j of a closed list as %j', (typed, read) => {
+    const form = fieldForm('code', NOTATION, false, ['DE', 'FR'], true);
+
+    expect(form.read(typed)).toEqual(read);
+  });
+
+  it('makes the form of a list open and closed apart', () => {
+    const countries = ['DE', 'FR'];
+
+    expect(fieldForm('code', NOTATION, false, countries, true)).toBe(
+      fieldForm('code', NOTATION, false, countries, true),
+    );
+    expect(fieldForm('code', NOTATION, false, countries).read('XX')).toEqual({ value: 'XX' });
+    expect(fieldForm('code', NOTATION, false, countries, true).read('XX')).toEqual({
+      refused: { name: 'draft.read.unknownCode' },
+    });
   });
 
   it('makes the form of a list once, and that of another list apart from it', () => {
@@ -117,5 +145,25 @@ describe('fieldForm', () => {
         expect(placeholdersOf(MESSAGES[locale][key as keyof typeof asked]), key).toEqual(values);
       }
     }
+  });
+});
+
+// An emptied field of any kind sends no value: the core empties the place.
+describe('an emptied field', () => {
+  it.each([
+    'amount',
+    'quantity',
+    'percentage',
+    'unitPriceAmount',
+    'date',
+    'code',
+    'identifier',
+    'text',
+    undefined,
+  ] as const)('of the kind %s reads as no value', (dataType) => {
+    const form = fieldForm(dataType, NOTATION);
+
+    expect(form.read('')).toEqual({ value: '' });
+    expect(form.read('   ')).toEqual({ value: '' });
   });
 });

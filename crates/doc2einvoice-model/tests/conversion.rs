@@ -9,8 +9,8 @@ use std::str::FromStr;
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Amount, Conversion, DataType, Draft, Entry, Invoice,
     InvoiceProfile, LAST_TERM, Occurrence, Origin, Problem, ProblemKind, Quantity, Scheme, Subject,
-    TERMS, UNASSIGNED_TERMS, UnitPriceAmount, VatPoint, bg, bt, invoice_from_draft,
-    repeatable_groups,
+    TERMS, UNASSIGNED_TERMS, UnitPriceAmount, ValueForm, VatPoint, bg, bt, invoice_from_draft,
+    repeatable_groups, term_form,
 };
 use doc2einvoice_validation::Profile;
 use rust_decimal::Decimal;
@@ -113,6 +113,7 @@ fn replaced(term: u16, text: &str) -> Vec<Entry> {
         .collect()
 }
 
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn convert(entries: Vec<Entry>) -> Result<Conversion, Vec<Problem>> {
     invoice_from_draft(&Draft { entries }, &PROFILE)
 }
@@ -307,7 +308,11 @@ fn readable(term: u16, data_type: DataType) -> &'static str {
         (_, DataType::Percentage) => "19",
         (_, DataType::Quantity) => "1",
         (_, DataType::UnitPriceAmount) => "10",
-        (_, _) => "Value",
+        // A code of a closed list: the example the model gives for the list.
+        (_, _) => match term_form(term) {
+            Some(ValueForm::Listed(list)) => list.example(),
+            _ => "Value",
+        },
     }
 }
 
@@ -679,6 +684,7 @@ fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
 
 /// What a conversion for a profile states as the business process, or the
 /// terms it refuses with their kinds.
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn kinds_for(
     entries: Vec<Entry>,
     profile: &InvoiceProfile<'_>,
@@ -1818,4 +1824,333 @@ fn totals_too_large_to_be_reckoned_with_settle_no_sign() {
         allowance_amounts(with_allowances(&[HUGE, HUGE], "10.00")),
         (vec![decimal(HUGE), decimal(HUGE)], Vec::new())
     );
+}
+
+/// A draft that holds every business term at a place it can stand, with its
+/// example where the model has one: every place the conversion reads a term
+/// runs, so that a term read in another form than its own fails here.
+fn every_term(text_of: impl Fn(u16) -> String) -> Vec<Entry> {
+    TERMS
+        .iter()
+        .map(|term| {
+            let within: Vec<Occurrence> = doc2einvoice_model::repeatable_groups(term.group)
+                .into_iter()
+                .map(|group| at(group, 0))
+                .collect();
+            entry(term.number, &within, &text_of(term.number))
+        })
+        .collect()
+}
+
+#[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "the form of a reading is checked only with debug assertions"
+)]
+fn every_term_is_read_in_its_form() {
+    let example = |number| {
+        doc2einvoice_model::example_of(number)
+            .unwrap_or("1")
+            .to_owned()
+    };
+    // All terms in one draft, and each term alone in a draft of its own:
+    // some terms are read only beside others, some only without them.
+    let _ = convert(every_term(example));
+    for term in &TERMS {
+        let alone: Vec<Entry> = every_term(example)
+            .into_iter()
+            .filter(|entry| entry.term == term.number)
+            .collect();
+        let _ = convert(alone);
+    }
+}
+
+/// What a single value can be refused for, whatever the other values say.
+const VALUE_PROBLEMS: [ProblemKind; 13] = [
+    ProblemKind::Blank,
+    ProblemKind::NotADate,
+    ProblemKind::NotANumber,
+    ProblemKind::TooManyDecimals,
+    ProblemKind::NegativePrice,
+    ProblemKind::BaseQuantityNotPositive,
+    ProblemKind::UnknownCode,
+    ProblemKind::SchemeMissing,
+    ProblemKind::SchemeNotAllowed,
+    ProblemKind::SchemeBlank,
+    ProblemKind::SchemeVersionNotAllowed,
+    ProblemKind::GivenByProfile,
+    ProblemKind::NotSupported,
+];
+
+/// The form of every term judges a value as the conversion does: for each
+/// term alone in a draft, with a text of several kinds and beside a scheme or
+/// none, the form refuses a value for the problem the conversion notes at
+/// it, and takes it where the conversion notes none of its own.
+#[test]
+fn the_form_of_every_term_judges_a_value_as_the_conversion() {
+    let texts = [
+        "1",
+        "2026-11-21",
+        "EUR",
+        "DE",
+        "S",
+        "?",
+        "-1",
+        "0",
+        "1.234",
+        "12.5",
+    ];
+    let schemes = [
+        None,
+        Some(scheme("0088", None)),
+        Some(scheme(" ", None)),
+        Some(scheme("X", Some("1"))),
+    ];
+    for term in &TERMS {
+        let within: Vec<Occurrence> = doc2einvoice_model::repeatable_groups(term.group)
+            .into_iter()
+            .map(|group| at(group, 0))
+            .collect();
+        let examples = doc2einvoice_model::example_of(term.number).into_iter();
+        for text in texts.into_iter().chain(examples) {
+            for given_scheme in &schemes {
+                let mut given = entry(term.number, &within, text);
+                given.scheme.clone_from(given_scheme);
+                let noted = convert(vec![given.clone()]).err().and_then(|problems| {
+                    problems
+                        .into_iter()
+                        .filter(|problem| problem.subject == Subject::Term(term.number))
+                        .map(|problem| problem.kind)
+                        .find(|kind| VALUE_PROBLEMS.contains(kind))
+                });
+                assert_eq!(
+                    term.form.check(&given).err(),
+                    noted,
+                    "{} {text:?} {:?}",
+                    term.id(),
+                    given.scheme
+                );
+            }
+        }
+    }
+}
+
+/// What `check_value` says of a text, beside a scheme or none, for a term
+/// under a profile.
+fn checked(
+    number: u16,
+    profile: &InvoiceProfile<'_>,
+    text: &str,
+    given: Option<Scheme>,
+) -> Option<ProblemKind> {
+    let Some(term) = doc2einvoice_model::term_by_number(number) else {
+        unreachable!("BT-{number} is a term")
+    };
+    let entry = Entry {
+        scheme: given,
+        ..Entry::new(number, text, Origin::User)
+    };
+    doc2einvoice_model::check_value(term, &entry, profile).err()
+}
+
+// The table of `check_value`, row by row: what the profile gives, and blank.
+#[test]
+fn a_value_the_profile_gives_or_of_spaces_is_refused() {
+    let xrechnung = InvoiceProfile {
+        specification: SPECIFICATION,
+        business_process: Some("urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"),
+    };
+    let process = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
+    let rows = [
+        (bt::INVOICE_NOTE, &PROFILE, "   ", Some(ProblemKind::Blank)),
+        (
+            bt::SPECIFICATION_IDENTIFIER,
+            &PROFILE,
+            "urn:x",
+            Some(ProblemKind::GivenByProfile),
+        ),
+        (
+            bt::BUSINESS_PROCESS_TYPE,
+            &xrechnung,
+            "urn:x",
+            Some(ProblemKind::GivenByProfile),
+        ),
+        (bt::BUSINESS_PROCESS_TYPE, &PROFILE, process, None),
+        (
+            bt::ATTACHED_DOCUMENT,
+            &PROFILE,
+            "file",
+            Some(ProblemKind::NotSupported),
+        ),
+    ];
+    for (number, profile, text, expected) in rows {
+        assert_eq!(
+            checked(number, profile, text, None),
+            expected,
+            "BT-{number} {text:?}"
+        );
+    }
+}
+
+// The table of `check_value`, row by row: days, numbers and codes.
+#[test]
+fn a_day_a_number_and_a_code_are_checked_as_the_conversion_reads_them() {
+    let rows = [
+        (bt::INVOICE_ISSUE_DATE, "2026-11-21", None),
+        (
+            bt::INVOICE_ISSUE_DATE,
+            "21.11.2026",
+            Some(ProblemKind::NotADate),
+        ),
+        (
+            bt::INVOICE_ISSUE_DATE,
+            "2026-02-30",
+            Some(ProblemKind::NotADate),
+        ),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100", None),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "-100", None),
+        (bt::INVOICE_TOTAL_AMOUNT_WITH_VAT, "100.50", None),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            "1,50",
+            Some(ProblemKind::NotANumber),
+        ),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            "abc",
+            Some(ProblemKind::NotANumber),
+        ),
+        (
+            bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
+            "1.234",
+            Some(ProblemKind::TooManyDecimals),
+        ),
+        (bt::INVOICED_QUANTITY, "-2", None),
+        (bt::INVOICED_QUANTITY, "2.5", None),
+        (bt::ITEM_NET_PRICE, "0", None),
+        (bt::ITEM_NET_PRICE, "-0", None),
+        (bt::ITEM_NET_PRICE, "12.5", None),
+        (bt::ITEM_NET_PRICE, "-1", Some(ProblemKind::NegativePrice)),
+        (
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            "0",
+            Some(ProblemKind::BaseQuantityNotPositive),
+        ),
+        (
+            bt::ITEM_PRICE_BASE_QUANTITY,
+            "-1",
+            Some(ProblemKind::BaseQuantityNotPositive),
+        ),
+        (bt::VAT_CATEGORY_RATE, "19", None),
+        (bt::VAT_CATEGORY_RATE, "7.5", None),
+        (bt::INVOICE_CURRENCY_CODE, "EUR", None),
+        (bt::SELLER_COUNTRY_CODE, "DE", None),
+        (bt::VAT_CATEGORY_CODE, "S", None),
+        (
+            bt::INVOICE_CURRENCY_CODE,
+            "EURO",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (
+            bt::SELLER_COUNTRY_CODE,
+            "Deutschland",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (bt::VAT_CATEGORY_CODE, "X", Some(ProblemKind::UnknownCode)),
+        (bt::INVOICE_TYPE_CODE, "999", None),
+        (bt::PAYMENT_MEANS_TYPE_CODE, "58", None),
+        (bt::PAYMENT_MEANS_TYPE_CODE, " 58 ", None),
+        (
+            bt::PAYMENT_MEANS_TYPE_CODE,
+            "999",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (
+            bt::PAYMENT_MEANS_TYPE_CODE,
+            "5 8",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (bt::VAT_EXEMPTION_REASON_CODE, "vatex-eu-ae", None),
+        (
+            bt::DOCUMENT_LEVEL_CHARGE_REASON_CODE,
+            "fc",
+            Some(ProblemKind::UnknownCode),
+        ),
+        (bt::VALUE_ADDED_TAX_POINT_DATE_CODE, "3", None),
+        (
+            bt::VALUE_ADDED_TAX_POINT_DATE_CODE,
+            "29",
+            Some(ProblemKind::UnknownCode),
+        ),
+    ];
+    for (number, text, expected) in rows {
+        assert_eq!(
+            checked(number, &PROFILE, text, None),
+            expected,
+            "BT-{number} {text:?}"
+        );
+    }
+}
+
+// The table of `check_value`, row by row: identifiers and their schemes.
+#[test]
+fn an_identifier_is_checked_with_its_scheme() {
+    let rows = [
+        (
+            bt::INVOICE_NUMBER,
+            Some(scheme("0088", None)),
+            Some(ProblemKind::SchemeNotAllowed),
+        ),
+        (
+            bt::SELLER_ELECTRONIC_ADDRESS,
+            None,
+            Some(ProblemKind::SchemeMissing),
+        ),
+        (
+            bt::SELLER_ELECTRONIC_ADDRESS,
+            Some(scheme("EM", Some("1"))),
+            Some(ProblemKind::SchemeVersionNotAllowed),
+        ),
+        (
+            bt::SELLER_IDENTIFIER,
+            Some(scheme(" ", None)),
+            Some(ProblemKind::SchemeBlank),
+        ),
+        (
+            bt::ITEM_CLASSIFICATION_IDENTIFIER,
+            Some(scheme("STI", None)),
+            None,
+        ),
+        (
+            bt::ITEM_CLASSIFICATION_IDENTIFIER,
+            None,
+            Some(ProblemKind::SchemeMissing),
+        ),
+    ];
+    for (number, given, expected) in rows {
+        assert_eq!(
+            checked(number, &PROFILE, "12345678", given.clone()),
+            expected,
+            "BT-{number} {given:?}"
+        );
+    }
+}
+
+/// The table of `amount_value`, row by row.
+#[test]
+fn an_amount_is_read_as_the_conversion_reads_it() {
+    let rows = [
+        ("100", Some(Decimal::from(100))),
+        ("100.0", Some(Decimal::from(100))),
+        ("100.00", Some(Decimal::from(100))),
+        ("-100", Some(Decimal::from(-100))),
+        (" 100 ", None),
+        ("1,50", None),
+        ("abc", None),
+        ("", None),
+        ("1.234", None),
+    ];
+    for (text, expected) in rows {
+        assert_eq!(doc2einvoice_model::amount_value(text), expected, "{text:?}");
+    }
 }
