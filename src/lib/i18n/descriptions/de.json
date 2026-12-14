@@ -124,9 +124,15 @@
   "BT-124": "Die Internetadresse, unter der die Unterlage abrufbar ist. Sie gehört nicht zur Rechnung, und die Rechnung soll auch ohne sie zu bearbeiten sein.",
   "BT-125": "Die Unterlage selbst, als Datei an die Rechnung angehängt, etwa als PDF.",
   "BT-126": "Die Nummer der Position innerhalb der Rechnung, etwa 1, 2, 3.",
+  "BT-127": "Ein freier Text zu dieser Position.",
+  "BT-128": "Die Kennung dessen, wofür in dieser Position abgerechnet wird, etwa ein Abonnement, ein Anschluss, ein Zähler oder ein Fahrzeug.",
   "BT-129": "Wie viele Einheiten des Artikels in dieser Position berechnet werden.",
   "BT-130": "Die Einheit, in der die Menge gezählt wird.",
   "BT-131": "Menge mal Nettopreis je Einheit, abzüglich Nachlässen und zuzüglich Zuschlägen der Position, ohne Umsatzsteuer.",
+  "BT-132": "Die Nummer der Bestellposition, auf die sich diese Position bezieht. Die Bestellung selbst steht bei der ganzen Rechnung.",
+  "BT-133": "Die Stelle in der Buchhaltung des Käufers, auf die diese Position zu buchen ist, etwa ein Konto oder eine Kostenstelle.",
+  "BT-134": "Der erste Tag des Zeitraums, für den in dieser Position abgerechnet wird.",
+  "BT-135": "Der letzte Tag des Zeitraums, für den in dieser Position abgerechnet wird.",
   "BT-146": "Der Preis ohne Umsatzsteuer für die Basismenge, meist eine Einheit, nach Abzug eines Rabatts.",
   "BT-151": "Die Umsatzsteuerkategorie des Artikels.",
   "BT-152": "Der Umsatzsteuersatz des Artikels, in Prozent.",
@@ -158,5 +164,7 @@
   "BG-21": "Ein Zuschlag, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
   "BG-22": "Die Summen der ganzen Rechnung, von den Nettobeträgen der Positionen bis zum fälligen Betrag.",
   "BG-23": "Die Umsatzsteuer, aufgeteilt nach Kategorie und Satz: je Zeile der Nettobetrag, die Steuer und, wo keine berechnet wird, der Grund.",
-  "BG-24": "Unterlagen, die die Rechnung belegen, etwa ein Stundenzettel: als Kennung, als Internetadresse oder als angehängte Datei."
+  "BG-24": "Unterlagen, die die Rechnung belegen, etwa ein Stundenzettel: als Kennung, als Internetadresse oder als angehängte Datei.",
+  "BG-25": "Eine Position der Rechnung: was geliefert oder geleistet wurde, wie viel davon und zu welchem Preis.",
+  "BG-26": "Der Zeitraum, für den in dieser Position abgerechnet wird."
 }

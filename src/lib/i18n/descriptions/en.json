@@ -124,9 +124,15 @@
   "BT-124": "The internet address at which the document can be fetched. It is not part of the invoice, and the invoice is meant to be handled without it.",
   "BT-125": "The document itself, attached to the invoice as a file, such as a PDF.",
   "BT-126": "The number of the line within the invoice, such as 1, 2, 3.",
+  "BT-127": "Free text on this line.",
+  "BT-128": "The identifier of what this line invoices for, such as a subscription, a connection, a meter or a vehicle.",
   "BT-129": "How many units of the item are invoiced on this line.",
   "BT-130": "The unit the quantity is counted in.",
   "BT-131": "The quantity times the net price per unit, less allowances and plus charges of the line, without VAT.",
+  "BT-132": "The number of the order line this line refers to. The order itself is named for the invoice as a whole.",
+  "BT-133": "Where this line is to be booked in the buyer's accounts, such as an account or a cost centre.",
+  "BT-134": "The first day of the period this line invoices for.",
+  "BT-135": "The last day of the period this line invoices for.",
   "BT-146": "The price without VAT for the base quantity, usually one unit, after any discount.",
   "BT-151": "The VAT category of the item.",
   "BT-152": "The rate of VAT of the item, in percent.",
@@ -158,5 +164,7 @@
   "BG-21": "A charge on the invoice as a whole, not on a single line.",
   "BG-22": "The totals of the whole invoice, from the net amounts of the lines to the amount due.",
   "BG-23": "The VAT, broken down by category and rate: per row the net amount, the tax and, where none is charged, the reason.",
-  "BG-24": "Documents that support the invoice, such as a timesheet: as an identifier, as an internet address or as an attached file."
+  "BG-24": "Documents that support the invoice, such as a timesheet: as an identifier, as an internet address or as an attached file.",
+  "BG-25": "A line of the invoice: what was supplied, how much of it and at what price.",
+  "BG-26": "The period this line invoices for."
 }
