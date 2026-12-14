@@ -49,29 +49,63 @@ const AMOUNT_PLACES: u32 = 2;
 /// What a percentage is a part of.
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
 
-/// What a recalculation holds a written amount against.
+/// What a recalculation holds a written amount against, with the parts it
+/// was made of where a hint can name them; a sum is named by what it sums.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Calculation {
-    /// The net amount of a line: quantity times the price of one unit, plus
-    /// its charges, less its allowances.
-    LineNetAmount,
+    /// The net amount of a line: quantity times the price of one unit for
+    /// its base quantity, plus its charges, less its allowances.
+    LineNetAmount {
+        /// The invoiced quantity (BT-129).
+        quantity: Decimal,
+        /// The net price of one base quantity (BT-146).
+        price: Decimal,
+        /// The quantity the price is for (BT-149), one where none is given.
+        base_quantity: Decimal,
+        /// The sum of the charges of the line (BT-141), zero without any.
+        charges: Decimal,
+        /// The sum of the allowances of the line (BT-136), zero without any.
+        allowances: Decimal,
+    },
     /// An allowance or a charge: the amount it is taken of, times its
     /// percentage.
-    AdjustmentAmount,
+    AdjustmentAmount {
+        /// The amount it is taken of, without its sign.
+        base: Decimal,
+        /// Its percentage.
+        percentage: Decimal,
+    },
     /// The sum of the net amounts of the lines.
     LineNetSum,
     /// The sum of the allowances on document level.
     AllowanceSum,
     /// The sum of the charges on document level.
     ChargeSum,
-    /// The amount a VAT category, at its rate, is charged on.
-    TaxableAmount,
+    /// The amount a VAT category is charged on: its lines, less its
+    /// allowances, plus its charges; for a category gathered by rate those
+    /// of its rate.
+    TaxableAmount {
+        /// The VAT category of the breakdown.
+        category: VatCategory,
+        /// Its rate, for a category gathered by rate.
+        rate: Option<Decimal>,
+    },
     /// The tax of a VAT category: its taxable amount times its rate.
-    TaxAmount,
+    TaxAmount {
+        /// The taxable amount of the breakdown (BT-116).
+        taxable: Decimal,
+        /// Its rate (BT-119).
+        rate: Decimal,
+    },
     /// The sum of the tax of every category.
     VatTotal,
     /// The total without VAT plus the total VAT.
-    TotalWithVat,
+    TotalWithVat {
+        /// The total without VAT (BT-109).
+        without_vat: Decimal,
+        /// The total VAT (BT-110).
+        vat: Decimal,
+    },
 }
 
 /// A written amount that differs from what its parts make.
@@ -199,8 +233,7 @@ fn document_sums(
             reader,
             bt::SUM_OF_INVOICE_LINE_NET_AMOUNT,
             &[],
-            Calculation::LineNetSum,
-            line_nets,
+            line_nets.map(|sum| (Calculation::LineNetSum, sum)),
             found,
         );
     }
@@ -244,8 +277,7 @@ fn document_sums(
             reader,
             bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL,
             &[],
-            Calculation::ChargeSum,
-            parts,
+            parts.map(|sum| (Calculation::ChargeSum, sum)),
             found,
         );
     }
@@ -270,20 +302,22 @@ fn document_sums(
             reader,
             bt::INVOICE_TOTAL_VAT_AMOUNT,
             &[],
-            Calculation::VatTotal,
-            sum_of(taxes),
+            sum_of(taxes).map(|sum| (Calculation::VatTotal, sum)),
             found,
         );
     }
-    let with_vat = sum_of([
-        amount(reader, bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[]),
-        amount(reader, bt::INVOICE_TOTAL_VAT_AMOUNT, &[]),
-    ]);
+    let with_vat = (|| {
+        let without_vat = amount(reader, bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT, &[])?;
+        let vat = amount(reader, bt::INVOICE_TOTAL_VAT_AMOUNT, &[])?;
+        Some((
+            Calculation::TotalWithVat { without_vat, vat },
+            without_vat.checked_add(vat)?,
+        ))
+    })();
     against(
         reader,
         bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
         &[],
-        Calculation::TotalWithVat,
         with_vat,
         found,
     );
@@ -342,11 +376,10 @@ fn against(
     reader: &Reader<'_>,
     term: u16,
     within: &[Occurrence],
-    calculation: Calculation,
-    calculated: Option<Decimal>,
+    made: Option<(Calculation, Decimal)>,
     found: &mut Vec<Difference>,
 ) {
-    if let (Some(calculated), Some(written)) = (calculated, amount(reader, term, within)) {
+    if let (Some((calculation, calculated)), Some(written)) = (made, amount(reader, term, within)) {
         note(
             term,
             within,
@@ -385,21 +418,23 @@ fn line_net_amount(reader: &mut Reader<'_>, line: &[Occurrence], found: &mut Vec
     let made = (|| {
         let quantity = number(reader, bt::INVOICED_QUANTITY, line)?;
         let price = number(reader, bt::ITEM_NET_PRICE, line)?;
-        let base = base.filter(|base| !base.is_zero())?;
-        price
-            .checked_div(base)?
+        let base_quantity = base.filter(|base| !base.is_zero())?;
+        let (charges, allowances) = (charges?, allowances?);
+        let made = price
+            .checked_div(base_quantity)?
             .checked_mul(quantity)?
-            .checked_add(charges?)?
-            .checked_sub(allowances?)
+            .checked_add(charges)?
+            .checked_sub(allowances)?;
+        let calculation = Calculation::LineNetAmount {
+            quantity,
+            price,
+            base_quantity,
+            charges,
+            allowances,
+        };
+        Some((calculation, made))
     })();
-    against(
-        reader,
-        bt::INVOICE_LINE_NET_AMOUNT,
-        line,
-        Calculation::LineNetAmount,
-        made,
-        found,
-    );
+    against(reader, bt::INVOICE_LINE_NET_AMOUNT, line, made, found);
 }
 
 /// Each allowance or charge at a place against the amount it is taken of
@@ -417,13 +452,17 @@ fn adjustment_amounts(
         let made = (|| {
             let base = amount(reader, terms.base, &place)?;
             let percentage = number(reader, terms.percentage, &place)?;
-            base.abs().checked_mul(percentage)?.checked_div(HUNDRED)
+            let base = base.abs();
+            let made = base.checked_mul(percentage)?.checked_div(HUNDRED)?;
+            Some((Calculation::AdjustmentAmount { base, percentage }, made))
         })();
-        if let (Some(made), Some(written)) = (made, amount(reader, terms.amount, &place)) {
+        if let (Some((calculation, made)), Some(written)) =
+            (made, amount(reader, terms.amount, &place))
+        {
             note(
                 terms.amount,
                 &place,
-                Calculation::AdjustmentAmount,
+                calculation,
                 rounded(made).abs(),
                 written.abs(),
                 found,
@@ -492,16 +531,10 @@ fn tax_amount(reader: &Reader<'_>, place: &[Occurrence], found: &mut Vec<Differe
     let made = (|| {
         let taxable = amount(reader, bt::VAT_CATEGORY_TAXABLE_AMOUNT, place)?;
         let rate = number(reader, bt::VAT_CATEGORY_RATE, place)?;
-        taxable.checked_mul(rate)?.checked_div(HUNDRED)
+        let made = taxable.checked_mul(rate)?.checked_div(HUNDRED)?;
+        Some((Calculation::TaxAmount { taxable, rate }, made))
     })();
-    against(
-        reader,
-        bt::VAT_CATEGORY_TAX_AMOUNT,
-        place,
-        Calculation::TaxAmount,
-        made,
-        found,
-    );
+    against(reader, bt::VAT_CATEGORY_TAX_AMOUNT, place, made, found);
 }
 
 /// How the taxable amount of a category is gathered: for each rate, or for
@@ -608,24 +641,30 @@ fn taxable_amount(
                 sum = sum.checked_add(amount(reader, bt::DOCUMENT_LEVEL_CHARGE_AMOUNT, &at)?)?;
             }
         }
-        Some(sum)
+        let calculation = Calculation::TaxableAmount {
+            category,
+            rate: rate.filter(|_| gathered_by_rate),
+        };
+        Some((calculation, sum))
     })();
-    against(
-        reader,
-        bt::VAT_CATEGORY_TAXABLE_AMOUNT,
-        place,
-        Calculation::TaxableAmount,
-        made,
-        found,
-    );
+    against(reader, bt::VAT_CATEGORY_TAXABLE_AMOUNT, place, made, found);
 }
 
 #[cfg(test)]
 mod tests {
+    use rust_decimal::Decimal;
+
     use super::{Calculation, recalculate};
     use crate::conversion::{Problem, ProblemKind, Subject};
     use crate::draft::{Draft, Entry, Occurrence, Origin};
     use crate::numbers::{bg, bt};
+
+    fn decimal(text: &str) -> Decimal {
+        let Ok(number) = text.parse() else {
+            unreachable!("{text} is no number")
+        };
+        number
+    }
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }
@@ -671,11 +710,14 @@ mod tests {
             let found = named(line(0, quantity, price, net), &[]);
             let expected: Vec<_> = expected
                 .map(|made| {
-                    (
-                        bt::INVOICE_LINE_NET_AMOUNT,
-                        Calculation::LineNetAmount,
-                        made.to_owned(),
-                    )
+                    let calculation = Calculation::LineNetAmount {
+                        quantity: decimal(quantity),
+                        price: decimal(price),
+                        base_quantity: Decimal::ONE,
+                        charges: Decimal::ZERO,
+                        allowances: Decimal::ZERO,
+                    };
+                    (bt::INVOICE_LINE_NET_AMOUNT, calculation, made.to_owned())
                 })
                 .into_iter()
                 .collect();
@@ -797,7 +839,10 @@ mod tests {
             named(breakdown("19.01"), &[]),
             [(
                 bt::VAT_CATEGORY_TAX_AMOUNT,
-                Calculation::TaxAmount,
+                Calculation::TaxAmount {
+                    taxable: decimal("100.00"),
+                    rate: decimal("19"),
+                },
                 "19.00".to_owned()
             )]
         );

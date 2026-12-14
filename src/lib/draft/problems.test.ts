@@ -14,6 +14,7 @@ import {
   countByTone,
   countMessages,
   type DraftStatus,
+  hintsOf,
   problemsOf,
   sourceOf,
   statusTone,
@@ -32,6 +33,7 @@ function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
     added: false,
     problems,
     adjustment: null,
+    hints: [],
     offered: false,
     demandedBy: [],
   };
@@ -106,6 +108,7 @@ describe('statusTone', () => {
   const status = (part: Partial<DraftStatus>): DraftStatus => ({
     text: '',
     problems: [],
+    hints: undefined,
     missing: 0,
     errors: 0,
     lawNotice: undefined,
@@ -171,5 +174,29 @@ describe('countMessages', () => {
       { name: 'app.problemsWrong', values: { count: 2 } },
     ]);
     expect(countMessages(0, 0)).toEqual([]);
+  });
+});
+
+// The table of hintsOf (problems.ts), row by row.
+describe('hintsOf', () => {
+  const hint = {
+    calculation: { kind: 'lineNetSum' },
+    calculated: '15.00',
+    written: '16.00',
+  } as const;
+
+  it('finds none without a draft or without hints', () => {
+    expect(hintsOf(undefined)).toEqual([]);
+    expect(hintsOf(draft([slot(1, [])], []))).toEqual([]);
+  });
+
+  it('finds each hint at its field, in the order of the form', () => {
+    const first = { ...slot(1, []), hints: [hint] };
+    const second = { ...slot(2, []), hints: [hint, hint] };
+    expect(hintsOf(draft([first, second], [])).map((each) => each.target.key)).toEqual([
+      keyOf(first),
+      keyOf(second),
+      keyOf(second),
+    ]);
   });
 });

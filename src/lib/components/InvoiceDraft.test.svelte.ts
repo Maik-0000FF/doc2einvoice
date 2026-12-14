@@ -235,6 +235,7 @@ const READ_NUMBER: DraftSlot = {
   added: false,
   problems: [],
   adjustment: null,
+  hints: [],
   offered: false,
   demandedBy: [],
 };

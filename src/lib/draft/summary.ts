@@ -26,6 +26,8 @@ import type { DraftRefusal } from '#lib/ipc/bindings/DraftRefusal.ts';
 import type { EntryPlace } from '#lib/ipc/bindings/EntryPlace.ts';
 import type { AdjustmentReasonKind } from '#lib/ipc/bindings/AdjustmentReasonKind.ts';
 import type { AdjustmentView } from '#lib/ipc/bindings/AdjustmentView.ts';
+import type { CalculationView } from '#lib/ipc/bindings/CalculationView.ts';
+import type { HintView } from '#lib/ipc/bindings/HintView.ts';
 import type { EditRefusal } from '#lib/ipc/bindings/EditRefusal.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -206,6 +208,113 @@ const ADJUSTMENT_KEYS: Readonly<Record<AdjustmentReasonKind, MessageKey>> = {
 /** The text that says how and why the invoice states a value otherwise. */
 export function adjustmentMessage(adjustment: AdjustmentView): Message {
   return { name: ADJUSTMENT_KEYS[adjustment.reason], values: { written: adjustment.written } };
+}
+
+/** The signs a recalculated formula is written with, the same in every language. */
+const FORMULA = { times: ' × ', divided: ' / ', plus: ' + ', minus: ' − ' } as const;
+
+/** The name of each sum a recalculation holds an amount against. */
+const SUM_KEYS = {
+  lineNetSum: 'draft.recalculated.lineNetSum',
+  allowanceSum: 'draft.recalculated.allowanceSum',
+  chargeSum: 'draft.recalculated.chargeSum',
+  vatTotal: 'draft.recalculated.vatTotal',
+} as const satisfies Partial<Record<CalculationView['kind'], MessageKey>>;
+
+/**
+ * How the parts of a recalculation are said: amounts and other numbers in
+ * the notation of the user, a message in the language of the user, and a
+ * VAT category by its name and code.
+ */
+export interface HintWords {
+  readonly amount: (value: string) => string;
+  readonly number: (value: string) => string;
+  readonly say: (message: Message) => string;
+  readonly category: (code: string) => string;
+}
+
+/** Whether a number as a draft writes it is the value given. */
+function isValue(text: string, value: number): boolean {
+  return Number(text) === value;
+}
+
+/**
+ * What an amount was recalculated as, written out with its parts; a sum by
+ * its name.
+ *
+ * | Calculation                         | Formula                                  |
+ * | ----------------------------------- | ---------------------------------------- |
+ * | a line, base quantity one           | `2 × 10,00`                              |
+ * | a line for a base quantity of five  | `2 × (10,00 / 5)`                        |
+ * | a line with charges and allowances  | `2 × 10,00 + 1,00 − 2,00`, each only     |
+ * |                                     | where it is not zero                     |
+ * | an allowance or a charge            | `200,00 × 10 %`                          |
+ * | the tax of a rate                   | `100,00 × 19 %`                          |
+ * | the total with VAT                  | `95,00 + 18,05`                          |
+ * | a sum                               | its name: `Summe der Positionsbeträge`   |
+ * | a taxable amount gathered by rate   | the category by name and code, at its    |
+ * |                                     | rate                                     |
+ * | any other taxable amount            | the category by name and code            |
+ */
+export function hintFormula(calculation: CalculationView, words: HintWords): string {
+  const percent = (value: string): string =>
+    words.say({ name: 'draft.recalculated.percent', values: { value: words.number(value) } });
+  switch (calculation.kind) {
+    case 'lineNetAmount': {
+      const quantity = words.number(calculation.quantity);
+      const price = words.amount(calculation.price);
+      const base = words.number(calculation.baseQuantity);
+      let formula = isValue(calculation.baseQuantity, 1)
+        ? quantity + FORMULA.times + price
+        : `${quantity}${FORMULA.times}(${price}${FORMULA.divided}${base})`;
+      if (!isValue(calculation.charges, 0)) {
+        formula += FORMULA.plus + words.amount(calculation.charges);
+      }
+      if (!isValue(calculation.allowances, 0)) {
+        formula += FORMULA.minus + words.amount(calculation.allowances);
+      }
+      return formula;
+    }
+    case 'adjustmentAmount':
+      return words.amount(calculation.base) + FORMULA.times + percent(calculation.percentage);
+    case 'taxAmount':
+      return words.amount(calculation.taxable) + FORMULA.times + percent(calculation.rate);
+    case 'totalWithVat':
+      return words.amount(calculation.withoutVat) + FORMULA.plus + words.amount(calculation.vat);
+    case 'taxableAmount': {
+      const category = words.category(calculation.category);
+      return calculation.rate === null
+        ? words.say({ name: 'draft.recalculated.taxable', values: { category } })
+        : words.say({
+            name: 'draft.recalculated.taxableAtRate',
+            values: { category, rate: percent(calculation.rate) },
+          });
+    }
+    case 'lineNetSum':
+    case 'allowanceSum':
+    case 'chargeSum':
+    case 'vatTotal':
+      return words.say({ name: SUM_KEYS[calculation.kind] });
+  }
+}
+
+/** What a field says of an amount that differs from what its parts make. */
+export function hintText(hint: HintView, words: HintWords): string {
+  return words.say({
+    name: 'draft.recalculated.text',
+    values: {
+      formula: hintFormula(hint.calculation, words),
+      calculated: words.amount(hint.calculated),
+      written: words.amount(hint.written),
+    },
+  });
+}
+
+/** How many amounts of a draft differ from what their parts make, as the status bar says it. */
+export function hintCountMessage(count: number): Message {
+  return count === 1
+    ? { name: 'draft.recalculated.countOne' }
+    : { name: 'draft.recalculated.count', values: { count } };
 }
 
 /**

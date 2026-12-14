@@ -12,6 +12,7 @@ import type { Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
+import type { HintView } from '#lib/ipc/bindings/HintView.ts';
 import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
@@ -41,13 +42,50 @@ export interface SourceProblems {
 }
 
 /**
+ * The amounts of a draft that differ from what their parts make, as the
+ * status bar lists them after its problems: named with their count, as the
+ * entries of a menu that leads to each. They never stand in the way.
+ */
+export interface DraftHints {
+  readonly label: string;
+  readonly entries: readonly MenuEntry<ProblemTarget>[];
+}
+
+/** One hint of a draft, with the field it stands at. */
+export interface DraftHint {
+  readonly target: Extract<ProblemTarget, { kind: 'field' }>;
+  readonly hint: HintView;
+  readonly slot: DraftSlot;
+}
+
+/**
+ * The hints of a draft, in the order of the form.
+ *
+ * | Draft                          | Hints                          |
+ * | ------------------------------ | ------------------------------ |
+ * | none                           | none                           |
+ * | fields without hints           | none                           |
+ * | fields with hints              | each, at its field, in the order of the form |
+ */
+export function hintsOf(draft: InvoiceDraft | undefined): DraftHint[] {
+  return (draft?.slots ?? []).flatMap((slot) =>
+    slot.hints.map((hint): DraftHint => ({
+      target: { kind: 'field', key: keyOf(slot) },
+      hint,
+      slot,
+    })),
+  );
+}
+
+/**
  * What the status bar says of a draft: the state of the invoice in words,
  * and its problems, a list for each source that asks for any, in the order
- * of `PROBLEM_SOURCES`.
+ * of `PROBLEM_SOURCES`; after them its hints, where it has any.
  */
 export interface DraftStatus {
   readonly text: string;
   readonly problems: readonly SourceProblems[];
+  readonly hints: DraftHints | undefined;
   /** How many of them are values still lacking, and how many are wrong. */
   readonly missing: number;
   readonly errors: number;

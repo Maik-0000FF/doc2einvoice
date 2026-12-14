@@ -52,6 +52,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type SavedAll,
     type TaxLawMenu,
   } from '#lib/draft/summary.ts';
+  import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { type MenuEntry, mapEntries } from '#lib/components/base/menu.ts';
@@ -986,6 +987,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {/each}
           {:else}
             <span>{status.text}</span>
+          {/if}
+          <!-- The amounts that differ from what their parts make, after the
+               problems: they never stand in the way. -->
+          {#if status.hints !== undefined}
+            <Menu
+              label={status.hints.label}
+              icon={Calculator}
+              size="small"
+              hint={i18n.t('app.hintsHint')}
+              entries={status.hints.entries}
+              onchoose={(target: ProblemTarget) => {
+                void shownDraft()?.showProblem(target);
+              }}
+            />
           {/if}
           {#if status.lawNotice !== undefined}
             <span>{status.lawNotice}</span>
