@@ -78,7 +78,7 @@
   "BT-78": "The post code of the address of the place of delivery.",
   "BT-79": "The part of the country the address of the place of delivery lies in, such as a federal state, a canton or a region.",
   "BT-80": "The country of the address of the place of delivery.",
-  "BT-81": "How the invoice is to be paid, as a code: 58 for a SEPA credit transfer, 59 for a SEPA direct debit, 48 for a payment card.",
+  "BT-81": "How the invoice is paid, as a code: 58 for a SEPA credit transfer, 59 for a SEPA direct debit, 48 for a payment card.",
   "BT-82": "How the invoice is paid, as text, such as in cash, by credit transfer or by direct debit.",
   "BT-83": "A text the buyer gives with the payment so that the seller can match it to this invoice, usually the invoice number.",
   "BT-84": "The account the amount is to be paid into. For a SEPA credit transfer this is the IBAN, such as DE89370400440532013000; other accounts may be named by another number.",
