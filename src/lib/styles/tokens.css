@@ -58,9 +58,9 @@
      suggested, entered by the user. Each its own hue, apart from one another
      and from the accent, danger, warning, success and notice, which a test
      measures. */
-  --color-origin-read: #5a6070;
+  --color-origin-read: #525867;
   --color-origin-derived: #6b3fa0;
-  --color-origin-model: #5c6b1f;
+  --color-origin-model: #4f5d1a;
   --color-origin-user: #a0207a;
   /* Lines that part content, not controls. */
   --color-border: #cfd6df;

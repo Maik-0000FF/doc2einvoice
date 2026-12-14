@@ -458,9 +458,12 @@ describe('originCounts', () => {
 
 // The table of valueOriginOf (slots.ts), row by row.
 describe('valueOriginOf', () => {
-  it('marks the origin of one value, and none for no value or several', () => {
+  it('marks the origin the values share, and none for no value or several of different origins', () => {
     expect(valueOriginOf(slot({ entries: [entry({ origin: 'derived' })] }))).toBe('derived');
     expect(valueOriginOf(slot({ entries: [] }))).toBeUndefined();
-    expect(valueOriginOf(slot({ entries: [entry({}), entry({})] }))).toBeUndefined();
+    expect(valueOriginOf(slot({ entries: [entry({}), entry({})] }))).toBe('rule');
+    expect(
+      valueOriginOf(slot({ entries: [entry({}), entry({ origin: 'user' })] })),
+    ).toBeUndefined();
   });
 });

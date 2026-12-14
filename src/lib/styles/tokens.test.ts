@@ -57,6 +57,16 @@ const ORIGIN_GROUNDS = [
 ];
 
 /**
+ * The tones the status bar takes, whose ground is a share of their colour
+ * over the ground of the window (`--tone-ground-share`): the counts of the
+ * origins stand on it.
+ */
+const STATUS_TONES = ['--color-danger', '--color-warning', '--color-success'];
+
+/** The token that sets how much of its colour a tinted ground takes. */
+const TONE_SHARE = '--tone-ground-share';
+
+/**
  * The colours an origin must not be taken for: what is chosen or can be
  * used, a problem, a success and a notice.
  */
@@ -235,6 +245,33 @@ function deltaE([l1, a1, b1]: number[], [l2, a2, b2]: number[]): number {
   );
 }
 
+/**
+ * A colour mixed over another in sRGB, as `color-mix(in srgb, one share,
+ * other)` mixes them: each channel the share of the one, the rest of the
+ * other.
+ */
+function mixed(one: string, share: number, other: string): string {
+  const under = channels(other);
+  const parts = channels(one).map((channel, at) =>
+    Math.round(channel * share + (under[at] ?? 0) * (1 - share)),
+  );
+  return `#${parts.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** The share of its colour a tinted ground takes, from 0 to 1, as tokens.css sets it once. */
+function toneShare(): number {
+  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const shares: string[] = [];
+  postcss.parse(css).walkDecls(TONE_SHARE, (declaration) => {
+    shares.push(declaration.value);
+  });
+  const [only] = shares;
+  if (shares.length !== 1 || only === undefined) {
+    throw new Error(`${TONE_SHARE} is not set once`);
+  }
+  return Number.parseFloat(only) / 100;
+}
+
 const { light, dark, both, elsewhere } = colours();
 
 describe('the colour difference formula', () => {
@@ -302,6 +339,15 @@ describe('tokens.css', () => {
       '%s stands out from %s as text',
       (token, ground) => {
         expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(TEXT);
+      },
+    );
+
+    it.each(STATUS_TONES.flatMap((tone) => ORIGINS.map((token) => [token, tone])))(
+      '%s stands out from the status bar in the tone of %s',
+      (token, tone) => {
+        const share = toneShare();
+        const ground = mixed(value(tone), share, value('--color-ground'));
+        expect(contrast(value(token), ground)).toBeGreaterThanOrEqual(TEXT);
       },
     );
 
