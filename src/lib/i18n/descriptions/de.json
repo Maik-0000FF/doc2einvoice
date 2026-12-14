@@ -144,6 +144,10 @@
   "BT-144": "Warum der Zuschlag auf diese Position erhoben wird, als Text.",
   "BT-145": "Warum der Zuschlag auf diese Position erhoben wird, als Code. Stehen Code und Text, müssen beide dasselbe sagen.",
   "BT-146": "Der Preis ohne Umsatzsteuer für die Basismenge, meist eine Einheit, nach Abzug eines Rabatts.",
+  "BT-147": "Der Rabatt, der vom Listenpreis abgezogen wird, um den Nettopreis zu erhalten.",
+  "BT-148": "Der Listenpreis für die Basismenge, ohne Umsatzsteuer und vor Abzug des Rabatts.",
+  "BT-149": "Für wie viele Einheiten der Preis gilt, etwa 100, wenn er für 100 Stück angegeben ist.",
+  "BT-150": "Die Einheit der Basismenge. Sie muss dieselbe sein wie die Einheit der Menge der Position.",
   "BT-151": "Die Umsatzsteuerkategorie des Artikels.",
   "BT-152": "Der Umsatzsteuersatz des Artikels, in Prozent.",
   "BT-153": "Der Name des Artikels oder der Leistung.",
@@ -178,5 +182,7 @@
   "BG-25": "Eine Position der Rechnung: was geliefert oder geleistet wurde, wie viel davon und zu welchem Preis.",
   "BG-26": "Der Zeitraum, für den in dieser Position abgerechnet wird.",
   "BG-27": "Ein Nachlass, der nur für diese Position gilt. Er steckt schon in ihrem Nettobetrag.",
-  "BG-28": "Ein Zuschlag, der nur für diese Position gilt. Er steckt schon in ihrem Nettobetrag. Hier kann auch eine andere Steuer als die Umsatzsteuer stehen, etwa eine Verbrauchsteuer."
+  "BG-28": "Ein Zuschlag, der nur für diese Position gilt. Er steckt schon in ihrem Nettobetrag. Hier kann auch eine andere Steuer als die Umsatzsteuer stehen, etwa eine Verbrauchsteuer.",
+  "BG-29": "Wie sich der Preis zusammensetzt: Listenpreis, Rabatt, Nettopreis und die Menge, für die er gilt.",
+  "BG-30": "Die Umsatzsteuer, die für diese Position gilt: Kategorie und Satz."
 }

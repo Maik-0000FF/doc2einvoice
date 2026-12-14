@@ -144,6 +144,10 @@
   "BT-144": "Why the charge on this line is made, as text.",
   "BT-145": "Why the charge on this line is made, as a code. Where both are given, they must say the same.",
   "BT-146": "The price without VAT for the base quantity, usually one unit, after any discount.",
+  "BT-147": "The discount taken off the list price to arrive at the net price.",
+  "BT-148": "The list price for the base quantity, without VAT and before the discount.",
+  "BT-149": "How many units the price applies to, such as 100 where it is given for 100 pieces.",
+  "BT-150": "The unit of the base quantity. It must be the same as the unit of the quantity of the line.",
   "BT-151": "The VAT category of the item.",
   "BT-152": "The rate of VAT of the item, in percent.",
   "BT-153": "The name of the item or the service.",
@@ -178,5 +182,7 @@
   "BG-25": "A line of the invoice: what was supplied, how much of it and at what price.",
   "BG-26": "The period this line invoices for.",
   "BG-27": "An allowance on this line alone. It is already part of the net amount of the line.",
-  "BG-28": "A charge on this line alone. It is already part of the net amount of the line. A tax other than VAT, such as an excise duty, can be given here as well."
+  "BG-28": "A charge on this line alone. It is already part of the net amount of the line. A tax other than VAT, such as an excise duty, can be given here as well.",
+  "BG-29": "How the price is made up: list price, discount, net price and the quantity it applies to.",
+  "BG-30": "The VAT that applies to this line: category and rate."
 }
