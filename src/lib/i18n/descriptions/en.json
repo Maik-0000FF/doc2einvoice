@@ -79,8 +79,16 @@
   "BT-79": "The part of the country the address of the place of delivery lies in, such as a federal state, a canton or a region.",
   "BT-80": "The country of the address of the place of delivery.",
   "BT-81": "How the invoice is to be paid, as a code: 58 for a SEPA credit transfer, 59 for a SEPA direct debit, 48 for a payment card.",
+  "BT-82": "How the invoice is paid, as text, such as in cash, by credit transfer or by direct debit.",
+  "BT-83": "A text the buyer gives with the payment so that the seller can match it to this invoice, usually the invoice number.",
   "BT-84": "The account the amount is to be paid into. For a SEPA credit transfer this is the IBAN, such as DE89370400440532013000; other accounts may be named by another number.",
+  "BT-85": "The name of the account to be paid into, usually the name of its holder.",
   "BT-86": "The bank or other payment service provider that keeps the account. For a credit transfer this is mostly its BIC, such as DEUTDEFF.",
+  "BT-87": "The number of the payment card, shortened for security: at most its first six and last four digits.",
+  "BT-88": "The name of the holder of the payment card.",
+  "BT-89": "The identifier of the mandate by which the buyer allowed the collection.",
+  "BT-90": "The creditor identifier under which the seller or the payee collects direct debits.",
+  "BT-91": "The account of the buyer the amount is collected from.",
   "BT-106": "The sum of the net amounts of all lines.",
   "BT-109": "The sum of the lines, less allowances and plus charges on the whole invoice, without VAT.",
   "BT-110": "The VAT of the whole invoice.",
@@ -116,5 +124,9 @@
   "BG-12": "Where the tax representative can be reached by post.",
   "BG-13": "Where and when the goods were delivered or the service was rendered.",
   "BG-14": "The period the invoice covers, also called the delivery or service period.",
-  "BG-15": "Where the goods were delivered to or the service was rendered. For goods collected, it is the place of collection."
+  "BG-15": "Where the goods were delivered to or the service was rendered. For goods collected, it is the place of collection.",
+  "BG-16": "How the invoice is paid: by which means and, depending on it, into which account, with which card or by direct debit.",
+  "BG-17": "Where the amount is to be transferred: the account, its name and who keeps it.",
+  "BG-18": "The payment card the buyer pays with, such as a credit or debit card.",
+  "BG-19": "Details showing that the amount is collected by direct debit, such as a SEPA direct debit."
 }

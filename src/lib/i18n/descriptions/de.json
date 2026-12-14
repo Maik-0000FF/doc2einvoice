@@ -79,8 +79,16 @@
   "BT-79": "Der Teil des Landes, in dem die Anschrift des Lieferorts liegt, etwa ein Bundesland, ein Kanton oder eine Region.",
   "BT-80": "Das Land der Anschrift des Lieferorts.",
   "BT-81": "Wie die Rechnung bezahlt wird, als Code: 58 für eine SEPA-Überweisung, 59 für eine SEPA-Lastschrift, 48 für eine Zahlungskarte.",
+  "BT-82": "Wie die Rechnung bezahlt wird, als Text, etwa bar, per Überweisung oder per Lastschrift.",
+  "BT-83": "Ein Text, den der Käufer bei der Zahlung angibt, damit der Verkäufer sie dieser Rechnung zuordnen kann, meist die Rechnungsnummer.",
   "BT-84": "Das Konto, auf das der Betrag zu zahlen ist. Bei einer SEPA-Überweisung ist das die IBAN, etwa DE89370400440532013000; andere Konten können eine andere Nummer tragen.",
+  "BT-85": "Der Name des Kontos, auf das zu zahlen ist, meist der Name seines Inhabers.",
   "BT-86": "Die Bank oder der andere Zahlungsdienstleister, der das Konto führt. Bei einer Überweisung ist das meist der BIC, etwa DEUTDEFF.",
+  "BT-87": "Die Nummer der Zahlungskarte, aus Sicherheitsgründen gekürzt: höchstens ihre ersten sechs und letzten vier Ziffern.",
+  "BT-88": "Der Name des Inhabers der Zahlungskarte.",
+  "BT-89": "Die Kennung des Mandats, mit dem der Käufer den Einzug erlaubt hat.",
+  "BT-90": "Die Gläubiger-Identifikationsnummer, unter der der Verkäufer oder der Zahlungsempfänger Lastschriften einzieht.",
+  "BT-91": "Das Konto des Käufers, von dem der Betrag eingezogen wird.",
   "BT-106": "Die Summe der Nettobeträge aller Positionen.",
   "BT-109": "Die Summe der Positionen, abzüglich Nachlässen und zuzüglich Zuschlägen auf die ganze Rechnung, ohne Umsatzsteuer.",
   "BT-110": "Die Umsatzsteuer der ganzen Rechnung.",
@@ -116,5 +124,9 @@
   "BG-12": "Wo der Steuervertreter postalisch erreichbar ist.",
   "BG-13": "Wohin und wann geliefert oder wo und wann die Leistung erbracht wurde.",
   "BG-14": "Der Zeitraum, für den abgerechnet wird, auch Liefer- oder Leistungszeitraum genannt.",
-  "BG-15": "Wohin geliefert oder wo die Leistung erbracht wurde. Bei Abholung ist es der Ort der Abholung."
+  "BG-15": "Wohin geliefert oder wo die Leistung erbracht wurde. Bei Abholung ist es der Ort der Abholung.",
+  "BG-16": "Wie die Rechnung bezahlt wird: auf welchem Weg und, je nach Weg, auf welches Konto, mit welcher Karte oder per Lastschrift.",
+  "BG-17": "Wohin der Betrag überwiesen wird: das Konto, sein Name und wer es führt.",
+  "BG-18": "Die Zahlungskarte, mit der der Käufer bezahlt, etwa eine Kredit- oder Debitkarte.",
+  "BG-19": "Angaben dazu, dass der Betrag per Lastschrift eingezogen wird, etwa per SEPA-Lastschrift."
 }
