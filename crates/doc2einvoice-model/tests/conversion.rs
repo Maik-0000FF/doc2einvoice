@@ -113,6 +113,7 @@ fn replaced(term: u16, text: &str) -> Vec<Entry> {
         .collect()
 }
 
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn convert(entries: Vec<Entry>) -> Result<Conversion, Vec<Problem>> {
     invoice_from_draft(&Draft { entries }, &PROFILE)
 }
@@ -679,6 +680,7 @@ fn the_specification_comes_with_the_profile_and_not_from_the_draft() {
 
 /// What a conversion for a profile states as the business process, or the
 /// terms it refuses with their kinds.
+#[expect(clippy::disallowed_methods, reason = "a test of the conversion itself")]
 fn kinds_for(
     entries: Vec<Entry>,
     profile: &InvoiceProfile<'_>,

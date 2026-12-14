@@ -205,7 +205,7 @@ pub fn change_tax_law(
 /// of it. It is given a copy of the draft held: the conversion runs outside
 /// the lock of the session.
 fn described(id: DocumentId, held: &Held) -> InvoiceDraft {
-    InvoiceDraft::of(id, held, &conversion::convert(&held.draft, held.profile))
+    InvoiceDraft::of(id, held, &conversion::judge(held))
 }
 
 /// Runs the reading of a page that is done by code which answers for no
