@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
   import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
+  import OriginMark from '#lib/components/base/OriginMark.svelte';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
@@ -965,9 +966,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
          none, what becomes of it; then what is to say of the tax law. -->
     <!-- What saving all came to stands before what the draft shown says,
          whether a draft is shown or not. -->
+    <!-- How many values came from where, at the left end of the bar where
+         there are any: they decide nothing, they only tell. -->
+    {#snippet originCounts()}
+      {#each barStatus?.origins ?? [] as each (each.origin)}
+        <OriginMark origin={each.origin} text={each.text} />
+      {/each}
+    {/snippet}
     {#if barStatus !== undefined || notice !== undefined}
       {@const status = barStatus}
-      <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
+      <StatusBar
+        label={i18n.t('app.statusBar')}
+        tone={barTone(status)}
+        start={(status?.origins.length ?? 0) > 0 ? originCounts : undefined}
+      >
         {#if notice !== undefined}
           <span>{noticeText(notice)}</span>
         {/if}

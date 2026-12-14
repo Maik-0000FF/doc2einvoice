@@ -54,6 +54,14 @@
      finds otherwise: its own petrol, apart from the accent, which marks what
      is chosen and can be used, and from warning and danger. */
   --color-notice: #0e6670;
+  /* Where a value came from (OriginMark.svelte): read from a page, calculated,
+     suggested, entered by the user. Each its own hue, apart from one another
+     and from the accent, danger, warning, success and notice, which a test
+     measures. */
+  --color-origin-read: #525867;
+  --color-origin-derived: #6b3fa0;
+  --color-origin-model: #4f5d1a;
+  --color-origin-user: #a0207a;
   /* Lines that part content, not controls. */
   --color-border: #cfd6df;
   /* A section of the form (Section.svelte): the grey ground of the one the
@@ -412,6 +420,10 @@
   --color-warning: #f2cf8a;
   --color-success: #8fd3a8;
   --color-notice: #8fd6d8;
+  --color-origin-read: #b8bfcc;
+  --color-origin-derived: #cdb4f0;
+  --color-origin-model: #c9d58a;
+  --color-origin-user: #f0a6d8;
   --color-border: #3a3f4a;
   --color-section-hover: #383e4a;
   --color-section-frame: var(--color-control-border);

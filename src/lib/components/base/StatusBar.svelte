@@ -7,8 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the bottom over the whole width, a fine line above it. What it says
   // stands at its right end, each item set apart from the one before by a
   // short upright line; its owner gives the items, a menu among them opens
-  // above it where it has no room below. It takes the tone of what it says,
-  // so that a lack or an error is seen at a glance:
+  // above it where it has no room below. What only informs, such as where
+  // the values came from, stands at its left end, set apart the same way.
+  // It takes the tone of what it says, so that a lack or an error is seen at
+  // a glance:
   //
   // | Tone      | Drawn                                              |
   // | --------- | -------------------------------------------------- |
@@ -21,26 +23,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     label,
     tone = 'neutral',
+    start,
     children,
   }: {
     /** The name of the bar for assistive technology. */
     label: string;
     /** The tone of what it says. */
     tone?: 'neutral' | 'success' | 'warning' | 'danger';
+    /** The items at the left end, from left to right; none where there are none. */
+    start?: Snippet | undefined;
     /** The items, from left to right. */
     children: Snippet;
   } = $props();
 </script>
 
 <footer class="status-bar status-bar--{tone}" aria-label={label}>
-  <div class="status-bar__items">{@render children()}</div>
+  {#if start !== undefined}
+    <div class="status-bar__items status-bar__items--start">{@render start()}</div>
+  {/if}
+  <div class="status-bar__items status-bar__items--end">{@render children()}</div>
 </footer>
 
 <style>
   .status-bar {
     display: flex;
     flex: none;
-    justify-content: flex-end;
     align-items: center;
     box-sizing: border-box;
     height: var(--status-bar-height);
@@ -80,6 +87,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--space-sm);
     min-width: 0;
+  }
+
+  /* What only informs gives way first where the window is narrow, and what
+     the bar says stays whole, as the state of the draft weighs more than the
+     counts that only tell. An item that no longer fits goes whole: it wraps
+     into a second line the bar does not show, as a count cut in half would
+     read as another number. */
+  .status-bar__items--start {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-self: stretch;
+    overflow: hidden;
+  }
+
+  .status-bar__items--start > :global(*) {
+    height: 100%;
+  }
+
+  /* What the bar says stands at its right end, with or without items at its
+     left, and never shrinks. */
+  .status-bar__items--end {
+    flex: none;
+    margin-left: auto;
   }
 
   /* A short upright line before every item but the first. */

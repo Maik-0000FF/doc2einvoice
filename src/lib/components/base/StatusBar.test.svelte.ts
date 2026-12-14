@@ -38,7 +38,23 @@ describe('StatusBar', () => {
     flushSync();
     const bar = target.querySelector('footer');
     expect(bar?.getAttribute('aria-label')).toBe('Status bar');
-    expect(bar?.textContent).toBe('Problems: 3EN 16931');
+    expect(bar?.querySelector('.status-bar__items--end')?.textContent).toBe('Problems: 3EN 16931');
+  });
+
+  it('holds what only informs at its left end, before what it says', () => {
+    component = mount(StatusBar, {
+      target,
+      props: {
+        label: 'Status bar',
+        start: createRawSnippet(() => ({ render: () => '<span>12 read</span>' })),
+        children: createRawSnippet(() => ({ render: () => '<span>Problems: 3</span>' })),
+      },
+    });
+    flushSync();
+    const parts = [...target.querySelectorAll('.status-bar__items')].map(
+      (part) => part.textContent,
+    );
+    expect(parts).toEqual(['12 read', 'Problems: 3']);
   });
 
   it('takes the tone of what it says, neutral where none is given', () => {

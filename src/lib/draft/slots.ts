@@ -181,13 +181,14 @@ export function schemeOf(slot: DraftSlot): EntryScheme | null {
 }
 
 /**
- * Where the value of a row came from; nothing for several values, each of
- * which names its own beside the field.
+ * Where the value of a row came from; nothing for several values of
+ * different origins, each of which names its own beside the field.
  *
  * | Place                                   | Origin                 |
  * | --------------------------------------- | ---------------------- |
  * | one value                               | its origin             |
- * | several values                          | none                   |
+ * | several values of one origin            | that origin            |
+ * | several values of different origins     | none                   |
  * | none, the user removed what was read    | removed                |
  * | none, never held one, a rule or the law | missing                |
  * | asks for it                             |                        |
@@ -197,7 +198,7 @@ export function schemeOf(slot: DraftSlot): EntryScheme | null {
  * | none, added, filled and emptied again   | added                  |
  */
 export function originOf(slot: DraftSlot): RowOrigin | null {
-  const [only, ...others] = slot.entries;
+  const [only] = slot.entries;
   if (only === undefined) {
     if (slot.added) {
       return 'added';
@@ -208,7 +209,62 @@ export function originOf(slot: DraftSlot): RowOrigin | null {
     const asked = slot.problems.length > 0 || slot.demandedBy.length > 0;
     return slot.offered && !asked ? 'empty' : 'missing';
   }
-  return others.length === 0 ? only.origin : null;
+  return valueOriginOf(slot) ?? null;
+}
+
+/**
+ * The origin the values of a place share, which its field marks and the
+ * status bar counts: the one rule for both. None for a place without a
+ * value, or with values of different origins.
+ *
+ * | Values                                  | Origin            |
+ * | --------------------------------------- | ----------------- |
+ * | none                                    | none              |
+ * | one                                     | its origin        |
+ * | several of one origin, as values read that disagree | that origin |
+ * | several of different origins            | none              |
+ */
+export function valueOriginOf(slot: DraftSlot): OriginKind | undefined {
+  const [first, ...rest] = slot.entries;
+  return rest.every((entry) => entry.origin === first?.origin) ? first?.origin : undefined;
+}
+
+/** The origins in the order the status bar counts them: as the values come about. */
+export const ORIGIN_ORDER: readonly OriginKind[] = ['rule', 'derived', 'model', 'user'];
+
+/** How many places of a draft hold a value of an origin. */
+export interface OriginCount {
+  readonly origin: OriginKind;
+  readonly count: number;
+}
+
+/**
+ * How many places of a draft hold a value, by the origin of that value, in
+ * the order of `ORIGIN_ORDER`; an origin no place has is left out. A place
+ * counts once, by the origin its field marks (`valueOriginOf`).
+ *
+ * | Draft                                          | Counts                    |
+ * | ---------------------------------------------- | ------------------------- |
+ * | none                                           | none                      |
+ * | 12 places read, 2 calculated, 3 entered        | read 12, calculated 2, entered 3 |
+ * | only places read                               | read                      |
+ * | a place with two values read                   | read 1                    |
+ * | a place removed, missing, empty or added empty | not counted               |
+ * | a value read, typed over by the user           | entered                   |
+ * | a value suggested                              | suggested                 |
+ */
+export function originCounts(draft: InvoiceDraft | undefined): OriginCount[] {
+  const counted = new Map<OriginKind, number>();
+  for (const slot of draft?.slots ?? []) {
+    const origin = valueOriginOf(slot);
+    if (origin !== undefined) {
+      counted.set(origin, (counted.get(origin) ?? 0) + 1);
+    }
+  }
+  return ORIGIN_ORDER.flatMap((origin) => {
+    const count = counted.get(origin) ?? 0;
+    return count === 0 ? [] : [{ origin, count }];
+  });
 }
 
 /**

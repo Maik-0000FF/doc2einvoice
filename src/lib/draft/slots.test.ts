@@ -21,6 +21,7 @@ import {
   keyOf,
   marksOf,
   occurrencesOf,
+  originCounts,
   originOf,
   pagesOf,
   removable,
@@ -30,6 +31,7 @@ import {
   shownOf,
   takeOverOf,
   takes,
+  valueOriginOf,
   WHOLE_DRAFT,
   withoutProblem,
   withoutRefusals,
@@ -406,5 +408,62 @@ describe('the schemes of values', () => {
         }
       }
     }
+  });
+});
+
+// The table of originCounts (slots.ts), row by row.
+describe('originCounts', () => {
+  const of = (origin: DraftEntry['origin'], count = 1): DraftSlot[] =>
+    Array.from({ length: count }, () => slot({ entries: [entry({ origin })] }));
+
+  it('counts nothing without a draft', () => {
+    expect(originCounts(undefined)).toEqual([]);
+  });
+
+  it('counts the places by the origin of their value, in the order values come about', () => {
+    const slots = [...of('user', 3), ...of('rule', 12), ...of('derived', 2)];
+    expect(originCounts(draft({ slots }))).toEqual([
+      { origin: 'rule', count: 12 },
+      { origin: 'derived', count: 2 },
+      { origin: 'user', count: 3 },
+    ]);
+  });
+
+  it('leaves out an origin no place has', () => {
+    expect(originCounts(draft({ slots: of('rule', 2) }))).toEqual([{ origin: 'rule', count: 2 }]);
+  });
+
+  it('counts a place with two values read once', () => {
+    const twice = slot({ entries: [entry({}), entry({ text: 'RE-2' })] });
+    expect(originCounts(draft({ slots: [twice] }))).toEqual([{ origin: 'rule', count: 1 }]);
+  });
+
+  it('counts no place without a value', () => {
+    const removed = slot({ entries: [], read: [entry({})] });
+    const missing = slot({ entries: [], problems: ['missing'] });
+    const empty = slot({ entries: [], offered: true });
+    const added = slot({ entries: [], added: true });
+    expect(originCounts(draft({ slots: [removed, missing, empty, added] }))).toEqual([]);
+  });
+
+  it('counts a value the user typed over a value read as entered', () => {
+    const typed = slot({ entries: [entry({ origin: 'user' })], read: [entry({})] });
+    expect(originCounts(draft({ slots: [typed] }))).toEqual([{ origin: 'user', count: 1 }]);
+  });
+
+  it('counts a value suggested', () => {
+    expect(originCounts(draft({ slots: of('model') }))).toEqual([{ origin: 'model', count: 1 }]);
+  });
+});
+
+// The table of valueOriginOf (slots.ts), row by row.
+describe('valueOriginOf', () => {
+  it('marks the origin the values share, and none for no value or several of different origins', () => {
+    expect(valueOriginOf(slot({ entries: [entry({ origin: 'derived' })] }))).toBe('derived');
+    expect(valueOriginOf(slot({ entries: [] }))).toBeUndefined();
+    expect(valueOriginOf(slot({ entries: [entry({}), entry({})] }))).toBe('rule');
+    expect(
+      valueOriginOf(slot({ entries: [entry({}), entry({ origin: 'user' })] })),
+    ).toBeUndefined();
   });
 });
