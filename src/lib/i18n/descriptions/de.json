@@ -117,6 +117,8 @@
   "BT-117": "Die Umsatzsteuer dieser Kategorie.",
   "BT-118": "Die Umsatzsteuerkategorie, für die diese Zeile der Aufschlüsselung gilt.",
   "BT-119": "Der Umsatzsteuersatz dieser Kategorie, in Prozent.",
+  "BT-120": "Warum auf den Betrag keine Umsatzsteuer berechnet wird, als Text, etwa der Hinweis auf die Steuerbefreiung oder darauf, dass der Käufer die Steuer schuldet.",
+  "BT-121": "Warum auf den Betrag keine Umsatzsteuer berechnet wird, als Code.",
   "BT-126": "Die Nummer der Position innerhalb der Rechnung, etwa 1, 2, 3.",
   "BT-129": "Wie viele Einheiten des Artikels in dieser Position berechnet werden.",
   "BT-130": "Die Einheit, in der die Menge gezählt wird.",
@@ -150,5 +152,6 @@
   "BG-19": "Angaben dazu, dass der Betrag per Lastschrift eingezogen wird, etwa per SEPA-Lastschrift.",
   "BG-20": "Ein Nachlass, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
   "BG-21": "Ein Zuschlag, der für die ganze Rechnung gilt und nicht für eine einzelne Position.",
-  "BG-22": "Die Summen der ganzen Rechnung, von den Nettobeträgen der Positionen bis zum fälligen Betrag."
+  "BG-22": "Die Summen der ganzen Rechnung, von den Nettobeträgen der Positionen bis zum fälligen Betrag.",
+  "BG-23": "Die Umsatzsteuer, aufgeteilt nach Kategorie und Satz: je Zeile der Nettobetrag, die Steuer und, wo keine berechnet wird, der Grund."
 }

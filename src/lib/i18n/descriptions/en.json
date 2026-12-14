@@ -117,6 +117,8 @@
   "BT-117": "The VAT of this category.",
   "BT-118": "The VAT category this row of the breakdown is for.",
   "BT-119": "The rate of VAT of this category, in percent.",
+  "BT-120": "Why no VAT is charged on the amount, as text, such as a reference to the exemption or a note that the buyer owes the tax.",
+  "BT-121": "Why no VAT is charged on the amount, as a code.",
   "BT-126": "The number of the line within the invoice, such as 1, 2, 3.",
   "BT-129": "How many units of the item are invoiced on this line.",
   "BT-130": "The unit the quantity is counted in.",
@@ -150,5 +152,6 @@
   "BG-19": "Details showing that the amount is collected by direct debit, such as a SEPA direct debit.",
   "BG-20": "An allowance on the invoice as a whole, not on a single line.",
   "BG-21": "A charge on the invoice as a whole, not on a single line.",
-  "BG-22": "The totals of the whole invoice, from the net amounts of the lines to the amount due."
+  "BG-22": "The totals of the whole invoice, from the net amounts of the lines to the amount due.",
+  "BG-23": "The VAT, broken down by category and rate: per row the net amount, the tax and, where none is charged, the reason."
 }
