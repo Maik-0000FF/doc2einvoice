@@ -969,6 +969,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#if barStatus !== undefined || notice !== undefined}
       {@const status = barStatus}
       <StatusBar label={i18n.t('app.statusBar')} tone={barTone(status)}>
+        <!-- How many values came from where, at the left end: they decide
+             nothing, they only tell. -->
+        {#snippet start()}
+          {#each status?.origins ?? [] as each (each.origin)}
+            <OriginMark origin={each.origin} text={each.text} />
+          {/each}
+        {/snippet}
         {#if notice !== undefined}
           <span>{noticeText(notice)}</span>
         {/if}
@@ -1003,11 +1010,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
               }}
             />
           {/if}
-          <!-- How many values came from where, after problems and hints:
-               they decide nothing, they only tell. -->
-          {#each status.origins as each (each.origin)}
-            <OriginMark origin={each.origin} text={each.text} />
-          {/each}
           {#if status.lawNotice !== undefined}
             <span>{status.lawNotice}</span>
           {/if}
