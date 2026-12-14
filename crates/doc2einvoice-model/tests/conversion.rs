@@ -1839,6 +1839,10 @@ fn every_term(text_of: impl Fn(u16) -> String) -> Vec<Entry> {
 }
 
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "the form of a reading is checked only with debug assertions"
+)]
 fn every_term_is_read_in_its_form() {
     let example = |number| {
         doc2einvoice_model::example_of(number)
