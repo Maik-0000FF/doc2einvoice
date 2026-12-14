@@ -59,7 +59,7 @@ pub const fn invoice_profile(profile: Profile) -> InvoiceProfile<'static> {
     clippy::disallowed_methods,
     reason = "the one call of the conversion; what it makes is judged by `judge`"
 )]
-pub(super) fn convert(draft: &Draft, profile: Profile) -> Converted {
+fn convert(draft: &Draft, profile: Profile) -> Converted {
     let converted = catch_unwind(AssertUnwindSafe(|| {
         invoice_from_draft(draft, &invoice_profile(profile))
     }));
@@ -76,9 +76,9 @@ pub(super) fn convert(draft: &Draft, profile: Profile) -> Converted {
 /// shows it; what exports or creates an invoice judges the draft as it is
 /// held then, and takes the invoice from [`Judged::invoice`] alone: a
 /// judgement given to a view earlier is never passed on, as the draft may
-/// have changed since. Nothing reaches the conversion past it: [`convert`]
-/// is seen beside this module alone, and Clippy refuses the call of the model
-/// it rests on (`invoice_from_draft`) everywhere else (`clippy.toml`).
+/// have changed since. Nothing reaches the conversion past it: `convert` is
+/// seen in this module alone, and Clippy refuses the call of the model it
+/// rests on (`invoice_from_draft`) everywhere else (`clippy.toml`).
 ///
 /// | Conversion   | The profile demands, lacking | The law demands, lacking | Becomes ([`Judged::kind`]) | Invoice ([`Judged::invoice`]) |
 /// |--------------|------------------------------|--------------------------|----------------------------|-------------------------------|
