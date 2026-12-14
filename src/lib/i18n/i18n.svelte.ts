@@ -77,7 +77,7 @@ export const i18n = {
   termName(identifier: string): string {
     return termName(locale, identifier);
   },
-  /** What a business term or group means, if it is described yet. */
+  /** What a business term or group means; none for an identifier that names neither. */
   description(identifier: string): string | undefined {
     return description(locale, identifier);
   },

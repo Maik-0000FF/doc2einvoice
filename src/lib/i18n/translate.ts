@@ -69,11 +69,11 @@ function nameOf(names: Readonly<Record<string, string>>, identifier: string): st
 
 /**
  * What a business term or group means and what belongs into it, in every
- * language, in the words of this program. They come step by step: a term or
- * group without one has none yet, and every language describes the same.
+ * language, in the words of this program. Every term and group is
+ * described in every language: one without a description does not compile.
  */
 export const DESCRIPTIONS: Readonly<
-  Record<Locale, Readonly<Partial<Record<TermIdentifier | GroupIdentifier, string>>>>
+  Record<Locale, Readonly<Record<TermIdentifier | GroupIdentifier, string>>>
 > = {
   en: descriptionsEn,
   de: descriptionsDe,
@@ -102,7 +102,10 @@ export function codeName(locale: Locale, list: NamedCodeList, code: string): str
   return Object.hasOwn(names, code) ? names[code] : undefined;
 }
 
-/** What a business term or group means in the given language, if it is described yet. */
+/**
+ * What a business term or group means in the given language; none for an
+ * identifier that names neither.
+ */
 export function description(locale: Locale, identifier: string): string | undefined {
   const descriptions: Readonly<Record<string, string>> = DESCRIPTIONS[locale];
   return Object.hasOwn(descriptions, identifier) ? descriptions[identifier] : undefined;
