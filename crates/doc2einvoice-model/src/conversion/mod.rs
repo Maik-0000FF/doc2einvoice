@@ -76,6 +76,7 @@
 //! it only where the page prints it with the same sign: a page that prints
 //! what is taken off with a minus prints what it is taken of without one.
 
+mod arithmetic;
 mod build;
 mod form;
 mod reader;
@@ -83,6 +84,7 @@ mod sign;
 
 use rust_decimal::Decimal;
 
+pub use self::arithmetic::{Calculation, Difference, recalculate};
 use self::build::Builder;
 pub use self::build::{amount_value, check_value};
 use self::reader::Reader;
