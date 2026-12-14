@@ -2107,3 +2107,22 @@ fn an_identifier_is_checked_with_its_scheme() {
         );
     }
 }
+
+/// The table of `amount_value`, row by row.
+#[test]
+fn an_amount_is_read_as_the_conversion_reads_it() {
+    let rows = [
+        ("100", Some(Decimal::from(100))),
+        ("100.0", Some(Decimal::from(100))),
+        ("100.00", Some(Decimal::from(100))),
+        ("-100", Some(Decimal::from(-100))),
+        (" 100 ", None),
+        ("1,50", None),
+        ("abc", None),
+        ("", None),
+        ("1.234", None),
+    ];
+    for (text, expected) in rows {
+        assert_eq!(doc2einvoice_model::amount_value(text), expected, "{text:?}");
+    }
+}
