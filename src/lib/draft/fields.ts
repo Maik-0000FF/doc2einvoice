@@ -44,9 +44,23 @@ export function isFieldRefusal(message: Message): boolean {
 }
 
 /** A value of a type that is written as the page prints it. */
+/**
+ * What a field sends when it is emptied: no value. The core then holds none at
+ * its place, and the field stays shown.
+ */
+const EMPTIED = '';
+
+/**
+ * A reading that empties the field where nothing, or only spaces, was typed,
+ * whatever kind of field it is, and reads anything else as `read` does.
+ */
+function emptiedOr(read: FieldForm['read']): FieldForm['read'] {
+  return (typed) => (typed.trim() === EMPTIED ? { value: EMPTIED } : read(typed));
+}
+
 const AS_IT_IS: FieldForm = {
   show: (value) => value,
-  read: (typed) => ({ value: typed }),
+  read: emptiedOr((typed) => ({ value: typed })),
 };
 
 /**
@@ -66,8 +80,7 @@ const AS_IT_IS: FieldForm = {
  * | the code with spaces around it (` eur `)   | the code, without them          | the same            |
  * | no code of the list (`XX`, `Germany`)      | as it is: the conversion names it | refused           |
  * | a code with a character inside (`D E`)     | as it is                        | refused             |
- * | nothing, or only spaces                    | as it is                        | as it is: the field |
- * |                                            |                                 | is emptied, no code |
+ * | nothing, or only spaces                    | no value: the field is emptied  | the same            |
  */
 function codeForm(codes: readonly string[], closed: boolean): FieldForm {
   const made = CODE_FORMS[closed ? 'closed' : 'open'];
@@ -80,13 +93,13 @@ function codeForm(codes: readonly string[], closed: boolean): FieldForm {
   const written = new Map(codes.map((code) => [code.toLowerCase(), code]));
   const form: FieldForm = {
     show: (value) => value,
-    read: (typed) => {
+    read: emptiedOr((typed) => {
       const code = written.get(typed.trim().toLowerCase());
       if (code !== undefined) {
         return { value: code };
       }
-      return closed && typed.trim() !== '' ? { refused: { name: UNKNOWN_CODE } } : { value: typed };
-    },
+      return closed ? { refused: { name: UNKNOWN_CODE } } : { value: typed };
+    }),
   };
   made.set(codes, form);
   return form;
@@ -107,26 +120,11 @@ const CODE_FORMS = {
   closed: new WeakMap<readonly string[], FieldForm>(),
 };
 
-/**
- * What a number or a day field sends when it is emptied: no value. The core
- * then holds none at its place, and the field stays shown (an emptied field is
- * not a value of spaces, which no number or day is).
- */
-const EMPTIED = '';
-
-/** Whether a field was emptied: nothing typed, or only spaces. */
-function emptied(typed: string): boolean {
-  return typed.trim() === EMPTIED;
-}
-
 function numberForm(notation: string, places: number, strict: boolean): FieldForm {
   const example = showNumber(EXAMPLE_NUMBER, notation, AMOUNT_PLACES);
   return {
     show: (value) => showNumber(value, notation, places),
-    read: (typed) => {
-      if (emptied(typed)) {
-        return { value: EMPTIED };
-      }
+    read: emptiedOr((typed) => {
       const read = readNumber(typed, notation, strict);
       switch (read.kind) {
         case 'number':
@@ -142,7 +140,7 @@ function numberForm(notation: string, places: number, strict: boolean): FieldFor
         case 'unreadable':
           return { refused: { name: REFUSAL.unreadableNumber, values: { example } } };
       }
-    },
+    }),
   };
 }
 
@@ -150,15 +148,12 @@ function dayForm(notation: string): FieldForm {
   const example = showDay(EXAMPLE_DAY, notation);
   return {
     show: (value) => showDay(value, notation),
-    read: (typed) => {
-      if (emptied(typed)) {
-        return { value: EMPTIED };
-      }
+    read: emptiedOr((typed) => {
       const read = readDay(typed, notation);
       return read.kind === 'day'
         ? { value: read.value }
         : { refused: { name: REFUSAL.unreadableDay, values: { example } } };
-    },
+    }),
   };
 }
 
@@ -177,8 +172,7 @@ function dayForm(notation: string): FieldForm {
  * | code without a list, identifier, text,    | as it is                          |
  * | reference, file                           |                                   |
  * | none: a number that is no business term   | as it is                          |
- * | amount, price, quantity, percentage or     | no value: the field is emptied    |
- * | date, with nothing typed or only spaces   |                                   |
+ * | any, with nothing typed or only spaces    | no value: the field is emptied    |
  *
  * `codes` are the codes of the list of the term, where it takes codes of one;
  * `closed`, whether the field takes nothing else (`codeForm`).
