@@ -132,6 +132,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint,
     say,
     disabled = false,
+    required = false,
     show = (shown: string): string => shown,
     read = (typed: string): { value: string } => ({ value: typed }),
     onrefuse,
@@ -160,6 +161,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** What belongs into the field, shown as a hint on hover and focus. */
     hint?: string | undefined;
     disabled?: boolean;
+    /**
+     * A value is demanded here: said to assistive technology alone. The form
+     * marks it at the name of its field; the browser checks nothing of its
+     * own, so no `required` attribute is set.
+     */
+    required?: boolean;
     /**
      * How the value of the owner is shown, as the user reads it; the value
      * itself if not given.
@@ -438,6 +445,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-activedescendant={shownList && marked >= 0 ? `${listId}-${String(marked)}` : undefined}
     aria-label={id === undefined ? label : undefined}
     aria-describedby={describedBy}
+    aria-required={required ? true : undefined}
     {placeholder}
     value={text}
     {...NO_SYSTEM_TEXT_HELP}

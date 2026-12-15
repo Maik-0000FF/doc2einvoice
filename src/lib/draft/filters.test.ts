@@ -44,6 +44,8 @@ function slot(number: number, part: Partial<DraftSlot> = {}): DraftSlot {
     offered: false,
     demandedBy: [],
     removal: 'deletes',
+    requirement: 'optional',
+    requiredByLaw: [],
     ...part,
   };
 }
@@ -65,6 +67,8 @@ const HIDDEN: FilterContext = { ...CONTEXT, visiblePage: undefined };
 const PAGE_1: FormFilter = { ...NO_FILTER, page: { kind: 'page', page: 1 } };
 const PROBLEMS: FormFilter = { ...NO_FILTER, problems: true };
 const CHANGED: FormFilter = { ...NO_FILTER, changed: true };
+const REQUIRED: FormFilter = { ...NO_FILTER, required: true };
+const DEMANDED = slot(8, { entries: [value(0)], requirement: 'required' });
 const VISIBLE: FormFilter = { ...NO_FILTER, page: { kind: 'visible' } };
 
 describe('keeps', () => {
@@ -82,6 +86,8 @@ describe('keeps', () => {
     ['only problems, none', PROBLEMS, ON_0, CONTEXT, false],
     ['only changed, changed', CHANGED, TYPED_READ_ON_1, CONTEXT, true],
     ['only changed, as read', CHANGED, ON_0, CONTEXT, false],
+    ['only required, demanded', REQUIRED, DEMANDED, CONTEXT, true],
+    ['only required, demanded by nothing', REQUIRED, ON_0, CONTEXT, false],
     [
       'page 1 and problems, a problem without page',
       { ...PAGE_1, problems: true },
@@ -117,6 +123,6 @@ describe('countWith', () => {
 describe('filtersInForce', () => {
   it('counts each filter in force once', () => {
     expect(filtersInForce(NO_FILTER)).toBe(0);
-    expect(filtersInForce({ ...PAGE_1, problems: true, changed: true })).toBe(3);
+    expect(filtersInForce({ ...PAGE_1, problems: true, changed: true, required: true })).toBe(4);
   });
 });

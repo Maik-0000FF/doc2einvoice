@@ -127,6 +127,45 @@ pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
 /// | a value the profile gives itself (BT-24)      | no                             |
 #[must_use]
 pub fn demanded_once_cleared(entries: &[Entry], profile: Profile) -> BTreeSet<Slot> {
+    demanded_without_value(entries, profile, GroupGoes::WithItsLastValue)
+}
+
+/// The places holding a value at which a rule of `profile` demands a value
+/// as long as the groups they stand in are there: the fields the form marks
+/// as required. Unlike [`demanded_once_cleared`], the last value of a group
+/// counts as demanded, as the item name of a new line is: that the line
+/// would go with it does not make the name optional.
+///
+/// | The place holding a value                     | Required                       |
+/// |-----------------------------------------------|--------------------------------|
+/// | demanded in every invoice (BT-1)              | yes                            |
+/// | the item name, alone in a new line            | yes: the line stands while it  |
+/// |                                               | is being filled                |
+/// | the item name in a line with other values     | yes                            |
+/// | demanded by no rule (BT-10 under EN 16931)    | no                             |
+/// | one of several values a rule takes, another   | no: the other meets the rule;  |
+/// | given (BT-31 beside BT-29)                    | by decision, the form does not |
+/// |                                               | mark that BT-29 meets it       |
+/// | demanded under a condition its own term takes | judged anew, its group taken   |
+/// | part in, alone in its group                   | to go with it: by decision, as |
+/// |                                               | no rule of the table does so   |
+#[must_use]
+pub fn demanded_while_its_group_stands(entries: &[Entry], profile: Profile) -> BTreeSet<Slot> {
+    demanded_without_value(entries, profile, GroupGoes::Never)
+}
+
+/// Whether a group that holds no other value goes with the last of a place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupGoes {
+    /// It goes, as it does when the value is removed.
+    WithItsLastValue,
+    /// It stands, as while its fields are being filled.
+    Never,
+}
+
+/// The places holding a value at which a rule demands a value once the
+/// values there are gone, the groups they stand in going with them or not.
+fn demanded_without_value(entries: &[Entry], profile: Profile, goes: GroupGoes) -> BTreeSet<Slot> {
     let given = given_places(entries);
     let valued = groups_of_values(entries);
     let valued_groups: BTreeSet<u16> = valued.iter().map(|(group, _)| *group).collect();
@@ -186,9 +225,11 @@ pub fn demanded_once_cleared(entries: &[Entry], profile: Profile) -> BTreeSet<Sl
         .into_iter()
         .filter(|(place, _)| !given_by_profile(place.term, profile))
         .filter(|(place, own)| {
-            let anew = decided
-                .get(&place.term)
-                .is_none_or(|(itself, groups)| *itself || alone_in_a_group(own, &counted, groups));
+            let anew = decided.get(&place.term).is_none_or(|(itself, groups)| {
+                *itself
+                    || (goes == GroupGoes::WithItsLastValue
+                        && alone_in_a_group(own, &counted, groups))
+            });
             if anew {
                 demanded_places(&without(entries, place), profile).contains(place)
             } else {
@@ -581,7 +622,10 @@ mod tests {
     use doc2einvoice_model::{Entry, Occurrence, Origin, TERMS, bg, bt, repeatable_groups};
     use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
 
-    use super::{Slot, demanded_once_cleared, demanded_places, given_places, without};
+    use super::{
+        Slot, alone_in_a_group, deciding_groups, demanded_once_cleared, demanded_places,
+        demanded_while_its_group_stands, given_places, values_per_group, without,
+    };
 
     /// The terms of the places at the invoice itself.
     fn of_invoice(places: &[Slot]) -> Vec<u16> {
@@ -1034,5 +1078,78 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Required as long as its group stands is cleared demand and more: a
+    /// place differs from it only where its values are all its group has,
+    /// as the group would go with them, on every draft of the test above.
+    #[test]
+    fn required_while_its_group_stands_differs_only_for_the_last_value_of_a_group() {
+        const DENSITIES: [u64; 4] = [5, 15, 40, 80];
+        let pool = every_value();
+        for seed in 0..DRAFTS {
+            let percent = DENSITIES[usize::try_from(seed).unwrap_or_default() % DENSITIES.len()];
+            let entries = some_of(&pool, seed, percent);
+            let counted = values_per_group(&entries);
+            for profile in Profile::ALL {
+                let cleared = demanded_once_cleared(&entries, profile);
+                let standing = demanded_while_its_group_stands(&entries, profile);
+                assert!(
+                    cleared.is_subset(&standing),
+                    "draft {seed} under {profile:?}"
+                );
+                for place in standing.difference(&cleared) {
+                    let own: Vec<&Entry> = entries
+                        .iter()
+                        .filter(|entry| entry.term == place.term && entry.within == place.within)
+                        .collect();
+                    let deciding = deciding_groups(place.term, profile);
+                    assert!(
+                        alone_in_a_group(&own, &counted, &deciding),
+                        "draft {seed} under {profile:?}: BT-{}",
+                        place.term
+                    );
+                }
+            }
+        }
+    }
+
+    // The table of demanded_while_its_group_stands, row by row.
+    #[test]
+    fn a_place_required_while_its_group_stands_is_named_as_its_table_says() {
+        let required = |entries: &[Entry], term: u16, within: Vec<Occurrence>| {
+            demanded_while_its_group_stands(entries, Profile::En16931)
+                .contains(&Slot { term, within })
+        };
+        let at_invoice = |term: u16| value(term, Vec::new());
+
+        assert!(required(
+            &[at_invoice(bt::INVOICE_NUMBER)],
+            bt::INVOICE_NUMBER,
+            Vec::new()
+        ));
+        let alone = [value(bt::ITEM_NAME, line(0))];
+        assert!(required(&alone, bt::ITEM_NAME, line(0)));
+        assert!(
+            !demanded_once_cleared(&alone, Profile::En16931).contains(&Slot {
+                term: bt::ITEM_NAME,
+                within: line(0),
+            })
+        );
+        let with_other = [
+            value(bt::ITEM_NAME, line(0)),
+            value(bt::INVOICED_QUANTITY, line(0)),
+        ];
+        assert!(required(&with_other, bt::ITEM_NAME, line(0)));
+        assert!(!required(
+            &[at_invoice(bt::BUYER_REFERENCE)],
+            bt::BUYER_REFERENCE,
+            Vec::new()
+        ));
+        let both = [
+            at_invoice(bt::SELLER_VAT_IDENTIFIER),
+            at_invoice(bt::SELLER_IDENTIFIER),
+        ];
+        assert!(!required(&both, bt::SELLER_VAT_IDENTIFIER, Vec::new()));
     }
 }

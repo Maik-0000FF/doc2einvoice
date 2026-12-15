@@ -239,6 +239,8 @@ const READ_NUMBER: DraftSlot = {
   offered: false,
   demandedBy: [],
   removal: 'deletes',
+  requirement: 'optional',
+  requiredByLaw: [],
 };
 
 function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutcome {
@@ -1844,6 +1846,42 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
       ),
     ).toEqual(['Delete field BT-1 Invoice number']);
     expect(actions?.children).toHaveLength(1);
+  });
+
+  it('marks the fields the rules demand, explains the mark, and shows them alone', async () => {
+    const required: DraftSlot = {
+      ...READ_NUMBER,
+      requirement: 'required',
+      requiredByLaw: [{ source: '§ 14 Abs. 4 Satz 1 Nr. 4 UStG', or: [] }],
+    };
+    await drawWith(102, [required, itemName(0, 'First')]);
+    const names = (): string[] =>
+      [...target.querySelectorAll('.field__name')].map(
+        (each) => each.firstChild?.textContent ?? '',
+      );
+
+    expect(target.textContent).toContain('* Required');
+    expect(target.querySelectorAll('.field__required')).toHaveLength(1);
+    expect(target.querySelector('[aria-required="true"]')).not.toBeNull();
+    // No check of the browser: the program says what is missing itself.
+    expect(target.querySelector('[required]')).toBeNull();
+    [...target.querySelectorAll<HTMLButtonElement>('button')]
+      .find((each) => each.getAttribute('aria-label') === 'Help on Invoice number')
+      ?.click();
+    flushSync();
+    expect(document.body.textContent).toContain('Required by § 14 Abs. 4 Satz 1 Nr. 4 UStG.');
+    press('Escape');
+
+    const filters = [...target.querySelectorAll<HTMLButtonElement>('button')].find((each) =>
+      (each.getAttribute('aria-label') ?? each.textContent).includes('Filter the fields'),
+    );
+    filters?.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+      .find((each) => each.textContent.includes('Only required'))
+      ?.click();
+    flushSync();
+    expect(names()).toEqual(['Invoice number']);
   });
 
   it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {

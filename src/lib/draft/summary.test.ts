@@ -271,6 +271,8 @@ describe('the texts of the conversion', () => {
       offered: false,
       demandedBy: [],
       removal: 'deletes' as const,
+      requirement: 'optional' as const,
+      requiredByLaw: [],
     };
 
     expect(conversionMessage(base)).toEqual({ name: 'draft.conversion.complete' });

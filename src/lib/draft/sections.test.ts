@@ -36,6 +36,8 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
     offered: false,
     demandedBy: [],
     removal: 'deletes',
+    requirement: 'optional',
+    requiredByLaw: [],
     ...part,
   };
 }

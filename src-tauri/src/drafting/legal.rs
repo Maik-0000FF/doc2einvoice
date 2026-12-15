@@ -596,14 +596,16 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
 }
 
 /// The places holding a value at which the tax law would demand a value
-/// once the values there are removed. The law is judged anew on the draft
-/// without them, as they may decide which law holds (the seller's VAT
-/// identifier names a country) or whether a relief does; only a place some
-/// law names as its subject is judged, as no other can be demanded by one.
+/// once the values there are removed, each with the provisions that demand
+/// it. The law is judged anew on the draft without them, as they may decide
+/// which law holds (the seller's VAT identifier names a country) or whether a
+/// relief does; only a place some law names as its subject is judged, as no
+/// other can be demanded by one. A law demands nothing in a group, so a
+/// place stays demanded whether its group goes with it or not.
 ///
 /// | The place holding a value                          | Demanded once cleared        |
 /// |----------------------------------------------------|------------------------------|
-/// | the seller's city, seller in Germany               | yes                          |
+/// | the seller's city, seller in Germany               | yes, by its provision        |
 /// | the seller's VAT identifier, seller in Germany     | yes                          |
 /// | the same, the tax number given                     | no: it meets the provision   |
 /// | the seller's VAT identifier, no country but its    | no: without it no country is |
@@ -611,7 +613,10 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
 /// | the seller's city, no law checked                  | no                           |
 /// | the buyer reference, named by no law               | no                           |
 #[must_use]
-pub fn demanded_by_law_once_cleared(entries: &[Entry], choice: TaxLawChoice) -> BTreeSet<Slot> {
+pub fn demanded_by_law_once_cleared(
+    entries: &[Entry],
+    choice: TaxLawChoice,
+) -> BTreeMap<Slot, Vec<&'static LegalDuty>> {
     let named: BTreeSet<u16> = TAX_LAWS
         .iter()
         .flat_map(|law| law.duties)
@@ -623,11 +628,12 @@ pub fn demanded_by_law_once_cleared(entries: &[Entry], choice: TaxLawChoice) -> 
     given_places(entries)
         .into_iter()
         .filter(|place| named.contains(&place.term))
-        .filter(|place| {
-            let rest = without(entries, place);
+        .filter_map(|place| {
+            let rest = without(entries, &place);
             legal_places(&rest, law_check(choice, &detected(&rest)))
-                .iter()
-                .any(|legal| legal.slot == *place)
+                .into_iter()
+                .find(|legal| legal.slot == place)
+                .map(|legal| (place, legal.demands))
         })
         .collect()
 }
