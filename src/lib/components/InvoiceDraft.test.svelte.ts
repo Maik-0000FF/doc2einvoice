@@ -1826,7 +1826,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(
       [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent),
     ).toContain(
-      'Required in EN 16931: without this value there is no invoice. Empties this field. The field stays, as the invoice needs it.',
+      'Required in EN 16931: without this value there is no invoice. Empties this field. The field itself stays.',
     );
     clear?.click();
     await vi.runAllTimersAsync();
@@ -1843,6 +1843,35 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await vi.runAllTimersAsync();
     expect(dialog()).toBeNull();
     expect(removedTerms).toEqual([1, 1]);
+  });
+
+  it('asks before it clears an entry of the user, which nothing brings back', async () => {
+    const typed: DraftSlot = {
+      ...READ_NUMBER,
+      entries: READ_NUMBER.entries.map((each) => ({ ...each, origin: 'user', location: null })),
+      read: null,
+      removal: 'clears',
+    };
+    await drawWith(101, [typed, itemName(0, 'First')]);
+
+    [...target.querySelectorAll<HTMLButtonElement>('button')]
+      .find((each) => each.getAttribute('aria-label')?.startsWith('Clear field'))
+      ?.click();
+    flushSync();
+    const text = dialog()?.textContent ?? '';
+    expect(text).toContain('Clear the field “Invoice number”?');
+    expect(text).toContain('The entry is lost. The field stays.');
+    expect(text).not.toContain('Restore');
+    press('Cancel');
+    expect(removedTerms).toEqual([]);
+
+    [...target.querySelectorAll<HTMLButtonElement>('button')]
+      .find((each) => each.getAttribute('aria-label')?.startsWith('Clear field'))
+      ?.click();
+    flushSync();
+    press('Clear');
+    await vi.runAllTimersAsync();
+    expect(removedTerms).toEqual([1]);
   });
 
   it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {

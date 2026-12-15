@@ -247,7 +247,7 @@ export interface OutlineMenuParts {
  * |                                          | disabled where the field's own      |
  * |                                          | button is                           |
  * | a field that stays once its value goes   | restoring it and clearing it, as    |
- * | (`removal`)                           | its own buttons offer               |
+ * | (`removal`)                              | its own buttons offer               |
  */
 export function outlineEntries(
   target: OutlineTarget,

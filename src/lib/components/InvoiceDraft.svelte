@@ -56,7 +56,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PROBLEM_MARK,
     searchedRows,
   } from '#lib/draft/outline.ts';
-  import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
+  import {
+    clearingAsks,
+    clearingNotes,
+    type DeleteQuestion as Question,
+    removalNotes,
+  } from '#lib/draft/questions.ts';
   import {
     type FormSection,
     formSections,
@@ -1101,7 +1106,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'clear':
         if (target.kind === 'field') {
-          await changeAt(target.slot, removeDraftValue);
+          clear(target.slot, true);
         }
         return;
       case 'restore':
@@ -1237,6 +1242,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = {
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
+      confirm: i18n.t('draft.discard.confirm'),
       notes: [
         {
           text: i18n.t(facts.length === 0 ? 'draft.discard.empty' : 'draft.discard.text'),
@@ -1264,11 +1270,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
+      confirm: i18n.t('draft.discard.confirm'),
       notes: removalNotes(slot, demanded(slot)).map((note) => ({
         text: i18n.t(note.key, { profile }),
         warns: note.warns,
       })),
       facts: slot.entries.length === 0 ? [] : [factOf(slot, name)],
+      key: keyOf(slot),
+      send: () =>
+        removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
+      inOutline,
+    };
+  }
+
+  // Clears a field that stays once its value goes (`removal`): at once where
+  // what goes can be brought back, else after a question that says what is
+  // lost (`clearingAsks`, `clearingNotes`).
+  function clear(slot: DraftSlot, inOutline = false): void {
+    if (draft === undefined) {
+      return;
+    }
+    if (!clearingAsks(slot)) {
+      void changeAt(slot, removeDraftValue);
+      return;
+    }
+    const sentFor = draft.id;
+    const name = nameOf(slot);
+    asked = {
+      draft: sentFor,
+      title: i18n.t('draft.clear.title', { term: name }),
+      confirm: i18n.t('draft.clear.confirm'),
+      notes: clearingNotes(slot).map((note) => ({ text: i18n.t(note.key), warns: note.warns })),
+      facts: [factOf(slot, name)],
       key: keyOf(slot),
       send: () =>
         removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
@@ -2191,9 +2224,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What the button of a field that deletes or clears does, said at it: it
   // deletes the field and asks first, or empties a field that stays
-  // (`removal`) without asking, as what was read can be restored. Where a
-  // rule of the profile demands the value, the hint says so first: it is
-  // what should stay.
+  // (`removal`). Where a rule of the profile demands the value, the hint
+  // says so first: it is what should stay.
   function removeHint(slot: DraftSlot): string {
     const does = i18n.t(slot.removal === 'clears' ? 'draft.hint.clear' : 'draft.hint.remove');
     return draft !== undefined && demanded(slot)
@@ -2392,7 +2424,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         hint={removeHint(slot)}
         label={i18n.t('draft.action.clear.label', { term: termOf(slot) })}
         onclick={() => {
-          void changeAt(slot, removeDraftValue);
+          clear(slot);
         }}
       />
     {:else}

@@ -984,7 +984,7 @@ mod tests {
         for seed in 0..DRAFTS {
             let percent = DENSITIES[usize::try_from(seed).unwrap_or_default() % DENSITIES.len()];
             let entries = some_of(&pool, seed, percent);
-            for profile in [Profile::En16931, Profile::XRechnung] {
+            for profile in Profile::ALL {
                 assert_eq!(
                     demanded_once_cleared(&entries, profile),
                     once_cleared_slowly(&entries, profile),
