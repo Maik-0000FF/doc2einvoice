@@ -36,6 +36,7 @@ function slot(number: number, problems: DraftSlot['problems']): DraftSlot {
     hints: [],
     offered: false,
     demandedBy: [],
+    removal: 'deletes',
   };
 }
 

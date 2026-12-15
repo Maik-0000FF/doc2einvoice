@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 
-import { removalNotes } from './questions.ts';
+import { clearingAsks, clearingNotes, removalNotes } from './questions.ts';
 
 function entry(origin: DraftEntry['origin']): DraftEntry {
   return {
@@ -35,6 +35,7 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     hints: [],
     offered: false,
     demandedBy: [],
+    removal: 'deletes',
     ...part,
   };
 }
@@ -86,5 +87,30 @@ describe('removalNotes', () => {
     ],
   ])('%s', (_name, part, demanded, notes) => {
     expect(said(slot(part), demanded)).toEqual(notes);
+  });
+});
+
+// The table of clearingAsks (questions.ts), row by row.
+describe('clearingAsks', () => {
+  it.each<[string, Partial<DraftSlot>, boolean]>([
+    ['a value read', { entries: [entry('rule')] }, false],
+    ['a value the user typed', { entries: [entry('user')], read: [] }, true],
+    ['a value typed where one was read', { entries: [entry('user')], read: [entry('rule')] }, true],
+  ])('%s', (_name, part, asks) => {
+    expect(clearingAsks(slot(part))).toBe(asks);
+  });
+});
+
+// The table of clearingNotes (questions.ts), row by row.
+describe('clearingNotes', () => {
+  it.each<[string, Partial<DraftSlot>, string[]]>([
+    ['nothing was read', { entries: [entry('user')], read: [] }, ['draft.clear.lost']],
+    [
+      'a value was read there',
+      { entries: [entry('user')], read: [entry('rule')] },
+      ['draft.clear.lost', 'draft.clear.restorable'],
+    ],
+  ])('%s', (_name, part, keys) => {
+    expect(clearingNotes(slot(part)).map((note) => note.key)).toEqual(keys);
   });
 });

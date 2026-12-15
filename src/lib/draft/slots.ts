@@ -281,6 +281,21 @@ export function restorable(slot: DraftSlot): boolean {
 }
 
 /**
+ * Whether a value was read at a place before it was changed: what
+ * "Restore" brings back. A place that held nothing when it was first
+ * changed keeps an empty list, which brings back nothing.
+ *
+ * | Place                                    | Was read |
+ * | ---------------------------------------- | -------- |
+ * | never changed (`read` none)              | no       |
+ * | changed, held nothing before (`read` []) | no       |
+ * | changed, held a value before             | yes      |
+ */
+export function wasRead(slot: DraftSlot): boolean {
+  return (slot.read ?? []).length > 0;
+}
+
+/**
  * Whether a place can be deleted from the draft: one with a value, or one
  * the user added. An empty place that was not added is no field to delete.
  *

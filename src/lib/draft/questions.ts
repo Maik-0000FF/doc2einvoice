@@ -10,11 +10,15 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 
+import { wasRead } from './slots.ts';
+
 /** A question before deleting: what it says, what goes, and the change that deletes. */
 export interface DeleteQuestion {
   /** The draft the question was asked for: it is answered for no other. */
   readonly draft: number;
   readonly title: string;
+  /** The name of the button that does it: delete, or clear. */
+  readonly confirm: string;
   /** What is said about what goes, in the order it is said; a warning is marked. */
   readonly notes: readonly { readonly text: string; readonly warns: boolean }[];
   /** The values that go, each under the name of its term. */
@@ -49,13 +53,46 @@ export interface RemovalNote {
  */
 export function removalNotes(slot: DraftSlot, demanded: boolean): RemovalNote[] {
   const typed = slot.entries.some((entry) => entry.origin === 'user');
-  const read =
-    slot.entries.some((entry) => entry.origin !== 'user') || (slot.read ?? []).length > 0;
+  const read = slot.entries.some((entry) => entry.origin !== 'user') || wasRead(slot);
   return [
     ...(demanded ? [{ key: 'draft.remove.required', warns: true } as const] : []),
     ...(read && slot.settable ? [{ key: 'draft.remove.kept', warns: false } as const] : []),
     ...(read && !slot.settable ? [{ key: 'draft.remove.gone', warns: true } as const] : []),
     ...(typed ? [{ key: 'draft.remove.lost', warns: false } as const] : []),
     ...(!read && !typed ? [{ key: 'draft.remove.empty', warns: false } as const] : []),
+  ];
+}
+
+/**
+ * Whether clearing a field that stays asks first: only where an entry of
+ * the user would be lost, as nothing brings it back. A value read from the
+ * PDF goes without a question, as "Restore" brings it back.
+ *
+ * | The field holds                           | Asks                              |
+ * | ----------------------------------------- | --------------------------------- |
+ * | a value read                              | no                                |
+ * | a value the user typed                    | yes                               |
+ * | a value typed where one was read          | yes: restoring brings back what   |
+ * |                                           | was read, not what was typed      |
+ */
+export function clearingAsks(slot: DraftSlot): boolean {
+  return slot.entries.some((entry) => entry.origin === 'user');
+}
+
+/**
+ * What is said before a field is cleared, in the order it is said.
+ *
+ * | The field                                 | Said                              |
+ * | ----------------------------------------- | --------------------------------- |
+ * | any that asks                             | that the entry is lost and the    |
+ * |                                           | field stays                       |
+ * | a value was read there                    | that "Restore" brings back the    |
+ * |                                           | original value                    |
+ * | nothing was read there (`read` empty)     | nothing more                      |
+ */
+export function clearingNotes(slot: DraftSlot): RemovalNote[] {
+  return [
+    { key: 'draft.clear.lost', warns: false },
+    ...(wasRead(slot) ? [{ key: 'draft.clear.restorable', warns: false } as const] : []),
   ];
 }

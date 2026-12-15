@@ -4,14 +4,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   // The question before something is deleted from a draft, a field or an
-  // occurrence: what is said about it, the values that go, and the two
-  // answers. Closing it any other way than by the button that deletes
-  // leaves the draft as it is.
+  // occurrence, or before an entry is cleared from a field that stays
+  // (`confirm` names the button): what is said about it, the values that go,
+  // and the two answers. Closing it any other way than by the button that
+  // deletes or clears leaves the draft as it is.
   //
   // | Done                                   | The question, and its owner     |
   // | -------------------------------------- | ------------------------------- |
   // | a question is given                    | shown                           |
-  // | the button that deletes                | gone; the owner is told to delete it |
+  // | the button that deletes or clears      | gone; the owner is told to do it |
   // | the button that cancels, Escape, the × | gone; nothing else              |
   // | the owner takes the question away      | gone                            |
   import type { DeleteQuestion } from '#lib/draft/questions.ts';
@@ -70,7 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }
       }}
     >
-      {i18n.t('draft.discard.confirm')}
+      {asked?.confirm ?? ''}
     </Button>
   {/snippet}
 </Dialog>

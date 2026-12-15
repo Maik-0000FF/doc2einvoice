@@ -32,6 +32,7 @@ import {
   takeOverOf,
   takes,
   valueOriginOf,
+  wasRead,
   WHOLE_DRAFT,
   withoutProblem,
   withoutRefusals,
@@ -85,6 +86,7 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     hints: [],
     offered: false,
     demandedBy: [],
+    removal: 'deletes',
     ...part,
   };
 }
@@ -375,11 +377,17 @@ describe('takeOverOf', () => {
   });
 });
 
-// The tables of restorable and removable (slots.ts), row by row.
-describe('restorable and removable', () => {
+// The tables of restorable, wasRead and removable (slots.ts), row by row.
+describe('restorable, wasRead and removable', () => {
   it('restores only where something was read', () => {
     expect(restorable(slot({ read: [entry({})] }))).toBe(true);
     expect(restorable(slot({ read: null }))).toBe(false);
+  });
+
+  it('counts a value as read only where one stood before the change', () => {
+    expect(wasRead(slot({ read: null }))).toBe(false);
+    expect(wasRead(slot({ read: [] }))).toBe(false);
+    expect(wasRead(slot({ read: [entry({})] }))).toBe(true);
   });
 
   it('deletes a place with a value, or an empty one the user added', () => {

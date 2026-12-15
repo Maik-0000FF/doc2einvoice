@@ -56,7 +56,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PROBLEM_MARK,
     searchedRows,
   } from '#lib/draft/outline.ts';
-  import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
+  import {
+    clearingAsks,
+    clearingNotes,
+    type DeleteQuestion as Question,
+    removalNotes,
+  } from '#lib/draft/questions.ts';
   import {
     type FormSection,
     formSections,
@@ -193,6 +198,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Funnel from '@lucide/svelte/icons/funnel';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import FunnelX from '@lucide/svelte/icons/funnel-x';
+  import Eraser from '@lucide/svelte/icons/eraser';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Trash from '@lucide/svelte/icons/trash';
 
@@ -1071,6 +1077,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         names: {
           discard: i18n.t('draft.outline.discard'),
           remove: i18n.t('draft.outline.remove'),
+          clear: i18n.t('draft.outline.clear'),
           restore: i18n.t('draft.outline.restore'),
           nothing: i18n.t('app.addEmptyHint'),
         },
@@ -1097,6 +1104,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'remove':
         if (target.kind === 'field') {
           askToRemove(target.slot, true);
+        }
+        return;
+      case 'clear':
+        if (target.kind === 'field') {
+          clear(target.slot, true);
         }
         return;
       case 'restore':
@@ -1232,6 +1244,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = {
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
+      confirm: i18n.t('draft.discard.confirm'),
       notes: [
         {
           text: i18n.t(facts.length === 0 ? 'draft.discard.empty' : 'draft.discard.text'),
@@ -1259,11 +1272,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
+      confirm: i18n.t('draft.discard.confirm'),
       notes: removalNotes(slot, demanded(slot)).map((note) => ({
         text: i18n.t(note.key, { profile }),
         warns: note.warns,
       })),
       facts: slot.entries.length === 0 ? [] : [factOf(slot, name)],
+      key: keyOf(slot),
+      send: () =>
+        removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
+      inOutline,
+    };
+  }
+
+  // Clears a field that stays once its value goes (`removal`): at once where
+  // what goes can be brought back, else after a question that says what is
+  // lost (`clearingAsks`, `clearingNotes`).
+  function clear(slot: DraftSlot, inOutline = false): void {
+    if (draft === undefined) {
+      return;
+    }
+    if (!clearingAsks(slot)) {
+      void changeAt(slot, removeDraftValue);
+      return;
+    }
+    const sentFor = draft.id;
+    const name = nameOf(slot);
+    asked = {
+      draft: sentFor,
+      title: i18n.t('draft.clear.title', { term: name }),
+      confirm: i18n.t('draft.clear.confirm'),
+      notes: clearingNotes(slot).map((note) => ({ text: i18n.t(note.key), warns: note.warns })),
+      facts: [factOf(slot, name)],
       key: keyOf(slot),
       send: () =>
         removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
@@ -2184,11 +2224,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : i18n.t('draft.candidate.onPage', { value, origin, page });
   }
 
-  // What the button of a field that deletes does, said at it: it deletes the
-  // field and asks first. Where a rule of the profile demands the value, the
-  // hint says so first: it is what should stay.
+  // What the button of a field that deletes or clears does, said at it: it
+  // deletes the field and asks first, or empties a field that stays
+  // (`removal`). Where a rule of the profile demands the value, the hint
+  // says so first: it is what should stay.
   function removeHint(slot: DraftSlot): string {
-    const does = i18n.t('draft.hint.remove');
+    const does = i18n.t(slot.removal === 'clears' ? 'draft.hint.clear' : 'draft.hint.remove');
     return draft !== undefined && demanded(slot)
       ? i18n.t('draft.hint.removeRequired', {
           profile: i18n.t(PROFILE_KEYS[draft.profile]),
@@ -2379,15 +2420,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
         void changeAt(slot, restoreDraftValue);
       }}
     />
-    <Button
-      icon={Trash}
-      disabled={!removable(slot)}
-      hint={removeHint(slot)}
-      label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
-      onclick={() => {
-        askToRemove(slot);
-      }}
-    />
+    {#if slot.removal === 'clears'}
+      <Button
+        icon={Eraser}
+        hint={removeHint(slot)}
+        label={i18n.t('draft.action.clear.label', { term: termOf(slot) })}
+        onclick={() => {
+          clear(slot);
+        }}
+      />
+    {:else}
+      <Button
+        icon={Trash}
+        disabled={!removable(slot)}
+        hint={removeHint(slot)}
+        label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
+        onclick={() => {
+          askToRemove(slot);
+        }}
+      />
+    {/if}
   </div>
 {/snippet}
 

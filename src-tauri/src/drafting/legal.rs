@@ -14,18 +14,19 @@
 //! no law, or against one the program does not hold, is asked for nothing
 //! here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
     COUNTRY_CODES, Entry, PLACE_TABLE_COUNTRIES, amount_value, bt, group_chain, term_by_number,
 };
 use doc2einvoice_validation::{
     CATEGORY_SCOPES, LegalDuty, PREPAYMENT_INVOICE_TYPE, Relief, SMALL_AMOUNT_CURRENCY,
-    SMALL_AMOUNT_EXCLUDED_CATEGORIES, SMALL_AMOUNT_LIMIT, SMALL_BUSINESS_PHRASES, Subject, TaxLaw,
-    tax_law_of,
+    SMALL_AMOUNT_EXCLUDED_CATEGORIES, SMALL_AMOUNT_LIMIT, SMALL_BUSINESS_PHRASES, Subject,
+    TAX_LAWS, TaxLaw, tax_law_of,
 };
 use rust_decimal::Decimal;
 
+use super::demands::{given_places, without};
 use super::edit::Slot;
 
 /// The terms of an address the form always offers a field for, at the
@@ -592,6 +593,43 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
         || country_code(country).map_or(LawCheck::NotACountry, LawCheck::NotHeld),
         LawCheck::Checked,
     )
+}
+
+/// The places holding a value at which the tax law would demand a value
+/// once the values there are removed. The law is judged anew on the draft
+/// without them, as they may decide which law holds (the seller's VAT
+/// identifier names a country) or whether a relief does; only a place some
+/// law names as its subject is judged, as no other can be demanded by one.
+///
+/// | The place holding a value                          | Demanded once cleared        |
+/// |----------------------------------------------------|------------------------------|
+/// | the seller's city, seller in Germany               | yes                          |
+/// | the seller's VAT identifier, seller in Germany     | yes                          |
+/// | the same, the tax number given                     | no: it meets the provision   |
+/// | the seller's VAT identifier, no country but its    | no: without it no country is |
+/// | own prefix                                         | found, no law checked        |
+/// | the seller's city, no law checked                  | no                           |
+/// | the buyer reference, named by no law               | no                           |
+#[must_use]
+pub fn demanded_by_law_once_cleared(entries: &[Entry], choice: TaxLawChoice) -> BTreeSet<Slot> {
+    let named: BTreeSet<u16> = TAX_LAWS
+        .iter()
+        .flat_map(|law| law.duties)
+        .filter_map(|duty| match duty.subject {
+            Subject::Term(term) => Some(term),
+            Subject::Group(_) => None,
+        })
+        .collect();
+    given_places(entries)
+        .into_iter()
+        .filter(|place| named.contains(&place.term))
+        .filter(|place| {
+            let rest = without(entries, place);
+            legal_places(&rest, law_check(choice, &detected(&rest)))
+                .iter()
+                .any(|legal| legal.slot == *place)
+        })
+        .collect()
 }
 
 /// The places at which the law checked demands a value and none is given,

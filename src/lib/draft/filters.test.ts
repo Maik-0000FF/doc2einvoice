@@ -43,6 +43,7 @@ function slot(number: number, part: Partial<DraftSlot> = {}): DraftSlot {
     hints: [],
     offered: false,
     demandedBy: [],
+    removal: 'deletes',
     ...part,
   };
 }
