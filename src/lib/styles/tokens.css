@@ -99,6 +99,10 @@
   --disabled-opacity: 0.5;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  /* How far a focus ring reaches beyond its control: the room an area that
+     scrolls keeps at its edges, so that the ring of a control there is not
+     cut. */
+  --focus-ring-reach: calc(var(--focus-ring-width) + var(--focus-ring-offset));
   /* The corners, as the model rounds them: controls 6, a ring around a
      control 8, dialogs, tiles and framed lists 10. */
   --radius-xs: 2px;
@@ -166,6 +170,16 @@
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
 
   --dialog-width: 40rem;
+  /* A dialog of text that shows tables (the about dialog): as wide as its
+     widest table without wrapping, with the padding of the dialog. Measured
+     with the content of 2026-12-15: the publications under German headings,
+     804 px in Chromium and WebKit, 870 px with the padding, rounded up to a
+     whole rem. */
+  --dialog-width-wide: 55rem;
+  /* The longest line of running text that still reads well: 45 to 75
+     characters, after the common rule of typography. Text in a wide dialog
+     keeps to it, while its tables take the whole width. */
+  --text-measure: 75ch;
 
   /* The edges of a dialog that is dragged larger: how far in from the border
      the pointer finds an edge, and how long a corner is along each side. */

@@ -108,6 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   title={i18n.t('about.title', { name: info.name })}
   subtitle={i18n.t('about.version', { version: info.version })}
   closeLabel={i18n.t('about.close')}
+  wide
 >
   <Note>{formatLegalNotice(info)}</Note>
 
