@@ -7,7 +7,7 @@
   "BT-7": "The day VAT becomes chargeable, where it differs from the invoice date, usually the day of delivery or of the service. It is given either as a date or as a code, never both.",
   "BT-8": "What the day VAT becomes chargeable is measured by, where it is not yet known when the invoice is issued: the invoice date, the day of delivery or the day of payment.",
   "BT-9": "The day by which the amount due is to be paid.",
-  "BT-10": "A reference the buyer asks for so that the invoice reaches the right place, such as a department, a contact person or, for a German public authority, its Leitweg-ID.",
+  "BT-10": "An identifier the buyer gives beforehand, such as in the order or the contract. It makes the invoice reach the right place there, such as a department or a contact person. For a German public authority it is its Leitweg-ID. Where none was given, ask the buyer.",
   "BT-11": "The identifier of the project the invoice is for.",
   "BT-12": "The identifier of the contract the invoice is based on.",
   "BT-13": "The number under which the buyer keeps the order.",

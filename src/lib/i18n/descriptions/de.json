@@ -7,7 +7,7 @@
   "BT-7": "Der für die Umsatzsteuer maßgebliche Tag, wenn er vom Rechnungsdatum abweicht, meist der Tag der Lieferung oder Leistung. Er steht entweder als Datum oder als Code, nie beides.",
   "BT-8": "Woran sich der für die Umsatzsteuer maßgebliche Tag bemisst, wenn er beim Ausstellen noch nicht feststeht: am Rechnungsdatum, am Tag der Lieferung oder am Tag der Zahlung.",
   "BT-9": "Der Tag, bis zu dem der fällige Betrag zu zahlen ist.",
-  "BT-10": "Eine Angabe, die der Käufer vorgibt, damit die Rechnung bei ihm an die richtige Stelle gelangt, etwa eine Abteilung, ein Ansprechpartner oder bei deutschen Behörden die Leitweg-ID.",
+  "BT-10": "Eine Kennung, die der Käufer vorab mitteilt, etwa in der Bestellung oder im Vertrag. Sie sorgt dafür, dass die Rechnung bei ihm an die richtige Stelle gelangt, zum Beispiel an eine Abteilung oder einen Ansprechpartner. Bei deutschen Behörden ist es die Leitweg-ID. Liegt keine vor, beim Käufer erfragen.",
   "BT-11": "Die Kennung des Projekts, für das abgerechnet wird.",
   "BT-12": "Die Kennung des Vertrags, auf dem die Rechnung beruht.",
   "BT-13": "Die Nummer, unter der der Käufer seine Bestellung führt.",
