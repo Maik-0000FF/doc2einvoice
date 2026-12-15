@@ -782,7 +782,7 @@ describe('a field whose value is missing or wrong', () => {
       requirement: 'required',
     });
 
-    expect(notes).toBe(i18n.t('draft.field.missing'));
+    expect(notes).toBe(i18n.t('draft.problemKind.missing'));
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
   });
@@ -801,6 +801,31 @@ describe('a field whose value is missing or wrong', () => {
 
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-danger'));
+  });
+});
+
+describe('the menu of the problems in the status bar', () => {
+  it('leads through the section of a problem to its field', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const missing: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [missing] },
+    });
+    await openDraft();
+    const problems = document.querySelector<HTMLButtonElement>(
+      '.status-bar__items--end button[aria-haspopup="menu"]',
+    );
+    if (problems === null) {
+      throw new Error('no menu of problems');
+    }
+
+    await userEvent.click(problems);
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement?.closest('.field')).not.toBeNull();
   });
 });
 
