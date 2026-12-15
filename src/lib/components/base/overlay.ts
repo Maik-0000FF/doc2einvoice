@@ -258,6 +258,20 @@ function seenAlong(start: number, length: number, from: number, extent: number):
  * stands in the window itself (position: fixed), as the box of an overlay
  * does: what lies around that one does not cut off what is in it, as the
  * entry of a submenu in a menu over the status bar.
+ *
+ * | Above the element                                | Areas that cut     |
+ * | ------------------------------------------------ | ------------------ |
+ * | none that hides what reaches past it             | none               |
+ * | an area that scrolls                             | that one           |
+ * | an area that scrolls within one that does        | both               |
+ * | a box in the window (fixed) that scrolls, inside | that box alone     |
+ * | an area that hides what reaches past it          |                    |
+ * | a box in the window that does not scroll, inside | none               |
+ * | an area that scrolls                             |                    |
+ *
+ * An element above that sets transform, filter or contain makes itself the
+ * frame a fixed box stands in, and would cut it off after all; no element
+ * around an overlay does (Overlay.svelte), so it is left out by decision.
  */
 export function clipsAround(element: Element): ScreenBox[] {
   const clips: ScreenBox[] = [];
