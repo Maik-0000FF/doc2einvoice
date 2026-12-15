@@ -115,11 +115,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   aria-labelledby="{id}-name"
 >
   <div class="field__head">
-    <label class="field__name" id="{id}-name" for={id}>
-      {name}{#if required}<span class="field__required" aria-hidden="true">
-          {REQUIRED_MARK}
-        </span>{/if}
-    </label>
+    <!-- One line, so that no space comes between the name and the asterisk
+         other than its margin. -->
+    <!-- prettier-ignore -->
+    <label class="field__name" id="{id}-name" for={id}>{name}{#if required}<span class="field__required" aria-hidden="true">{REQUIRED_MARK}</span>{/if}</label>
     {#if help !== undefined}
       <FieldHelp
         bind:this={helpOf}
