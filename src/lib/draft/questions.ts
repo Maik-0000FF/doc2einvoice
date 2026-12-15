@@ -10,6 +10,8 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 
+import { wasRead } from './slots.ts';
+
 /** A question before deleting: what it says, what goes, and the change that deletes. */
 export interface DeleteQuestion {
   /** The draft the question was asked for: it is answered for no other. */
@@ -51,8 +53,7 @@ export interface RemovalNote {
  */
 export function removalNotes(slot: DraftSlot, demanded: boolean): RemovalNote[] {
   const typed = slot.entries.some((entry) => entry.origin === 'user');
-  const read =
-    slot.entries.some((entry) => entry.origin !== 'user') || (slot.read ?? []).length > 0;
+  const read = slot.entries.some((entry) => entry.origin !== 'user') || wasRead(slot);
   return [
     ...(demanded ? [{ key: 'draft.remove.required', warns: true } as const] : []),
     ...(read && slot.settable ? [{ key: 'draft.remove.kept', warns: false } as const] : []),
@@ -92,8 +93,6 @@ export function clearingAsks(slot: DraftSlot): boolean {
 export function clearingNotes(slot: DraftSlot): RemovalNote[] {
   return [
     { key: 'draft.clear.lost', warns: false },
-    ...((slot.read ?? []).length > 0
-      ? [{ key: 'draft.clear.restorable', warns: false } as const]
-      : []),
+    ...(wasRead(slot) ? [{ key: 'draft.clear.restorable', warns: false } as const] : []),
   ];
 }
