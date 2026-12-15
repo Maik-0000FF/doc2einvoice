@@ -2405,82 +2405,80 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     await readNext();
   }
 
-  // | Place                                         | Named as | Note of the law                    |
-  // | --------------------------------------------- | -------- | ---------------------------------- |
-  // | offered, nothing asks for it                  | empty    | none                               |
-  // | offered, a provision asks for it              | missing  | its provision, once                |
-  // | a provision asks for it, another value will do | missing | its provision, and what will do    |
-  it('shows an offered field nothing asks for as empty, without a note', async () => {
+  /** The text of the help of the field, opened. */
+  function helpText(): string {
+    target.querySelector<HTMLButtonElement>('.field button[aria-label^="Help on"]')?.click();
+    flushSync();
+    return document.body.textContent;
+  }
+  const MISSING = (): string => i18n.t('draft.field.missing');
+
+  // | Place                                       | Note below it          | Help                  |
+  // | ------------------------------------------- | ---------------------- | --------------------- |
+  // | offered, nothing asks for it                | none, nothing in head  | no provision          |
+  // | a provision asks for it                     | "Missing", once        | its provision         |
+  // | another value will do                       | as above               | and what will do      |
+  // | two provisions                              | as above               | both, what will do    |
+  // |                                             |                        | once                  |
+  it('says nothing of an offered field nothing asks for', async () => {
     await drawWith(CITY);
-    const text = target.textContent;
-    expect(text).toContain(i18n.t('draft.origin.empty'));
-    expect(text).not.toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
-    expect(text).not.toContain(i18n.t('draft.problem.missing'));
+    expect(target.querySelector('.field__meta')).toBeNull();
+    expect(target.textContent).not.toContain(MISSING());
   });
 
-  it('names the provision at a field the law asks for, once', async () => {
+  it('says shortly and at once that a value the law asks for is missing', async () => {
+    const law = { source: PROVISION, or: [] };
     await drawWith({
       ...CITY,
-      demandedBy: [{ source: PROVISION, or: [] }],
+      demandedBy: [law],
+      requiredByLaw: [law],
+      requirement: 'required',
       problems: ['missingByLaw'],
     });
-    const text = target.textContent;
-    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
-    expect(text).toContain(i18n.t('draft.origin.missing'));
-    // Nothing else will do for the city, so nothing is offered instead.
-    expect(text).not.toContain(i18n.t('draft.duty.or', { others: '' }).split(':')[0] ?? '');
-    // The law names the value; the profile does not count it as a problem.
-    expect(text).not.toContain(i18n.t('draft.problem.missing'));
-    // The note of the provision says that the value is missing; the problem
-    // of the law is not said again beside it.
-    expect(text).not.toContain(i18n.t('draft.problem.missingByLaw'));
+    const notes = [...target.querySelectorAll('.field__notes p')].map((each) => each.textContent);
+    expect(notes).toEqual([MISSING()]);
+    expect(target.querySelector('.field__meta')).toBeNull();
+    expect(helpText()).toContain(i18n.t('draft.duty.byLaw', { source: PROVISION }));
   });
 
-  it('says once that a value is missing where the profile and the law both ask for it', async () => {
-    await drawWith({
-      ...CITY,
-      demandedBy: [{ source: PROVISION, or: [] }],
-      problems: ['missing'],
-    });
-    const text = target.textContent;
-    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
-    expect(text).not.toContain(i18n.t('draft.problem.missing'));
-  });
-
-  it('names what will do instead of the value the law asks for', async () => {
+  it('names in the help what will do instead of the value the law asks for', async () => {
     const source = '§ 14 Abs. 4 Satz 1 Nr. 6 UStG';
+    const law = { source, or: ['BT-32', 'BG-14'] };
     await drawWith({
       ...CITY,
       number: 72,
       term: { identifier: 'BT-72', dataType: 'date' },
       path: [],
       offered: false,
-      demandedBy: [{ source, or: ['BT-32', 'BG-14'] }],
+      demandedBy: [law],
+      requiredByLaw: [law],
+      requirement: 'required',
     });
     const others = i18n.either([
       `${i18n.termName('BT-32')} (BT-32)`,
       `${i18n.groupName('BG-14')} (BG-14)`,
     ]);
-    expect(target.textContent).toContain(
-      `${i18n.t('draft.field.demandedByLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
+    expect(helpText()).toContain(
+      `${i18n.t('draft.duty.byLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
     );
   });
 
-  it('says once that a value is missing where two provisions ask for it', async () => {
+  it('names two provisions in the help together, and what will do once', async () => {
     const first = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
     const second = '§ 14 Abs. 4 Satz 1 Nr. 2 UStG';
+    const laws = [
+      { source: first, or: ['BT-32'] },
+      { source: second, or: ['BT-32'] },
+    ];
     await drawWith({
       ...CITY,
-      demandedBy: [
-        { source: first, or: ['BT-32'] },
-        { source: second, or: ['BT-32'] },
-      ],
+      demandedBy: laws,
+      requiredByLaw: laws,
+      requirement: 'required',
       problems: ['missingByLaw'],
     });
-    const text = target.textContent;
-    expect(text).toContain(
-      i18n.t('draft.field.demandedByLaw', { source: i18n.together([first, second]) }),
-    );
+    const text = helpText();
+    expect(text).toContain(i18n.t('draft.duty.byLaw', { source: i18n.together([first, second]) }));
     const others = i18n.either([`${i18n.termName('BT-32')} (BT-32)`]);
     expect(text.split(i18n.t('draft.duty.or', { others })).length).toBe(2);
   });

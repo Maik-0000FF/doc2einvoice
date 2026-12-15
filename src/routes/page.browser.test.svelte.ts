@@ -751,6 +751,59 @@ describe('the values read beside a field', () => {
   });
 });
 
+describe('a field whose value is missing or wrong', () => {
+  /** The colour a token stands for in this window, as the browser computes it. */
+  function colorOf(token: string): string {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${token})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }
+
+  /** Opens a draft of one place and gives its field and the notes below it. */
+  async function drawn(slot: DraftSlot): Promise<{ field: HTMLInputElement; notes: string }> {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [slot] } });
+    await openDraft();
+    const field = document.querySelector<HTMLInputElement>('.field input[type="text"]');
+    if (field === null) {
+      throw new Error('no field');
+    }
+    const notes = field.closest('.field')?.querySelector('.field__notes')?.textContent.trim() ?? '';
+    return { field, notes };
+  }
+
+  it('says that a required value is missing at once, framed in the colour of warning', async () => {
+    const { field, notes } = await drawn({
+      ...SLOT,
+      problems: ['missing'],
+      requirement: 'required',
+    });
+
+    expect(notes).toBe(i18n.t('draft.field.missing'));
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+  });
+
+  it('frames a wrong value in the colour of danger', async () => {
+    const typed = {
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text: 'x',
+      scheme: null,
+      origin: 'user' as const,
+      location: null,
+    };
+    const { field } = await drawn({ ...SLOT, entries: [typed], problems: ['notADate'] });
+
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-danger'));
+  });
+});
+
 describe('the view of each tab', () => {
   it('keeps where a tab was scrolled to while another is shown', async () => {
     toOpen.push(

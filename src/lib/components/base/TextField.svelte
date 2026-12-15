@@ -133,6 +133,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     say,
     disabled = false,
     required = false,
+    problem,
     show = (shown: string): string => shown,
     read = (typed: string): { value: string } => ({ value: typed }),
     onrefuse,
@@ -167,6 +168,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * own, so no `required` attribute is set.
      */
     required?: boolean;
+    /**
+     * How the value is wrong or missing, as its owner says below the field:
+     * its frame shows it in the colour of that tone (states.css), and
+     * assistive technology hears that it is invalid. None for a sound value.
+     */
+    problem?: 'warning' | 'danger' | undefined;
     /**
      * How the value of the owner is shown, as the user reads it; the value
      * itself if not given.
@@ -446,6 +453,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     aria-label={id === undefined ? label : undefined}
     aria-describedby={describedBy}
     aria-required={required ? true : undefined}
+    aria-invalid={problem === undefined ? undefined : true}
+    data-problem={problem}
     {placeholder}
     value={text}
     {...NO_SYSTEM_TEXT_HELP}
