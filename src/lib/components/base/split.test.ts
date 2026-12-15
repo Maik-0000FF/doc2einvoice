@@ -88,7 +88,6 @@ describe('shareOfKey', () => {
   });
 });
 
-// The table of paneFits (split.ts), row by row.
 /** A span of a width, with the least widths of its sides. */
 const spanOf = (width: number, minFirst: number, minSecond: number): SplitSpan => ({
   left: 0,
@@ -127,6 +126,7 @@ describe('shareKeeping', () => {
   });
 });
 
+// The table of paneFits (split.ts), row by row.
 describe('paneFits', () => {
   it.each<[number, number, boolean]>([
     [1000, 600, true],

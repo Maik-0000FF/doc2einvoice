@@ -355,11 +355,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // width the form keeps is measured when the move begins and forgotten once
   // the line is set, which keeps the share of the PDF it came to.
   //
-  // | The outline        | PDF shown, above its least | PDF at its least | PDF hidden |
-  // | ------------------ | -------------------------- | ---------------- | ---------- |
+  // | The outline        | PDF shown, above its least | PDF at its least  | PDF hidden        |
+  // | ------------------ | -------------------------- | ----------------- | ----------------- |
   // | made wider         | the PDF narrower           | the form narrower | the form narrower |
-  // | made narrower      | the PDF wider              | the PDF wider    | the form wider |
-  // | the window resized | both keep their shares     | the same         | the same   |
+  // | made narrower      | the PDF wider              | the PDF wider     | the form wider    |
+  // | the window resized | both keep their shares     | the same          | the same          |
   let formKept: number | undefined;
 
   // Where the PDF and the form stand, in pixels, with the line of the
