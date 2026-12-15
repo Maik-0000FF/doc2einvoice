@@ -268,6 +268,7 @@ mod tests {
             entry(bt::INVOICE_LINE_NET_AMOUNT, &line, "100.00"),
             entry(bt::ITEM_NET_PRICE, &line, "50"),
             entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &line, "S"),
+            entry(bt::INVOICED_ITEM_VAT_RATE, &line, "19"),
             entry(bt::ITEM_NAME, &line, "Sample Item"),
         ]
     }

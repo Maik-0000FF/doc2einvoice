@@ -831,6 +831,28 @@ mod tests {
             .collect()
     }
 
+    /// A line demands its VAT rate where its category asks for one (BR-S-05
+    /// and the like), and none where it is not subject to VAT (BR-O-05
+    /// forbids one).
+    #[test]
+    fn a_line_demands_its_vat_rate_by_its_category() {
+        let rate_lacks = |code: &str, rate: Option<&str>| {
+            let mut entries = vec![coded(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, code, line(0))];
+            if let Some(rate) = rate {
+                entries.push(coded(bt::INVOICED_ITEM_VAT_RATE, rate, line(0)));
+            }
+            demanded_places(&entries, Profile::En16931).contains(&Slot {
+                term: bt::INVOICED_ITEM_VAT_RATE,
+                within: line(0),
+            })
+        };
+        for code in ["S", "Z", "E", "AE", "K", "G", "L", "M"] {
+            assert!(rate_lacks(code, None), "{code}");
+        }
+        assert!(!rate_lacks("S", Some("19")));
+        assert!(!rate_lacks("O", None));
+    }
+
     // The table of demanded_once_cleared, row by row.
     #[test]
     fn a_place_demanded_once_cleared_is_named_as_its_table_says() {
