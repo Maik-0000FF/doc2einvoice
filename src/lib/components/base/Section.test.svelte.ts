@@ -15,9 +15,9 @@
 // | given a help, the heading clicked  | closed and open as without a help   |
 // | given none                         | no mark, and no place kept for it   |
 // | given none, keeping the place      | no mark, its place kept free        |
-// | given what can be added            | a menu that adds it, before the     |
-// |                                    | button that discards; none keeps    |
-// |                                    | its place where asked               |
+// | given what can be added            | a menu that adds it, at the end,    |
+// |                                    | after the button that discards;     |
+// |                                    | none keeps its place where asked    |
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -143,7 +143,7 @@ describe('Section', () => {
     expect(pressed).toBe(1);
   });
 
-  it('offers what can be added by a menu at its heading, before the button that discards it', () => {
+  it('offers what can be added by a menu at its heading, after the button that discards it', () => {
     const drawn = (props: Record<string, unknown>): void => {
       target = document.createElement('div');
       document.body.append(target);
@@ -178,8 +178,8 @@ describe('Section', () => {
       ...target.querySelectorAll('.section__head > * button, .section__head > button'),
     ];
     expect(buttons.map((button) => button.getAttribute('aria-label')).slice(-2)).toEqual([
-      'Add to Theme',
       'Discard Theme',
+      'Add to Theme',
     ]);
     menu()?.click();
     flushSync();

@@ -102,10 +102,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     current?: boolean;
     /**
-     * What can be added to the section, offered by a menu at the end of its
-     * heading, beside the heading and not in it, before the button that
-     * discards it: adding is done more often than discarding, which stands
-     * last. It offers what "Add" offers there.
+     * What can be added to the section, offered by a menu at the very end of
+     * its heading, beside the heading and not in it, after the button that
+     * discards it, so that it ends every heading at the same edge. It offers
+     * what "Add" offers there.
      */
     add?:
       | {
@@ -122,9 +122,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     keepsAddPlace?: boolean;
     /**
-     * The section can be discarded whole: a button at the end of its
-     * heading does it, beside the heading and not in it, as the mark of a
-     * help stands. It is the button that removes the value of a field, so
+     * The section can be discarded whole: a button beside its heading does
+     * it, not in it, as the mark of a help stands, and before the menu that
+     * adds to it. It is the button that removes the value of a field, so
      * that removing looks the same wherever it stands; what it removes is
      * the section it stands at.
      */
@@ -289,6 +289,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {:else if keepsHelpPlace}
       <span class="section__help-place"></span>
     {/if}
+    {#if discard !== undefined}
+      <Button icon={Trash} label={discard.label} hint={discard.hint} onclick={discard.onclick} />
+    {:else if keepsDiscardPlace}
+      <span class="section__discard-place"></span>
+    {/if}
     {#if add !== undefined}
       <Menu
         label={add.label}
@@ -300,11 +305,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       />
     {:else if keepsAddPlace}
       <span class="section__add-place"></span>
-    {/if}
-    {#if discard !== undefined}
-      <Button icon={Trash} label={discard.label} hint={discard.hint} onclick={discard.onclick} />
-    {:else if keepsDiscardPlace}
-      <span class="section__discard-place"></span>
     {/if}
   </div>
   <div {id} class="section__content" hidden={!open}>
@@ -328,8 +328,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     outline-offset: var(--section-current-reach);
   }
 
-  /* The heading, the mark of its help, the menu that adds to it and the
-     button that discards it stand as far apart as buttons beside each other. */
+  /* The heading, the mark of its help, the button that discards it and the
+     menu that adds to it stand as far apart as buttons beside each other. */
   .section__head {
     display: flex;
     align-items: center;
