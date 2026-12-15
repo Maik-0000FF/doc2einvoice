@@ -119,9 +119,6 @@ function finish(building: Building): FormSection {
  * | Places (path)                                  | Sections                        |
  * | ---------------------------------------------- | ------------------------------- |
  * | none                                           | the invoice, empty              |
- * | none, filtered                                 | none                            |
- * | BT-27 (BG-4), filtered                         | BG-4: BT-27                     |
- * | BT-1 (none), filtered                          | the invoice: BT-1               |
  * | BT-1 (none)                                    | the invoice: BT-1               |
  * | BT-27 (BG-4), BT-28 (BG-4)                     | invoice; BG-4: BT-27, BT-28     |
  * | BT-27 (BG-4), BT-1 (none), BT-28 (BG-4)        | invoice: BT-1; BG-4: BT-27,     |
@@ -133,6 +130,9 @@ function finish(building: Building): FormSection {
  * | BT-1 with a value and a problem                | the invoice counts 1 value,     |
  * |                                                | 1 problem; a group its own and  |
  * |                                                | those of its sections           |
+ * | none, filtered                                 | none                            |
+ * | BT-27 (BG-4), filtered                         | BG-4: BT-27                     |
+ * | BT-1 (none), filtered                          | the invoice: BT-1               |
  */
 export function formSections(slots: readonly DraftSlot[], filtered = false): FormSection[] {
   const root: Building = {
