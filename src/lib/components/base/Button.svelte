@@ -32,7 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Tooltip from './Tooltip.svelte';
 
   import type { IconDrawing } from './icon.ts';
-  import type { ColorToken } from './origin.ts';
+  import type { ColorToken } from '#lib/styles/theme.ts';
 
   const {
     children,
@@ -103,9 +103,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     badge?: number | undefined;
     /**
-     * The colour of its icon and text, a token of the style, where the colour
-     * says what the button stands for, as the origin of the values a menu of
-     * the status bar leads to; the theme's text colour without it.
+     * The colour of its icon and text at rest, a token of the style, where
+     * the colour says what the button stands for, as the origin of the
+     * values a menu of the status bar leads to; the theme's text colour
+     * without it. On, pressed or open, the button takes the ink of those
+     * states (states.css).
      */
     color?: ColorToken | undefined;
     onclick?: () => void;
@@ -125,7 +127,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet control(describedBy: string | undefined)}
   <button
     class="control-button control-button--{emphasis}"
-    style:color
+    style:--control-ink={color}
     data-control="surface"
     data-on={on ? 'true' : undefined}
     class:control-button--icon={children === undefined}

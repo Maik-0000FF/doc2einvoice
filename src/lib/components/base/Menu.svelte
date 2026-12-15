@@ -67,7 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
-  import type { ColorToken } from './origin.ts';
+  import type { ColorToken } from '#lib/styles/theme.ts';
   import { backInPlace, type Closing } from './overlay.ts';
   import {
     itemsOf,
@@ -248,6 +248,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       then();
     }, pause);
   }
+
+  // A pause still running when the menu goes from the page, as with a
+  // draft closed meanwhile, ends with it.
+  $effect(() => () => {
+    wait();
+  });
 
   // The pointer comes onto an entry of the menu.
   function pointedAt(position: number): void {

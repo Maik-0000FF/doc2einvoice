@@ -19,11 +19,9 @@ import ScanText from '@lucide/svelte/icons/scan-text';
 import Sigma from '@lucide/svelte/icons/sigma';
 
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import type { ColorToken } from '#lib/styles/theme.ts';
 
 import type { IconDrawing } from './icon.ts';
-
-/** A colour of the style, named by its token: what a mark may be drawn in. */
-export type ColorToken = `var(--color-${string})`;
 
 /** How a mark of an origin is drawn: its icon, and the colour of icon and text. */
 export interface OriginLook {

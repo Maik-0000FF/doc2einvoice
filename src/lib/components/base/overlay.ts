@@ -254,12 +254,15 @@ function seenAlong(start: number, length: number, from: number, extent: number):
 /**
  * The inner boxes of the areas around an element that cut off what reaches
  * past them: every element above it whose overflow is not visible, as an
- * area that scrolls, without its border and its bars.
+ * area that scrolls, without its border and its bars, up to the first that
+ * stands in the window itself (position: fixed), as the box of an overlay
+ * does: what lies around that one does not cut off what is in it, as the
+ * entry of a submenu in a menu over the status bar.
  */
 export function clipsAround(element: Element): ScreenBox[] {
   const clips: ScreenBox[] = [];
   for (let at = element.parentElement; at !== null; at = at.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(at);
+    const { overflowX, overflowY, position } = getComputedStyle(at);
     if (overflowX !== 'visible' || overflowY !== 'visible') {
       // Only what lies within its border and beside its bar is seen.
       const box = at.getBoundingClientRect();
@@ -269,6 +272,9 @@ export function clipsAround(element: Element): ScreenBox[] {
         width: at.clientWidth,
         height: at.clientHeight,
       });
+    }
+    if (position === 'fixed') {
+      break;
     }
   }
   return clips;

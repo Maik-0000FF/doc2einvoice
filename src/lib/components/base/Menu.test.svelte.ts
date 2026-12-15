@@ -25,6 +25,7 @@
 // |                                       | pointer reaches it first               |
 // | its section goes while it is open     | it closes, focus back in the menu      |
 // | a submenu with nothing to choose      | its entry disabled, it does not open   |
+// | the menu goes while a pause runs      | the pause ends with it                 |
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -669,6 +670,20 @@ describe('Menu with submenus', () => {
     flushSync();
     expect(submenu()).toBeNull();
     expect(place.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('lets no pause run on once the menu is gone', () => {
+    button()?.click();
+    flushSync();
+    // Timers of other parts of the page may run; the pause is one more.
+    const others = vi.getTimerCount();
+    seller()?.dispatchEvent(new PointerEvent('pointerenter'));
+    expect(vi.getTimerCount()).toBe(others + 1);
+    if (nested !== undefined) {
+      void unmount(nested);
+      nested = undefined;
+    }
+    expect(vi.getTimerCount()).toBe(others);
   });
 
   it('does not open a submenu with nothing to choose', () => {

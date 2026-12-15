@@ -12,6 +12,11 @@
 // | at the bottom of the window, as in the    | moved up, its bottom in the window |
 // | status bar                                |                                    |
 // | with more entries than the window is high | cut to the window, scrolling       |
+//
+// | A menu given a colour                     | Its button                         |
+// | ----------------------------------------- | ---------------------------------- |
+// | at rest                                   | in that colour                     |
+// | on, as a setting in effect                | in the ink of that state           |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -119,5 +124,52 @@ describe('Menu with a submenu', () => {
 
     expect(submenu().height).toBeLessThanOrEqual(window.innerHeight + SUBPIXEL);
     expect((list?.scrollHeight ?? 0) > (list?.clientHeight ?? 0)).toBe(true);
+  });
+});
+
+describe('Menu with a colour of its own', () => {
+  /** The colour a token stands for in this window, as the browser computes it. */
+  function colorOf(token: string): string {
+    const probe = document.createElement('span');
+    probe.style.color = token;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }
+
+  /** The button of a menu drawn in the colour of an origin, on or not. */
+  async function buttonOf(on: boolean): Promise<HTMLButtonElement> {
+    await page.viewport(WINDOW.width, WINDOW.height);
+    target = document.createElement('div');
+    document.body.append(target);
+    component = mount(Menu, {
+      target,
+      props: {
+        label: 'Read',
+        color: 'var(--color-origin-read)',
+        on,
+        entries: entriesOf(1),
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+    const button = target.querySelector('button');
+    if (button === null) {
+      throw new Error('no button');
+    }
+    return button;
+  }
+
+  it('draws its button in it at rest', async () => {
+    const button = await buttonOf(false);
+
+    expect(getComputedStyle(button).color).toBe(colorOf('var(--color-origin-read)'));
+  });
+
+  it('draws its button in the ink of the state where it is on', async () => {
+    const button = await buttonOf(true);
+
+    expect(getComputedStyle(button).color).toBe(colorOf('var(--color-text)'));
   });
 });
