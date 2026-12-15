@@ -112,7 +112,9 @@ function finish(building: Building): FormSection {
 
 /**
  * The sections of the places of a draft, the first that of the invoice
- * itself, then those of its groups, each with its own.
+ * itself, then those of its groups, each with its own. The invoice is formed
+ * also without a place, so that fields can be added to it, unless a filter
+ * acts: then it goes like any other section left empty.
  *
  * | Places (path)                                  | Sections                        |
  * | ---------------------------------------------- | ------------------------------- |
@@ -128,8 +130,11 @@ function finish(building: Building): FormSection {
  * | BT-1 with a value and a problem                | the invoice counts 1 value,     |
  * |                                                | 1 problem; a group its own and  |
  * |                                                | those of its sections           |
+ * | none, filtered                                 | none                            |
+ * | BT-27 (BG-4), filtered                         | BG-4: BT-27                     |
+ * | BT-1 (none), filtered                          | the invoice: BT-1               |
  */
-export function formSections(slots: readonly DraftSlot[]): FormSection[] {
+export function formSections(slots: readonly DraftSlot[], filtered = false): FormSection[] {
   const root: Building = {
     key: ROOT_KEY,
     step: undefined,
@@ -161,5 +166,7 @@ export function formSections(slots: readonly DraftSlot[]): FormSection[] {
   const { sections, ...invoice } = finish(root);
   // The invoice counts only its own places: its groups are sections beside it.
   const own = finish({ ...root, sections: new Map() });
-  return [{ ...invoice, ...own, depth: 1 }, ...sections];
+  return filtered && own.slots.length === 0
+    ? [...sections]
+    : [{ ...invoice, ...own, depth: 1 }, ...sections];
 }
