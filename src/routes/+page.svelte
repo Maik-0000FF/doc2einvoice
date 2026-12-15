@@ -41,7 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import OpenElsewhereQuestion from '#lib/components/OpenElsewhereQuestion.svelte';
   import type { OpenElsewhereAnswer } from '#lib/ipc/bindings/OpenElsewhereAnswer.ts';
   import Menu from '#lib/components/base/Menu.svelte';
-  import OriginMark from '#lib/components/base/OriginMark.svelte';
+  import { ORIGIN_MARKS } from '#lib/components/base/origin.ts';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
@@ -967,10 +967,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <!-- What saving all came to stands before what the draft shown says,
          whether a draft is shown or not. -->
     <!-- How many values came from where, at the left end of the bar where
-         there are any: they decide nothing, they only tell. -->
+         there are any: they decide nothing, they tell, and each is a menu
+         of the sections with such values that leads to their fields. -->
     {#snippet originCounts()}
       {#each barStatus?.origins ?? [] as each (each.origin)}
-        <OriginMark origin={each.origin} text={each.text} />
+        <Menu
+          label={each.text}
+          icon={ORIGIN_MARKS[each.origin].drawing}
+          color={ORIGIN_MARKS[each.origin].color}
+          size="small"
+          hint={i18n.t('app.originsHint')}
+          entries={each.entries}
+          onchoose={(target: ProblemTarget) => {
+            void shownDraft()?.showProblem(target);
+          }}
+        />
       {/each}
     {/snippet}
     {#if barStatus !== undefined || notice !== undefined}

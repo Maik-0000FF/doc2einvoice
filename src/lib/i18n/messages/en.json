@@ -133,6 +133,7 @@
   "app.problemsWrong": "{count} errors",
   "app.problemsHint": "Lists what still prevents the invoice from being created. Choosing an entry goes to its field or section.",
   "app.hintsHint": "Lists the amounts that differ when recalculated. They do not prevent the invoice from being created. Choosing an entry goes to its field.",
+  "app.originsHint": "Lists the fields with values of this origin, grouped by section. Choosing an entry goes to its field.",
   "app.outline": "Outline",
   "app.outlineHint": "Show or hide the outline of the draft: its sections and fields, to go to one of them",
   "app.outlineNoRoom": "The window is too narrow to show the outline beside the form; it appears once the window is wide enough.",

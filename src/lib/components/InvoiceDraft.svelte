@@ -65,6 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     type FormSection,
     formSections,
+    originSections,
     pathKey,
     sectionsAlong,
     standsWithin,
@@ -169,6 +170,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
+  import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
   import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
@@ -583,6 +585,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and where it stands, such as its line.
   function fieldNameOf(slot: DraftSlot): string {
     return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+  }
+
+  // The menu of an origin in the status bar: a submenu for each section
+  // with values of that origin, named as its heading and counting them, its
+  // entries leading to their fields as those of the problems do.
+  function originEntries(of: InvoiceDraftData, origin: OriginKind): MenuEntry<ProblemTarget>[] {
+    return originSections(of.slots, origin).map(({ section, slots }) => ({
+      kind: 'submenu',
+      label: sectionTitle(section),
+      count: String(slots.length),
+      items: slots.map((slot) => ({
+        kind: 'item',
+        id: { kind: 'field', key: keyOf(slot) },
+        label: fieldNameOf(slot),
+        disabled: false,
+      })),
+    }));
   }
 
   // How the parts of a recalculation are said: amounts and other numbers in
@@ -1518,6 +1537,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 count,
                 origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
               }),
+              entries: originEntries(draft, origin),
             })),
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,

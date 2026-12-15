@@ -3,28 +3,15 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  // The one mark of where a value came from, beside a field and in the
-  // status bar alike: an icon in the colour of its origin, and the text its
-  // owner gives, such as "read" or "12 read". The colour never stands alone:
-  // the icon tells the origins apart without it, and the text names the
-  // origin for everyone, assistive technology among them, which the icon
-  // says nothing to.
-  //
-  // | Origin  | Icon        | Colour                  |
-  // | ------- | ----------- | ----------------------- |
-  // | rule    | scan-text   | `--color-origin-read`   |
-  // | derived | sigma       | `--color-origin-derived` |
-  // | model   | lightbulb   | `--color-origin-model`  |
-  // | user    | keyboard    | `--color-origin-user`   |
-  import Keyboard from '@lucide/svelte/icons/keyboard';
-  import Lightbulb from '@lucide/svelte/icons/lightbulb';
-  import ScanText from '@lucide/svelte/icons/scan-text';
-  import Sigma from '@lucide/svelte/icons/sigma';
-
+  // The one mark of where a value came from beside a field: an icon in the
+  // colour of its origin (origin.ts), and the text its owner gives, such as
+  // "read". The text names the origin for everyone, assistive technology
+  // among them, which the icon says nothing to.
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
   import Icon from './Icon.svelte';
-  import type { IconDrawing, IconSize } from './icon.ts';
+  import type { IconSize } from './icon.ts';
+  import { ORIGIN_MARKS } from './origin.ts';
 
   const {
     origin,
@@ -38,18 +25,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The size of the icon, after the text around it. */
     size?: IconSize;
   } = $props();
-
-  /** The icon of each origin. */
-  const DRAWINGS: Readonly<Record<OriginKind, IconDrawing>> = {
-    rule: ScanText,
-    derived: Sigma,
-    model: Lightbulb,
-    user: Keyboard,
-  };
 </script>
 
-<span class="origin-mark origin-mark--{origin}">
-  <Icon drawing={DRAWINGS[origin]} {size} />
+<span class="origin-mark" style:color={ORIGIN_MARKS[origin].color}>
+  <Icon drawing={ORIGIN_MARKS[origin].drawing} {size} />
   {#if text !== undefined}
     <span class="origin-mark__text">{text}</span>
   {/if}
@@ -60,21 +39,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
-  }
-
-  .origin-mark--rule {
-    color: var(--color-origin-read);
-  }
-
-  .origin-mark--derived {
-    color: var(--color-origin-derived);
-  }
-
-  .origin-mark--model {
-    color: var(--color-origin-model);
-  }
-
-  .origin-mark--user {
-    color: var(--color-origin-user);
   }
 </style>

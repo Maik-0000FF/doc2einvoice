@@ -67,6 +67,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
+  import type { ColorToken } from './origin.ts';
   import { backInPlace, type Closing } from './overlay.ts';
   import {
     itemsOf,
@@ -86,6 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     compact = false,
     opens = compact ? 'end' : 'start',
     badge,
+    color,
     layout = 'row',
     size = 'normal',
     hint,
@@ -112,6 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opens?: 'start' | 'end';
     /** A count at the corner of the button, such as the filters set. */
     badge?: number | undefined;
+    /** The colour of the icon and text of its button, a token of the style (Button.svelte). */
+    color?: ColorToken | undefined;
     /** How a button with a text sets it: beside its icon, or below it as in the ribbon. */
     layout?: 'row' | 'stacked';
     /** How large its button is, as that of a button (Button.svelte). */
@@ -628,6 +632,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label={name ?? label}
       hint={hint ?? name ?? label}
       {badge}
+      {color}
       {on}
       {disabled}
       menu={{ id: menuId, open }}
@@ -638,6 +643,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       bind:this={button}
       {icon}
       {badge}
+      {color}
       {layout}
       {size}
       {hint}

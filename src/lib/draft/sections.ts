@@ -10,6 +10,9 @@
 
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+
+import { valueOriginOf } from './slots.ts';
 
 /** A section of the form: the group it is for, its places and its sections. */
 export interface FormSection {
@@ -169,4 +172,39 @@ export function formSections(slots: readonly DraftSlot[], filtered = false): For
   return filtered && own.slots.length === 0
     ? [...sections]
     : [{ ...invoice, ...own, depth: 1 }, ...sections];
+}
+
+/** The places of one origin in a section of the form, as the status bar leads to them. */
+export interface OriginSection {
+  readonly section: FormSection;
+  readonly slots: readonly DraftSlot[];
+}
+
+/** The places of a section, those of the groups within it included, in the order of the form. */
+function placesWithin(section: FormSection): DraftSlot[] {
+  return [...section.slots, ...section.sections.flatMap(placesWithin)];
+}
+
+/**
+ * The sections of a draft that hold places of an origin, in the order of the
+ * form, each with those places in their order; a place in a group within a
+ * section counts with that section, as the form shows it there. A place
+ * counts by the origin its field marks (`valueOriginOf`).
+ *
+ * | Places (path, origin)                          | Sections of "read"              |
+ * | ---------------------------------------------- | ------------------------------- |
+ * | none                                           | none                            |
+ * | BT-1 (none, read), BT-2 (none, entered)        | the invoice: BT-1               |
+ * | BT-27 (BG-4, read), BT-1 (none, read)          | the invoice: BT-1; BG-4: BT-27  |
+ * | BT-131 (BG-25 #0, read), BT-153 (BG-25 #0,     | BG-25 #0: BT-131, BT-153        |
+ * | BG-31, read)                                   |                                 |
+ * | BT-131 (BG-25 #1, read), BT-131 (BG-25 #0,     | BG-25 #1: BT-131; BG-25 #0:     |
+ * | read)                                          | BT-131: as the form orders them |
+ * | BT-1 (none, entered)                           | none                            |
+ */
+export function originSections(slots: readonly DraftSlot[], origin: OriginKind): OriginSection[] {
+  return formSections(slots).flatMap((section) => {
+    const own = placesWithin(section).filter((slot) => valueOriginOf(slot) === origin);
+    return own.length === 0 ? [] : [{ section, slots: own }];
+  });
 }

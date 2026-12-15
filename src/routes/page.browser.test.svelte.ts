@@ -645,6 +645,42 @@ describe('the width of the outline', () => {
   });
 });
 
+describe('the menu of an origin in the status bar', () => {
+  it('leads through the section of a value to its field', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const read: DraftSlot = {
+      ...SLOT,
+      entries: [
+        {
+          number: SLOT.number,
+          term: SLOT.term,
+          within: [],
+          text: 'RE-1',
+          scheme: null,
+          origin: 'rule',
+          location: null,
+        },
+      ],
+    };
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [read] } });
+    await openDraft();
+    const origin = document.querySelector<HTMLButtonElement>(
+      '.status-bar__items--start button[aria-haspopup="menu"]',
+    );
+    if (origin === null) {
+      throw new Error('no menu of an origin');
+    }
+
+    await userEvent.click(origin);
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    const field = document.activeElement;
+    expect(field instanceof HTMLInputElement ? field.value : undefined).toBe('RE-1');
+  });
+});
+
 describe('the view of each tab', () => {
   it('keeps where a tab was scrolled to while another is shown', async () => {
     toOpen.push(
