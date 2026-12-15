@@ -751,6 +751,33 @@ describe('the values read beside a field', () => {
   });
 });
 
+describe('a required field without its value', () => {
+  it('says so at once, framed in the colour of danger', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const missing: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [missing] },
+    });
+    await openDraft();
+    const field = document.querySelector<HTMLInputElement>('.field input[aria-required="true"]');
+    if (field === null) {
+      throw new Error('no required field');
+    }
+
+    expect(field.closest('.field')?.querySelector('.field__notes')?.textContent.trim()).not.toBe(
+      '',
+    );
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    const danger = getComputedStyle(document.documentElement).getPropertyValue('--color-danger');
+    const probe = document.createElement('span');
+    probe.style.color = danger;
+    document.body.append(probe);
+    expect(getComputedStyle(field).borderTopColor).toBe(getComputedStyle(probe).color);
+    probe.remove();
+  });
+});
+
 describe('the view of each tab', () => {
   it('keeps where a tab was scrolled to while another is shown', async () => {
     toOpen.push(

@@ -22,7 +22,6 @@ import {
   marksOf,
   occurrencesOf,
   originCounts,
-  originOf,
   pagesOf,
   removable,
   restorable,
@@ -174,8 +173,8 @@ describe('what a row shows', () => {
   const table: [string, Partial<DraftSlot>, string, string | null, string, DraftEntry[]][] = [
     ['one read', { entries: [read] }, 'RE-1', 'rule', '1', []],
     ['two read', { entries: [read, derived] }, '', null, '', [read, derived]],
-    ['removed', { entries: [], read: [read] }, '', 'removed', '1', [read]],
-    ['missing', { entries: [] }, '', 'missing', '', []],
+    ['removed', { entries: [], read: [read] }, '', null, '1', [read]],
+    ['missing', { entries: [] }, '', null, '', []],
     ['typed empty', { entries: [emptied], read: [read] }, '', 'user', '1', [read]],
     [
       'typed over two',
@@ -186,15 +185,15 @@ describe('what a row shows', () => {
       [read, derived],
     ],
     ['typed where none', { entries: [typed], read: [] }, 'RE-2', 'user', '', []],
-    ['added', { entries: [], added: true }, '', 'added', '', []],
-    ['added, emptied again', { entries: [], read: [], added: true }, '', 'added', '', []],
+    ['added', { entries: [], added: true }, '', null, '', []],
+    ['added, emptied again', { entries: [], read: [], added: true }, '', null, '', []],
     ['added and filled', { entries: [typed], read: [], added: true }, 'RE-2', 'user', '', []],
-    ['offered, nothing asks', { entries: [], offered: true }, '', 'empty', '', []],
+    ['offered, nothing asks', { entries: [], offered: true }, '', null, '', []],
     [
       'offered, a rule asks',
       { entries: [], offered: true, problems: ['missing'] },
       '',
-      'missing',
+      null,
       '',
       [],
     ],
@@ -202,18 +201,18 @@ describe('what a row shows', () => {
       'offered, the law asks',
       { entries: [], offered: true, demandedBy: [PROVISION] },
       '',
-      'missing',
+      null,
       '',
       [],
     ],
-    ['the law asks', { entries: [], demandedBy: [PROVISION] }, '', 'missing', '', []],
+    ['the law asks', { entries: [], demandedBy: [PROVISION] }, '', null, '', []],
     ['offered and filled', { entries: [typed], offered: true }, 'RE-2', 'user', '', []],
   ];
 
   it.each(table)('%s', (_, part, field, origin, pages, candidates) => {
     const place = slot(part);
     expect(fieldText(place)).toBe(field);
-    expect(originOf(place)).toBe(origin);
+    expect(valueOriginOf(place) ?? null).toBe(origin);
     expect(pagesOf(place)).toBe(pages);
     expect(candidatesOf(place)).toEqual(candidates);
   });

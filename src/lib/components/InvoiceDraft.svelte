@@ -75,7 +75,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     marksOf,
     takeOverOf,
     occurrencesOf,
-    originOf,
     originCounts,
     valueOriginOf,
     occurrencesKey,
@@ -926,8 +925,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const VALUES_TOGETHER = ', ';
 
   // Where the value of a place came from, and on which pages it stands,
-  // said small beside its name.
+  // said small beside its name; nothing where it holds no value. That one is
+  // missing its note below says (`missingShown`), and that a field was
+  // emptied, added or removed is no origin of a value: an emptied field is
+  // kept as added, which said "added" here though nothing was.
   function metaOf(slot: DraftSlot): string | undefined {
+    if (slot.entries.length === 0) {
+      return undefined;
+    }
     const origin = originText(slot);
     const pages = pagesOf(slot);
     if (pages === '') {
@@ -2135,19 +2140,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : i18n.t(PROBLEM_KEYS[problem]);
   }
 
-  // The problems a field says itself: where a provision of tax law names the
-  // value, its note says that it is missing, so no problem of a missing value
-  // is said beside it.
-  //
-  // | Field                                | Problems said                 |
-  // | ------------------------------------ | ----------------------------- |
-  // | no provision names it                | each of its own               |
-  // | a provision names it                 | the others, not a missing     |
-  // |                                      | value (`isMissingValue`)      |
+  // The problems a field says in its own words, below it: every one but a
+  // missing value, which it says shortly (`missingShown`); the provisions of
+  // tax law behind it name its help.
   function fieldProblems(slot: DraftSlot): ProblemKindView[] {
-    return slot.demandedBy.length === 0
-      ? [...slot.problems]
-      : slot.problems.filter((problem) => !isMissingValue(problem));
+    return slot.problems.filter((problem) => !isMissingValue(problem));
+  }
+
+  // Whether a field says that its value is missing, shortly, below it and by
+  // its frame: at once, as the draft comes filled from the PDF and its gaps
+  // are what is looked for. The provisions behind it name its help.
+  //
+  // | The field                             | Says so |
+  // | ------------------------------------- | ------- |
+  // | missing a value the rules or law ask  | yes     |
+  // | holding a value                       | no      |
+  // | missing one nothing asks for          | no      |
+  function missingShown(slot: DraftSlot): boolean {
+    return slot.problems.some(isMissingValue);
   }
 
   // What the provisions of tax law ask for at a field, said once: that the
@@ -2322,22 +2332,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : does;
   }
 
+  // The origin of the values of a place in words; nothing where they differ.
   function originText(slot: DraftSlot): string {
-    const origin = originOf(slot);
-    switch (origin) {
-      case null:
-        return '';
-      case 'removed':
-        return i18n.t('draft.origin.removed');
-      case 'missing':
-        return i18n.t('draft.origin.missing');
-      case 'empty':
-        return i18n.t('draft.origin.empty');
-      case 'added':
-        return i18n.t('draft.origin.added');
-      default:
-        return i18n.t(ORIGIN_KEYS[origin]);
-    }
+    const origin = valueOriginOf(slot);
+    return origin === undefined ? '' : i18n.t(ORIGIN_KEYS[origin]);
   }
 </script>
 
@@ -2383,6 +2381,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
+      invalid={missingShown(slot) || fieldProblems(slot).length > 0}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -2400,8 +2399,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- The provisions of the tax law that ask for the value stand in one note
        that says once that it is missing: that is not said again, whether
        the law or the profile asks for it as well. -->
-  {#if slot.demandedBy.length > 0}
-    <Note tone="warning">{lawText(slot.demandedBy)}</Note>
+  {#if missingShown(slot)}
+    <Note tone={problemTone('missing')}>{i18n.t('draft.field.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>

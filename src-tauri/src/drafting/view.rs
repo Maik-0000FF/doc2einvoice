@@ -362,9 +362,12 @@ impl Asked {
             let slot = slot_at(slots, place.term, &place.within);
             lacking(slot, ProblemKindView::Missing);
             slot.requirement = RequirementKind::Required;
+            slot.removal = RemovalKind::Stays;
         }
         for place in &self.offered {
-            slot_at(slots, place.term, &place.within).offered = true;
+            let slot = slot_at(slots, place.term, &place.within);
+            slot.offered = true;
+            slot.removal = RemovalKind::Stays;
         }
         for place in &self.valued.staying {
             slot_at(slots, place.term, &place.within).removal = RemovalKind::Stays;
@@ -380,6 +383,7 @@ impl Asked {
             let slot = slot_at(slots, place.slot.term, &place.slot.within);
             // The law demands the value whatever is said of it below.
             slot.requirement = RequirementKind::Required;
+            slot.removal = RemovalKind::Stays;
             slot.required_by_law = place
                 .demands
                 .iter()
@@ -2262,8 +2266,22 @@ mod tests {
             ),
             Some(false)
         );
-        // An empty place holds no value to clear.
-        assert_eq!(stays(vec![german], bt::SELLER_CITY), Some(false));
+        // An empty place stays where the rules or the address keep it, so that
+        // deleting it would bring it back at once; one added and asked for by
+        // nothing goes.
+        assert_eq!(stays(vec![german], bt::SELLER_CITY), Some(true));
+        assert_eq!(stays(vec![], bt::INVOICE_NUMBER), Some(true));
+        let mut added = held(vec![]);
+        added.added.insert(Slot {
+            term: bt::BUYER_REFERENCE,
+            within: Vec::new(),
+        });
+        let reference = viewed(&added, Converted::Failed)
+            .slots
+            .into_iter()
+            .find(|slot| slot.number == bt::BUYER_REFERENCE)
+            .map(|slot| slot.removal);
+        assert_eq!(reference, Some(RemovalKind::Deletes));
     }
 
     /// A place the law asks for that holds spaces alone has a reason at it
