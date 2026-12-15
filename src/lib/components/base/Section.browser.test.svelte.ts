@@ -320,3 +320,42 @@ describe('what stands beside the heading of a section in an area that scrolls', 
     area.remove();
   });
 });
+
+describe('the headings of sections with and without what can be added', () => {
+  it('end their lines at the same place, the place of the menu kept free', async () => {
+    target = document.createElement('div');
+    target.style.width = `${String(MIDDLE)}px`;
+    document.body.append(target);
+    const kept = { keepsHelpPlace: true, keepsAddPlace: true, keepsDiscardPlace: true };
+    const withAll = mount(Section, {
+      target,
+      props: {
+        key: 'with-add',
+        title: TITLE,
+        help: HELP,
+        add: {
+          label: 'Add to it',
+          hint: 'Adds to it',
+          entries: [{ kind: 'item', id: 'one', label: 'One', disabled: false }],
+          onchoose: () => undefined,
+        },
+        discard: { label: 'Delete', hint: 'Delete the group', onclick: () => undefined },
+        children: ROWS,
+        ...kept,
+      },
+    });
+    const without = mount(Section, {
+      target,
+      props: { key: 'without-add', title: TITLE, children: ROWS, ...kept },
+    });
+    flushSync();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+
+    const [first, second] = [
+      ...target.querySelectorAll<HTMLElement>('.control-section-toggle'),
+    ].map((line) => line.getBoundingClientRect().right);
+    expect(second).toBeCloseTo(first ?? 0, 0);
+    void unmount(withAll);
+    void unmount(without);
+  });
+});
