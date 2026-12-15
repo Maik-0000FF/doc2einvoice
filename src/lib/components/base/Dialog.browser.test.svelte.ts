@@ -10,6 +10,7 @@
 // | the same, scrolled to its end   | the title and the button where they were   |
 // | short                           | nothing scrolls                            |
 // | wide, in a window wider than it | wider than a dialog that is not wide       |
+// | wide, in a narrower window      | within the window, its margin kept         |
 
 import '#lib/styles/tokens.css';
 import '#lib/styles/base.css';
@@ -26,6 +27,8 @@ import { SUBPIXEL } from './layout-testing.ts';
 const MANY_LINES = 200;
 /** A window wider than a wide dialog. */
 const WIDE_WINDOW = { width: 1400, height: 800 };
+/** A window narrower than a wide dialog (55rem). */
+const NARROW_WINDOW = { width: 600, height: 800 };
 
 const TITLE = 'About the program';
 const CLOSE = 'Close';
@@ -111,5 +114,14 @@ describe('Dialog of text', () => {
     const wide = draw(1, true).getBoundingClientRect().width;
 
     expect(wide).toBeGreaterThan(normal);
+  });
+
+  it('stays within a window narrower than it is wide, its margin kept', async () => {
+    await page.viewport(NARROW_WINDOW.width, NARROW_WINDOW.height);
+    const frame = draw(1, true).getBoundingClientRect();
+
+    expect(frame.left).toBeGreaterThan(0);
+    expect(frame.right).toBeLessThan(window.innerWidth);
+    expect(Math.abs(frame.left - (window.innerWidth - frame.right))).toBeLessThanOrEqual(SUBPIXEL);
   });
 });
