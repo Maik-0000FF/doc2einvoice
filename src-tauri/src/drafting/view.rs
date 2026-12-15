@@ -590,8 +590,8 @@ pub struct DraftSlot {
     pub removal: RemovalKind,
 }
 
-/// What removing the values of a place does, which the form names at its
-/// button.
+/// What removing the values of a place does, which decides whether the form
+/// offers to delete it: a place that would stay is never deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

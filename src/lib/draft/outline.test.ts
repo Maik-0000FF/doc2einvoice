@@ -213,7 +213,6 @@ describe('outlineEntries', () => {
   const NAMES = {
     discard: 'Delete',
     remove: 'Delete field',
-    clear: 'Clear field',
     restore: 'Restore',
     nothing: 'Nothing can be added here.',
   };
@@ -314,12 +313,11 @@ describe('outlineEntries', () => {
     expect(disabled({ added: true })).toEqual([true, false]);
   });
 
-  it('offers clearing a field that stays once its value goes', () => {
+  it('offers no deleting of a field that stays once its value goes', () => {
     const { section } = sectionOf('invoice');
     const field = slot(1, [], { entries: [VALUE], removal: 'clears' });
     const entries = outlineEntries({ kind: 'field', slot: field, section }, parts());
 
-    expect(labels(entries)).toEqual(['Restore', 'Clear field']);
-    expect(itemsOf(entries)[1]).toMatchObject({ id: { kind: 'clear' }, disabled: false });
+    expect(labels(entries)).toEqual(['Restore']);
   });
 });

@@ -211,7 +211,6 @@ export type OutlineChoice =
   | { readonly kind: 'add'; readonly places: Addition }
   | { readonly kind: 'discard' }
   | { readonly kind: 'remove' }
-  | { readonly kind: 'clear' }
   | { readonly kind: 'restore' };
 
 /** What the menu of a row is made of, beside the row itself. */
@@ -224,7 +223,6 @@ export interface OutlineMenuParts {
   readonly names: {
     readonly discard: string;
     readonly remove: string;
-    readonly clear: string;
     readonly restore: string;
     /** What says that nothing can be added, where nothing else is offered. */
     readonly nothing: string;
@@ -244,10 +242,10 @@ export interface OutlineMenuParts {
  * | a section offered only headings or empty | as one nothing is offered at        |
  * | groups                                   |                                     |
  * | a field                                  | restoring it and deleting it, each  |
- * |                                          | disabled where the field's own      |
- * |                                          | button is                           |
- * | a field that stays once its value goes   | restoring it and clearing it, as    |
- * | (`removal`)                              | its own buttons offer               |
+ * |                                          | disabled where the field shows no   |
+ * |                                          | such button                         |
+ * | a field that stays once its value goes   | restoring it alone: it is never     |
+ * | (`removal`)                              | deleted, as its own buttons offer   |
  */
 export function outlineEntries(
   target: OutlineTarget,
@@ -263,14 +261,16 @@ export function outlineEntries(
         label: names.restore,
         disabled: !restorable(slot),
       },
-      slot.removal === 'clears'
-        ? { kind: 'item', id: { kind: 'clear' }, label: names.clear, disabled: false }
-        : {
-            kind: 'item',
-            id: { kind: 'remove' },
-            label: names.remove,
-            disabled: !removable(slot),
-          },
+      ...(slot.removal === 'clears'
+        ? []
+        : [
+            {
+              kind: 'item' as const,
+              id: { kind: 'remove' as const },
+              label: names.remove,
+              disabled: !removable(slot),
+            },
+          ]),
     ];
   }
   const added = mapEntries(parts.additions(target.section), (places): OutlineChoice => ({

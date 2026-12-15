@@ -92,8 +92,8 @@ pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
 }
 
 /// The places holding a value at which a rule of `profile` would demand a
-/// value once the values there are removed: the form clears such a place
-/// rather than deleting it, as it would come back empty.
+/// value once the values there are removed: the form offers no deleting of
+/// such a place, as it would come back empty.
 ///
 /// Removing the values of a place changes what is demanded there only
 /// through the rules that can demand it: its own value is no longer given,
