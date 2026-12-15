@@ -2158,15 +2158,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return `${name} (${identifier})`;
   }
 
-  // What a problem of a field says, at the field and in the status bar alike:
-  // a missing value (`isMissingValue`) a provision of tax law names is said
-  // by its provisions (`fieldProblems`).
-  function slotProblemText(slot: DraftSlot, problem: ProblemKindView): string {
-    return slot.demandedBy.length > 0 && isMissingValue(problem)
-      ? lawText(slot.demandedBy)
-      : i18n.t(PROBLEM_KEYS[problem]);
-  }
-
   // The problems a field says in its own words, below it: every one but a
   // missing value, which it says shortly (`missingShown`); the provisions of
   // tax law behind it name its help.
@@ -2205,11 +2196,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return tones.includes('danger') ? 'danger' : tones[0];
   }
 
-  // What the provisions of tax law ask for at a field, said once: that the
-  // value is required by which provisions, as the note of a missing value
-  // (`draft.field.demandedByLaw`) or the help of the field
-  // (`draft.duty.byLaw`) says it, and what will do instead, where anything
-  // does.
+  // What the provisions of tax law ask for at a field, as its help says it:
+  // that the value is required by which provisions (`draft.duty.byLaw`), said
+  // once, and what will do instead, where anything does.
   //
   // | Provisions                         | Said                                 |
   // | ---------------------------------- | ------------------------------------ |
@@ -2218,11 +2207,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                    | once                                 |
   // | one with other values that will do | and what will do instead             |
   // | two naming the same other value    | that value once                      |
-  function lawText(
-    demands: readonly LegalDemandView[],
-    key: MessageKey = 'draft.field.demandedByLaw',
-  ): string {
-    const demanded = i18n.t(key, {
+  function lawText(demands: readonly LegalDemandView[]): string {
+    const demanded = i18n.t('draft.duty.byLaw', {
       source: i18n.together(demands.map((demand) => demand.source)),
     });
     const or = [...new Set(demands.flatMap((demand) => demand.or))];
@@ -2275,7 +2261,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : i18n.t('draft.help.example', { example: formOf(slot).show(example) }),
       list === undefined ? undefined : i18n.t(list),
       ...dutyLinesOf(identifier),
-      ...(slot.requiredByLaw.length === 0 ? [] : [lawText(slot.requiredByLaw, 'draft.duty.byLaw')]),
+      ...(slot.requiredByLaw.length === 0 ? [] : [lawText(slot.requiredByLaw)]),
     ].filter((part) => part !== undefined);
     return {
       label: i18n.t('field.help.label', { name: i18n.termName(identifier) }),
@@ -2446,7 +2432,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Note tone={problemTone('missing')}>{i18n.t('draft.problemKind.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
-    <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>
+    <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}
   {#if slot.adjustment !== null}
     <Note tone="warning">

@@ -503,7 +503,6 @@
   "draft.section.problems": "{count} mit Problem",
   "draft.field.meta": "{origin} · Seite {pages}",
   "draft.field.notSettable": "Dieser Wert steht außerhalb der Gruppen, zu denen sein Begriff gehört. Er kann nur entfernt werden.",
-  "draft.field.demandedByLaw": "Fehlt: Pflicht nach {source}.",
   "draft.field.taken": "Wert übernommen.",
   "draft.filter.button": "Felder filtern",
   "draft.filter.page": "Seite",
