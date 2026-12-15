@@ -74,15 +74,18 @@ export const CONDITION_KEYS: Readonly<Record<string, MessageKey>> = {
 /**
  * The words of the condition of a rule of a VAT category, by the number its
  * identifier ends in: the rules of every category follow one pattern. 01
- * holds where a line, an allowance or a charge has the category; 02, 03 and
- * 04 where a line, an allowance or a charge has it; 10 to 12 where a VAT
- * breakdown has it.
+ * holds where a line, an allowance or a charge has the category; 02 and 05,
+ * 03 and 06, 04 and 07 where a line, an allowance or a charge has it; 10 to
+ * 12 where a VAT breakdown has it.
  */
 const CATEGORY_SCOPES: Readonly<Record<string, MessageKey>> = {
   '01': 'draft.duty.when.category.any',
   '02': 'draft.duty.when.category.line',
   '03': 'draft.duty.when.category.allowance',
   '04': 'draft.duty.when.category.charge',
+  '05': 'draft.duty.when.category.line',
+  '06': 'draft.duty.when.category.allowance',
+  '07': 'draft.duty.when.category.charge',
   '10': 'draft.duty.when.category.breakdown',
   '11': 'draft.duty.when.category.breakdown',
   '12': 'draft.duty.when.category.breakdown',
