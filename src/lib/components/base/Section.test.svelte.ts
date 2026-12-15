@@ -15,6 +15,9 @@
 // | given a help, the heading clicked  | closed and open as without a help   |
 // | given none                         | no mark, and no place kept for it   |
 // | given none, keeping the place      | no mark, its place kept free        |
+// | given what can be added            | a menu that adds it, at the end,    |
+// |                                    | after the button that discards;     |
+// |                                    | none keeps its place where asked    |
 
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -138,6 +141,51 @@ describe('Section', () => {
     expect(place()).toBeNull();
     (button() as HTMLButtonElement | null)?.click();
     expect(pressed).toBe(1);
+  });
+
+  it('offers what can be added by a menu at its heading, after the button that discards it', () => {
+    const drawn = (props: Record<string, unknown>): void => {
+      target = document.createElement('div');
+      document.body.append(target);
+      component = mount(Section, {
+        target,
+        props: { key: 'seventh', title: 'Theme', children: ROWS, ...props },
+      });
+      flushSync();
+    };
+    const place = (): Element | null => target.querySelector('.section__add-place');
+    const menu = (): HTMLButtonElement | null =>
+      target.querySelector('button[aria-label="Add to Theme"]');
+
+    drawn({ keepsAddPlace: true });
+    expect(place()).not.toBeNull();
+    expect(menu()).toBeNull();
+    remove();
+
+    const chosen: string[] = [];
+    drawn({
+      keepsAddPlace: true,
+      add: {
+        label: 'Add to Theme',
+        hint: 'Adds to it.',
+        entries: [{ kind: 'item', id: 'accent', label: 'Accent', disabled: false }],
+        onchoose: (choice: string) => chosen.push(choice),
+      },
+      discard: { label: 'Discard Theme', hint: 'Discards it.', onclick: () => undefined },
+    });
+    expect(place()).toBeNull();
+    const buttons = [
+      ...target.querySelectorAll('.section__head > * button, .section__head > button'),
+    ];
+    expect(buttons.map((button) => button.getAttribute('aria-label')).slice(-2)).toEqual([
+      'Discard Theme',
+      'Add to Theme',
+    ]);
+    menu()?.click();
+    flushSync();
+    document.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+    flushSync();
+    expect(chosen).toEqual(['accent']);
   });
 
   it('says that it is the one worked in, and only then', () => {

@@ -228,6 +228,8 @@
   "draft.add.missing": "Missing: {group} {number}",
   "draft.add.kept": "{name} (value read)",
   "draft.add.requiredKept": "{name} (required, value read)",
+  "draft.addTo.label": "Add to {section}",
+  "draft.addTo.hint": "Adds a field or a group to {section}.",
   "draft.discard.label": "Delete {section}",
   "draft.discard.hint": "Deletes {section} with everything in it. It asks first.",
   "draft.discard.title": "Delete {section}?",

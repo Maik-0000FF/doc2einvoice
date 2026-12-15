@@ -43,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additionEntries,
     targetOf,
     occurrencesAlong,
-    offerOf,
+    offersIn,
   } from '#lib/draft/additions.ts';
   import {
     everySection,
@@ -789,7 +789,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
   );
   // Whether a field shown demands a value: only then the legend of its
-  // asterisk stands above the form.
+  // asterisk stands in the row above the form.
   const anyRequired = $derived(shownSlots.some((slot) => slot.requirement === 'required'));
   const sections = $derived(
     draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
@@ -1254,6 +1254,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // What each section of the draft offers to add, its places sorted by
+  // section once for every change of the draft (`offersIn`), as every
+  // heading asks for its own.
+  const offers = $derived(
+    draft === undefined ? undefined : offersIn(draft.slots, draft.profile, draft.kept),
+  );
+
   // What adding offers in the group at the end of a path, the invoice itself
   // for none: the menu "Add" for the group worked in, the menu of a row of
   // the outline for its section. It stands under the name of the group, or
@@ -1262,10 +1269,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     path: readonly GroupStep[],
     heading = titleOf(path.at(-1)),
   ): MenuEntry<Addition>[] {
-    if (draft === undefined) {
+    if (offers === undefined) {
       return [];
     }
-    return additionEntries(offerOf(path, draft.slots, draft.profile, draft.kept), heading, {
+    return additionEntries(offers(path), heading, {
       term: (identifier) => i18n.termName(identifier),
       group: (identifier) => i18n.groupName(identifier),
       required: (name) => i18n.t('draft.add.required', { name }),
@@ -1297,6 +1304,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // outline.
   let asked = $state<Question>();
 
+  // The menu at the heading of a section that adds to it: it offers what
+  // "Add" offers there, under the name of what its entries do, and is
+  // drawn only where something can be added, so that it is seen at once
+  // where something can. What is chosen is added as "Add" adds it, and the
+  // section is worked in from then on.
+  //
+  // | Section                                  | Menu at its heading       |
+  // | ---------------------------------------- | ------------------------- |
+  // | offers a field or a group                | offers them               |
+  // | offers nothing                           | none                      |
+  function addOf(section: FormSection): ComponentProps<typeof Section<Addition>>['add'] {
+    const entries = additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label));
+    if (entries.length === 0) {
+      return undefined;
+    }
+    const title = sectionTitle(section);
+    return {
+      label: i18n.t('draft.addTo.label', { section: title }),
+      hint: i18n.t('draft.addTo.hint', { section: title }),
+      entries,
+      onchoose: (places: Addition) => {
+        worksIn = section.path;
+        void add(places);
+      },
+    };
+  }
   // The button at the heading of a section that deletes it: only an
   // occurrence the core says can go has one, so that it is seen at once
   // which can, and what the button deletes is the section it stands at.
@@ -2511,6 +2544,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       help={groupHelpOf(inner)}
       keepsHelpPlace
       current={inner.key === addsToKey}
+      add={addOf(inner)}
+      keepsAddPlace
       discard={discardOf(inner)}
       keepsDiscardPlace
       onenter={() => {
@@ -2629,6 +2664,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
                     all: draft.slots.length,
                   })}
             </Note>
+            <!-- What the asterisk after the name of a field says, once, at the
+                 end of the row above the form: it stays in view while the
+                 fields scroll, and takes no line of its own. -->
+            {#if anyRequired}
+              <span class="draft__legend">
+                <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+              </span>
+            {/if}
           </div>
         {/if}
         <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
@@ -2671,11 +2714,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 </Button>
               </div>
             {/if}
-            <!-- What the asterisk after the name of a field says, once, before
-                 the first field, where it is read before anything is filled. -->
-            {#if anyRequired}
-              <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
-            {/if}
             <FieldArea
               onpointleft={() => {
                 pointedKey = undefined;
@@ -2691,6 +2729,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   help={groupHelpOf(section)}
                   keepsHelpPlace
                   current={section.key === addsToKey}
+                  add={addOf(section)}
+                  keepsAddPlace
                   discard={discardOf(section)}
                   keepsDiscardPlace
                   onenter={() => {
@@ -2973,6 +3013,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-sm);
     min-height: var(--pane-head-height);
     padding-inline: var(--form-inset);
+  }
+
+  /* The legend of the asterisk keeps to the end of the row of the filters,
+     on one line, as the row keeps the height of the heads beside it. */
+  .draft__legend {
+    flex: none;
+    margin-left: auto;
+    white-space: nowrap;
   }
 
   .draft__hidden {

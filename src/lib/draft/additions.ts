@@ -109,6 +109,37 @@ function chainOf(group: PlacedGroup): string[] {
   return chain;
 }
 
+/** Items by a key of theirs, each list in the order given. */
+function byKey<Item, Key>(items: readonly Item[], key: (item: Item) => Key): Map<Key, Item[]> {
+  const by = new Map<Key, Item[]>();
+  for (const item of items) {
+    by.set(key(item), [...(by.get(key(item)) ?? []), item]);
+  }
+  return by;
+}
+
+/**
+ * What stands in each group, the invoice itself for none, worked out once
+ * from the structure: its own terms and its groups, in the order of the
+ * structure, and the terms of it and of every group within it, at any
+ * depth. Every section asks for its own each time the draft changes.
+ */
+const TERMS_OF = byKey(STRUCTURE.terms, (term) => term.group);
+const GROUPS_OF = byKey(STRUCTURE.groups, (group) => group.parent);
+const TERMS_INSIDE = new Map(
+  STRUCTURE.groups.map((group) => [
+    group.number,
+    new Set(
+      STRUCTURE.terms
+        .filter((term) => {
+          const own = term.group === null ? undefined : groupOf(term.group);
+          return own !== undefined && chainOf(own).includes(group.identifier);
+        })
+        .map((term) => term.number),
+    ),
+  ]),
+);
+
 /** A group and the groups within it that stand once, at every depth. */
 function onceWithin(group: PlacedGroup): PlacedGroup[] {
   return [
@@ -181,34 +212,53 @@ export function offerOf(
   profile: ProfileKind,
   kept: readonly KeptPlace[] = [],
 ): Offer {
+  return offersIn(slots, profile, kept)(path);
+}
+
+/**
+ * What each section of a draft offers to add, as `offerOf` says it: the
+ * places are sorted by section once, so that asking every section of a draft
+ * costs each only its own places rather than every place of the draft.
+ */
+export function offersIn(
+  slots: readonly DraftSlot[],
+  profile: ProfileKind,
+  kept: readonly KeptPlace[] = [],
+): (path: readonly GroupStep[]) => Offer {
+  const held = heldBySection(slots);
   const drawn: Drawn = { profile, kept };
-  const group = path.at(-1)?.group ?? null;
-  const within = occurrencesAlong(path);
-  const { placed, begun, counted } = heldAt(path, slots);
-  const last = path.at(-1);
-  const around = path.slice(0, -1);
-  return {
-    terms: STRUCTURE.terms
-      .filter((term) => term.group === group && !placed.has(term.number))
-      .map((term) => termOffer(term, within, drawn)),
-    groups: STRUCTURE.groups
-      .filter((inner) => inner.parent === group && !begun.has(inner.number))
-      .map((inner) =>
-        groupOffer(
-          inner,
-          inner.repeatable ? [...within, { group: inner.number, index: FIRST_OCCURRENCE }] : within,
-          drawn,
+  const heldAt = (path: readonly GroupStep[]): HeldAt => held.get(pathKey(path)) ?? NOTHING_HELD;
+  return (path) => {
+    const group = path.at(-1)?.group ?? null;
+    const within = occurrencesAlong(path);
+    const { placed, begun, counted } = heldAt(path);
+    const last = path.at(-1);
+    const around = path.slice(0, -1);
+    return {
+      terms: (TERMS_OF.get(group) ?? [])
+        .filter((term) => !placed.has(term.number))
+        .map((term) => termOffer(term, within, drawn)),
+      groups: (GROUPS_OF.get(group) ?? [])
+        .filter((inner) => !begun.has(inner.number))
+        .map((inner) =>
+          groupOffer(
+            inner,
+            inner.repeatable
+              ? [...within, { group: inner.number, index: FIRST_OCCURRENCE }]
+              : within,
+            drawn,
+          ),
         ),
-      ),
-    further: [
-      // The section is an occurrence itself: a further one of its own group.
-      ...(last === undefined || last.index === null
-        ? []
-        : furtherOf(heldAt(around, slots).counted, occurrencesAlong(around), drawn).filter(
-            (offer) => offer.identifier === last.groupIdentifier,
-          )),
-      ...furtherOf(counted, within, drawn),
-    ],
+      further: [
+        // The section is an occurrence itself: a further one of its own group.
+        ...(last === undefined || last.index === null
+          ? []
+          : furtherOf(heldAt(around).counted, occurrencesAlong(around), drawn).filter(
+              (offer) => offer.identifier === last.groupIdentifier,
+            )),
+        ...furtherOf(counted, within, drawn),
+      ],
+    };
   };
 }
 
@@ -225,28 +275,50 @@ interface HeldAt {
   readonly counted: ReadonlyMap<number, ReadonlyMap<number, boolean>>;
 }
 
-function heldAt(path: readonly GroupStep[], slots: readonly DraftSlot[]): HeldAt {
-  const here = pathKey(path);
-  const placed = new Set<number>();
-  const begun = new Set<number>();
-  const counted = new Map<number, Map<number, boolean>>();
+/** What a section without a place holds. */
+const NOTHING_HELD: HeldAt = { placed: new Set(), begun: new Set(), counted: new Map() };
+
+/**
+ * What the draft holds at each section that has a place, by the key of its
+ * path (`pathKey`), in one pass over the places: a place counts at every
+ * section along its path, as its term at the last and as the group it goes
+ * on in at each before. A place that cannot be set counts nowhere.
+ */
+function heldBySection(slots: readonly DraftSlot[]): Map<string, HeldAt> {
+  // What a section holds while the pass fills it.
+  interface Filling {
+    readonly placed: Set<number>;
+    readonly begun: Set<number>;
+    readonly counted: Map<number, Map<number, boolean>>;
+  }
+  const held = new Map<string, Filling>();
   for (const slot of slots) {
-    if (!slot.settable || pathKey(slot.path.slice(0, path.length)) !== here) {
+    if (!slot.settable) {
       continue;
     }
-    const inner = slot.path[path.length];
-    if (inner === undefined) {
-      placed.add(slot.number);
-      continue;
-    }
-    begun.add(inner.group);
-    if (inner.index !== null) {
-      const indices = counted.get(inner.group) ?? new Map<number, boolean>();
-      indices.set(inner.index, (indices.get(inner.index) ?? false) || slot.entries.length > 0);
-      counted.set(inner.group, indices);
+    for (let depth = 0; depth <= slot.path.length; depth++) {
+      const key = pathKey(slot.path.slice(0, depth));
+      const here: Filling = held.get(key) ?? {
+        placed: new Set<number>(),
+        begun: new Set<number>(),
+        counted: new Map<number, Map<number, boolean>>(),
+      };
+      held.set(key, here);
+      const inner = slot.path[depth];
+      if (inner === undefined) {
+        here.placed.add(slot.number);
+        continue;
+      }
+      here.begun.add(inner.group);
+      if (inner.index !== null) {
+        const indices = here.counted.get(inner.group) ?? new Map<number, boolean>();
+        const holds = indices.get(inner.index) === true || slot.entries.length > 0;
+        indices.set(inner.index, holds);
+        here.counted.set(inner.group, indices);
+      }
     }
   }
-  return { placed, begun, counted };
+  return held;
 }
 
 /** What an offer depends on beside the places shown: the profile, and the places kept. */
@@ -284,16 +356,9 @@ function groupOffer(
   within: readonly GroupOccurrence[],
   drawn: Drawn,
 ): GroupOffer {
-  // The terms of the group and of every group within it, at any depth: a
-  // place kept in one of them, at these occurrences, is kept in the group.
-  const inside = new Set(
-    STRUCTURE.terms
-      .filter((term) => {
-        const own = term.group === null ? undefined : groupOf(term.group);
-        return own !== undefined && chainOf(own).includes(group.identifier);
-      })
-      .map((term) => term.number),
-  );
+  // A place kept in the group or in a group within it, at these
+  // occurrences, is kept in the group.
+  const inside = TERMS_INSIDE.get(group.number) ?? new Set<number>();
   return {
     identifier: group.identifier,
     demanded: demandedWith(group, drawn.profile).map((term) => ({
@@ -301,9 +366,7 @@ function groupOffer(
       identifier: term.identifier,
       within,
     })),
-    terms: STRUCTURE.terms
-      .filter((term) => term.group === group.number)
-      .map((term) => termOffer(term, within, drawn)),
+    terms: (TERMS_OF.get(group.number) ?? []).map((term) => termOffer(term, within, drawn)),
     kept: drawn.kept.some((place) => inside.has(place.number) && standsWithin(place, within)),
   };
 }

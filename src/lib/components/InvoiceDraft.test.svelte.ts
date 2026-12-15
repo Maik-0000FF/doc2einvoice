@@ -1628,6 +1628,26 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(document.activeElement).toBe(fieldOf('BT-2'));
   });
 
+  it('adds from the menu at the heading of a section what can be added there', async () => {
+    answers.push(drafted(66, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    await readNext();
+    const menu = target.querySelector<HTMLButtonElement>(
+      '.section__head button[aria-label="Add to Seller"]',
+    );
+    expect(menu).toBeInstanceOf(HTMLButtonElement);
+
+    menu?.click();
+    flushSync();
+    const tradingName = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent.includes('Seller trading name'),
+    );
+    tradingName?.click();
+    await vi.runAllTimersAsync();
+
+    expect(addedTerms).toEqual([28]);
+  });
+
   it('adds no further place once the draft is closed', async () => {
     answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
