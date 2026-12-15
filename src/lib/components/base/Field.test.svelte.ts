@@ -96,8 +96,9 @@ describe('Field', () => {
 
   it('marks the origin of its value with an icon hidden from assistive technology', () => {
     const [first, second] = target.querySelectorAll('[role="group"]');
-    const mark = first?.querySelector('.origin-mark--rule svg');
-    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    const mark = first?.querySelector<HTMLElement>('.origin-mark');
+    expect(mark?.style.color).toBe('var(--color-origin-read)');
+    expect(mark?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(second?.querySelector('.origin-mark')).toBeNull();
   });
 

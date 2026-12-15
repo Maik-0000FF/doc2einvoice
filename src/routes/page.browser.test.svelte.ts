@@ -42,7 +42,7 @@ import { page, userEvent } from 'vitest/browser';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { followKeyboard } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
-import { refuseSystemMenus } from '#lib/components/base/menu.ts';
+import { refuseSystemMenus, SUBMENU_DELAY_TOKEN } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { ANNOUNCER_CLASS, announced } from '#lib/components/base/announce.ts';
 import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
@@ -642,6 +642,72 @@ describe('the width of the outline', () => {
 
     await widen(MANY_STEPS);
     expect(widthOf('.draft__form-column')).toBeLessThan(form);
+  });
+});
+
+describe('the menu of an origin in the status bar', () => {
+  /** A draft of one value read, opened, and the button of the menu of its origin. */
+  async function openOrigin(): Promise<HTMLButtonElement> {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const read: DraftSlot = {
+      ...SLOT,
+      entries: [
+        {
+          number: SLOT.number,
+          term: SLOT.term,
+          within: [],
+          text: 'RE-1',
+          scheme: null,
+          origin: 'rule',
+          location: null,
+        },
+      ],
+    };
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [read] } });
+    await openDraft();
+    const origin = document.querySelector<HTMLButtonElement>(
+      '.status-bar__items--start button[aria-haspopup="menu"]',
+    );
+    if (origin === null) {
+      throw new Error('no menu of an origin');
+    }
+    return origin;
+  }
+
+  /** The value of the field that holds the focus, where a field does. */
+  const focusedValue = (): string | undefined => {
+    const field = document.activeElement;
+    return field instanceof HTMLInputElement ? field.value : undefined;
+  };
+
+  it('leads by the keys through the section of a value to its field', async () => {
+    await userEvent.click(await openOrigin());
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(focusedValue()).toBe('RE-1');
+  });
+
+  it('opens the section under the pointer and leads by a click to its field', async () => {
+    await userEvent.click(await openOrigin());
+    const section = document.querySelector<HTMLElement>('[role="menuitem"][aria-haspopup="menu"]');
+    if (section === null) {
+      throw new Error('no section in the menu');
+    }
+    // The pause of the submenu is no part of what is tested here.
+    document.documentElement.style.setProperty(SUBMENU_DELAY_TOKEN, '0ms');
+    await userEvent.hover(section);
+    await settled();
+    const field = document.querySelector<HTMLElement>('[data-submenu-item]');
+    if (field === null) {
+      throw new Error('no submenu under the pointer');
+    }
+    await userEvent.click(field);
+    document.documentElement.style.removeProperty(SUBMENU_DELAY_TOKEN);
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(focusedValue()).toBe('RE-1');
   });
 });
 

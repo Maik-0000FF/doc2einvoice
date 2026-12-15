@@ -85,6 +85,37 @@ export function placeOver(
   return { left, top, height, above };
 }
 
+/**
+ * Where an overlay of the given size stands beside its anchor, as a submenu
+ * beside its entry: on the right of the anchor where it fits, else on its
+ * left where it fits, else on the side with more room, moved in as far as
+ * it would reach past the window; its top at the top of the anchor, moved
+ * up as far as it would reach past the bottom of the window, never past its
+ * top, and as high as the window and no higher.
+ *
+ * | Anchor (left, top, w × h) | Overlay (w × h) | Window    | At (left, top), height           |
+ * | ------------------------- | --------------- | --------- | -------------------------------- |
+ * | 100, 100, 200 × 30        | 150 × 200       | 800 × 600 | 300, 100, 200: on the right      |
+ * | 500, 100, 200 × 30        | 150 × 200       | 800 × 600 | 350, 100, 200: on the left       |
+ * | 300, 100, 400 × 30        | 350 × 200       | 800 × 600 | 0, 100, 200: fits on neither     |
+ * |                           |                 |           | side, more room on the left,     |
+ * |                           |                 |           | moved in                         |
+ * | 100, 500, 200 × 30        | 150 × 200       | 800 × 600 | 300, 400, 200: moved up, its     |
+ * |                           |                 |           | bottom at the window's           |
+ * | 100, 100, 200 × 30        | 150 × 700       | 800 × 600 | 300, 0, 600: higher than the     |
+ * |                           |                 |           | window, cut to it                |
+ */
+export function placeBeside(anchor: ScreenBox, overlay: Size, window: Size): Placed {
+  const roomRight = window.width - (anchor.left + anchor.width);
+  const roomLeft = anchor.left;
+  const right = overlay.width <= roomRight || (overlay.width > roomLeft && roomRight >= roomLeft);
+  const wanted = right ? anchor.left + anchor.width : anchor.left - overlay.width;
+  const left = Math.max(0, Math.min(wanted, window.width - overlay.width));
+  const height = Math.min(overlay.height, window.height);
+  const top = Math.max(0, Math.min(anchor.top, window.height - height));
+  return { left, top, height, above: false };
+}
+
 /** What the user scrolls with, as against the program scrolling: the wheel and a swipe. */
 export const SCROLLED_BY_USER = ['wheel', 'touchmove'] as const;
 
@@ -223,12 +254,29 @@ function seenAlong(start: number, length: number, from: number, extent: number):
 /**
  * The inner boxes of the areas around an element that cut off what reaches
  * past them: every element above it whose overflow is not visible, as an
- * area that scrolls, without its border and its bars.
+ * area that scrolls, without its border and its bars, up to the first that
+ * stands in the window itself (position: fixed), as the box of an overlay
+ * does: what lies around that one does not cut off what is in it, as the
+ * entry of a submenu in a menu over the status bar.
+ *
+ * | Above the element                                | Areas that cut     |
+ * | ------------------------------------------------ | ------------------ |
+ * | none that hides what reaches past it             | none               |
+ * | an area that scrolls                             | that one           |
+ * | an area that scrolls within one that does        | both               |
+ * | a box in the window (fixed) that scrolls, inside | that box alone     |
+ * | an area that hides what reaches past it          |                    |
+ * | a box in the window that does not scroll, inside | none               |
+ * | an area that scrolls                             |                    |
+ *
+ * An element above that sets transform, filter or contain makes itself the
+ * frame a fixed box stands in, and would cut it off after all; no element
+ * around an overlay does (Overlay.svelte), so it is left out by decision.
  */
 export function clipsAround(element: Element): ScreenBox[] {
   const clips: ScreenBox[] = [];
   for (let at = element.parentElement; at !== null; at = at.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(at);
+    const { overflowX, overflowY, position } = getComputedStyle(at);
     if (overflowX !== 'visible' || overflowY !== 'visible') {
       // Only what lies within its border and beside its bar is seen.
       const box = at.getBoundingClientRect();
@@ -238,6 +286,9 @@ export function clipsAround(element: Element): ScreenBox[] {
         width: at.clientWidth,
         height: at.clientHeight,
       });
+    }
+    if (position === 'fixed') {
+      break;
     }
   }
   return clips;

@@ -12,6 +12,9 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 /** The appearance the window has. */
 export type Theme = 'light' | 'dark';
 
+/** A colour of the style, named by its token, as a control is given one to be drawn in. */
+export type ColorToken = `var(--color-${string})`;
+
 /** The attribute of the document the tokens of the dark appearance hang on. */
 export const THEME_ATTRIBUTE = 'data-theme';
 

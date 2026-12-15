@@ -133,6 +133,7 @@
   "app.problemsWrong": "{count} Fehler",
   "app.problemsHint": "Listet, was das Erstellen der Rechnung noch verhindert. Ein gewählter Eintrag führt zu seinem Feld oder Abschnitt.",
   "app.hintsHint": "Listet die Beträge, die beim Nachrechnen abweichen. Sie verhindern das Erstellen der Rechnung nicht. Ein gewählter Eintrag führt zu seinem Feld.",
+  "app.originsHint": "Listet die Felder mit Werten dieser Herkunft, nach Abschnitten gegliedert. Ein gewählter Eintrag führt zu seinem Feld.",
   "app.outline": "Gliederung",
   "app.outlineHint": "Die Gliederung des Entwurfs zeigen oder ausblenden: seine Abschnitte und Felder, um zu einem davon zu gehen",
   "app.outlineNoRoom": "Das Fenster ist zu schmal, um die Gliederung neben dem Formular zu zeigen; sie erscheint, sobald das Fenster breit genug ist.",

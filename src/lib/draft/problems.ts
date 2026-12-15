@@ -85,8 +85,16 @@ export function hintsOf(draft: InvoiceDraft | undefined): DraftHint[] {
  * many of its values came from where.
  */
 export interface DraftStatus {
-  /** Each origin its values have, with the words that count it. */
-  readonly origins: readonly { readonly origin: OriginKind; readonly text: string }[];
+  /**
+   * Each origin its values have, with the words that count it, and the
+   * entries of its menu: a submenu for each section with values of it,
+   * whose entries lead to their fields.
+   */
+  readonly origins: readonly {
+    readonly origin: OriginKind;
+    readonly text: string;
+    readonly entries: readonly MenuEntry<ProblemTarget>[];
+  }[];
   readonly text: string;
   readonly problems: readonly SourceProblems[];
   readonly hints: DraftHints | undefined;
