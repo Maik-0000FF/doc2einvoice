@@ -831,26 +831,46 @@ mod tests {
             .collect()
     }
 
-    /// A line demands its VAT rate where its category asks for one (BR-S-05
-    /// and the like), and none where it is not subject to VAT (BR-O-05
-    /// forbids one).
+    /// A line, an allowance and a charge on the document each demand their
+    /// VAT rate where their category asks for one (BR-S-05 to 07 and the
+    /// like), and none where they are not subject to VAT (BR-O-05 to 07
+    /// forbid one).
     #[test]
-    fn a_line_demands_its_vat_rate_by_its_category() {
-        let rate_lacks = |code: &str, rate: Option<&str>| {
-            let mut entries = vec![coded(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, code, line(0))];
-            if let Some(rate) = rate {
-                entries.push(coded(bt::INVOICED_ITEM_VAT_RATE, rate, line(0)));
+    fn a_line_an_allowance_and_a_charge_demand_their_vat_rate_by_category() {
+        let scopes = [
+            (
+                bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+                bt::INVOICED_ITEM_VAT_RATE,
+                line(0),
+            ),
+            (
+                bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+                bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE,
+                one(bg::ALLOWANCE, 0),
+            ),
+            (
+                bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
+                bt::DOCUMENT_LEVEL_CHARGE_VAT_RATE,
+                one(bg::CHARGE, 0),
+            ),
+        ];
+        for (category, rate, within) in scopes {
+            let rate_lacks = |code: &str, given: Option<&str>| {
+                let mut entries = vec![coded(category, code, within.clone())];
+                if let Some(given) = given {
+                    entries.push(coded(rate, given, within.clone()));
+                }
+                demanded_places(&entries, Profile::En16931).contains(&Slot {
+                    term: rate,
+                    within: within.clone(),
+                })
+            };
+            for code in ["S", "Z", "E", "AE", "K", "G", "L", "M"] {
+                assert!(rate_lacks(code, None), "BT-{rate}, {code}");
             }
-            demanded_places(&entries, Profile::En16931).contains(&Slot {
-                term: bt::INVOICED_ITEM_VAT_RATE,
-                within: line(0),
-            })
-        };
-        for code in ["S", "Z", "E", "AE", "K", "G", "L", "M"] {
-            assert!(rate_lacks(code, None), "{code}");
+            assert!(!rate_lacks("S", Some("19")), "BT-{rate}");
+            assert!(!rate_lacks("O", None), "BT-{rate}");
         }
-        assert!(!rate_lacks("S", Some("19")));
-        assert!(!rate_lacks("O", None));
     }
 
     // The table of demanded_once_cleared, row by row.
