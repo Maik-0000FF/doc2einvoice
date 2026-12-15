@@ -174,8 +174,8 @@ export function formSections(slots: readonly DraftSlot[], filtered = false): For
     : [{ ...invoice, ...own, depth: 1 }, ...sections];
 }
 
-/** The places of one origin in a section of the form, as the status bar leads to them. */
-export interface OriginSection {
+/** The places of a section a menu of the status bar leads to. */
+export interface SectionPlaces {
   readonly section: FormSection;
   readonly slots: readonly DraftSlot[];
 }
@@ -186,25 +186,35 @@ function placesWithin(section: FormSection): DraftSlot[] {
 }
 
 /**
- * The sections of a draft that hold places of an origin, in the order of the
- * form, each with those places in their order; a place in a group within a
- * section counts with that section, as the form shows it there. A place
- * counts by the origin its field marks (`valueOriginOf`).
+ * The sections of a draft that hold places a choice keeps, in the order of
+ * the form, each with those places in their order; a place in a group within
+ * a section counts with that section, as the form shows it there.
  *
- * | Places (path, origin)                          | Sections of "read"              |
+ * | Places (path), kept                            | Sections                        |
  * | ---------------------------------------------- | ------------------------------- |
  * | none                                           | none                            |
- * | BT-1 (none, read), BT-2 (none, entered)        | the invoice: BT-1               |
- * | BT-27 (BG-4, read), BT-1 (none, read)          | the invoice: BT-1; BG-4: BT-27  |
- * | BT-131 (BG-25 #0, read), BT-153 (BG-25 #0,     | BG-25 #0: BT-131, BT-153        |
- * | BG-31, read)                                   |                                 |
- * | BT-131 (BG-25 #1, read), BT-131 (BG-25 #0,     | BG-25 #1: BT-131; BG-25 #0:     |
- * | read)                                          | BT-131: as the form orders them |
- * | BT-1 (none, entered)                           | none                            |
+ * | BT-1 (none) kept, BT-2 (none) not              | the invoice: BT-1               |
+ * | BT-27 (BG-4), BT-1 (none), both kept           | the invoice: BT-1; BG-4: BT-27  |
+ * | BT-131 (BG-25 #0), BT-153 (BG-25 #0, BG-31),   | BG-25 #0: BT-131, BT-153        |
+ * | both kept                                      |                                 |
+ * | BT-131 (BG-25 #1), BT-131 (BG-25 #0), both     | BG-25 #1: BT-131; BG-25 #0:     |
+ * | kept                                           | BT-131: as the form orders them |
+ * | BT-1 (none), not kept                          | none                            |
  */
-export function originSections(slots: readonly DraftSlot[], origin: OriginKind): OriginSection[] {
+export function sectionsHolding(
+  slots: readonly DraftSlot[],
+  keeps: (slot: DraftSlot) => boolean,
+): SectionPlaces[] {
   return formSections(slots).flatMap((section) => {
-    const own = placesWithin(section).filter((slot) => valueOriginOf(slot) === origin);
+    const own = placesWithin(section).filter(keeps);
     return own.length === 0 ? [] : [{ section, slots: own }];
   });
+}
+
+/**
+ * The sections of a draft that hold places of an origin, as `sectionsHolding`
+ * finds them; a place counts by the origin its field marks (`valueOriginOf`).
+ */
+export function originSections(slots: readonly DraftSlot[], origin: OriginKind): SectionPlaces[] {
+  return sectionsHolding(slots, (slot) => valueOriginOf(slot) === origin);
 }

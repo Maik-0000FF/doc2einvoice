@@ -61,6 +61,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type FormSection,
     formSections,
     originSections,
+    sectionsHolding,
     pathKey,
     sectionsAlong,
     standsWithin,
@@ -573,7 +574,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {
           source,
           label: sourceCount(source, lacking, wrong),
-          entries: own.map(problemItem),
+          entries: problemEntries(own),
           wrong: wrong > 0,
         },
       ];
@@ -643,21 +644,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // A problem as an entry of the menu of the status bar.
+  // The problems of a source as the entries of its menu in the status bar, as
+  // the menus of the origins part them: a submenu for each section with
+  // problems, named as its heading and counting them, whose entries name the
+  // field alone with the kind of its problem on the right; a problem of a
+  // group after them, named by its group. What the menu lists its hint says
+  // (`app.problemsHint`), not every entry.
+  //
+  // | Problems                                 | Entries                       |
+  // | ---------------------------------------- | ----------------------------- |
+  // | of fields in two sections                | two submenus, in the order of |
+  // |                                          | the form                      |
+  // | two of one field                         | two entries of its section    |
+  // | of a group                               | an entry after the submenus   |
+  function problemEntries(own: readonly DraftProblem[]): MenuEntry<ProblemTarget>[] {
+    // The problems of a place, in the order the place has them.
+    const atField = (slot: DraftSlot): DraftProblem[] =>
+      own.filter((each) => 'slot' in each && keyOf(each.slot) === keyOf(slot));
+    const sections = sectionsHolding(draft?.slots ?? [], (slot) => atField(slot).length > 0);
+    const submenus = sections.map(({ section, slots }): MenuEntry<ProblemTarget> => {
+      const items = slots.flatMap((slot) => atField(slot).map(problemItem));
+      return {
+        kind: 'submenu',
+        label: sectionTitle(section),
+        count: String(items.length),
+        items,
+      };
+    });
+    const groups = own.filter((each) => !('slot' in each)).map(problemItem);
+    return [...submenus, ...groups];
+  }
+
+  // A problem as an entry of the menu of the status bar: the field or the
+  // group it concerns, and the kind of problem shortly on the right.
   function problemItem(each: DraftProblem): MenuItem<ProblemTarget> {
-    const said =
-      'slot' in each
-        ? slotProblemText(each.slot, each.problem)
-        : i18n.t(PROBLEM_KEYS[each.problem]);
-    const label =
-      'slot' in each
-        ? i18n.t('draft.status.fieldProblem', { field: fieldNameOf(each.slot), problem: said })
-        : groupProblemText(each.group);
+    const missing = problemTone(each.problem) === 'warning';
     return {
       kind: 'item',
       id: each.target,
-      label,
-      icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
+      label: 'slot' in each ? fieldNameOf(each.slot) : groupNameAt(each.group),
+      note: i18n.t(missing ? 'draft.problemKind.missing' : 'draft.problemKind.invalid'),
+      icon: missing ? TriangleAlert : CircleAlert,
       disabled: false,
     };
   }
@@ -2313,17 +2340,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // A problem of a group, named with the occurrence it concerns, or with the
-  // group alone where it concerns the group as a whole. For a gap, the
-  // occurrences the conversion names end with the first one of the group
+  // A group a problem concerns, named with the occurrence it concerns, or
+  // with the group alone where it concerns the group as a whole. For a gap,
+  // the occurrences the conversion names end with the first one of the group
   // that is missing, so the group is named with its number.
-  function groupProblemText(problem: GroupProblem): string {
+  function groupNameAt(problem: GroupProblem): string {
     const place = placeOf(problem, groupNameOf);
-    const group =
-      place === ''
-        ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
-        : place;
-    return i18n.t('draft.groupProblem', { group, problem: i18n.t(PROBLEM_KEYS[problem.kind]) });
+    return place === ''
+      ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+      : place;
   }
 
   // A value read at a place, shown as its field shows a value.
@@ -2418,7 +2443,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
        that says once that it is missing: that is not said again, whether
        the law or the profile asks for it as well. -->
   {#if missingShown(slot)}
-    <Note tone={problemTone('missing')}>{i18n.t('draft.field.missing')}</Note>
+    <Note tone={problemTone('missing')}>{i18n.t('draft.problemKind.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>
