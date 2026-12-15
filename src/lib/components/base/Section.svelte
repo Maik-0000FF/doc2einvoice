@@ -329,8 +329,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The heading, the mark of its help, the menu that adds to it and the
-     button that discards it stand
-     as far apart as buttons beside each other. */
+     button that discards it stand as far apart as buttons beside each other. */
   .section__head {
     display: flex;
     align-items: center;
