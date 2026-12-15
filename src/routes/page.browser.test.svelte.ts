@@ -599,6 +599,52 @@ describe('the heads of the columns of a draft', () => {
   });
 });
 
+describe('the width of the outline', () => {
+  /** The width a column of the draft is drawn at. */
+  const widthOf = (selector: string): number =>
+    document.querySelector(selector)?.getBoundingClientRect().width ?? Number.NaN;
+  /**
+   * Moves the line of the outline by keys, one step each. It is found by its
+   * place, the one line in the frame of the draft, as its name follows the
+   * language of the browser.
+   */
+  async function widen(steps: number): Promise<void> {
+    const line = document.querySelector<HTMLElement>('.draft__frame > [role="separator"]');
+    if (line === null) {
+      throw new Error('no line of the outline');
+    }
+    line.focus();
+    for (let step = 0; step < steps; step += 1) {
+      await userEvent.keyboard('{ArrowRight}');
+    }
+    await settled();
+  }
+  /** Steps enough to bring the PDF down to its least width. */
+  const MANY_STEPS = 12;
+
+  it('takes the width from the PDF, and the form keeps its own', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const form = widthOf('.draft__form-column');
+    const pdf = widthOf('.draft__pdf');
+
+    await widen(1);
+    expect(Math.abs(widthOf('.draft__form-column') - form)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(widthOf('.draft__pdf')).toBeLessThan(pdf);
+  });
+
+  it('takes it from the form once the PDF is at its least width', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const form = widthOf('.draft__form-column');
+
+    await widen(MANY_STEPS);
+    expect(widthOf('.draft__form-column')).toBeLessThan(form);
+  });
+});
+
 describe('the view of each tab', () => {
   it('keeps where a tab was scrolled to while another is shown', async () => {
     toOpen.push(

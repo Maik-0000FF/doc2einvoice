@@ -225,7 +225,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sectionOpen,
     setSectionOpen,
   } from './base/sections.svelte.ts';
-  import { paneFits, pixelsOf } from './base/split.ts';
+  import {
+    paneFits,
+    pixelsOf,
+    shareKeeping,
+    sideWidths,
+    type SplitSide,
+    type SplitSpan,
+  } from './base/split.ts';
   import Tree from './base/Tree.svelte';
   import OutlineHead from './OutlineHead.svelte';
   import type { TreeRow } from './base/tree.ts';
@@ -348,9 +355,61 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return outlineRight ? 1 - first : first;
   }
 
+  // While the outline is moved, the form keeps its width and the PDF beside
+  // it takes or gives what the outline does, down to its least width; from
+  // then on the form gives way, as it does while the PDF is hidden. The
+  // width the form keeps is measured when the move begins and forgotten once
+  // the line is set, which keeps the share of the PDF it came to.
+  //
+  // | The outline        | PDF shown, above its least | PDF at its least  | PDF hidden        |
+  // | ------------------ | -------------------------- | ----------------- | ----------------- |
+  // | made wider         | the PDF narrower           | the form narrower | the form narrower |
+  // | made narrower      | the PDF wider              | the PDF wider     | the form wider    |
+  // | the window resized | both keep their shares     | the same          | the same          |
+  let formKept: number | undefined;
+
+  // Where the PDF and the form stand, in pixels, with the line of the
+  // outline at a share of its first side; none before the frame is measured
+  // or where a least width is not known.
+  function panesSpan(outlineFirst: number): SplitSpan | undefined {
+    const lengths = frameLengths;
+    if (lengths === undefined || outlineLeast === undefined) {
+      return undefined;
+    }
+    const sides = sideWidths(outlineFirst, {
+      left: 0,
+      width: lengths.width - lengths.gutter,
+      gutter: lengths.gutter,
+      minFirst: outlineLeast.first,
+      minSecond: outlineLeast.second,
+    });
+    const span: SplitSpan = {
+      left: 0,
+      width: (outlineRight ? sides.first : sides.second) - lengths.gutter,
+      gutter: lengths.gutter,
+      minFirst: pdfRight ? lengths.form : lengths.pdf,
+      minSecond: pdfRight ? lengths.pdf : lengths.form,
+    };
+    return Object.values(span).every(Number.isFinite) ? span : undefined;
+  }
+
+  function moveOutline(first: number): void {
+    const before = pdfShown ? panesSpan(outlineFirstShare) : undefined;
+    const after = pdfShown ? panesSpan(first) : undefined;
+    if (before !== undefined && after !== undefined) {
+      const form: SplitSide = pdfRight ? 'first' : 'second';
+      formKept ??= sideWidths(firstShare, before)[form];
+      pdfShare = pdfShareOf(shareKeeping(form, formKept, after));
+    }
+    outlineShare = outlineShareOf(first);
+  }
+
   function keepOutlineShare(first: number): void {
+    // The share of the PDF the move came to is kept with that of the outline.
+    const moved = formKept === undefined ? {} : { pdfShare: Math.round(pdfShare * SHARE_WHOLE) };
+    formKept = undefined;
     settings
-      .keepNow({ outlineShare: Math.round(outlineShareOf(first) * SHARE_WHOLE) })
+      .keepNow({ outlineShare: Math.round(outlineShareOf(first) * SHARE_WHOLE), ...moved })
       .catch(() => undefined);
   }
 
@@ -372,6 +431,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // None before the frame is drawn, and null once it is gone with the draft.
   let frame = $state<HTMLElement | null>();
   let outlineLeast = $state<{ readonly first: number; readonly second: number }>();
+  // The width of the frame and the lengths of its tokens, in pixels, as last
+  // measured: what the PDF gives way by while the outline is moved.
+  let frameLengths:
+    | {
+        readonly width: number;
+        readonly gutter: number;
+        readonly pdf: number;
+        readonly form: number;
+      }
+    | undefined;
   const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
 
   function measureFrame(): void {
@@ -385,6 +454,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
     outlineRoom = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
     const pane = least(OUTLINE_LEAST);
+    frameLengths = {
+      width: frame.clientWidth,
+      gutter,
+      pdf: least(PDF_LEAST),
+      form: least(FORM_LEAST),
+    };
     outlineLeast =
       Number.isNaN(pane) || Number.isNaN(rest)
         ? undefined
@@ -2634,9 +2709,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#snippet outlineSplitter()}
       <Splitter
         bind:this={outlineSplit}
-        bind:share={
-          () => outlineFirstShare, (first: number) => (outlineShare = outlineShareOf(first))
-        }
+        bind:share={() => outlineFirstShare, moveOutline}
         home={outlineHome}
         least={outlineLeast}
         label={i18n.t('draft.outline.split')}
