@@ -214,6 +214,7 @@ describe('outlineEntries', () => {
     discard: 'Delete',
     remove: 'Delete field',
     restore: 'Restore',
+    noActions: 'No actions available',
     nothing: 'Nothing can be added here.',
   };
   const ADDITION: MenuEntry<Addition>[] = [
@@ -301,21 +302,27 @@ describe('outlineEntries', () => {
     ).toEqual(['Delete']);
   });
 
-  it('offers restoring and deleting a field, each where its button would', () => {
+  it('offers restoring and deleting a field, each only where it can be done', () => {
     const { section } = sectionOf('invoice');
-    const disabled = (part: Partial<DraftSlot>): boolean[] =>
-      itemsOf(outlineEntries({ kind: 'field', slot: slot(1, [], part), section }, parts())).map(
-        (item) => item.disabled,
-      );
+    const offered = (part: Partial<DraftSlot>): string[] =>
+      labels(outlineEntries({ kind: 'field', slot: slot(1, [], part), section }, parts()));
 
-    expect(disabled({ entries: [VALUE], read: [VALUE] })).toEqual([false, false]);
-    expect(disabled({})).toEqual([true, true]);
-    expect(disabled({ added: true })).toEqual([true, false]);
+    expect(offered({ entries: [VALUE], read: [VALUE] })).toEqual(['Restore', 'Delete field']);
+    expect(offered({ entries: [VALUE] })).toEqual(['Delete field']);
+    expect(offered({ added: true })).toEqual(['Delete field']);
+  });
+
+  it('says that a field offers nothing, disabled, so that its row has a menu', () => {
+    const { section } = sectionOf('invoice');
+    const entries = outlineEntries({ kind: 'field', slot: slot(1, [], {}), section }, parts());
+
+    expect(labels(entries)).toEqual(['No actions available']);
+    expect(itemsOf(entries).every((item) => item.disabled)).toBe(true);
   });
 
   it('offers no deleting of a field that stays once its value goes', () => {
     const { section } = sectionOf('invoice');
-    const field = slot(1, [], { entries: [VALUE], removal: 'clears' });
+    const field = slot(1, [], { entries: [VALUE], read: [VALUE], removal: 'stays' });
     const entries = outlineEntries({ kind: 'field', slot: field, section }, parts());
 
     expect(labels(entries)).toEqual(['Restore']);

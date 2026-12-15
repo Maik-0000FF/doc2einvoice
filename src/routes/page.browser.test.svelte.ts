@@ -711,6 +711,44 @@ describe('the menu of an origin in the status bar', () => {
   });
 });
 
+describe('the values read beside a field', () => {
+  it('stand each in a row with the button that takes it over', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const read = (text: string, origin: 'rule' | 'user') => ({
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text,
+      scheme: null,
+      origin,
+      location: null,
+    });
+    const changed: DraftSlot = {
+      ...SLOT,
+      entries: [read('RE-2', 'user')],
+      read: [read('RE-1', 'rule'), read('RE-3', 'rule')],
+    };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [changed] },
+    });
+    await openDraft();
+    const row = document.querySelector('.draft__candidate');
+    const [text, button] = [row?.querySelector('span'), row?.querySelector('button')];
+    if (text === null || text === undefined || button === null || button === undefined) {
+      throw new Error('no value read with its button');
+    }
+
+    // A row of its own, laid out as one: the text, then its button.
+    expect(row === null ? '' : getComputedStyle(row).display).toBe('flex');
+    const middle = (box: DOMRect): number => box.top + box.height / 2;
+    expect(button.getBoundingClientRect().left).toBeGreaterThan(text.getBoundingClientRect().right);
+    expect(
+      Math.abs(middle(button.getBoundingClientRect()) - middle(text.getBoundingClientRect())),
+    ).toBeLessThanOrEqual(button.getBoundingClientRect().height / 2);
+  });
+});
+
 describe('the view of each tab', () => {
   it('keeps where a tab was scrolled to while another is shown', async () => {
     toOpen.push(

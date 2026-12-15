@@ -491,6 +491,7 @@
   "draft.outline.discard": "Delete",
   "draft.outline.remove": "Delete field",
   "draft.outline.restore": "Restore",
+  "draft.outline.noActions": "No actions available",
   "draft.outline.search": "Search outline",
   "draft.outline.searchShort": "Search",
   "draft.outline.found": "{count} found",

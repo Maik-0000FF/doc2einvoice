@@ -1817,7 +1817,10 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   });
 
   it('offers no deleting of a field that stays, neither in the form nor in the outline', async () => {
-    await drawWith(100, [{ ...READ_NUMBER, removal: 'clears' }, itemName(0, 'First')]);
+    await drawWith(100, [
+      { ...READ_NUMBER, read: READ_NUMBER.entries, removal: 'stays' },
+      itemName(0, 'First'),
+    ]);
 
     expect(deleteOf('Invoice number')).toBeUndefined();
     [...target.querySelectorAll('[role="treeitem"]')]
@@ -1831,7 +1834,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ).toEqual(['Restore']);
   });
 
-  it('shows a button only where it does something, keeping its place', async () => {
+  it('shows a button only where it does something, and no place for the other', async () => {
     await drawWith(101, [{ ...READ_NUMBER, read: null }, itemName(0, 'First')]);
     const actions = target.querySelector('.draft__actions');
 
@@ -1840,7 +1843,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
         each.getAttribute('aria-label'),
       ),
     ).toEqual(['Delete field BT-1 Invoice number']);
-    expect(actions?.querySelectorAll('.draft__room')).toHaveLength(1);
+    expect(actions?.children).toHaveLength(1);
   });
 
   it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {

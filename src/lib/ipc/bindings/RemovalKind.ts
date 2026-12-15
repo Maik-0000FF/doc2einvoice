@@ -4,4 +4,4 @@
  * What removing the values of a place does, which decides whether the form
  * offers to delete it: a place that would stay is never deleted.
  */
-export type RemovalKind = "deletes" | "clears";
+export type RemovalKind = "deletes" | "stays";

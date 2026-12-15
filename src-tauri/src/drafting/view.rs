@@ -344,7 +344,7 @@ impl Asked {
             slot_at(slots, place.term, &place.within).offered = true;
         }
         for place in &self.staying {
-            slot_at(slots, place.term, &place.within).removal = RemovalKind::Clears;
+            slot_at(slots, place.term, &place.within).removal = RemovalKind::Stays;
         }
         for place in judged.by_law() {
             let slot = slot_at(slots, place.slot.term, &place.slot.within);
@@ -585,8 +585,8 @@ pub struct DraftSlot {
     /// place then has the problem that the law lacks the value as well.
     pub demanded_by: Vec<LegalDemandView>,
     /// What removing the values of the place does: it deletes the place, or,
-    /// where the place would still be shown without them, clears it. Set by
-    /// the core alone.
+    /// where the place would still be shown without them, leaves it standing,
+    /// empty. Set by the core alone.
     pub removal: RemovalKind,
 }
 
@@ -600,7 +600,7 @@ pub enum RemovalKind {
     Deletes,
     /// The place stays, empty: what the profile or the tax law demands, or a
     /// field of an address.
-    Clears,
+    Stays,
 }
 
 impl DraftSlot {
@@ -2106,13 +2106,13 @@ mod tests {
 
     // The table of `staying_empty`, row by row.
     #[test]
-    fn a_place_that_would_come_back_empty_is_cleared() {
+    fn a_place_that_would_come_back_empty_stays() {
         let stays = |entries: Vec<Entry>, term: u16| {
             viewed(&held(entries), Converted::Failed)
                 .slots
                 .iter()
                 .find(|slot| slot.number == term)
-                .map(|slot| slot.removal == RemovalKind::Clears)
+                .map(|slot| slot.removal == RemovalKind::Stays)
         };
         let german = entry(bt::SELLER_COUNTRY_CODE, &[], "DE");
         let vat = entry(bt::SELLER_VAT_IDENTIFIER, &[], "DE123456789");

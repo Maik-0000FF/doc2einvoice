@@ -1166,6 +1166,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           discard: i18n.t('draft.outline.discard'),
           remove: i18n.t('draft.outline.remove'),
           restore: i18n.t('draft.outline.restore'),
+          noActions: i18n.t('draft.outline.noActions'),
           nothing: i18n.t('app.addEmptyHint'),
         },
       }),
@@ -2463,11 +2464,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/each}
 {/snippet}
 {#snippet placeActions(slot: DraftSlot)}
-  <!-- Each button has its place at every field, so that no field changes
-       its width; a button shows only where it does something, else its
-       place stays empty. A field that stays once its values go
-       (`removal`), as the rules or the address demand it, is never deleted:
-       it is emptied in the field itself. -->
+  <!-- A button shows only where it does something, and takes no place where
+       it does not. A field that stays once its values go (`removal`), as
+       the rules or the address demand it, is never deleted: it is emptied in
+       the field itself. -->
   <div class="draft__actions">
     {#if restorable(slot)}
       <Button
@@ -2478,8 +2478,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           void changeAt(slot, restoreDraftValue);
         }}
       />
-    {:else}
-      <span class="draft__room" aria-hidden="true"></span>
     {/if}
     {#if slot.removal === 'deletes' && removable(slot)}
       <Button
@@ -2490,8 +2488,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           askToRemove(slot);
         }}
       />
-    {:else}
-      <span class="draft__room" aria-hidden="true"></span>
     {/if}
   </div>
 {/snippet}
@@ -2924,11 +2920,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .draft__candidate,
-  /* The place of a button that has nothing to do at a field. */
-  .draft__room {
-    width: var(--icon-button-size);
-  }
-
   .draft__actions {
     display: flex;
     flex-wrap: wrap;

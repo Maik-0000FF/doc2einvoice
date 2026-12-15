@@ -86,7 +86,7 @@ offered: boolean,
 demandedBy: Array<LegalDemandView>, 
 /**
  * What removing the values of the place does: it deletes the place, or,
- * where the place would still be shown without them, clears it. Set by
- * the core alone.
+ * where the place would still be shown without them, leaves it standing,
+ * empty. Set by the core alone.
  */
 removal: RemovalKind, };
