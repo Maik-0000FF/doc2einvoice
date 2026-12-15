@@ -580,6 +580,32 @@ describe('the window as it starts', () => {
   });
 });
 
+describe('the legend of the asterisk of a required field', () => {
+  it('stands at the end of the row above the form, on one line, the row as high as the others', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const required: DraftSlot = { ...SLOT, requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+    });
+    await openDraft();
+    const row = document.querySelector<HTMLElement>('.draft__filters');
+    const legend = row?.querySelector<HTMLElement>('.draft__legend');
+    const outline = document.querySelector<HTMLElement>('.outline-head');
+    if (row === null || legend === undefined || legend === null || outline === null) {
+      throw new Error('no legend in the row of the filters');
+    }
+
+    const inset = parseFloat(getComputedStyle(row).paddingRight);
+    const end = row.getBoundingClientRect().right - inset;
+    expect(Math.abs(legend.getBoundingClientRect().right - end)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(legend.scrollHeight).toBeLessThanOrEqual(legend.clientHeight + SUBPIXEL);
+    expect(
+      Math.abs(row.getBoundingClientRect().height - outline.getBoundingClientRect().height),
+    ).toBeLessThanOrEqual(SUBPIXEL);
+  });
+});
+
 describe('the heads of the columns of a draft', () => {
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.

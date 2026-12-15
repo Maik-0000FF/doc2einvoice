@@ -789,7 +789,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
   );
   // Whether a field shown demands a value: only then the legend of its
-  // asterisk stands above the form.
+  // asterisk stands in the row above the form.
   const anyRequired = $derived(shownSlots.some((slot) => slot.requirement === 'required'));
   const sections = $derived(
     draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
@@ -2664,6 +2664,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
                     all: draft.slots.length,
                   })}
             </Note>
+            <!-- What the asterisk after the name of a field says, once, at the
+                 end of the row above the form: it stays in view while the
+                 fields scroll, and takes no line of its own. -->
+            {#if anyRequired}
+              <span class="draft__legend">
+                <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+              </span>
+            {/if}
           </div>
         {/if}
         <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
@@ -2705,11 +2713,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   {i18n.t('draft.filter.reset')}
                 </Button>
               </div>
-            {/if}
-            <!-- What the asterisk after the name of a field says, once, before
-                 the first field, where it is read before anything is filled. -->
-            {#if anyRequired}
-              <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
             {/if}
             <FieldArea
               onpointleft={() => {
@@ -3010,6 +3013,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-sm);
     min-height: var(--pane-head-height);
     padding-inline: var(--form-inset);
+  }
+
+  /* The legend of the asterisk keeps to the end of the row of the filters,
+     on one line, as the row keeps the height of the heads beside it. */
+  .draft__legend {
+    flex: none;
+    margin-left: auto;
+    white-space: nowrap;
   }
 
   .draft__hidden {
