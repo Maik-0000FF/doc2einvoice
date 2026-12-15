@@ -75,6 +75,14 @@ describe('formSections', () => {
     expect(shapes([])).toEqual([{ key: 'invoice', slots: [] }]);
   });
 
+  it('leaves the empty invoice out while a filter acts', () => {
+    expect(formSections([], true)).toEqual([]);
+    expect(formSections([slot(27, [SELLER])], true).map(shape)).toEqual([
+      { key: 'invoice/BG-4', slots: [27] },
+    ]);
+    expect(formSections([slot(1, [])], true).map(shape)).toEqual([{ key: 'invoice', slots: [1] }]);
+  });
+
   it('keeps a place without groups in the invoice', () => {
     expect(shapes([slot(1, [])])).toEqual([{ key: 'invoice', slots: [1] }]);
   });

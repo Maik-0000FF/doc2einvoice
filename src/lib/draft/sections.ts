@@ -112,11 +112,16 @@ function finish(building: Building): FormSection {
 
 /**
  * The sections of the places of a draft, the first that of the invoice
- * itself, then those of its groups, each with its own.
+ * itself, then those of its groups, each with its own. The invoice is formed
+ * also without a place, so that fields can be added to it, unless a filter
+ * acts: then it goes like any other section left empty.
  *
  * | Places (path)                                  | Sections                        |
  * | ---------------------------------------------- | ------------------------------- |
  * | none                                           | the invoice, empty              |
+ * | none, filtered                                 | none                            |
+ * | BT-27 (BG-4), filtered                         | BG-4: BT-27                     |
+ * | BT-1 (none), filtered                          | the invoice: BT-1               |
  * | BT-1 (none)                                    | the invoice: BT-1               |
  * | BT-27 (BG-4), BT-28 (BG-4)                     | invoice; BG-4: BT-27, BT-28     |
  * | BT-27 (BG-4), BT-1 (none), BT-28 (BG-4)        | invoice: BT-1; BG-4: BT-27,     |
@@ -129,7 +134,7 @@ function finish(building: Building): FormSection {
  * |                                                | 1 problem; a group its own and  |
  * |                                                | those of its sections           |
  */
-export function formSections(slots: readonly DraftSlot[]): FormSection[] {
+export function formSections(slots: readonly DraftSlot[], filtered = false): FormSection[] {
   const root: Building = {
     key: ROOT_KEY,
     step: undefined,
@@ -161,5 +166,7 @@ export function formSections(slots: readonly DraftSlot[]): FormSection[] {
   const { sections, ...invoice } = finish(root);
   // The invoice counts only its own places: its groups are sections beside it.
   const own = finish({ ...root, sections: new Map() });
-  return [{ ...invoice, ...own, depth: 1 }, ...sections];
+  return filtered && own.slots.length === 0
+    ? [...sections]
+    : [{ ...invoice, ...own, depth: 1 }, ...sections];
 }

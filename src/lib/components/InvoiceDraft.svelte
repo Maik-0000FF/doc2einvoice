@@ -657,11 +657,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
             keeps(slot, filter, filterContext),
         ),
   );
-  const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
   // The filters as they act: the page shown in the PDF counts for nothing
   // while the PDF is hidden, so it neither shows as ticked nor counts.
   const acting: FormFilter = $derived(
     filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
+  );
+  const sections = $derived(
+    draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
   );
   // The field being edited is shown whatever the filters say: it is not
   // hidden, so its problem is not counted as hidden either.
