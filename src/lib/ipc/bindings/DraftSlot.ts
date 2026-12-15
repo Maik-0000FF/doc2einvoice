@@ -7,6 +7,7 @@ import type { HintView } from "./HintView";
 import type { KnownTerm } from "./KnownTerm";
 import type { LegalDemandView } from "./LegalDemandView";
 import type { ProblemKindView } from "./ProblemKindView";
+import type { RemovalKind } from "./RemovalKind";
 
 /**
  * One place of a draft: a business term at the occurrences of the groups it
@@ -82,4 +83,10 @@ offered: boolean,
  * each provision with what may stand instead; empty where none does. The
  * place then has the problem that the law lacks the value as well.
  */
-demandedBy: Array<LegalDemandView>, };
+demandedBy: Array<LegalDemandView>, 
+/**
+ * What removing the values of the place does: it deletes the place, or,
+ * where the place would still be shown without them, clears it. Set by
+ * the core alone.
+ */
+removal: RemovalKind, };

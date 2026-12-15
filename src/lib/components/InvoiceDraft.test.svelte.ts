@@ -238,6 +238,7 @@ const READ_NUMBER: DraftSlot = {
   hints: [],
   offered: false,
   demandedBy: [],
+  removal: 'deletes',
 };
 
 function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutcome {
@@ -1813,6 +1814,35 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     press('Delete');
     await vi.runAllTimersAsync();
     expect(removedTerms).toEqual([1]);
+  });
+
+  it('clears a field that stays, without asking, in the form and in the outline', async () => {
+    await drawWith(100, [{ ...READ_NUMBER, removal: 'clears' }, itemName(0, 'First')]);
+    const clear = [...target.querySelectorAll<HTMLButtonElement>('button')].find((each) =>
+      each.getAttribute('aria-label')?.startsWith('Clear field'),
+    );
+
+    expect(deleteOf('Invoice number')).toBeUndefined();
+    expect(
+      [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent),
+    ).toContain(
+      'Required in EN 16931: without this value there is no invoice. Empties this field. The field stays, as the invoice needs it.',
+    );
+    clear?.click();
+    await vi.runAllTimersAsync();
+    expect(dialog()).toBeNull();
+    expect(removedTerms).toEqual([1]);
+
+    [...target.querySelectorAll('[role="treeitem"]')]
+      .find((each) => each.querySelector('.tree__label')?.textContent === 'Invoice number')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((each) => each.textContent.trim() === 'Clear field')
+      ?.click();
+    await vi.runAllTimersAsync();
+    expect(dialog()).toBeNull();
+    expect(removedTerms).toEqual([1, 1]);
   });
 
   it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {

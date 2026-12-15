@@ -270,6 +270,7 @@ describe('the texts of the conversion', () => {
       hints: [],
       offered: false,
       demandedBy: [],
+      removal: 'deletes' as const,
     };
 
     expect(conversionMessage(base)).toEqual({ name: 'draft.conversion.complete' });
