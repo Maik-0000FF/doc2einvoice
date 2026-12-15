@@ -8,7 +8,7 @@
 //! an empty field, so that what an invoice needs is seen before it is
 //! checked.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use doc2einvoice_model::{
     Entry, Group, Occurrence, bt, group_by_number, group_chain, repeatable_groups, stands_at,
@@ -61,19 +61,205 @@ type Present = (u16, Vec<Occurrence>);
 /// | BT-23 under XRechnung                         | of its own there               |
 #[must_use]
 pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
-    let given: BTreeSet<Slot> = entries
-        .iter()
-        .map(|entry| Slot {
-            term: entry.term,
-            within: entry.within.clone(),
-        })
-        .collect();
+    let given = given_places(entries);
     let valued = groups_of_values(entries);
-    let duties: Vec<&Duty> = duties_under(profile).collect();
-    let present = present_groups(entries, &duties, &valued);
     let valued_groups: BTreeSet<u16> = valued.iter().map(|(group, _)| *group).collect();
     let mut places = BTreeSet::new();
+    for demand in demands(entries, profile, &valued) {
+        match demand {
+            Demand::Plain(place) => {
+                places.insert(place);
+            }
+            Demand::Either {
+                within,
+                terms,
+                groups,
+            } => {
+                let met = terms
+                    .iter()
+                    .any(|each| given.contains(&place_at(*each, &within)))
+                    || groups.iter().any(|each| valued_groups.contains(each));
+                if !met {
+                    places.insert(place_at(chosen(&terms), &within));
+                }
+            }
+        }
+    }
+    places
+        .into_iter()
+        .filter(|place| !given.contains(place) && !given_by_profile(place.term, profile))
+        .collect()
+}
+
+/// The places holding a value at which a rule of `profile` would demand a
+/// value once the values there are removed: the form offers no deleting of
+/// such a place, as it would come back empty.
+///
+/// Removing the values of a place changes what is demanded there only
+/// through the rules that can demand it: its own value is no longer given,
+/// a condition naming its term may no longer be met, and a group it alone
+/// gave a value to may be gone. Where neither of the last two can change
+/// what those rules look at ([`conditions_itself`], [`deciding_groups`]),
+/// one pass over the rules of the draft as it is answers for every place;
+/// elsewhere the draft without the place is judged anew
+/// ([`demanded_places`]), so that every answer is the one that judgement
+/// would give. A test holds the two to the same answers.
+///
+/// | The place holding a value                     | Demanded once cleared          |
+/// |-----------------------------------------------|--------------------------------|
+/// | demanded in every invoice (BT-1)              | yes                            |
+/// | demanded in every line, in a line with other  | yes                            |
+/// | values (BT-129)                               |                                |
+/// | demanded by no rule (BT-10 under EN 16931)    | no                             |
+/// | one of several values a rule takes, the one   | yes                            |
+/// | shown where none is given (BT-31), none other |                                |
+/// | given                                         |                                |
+/// | the same, another of them given (BT-29)       | no: the rule is still met      |
+/// | one of them not shown where none is given     | no: the rule shows BT-31       |
+/// | (BT-29), none other given                     |                                |
+/// | demanded under a condition the draft meets    | yes                            |
+/// | demanded under a condition its own term takes | judged anew                    |
+/// | part in                                       |                                |
+/// | the last value of a group whose presence      | judged anew: the group may go  |
+/// | decides it (the quantity alone in its line)   | with it                        |
+/// | the last value of a group that decides        | as in one pass (the price      |
+/// | nothing for it                                | alone in its price details)    |
+/// | a value the profile gives itself (BT-24)      | no                             |
+#[must_use]
+pub fn demanded_once_cleared(entries: &[Entry], profile: Profile) -> BTreeSet<Slot> {
+    demanded_without_value(entries, profile, GroupGoes::WithItsLastValue)
+}
+
+/// The places holding a value at which a rule of `profile` demands a value
+/// as long as the groups they stand in are there: the fields the form marks
+/// as required. Unlike [`demanded_once_cleared`], the last value of a group
+/// counts as demanded, as the item name of a new line is: that the line
+/// would go with it does not make the name optional.
+///
+/// | The place holding a value                     | Required                       |
+/// |-----------------------------------------------|--------------------------------|
+/// | demanded in every invoice (BT-1)              | yes                            |
+/// | the item name, alone in a new line            | yes: the line stands while it  |
+/// |                                               | is being filled                |
+/// | the item name in a line with other values     | yes                            |
+/// | demanded by no rule (BT-10 under EN 16931)    | no                             |
+/// | one of several values a rule takes, another   | no: the other meets the rule;  |
+/// | given (BT-31 beside BT-29)                    | by decision, the form does not |
+/// |                                               | mark that BT-29 meets it       |
+/// | demanded under a condition its own term takes | judged anew, its group taken   |
+/// | part in, alone in its group                   | to go with it: by decision, as |
+/// |                                               | no rule of the table does so   |
+#[must_use]
+pub fn demanded_while_its_group_stands(entries: &[Entry], profile: Profile) -> BTreeSet<Slot> {
+    demanded_without_value(entries, profile, GroupGoes::Never)
+}
+
+/// Whether a group that holds no other value goes with the last of a place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupGoes {
+    /// It goes, as it does when the value is removed.
+    WithItsLastValue,
+    /// It stands, as while its fields are being filled.
+    Never,
+}
+
+/// The places holding a value at which a rule demands a value once the
+/// values there are gone, the groups they stand in going with them or not.
+fn demanded_without_value(entries: &[Entry], profile: Profile, goes: GroupGoes) -> BTreeSet<Slot> {
+    let given = given_places(entries);
+    let valued = groups_of_values(entries);
+    let valued_groups: BTreeSet<u16> = valued.iter().map(|(group, _)| *group).collect();
+    let mut demanded = BTreeSet::new();
+    for demand in demands(entries, profile, &valued) {
+        match demand {
+            Demand::Plain(place) => {
+                demanded.insert(place);
+            }
+            Demand::Either {
+                within,
+                terms,
+                groups,
+            } => {
+                let held: Vec<u16> = terms
+                    .iter()
+                    .copied()
+                    .filter(|each| given.contains(&place_at(*each, &within)))
+                    .collect();
+                // Once the one value given goes, the rule shows the value it
+                // prefers: the place stays where that is its own.
+                if let [only] = held[..]
+                    && !groups.iter().any(|each| valued_groups.contains(each))
+                    && chosen(&terms) == only
+                {
+                    demanded.insert(place_at(only, &within));
+                }
+            }
+        }
+    }
+    let counted = values_per_group(entries);
+    let mut by_place: BTreeMap<Slot, Vec<&Entry>> = BTreeMap::new();
+    for entry in entries {
+        by_place
+            .entry(place_at(entry.term, &entry.within))
+            .or_default()
+            .push(entry);
+    }
+    // What decides for a term, once for each term given: whether it takes
+    // part in a condition on itself, and which groups decide for it.
+    let decided: BTreeMap<u16, (bool, BTreeSet<u16>)> = by_place
+        .keys()
+        .map(|place| place.term)
+        .collect::<BTreeSet<u16>>()
+        .into_iter()
+        .map(|term| {
+            (
+                term,
+                (
+                    conditions_itself(term, profile),
+                    deciding_groups(term, profile),
+                ),
+            )
+        })
+        .collect();
+    by_place
+        .into_iter()
+        .filter(|(place, _)| !given_by_profile(place.term, profile))
+        .filter(|(place, own)| {
+            let anew = decided.get(&place.term).is_none_or(|(itself, groups)| {
+                *itself
+                    || (goes == GroupGoes::WithItsLastValue
+                        && alone_in_a_group(own, &counted, groups))
+            });
+            if anew {
+                demanded_places(&without(entries, place), profile).contains(place)
+            } else {
+                demanded.contains(place)
+            }
+        })
+        .map(|(place, _)| place)
+        .collect()
+}
+
+/// What a rule demands at one occurrence it holds in.
+enum Demand {
+    /// A value at this place.
+    Plain(Slot),
+    /// A value of one of `terms` at `within`, or any value in one of
+    /// `groups`: one place for a rule met by any of several values.
+    Either {
+        within: Vec<Occurrence>,
+        terms: Vec<u16>,
+        groups: Vec<u16>,
+    },
+}
+
+/// Each demand of the rules of `profile` on the draft, at each occurrence
+/// it holds in; a rule met by any of several values once for each of them.
+fn demands(entries: &[Entry], profile: Profile, valued: &BTreeSet<Present>) -> Vec<Demand> {
+    let duties: Vec<&Duty> = duties_under(profile).collect();
+    let present = present_groups(entries, &duties, valued);
     let mut alternatives_seen = BTreeSet::new();
+    let mut demands = Vec::new();
     for duty in &duties {
         let Subject::Term(term) = duty.subject else {
             continue;
@@ -84,12 +270,8 @@ pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
             .flat_map(|context| places_within(term, context, &present))
             .collect();
         for within in withins {
-            let place = |term: u16| Slot {
-                term,
-                within: within.clone(),
-            };
             if duty.or.is_empty() {
-                places.insert(place(term));
+                demands.push(Demand::Plain(place_at(term, &within)));
                 continue;
             }
             if !alternatives_seen.insert((duty.rule, within.clone())) {
@@ -103,23 +285,121 @@ pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
                     Subject::Group(each) => groups.push(*each),
                 }
             }
-            let met = terms.iter().any(|each| given.contains(&place(*each)))
-                || groups.iter().any(|each| valued_groups.contains(each));
-            if met {
-                continue;
-            }
-            let chosen = PREFERRED
-                .iter()
-                .copied()
-                .find(|preferred| terms.contains(preferred))
-                .unwrap_or(term);
-            places.insert(place(chosen));
+            demands.push(Demand::Either {
+                within,
+                terms,
+                groups,
+            });
         }
     }
-    places
-        .into_iter()
-        .filter(|place| !given.contains(place) && !given_by_profile(place.term, profile))
+    demands
+}
+
+/// The place of a term at the occurrences named.
+fn place_at(term: u16, within: &[Occurrence]) -> Slot {
+    Slot {
+        term,
+        within: within.to_vec(),
+    }
+}
+
+/// The places the draft holds values at.
+pub(super) fn given_places(entries: &[Entry]) -> BTreeSet<Slot> {
+    entries
+        .iter()
+        .map(|entry| place_at(entry.term, &entry.within))
         .collect()
+}
+
+/// Of the values a rule is met by, the one shown where none is given.
+fn chosen(terms: &[u16]) -> u16 {
+    PREFERRED
+        .iter()
+        .copied()
+        .find(|preferred| terms.contains(preferred))
+        .or_else(|| terms.first().copied())
+        .unwrap_or_default()
+}
+
+/// The draft without the values at a place.
+pub(super) fn without(entries: &[Entry], place: &Slot) -> Vec<Entry> {
+    entries
+        .iter()
+        .filter(|entry| entry.term != place.term || entry.within != place.within)
+        .cloned()
+        .collect()
+}
+
+/// Whether a value of `term` takes part in a condition that decides whether
+/// a value of `term` is demanded: one of a rule that can demand it, as its
+/// subject or as one of its values, or of a rule that demands a group it
+/// stands in, whose presence decides what is demanded in it.
+fn conditions_itself(term: u16, profile: Profile) -> bool {
+    let chain: Vec<u16> = group_chain(term_by_number(term).and_then(|each| each.group))
+        .iter()
+        .map(|group| group.number)
+        .collect();
+    duties_under(profile)
+        .filter(|duty| match duty.subject {
+            Subject::Group(group) => chain.contains(&group),
+            Subject::Term(subject) => subject == term || duty.or.contains(&Subject::Term(term)),
+        })
+        .filter_map(condition_of)
+        .any(|condition| match condition {
+            Condition::Coded { terms, .. } => terms.contains(&term),
+            Condition::CodedOther { term: named, .. } | Condition::Given(named) => named == term,
+        })
+}
+
+/// How many values stand in each occurrence of a group.
+fn values_per_group(entries: &[Entry]) -> BTreeMap<Present, usize> {
+    let mut counted = BTreeMap::new();
+    for entry in entries {
+        for present in groups_of_value(entry) {
+            *counted.entry(present).or_default() += 1;
+        }
+    }
+    counted
+}
+
+/// Whether the values at a place are all an occurrence of a group has whose
+/// presence decides whether the place is demanded ([`deciding_groups`]), so
+/// that its going may change that.
+fn alone_in_a_group(
+    own: &[&Entry],
+    counted: &BTreeMap<Present, usize>,
+    deciding: &BTreeSet<u16>,
+) -> bool {
+    own.first().is_some_and(|first| {
+        groups_of_value(first).iter().any(|present| {
+            deciding.contains(&present.0) && counted.get(present) == Some(&own.len())
+        })
+    })
+}
+
+/// The groups whose presence in the draft decides whether a value of `term`
+/// is demanded: each group a rule that can demand it holds in, with the
+/// groups around that one, as a group within goes with them; each group it
+/// repeats in, as the occurrences a rule looks for it in are those the
+/// draft has; and each group that may stand for it in a rule, as a value
+/// there meets the rule.
+fn deciding_groups(term: u16, profile: Profile) -> BTreeSet<u16> {
+    let mut deciding: BTreeSet<u16> =
+        repeatable_groups(term_by_number(term).and_then(|each| each.group))
+            .into_iter()
+            .collect();
+    for duty in duties_under(profile).filter(|duty| {
+        duty.subject == Subject::Term(term) || duty.or.contains(&Subject::Term(term))
+    }) {
+        if let Need::InGroup(group) = duty.need {
+            deciding.extend(group_chain(Some(group)).iter().map(|each| each.number));
+        }
+        deciding.extend(duty.or.iter().filter_map(|alternative| match alternative {
+            Subject::Group(group) => Some(*group),
+            Subject::Term(_) => None,
+        }));
+    }
+    deciding
 }
 
 /// Whether the profile gives the value of a term itself, so that the draft
@@ -231,19 +511,23 @@ fn met_at(condition: Condition, entries: &[Entry]) -> Vec<Vec<Occurrence>> {
 /// The occurrences of groups the draft's values stand in, each group of a
 /// value's chain with the occurrences of the repeatable ones up to it.
 fn groups_of_values(entries: &[Entry]) -> BTreeSet<Present> {
-    let mut present = BTreeSet::new();
-    for entry in entries {
-        let Some(term) = term_by_number(entry.term) else {
-            continue;
-        };
-        let mut repeated = 0;
-        for group in group_chain(term.group) {
-            if group.repeatable {
-                repeated += 1;
-            }
-            if let Some(within) = entry.within.get(..repeated) {
-                present.insert((group.number, within.to_vec()));
-            }
+    entries.iter().flat_map(groups_of_value).collect()
+}
+
+/// The occurrences of groups one value stands in: each group of its chain
+/// with the occurrences of the repeatable ones up to it.
+fn groups_of_value(entry: &Entry) -> Vec<Present> {
+    let Some(term) = term_by_number(entry.term) else {
+        return Vec::new();
+    };
+    let mut repeated = 0;
+    let mut present = Vec::new();
+    for group in group_chain(term.group) {
+        if group.repeatable {
+            repeated += 1;
+        }
+        if let Some(within) = entry.within.get(..repeated) {
+            present.push((group.number, within.to_vec()));
         }
     }
     present
@@ -333,10 +617,15 @@ fn demanded_group(chain: &[&Group], valued: &BTreeSet<Present>) -> Vec<Present> 
 
 #[cfg(test)]
 mod tests {
-    use doc2einvoice_model::{Entry, Occurrence, Origin, bg, bt};
-    use doc2einvoice_validation::Profile;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Slot, demanded_places};
+    use doc2einvoice_model::{Entry, Occurrence, Origin, TERMS, bg, bt, repeatable_groups};
+    use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
+
+    use super::{
+        Slot, alone_in_a_group, deciding_groups, demanded_once_cleared, demanded_places,
+        demanded_while_its_group_stands, given_places, values_per_group, without,
+    };
 
     /// The terms of the places at the invoice itself.
     fn of_invoice(places: &[Slot]) -> Vec<u16> {
@@ -575,5 +864,292 @@ mod tests {
         ];
         let places = of_invoice(&demanded_places(&entries, Profile::XRechnung));
         assert!(!places.contains(&bt::SELLER_VAT_IDENTIFIER));
+    }
+
+    /// What a place holding a value is demanded as once cleared, judged the
+    /// slow way: the draft without its values, judged anew.
+    fn once_cleared_slowly(entries: &[Entry], profile: Profile) -> BTreeSet<Slot> {
+        given_places(entries)
+            .into_iter()
+            .filter(|place| demanded_places(&without(entries, place), profile).contains(place))
+            .collect()
+    }
+
+    /// A line, an allowance and a charge on the document each demand their
+    /// VAT rate where their category asks for one (BR-S-05 to 07 and the
+    /// like), and none where they are not subject to VAT (BR-O-05 to 07
+    /// forbid one).
+    #[test]
+    fn a_line_an_allowance_and_a_charge_demand_their_vat_rate_by_category() {
+        let scopes = [
+            (
+                bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+                bt::INVOICED_ITEM_VAT_RATE,
+                line(0),
+            ),
+            (
+                bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+                bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE,
+                one(bg::ALLOWANCE, 0),
+            ),
+            (
+                bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE,
+                bt::DOCUMENT_LEVEL_CHARGE_VAT_RATE,
+                one(bg::CHARGE, 0),
+            ),
+        ];
+        for (category, rate, within) in scopes {
+            let rate_lacks = |code: &str, given: Option<&str>| {
+                let mut entries = vec![coded(category, code, within.clone())];
+                if let Some(given) = given {
+                    entries.push(coded(rate, given, within.clone()));
+                }
+                demanded_places(&entries, Profile::En16931).contains(&Slot {
+                    term: rate,
+                    within: within.clone(),
+                })
+            };
+            for code in ["S", "Z", "E", "AE", "K", "G", "L", "M"] {
+                assert!(rate_lacks(code, None), "BT-{rate}, {code}");
+            }
+            assert!(!rate_lacks("S", Some("19")), "BT-{rate}");
+            assert!(!rate_lacks("O", None), "BT-{rate}");
+        }
+    }
+
+    // The table of demanded_once_cleared, row by row.
+    #[test]
+    fn a_place_demanded_once_cleared_is_named_as_its_table_says() {
+        let cleared = |entries: &[Entry], term: u16, within: Vec<Occurrence>| {
+            demanded_once_cleared(entries, Profile::En16931).contains(&Slot { term, within })
+        };
+        let at_invoice = |term: u16| value(term, Vec::new());
+
+        assert!(cleared(
+            &[at_invoice(bt::INVOICE_NUMBER)],
+            bt::INVOICE_NUMBER,
+            Vec::new()
+        ));
+        let line_values = [
+            value(bt::ITEM_NAME, line(0)),
+            value(bt::INVOICED_QUANTITY, line(0)),
+        ];
+        assert!(cleared(&line_values, bt::INVOICED_QUANTITY, line(0)));
+        assert!(!cleared(
+            &[at_invoice(bt::BUYER_REFERENCE)],
+            bt::BUYER_REFERENCE,
+            Vec::new()
+        ));
+        let vat = at_invoice(bt::SELLER_VAT_IDENTIFIER);
+        assert!(cleared(
+            std::slice::from_ref(&vat),
+            bt::SELLER_VAT_IDENTIFIER,
+            Vec::new()
+        ));
+        let identifier = at_invoice(bt::SELLER_IDENTIFIER);
+        assert!(!cleared(
+            &[vat, identifier.clone()],
+            bt::SELLER_VAT_IDENTIFIER,
+            Vec::new()
+        ));
+        assert!(!cleared(&[identifier], bt::SELLER_IDENTIFIER, Vec::new()));
+        // A credit transfer (BR-61) demands the account it is paid to.
+        let transfer = [
+            coded(bt::PAYMENT_MEANS_TYPE_CODE, "30", Vec::new()),
+            value(bt::PAYMENT_ACCOUNT_IDENTIFIER, one(bg::CREDIT_TRANSFER, 0)),
+        ];
+        assert!(cleared(
+            &transfer,
+            bt::PAYMENT_ACCOUNT_IDENTIFIER,
+            one(bg::CREDIT_TRANSFER, 0)
+        ));
+        // The quantity alone in its line: the line goes with it.
+        let alone = [value(bt::INVOICED_QUANTITY, line(0))];
+        assert_eq!(
+            cleared(&alone, bt::INVOICED_QUANTITY, line(0)),
+            once_cleared_slowly(&alone, Profile::En16931).contains(&Slot {
+                term: bt::INVOICED_QUANTITY,
+                within: line(0),
+            })
+        );
+        assert!(!cleared(
+            &[at_invoice(bt::SPECIFICATION_IDENTIFIER)],
+            bt::SPECIFICATION_IDENTIFIER,
+            Vec::new()
+        ));
+    }
+
+    /// The codes that meet or fail the conditions of the rules, for each
+    /// term a condition looks at, so that the drafts made below meet them
+    /// and fail them.
+    fn condition_codes() -> BTreeMap<u16, Vec<&'static str>> {
+        let mut codes: BTreeMap<u16, Vec<&'static str>> = BTreeMap::new();
+        for duty in DUTIES {
+            match condition_of(duty) {
+                Some(Condition::Coded { terms, codes: met }) => {
+                    for term in terms {
+                        codes.entry(*term).or_default().extend(met);
+                    }
+                }
+                Some(Condition::CodedOther { term, codes: met }) => {
+                    codes.entry(term).or_default().extend(met);
+                    codes.entry(term).or_default().push(OTHER_CODE);
+                }
+                Some(Condition::Given(term)) => {
+                    codes.entry(term).or_default().push(ANY_VALUE);
+                }
+                None => {}
+            }
+        }
+        codes
+    }
+
+    /// A code no condition names.
+    const OTHER_CODE: &str = "ZZZ";
+    /// A value that is no code.
+    const ANY_VALUE: &str = "value";
+    /// How many occurrences of each repeatable group the drafts below use.
+    const OCCURRENCES: usize = 2;
+    /// How many drafts are made of the values below.
+    const DRAFTS: u64 = 24;
+
+    /// A value of every term at every occurrence the drafts use, the terms a
+    /// condition looks at once with each code it names.
+    fn every_value() -> Vec<Entry> {
+        let codes = condition_codes();
+        let mut entries = Vec::new();
+        for term in &TERMS {
+            let repeated = repeatable_groups(term.group);
+            let mut withins: Vec<Vec<Occurrence>> = vec![Vec::new()];
+            for group in repeated {
+                withins = withins
+                    .into_iter()
+                    .flat_map(|within| {
+                        (0..OCCURRENCES).map(move |index| {
+                            let mut deeper = within.clone();
+                            deeper.push(Occurrence { group, index });
+                            deeper
+                        })
+                    })
+                    .collect();
+            }
+            let texts = codes.get(&term.number).cloned().unwrap_or(vec![ANY_VALUE]);
+            for (index, within) in withins.into_iter().enumerate() {
+                let text = texts[index % texts.len()];
+                entries.push(coded(term.number, text, within));
+            }
+        }
+        entries
+    }
+
+    /// Picks values of a pool by a sequence of numbers that repeats with the
+    /// seed, about `percent` of them: the same drafts on every run.
+    fn some_of(pool: &[Entry], seed: u64, percent: u64) -> Vec<Entry> {
+        // The multiplier and increment of a common linear congruential
+        // generator (Knuth's MMIX).
+        const MULTIPLIER: u64 = 6_364_136_223_846_793_005;
+        const INCREMENT: u64 = 1_442_695_040_888_963_407;
+        const PERCENT: u64 = 100;
+        let mut state = seed;
+        pool.iter()
+            .filter(|_| {
+                state = state.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
+                (state >> 33) % PERCENT < percent
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The quick judgement answers as the slow one, for every place of many
+    /// drafts made of values of every term, under both profiles: sparse ones,
+    /// where a value is often the last of its group, and full ones.
+    #[test]
+    fn the_quick_judgement_once_cleared_answers_as_judging_anew() {
+        const DENSITIES: [u64; 4] = [5, 15, 40, 80];
+        let pool = every_value();
+        for seed in 0..DRAFTS {
+            let percent = DENSITIES[usize::try_from(seed).unwrap_or_default() % DENSITIES.len()];
+            let entries = some_of(&pool, seed, percent);
+            for profile in Profile::ALL {
+                assert_eq!(
+                    demanded_once_cleared(&entries, profile),
+                    once_cleared_slowly(&entries, profile),
+                    "draft {seed} under {profile:?}"
+                );
+            }
+        }
+    }
+
+    /// Required as long as its group stands is cleared demand and more: a
+    /// place differs from it only where its values are all its group has,
+    /// as the group would go with them, on every draft of the test above.
+    #[test]
+    fn required_while_its_group_stands_differs_only_for_the_last_value_of_a_group() {
+        const DENSITIES: [u64; 4] = [5, 15, 40, 80];
+        let pool = every_value();
+        for seed in 0..DRAFTS {
+            let percent = DENSITIES[usize::try_from(seed).unwrap_or_default() % DENSITIES.len()];
+            let entries = some_of(&pool, seed, percent);
+            let counted = values_per_group(&entries);
+            for profile in Profile::ALL {
+                let cleared = demanded_once_cleared(&entries, profile);
+                let standing = demanded_while_its_group_stands(&entries, profile);
+                assert!(
+                    cleared.is_subset(&standing),
+                    "draft {seed} under {profile:?}"
+                );
+                for place in standing.difference(&cleared) {
+                    let own: Vec<&Entry> = entries
+                        .iter()
+                        .filter(|entry| entry.term == place.term && entry.within == place.within)
+                        .collect();
+                    let deciding = deciding_groups(place.term, profile);
+                    assert!(
+                        alone_in_a_group(&own, &counted, &deciding),
+                        "draft {seed} under {profile:?}: BT-{}",
+                        place.term
+                    );
+                }
+            }
+        }
+    }
+
+    // The table of demanded_while_its_group_stands, row by row.
+    #[test]
+    fn a_place_required_while_its_group_stands_is_named_as_its_table_says() {
+        let required = |entries: &[Entry], term: u16, within: Vec<Occurrence>| {
+            demanded_while_its_group_stands(entries, Profile::En16931)
+                .contains(&Slot { term, within })
+        };
+        let at_invoice = |term: u16| value(term, Vec::new());
+
+        assert!(required(
+            &[at_invoice(bt::INVOICE_NUMBER)],
+            bt::INVOICE_NUMBER,
+            Vec::new()
+        ));
+        let alone = [value(bt::ITEM_NAME, line(0))];
+        assert!(required(&alone, bt::ITEM_NAME, line(0)));
+        assert!(
+            !demanded_once_cleared(&alone, Profile::En16931).contains(&Slot {
+                term: bt::ITEM_NAME,
+                within: line(0),
+            })
+        );
+        let with_other = [
+            value(bt::ITEM_NAME, line(0)),
+            value(bt::INVOICED_QUANTITY, line(0)),
+        ];
+        assert!(required(&with_other, bt::ITEM_NAME, line(0)));
+        assert!(!required(
+            &[at_invoice(bt::BUYER_REFERENCE)],
+            bt::BUYER_REFERENCE,
+            Vec::new()
+        ));
+        let both = [
+            at_invoice(bt::SELLER_VAT_IDENTIFIER),
+            at_invoice(bt::SELLER_IDENTIFIER),
+        ];
+        assert!(!required(&both, bt::SELLER_VAT_IDENTIFIER, Vec::new()));
     }
 }

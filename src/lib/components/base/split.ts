@@ -131,6 +131,50 @@ export function shareOfKey(pressed: KeyPress, share: number, span: SplitSpan): n
   }
 }
 
+/** One of the two sides of a split. */
+export type SplitSide = 'first' | 'second';
+
+/**
+ * The widths the two sides are drawn at, in pixels, as the grid of the page
+ * lays them out (`clamp` in CSS): the first takes its share, held between its
+ * least width and what the least width of the second leaves; the second the
+ * rest.
+ *
+ * | Share | Width | Least (first, second) | First, second                  |
+ * | ----- | ----- | --------------------- | ------------------------------ |
+ * | 0.4   | 1000  | 240, 360              | 400, 600                       |
+ * | 0.1   | 1000  | 240, 360              | 240, 760: the first at its least |
+ * | 0.9   | 1000  | 240, 360              | 640, 360: the second at its least |
+ * | 0.5   | 500   | 240, 360              | 240, 260: too narrow for both; |
+ * |       |       |                       | the first keeps its least      |
+ */
+export function sideWidths(share: number, span: SplitSpan): Record<SplitSide, number> {
+  const first = Math.max(span.minFirst, Math.min(span.width * share, span.width - span.minSecond));
+  return { first, second: span.width - first };
+}
+
+/**
+ * The share of the first side at which one side keeps a width in pixels, as
+ * the width both take changes: the other side takes or gives the difference
+ * until it is at its least share or width, and from then on the side kept
+ * gives way.
+ *
+ * | Kept         | Span width | Least (first, second) | Share                     |
+ * | ------------ | ---------- | --------------------- | ------------------------- |
+ * | second, 600  | 1000       | 240, 360              | 0.4                       |
+ * | second, 600  | 900        | 240, 360              | 1/3: the first narrower   |
+ * | second, 600  | 800        | 240, 360              | 0.3: the first at its     |
+ * |              |            |                       | least, the second 560     |
+ * | first, 600   | 900        | 360, 240              | 2/3                       |
+ * | first, 600   | 800        | 360, 240              | 0.7: the second at its    |
+ * |              |            |                       | least, the first 560      |
+ * | either       | 0          | any                   | 0.5: nothing laid out     |
+ */
+export function shareKeeping(kept: SplitSide, width: number, span: SplitSpan): number {
+  const own = span.width > 0 ? width / span.width : Number.NaN;
+  return heldShare(kept === 'first' ? own : 1 - own, span);
+}
+
 /**
  * Whether a pane fits beside what stands next to it: the width holds its
  * least width, the gutter between them and the least width of the rest. A

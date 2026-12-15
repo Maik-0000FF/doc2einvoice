@@ -238,6 +238,9 @@ const READ_NUMBER: DraftSlot = {
   hints: [],
   offered: false,
   demandedBy: [],
+  removal: 'deletes',
+  requirement: 'optional',
+  requiredByLaw: [],
 };
 
 function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutcome {
@@ -682,14 +685,18 @@ describe('InvoiceDraft and its status', () => {
     expect(status?.lawNotice).toBeUndefined();
   });
 
-  it('says a value a provision of tax law names by that provision, as its field does', async () => {
+  it('lists the problems by section, each named by its field and its kind shortly', async () => {
     const source = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
     await drawStatus([
       { ...READ_NUMBER, entries: [], problems: ['missing'], demandedBy: [{ source, or: [] }] },
     ]);
-    const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
-    expect(only?.label).toContain(i18n.t('draft.field.demandedByLaw', { source }));
-    expect(only?.label).not.toContain(i18n.t('draft.problem.missing'));
+    const [section] = status?.problems.flatMap((list) => list.entries) ?? [];
+    expect(section?.kind).toBe('submenu');
+    const [only] = section?.kind === 'submenu' ? section.items : [];
+    expect(only?.kind === 'item' ? [only.label, only.note] : []).toEqual([
+      'Invoice number',
+      i18n.t('draft.problemKind.missing'),
+    ]);
   });
 
   it('counts what a source still lacks and what is wrong apart', async () => {
@@ -1621,6 +1628,26 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(document.activeElement).toBe(fieldOf('BT-2'));
   });
 
+  it('adds from the menu at the heading of a section what can be added there', async () => {
+    answers.push(drafted(66, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    await readNext();
+    const menu = target.querySelector<HTMLButtonElement>(
+      '.section__head button[aria-label="Add to Seller"]',
+    );
+    expect(menu).toBeInstanceOf(HTMLButtonElement);
+
+    menu?.click();
+    flushSync();
+    const tradingName = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent.includes('Seller trading name'),
+    );
+    tradingName?.click();
+    await vi.runAllTimersAsync();
+
+    expect(addedTerms).toEqual([28]);
+  });
+
   it('adds no further place once the draft is closed', async () => {
     answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
@@ -1813,6 +1840,72 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     press('Delete');
     await vi.runAllTimersAsync();
     expect(removedTerms).toEqual([1]);
+  });
+
+  it('offers no deleting of a field that stays, neither in the form nor in the outline', async () => {
+    await drawWith(100, [
+      { ...READ_NUMBER, read: READ_NUMBER.entries, removal: 'stays' },
+      itemName(0, 'First'),
+    ]);
+
+    expect(deleteOf('Invoice number')).toBeUndefined();
+    [...target.querySelectorAll('[role="treeitem"]')]
+      .find((each) => each.querySelector('.tree__label')?.textContent === 'Invoice number')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    expect(
+      [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((each) =>
+        each.textContent.trim(),
+      ),
+    ).toEqual(['Restore']);
+  });
+
+  it('shows a button only where it does something, and no place for the other', async () => {
+    await drawWith(101, [{ ...READ_NUMBER, read: null }, itemName(0, 'First')]);
+    const actions = target.querySelector('.draft__actions');
+
+    expect(
+      [...(actions?.querySelectorAll('button') ?? [])].map((each) =>
+        each.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Delete field BT-1 Invoice number']);
+    expect(actions?.children).toHaveLength(1);
+  });
+
+  it('marks the fields the rules demand, explains the mark, and shows them alone', async () => {
+    const required: DraftSlot = {
+      ...READ_NUMBER,
+      requirement: 'required',
+      requiredByLaw: [{ source: '§ 14 Abs. 4 Satz 1 Nr. 4 UStG', or: [] }],
+    };
+    await drawWith(102, [required, itemName(0, 'First')]);
+    const names = (): string[] =>
+      [...target.querySelectorAll('.field__name')].map(
+        (each) => each.firstChild?.textContent ?? '',
+      );
+
+    expect(target.textContent).toContain('* Required');
+    expect(target.querySelectorAll('.field__required')).toHaveLength(1);
+    expect(target.querySelector('[aria-required="true"]')).not.toBeNull();
+    // No check of the browser: the program says what is missing itself.
+    expect(target.querySelector('[required]')).toBeNull();
+    [...target.querySelectorAll<HTMLButtonElement>('button')]
+      .find((each) => each.getAttribute('aria-label') === 'Help on Invoice number')
+      ?.click();
+    flushSync();
+    expect(document.body.textContent).toContain('Required by § 14 Abs. 4 Satz 1 Nr. 4 UStG.');
+    press('Escape');
+
+    const filters = [...target.querySelectorAll<HTMLButtonElement>('button')].find((each) =>
+      (each.getAttribute('aria-label') ?? each.textContent).includes('Filter the fields'),
+    );
+    filters?.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+      .find((each) => each.textContent.includes('Only required'))
+      ?.click();
+    flushSync();
+    expect(names()).toEqual(['Invoice number']);
   });
 
   it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {
@@ -2336,82 +2429,80 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     await readNext();
   }
 
-  // | Place                                         | Named as | Note of the law                    |
-  // | --------------------------------------------- | -------- | ---------------------------------- |
-  // | offered, nothing asks for it                  | empty    | none                               |
-  // | offered, a provision asks for it              | missing  | its provision, once                |
-  // | a provision asks for it, another value will do | missing | its provision, and what will do    |
-  it('shows an offered field nothing asks for as empty, without a note', async () => {
+  /** The text of the help of the field, opened. */
+  function helpText(): string {
+    target.querySelector<HTMLButtonElement>('.field button[aria-label^="Help on"]')?.click();
+    flushSync();
+    return document.body.textContent;
+  }
+  const MISSING = (): string => i18n.t('draft.problemKind.missing');
+
+  // | Place                                       | Note below it          | Help                  |
+  // | ------------------------------------------- | ---------------------- | --------------------- |
+  // | offered, nothing asks for it                | none, nothing in head  | no provision          |
+  // | a provision asks for it                     | "Missing", once        | its provision         |
+  // | another value will do                       | as above               | and what will do      |
+  // | two provisions                              | as above               | both, what will do    |
+  // |                                             |                        | once                  |
+  it('says nothing of an offered field nothing asks for', async () => {
     await drawWith(CITY);
-    const text = target.textContent;
-    expect(text).toContain(i18n.t('draft.origin.empty'));
-    expect(text).not.toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
-    expect(text).not.toContain(i18n.t('draft.problem.missing'));
+    expect(target.querySelector('.field__meta')).toBeNull();
+    expect(target.textContent).not.toContain(MISSING());
   });
 
-  it('names the provision at a field the law asks for, once', async () => {
+  it('says shortly and at once that a value the law asks for is missing', async () => {
+    const law = { source: PROVISION, or: [] };
     await drawWith({
       ...CITY,
-      demandedBy: [{ source: PROVISION, or: [] }],
+      demandedBy: [law],
+      requiredByLaw: [law],
+      requirement: 'required',
       problems: ['missingByLaw'],
     });
-    const text = target.textContent;
-    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
-    expect(text).toContain(i18n.t('draft.origin.missing'));
-    // Nothing else will do for the city, so nothing is offered instead.
-    expect(text).not.toContain(i18n.t('draft.duty.or', { others: '' }).split(':')[0] ?? '');
-    // The law names the value; the profile does not count it as a problem.
-    expect(text).not.toContain(i18n.t('draft.problem.missing'));
-    // The note of the provision says that the value is missing; the problem
-    // of the law is not said again beside it.
-    expect(text).not.toContain(i18n.t('draft.problem.missingByLaw'));
+    const notes = [...target.querySelectorAll('.field__notes p')].map((each) => each.textContent);
+    expect(notes).toEqual([MISSING()]);
+    expect(target.querySelector('.field__meta')).toBeNull();
+    expect(helpText()).toContain(i18n.t('draft.duty.byLaw', { source: PROVISION }));
   });
 
-  it('says once that a value is missing where the profile and the law both ask for it', async () => {
-    await drawWith({
-      ...CITY,
-      demandedBy: [{ source: PROVISION, or: [] }],
-      problems: ['missing'],
-    });
-    const text = target.textContent;
-    expect(text).toContain(i18n.t('draft.field.demandedByLaw', { source: PROVISION }));
-    expect(text).not.toContain(i18n.t('draft.problem.missing'));
-  });
-
-  it('names what will do instead of the value the law asks for', async () => {
+  it('names in the help what will do instead of the value the law asks for', async () => {
     const source = '§ 14 Abs. 4 Satz 1 Nr. 6 UStG';
+    const law = { source, or: ['BT-32', 'BG-14'] };
     await drawWith({
       ...CITY,
       number: 72,
       term: { identifier: 'BT-72', dataType: 'date' },
       path: [],
       offered: false,
-      demandedBy: [{ source, or: ['BT-32', 'BG-14'] }],
+      demandedBy: [law],
+      requiredByLaw: [law],
+      requirement: 'required',
     });
     const others = i18n.either([
       `${i18n.termName('BT-32')} (BT-32)`,
       `${i18n.groupName('BG-14')} (BG-14)`,
     ]);
-    expect(target.textContent).toContain(
-      `${i18n.t('draft.field.demandedByLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
+    expect(helpText()).toContain(
+      `${i18n.t('draft.duty.byLaw', { source })} ${i18n.t('draft.duty.or', { others })}`,
     );
   });
 
-  it('says once that a value is missing where two provisions ask for it', async () => {
+  it('names two provisions in the help together, and what will do once', async () => {
     const first = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
     const second = '§ 14 Abs. 4 Satz 1 Nr. 2 UStG';
+    const laws = [
+      { source: first, or: ['BT-32'] },
+      { source: second, or: ['BT-32'] },
+    ];
     await drawWith({
       ...CITY,
-      demandedBy: [
-        { source: first, or: ['BT-32'] },
-        { source: second, or: ['BT-32'] },
-      ],
+      demandedBy: laws,
+      requiredByLaw: laws,
+      requirement: 'required',
       problems: ['missingByLaw'],
     });
-    const text = target.textContent;
-    expect(text).toContain(
-      i18n.t('draft.field.demandedByLaw', { source: i18n.together([first, second]) }),
-    );
+    const text = helpText();
+    expect(text).toContain(i18n.t('draft.duty.byLaw', { source: i18n.together([first, second]) }));
     const others = i18n.either([`${i18n.termName('BT-32')} (BT-32)`]);
     expect(text.split(i18n.t('draft.duty.or', { others })).length).toBe(2);
   });

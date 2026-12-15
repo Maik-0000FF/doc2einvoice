@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { type Align, inSight, placeOver, type ScreenBox } from './overlay.ts';
+import { type Align, inSight, placeBeside, placeOver, type ScreenBox } from './overlay.ts';
 
 // The table of placeOver (overlay.ts), row by row.
 describe('placeOver', () => {
@@ -189,5 +189,51 @@ describe('inSight', () => {
     ['of a document without layout', box(0, 0, 0, 0), [box(0, 0, 0, 0)], true],
   ] as const)('an anchor %s is seen: %s', (_, anchor, clips, seen) => {
     expect(inSight(anchor, clips, WINDOW)).toBe(seen);
+  });
+});
+
+// The table of placeBeside (overlay.ts), row by row.
+describe('placeBeside', () => {
+  const WINDOW = { width: 800, height: 600 };
+  const box = (left: number, top: number, width: number, height: number): ScreenBox => ({
+    left,
+    top,
+    width,
+    height,
+  });
+
+  it.each<[string, ScreenBox, { width: number; height: number }, object]>([
+    [
+      'on the right',
+      box(100, 100, 200, 30),
+      { width: 150, height: 200 },
+      { left: 300, top: 100, height: 200 },
+    ],
+    [
+      'on the left',
+      box(500, 100, 200, 30),
+      { width: 150, height: 200 },
+      { left: 350, top: 100, height: 200 },
+    ],
+    [
+      'moved in, fitting on neither side',
+      box(300, 100, 400, 30),
+      { width: 350, height: 200 },
+      { left: 0, top: 100, height: 200 },
+    ],
+    [
+      'moved up to the bottom of the window',
+      box(100, 500, 200, 30),
+      { width: 150, height: 200 },
+      { left: 300, top: 400, height: 200 },
+    ],
+    [
+      'cut to the window',
+      box(100, 100, 200, 30),
+      { width: 150, height: 700 },
+      { left: 300, top: 0, height: 600 },
+    ],
+  ])('%s', (_name, anchor, overlay, placed) => {
+    expect(placeBeside(anchor, overlay, WINDOW)).toEqual({ ...placed, above: false });
   });
 });

@@ -9,6 +9,12 @@
 
 import { SELECT_ATTRIBUTE } from './select.ts';
 
+/**
+ * What marks a field that demands a value, after its name and in the legend
+ * of the form that explains it: the asterisk of common forms.
+ */
+export const REQUIRED_MARK = '*';
+
 /** What finds the fields within an element. */
 const FIELD = '[data-field]';
 /** What finds the control of a field. */

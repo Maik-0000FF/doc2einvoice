@@ -7,6 +7,8 @@ import type { HintView } from "./HintView";
 import type { KnownTerm } from "./KnownTerm";
 import type { LegalDemandView } from "./LegalDemandView";
 import type { ProblemKindView } from "./ProblemKindView";
+import type { RemovalKind } from "./RemovalKind";
+import type { RequirementKind } from "./RequirementKind";
 
 /**
  * One place of a draft: a business term at the occurrences of the groups it
@@ -82,4 +84,21 @@ offered: boolean,
  * each provision with what may stand instead; empty where none does. The
  * place then has the problem that the law lacks the value as well.
  */
-demandedBy: Array<LegalDemandView>, };
+demandedBy: Array<LegalDemandView>, 
+/**
+ * What removing the values of the place does: it deletes the place, or,
+ * where the place would still be shown without them, leaves it standing,
+ * empty. Set by the core alone.
+ */
+removal: RemovalKind, 
+/**
+ * Whether the profile or the tax law demands a value here, a value given
+ * or not. Set by the core alone.
+ */
+requirement: RequirementKind, 
+/**
+ * The provisions of the tax law checked that demand a value here, a
+ * value given or not, each with what may stand instead: what the help
+ * of the field names.
+ */
+requiredByLaw: Array<LegalDemandView>, };

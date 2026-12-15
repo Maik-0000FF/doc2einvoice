@@ -43,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additionEntries,
     targetOf,
     occurrencesAlong,
-    offerOf,
+    offersIn,
   } from '#lib/draft/additions.ts';
   import {
     everySection,
@@ -60,6 +60,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     type FormSection,
     formSections,
+    originSections,
+    sectionsHolding,
     pathKey,
     sectionsAlong,
     standsWithin,
@@ -74,7 +76,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     marksOf,
     takeOverOf,
     occurrencesOf,
-    originOf,
     originCounts,
     valueOriginOf,
     occurrencesKey,
@@ -164,6 +165,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
+  import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
   import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
   import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
@@ -207,7 +209,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
-  import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './base/fields.ts';
+  import {
+    fieldPosition,
+    focusFieldAt,
+    focusMarkedField,
+    nextFieldOf,
+    REQUIRED_MARK,
+  } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { Fact } from './base/facts.ts';
   import type { MenuEntry, MenuItem } from './base/menu.ts';
@@ -219,7 +227,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sectionOpen,
     setSectionOpen,
   } from './base/sections.svelte.ts';
-  import { paneFits, pixelsOf } from './base/split.ts';
+  import {
+    paneFits,
+    pixelsOf,
+    shareKeeping,
+    sideWidths,
+    type SplitSide,
+    type SplitSpan,
+  } from './base/split.ts';
   import Tree from './base/Tree.svelte';
   import OutlineHead from './OutlineHead.svelte';
   import type { TreeRow } from './base/tree.ts';
@@ -342,9 +357,61 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return outlineRight ? 1 - first : first;
   }
 
+  // While the outline is moved, the form keeps its width and the PDF beside
+  // it takes or gives what the outline does, down to its least width; from
+  // then on the form gives way, as it does while the PDF is hidden. The
+  // width the form keeps is measured when the move begins and forgotten once
+  // the line is set, which keeps the share of the PDF it came to.
+  //
+  // | The outline        | PDF shown, above its least | PDF at its least  | PDF hidden        |
+  // | ------------------ | -------------------------- | ----------------- | ----------------- |
+  // | made wider         | the PDF narrower           | the form narrower | the form narrower |
+  // | made narrower      | the PDF wider              | the PDF wider     | the form wider    |
+  // | the window resized | both keep their shares     | the same          | the same          |
+  let formKept: number | undefined;
+
+  // Where the PDF and the form stand, in pixels, with the line of the
+  // outline at a share of its first side; none before the frame is measured
+  // or where a least width is not known.
+  function panesSpan(outlineFirst: number): SplitSpan | undefined {
+    const lengths = frameLengths;
+    if (lengths === undefined || outlineLeast === undefined) {
+      return undefined;
+    }
+    const sides = sideWidths(outlineFirst, {
+      left: 0,
+      width: lengths.width - lengths.gutter,
+      gutter: lengths.gutter,
+      minFirst: outlineLeast.first,
+      minSecond: outlineLeast.second,
+    });
+    const span: SplitSpan = {
+      left: 0,
+      width: (outlineRight ? sides.first : sides.second) - lengths.gutter,
+      gutter: lengths.gutter,
+      minFirst: pdfRight ? lengths.form : lengths.pdf,
+      minSecond: pdfRight ? lengths.pdf : lengths.form,
+    };
+    return Object.values(span).every(Number.isFinite) ? span : undefined;
+  }
+
+  function moveOutline(first: number): void {
+    const before = pdfShown ? panesSpan(outlineFirstShare) : undefined;
+    const after = pdfShown ? panesSpan(first) : undefined;
+    if (before !== undefined && after !== undefined) {
+      const form: SplitSide = pdfRight ? 'first' : 'second';
+      formKept ??= sideWidths(firstShare, before)[form];
+      pdfShare = pdfShareOf(shareKeeping(form, formKept, after));
+    }
+    outlineShare = outlineShareOf(first);
+  }
+
   function keepOutlineShare(first: number): void {
+    // The share of the PDF the move came to is kept with that of the outline.
+    const moved = formKept === undefined ? {} : { pdfShare: Math.round(pdfShare * SHARE_WHOLE) };
+    formKept = undefined;
     settings
-      .keepNow({ outlineShare: Math.round(outlineShareOf(first) * SHARE_WHOLE) })
+      .keepNow({ outlineShare: Math.round(outlineShareOf(first) * SHARE_WHOLE), ...moved })
       .catch(() => undefined);
   }
 
@@ -366,6 +433,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // None before the frame is drawn, and null once it is gone with the draft.
   let frame = $state<HTMLElement | null>();
   let outlineLeast = $state<{ readonly first: number; readonly second: number }>();
+  // The width of the frame and the lengths of its tokens, in pixels, as last
+  // measured: what the PDF gives way by while the outline is moved.
+  let frameLengths:
+    | {
+        readonly width: number;
+        readonly gutter: number;
+        readonly pdf: number;
+        readonly form: number;
+      }
+    | undefined;
   const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
 
   function measureFrame(): void {
@@ -379,6 +456,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
     outlineRoom = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
     const pane = least(OUTLINE_LEAST);
+    frameLengths = {
+      width: frame.clientWidth,
+      gutter,
+      pdf: least(PDF_LEAST),
+      form: least(FORM_LEAST),
+    };
     outlineLeast =
       Number.isNaN(pane) || Number.isNaN(rest)
         ? undefined
@@ -491,7 +574,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {
           source,
           label: sourceCount(source, lacking, wrong),
-          entries: own.map(problemItem),
+          entries: problemEntries(own),
           wrong: wrong > 0,
         },
       ];
@@ -502,6 +585,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and where it stands, such as its line.
   function fieldNameOf(slot: DraftSlot): string {
     return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+  }
+
+  // The menu of an origin in the status bar: a submenu for each section
+  // with values of that origin, named as its heading and counting them, its
+  // entries leading to their fields as those of the problems do.
+  function originEntries(of: InvoiceDraftData, origin: OriginKind): MenuEntry<ProblemTarget>[] {
+    return originSections(of.slots, origin).map(({ section, slots }) => ({
+      kind: 'submenu',
+      label: sectionTitle(section),
+      count: String(slots.length),
+      items: slots.map((slot) => ({
+        kind: 'item',
+        id: { kind: 'field', key: keyOf(slot) },
+        label: fieldNameOf(slot),
+        disabled: false,
+      })),
+    }));
   }
 
   // How the parts of a recalculation are said: amounts and other numbers in
@@ -544,21 +644,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // A problem as an entry of the menu of the status bar.
+  // The problems of a source as the entries of its menu in the status bar, as
+  // the menus of the origins part them: a submenu for each section with
+  // problems, named as its heading and counting them, whose entries name the
+  // field alone with the kind of its problem on the right; a problem of a
+  // group after them, named by its group. What the menu lists its hint says
+  // (`app.problemsHint`), not every entry.
+  //
+  // | Problems                                 | Entries                       |
+  // | ---------------------------------------- | ----------------------------- |
+  // | of fields in two sections                | two submenus, in the order of |
+  // |                                          | the form                      |
+  // | two of one field                         | two entries of its section    |
+  // | of a group                               | an entry after the submenus   |
+  function problemEntries(own: readonly DraftProblem[]): MenuEntry<ProblemTarget>[] {
+    // The problems of a place, in the order the place has them.
+    const atField = (slot: DraftSlot): DraftProblem[] =>
+      own.filter((each) => 'slot' in each && keyOf(each.slot) === keyOf(slot));
+    const sections = sectionsHolding(draft?.slots ?? [], (slot) => atField(slot).length > 0);
+    const submenus = sections.map(({ section, slots }): MenuEntry<ProblemTarget> => {
+      const items = slots.flatMap((slot) => atField(slot).map(problemItem));
+      return {
+        kind: 'submenu',
+        label: sectionTitle(section),
+        count: String(items.length),
+        items,
+      };
+    });
+    const groups = own.filter((each) => !('slot' in each)).map(problemItem);
+    return [...submenus, ...groups];
+  }
+
+  // A problem as an entry of the menu of the status bar: the field or the
+  // group it concerns, and the kind of problem shortly on the right.
   function problemItem(each: DraftProblem): MenuItem<ProblemTarget> {
-    const said =
-      'slot' in each
-        ? slotProblemText(each.slot, each.problem)
-        : i18n.t(PROBLEM_KEYS[each.problem]);
-    const label =
-      'slot' in each
-        ? i18n.t('draft.status.fieldProblem', { field: fieldNameOf(each.slot), problem: said })
-        : groupProblemText(each.group);
+    const missing = problemTone(each.problem) === 'warning';
     return {
       kind: 'item',
       id: each.target,
-      label,
-      icon: problemTone(each.problem) === 'danger' ? CircleAlert : TriangleAlert,
+      label: 'slot' in each ? fieldNameOf(each.slot) : groupNameAt(each.group),
+      note: i18n.t(missing ? 'draft.problemKind.missing' : 'draft.problemKind.invalid'),
+      icon: missing ? TriangleAlert : CircleAlert,
       disabled: false,
     };
   }
@@ -657,11 +783,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
             keeps(slot, filter, filterContext),
         ),
   );
-  const sections = $derived(draft === undefined ? undefined : formSections(shownSlots));
   // The filters as they act: the page shown in the PDF counts for nothing
   // while the PDF is hidden, so it neither shows as ticked nor counts.
   const acting: FormFilter = $derived(
     filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
+  );
+  // Whether a field shown demands a value: only then the legend of its
+  // asterisk stands in the row above the form.
+  const anyRequired = $derived(shownSlots.some((slot) => slot.requirement === 'required'));
+  const sections = $derived(
+    draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
   );
   // The field being edited is shown whatever the filters say: it is not
   // hidden, so its problem is not counted as hidden either.
@@ -676,7 +807,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   /** What a choice of the filter list is: a page, a filter to switch, or all off. */
-  type FilterChoice = PageChoice | 'problems' | 'changed' | 'reset';
+  type FilterChoice = PageChoice | 'problems' | 'required' | 'changed' | 'reset';
 
   function countOf(choice: Partial<FormFilter>): string {
     return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
@@ -727,6 +858,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       check: 'box',
       checked: filter.problems,
       count: countOf({ problems: !filter.problems }),
+    },
+    {
+      kind: 'item',
+      id: 'required',
+      label: i18n.t('draft.filter.required'),
+      disabled: false,
+      check: 'box',
+      checked: filter.required,
+      count: countOf({ required: !filter.required }),
     },
     {
       kind: 'item',
@@ -785,6 +925,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'problems':
         filter = { ...filter, problems: !filter.problems };
         return;
+      case 'required':
+        filter = { ...filter, required: !filter.required };
+        return;
       case 'changed':
         filter = { ...filter, changed: !filter.changed };
         return;
@@ -809,8 +952,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const VALUES_TOGETHER = ', ';
 
   // Where the value of a place came from, and on which pages it stands,
-  // said small beside its name.
+  // said small beside its name; nothing where it holds no value. That one is
+  // missing its note below says (`missingShown`), and that a field was
+  // emptied, added or removed is no origin of a value: an emptied field is
+  // kept as added, which said "added" here though nothing was.
   function metaOf(slot: DraftSlot): string | undefined {
+    if (slot.entries.length === 0) {
+      return undefined;
+    }
     const origin = originText(slot);
     const pages = pagesOf(slot);
     if (pages === '') {
@@ -1070,6 +1219,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           discard: i18n.t('draft.outline.discard'),
           remove: i18n.t('draft.outline.remove'),
           restore: i18n.t('draft.outline.restore'),
+          noActions: i18n.t('draft.outline.noActions'),
           nothing: i18n.t('app.addEmptyHint'),
         },
       }),
@@ -1104,6 +1254,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // What each section of the draft offers to add, its places sorted by
+  // section once for every change of the draft (`offersIn`), as every
+  // heading asks for its own.
+  const offers = $derived(
+    draft === undefined ? undefined : offersIn(draft.slots, draft.profile, draft.kept),
+  );
+
   // What adding offers in the group at the end of a path, the invoice itself
   // for none: the menu "Add" for the group worked in, the menu of a row of
   // the outline for its section. It stands under the name of the group, or
@@ -1112,10 +1269,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     path: readonly GroupStep[],
     heading = titleOf(path.at(-1)),
   ): MenuEntry<Addition>[] {
-    if (draft === undefined) {
+    if (offers === undefined) {
       return [];
     }
-    return additionEntries(offerOf(path, draft.slots, draft.profile, draft.kept), heading, {
+    return additionEntries(offers(path), heading, {
       term: (identifier) => i18n.termName(identifier),
       group: (identifier) => i18n.groupName(identifier),
       required: (name) => i18n.t('draft.add.required', { name }),
@@ -1147,6 +1304,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // outline.
   let asked = $state<Question>();
 
+  // The menu at the heading of a section that adds to it: it offers what
+  // "Add" offers there, under the name of what its entries do, and is
+  // drawn only where something can be added, so that it is seen at once
+  // where something can. What is chosen is added as "Add" adds it, and the
+  // section is worked in from then on.
+  //
+  // | Section                                  | Menu at its heading       |
+  // | ---------------------------------------- | ------------------------- |
+  // | offers a field or a group                | offers them               |
+  // | offers nothing                           | none                      |
+  function addOf(section: FormSection): ComponentProps<typeof Section<Addition>>['add'] {
+    const entries = additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label));
+    if (entries.length === 0) {
+      return undefined;
+    }
+    const title = sectionTitle(section);
+    return {
+      label: i18n.t('draft.addTo.label', { section: title }),
+      hint: i18n.t('draft.addTo.hint', { section: title }),
+      entries,
+      onchoose: (places: Addition) => {
+        worksIn = section.path;
+        void add(places);
+      },
+    };
+  }
   // The button at the heading of a section that deletes it: only an
   // occurrence the core says can go has one, so that it is seen at once
   // which can, and what the button deletes is the section it stands at.
@@ -1401,6 +1584,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 count,
                 origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
               }),
+              entries: originEntries(draft, origin),
             })),
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,
@@ -2007,42 +2191,57 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return `${name} (${identifier})`;
   }
 
-  // What a problem of a field says, at the field and in the status bar alike:
-  // a missing value (`isMissingValue`) a provision of tax law names is said
-  // by its provisions (`fieldProblems`).
-  function slotProblemText(slot: DraftSlot, problem: ProblemKindView): string {
-    return slot.demandedBy.length > 0 && isMissingValue(problem)
-      ? lawText(slot.demandedBy)
-      : i18n.t(PROBLEM_KEYS[problem]);
-  }
-
-  // The problems a field says itself: where a provision of tax law names the
-  // value, its note says that it is missing, so no problem of a missing value
-  // is said beside it.
-  //
-  // | Field                                | Problems said                 |
-  // | ------------------------------------ | ----------------------------- |
-  // | no provision names it                | each of its own               |
-  // | a provision names it                 | the others, not a missing     |
-  // |                                      | value (`isMissingValue`)      |
+  // The problems a field says in its own words, below it: every one but a
+  // missing value, which it says shortly (`missingShown`); the provisions of
+  // tax law behind it name its help.
   function fieldProblems(slot: DraftSlot): ProblemKindView[] {
-    return slot.demandedBy.length === 0
-      ? [...slot.problems]
-      : slot.problems.filter((problem) => !isMissingValue(problem));
+    return slot.problems.filter((problem) => !isMissingValue(problem));
   }
 
-  // What the provisions of tax law ask for at a field, said once: that the
-  // value is missing, by which provisions, and what will do instead of it,
-  // where anything does.
+  // Whether a field says that its value is missing, shortly, below it and by
+  // its frame: at once, as the draft comes filled from the PDF and its gaps
+  // are what is looked for. The provisions behind it name its help.
   //
-  // | Provisions                       | Said                                   |
-  // | -------------------------------- | -------------------------------------- |
-  // | one                              | missing: required by it                |
-  // | two                              | missing: required by the one and the other, once |
+  // | The field                             | Says so |
+  // | ------------------------------------- | ------- |
+  // | missing a value the rules or law ask  | yes     |
+  // | holding a value                       | no      |
+  // | missing one nothing asks for          | no      |
+  function missingShown(slot: DraftSlot): boolean {
+    return slot.problems.some(isMissingValue);
+  }
+
+  // The tone of what a field says of its value, which its frame takes: a
+  // wrong value before a missing one, as it weighs more; none for a sound
+  // value.
+  //
+  // | The field                        | Tone    |
+  // | -------------------------------- | ------- |
+  // | sound                            | none    |
+  // | missing its value                | warning |
+  // | holding a wrong value            | danger  |
+  // | a wrong value and a missing one  | danger  |
+  function fieldTone(slot: DraftSlot): 'warning' | 'danger' | undefined {
+    const tones = [
+      ...(missingShown(slot) ? (['warning'] as const) : []),
+      ...fieldProblems(slot).map(problemTone),
+    ];
+    return tones.includes('danger') ? 'danger' : tones[0];
+  }
+
+  // What the provisions of tax law ask for at a field, as its help says it:
+  // that the value is required by which provisions (`draft.duty.byLaw`), said
+  // once, and what will do instead, where anything does.
+  //
+  // | Provisions                         | Said                                 |
+  // | ---------------------------------- | ------------------------------------ |
+  // | one                                | required by it                       |
+  // | two                                | required by the one and the other,   |
+  // |                                    | once                                 |
   // | one with other values that will do | and what will do instead             |
-  // | two naming the same other value  | that value once                        |
+  // | two naming the same other value    | that value once                      |
   function lawText(demands: readonly LegalDemandView[]): string {
-    const demanded = i18n.t('draft.field.demandedByLaw', {
+    const demanded = i18n.t('draft.duty.byLaw', {
       source: i18n.together(demands.map((demand) => demand.source)),
     });
     const or = [...new Set(demands.flatMap((demand) => demand.or))];
@@ -2095,6 +2294,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : i18n.t('draft.help.example', { example: formOf(slot).show(example) }),
       list === undefined ? undefined : i18n.t(list),
       ...dutyLinesOf(identifier),
+      ...(slot.requiredByLaw.length === 0 ? [] : [lawText(slot.requiredByLaw)]),
     ].filter((part) => part !== undefined);
     return {
       label: i18n.t('field.help.label', { name: i18n.termName(identifier) }),
@@ -2159,17 +2359,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // A problem of a group, named with the occurrence it concerns, or with the
-  // group alone where it concerns the group as a whole. For a gap, the
-  // occurrences the conversion names end with the first one of the group
+  // A group a problem concerns, named with the occurrence it concerns, or
+  // with the group alone where it concerns the group as a whole. For a gap,
+  // the occurrences the conversion names end with the first one of the group
   // that is missing, so the group is named with its number.
-  function groupProblemText(problem: GroupProblem): string {
+  function groupNameAt(problem: GroupProblem): string {
     const place = placeOf(problem, groupNameOf);
-    const group =
-      place === ''
-        ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
-        : place;
-    return i18n.t('draft.groupProblem', { group, problem: i18n.t(PROBLEM_KEYS[problem.kind]) });
+    return place === ''
+      ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+      : place;
   }
 
   // A value read at a place, shown as its field shows a value.
@@ -2184,7 +2382,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What the button of a field that deletes does, said at it: it deletes the
   // field and asks first. Where a rule of the profile demands the value, the
-  // hint says so first: it is what should stay.
+  // hint says so first: it is what should stay, as where the field goes
+  // with the last value of its group.
   function removeHint(slot: DraftSlot): string {
     const does = i18n.t('draft.hint.remove');
     return draft !== undefined && demanded(slot)
@@ -2195,22 +2394,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : does;
   }
 
+  // The origin of the values of a place in words; nothing where they differ.
   function originText(slot: DraftSlot): string {
-    const origin = originOf(slot);
-    switch (origin) {
-      case null:
-        return '';
-      case 'removed':
-        return i18n.t('draft.origin.removed');
-      case 'missing':
-        return i18n.t('draft.origin.missing');
-      case 'empty':
-        return i18n.t('draft.origin.empty');
-      case 'added':
-        return i18n.t('draft.origin.added');
-      default:
-        return i18n.t(ORIGIN_KEYS[origin]);
-    }
+    const origin = valueOriginOf(slot);
+    return origin === undefined ? '' : i18n.t(ORIGIN_KEYS[origin]);
   }
 </script>
 
@@ -2255,6 +2442,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint={hintOf(slot)}
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
+      required={slot.requirement === 'required'}
+      problem={fieldTone(slot)}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -2272,11 +2461,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- The provisions of the tax law that ask for the value stand in one note
        that says once that it is missing: that is not said again, whether
        the law or the profile asks for it as well. -->
-  {#if slot.demandedBy.length > 0}
-    <Note tone="warning">{lawText(slot.demandedBy)}</Note>
+  {#if missingShown(slot)}
+    <Note tone={problemTone('missing')}>{i18n.t('draft.problemKind.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
-    <Note tone={problemTone(problem)}>{slotProblemText(slot, problem)}</Note>
+    <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
   {/each}
   {#if slot.adjustment !== null}
     <Note tone="warning">
@@ -2326,6 +2515,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     mark={keyOf(slot)}
     meta={metaOf(slot)}
     origin={valueOriginOf(slot)}
+    required={slot.requirement === 'required'}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);
@@ -2354,6 +2544,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       help={groupHelpOf(inner)}
       keepsHelpPlace
       current={inner.key === addsToKey}
+      add={addOf(inner)}
+      keepsAddPlace
       discard={discardOf(inner)}
       keepsDiscardPlace
       onenter={() => {
@@ -2365,27 +2557,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/each}
 {/snippet}
 {#snippet placeActions(slot: DraftSlot)}
-  <!-- Both stand at every field, so that a field does not change its width
-       when one of them has something to do; the other waits, disabled. -->
+  <!-- A button shows only where it does something, and takes no place where
+       it does not. A field that stays once its values go (`removal`), as
+       the rules or the address demand it, is never deleted: it is emptied in
+       the field itself. -->
   <div class="draft__actions">
-    <Button
-      icon={RotateCcw}
-      disabled={!restorable(slot)}
-      hint={i18n.t('draft.hint.restore')}
-      label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
-      onclick={() => {
-        void changeAt(slot, restoreDraftValue);
-      }}
-    />
-    <Button
-      icon={Trash}
-      disabled={!removable(slot)}
-      hint={removeHint(slot)}
-      label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
-      onclick={() => {
-        askToRemove(slot);
-      }}
-    />
+    {#if restorable(slot)}
+      <Button
+        icon={RotateCcw}
+        hint={i18n.t('draft.hint.restore')}
+        label={i18n.t('draft.action.restore.label', { term: termOf(slot) })}
+        onclick={() => {
+          void changeAt(slot, restoreDraftValue);
+        }}
+      />
+    {/if}
+    {#if slot.removal === 'deletes' && removable(slot)}
+      <Button
+        icon={Trash}
+        hint={removeHint(slot)}
+        label={i18n.t('draft.action.remove.label', { term: termOf(slot) })}
+        onclick={() => {
+          askToRemove(slot);
+        }}
+      />
+    {/if}
   </div>
 {/snippet}
 
@@ -2468,6 +2664,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
                     all: draft.slots.length,
                   })}
             </Note>
+            <!-- What the asterisk after the name of a field says, once, at the
+                 end of the row above the form: it stays in view while the
+                 fields scroll, and takes no line of its own. -->
+            {#if anyRequired}
+              <span class="draft__legend">
+                <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+              </span>
+            {/if}
           </div>
         {/if}
         <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
@@ -2525,6 +2729,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   help={groupHelpOf(section)}
                   keepsHelpPlace
                   current={section.key === addsToKey}
+                  add={addOf(section)}
+                  keepsAddPlace
                   discard={discardOf(section)}
                   keepsDiscardPlace
                   onenter={() => {
@@ -2580,9 +2786,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#snippet outlineSplitter()}
       <Splitter
         bind:this={outlineSplit}
-        bind:share={
-          () => outlineFirstShare, (first: number) => (outlineShare = outlineShareOf(first))
-        }
+        bind:share={() => outlineFirstShare, moveOutline}
         home={outlineHome}
         least={outlineLeast}
         label={i18n.t('draft.outline.split')}
@@ -2809,6 +3013,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--space-sm);
     min-height: var(--pane-head-height);
     padding-inline: var(--form-inset);
+  }
+
+  /* The legend of the asterisk keeps to the end of the row of the filters,
+     on one line, as the row keeps the height of the heads beside it. */
+  .draft__legend {
+    flex: none;
+    margin-left: auto;
+    white-space: nowrap;
   }
 
   .draft__hidden {

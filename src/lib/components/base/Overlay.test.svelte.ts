@@ -7,7 +7,7 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Closing, closeOnLeave } from './overlay.ts';
+import { clipsAround, type Closing, closeOnLeave } from './overlay.ts';
 import Overlay from './Overlay.svelte';
 import { BAR_CLASS } from './scroll-area.ts';
 
@@ -352,5 +352,52 @@ describe('Overlay', () => {
       flushSync();
       expect(watcher.connected).toBe(false);
     });
+  });
+});
+
+// The table of clipsAround (overlay.ts), row by row: how many areas around
+// an element cut off what reaches past them.
+describe('clipsAround', () => {
+  let root: HTMLElement;
+
+  /** Elements one inside the other, each with the style given, the last holding the element. */
+  function nested(...styles: Partial<CSSStyleDeclaration>[]): HTMLElement {
+    root = document.createElement('div');
+    document.body.append(root);
+    let at = root;
+    for (const style of styles) {
+      const inner = document.createElement('div');
+      Object.assign(inner.style, style);
+      at.append(inner);
+      at = inner;
+    }
+    const element = document.createElement('span');
+    at.append(element);
+    return element;
+  }
+
+  afterEach(() => {
+    root.remove();
+  });
+
+  const SCROLLS = { overflow: 'auto' };
+  const HIDES = { overflow: 'hidden' };
+
+  it.each<[string, Partial<CSSStyleDeclaration>[], number]>([
+    ['none that hides what reaches past it', [{}], 0],
+    ['an area that scrolls', [SCROLLS], 1],
+    ['an area that scrolls within one that does', [SCROLLS, SCROLLS], 2],
+    [
+      'a fixed box that scrolls inside one that hides',
+      [HIDES, { ...SCROLLS, position: 'fixed' }],
+      1,
+    ],
+    [
+      'a fixed box that does not scroll inside one that scrolls',
+      [SCROLLS, { position: 'fixed' }],
+      0,
+    ],
+  ])('%s', (_name, styles, count) => {
+    expect(clipsAround(nested(...styles))).toHaveLength(count);
   });
 });

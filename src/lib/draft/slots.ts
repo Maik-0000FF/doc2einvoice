@@ -25,13 +25,6 @@ import schemeLists from '#lib/ipc/bindings/scheme-lists.json';
 
 import { editRefusalMessage, pageOf } from './summary.ts';
 
-/**
- * Where a row stands: the origin of its value, that it was removed, that it
- * lacks one, that the user added it to fill it, or that it is offered empty
- * and nothing asks for its value.
- */
-export type RowOrigin = OriginKind | 'removed' | 'missing' | 'added' | 'empty';
-
 /** What the window shows of a draft. */
 export interface Shown {
   /** The draft, as the core described it last. */
@@ -181,38 +174,6 @@ export function schemeOf(slot: DraftSlot): EntryScheme | null {
 }
 
 /**
- * Where the value of a row came from; nothing for several values of
- * different origins, each of which names its own beside the field.
- *
- * | Place                                   | Origin                 |
- * | --------------------------------------- | ---------------------- |
- * | one value                               | its origin             |
- * | several values of one origin            | that origin            |
- * | several values of different origins     | none                   |
- * | none, the user removed what was read    | removed                |
- * | none, never held one, a rule or the law | missing                |
- * | asks for it                             |                        |
- * | none, never held one, offered, and      | empty                  |
- * | nothing asks for it                     |                        |
- * | none, the user added the place          | added                  |
- * | none, added, filled and emptied again   | added                  |
- */
-export function originOf(slot: DraftSlot): RowOrigin | null {
-  const [only] = slot.entries;
-  if (only === undefined) {
-    if (slot.added) {
-      return 'added';
-    }
-    if (slot.read !== null) {
-      return 'removed';
-    }
-    const asked = slot.problems.length > 0 || slot.demandedBy.length > 0;
-    return slot.offered && !asked ? 'empty' : 'missing';
-  }
-  return valueOriginOf(slot) ?? null;
-}
-
-/**
  * The origin the values of a place share, which its field marks and the
  * status bar counts: the one rule for both. None for a place without a
  * value, or with values of different origins.
@@ -278,6 +239,21 @@ export function originCounts(draft: InvoiceDraft | undefined): OriginCount[] {
  */
 export function restorable(slot: DraftSlot): boolean {
   return slot.read !== null;
+}
+
+/**
+ * Whether a value was read at a place before it was changed: what
+ * "Restore" brings back. A place that held nothing when it was first
+ * changed keeps an empty list, which brings back nothing.
+ *
+ * | Place                                    | Was read |
+ * | ---------------------------------------- | -------- |
+ * | never changed (`read` none)              | no       |
+ * | changed, held nothing before (`read` []) | no       |
+ * | changed, held a value before             | yes      |
+ */
+export function wasRead(slot: DraftSlot): boolean {
+  return (slot.read ?? []).length > 0;
 }
 
 /**

@@ -23,6 +23,9 @@
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
  * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
+ * |           |                  |                           | invalid (`aria-invalid`):   |                  |
+ * |           |                  |                           | the frame in the colour of  |                  |
+ * |           |                  |                           | its tone (`data-problem`)   |                  |
  * | `check`   | ground `hover`,  | a thin ring in the accent | the accent, a white tick    | half opaque      |
  * |           | accent border    |                           |                             |                  |
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
@@ -49,6 +52,18 @@
   background: var(--control-ground, transparent);
   color: var(--control-ink, inherit);
   cursor: pointer;
+}
+
+/* A field whose value is wrong or missing, as it says below it: its frame
+   in the colour of the tone of its note, a value missing in the colour of
+   warning, a wrong one in that of danger, as problemTone tells them apart.
+   The note says it in words, so that the colour never stands alone. */
+[data-control='field'][aria-invalid='true'][data-problem='warning'] {
+  border-color: var(--color-warning);
+}
+
+[data-control='field'][aria-invalid='true'][data-problem='danger'] {
+  border-color: var(--color-danger);
 }
 
 /* Text is typed into a field: the pointer says so. */

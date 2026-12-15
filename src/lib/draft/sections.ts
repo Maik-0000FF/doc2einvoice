@@ -10,6 +10,9 @@
 
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+
+import { valueOriginOf } from './slots.ts';
 
 /** A section of the form: the group it is for, its places and its sections. */
 export interface FormSection {
@@ -112,7 +115,9 @@ function finish(building: Building): FormSection {
 
 /**
  * The sections of the places of a draft, the first that of the invoice
- * itself, then those of its groups, each with its own.
+ * itself, then those of its groups, each with its own. The invoice is formed
+ * also without a place, so that fields can be added to it, unless a filter
+ * acts: then it goes like any other section left empty.
  *
  * | Places (path)                                  | Sections                        |
  * | ---------------------------------------------- | ------------------------------- |
@@ -128,8 +133,11 @@ function finish(building: Building): FormSection {
  * | BT-1 with a value and a problem                | the invoice counts 1 value,     |
  * |                                                | 1 problem; a group its own and  |
  * |                                                | those of its sections           |
+ * | none, filtered                                 | none                            |
+ * | BT-27 (BG-4), filtered                         | BG-4: BT-27                     |
+ * | BT-1 (none), filtered                          | the invoice: BT-1               |
  */
-export function formSections(slots: readonly DraftSlot[]): FormSection[] {
+export function formSections(slots: readonly DraftSlot[], filtered = false): FormSection[] {
   const root: Building = {
     key: ROOT_KEY,
     step: undefined,
@@ -161,5 +169,52 @@ export function formSections(slots: readonly DraftSlot[]): FormSection[] {
   const { sections, ...invoice } = finish(root);
   // The invoice counts only its own places: its groups are sections beside it.
   const own = finish({ ...root, sections: new Map() });
-  return [{ ...invoice, ...own, depth: 1 }, ...sections];
+  return filtered && own.slots.length === 0
+    ? [...sections]
+    : [{ ...invoice, ...own, depth: 1 }, ...sections];
+}
+
+/** The places of a section a menu of the status bar leads to. */
+export interface SectionPlaces {
+  readonly section: FormSection;
+  readonly slots: readonly DraftSlot[];
+}
+
+/** The places of a section, those of the groups within it included, in the order of the form. */
+function placesWithin(section: FormSection): DraftSlot[] {
+  return [...section.slots, ...section.sections.flatMap(placesWithin)];
+}
+
+/**
+ * The sections of a draft that hold places a choice keeps, in the order of
+ * the form, each with those places in their order; a place in a group within
+ * a section counts with that section, as the form shows it there.
+ *
+ * | Places (path), kept                            | Sections                        |
+ * | ---------------------------------------------- | ------------------------------- |
+ * | none                                           | none                            |
+ * | BT-1 (none) kept, BT-2 (none) not              | the invoice: BT-1               |
+ * | BT-27 (BG-4), BT-1 (none), both kept           | the invoice: BT-1; BG-4: BT-27  |
+ * | BT-131 (BG-25 #0), BT-153 (BG-25 #0, BG-31),   | BG-25 #0: BT-131, BT-153        |
+ * | both kept                                      |                                 |
+ * | BT-131 (BG-25 #1), BT-131 (BG-25 #0), both     | BG-25 #1: BT-131; BG-25 #0:     |
+ * | kept                                           | BT-131: as the form orders them |
+ * | BT-1 (none), not kept                          | none                            |
+ */
+export function sectionsHolding(
+  slots: readonly DraftSlot[],
+  keeps: (slot: DraftSlot) => boolean,
+): SectionPlaces[] {
+  return formSections(slots).flatMap((section) => {
+    const own = placesWithin(section).filter(keeps);
+    return own.length === 0 ? [] : [{ section, slots: own }];
+  });
+}
+
+/**
+ * The sections of a draft that hold places of an origin, as `sectionsHolding`
+ * finds them; a place counts by the origin its field marks (`valueOriginOf`).
+ */
+export function originSections(slots: readonly DraftSlot[], origin: OriginKind): SectionPlaces[] {
+  return sectionsHolding(slots, (slot) => valueOriginOf(slot) === origin);
 }

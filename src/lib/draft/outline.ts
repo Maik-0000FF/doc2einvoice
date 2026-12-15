@@ -226,6 +226,8 @@ export interface OutlineMenuParts {
     readonly restore: string;
     /** What says that nothing can be added, where nothing else is offered. */
     readonly nothing: string;
+    /** What says that a field offers nothing, where it can be neither restored nor deleted. */
+    readonly noActions: string;
   };
 }
 
@@ -242,8 +244,11 @@ export interface OutlineMenuParts {
  * | a section offered only headings or empty | as one nothing is offered at        |
  * | groups                                   |                                     |
  * | a field                                  | restoring it and deleting it, each  |
- * |                                          | disabled where the field's own      |
- * |                                          | button is                           |
+ * |                                          | only where the field offers it      |
+ * | a field that stays once its value goes   | restoring it alone: it is never     |
+ * | (`removal`)                              | deleted, as its own buttons offer   |
+ * | a field with nothing to restore or       | that no action is offered, disabled |
+ * | delete                                   | so every row has a menu             |
  */
 export function outlineEntries(
   target: OutlineTarget,
@@ -252,20 +257,31 @@ export function outlineEntries(
   const { names } = parts;
   if (target.kind === 'field') {
     const { slot } = target;
-    return [
-      {
-        kind: 'item',
-        id: { kind: 'restore' },
-        label: names.restore,
-        disabled: !restorable(slot),
-      },
-      {
-        kind: 'item',
-        id: { kind: 'remove' },
-        label: names.remove,
-        disabled: !removable(slot),
-      },
+    const offered: MenuEntry<OutlineChoice>[] = [
+      ...(restorable(slot)
+        ? [
+            {
+              kind: 'item' as const,
+              id: { kind: 'restore' as const },
+              label: names.restore,
+              disabled: false,
+            },
+          ]
+        : []),
+      ...(slot.removal === 'deletes' && removable(slot)
+        ? [
+            {
+              kind: 'item' as const,
+              id: { kind: 'remove' as const },
+              label: names.remove,
+              disabled: false,
+            },
+          ]
+        : []),
     ];
+    return offered.length > 0
+      ? offered
+      : [{ kind: 'item', id: { kind: 'restore' }, label: names.noActions, disabled: true }];
   }
   const added = mapEntries(parts.additions(target.section), (places): OutlineChoice => ({
     kind: 'add',

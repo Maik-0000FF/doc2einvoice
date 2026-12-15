@@ -13,7 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const ENTERABLE = 'enterable';
 </script>
 
-<script lang="ts">
+<script lang="ts" generics="Choice">
   // The one section of the interface, of the settings and of the form alike,
   // as the model draws it: a heading that opens and closes it, after the ARIA
   // pattern "disclosure": an arrow, the title in small capitals, a line to
@@ -33,10 +33,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { type Snippet, tick } from 'svelte';
 
+  import Plus from '@lucide/svelte/icons/plus';
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Menu from './Menu.svelte';
+  import type { MenuEntry } from './menu.ts';
   import FieldHelp from './FieldHelp.svelte';
   import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
   import Tooltip from './Tooltip.svelte';
@@ -49,6 +52,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     help,
     keepsHelpPlace = false,
     current = false,
+    add,
+    keepsAddPlace = false,
     discard,
     keepsDiscardPlace = false,
     onenter,
@@ -97,9 +102,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     current?: boolean;
     /**
-     * The section can be discarded whole: a button at the end of its
-     * heading does it, beside the heading and not in it, as the mark of a
-     * help stands. It is the button that removes the value of a field, so
+     * What can be added to the section, offered by a menu at the very end of
+     * its heading, beside the heading and not in it, after the button that
+     * discards it, so that it ends every heading at the same edge. It offers
+     * what "Add" offers there.
+     */
+    add?:
+      | {
+          /** The name of the menu, such as "Add to Invoice line 3". */
+          readonly label: string;
+          readonly hint: string;
+          readonly entries: readonly MenuEntry<Choice>[];
+          readonly onchoose: (choice: Choice) => void;
+        }
+      | undefined;
+    /**
+     * Whether a section without that menu keeps its place free, as the place
+     * of the button that discards it is kept (`keepsDiscardPlace`).
+     */
+    keepsAddPlace?: boolean;
+    /**
+     * The section can be discarded whole: a button beside its heading does
+     * it, not in it, as the mark of a help stands, and before the menu that
+     * adds to it. It is the button that removes the value of a field, so
      * that removing looks the same wherever it stands; what it removes is
      * the section it stands at.
      */
@@ -269,6 +294,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {:else if keepsDiscardPlace}
       <span class="section__discard-place"></span>
     {/if}
+    {#if add !== undefined}
+      <Menu
+        label={add.label}
+        hint={add.hint}
+        icon={Plus}
+        compact
+        entries={add.entries}
+        onchoose={add.onchoose}
+      />
+    {:else if keepsAddPlace}
+      <span class="section__add-place"></span>
+    {/if}
   </div>
   <div {id} class="section__content" hidden={!open}>
     {#if open}
@@ -291,8 +328,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     outline-offset: var(--section-current-reach);
   }
 
-  /* The heading, the mark of its help and the button that discards it stand
-     as far apart as buttons beside each other. */
+  /* The heading, the mark of its help, the button that discards it and the
+     menu that adds to it stand as far apart as buttons beside each other. */
   .section__head {
     display: flex;
     align-items: center;
@@ -308,7 +345,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-size: inherit;
   }
 
-  /* As wide as the button that discards the section (Button.svelte). */
+  /* As wide as the buttons of the menu that adds to the section and of the
+     one that discards it (Button.svelte). */
+  .section__add-place,
   .section__discard-place {
     flex: none;
     width: var(--icon-button-size);

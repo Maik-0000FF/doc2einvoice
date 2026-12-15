@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { KeyPress } from './actions.ts';
 import {
+  itemsOf,
   mapEntries,
   type MenuEntry,
   type MenuItemInfo,
   type MenuOutcome,
   menuKey,
+  rowsOf,
 } from './menu.ts';
 
 const ITEMS: readonly MenuItemInfo[] = [
@@ -57,12 +59,35 @@ describe('menuKey', () => {
     ['a letter goes round', press('o'), open(3), { kind: 'focus', at: 0 }],
     ['a capital letter as well', press('C'), open(0), { kind: 'focus', at: 1 }],
     ['a letter no entry starts with', press('x'), open(0), { kind: 'stay' }],
-    ['right stays', press('ArrowRight'), open(0), { kind: 'stay' }],
+    ['right stays where no submenu opens', press('ArrowRight'), open(0), { kind: 'stay' }],
+    ['left stays in the menu', press('ArrowLeft'), open(0), { kind: 'stay' }],
     ['Ctrl and down', press('ArrowDown', 'ctrlKey'), open(0), { kind: 'none' }],
     ['Command and o', press('o', 'metaKey'), open(0), { kind: 'none' }],
     ['Alt and Enter', press('Enter', 'altKey'), CLOSED, { kind: 'none' }],
   ])('%s', (_name, pressed, state, outcome) => {
     expect(menuKey(pressed, state, ITEMS)).toEqual(outcome);
+  });
+
+  const WITH_SUBMENUS: readonly MenuItemInfo[] = [
+    { label: 'Invoice', disabled: false, opens: true },
+    { label: 'Seller', disabled: true, opens: true },
+    { label: 'About', disabled: false },
+  ];
+  const inside = (at: number) => ({ open: true, at, within: true });
+
+  it.each<[string, KeyPress, { open: boolean; at: number; within?: boolean }, MenuOutcome]>([
+    ['right opens a submenu', press('ArrowRight'), open(0), { kind: 'open', at: 0 }],
+    ['Enter opens a submenu', press('Enter'), open(0), { kind: 'open', at: 0 }],
+    ['Space opens a submenu', press(' '), open(0), { kind: 'open', at: 0 }],
+    ['right on a disabled submenu stays', press('ArrowRight'), open(1), { kind: 'stay' }],
+    ['right on an entry stays', press('ArrowRight'), open(2), { kind: 'stay' }],
+    ['left in a submenu goes back', press('ArrowLeft'), inside(0), { kind: 'back' }],
+    ['Escape in a submenu goes back', press('Escape'), inside(0), { kind: 'back' }],
+    ['right in a submenu stays', press('ArrowRight'), inside(0), { kind: 'stay' }],
+    ['Tab in a submenu closes', press('Tab'), inside(0), { kind: 'close', back: false }],
+    ['down in a submenu goes on', press('ArrowDown'), inside(0), { kind: 'focus', at: 1 }],
+  ])('%s', (_name, pressed, state, outcome) => {
+    expect(menuKey(pressed, state, WITH_SUBMENUS)).toEqual(outcome);
   });
 
   it('does nothing in a menu without entries', () => {
@@ -92,6 +117,39 @@ describe('mapEntries', () => {
         label: 'More',
         items: [{ kind: 'item', id: '#2', label: 'Two', disabled: true }],
       },
+    ]);
+  });
+});
+
+describe('the entries of a menu with a submenu', () => {
+  const ENTRIES: MenuEntry<number>[] = [
+    { kind: 'item', id: 1, label: 'One', disabled: false },
+    {
+      kind: 'submenu',
+      label: 'Seller',
+      count: '2',
+      items: [
+        { kind: 'heading', label: 'Address' },
+        { kind: 'item', id: 2, label: 'City', disabled: false },
+        { kind: 'item', id: 3, label: 'Country', disabled: false },
+      ],
+    },
+  ];
+
+  it('stops the keys at the submenu, not at what is in it', () => {
+    expect(rowsOf(ENTRIES).map((row) => row.label)).toEqual(['One', 'Seller']);
+  });
+
+  it('counts what is in it among the entries that can be chosen', () => {
+    expect(itemsOf(ENTRIES).map((item) => item.id)).toEqual([1, 2, 3]);
+  });
+
+  it('turns what its items stand for, and keeps its headings', () => {
+    const [, submenu] = mapEntries(ENTRIES, (id) => id * 10);
+    expect(submenu?.kind === 'submenu' ? submenu.items : []).toEqual([
+      { kind: 'heading', label: 'Address' },
+      { kind: 'item', id: 20, label: 'City', disabled: false },
+      { kind: 'item', id: 30, label: 'Country', disabled: false },
     ]);
   });
 });

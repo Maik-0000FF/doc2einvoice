@@ -32,6 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a menu or popover fits neither below nor above   | on the side with more room, cut to that  |
   // |                                                  | room; its content scrolls within         |
   // | a hint fits neither below nor above              | on the side with more room, never cut    |
+  // | `beside`                                         | beside its anchor (placeBeside), cut to  |
+  // |                                                  | the window and scrolling within          |
   // | closed, `keep` set                               | stays in the document, unseen            |
   // | closed, `keep` not set                           | not in the document                      |
   // | open, `onclose` given                            | closes as closeOnLeave says (overlay.ts) |
@@ -61,6 +63,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     COVERING_ATTRIBUTE,
     inSight,
     type Placed,
+    placeBeside,
     placeOver,
     SCROLLED_BY_USER,
   } from './overlay.ts';
@@ -72,6 +75,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     anchor,
     seen,
     align = 'start',
+    beside = false,
     keep = false,
     around,
     onclose,
@@ -93,6 +97,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     seen?: HTMLElement | undefined;
     align?: Align;
+    /** Beside its anchor instead of below it, as a submenu beside its entry (placeBeside). */
+    beside?: boolean;
     /** Stays in the document while closed, as a hint whose text describes its control. */
     keep?: boolean;
     /** Holds the anchor and the box: what happens inside keeps the box open. */
@@ -166,7 +172,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onclose?.({ why: 'out-of-sight', back: held });
         return;
       }
-      const placed = placeOver(anchorBox, own, gap, shown, align);
+      const placed = beside
+        ? placeBeside(anchorBox, own, shown)
+        : placeOver(anchorBox, own, gap, shown, align);
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
       }
@@ -234,6 +242,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class:overlay--shown={open && place !== undefined}
     {...{ [COVERING_ATTRIBUTE]: open && (kind === 'menu' || kind === 'list') ? '' : undefined }}
     class:overlay--above={place?.above === true}
+    class:overlay--beside={beside}
     style:left={place === undefined ? undefined : `${String(place.left)}px`}
     style:top={place === undefined ? undefined : `${String(place.top)}px`}
   >
@@ -300,6 +309,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: var(--menu-min-width);
     margin-top: var(--space-xxs);
     box-shadow: var(--menu-shadow);
+  }
+
+  /* Beside its anchor, as a submenu: no gap, its edge at the anchor's. */
+  .overlay--beside {
+    margin-top: 0;
   }
 
   .overlay__content--menu,

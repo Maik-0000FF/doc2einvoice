@@ -169,6 +169,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-S-04", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-S-04", EN, BT(32), When, &[BT(31), BT(63)]),
     either("BR-S-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-S-05", EN, BT(152), When),
+    duty("BR-S-06", EN, BT(96), When),
+    duty("BR-S-07", EN, BT(103), When),
     duty("BR-Z-01", EN, BG(23), When),
     either("BR-Z-02", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-Z-02", EN, BT(32), When, &[BT(31), BT(63)]),
@@ -179,6 +182,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-Z-04", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-Z-04", EN, BT(32), When, &[BT(31), BT(63)]),
     either("BR-Z-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-Z-05", EN, BT(152), When),
+    duty("BR-Z-06", EN, BT(96), When),
+    duty("BR-Z-07", EN, BT(103), When),
     duty("BR-E-01", EN, BG(23), When),
     either("BR-E-02", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-E-02", EN, BT(32), When, &[BT(31), BT(63)]),
@@ -189,6 +195,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-E-04", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-E-04", EN, BT(32), When, &[BT(31), BT(63)]),
     either("BR-E-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-E-05", EN, BT(152), When),
+    duty("BR-E-06", EN, BT(96), When),
+    duty("BR-E-07", EN, BT(103), When),
     either("BR-E-10", EN, BT(121), When, &[BT(120)]),
     either("BR-E-10", EN, BT(120), When, &[BT(121)]),
     duty("BR-AE-01", EN, BG(23), When),
@@ -207,6 +216,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-AE-04", EN, BT(63), When, &[BT(31), BT(32)]),
     either("BR-AE-04", EN, BT(48), When, &[BT(47)]),
     either("BR-AE-04", EN, BT(47), When, &[BT(48)]),
+    duty("BR-AE-05", EN, BT(152), When),
+    duty("BR-AE-06", EN, BT(96), When),
+    duty("BR-AE-07", EN, BT(103), When),
     either("BR-AE-10", EN, BT(121), When, &[BT(120)]),
     either("BR-AE-10", EN, BT(120), When, &[BT(121)]),
     duty("BR-IC-01", EN, BG(23), When),
@@ -219,6 +231,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-IC-04", EN, BT(31), When, &[BT(63)]),
     either("BR-IC-04", EN, BT(63), When, &[BT(31)]),
     duty("BR-IC-04", EN, BT(48), When),
+    duty("BR-IC-05", EN, BT(152), When),
+    duty("BR-IC-06", EN, BT(96), When),
+    duty("BR-IC-07", EN, BT(103), When),
     either("BR-IC-10", EN, BT(121), When, &[BT(120)]),
     either("BR-IC-10", EN, BT(120), When, &[BT(121)]),
     either("BR-IC-11", EN, BT(72), When, &[BG(14)]),
@@ -231,6 +246,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-G-03", EN, BT(63), When, &[BT(31)]),
     either("BR-G-04", EN, BT(31), When, &[BT(63)]),
     either("BR-G-04", EN, BT(63), When, &[BT(31)]),
+    duty("BR-G-05", EN, BT(152), When),
+    duty("BR-G-06", EN, BT(96), When),
+    duty("BR-G-07", EN, BT(103), When),
     either("BR-G-10", EN, BT(121), When, &[BT(120)]),
     either("BR-G-10", EN, BT(120), When, &[BT(121)]),
     duty("BR-O-01", EN, BG(23), When),
@@ -246,6 +264,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-IG-04", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-IG-04", EN, BT(32), When, &[BT(31), BT(63)]),
     either("BR-IG-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-IG-05", EN, BT(152), When),
+    duty("BR-IG-06", EN, BT(96), When),
+    duty("BR-IG-07", EN, BT(103), When),
     duty("BR-IP-01", EN, BG(23), When),
     either("BR-IP-02", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-IP-02", EN, BT(32), When, &[BT(31), BT(63)]),
@@ -256,6 +277,9 @@ pub static DUTIES: &[Duty] = &[
     either("BR-IP-04", EN, BT(31), When, &[BT(32), BT(63)]),
     either("BR-IP-04", EN, BT(32), When, &[BT(31), BT(63)]),
     either("BR-IP-04", EN, BT(63), When, &[BT(31), BT(32)]),
+    duty("BR-IP-05", EN, BT(152), When),
+    duty("BR-IP-06", EN, BT(96), When),
+    duty("BR-IP-07", EN, BT(103), When),
     duty("BR-DE-1", XR, BG(16), Always),
     duty("BR-DE-2", XR, BG(6), Always),
     duty("BR-DE-3", XR, BT(37), Always),
@@ -322,9 +346,6 @@ pub static NOT_DUTIES: &[(&str, &str)] = &[
         "BR-65",
         "the scheme of an identifier that is there, not the identifier",
     ),
-    ("BR-AE-05", "the VAT rate of the category"),
-    ("BR-AE-06", "the VAT rate of the category"),
-    ("BR-AE-07", "the VAT rate of the category"),
     ("BR-AE-08", "a sum of the category"),
     ("BR-AE-09", "the tax amount of the category"),
     ("BR-B-01", "only an Italian invoice may use the category"),
@@ -343,30 +364,15 @@ pub static NOT_DUTIES: &[(&str, &str)] = &[
     ("BR-CO-15", "a sum of amounts"),
     ("BR-CO-16", "a sum of amounts"),
     ("BR-CO-17", "a sum of amounts"),
-    ("BR-E-05", "the VAT rate of the category"),
-    ("BR-E-06", "the VAT rate of the category"),
-    ("BR-E-07", "the VAT rate of the category"),
     ("BR-E-08", "a sum of the category"),
     ("BR-E-09", "the tax amount of the category"),
-    ("BR-G-05", "the VAT rate of the category"),
-    ("BR-G-06", "the VAT rate of the category"),
-    ("BR-G-07", "the VAT rate of the category"),
     ("BR-G-08", "a sum of the category"),
     ("BR-G-09", "the tax amount of the category"),
-    ("BR-IC-05", "the VAT rate of the category"),
-    ("BR-IC-06", "the VAT rate of the category"),
-    ("BR-IC-07", "the VAT rate of the category"),
     ("BR-IC-08", "a sum of the category"),
     ("BR-IC-09", "the tax amount of the category"),
-    ("BR-IG-05", "the VAT rate of the category"),
-    ("BR-IG-06", "the VAT rate of the category"),
-    ("BR-IG-07", "the VAT rate of the category"),
     ("BR-IG-08", "a sum of the category"),
     ("BR-IG-09", "the tax amount of the category"),
     ("BR-IG-10", "an exemption reason that must not be there"),
-    ("BR-IP-05", "the VAT rate of the category"),
-    ("BR-IP-06", "the VAT rate of the category"),
-    ("BR-IP-07", "the VAT rate of the category"),
     ("BR-IP-08", "a sum of the category"),
     ("BR-IP-09", "the tax amount of the category"),
     ("BR-IP-10", "an exemption reason that must not be there"),
@@ -382,15 +388,9 @@ pub static NOT_DUTIES: &[(&str, &str)] = &[
     ("BR-O-12", "terms or groups that must not be there"),
     ("BR-O-13", "terms or groups that must not be there"),
     ("BR-O-14", "terms or groups that must not be there"),
-    ("BR-S-05", "the VAT rate of the category"),
-    ("BR-S-06", "the VAT rate of the category"),
-    ("BR-S-07", "the VAT rate of the category"),
     ("BR-S-08", "a sum of the category"),
     ("BR-S-09", "the tax amount of the category"),
     ("BR-S-10", "an exemption reason that must not be there"),
-    ("BR-Z-05", "the VAT rate of the category"),
-    ("BR-Z-06", "the VAT rate of the category"),
-    ("BR-Z-07", "the VAT rate of the category"),
     ("BR-Z-08", "a sum of the category"),
     ("BR-Z-09", "the tax amount of the category"),
     ("BR-Z-10", "an exemption reason that must not be there"),
@@ -516,14 +516,19 @@ pub enum Condition {
 }
 
 /// Where the rules of a VAT category look for it, by the number their
-/// identifiers end in: 02 a line (BT-151), 03 an allowance on the document
-/// (BT-95), 04 a charge on the document (BT-102), 10 to 12 a VAT breakdown
-/// (BT-118). A rule ending in 01 demands a VAT breakdown, a group that
-/// repeats, and has none.
-pub static CATEGORY_SCOPES: [(&str, u16); 6] = [
+/// identifiers end in: 02 and 05 a line (BT-151), 03 and 06 an allowance on
+/// the document (BT-95), 04 and 07 a charge on the document (BT-102), 10 to
+/// 12 a VAT breakdown (BT-118). The rules ending in 02 to 04 demand an
+/// identifier of the seller, those ending in 05 to 07 the VAT rate of the
+/// line, the allowance or the charge. A rule ending in 01 demands a VAT
+/// breakdown, a group that repeats, and has none.
+pub static CATEGORY_SCOPES: [(&str, u16); 9] = [
     ("02", bt::INVOICED_ITEM_VAT_CATEGORY_CODE),
     ("03", bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE),
     ("04", bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE),
+    ("05", bt::INVOICED_ITEM_VAT_CATEGORY_CODE),
+    ("06", bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE),
+    ("07", bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE),
     ("10", bt::VAT_CATEGORY_CODE),
     ("11", bt::VAT_CATEGORY_CODE),
     ("12", bt::VAT_CATEGORY_CODE),
@@ -577,8 +582,8 @@ const BASE_AND_PERCENTAGE: [(u16, u16); 4] = [
 ///
 /// | Demand                                   | Condition                          |
 /// |------------------------------------------|------------------------------------|
-/// | a rule of a VAT category ending in 02,   | its category at the line,          |
-/// | 03, 04, 10, 11 or 12                     | allowance, charge or breakdown     |
+/// | a rule of a VAT category ending in 02 to | its category at the line,          |
+/// | 07, 10, 11 or 12                         | allowance, charge or breakdown     |
 /// |                                          | (`CATEGORY_SCOPES`)                |
 /// | a rule of a VAT category ending in 01    | none: it demands a VAT breakdown   |
 /// | BR-48                                    | a breakdown of a category but O    |
@@ -720,6 +725,22 @@ mod tests {
             })
         );
         assert_eq!(of("BR-S-01"), None);
+        // The VAT rate of a line, an allowance and a charge, by its category.
+        let coded = |rule: &'static str| match of(rule) {
+            Some(Condition::Coded { terms, codes }) => Some((terms.to_vec(), codes.to_vec())),
+            _ => None,
+        };
+        for (rule, term, code) in [
+            ("BR-S-05", bt::INVOICED_ITEM_VAT_CATEGORY_CODE, "S"),
+            (
+                "BR-Z-06",
+                bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE,
+                "Z",
+            ),
+            ("BR-IP-07", bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE, "M"),
+        ] {
+            assert_eq!(coded(rule), Some((vec![term], vec![code])), "{rule}");
+        }
     }
 
     const ASSERTION: &str = "assert";

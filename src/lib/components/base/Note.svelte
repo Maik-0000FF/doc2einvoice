@@ -43,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <svelte:element
   this={inline ? 'span' : 'p'}
-  class="note--{tone}"
+  class="note note--{tone}"
   class:note--small={size === 'small'}
   class:note--large={size === 'large'}
   class:note--strong={strong}
@@ -55,6 +55,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </svelte:element>
 
 <style>
+  /* A note of running text keeps to the line length its surroundings ask
+     for (`--note-measure`), as a wide dialog does; elsewhere to none. */
+  p.note {
+    max-inline-size: var(--note-measure, none);
+  }
+
   .note--muted {
     color: var(--color-text-muted);
   }

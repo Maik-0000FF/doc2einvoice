@@ -7,7 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | Form    | Content                          | Below it              | Escape, ×           |
   // | ------- | -------------------------------- | --------------------- | ------------------- |
-  // | `text`  | one column, the dialog scrolls   | a button that closes  | closes (no ×)       |
+  // | `text`  | one column that scrolls between  | a button that closes  | closes (no ×)       |
+  // |         | the title and the buttons        |                       |                     |
   // | `panes` | its own panes, flush to the edge | the owner's `actions` | `oncancel`, closes  |
   //
   // In both, a title and an optional line below it head the dialog. Enter on
@@ -77,6 +78,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** A dialog of text takes the height of its text: it has no size of its own. */
   interface OfText {
     form?: 'text';
+    /**
+     * Wide, for a dialog that shows tables: as wide as they are, its text
+     * kept to a line length that reads well.
+     */
+    wide?: boolean;
     size?: never;
     least?: never;
     onresize?: never;
@@ -85,6 +91,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** A dialog of panes fills a size of its own, which the panes share. */
   interface OfPanes {
     form: 'panes';
+    wide?: never;
     /** Its size, in CSS pixels; held within the window. */
     size: DialogSize;
     /** The least size it can be dragged to; without it, the size given. */
@@ -99,6 +106,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     subtitle,
     closeLabel,
     form = 'text',
+    wide = false,
     held = false,
     actions,
     actionsStart,
@@ -190,7 +198,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       dragged = undefined;
     }
   }
-  // What scrolls in a dialog of text: everything in it, below its frame.
+  // What scrolls in a dialog of text: its content, between its title and its
+  // buttons.
   let body = $state<HTMLElement>();
 
   // The dialog element is opened and closed by its own methods: only they make
@@ -213,7 +222,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
-{#snippet content()}
+{#snippet header()}
   <header class="dialog__header">
     <div class="dialog__heading">
       <h2 id={titleId} class="dialog__title">{title}</h2>
@@ -233,13 +242,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       />
     {/if}
   </header>
+{/snippet}
 
-  {#if form === 'panes'}
-    <div class="dialog__panes">{@render children()}</div>
-  {:else}
-    {@render children()}
-  {/if}
-
+{#snippet footer()}
   {#if actions !== undefined}
     <div class="dialog__actions">
       {#if actionsStart !== undefined}
@@ -264,6 +269,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   tabindex={NOT_IN_TAB_ORDER}
   aria-labelledby={titleId}
   class:dialog--panes={form === 'panes'}
+  class:dialog--wide={wide}
   onkeydown={(event: KeyboardEvent) => {
     if (event.key === KEY.Enter && event.target === dialog && onenter !== undefined && !held) {
       event.preventDefault();
@@ -285,8 +291,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     open = false;
   }}
 >
+  {@render header()}
   {#if form === 'panes'}
-    {@render content()}
+    <div class="dialog__panes">{@render children()}</div>
+    {@render footer()}
     {#if resizable}
       <!-- The edges are dragged with the mouse only, as the edges of a window
            are; the keyboard reaches every setting without them. -->
@@ -304,9 +312,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {/each}
     {/if}
   {:else}
-    <!-- The dialog lies in the top layer of the browser; what scrolls is inside
-         it, so that its bar stands in that layer as well. -->
-    <div class="dialog__body" bind:this={body} {@attach scrollArea('y')}>{@render content()}</div>
+    <!-- Only the content between the title and the buttons scrolls, so that
+         both stay in view. The dialog lies in the top layer of the browser;
+         what scrolls is inside it, so that its bar stands in that layer as
+         well. -->
+    <div class="dialog__body" bind:this={body} {@attach scrollArea('y')}>{@render children()}</div>
+    {@render footer()}
   {/if}
 </dialog>
 
@@ -322,16 +333,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-text);
   }
 
-  /* An open dialog of text is a column: its body takes the height the frame
-     leaves and scrolls within it. */
+  /* An open dialog of text is a column: its title on top and its buttons at
+     the bottom keep their height, its body takes what they leave and scrolls
+     within it. The spaces between them are those of a dialog that does not
+     scroll; the body keeps room for a focus ring at its top and bottom. */
   .dialog:not(.dialog--panes)[open] {
     display: flex;
     flex-direction: column;
   }
 
+  .dialog--wide {
+    --note-measure: var(--text-measure);
+
+    width: min(var(--dialog-width-wide), calc(100vw - 2 * var(--space-lg)));
+  }
+
+  .dialog:not(.dialog--panes) > .dialog__header {
+    flex: none;
+    margin-bottom: calc(var(--space-md) - var(--focus-ring-reach));
+    padding: var(--space-lg) var(--space-lg) 0;
+  }
+
   .dialog__body {
+    flex: 1 1 auto;
     min-height: 0;
-    padding: var(--space-lg);
+    padding: var(--focus-ring-reach) var(--space-lg);
+  }
+
+  .dialog:not(.dialog--panes) > .dialog__actions {
+    flex: none;
+    margin-top: 0;
+    padding: calc(var(--space-lg) - var(--focus-ring-reach)) var(--space-lg) var(--space-lg);
   }
 
   /* The dialog takes the focus only so that reading starts at its top; it is

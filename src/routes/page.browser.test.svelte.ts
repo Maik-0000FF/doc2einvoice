@@ -42,7 +42,7 @@ import { page, userEvent } from 'vitest/browser';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
 import { followKeyboard } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
-import { refuseSystemMenus } from '#lib/components/base/menu.ts';
+import { refuseSystemMenus, SUBMENU_DELAY_TOKEN } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { ANNOUNCER_CLASS, announced } from '#lib/components/base/announce.ts';
 import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
@@ -91,6 +91,9 @@ const SLOT: DraftSlot = {
   hints: [],
   offered: false,
   demandedBy: [],
+  removal: 'deletes',
+  requirement: 'optional',
+  requiredByLaw: [],
 };
 // The styles draw the focus of the keyboard by what was used last, as in the
 // window (+layout.svelte).
@@ -577,6 +580,32 @@ describe('the window as it starts', () => {
   });
 });
 
+describe('the legend of the asterisk of a required field', () => {
+  it('stands at the end of the row above the form, on one line, the row as high as the others', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const required: DraftSlot = { ...SLOT, requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+    });
+    await openDraft();
+    const row = document.querySelector<HTMLElement>('.draft__filters');
+    const legend = row?.querySelector<HTMLElement>('.draft__legend');
+    const outline = document.querySelector<HTMLElement>('.outline-head');
+    if (row === null || legend === undefined || legend === null || outline === null) {
+      throw new Error('no legend in the row of the filters');
+    }
+
+    const inset = parseFloat(getComputedStyle(row).paddingRight);
+    const end = row.getBoundingClientRect().right - inset;
+    expect(Math.abs(legend.getBoundingClientRect().right - end)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(legend.scrollHeight).toBeLessThanOrEqual(legend.clientHeight + SUBPIXEL);
+    expect(
+      Math.abs(row.getBoundingClientRect().height - outline.getBoundingClientRect().height),
+    ).toBeLessThanOrEqual(SUBPIXEL);
+  });
+});
+
 describe('the heads of the columns of a draft', () => {
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
@@ -595,6 +624,234 @@ describe('the heads of the columns of a draft', () => {
       expect(Math.abs(each.height - (first?.height ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
       expect(Math.abs(each.top - (first?.top ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
     }
+  });
+});
+
+describe('the width of the outline', () => {
+  /** The width a column of the draft is drawn at. */
+  const widthOf = (selector: string): number =>
+    document.querySelector(selector)?.getBoundingClientRect().width ?? Number.NaN;
+  /**
+   * Moves the line of the outline by keys, one step each. It is found by its
+   * place, the one line in the frame of the draft, as its name follows the
+   * language of the browser.
+   */
+  async function widen(steps: number): Promise<void> {
+    const line = document.querySelector<HTMLElement>('.draft__frame > [role="separator"]');
+    if (line === null) {
+      throw new Error('no line of the outline');
+    }
+    line.focus();
+    for (let step = 0; step < steps; step += 1) {
+      await userEvent.keyboard('{ArrowRight}');
+    }
+    await settled();
+  }
+  /** Steps enough to bring the PDF down to its least width. */
+  const MANY_STEPS = 12;
+
+  it('takes the width from the PDF, and the form keeps its own', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const form = widthOf('.draft__form-column');
+    const pdf = widthOf('.draft__pdf');
+
+    await widen(1);
+    expect(Math.abs(widthOf('.draft__form-column') - form)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(widthOf('.draft__pdf')).toBeLessThan(pdf);
+  });
+
+  it('takes it from the form once the PDF is at its least width', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const form = widthOf('.draft__form-column');
+
+    await widen(MANY_STEPS);
+    expect(widthOf('.draft__form-column')).toBeLessThan(form);
+  });
+});
+
+describe('the menu of an origin in the status bar', () => {
+  /** A draft of one value read, opened, and the button of the menu of its origin. */
+  async function openOrigin(): Promise<HTMLButtonElement> {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const read: DraftSlot = {
+      ...SLOT,
+      entries: [
+        {
+          number: SLOT.number,
+          term: SLOT.term,
+          within: [],
+          text: 'RE-1',
+          scheme: null,
+          origin: 'rule',
+          location: null,
+        },
+      ],
+    };
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [read] } });
+    await openDraft();
+    const origin = document.querySelector<HTMLButtonElement>(
+      '.status-bar__items--start button[aria-haspopup="menu"]',
+    );
+    if (origin === null) {
+      throw new Error('no menu of an origin');
+    }
+    return origin;
+  }
+
+  /** The value of the field that holds the focus, where a field does. */
+  const focusedValue = (): string | undefined => {
+    const field = document.activeElement;
+    return field instanceof HTMLInputElement ? field.value : undefined;
+  };
+
+  it('leads by the keys through the section of a value to its field', async () => {
+    await userEvent.click(await openOrigin());
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(focusedValue()).toBe('RE-1');
+  });
+
+  it('opens the section under the pointer and leads by a click to its field', async () => {
+    await userEvent.click(await openOrigin());
+    const section = document.querySelector<HTMLElement>('[role="menuitem"][aria-haspopup="menu"]');
+    if (section === null) {
+      throw new Error('no section in the menu');
+    }
+    // The pause of the submenu is no part of what is tested here.
+    document.documentElement.style.setProperty(SUBMENU_DELAY_TOKEN, '0ms');
+    await userEvent.hover(section);
+    await settled();
+    const field = document.querySelector<HTMLElement>('[data-submenu-item]');
+    if (field === null) {
+      throw new Error('no submenu under the pointer');
+    }
+    await userEvent.click(field);
+    document.documentElement.style.removeProperty(SUBMENU_DELAY_TOKEN);
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(focusedValue()).toBe('RE-1');
+  });
+});
+
+describe('the values read beside a field', () => {
+  it('stand each in a row with the button that takes it over', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const read = (text: string, origin: 'rule' | 'user') => ({
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text,
+      scheme: null,
+      origin,
+      location: null,
+    });
+    const changed: DraftSlot = {
+      ...SLOT,
+      entries: [read('RE-2', 'user')],
+      read: [read('RE-1', 'rule'), read('RE-3', 'rule')],
+    };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [changed] },
+    });
+    await openDraft();
+    const row = document.querySelector('.draft__candidate');
+    const [text, button] = [row?.querySelector('span'), row?.querySelector('button')];
+    if (text === null || text === undefined || button === null || button === undefined) {
+      throw new Error('no value read with its button');
+    }
+
+    // A row of its own, laid out as one: the text, then its button.
+    expect(row === null ? '' : getComputedStyle(row).display).toBe('flex');
+    const middle = (box: DOMRect): number => box.top + box.height / 2;
+    expect(button.getBoundingClientRect().left).toBeGreaterThan(text.getBoundingClientRect().right);
+    expect(
+      Math.abs(middle(button.getBoundingClientRect()) - middle(text.getBoundingClientRect())),
+    ).toBeLessThanOrEqual(button.getBoundingClientRect().height / 2);
+  });
+});
+
+describe('a field whose value is missing or wrong', () => {
+  /** The colour a token stands for in this window, as the browser computes it. */
+  function colorOf(token: string): string {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${token})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }
+
+  /** Opens a draft of one place and gives its field and the notes below it. */
+  async function drawn(slot: DraftSlot): Promise<{ field: HTMLInputElement; notes: string }> {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [slot] } });
+    await openDraft();
+    const field = document.querySelector<HTMLInputElement>('.field input[type="text"]');
+    if (field === null) {
+      throw new Error('no field');
+    }
+    const notes = field.closest('.field')?.querySelector('.field__notes')?.textContent.trim() ?? '';
+    return { field, notes };
+  }
+
+  it('says that a required value is missing at once, framed in the colour of warning', async () => {
+    const { field, notes } = await drawn({
+      ...SLOT,
+      problems: ['missing'],
+      requirement: 'required',
+    });
+
+    expect(notes).toBe(i18n.t('draft.problemKind.missing'));
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+  });
+
+  it('frames a wrong value in the colour of danger', async () => {
+    const typed = {
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text: 'x',
+      scheme: null,
+      origin: 'user' as const,
+      location: null,
+    };
+    const { field } = await drawn({ ...SLOT, entries: [typed], problems: ['notADate'] });
+
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-danger'));
+  });
+});
+
+describe('the menu of the problems in the status bar', () => {
+  it('leads through the section of a problem to its field', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const missing: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [missing] },
+    });
+    await openDraft();
+    const problems = document.querySelector<HTMLButtonElement>(
+      '.status-bar__items--end button[aria-haspopup="menu"]',
+    );
+    if (problems === null) {
+      throw new Error('no menu of problems');
+    }
+
+    await userEvent.click(problems);
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement?.closest('.field')).not.toBeNull();
   });
 });
 

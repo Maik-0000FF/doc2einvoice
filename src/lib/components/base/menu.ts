@@ -9,6 +9,9 @@ import type { KeyPress } from './actions.ts';
 import type { IconDrawing } from './icon.ts';
 import { KEY } from './keys.ts';
 
+/** The token of the pause before a submenu opens under the pointer, or another takes its place. */
+export const SUBMENU_DELAY_TOKEN = '--menu-submenu-delay';
+
 /** An entry of a menu that can be chosen. */
 export interface MenuItem<Id> {
   readonly kind: 'item';
@@ -31,20 +34,75 @@ export interface MenuItem<Id> {
   readonly note?: string | undefined;
 }
 
-/** An entry of a menu, a line between groups of entries, or a named group. */
+/** A line between groups of entries. */
+export interface MenuSeparator {
+  readonly kind: 'separator';
+}
+
+/** The name of the group of entries that follows; not an entry itself. */
+export interface MenuHeading {
+  readonly kind: 'heading';
+  readonly label: string;
+}
+
+/**
+ * What a submenu holds: entries, and the lines and names between them. A
+ * submenu within a submenu is not drawn; it may be added to this type later
+ * without changing what a submenu is.
+ */
+export type SubmenuEntry<Id> = MenuItem<Id> | MenuSeparator | MenuHeading;
+
+/** An entry that opens a menu of its own beside it, such as the fields of a section. */
+export interface MenuSubmenu<Id> {
+  readonly kind: 'submenu';
+  readonly label: string;
+  /** How many it holds, said on the right, as an entry says its count. */
+  readonly count?: string | undefined;
+  readonly items: readonly SubmenuEntry<Id>[];
+}
+
+/** An entry of a menu, a line between groups of entries, a named group, or a submenu. */
 export type MenuEntry<Id> =
   | MenuItem<Id>
-  | { readonly kind: 'separator' }
-  /** The name of the group of entries that follows; not an entry itself. */
-  | { readonly kind: 'heading'; readonly label: string }
+  | MenuSeparator
+  | MenuHeading
   /** Entries that belong together under a name, such as the choices of one setting. */
-  | { readonly kind: 'group'; readonly label: string; readonly items: readonly MenuItem<Id>[] };
+  | { readonly kind: 'group'; readonly label: string; readonly items: readonly MenuItem<Id>[] }
+  | MenuSubmenu<Id>;
 
-/** The entries that can be chosen, in their order, those of groups included. */
-export function itemsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuItem<Id>[] {
-  return entries.flatMap((entry) => {
+/** An entry the keys stop at in a menu: one to choose, or one that opens a submenu. */
+export type MenuRow<Id> = MenuItem<Id> | MenuSubmenu<Id>;
+
+/**
+ * The entries that can be chosen, in their order, those of groups and of
+ * submenus included.
+ */
+export function itemsOf<Id>(
+  entries: readonly (MenuEntry<Id> | SubmenuEntry<Id>)[],
+): MenuItem<Id>[] {
+  return entries.flatMap((entry): MenuItem<Id>[] => {
     switch (entry.kind) {
       case 'item':
+        return [entry];
+      case 'group':
+        return [...entry.items];
+      case 'submenu':
+        return itemsOf(entry.items);
+      default:
+        return [];
+    }
+  });
+}
+
+/**
+ * The entries the keys stop at in a menu, in their order: those to choose,
+ * those of groups, and those that open a submenu, not what is in it.
+ */
+export function rowsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuRow<Id>[] {
+  return entries.flatMap((entry): MenuRow<Id>[] => {
+    switch (entry.kind) {
+      case 'item':
+      case 'submenu':
         return [entry];
       case 'group':
         return [...entry.items];
@@ -69,6 +127,11 @@ export function mapEntries<From, To>(
         return item(entry);
       case 'group':
         return { ...entry, items: entry.items.map(item) };
+      case 'submenu':
+        return {
+          ...entry,
+          items: entry.items.map((each) => (each.kind === 'item' ? item(each) : each)),
+        };
       default:
         return entry;
     }
@@ -80,12 +143,16 @@ export interface MenuState {
   readonly open: boolean;
   /** The position of the entry with the focus among the entries, not counting lines. */
   readonly at: number;
+  /** The keys are in a submenu: its entries are those given. */
+  readonly within?: boolean | undefined;
 }
 
 /** An entry, as far as the keys need it. */
 export interface MenuItemInfo {
   readonly label: string;
   readonly disabled: boolean;
+  /** It opens a submenu. */
+  readonly opens?: boolean | undefined;
 }
 
 /** What the menu does about a key. */
@@ -99,7 +166,11 @@ export type MenuOutcome =
   /** Does the entry `at`, closes, and gives the focus back to the button. */
   | { readonly kind: 'choose'; readonly at: number }
   /** Closes; with `back`, the focus goes back to the button. */
-  | { readonly kind: 'close'; readonly back: boolean };
+  | { readonly kind: 'close'; readonly back: boolean }
+  /** Opens the submenu of the entry `at`, the focus on its first entry. */
+  | { readonly kind: 'open'; readonly at: number }
+  /** Closes the submenu the keys are in, the focus back on its entry. */
+  | { readonly kind: 'back' };
 
 /**
  * What a key does to the menu.
@@ -118,7 +189,17 @@ export type MenuOutcome =
  * | open   | Tab                      | close, the focus moves on as Tab moves it  |
  * | open   | a letter                 | next entry starting with it, round; stay   |
  * |        |                          | if none does                               |
- * | open   | ArrowLeft / ArrowRight   | stay (no submenus)                         |
+ * | open   | ArrowRight, Enter, Space | open its submenu, focus on its first entry |
+ * |        | on an entry with one     |                                            |
+ * | open   | the same, it is disabled | stay                                       |
+ * | open   | ArrowLeft / ArrowRight   | stay                                       |
+ * |        | elsewhere                |                                            |
+ * | in a   | ArrowLeft, Escape        | back: the submenu closes, focus on its     |
+ * | submenu|                          | entry                                      |
+ * | in a   | Tab                      | close, both menus, the focus moves on      |
+ * | submenu|                          |                                            |
+ * | in a   | any other                | as in the menu, among its own entries      |
+ * | submenu|                          |                                            |
  * | any    | with Ctrl, Command, Alt  | none: the keys of the window               |
  */
 export function menuKey(
@@ -139,6 +220,16 @@ export function menuKey(
     return key === KEY.ArrowUp ? { kind: 'focus', at: last } : { kind: 'none' };
   }
   const at = Math.min(Math.max(state.at, 0), last);
+  if (state.within === true) {
+    if (key === KEY.ArrowLeft || key === KEY.Escape) {
+      return { kind: 'back' };
+    }
+  } else if (
+    items[at]?.opens === true &&
+    (key === KEY.ArrowRight || key === KEY.Enter || key === KEY.Space)
+  ) {
+    return items[at].disabled ? { kind: 'stay' } : { kind: 'open', at };
+  }
   switch (key) {
     case KEY.ArrowDown:
       return { kind: 'focus', at: at === last ? 0 : at + 1 };

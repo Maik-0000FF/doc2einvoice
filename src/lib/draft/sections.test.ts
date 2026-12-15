@@ -10,6 +10,7 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import {
   type FormSection,
   formSections,
+  originSections,
   pathKey,
   sectionsAlong,
   standsWithin,
@@ -34,6 +35,9 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
     hints: [],
     offered: false,
     demandedBy: [],
+    removal: 'deletes',
+    requirement: 'optional',
+    requiredByLaw: [],
     ...part,
   };
 }
@@ -73,6 +77,14 @@ describe('formSections', () => {
 
   it('is the invoice alone, empty, without places', () => {
     expect(shapes([])).toEqual([{ key: 'invoice', slots: [] }]);
+  });
+
+  it('leaves the empty invoice out while a filter acts', () => {
+    expect(formSections([], true)).toEqual([]);
+    expect(formSections([slot(27, [SELLER])], true).map(shape)).toEqual([
+      { key: 'invoice/BG-4', slots: [27] },
+    ]);
+    expect(formSections([slot(1, [])], true).map(shape)).toEqual([{ key: 'invoice', slots: [1] }]);
   });
 
   it('keeps a place without groups in the invoice', () => {
@@ -148,5 +160,50 @@ describe('sectionsAlong', () => {
   it('opens each group on the way, not the invoice beside them', () => {
     expect(sectionsAlong([seller])).toEqual(['invoice/BG-4']);
     expect(sectionsAlong([seller, address])).toEqual(['invoice/BG-4', 'invoice/BG-4/BG-5']);
+  });
+});
+
+// The table of originSections (sections.ts), row by row.
+describe('originSections', () => {
+  const valued = (number: number, path: GroupStep[], origin: DraftEntry['origin']): DraftSlot =>
+    slot(number, path, { entries: [{ ...VALUE, number, origin }] });
+  const read = (slots: DraftSlot[]): unknown =>
+    originSections(slots, 'rule').map((each) => ({
+      key: each.section.key,
+      slots: each.slots.map((one) => one.number),
+    }));
+
+  it('is nothing without places', () => {
+    expect(read([])).toEqual([]);
+  });
+
+  it('keeps only the places of the origin', () => {
+    expect(read([valued(1, [], 'rule'), valued(2, [], 'user')])).toEqual([
+      { key: 'invoice', slots: [1] },
+    ]);
+  });
+
+  it('names each section that holds one, in the order of the form', () => {
+    expect(read([valued(27, [SELLER], 'rule'), valued(1, [], 'rule')])).toEqual([
+      { key: 'invoice', slots: [1] },
+      { key: 'invoice/BG-4', slots: [27] },
+    ]);
+  });
+
+  it('counts a place in a group within a section with that section', () => {
+    expect(
+      read([valued(131, [step(25, 0)], 'rule'), valued(153, [step(25, 0), ITEM], 'rule')]),
+    ).toEqual([{ key: 'invoice/BG-25#0', slots: [131, 153] }]);
+  });
+
+  it('orders the occurrences as the form does', () => {
+    expect(read([valued(131, [step(25, 1)], 'rule'), valued(131, [step(25, 0)], 'rule')])).toEqual([
+      { key: 'invoice/BG-25#1', slots: [131] },
+      { key: 'invoice/BG-25#0', slots: [131] },
+    ]);
+  });
+
+  it('is nothing where no place has the origin', () => {
+    expect(read([valued(1, [], 'user')])).toEqual([]);
   });
 });

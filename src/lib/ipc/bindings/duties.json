@@ -886,6 +886,36 @@
     "category": "S"
   },
   {
+    "rule": "BR-S-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "S"
+  },
+  {
+    "rule": "BR-S-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "S"
+  },
+  {
+    "rule": "BR-S-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "S"
+  },
+  {
     "rule": "BR-Z-01",
     "profile": "en16931",
     "subject": "BG-23",
@@ -1013,6 +1043,36 @@
     "category": "Z"
   },
   {
+    "rule": "BR-Z-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "Z"
+  },
+  {
+    "rule": "BR-Z-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "Z"
+  },
+  {
+    "rule": "BR-Z-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "Z"
+  },
+  {
     "rule": "BR-E-01",
     "profile": "en16931",
     "subject": "BG-23",
@@ -1137,6 +1197,36 @@
       "BT-31",
       "BT-32"
     ],
+    "category": "E"
+  },
+  {
+    "rule": "BR-E-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "E"
+  },
+  {
+    "rule": "BR-E-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "E"
+  },
+  {
+    "rule": "BR-E-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
     "category": "E"
   },
   {
@@ -1363,6 +1453,36 @@
     "category": "AE"
   },
   {
+    "rule": "BR-AE-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "AE"
+  },
+  {
+    "rule": "BR-AE-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "AE"
+  },
+  {
+    "rule": "BR-AE-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "AE"
+  },
+  {
     "rule": "BR-AE-10",
     "profile": "en16931",
     "subject": "BT-121",
@@ -1492,6 +1612,36 @@
     "rule": "BR-IC-04",
     "profile": "en16931",
     "subject": "BT-48",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "K"
+  },
+  {
+    "rule": "BR-IC-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "K"
+  },
+  {
+    "rule": "BR-IC-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "K"
+  },
+  {
+    "rule": "BR-IC-07",
+    "profile": "en16931",
+    "subject": "BT-103",
     "need": "when",
     "group": null,
     "repeats": false,
@@ -1636,6 +1786,36 @@
     "or": [
       "BT-31"
     ],
+    "category": "G"
+  },
+  {
+    "rule": "BR-G-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "G"
+  },
+  {
+    "rule": "BR-G-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "G"
+  },
+  {
+    "rule": "BR-G-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
     "category": "G"
   },
   {
@@ -1824,6 +2004,36 @@
     "category": "L"
   },
   {
+    "rule": "BR-IG-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "L"
+  },
+  {
+    "rule": "BR-IG-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "L"
+  },
+  {
+    "rule": "BR-IG-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "L"
+  },
+  {
     "rule": "BR-IP-01",
     "profile": "en16931",
     "subject": "BG-23",
@@ -1948,6 +2158,36 @@
       "BT-31",
       "BT-32"
     ],
+    "category": "M"
+  },
+  {
+    "rule": "BR-IP-05",
+    "profile": "en16931",
+    "subject": "BT-152",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "M"
+  },
+  {
+    "rule": "BR-IP-06",
+    "profile": "en16931",
+    "subject": "BT-96",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
+    "category": "M"
+  },
+  {
+    "rule": "BR-IP-07",
+    "profile": "en16931",
+    "subject": "BT-103",
+    "need": "when",
+    "group": null,
+    "repeats": false,
+    "or": [],
     "category": "M"
   },
   {
