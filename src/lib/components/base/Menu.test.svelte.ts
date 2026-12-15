@@ -16,9 +16,18 @@
 // | the same, its entries one choice      | chosen, closed, focus on the button    |
 // | its entries fewer while open          | the keys on the last that is left      |
 // | its entries none while open           | closed, focus back on the button       |
+// | right on an entry with a submenu      | it opens, focus on its first entry     |
+// | left or Escape in a submenu           | it closes, focus back on its entry     |
+// | Enter in a submenu                    | its entry chosen, both closed          |
+// | Tab in a submenu                      | both closed                            |
+// | the pointer rests on its entry        | it opens after the pause               |
+// | the pointer rests on another entry    | it closes after the pause, unless the  |
+// |                                       | pointer reaches it first               |
+// | its section goes while it is open     | it closes, focus back in the menu      |
+// | a submenu with nothing to choose      | its entry disabled, it does not open   |
 
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Menu from './Menu.svelte';
 import type { MenuEntry } from './menu.ts';
@@ -525,5 +534,149 @@ describe('Menu whose entries change while it is open', () => {
     flushSync();
     expect(items()).toHaveLength(0);
     expect(document.activeElement).toBe(button());
+  });
+});
+
+describe('Menu with submenus', () => {
+  type Field = 'name' | 'city' | 'number';
+  const NESTED: readonly MenuEntry<Field>[] = [
+    { kind: 'item', id: 'number', label: 'Number', disabled: false },
+    {
+      kind: 'submenu',
+      label: 'Seller',
+      count: '2',
+      items: [
+        { kind: 'item', id: 'name', label: 'Name', disabled: false },
+        { kind: 'item', id: 'city', label: 'City', disabled: false },
+      ],
+    },
+    { kind: 'submenu', label: 'Buyer', items: [] },
+  ];
+  let shown = $state<readonly MenuEntry<Field>[]>(NESTED);
+  let place: HTMLElement;
+  let nested: ReturnType<typeof mount> | undefined;
+  let picked: string[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    shown = NESTED;
+    picked = [];
+    place = document.createElement('div');
+    document.body.append(place);
+    nested = mount(Menu, {
+      target: place,
+      props: {
+        label: 'Fields',
+        get entries() {
+          return shown;
+        },
+        onchoose: (id: unknown) => {
+          picked.push(String(id));
+        },
+      },
+    });
+    flushSync();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (nested !== undefined) {
+      void unmount(nested);
+    }
+    place.remove();
+  });
+
+  const button = (): HTMLButtonElement | null => place.querySelector('button');
+  const seller = (): HTMLElement | null =>
+    place.querySelector('[aria-haspopup="menu"][role="menuitem"]');
+  const submenu = (): HTMLElement | null => place.querySelector('ul[role="menu"][aria-labelledby]');
+  const inSubmenu = (): HTMLElement[] => [
+    ...(submenu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+  ];
+  /** Opens the menu with the keys on the entry of the submenu. */
+  function openAtSeller(): void {
+    button()?.click();
+    flushSync();
+    press('ArrowDown');
+  }
+
+  it('opens a submenu by the right arrow, the focus on its first entry', () => {
+    openAtSeller();
+    expect(document.activeElement).toBe(seller());
+    expect(seller()?.getAttribute('aria-expanded')).toBe('false');
+
+    press('ArrowRight');
+    expect(seller()?.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(inSubmenu()[0]);
+    expect(submenu()?.getAttribute('aria-labelledby')).toBe(seller()?.id);
+  });
+
+  it.each(['ArrowLeft', 'Escape'])('closes a submenu by %s, the focus back on its entry', (key) => {
+    openAtSeller();
+    press('ArrowRight');
+    press(key);
+    expect(submenu()).toBeNull();
+    expect(document.activeElement).toBe(seller());
+  });
+
+  it('chooses an entry of a submenu by Enter and closes both', () => {
+    openAtSeller();
+    press('ArrowRight');
+    press('ArrowDown');
+    press('Enter');
+    expect(picked).toEqual(['city']);
+    expect(submenu()).toBeNull();
+    expect(place.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('closes both by Tab', () => {
+    openAtSeller();
+    press('ArrowRight');
+    press('Tab');
+    expect(place.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('opens a submenu after the pointer rested on its entry, and closes it on another', () => {
+    button()?.click();
+    flushSync();
+    seller()?.dispatchEvent(new PointerEvent('pointerenter'));
+    flushSync();
+    expect(submenu()).toBeNull();
+    vi.runAllTimers();
+    flushSync();
+    expect(submenu()).not.toBeNull();
+
+    place
+      .querySelector<HTMLElement>('[role="menuitem"]')
+      ?.dispatchEvent(new PointerEvent('pointerenter'));
+    submenu()?.dispatchEvent(new PointerEvent('pointerenter'));
+    vi.runAllTimers();
+    flushSync();
+    expect(submenu()).not.toBeNull();
+
+    place
+      .querySelector<HTMLElement>('[role="menuitem"]')
+      ?.dispatchEvent(new PointerEvent('pointerenter'));
+    vi.runAllTimers();
+    flushSync();
+    expect(submenu()).toBeNull();
+  });
+
+  it('closes a submenu whose section went, the focus back in the menu', () => {
+    openAtSeller();
+    press('ArrowRight');
+    shown = [NESTED[0], NESTED[2]].filter((entry) => entry !== undefined);
+    flushSync();
+    expect(submenu()).toBeNull();
+    expect(place.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('does not open a submenu with nothing to choose', () => {
+    button()?.click();
+    flushSync();
+    press('End');
+    expect(document.activeElement?.getAttribute('aria-disabled')).toBe('true');
+    press('ArrowRight');
+    expect(submenu()).toBeNull();
   });
 });

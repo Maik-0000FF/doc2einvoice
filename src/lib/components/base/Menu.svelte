@@ -58,14 +58,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | the window lands there            |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { untrack } from 'svelte';
+
+  import { millisecondsOf } from '#lib/styles/time.ts';
 
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
   import { backInPlace, type Closing } from './overlay.ts';
-  import { itemsOf, type MenuEntry, type MenuItem, menuKey } from './menu.ts';
+  import {
+    itemsOf,
+    type MenuEntry,
+    type MenuItem,
+    type MenuItemInfo,
+    menuKey,
+    type MenuRow,
+    type MenuSubmenu,
+    rowsOf,
+    SUBMENU_DELAY_TOKEN,
+  } from './menu.ts';
 
   const {
     label,
@@ -154,9 +167,103 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The button, to give the focus back to.
   let button = $state<{ focus: (options?: FocusOptions) => void }>();
 
-  const items = $derived(itemsOf(entries));
+  const items: readonly MenuRow<Id>[] = $derived(rowsOf(entries));
   /** What finds an entry of the menu among its elements. */
   const ENTRY = '[data-menu-item]';
+  /** What finds an entry of an open submenu. */
+  const SUB_ENTRY = '[data-submenu-item]';
+
+  // The submenu open: the position of its entry among those of the menu,
+  // and the entry in it the keys are on; none where the pointer opened it
+  // and the keys are still in the menu.
+  let sub = $state(-1);
+  let subAt = $state(-1);
+  let subList = $state<HTMLElement>();
+  // The elements of the entries that open a submenu, by their position: the
+  // submenu stands beside its own.
+  const opensFrom: HTMLElement[] = $state([]);
+  const subItems: readonly MenuItem<Id>[] = $derived.by(() => {
+    const row = sub < 0 ? undefined : items[sub];
+    return row?.kind === 'submenu' ? itemsOf(row.items) : [];
+  });
+
+  /** A submenu with nothing to choose cannot be opened. */
+  function emptySubmenu(row: MenuSubmenu<Id>): boolean {
+    return itemsOf(row.items).length === 0;
+  }
+
+  /** An entry of the menu, as far as the keys need it. */
+  function infoOf(row: MenuRow<Id>): MenuItemInfo {
+    return row.kind === 'submenu'
+      ? { label: row.label, disabled: emptySubmenu(row), opens: true }
+      : row;
+  }
+
+  /**
+   * Opens the submenu of the entry at `position`; with `keys`, the focus
+   * goes to its first entry, else it stays on its entry, as where the
+   * pointer opened it.
+   */
+  function openSub(position: number, keys: boolean): void {
+    const row = items[position];
+    if (row?.kind !== 'submenu' || emptySubmenu(row)) {
+      return;
+    }
+    wait();
+    at = position;
+    sub = position;
+    subAt = keys ? 0 : -1;
+  }
+
+  /** Closes the open submenu; with `back`, the focus goes to its entry. */
+  function closeSub(back: boolean): void {
+    wait();
+    if (back && sub >= 0) {
+      at = sub;
+    }
+    sub = -1;
+    subAt = -1;
+  }
+
+  // What the pointer asked of the submenus and waits to be done: opening
+  // one, or closing the one open as the pointer rests on another entry. It
+  // waits the pause of the style, so that a pointer passing over an entry
+  // on its way into the submenu open does not switch it; reaching the
+  // submenu drops it.
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+
+  function wait(then?: () => void): void {
+    clearTimeout(waiting);
+    waiting = undefined;
+    if (then === undefined || root === undefined) {
+      return;
+    }
+    const pause = millisecondsOf(getComputedStyle(root).getPropertyValue(SUBMENU_DELAY_TOKEN));
+    waiting = setTimeout(() => {
+      waiting = undefined;
+      then();
+    }, pause);
+  }
+
+  // The pointer comes onto an entry of the menu.
+  function pointedAt(position: number): void {
+    const row = items[position];
+    if (row?.kind === 'submenu') {
+      if (sub === position) {
+        wait();
+      } else {
+        wait(() => {
+          openSub(position, false);
+        });
+      }
+    } else if (sub >= 0) {
+      wait(() => {
+        closeSub(false);
+      });
+    } else {
+      wait();
+    }
+  }
 
   /** The roles of the entries that are ticked: a box of their own, or a choice of a group. */
   const CHECK_ROLES = { box: 'menuitemcheckbox', radio: 'menuitemradio' } as const;
@@ -172,6 +279,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // `still`: the focus goes back without scrolling to it (overlay.ts).
   function close(back: boolean, told = true, still = false): void {
+    closeSub(false);
     open = false;
     at = -1;
     const origin = cameFrom;
@@ -226,8 +334,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return true;
   }
 
+  // An entry that opens a submenu opens it; any other is done.
   function choose(position: number): void {
-    const item = items[position];
+    const row = items[position];
+    if (row?.kind === 'submenu') {
+      openSub(position, false);
+      return;
+    }
+    chooseItem(row);
+  }
+
+  function chooseItem(item: MenuItem<Id> | undefined): void {
     if (item === undefined || item.disabled) {
       return;
     }
@@ -241,34 +358,82 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Entries that change while the menu is open: the keys stay on the last
-  // where fewer are left, and a menu left without one closes.
+  // where fewer are left, and a menu left without one closes. A submenu
+  // whose entry went, or that has nothing left, closes, the focus back in
+  // the menu; in one that keeps fewer entries the keys stay on its last.
   $effect.pre(() => {
     if (!open) {
       return;
     }
     const count = items.length;
+    const row = sub < 0 ? undefined : items[sub];
+    const subCount = subItems.length;
     untrack(() => {
       if (count === 0) {
         close(true);
-      } else if (at >= count) {
+        return;
+      }
+      if (at >= count) {
         at = count - 1;
+      }
+      if (sub >= 0 && (row?.kind !== 'submenu' || subCount === 0)) {
+        closeSub(false);
+        at = Math.min(at, count - 1);
+      } else if (subAt >= subCount) {
+        subAt = subCount - 1;
       }
     });
   });
 
   // The entry the keys are on takes the focus, once it is drawn, and again
-  // when the entries are drawn anew.
+  // when the entries are drawn anew: one of the submenu where the keys are
+  // in it, else one of the menu.
   $effect(() => {
-    if (open && at >= 0 && items.length > 0) {
+    if (!open) {
+      return;
+    }
+    if (sub >= 0 && subAt >= 0 && subItems.length > 0) {
+      subList?.querySelectorAll<HTMLElement>(SUB_ENTRY)[subAt]?.focus();
+    } else if (at >= 0 && items.length > 0) {
       list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
     }
   });
+
+  // The keys in an open submenu: its own entries, back to the menu, or out.
+  function onsubkeydown(event: KeyboardEvent): void {
+    const outcome = menuKey(event, { open: true, at: subAt, within: true }, subItems);
+    switch (outcome.kind) {
+      case 'none':
+        return;
+      case 'close':
+        close(outcome.back);
+        return;
+      case 'back':
+        event.preventDefault();
+        closeSub(true);
+        return;
+      case 'focus':
+        event.preventDefault();
+        subAt = outcome.at;
+        return;
+      case 'choose':
+        event.preventDefault();
+        chooseItem(subItems[outcome.at]);
+        return;
+      default:
+        event.preventDefault();
+    }
+  }
 
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {
       return;
     }
-    const outcome = menuKey(event, { open, at }, items);
+    if (open && sub >= 0 && subAt >= 0) {
+      onsubkeydown(event);
+      return;
+    }
+    const outcome = menuKey(event, { open, at }, items.map(infoOf));
     switch (outcome.kind) {
       case 'none':
         return;
@@ -284,11 +449,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'focus':
         event.preventDefault();
+        closeSub(false);
         show(outcome.at);
         return;
       case 'choose':
         event.preventDefault();
         choose(outcome.at);
+        return;
+      case 'open':
+        event.preventDefault();
+        openSub(outcome.at, true);
+        return;
+      case 'back':
+        event.preventDefault();
     }
   }
 </script>
@@ -307,29 +480,126 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onclick={() => {
       choose(position);
     }}
+    onpointerenter={() => {
+      pointedAt(position);
+    }}
     onpointermove={() => {
       if (!entry.disabled) {
         at = position;
       }
     }}
   >
-    <span class="menu__icon">
-      {#if entry.icon !== undefined}
-        <Icon drawing={entry.icon} size="sm" />
-      {:else if entry.check !== undefined && entry.checked === true}
-        <Icon drawing={Check} size="sm" />
+    {@render itemContent(entry)}
+  </li>
+{/snippet}
+
+{#snippet itemContent(entry: MenuItem<Id>)}
+  <span class="menu__icon">
+    {#if entry.icon !== undefined}
+      <Icon drawing={entry.icon} size="sm" />
+    {:else if entry.check !== undefined && entry.checked === true}
+      <Icon drawing={Check} size="sm" />
+    {/if}
+  </span>
+  <span class="menu__label">{entry.label}</span>
+  {#if entry.count !== undefined}
+    <span class="menu__keys">{entry.count}</span>
+  {/if}
+  {#if entry.note !== undefined}
+    <span class="menu__keys">{entry.note}</span>
+  {/if}
+  {#if entry.keys !== undefined}
+    <span class="menu__keys">{entry.keys}</span>
+  {/if}
+{/snippet}
+
+<!-- An entry of a submenu: as one of the menu, found apart from them. -->
+{#snippet subItemOf(entry: MenuItem<Id>)}
+  {@const position = subItems.indexOf(entry)}
+  <li
+    class="control-menu-item"
+    data-control="item"
+    data-submenu-item
+    role={entry.check === undefined ? 'menuitem' : CHECK_ROLES[entry.check]}
+    tabindex="-1"
+    aria-disabled={entry.disabled}
+    aria-checked={entry.check === undefined ? undefined : entry.checked === true}
+    onclick={() => {
+      chooseItem(entry);
+    }}
+    onpointermove={() => {
+      if (!entry.disabled) {
+        subAt = position;
+      }
+    }}
+  >
+    {@render itemContent(entry)}
+  </li>
+{/snippet}
+
+<!-- An entry that opens a submenu beside it, after the ARIA pattern of a
+     menu with submenus: the entry names the submenu, which stands in a
+     list of its own. -->
+{#snippet submenuOf(entry: MenuSubmenu<Id>)}
+  {@const position = items.indexOf(entry)}
+  {@const entryId = `${menuId}-submenu-${String(position)}`}
+  <li role="none">
+    <!-- The keys of the entry reach the menu around it, as those of every
+         entry do. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="control-menu-item"
+      data-control="item"
+      data-menu-item
+      id={entryId}
+      role="menuitem"
+      tabindex="-1"
+      aria-haspopup="menu"
+      aria-expanded={sub === position}
+      aria-disabled={emptySubmenu(entry)}
+      bind:this={opensFrom[position]}
+      onclick={() => {
+        choose(position);
+      }}
+      onpointerenter={() => {
+        pointedAt(position);
+      }}
+      onpointermove={() => {
+        if (!emptySubmenu(entry)) {
+          at = position;
+        }
+      }}
+    >
+      <span class="menu__icon"></span>
+      <span class="menu__label">{entry.label}</span>
+      {#if entry.count !== undefined}
+        <span class="menu__keys">{entry.count}</span>
       {/if}
-    </span>
-    <span class="menu__label">{entry.label}</span>
-    {#if entry.count !== undefined}
-      <span class="menu__keys">{entry.count}</span>
-    {/if}
-    {#if entry.note !== undefined}
-      <span class="menu__keys">{entry.note}</span>
-    {/if}
-    {#if entry.keys !== undefined}
-      <span class="menu__keys">{entry.keys}</span>
-    {/if}
+      <span class="menu__icon"><Icon drawing={ChevronRight} size="sm" /></span>
+    </div>
+    <Overlay
+      kind="menu"
+      tag="ul"
+      beside
+      open={open && sub === position}
+      anchor={opensFrom[position]}
+      bind:element={subList}
+      role="menu"
+      aria-labelledby={entryId}
+      onpointerenter={() => {
+        wait();
+      }}
+    >
+      {#each entry.items as inner, index (index)}
+        {#if inner.kind === 'separator'}
+          <li class="menu__separator" role="separator"></li>
+        {:else if inner.kind === 'heading'}
+          <li class="menu__heading" role="presentation">{inner.label}</li>
+        {:else}
+          {@render subItemOf(inner)}
+        {/if}
+      {/each}
+    </Overlay>
   </li>
 {/snippet}
 
@@ -418,7 +688,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onpointerdown={(event: PointerEvent) => {
       // What is no entry cannot take the focus; a press on it would send
       // the focus to nothing, which closes the menu as the focus leaving it.
-      if (!(event.target instanceof Element) || event.target.closest(ENTRY) === null) {
+      if (
+        !(event.target instanceof Element) ||
+        event.target.closest(`${ENTRY}, ${SUB_ENTRY}`) === null
+      ) {
         event.preventDefault();
       }
     }}
@@ -437,6 +710,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {/each}
           </ul>
         </li>
+      {:else if entry.kind === 'submenu'}
+        {@render submenuOf(entry)}
       {:else}
         {@render itemOf(entry)}
       {/if}

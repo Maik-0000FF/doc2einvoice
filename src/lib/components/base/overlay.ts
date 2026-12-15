@@ -85,6 +85,37 @@ export function placeOver(
   return { left, top, height, above };
 }
 
+/**
+ * Where an overlay of the given size stands beside its anchor, as a submenu
+ * beside its entry: on the right of the anchor where it fits, else on its
+ * left where it fits, else on the side with more room, moved in as far as
+ * it would reach past the window; its top at the top of the anchor, moved
+ * up as far as it would reach past the bottom of the window, never past its
+ * top, and as high as the window and no higher.
+ *
+ * | Anchor (left, top, w × h) | Overlay (w × h) | Window    | At (left, top), height           |
+ * | ------------------------- | --------------- | --------- | -------------------------------- |
+ * | 100, 100, 200 × 30        | 150 × 200       | 800 × 600 | 300, 100, 200: on the right      |
+ * | 500, 100, 200 × 30        | 150 × 200       | 800 × 600 | 350, 100, 200: on the left       |
+ * | 300, 100, 400 × 30        | 350 × 200       | 800 × 600 | 0, 100, 200: fits on neither     |
+ * |                           |                 |           | side, more room on the left,     |
+ * |                           |                 |           | moved in                         |
+ * | 100, 500, 200 × 30        | 150 × 200       | 800 × 600 | 300, 400, 200: moved up, its     |
+ * |                           |                 |           | bottom at the window's           |
+ * | 100, 100, 200 × 30        | 150 × 700       | 800 × 600 | 300, 0, 600: higher than the     |
+ * |                           |                 |           | window, cut to it                |
+ */
+export function placeBeside(anchor: ScreenBox, overlay: Size, window: Size): Placed {
+  const roomRight = window.width - (anchor.left + anchor.width);
+  const roomLeft = anchor.left;
+  const right = overlay.width <= roomRight || (overlay.width > roomLeft && roomRight >= roomLeft);
+  const wanted = right ? anchor.left + anchor.width : anchor.left - overlay.width;
+  const left = Math.max(0, Math.min(wanted, window.width - overlay.width));
+  const height = Math.min(overlay.height, window.height);
+  const top = Math.max(0, Math.min(anchor.top, window.height - height));
+  return { left, top, height, above: false };
+}
+
 /** What the user scrolls with, as against the program scrolling: the wheel and a swipe. */
 export const SCROLLED_BY_USER = ['wheel', 'touchmove'] as const;
 

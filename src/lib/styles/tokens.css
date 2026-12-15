@@ -310,6 +310,12 @@
      at every field. */
   --tooltip-delay-hover: 500ms;
   --tooltip-delay-focus: 500ms;
+  /* A submenu (Menu.svelte) opens, and another takes its place, after the
+     pointer has rested on its entry this long, so that a pointer passing
+     over the entries on its way into an open submenu does not switch it.
+     Between the defaults of the desktops: 400 ms on Windows (MenuShowDelay),
+     225 ms in GTK 2 (gtk-menu-popup-delay, ignored since GTK 3.10). */
+  --menu-submenu-delay: 300ms;
   --tooltip-width: 22rem;
   --tooltip-shadow: var(--shadow-raised);
 

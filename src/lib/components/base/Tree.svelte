@@ -188,7 +188,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | an entry named the same that does another  | differs |
   // | thing                                      |         |
   // | an entry more, fewer, or in another order  | differs |
-  // | a heading or a group named otherwise       | differs |
+  // | a heading, a group or a submenu named      | differs |
+  // | otherwise                                  |         |
   // | an entry that becomes a choice to tick     | differs |
   function shapeOf(entries: readonly MenuEntry<Choice>[]): string {
     const shape = (entry: MenuEntry<Choice>): unknown[] => {
@@ -200,6 +201,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         case 'heading':
           return [entry.kind, entry.label];
         case 'group':
+          return [entry.kind, entry.label, entry.items.map(shape)];
+        case 'submenu':
           return [entry.kind, entry.label, entry.items.map(shape)];
       }
     };
