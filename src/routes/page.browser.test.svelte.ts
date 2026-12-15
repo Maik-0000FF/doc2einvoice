@@ -751,30 +751,56 @@ describe('the values read beside a field', () => {
   });
 });
 
-describe('a required field without its value', () => {
-  it('says so at once, framed in the colour of danger', async () => {
-    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
-    const missing: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
-    toOpen.push({
-      kind: 'drafted',
-      draft: { ...draftOf(1, 'first.pdf', false), slots: [missing] },
-    });
-    await openDraft();
-    const field = document.querySelector<HTMLInputElement>('.field input[aria-required="true"]');
-    if (field === null) {
-      throw new Error('no required field');
-    }
-
-    expect(field.closest('.field')?.querySelector('.field__notes')?.textContent.trim()).not.toBe(
-      '',
-    );
-    expect(field.getAttribute('aria-invalid')).toBe('true');
-    const danger = getComputedStyle(document.documentElement).getPropertyValue('--color-danger');
+describe('a field whose value is missing or wrong', () => {
+  /** The colour a token stands for in this window, as the browser computes it. */
+  function colorOf(token: string): string {
     const probe = document.createElement('span');
-    probe.style.color = danger;
+    probe.style.color = `var(${token})`;
     document.body.append(probe);
-    expect(getComputedStyle(field).borderTopColor).toBe(getComputedStyle(probe).color);
+    const color = getComputedStyle(probe).color;
     probe.remove();
+    return color;
+  }
+
+  /** Opens a draft of one place and gives its field and the notes below it. */
+  async function drawn(slot: DraftSlot): Promise<{ field: HTMLInputElement; notes: string }> {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [slot] } });
+    await openDraft();
+    const field = document.querySelector<HTMLInputElement>('.field input[type="text"]');
+    if (field === null) {
+      throw new Error('no field');
+    }
+    const notes = field.closest('.field')?.querySelector('.field__notes')?.textContent.trim() ?? '';
+    return { field, notes };
+  }
+
+  it('says that a required value is missing at once, framed in the colour of warning', async () => {
+    const { field, notes } = await drawn({
+      ...SLOT,
+      problems: ['missing'],
+      requirement: 'required',
+    });
+
+    expect(notes).toBe(i18n.t('draft.field.missing'));
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+  });
+
+  it('frames a wrong value in the colour of danger', async () => {
+    const typed = {
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text: 'x',
+      scheme: null,
+      origin: 'user' as const,
+      location: null,
+    };
+    const { field } = await drawn({ ...SLOT, entries: [typed], problems: ['notADate'] });
+
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-danger'));
   });
 });
 
