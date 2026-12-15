@@ -209,7 +209,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
-  import { fieldPosition, focusFieldAt, focusMarkedField, nextFieldOf } from './base/fields.ts';
+  import {
+    fieldPosition,
+    focusFieldAt,
+    focusMarkedField,
+    nextFieldOf,
+    REQUIRED_MARK,
+  } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { Fact } from './base/facts.ts';
   import type { MenuEntry, MenuItem } from './base/menu.ts';
@@ -756,6 +762,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const acting: FormFilter = $derived(
     filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
   );
+  // Whether a field shown demands a value: only then the legend of its
+  // asterisk stands above the form.
+  const anyRequired = $derived(shownSlots.some((slot) => slot.requirement === 'required'));
   const sections = $derived(
     draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
   );
@@ -772,7 +781,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   /** What a choice of the filter list is: a page, a filter to switch, or all off. */
-  type FilterChoice = PageChoice | 'problems' | 'changed' | 'reset';
+  type FilterChoice = PageChoice | 'problems' | 'required' | 'changed' | 'reset';
 
   function countOf(choice: Partial<FormFilter>): string {
     return String(countWith(draft?.slots ?? [], filter, choice, filterContext));
@@ -823,6 +832,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       check: 'box',
       checked: filter.problems,
       count: countOf({ problems: !filter.problems }),
+    },
+    {
+      kind: 'item',
+      id: 'required',
+      label: i18n.t('draft.filter.required'),
+      disabled: false,
+      check: 'box',
+      checked: filter.required,
+      count: countOf({ required: !filter.required }),
     },
     {
       kind: 'item',
@@ -880,6 +898,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     switch (choice) {
       case 'problems':
         filter = { ...filter, problems: !filter.problems };
+        return;
+      case 'required':
+        filter = { ...filter, required: !filter.required };
         return;
       case 'changed':
         filter = { ...filter, changed: !filter.changed };
@@ -2130,17 +2151,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // What the provisions of tax law ask for at a field, said once: that the
-  // value is missing, by which provisions, and what will do instead of it,
-  // where anything does.
+  // value is required by which provisions, as the note of a missing value
+  // (`draft.field.demandedByLaw`) or the help of the field
+  // (`draft.duty.byLaw`) says it, and what will do instead, where anything
+  // does.
   //
-  // | Provisions                       | Said                                   |
-  // | -------------------------------- | -------------------------------------- |
-  // | one                              | missing: required by it                |
-  // | two                              | missing: required by the one and the other, once |
+  // | Provisions                         | Said                                 |
+  // | ---------------------------------- | ------------------------------------ |
+  // | one                                | required by it                       |
+  // | two                                | required by the one and the other,   |
+  // |                                    | once                                 |
   // | one with other values that will do | and what will do instead             |
-  // | two naming the same other value  | that value once                        |
-  function lawText(demands: readonly LegalDemandView[]): string {
-    const demanded = i18n.t('draft.field.demandedByLaw', {
+  // | two naming the same other value    | that value once                      |
+  function lawText(
+    demands: readonly LegalDemandView[],
+    key: MessageKey = 'draft.field.demandedByLaw',
+  ): string {
+    const demanded = i18n.t(key, {
       source: i18n.together(demands.map((demand) => demand.source)),
     });
     const or = [...new Set(demands.flatMap((demand) => demand.or))];
@@ -2193,6 +2220,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : i18n.t('draft.help.example', { example: formOf(slot).show(example) }),
       list === undefined ? undefined : i18n.t(list),
       ...dutyLinesOf(identifier),
+      ...(slot.requiredByLaw.length === 0 ? [] : [lawText(slot.requiredByLaw, 'draft.duty.byLaw')]),
     ].filter((part) => part !== undefined);
     return {
       label: i18n.t('field.help.label', { name: i18n.termName(identifier) }),
@@ -2354,6 +2382,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint={hintOf(slot)}
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
+      required={slot.requirement === 'required'}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -2425,6 +2454,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     mark={keyOf(slot)}
     meta={metaOf(slot)}
     origin={valueOriginOf(slot)}
+    required={slot.requirement === 'required'}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);
@@ -2612,6 +2642,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   {i18n.t('draft.filter.reset')}
                 </Button>
               </div>
+            {/if}
+            <!-- What the asterisk after the name of a field says, once, before
+                 the first field, where it is read before anything is filled. -->
+            {#if anyRequired}
+              <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
             {/if}
             <FieldArea
               onpointleft={() => {

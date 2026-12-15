@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::conversion::{Converted, Judged};
-use super::demands::{demanded_once_cleared, given_places};
+use super::demands::{demanded_once_cleared, demanded_while_its_group_stands, given_places};
 use super::edit::{EditError, Slot, discardable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
@@ -261,41 +261,65 @@ pub struct InvoiceDraft {
 struct Asked {
     /// The fields of an address, offered whatever demands them.
     offered: Vec<Slot>,
-    /// The places holding a value that would stay, empty, once it is
-    /// removed ([`staying_empty`]).
-    staying: BTreeSet<Slot>,
+    /// What the rules ask of the places that hold a value.
+    valued: ValuedDemands,
     /// The tax law of the draft: chosen, found, and checked.
     law: TaxLawView,
 }
 
-/// The places of a draft holding a value that would still be shown once
-/// their values are removed: a field of an address, or a place the profile
-/// ([`demanded_once_cleared`]) or the tax law
-/// ([`demanded_by_law_once_cleared`]) would then demand. A place only the
-/// conversion asks for (a problem of its own) is not foreseen: that would
-/// convert the draft once for each place; it then shows as deleted and
-/// comes back, as before.
+/// What the rules ask of the places of a draft that hold a value: which
+/// would still be shown once their values are removed, and which are
+/// required, two questions with two answers.
 ///
-/// | Place holding a value                           | Stays empty                       |
-/// |-------------------------------------------------|-----------------------------------|
-/// | the seller's city, a field of an address        | yes                               |
-/// | the invoice number, demanded in every invoice   | yes                               |
-/// | the seller's VAT identifier, seller in Germany  | yes, by the law and the profile   |
-/// | the same, the tax number and the seller's       | no: they meet the law and the     |
-/// | identifier given                                | profile                           |
-/// | the buyer reference under EN 16931              | no                                |
-/// | the seller's VAT identifier and identifier, no  | no: no law is checked, and the    |
-/// | country                                         | profile is met                    |
-fn staying_empty(held: &Held, offered: &[Slot]) -> BTreeSet<Slot> {
-    let entries = &held.draft.entries;
-    let mut staying = demanded_once_cleared(entries, held.profile);
-    staying.extend(demanded_by_law_once_cleared(entries, held.tax_law));
-    staying.extend(
-        given_places(entries)
-            .into_iter()
-            .filter(|place| offered.contains(place)),
-    );
-    staying
+/// A place stays where it is a field of an address, or where the profile
+/// ([`demanded_once_cleared`]) or the tax law
+/// ([`demanded_by_law_once_cleared`]) would then demand it; the last value
+/// of a group goes with its group. A place is required where the profile
+/// demands it while its group stands ([`demanded_while_its_group_stands`]),
+/// or the tax law demands it. A place only the conversion asks for (a
+/// problem of its own) is not foreseen: that would convert the draft once
+/// for each place; it then shows as deleted and comes back, as before.
+///
+/// | Place holding a value                           | Stays empty | Required        |
+/// |-------------------------------------------------|-------------|-----------------|
+/// | the seller's city, a field of an address        | yes         | no              |
+/// | the same, seller in Germany                     | yes         | yes, by the law |
+/// | the invoice number, demanded in every invoice   | yes         | yes             |
+/// | the item name, alone in a new line              | no: the     | yes             |
+/// |                                                 | line goes   |                 |
+/// | the seller's VAT identifier, seller in Germany  | yes         | yes             |
+/// | the same, the tax number and the seller's       | no          | no              |
+/// | identifier given                                |             |                 |
+/// | the buyer reference under EN 16931              | no          | no              |
+#[derive(Debug, Default)]
+struct ValuedDemands {
+    /// The places that would stay, empty, once their values are removed.
+    staying: BTreeSet<Slot>,
+    /// The places the profile or the tax law demands.
+    required: BTreeSet<Slot>,
+    /// The places the tax law demands, each with its provisions.
+    by_law: BTreeMap<Slot, Vec<&'static LegalDuty>>,
+}
+
+impl ValuedDemands {
+    fn of(held: &Held, offered: &[Slot]) -> Self {
+        let entries = &held.draft.entries;
+        let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
+        let mut staying = demanded_once_cleared(entries, held.profile);
+        staying.extend(by_law.keys().cloned());
+        staying.extend(
+            given_places(entries)
+                .into_iter()
+                .filter(|place| offered.contains(place)),
+        );
+        let mut required = demanded_while_its_group_stands(entries, held.profile);
+        required.extend(by_law.keys().cloned());
+        Self {
+            staying,
+            required,
+            by_law,
+        }
+    }
 }
 
 impl Asked {
@@ -304,7 +328,7 @@ impl Asked {
     fn of(held: &Held, judged: &Judged) -> Self {
         let offered = offered_places();
         Self {
-            staying: staying_empty(held, &offered),
+            valued: ValuedDemands::of(held, &offered),
             offered,
             law: TaxLawView::of(
                 held.tax_law,
@@ -335,19 +359,33 @@ impl Asked {
             }
         };
         for place in judged.by_rules() {
-            lacking(
-                slot_at(slots, place.term, &place.within),
-                ProblemKindView::Missing,
-            );
+            let slot = slot_at(slots, place.term, &place.within);
+            lacking(slot, ProblemKindView::Missing);
+            slot.requirement = RequirementKind::Required;
         }
         for place in &self.offered {
             slot_at(slots, place.term, &place.within).offered = true;
         }
-        for place in &self.staying {
+        for place in &self.valued.staying {
             slot_at(slots, place.term, &place.within).removal = RemovalKind::Stays;
+        }
+        for place in &self.valued.required {
+            slot_at(slots, place.term, &place.within).requirement = RequirementKind::Required;
+        }
+        for (place, demands) in &self.valued.by_law {
+            slot_at(slots, place.term, &place.within).required_by_law =
+                demands.iter().copied().map(LegalDemandView::from).collect();
         }
         for place in judged.by_law() {
             let slot = slot_at(slots, place.slot.term, &place.slot.within);
+            // The law demands the value whatever is said of it below.
+            slot.requirement = RequirementKind::Required;
+            slot.required_by_law = place
+                .demands
+                .iter()
+                .copied()
+                .map(LegalDemandView::from)
+                .collect();
             // A value stands and the conversion names what is wrong with it: the
             // law adds nothing. Where it names nothing, the law says why the
             // draft is locked, so that no lock stands without its reason.
@@ -588,6 +626,13 @@ pub struct DraftSlot {
     /// where the place would still be shown without them, leaves it standing,
     /// empty. Set by the core alone.
     pub removal: RemovalKind,
+    /// Whether the profile or the tax law demands a value here, a value given
+    /// or not. Set by the core alone.
+    pub requirement: RequirementKind,
+    /// The provisions of the tax law checked that demand a value here, a
+    /// value given or not, each with what may stand instead: what the help
+    /// of the field names.
+    pub required_by_law: Vec<LegalDemandView>,
 }
 
 /// What removing the values of a place does, which decides whether the form
@@ -601,6 +646,19 @@ pub enum RemovalKind {
     /// The place stays, empty: what the profile or the tax law demands, or a
     /// field of an address.
     Stays,
+}
+
+/// Whether the rules demand a value of a place, which the form marks at its
+/// field: apart from whether it would stay without one ([`RemovalKind`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RequirementKind {
+    /// The profile or the tax law demands a value, as long as the groups the
+    /// place stands in are there.
+    Required,
+    /// Nothing demands one.
+    Optional,
 }
 
 impl DraftSlot {
@@ -631,6 +689,8 @@ impl DraftSlot {
             offered: false,
             demanded_by: Vec::new(),
             removal: RemovalKind::Deletes,
+            requirement: RequirementKind::Optional,
+            required_by_law: Vec::new(),
         }
     }
 }
@@ -1883,7 +1943,7 @@ mod tests {
         DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
         FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KeptPlace,
         KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, ProblemKindView,
-        RemovalKind, StructureView, TaxLawChoiceView, bytes, path_of,
+        RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
@@ -2104,7 +2164,51 @@ mod tests {
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
     }
 
-    // The table of `staying_empty`, row by row.
+    // The table of `ValuedDemands`, row by row: what is required, and the
+    // provisions of the law named at a field that holds a value.
+    #[test]
+    fn a_place_the_rules_demand_is_required_with_or_without_a_value() {
+        let shown = |entries: Vec<Entry>, term: u16| {
+            viewed(&held(entries), Converted::Failed)
+                .slots
+                .into_iter()
+                .find(|slot| slot.number == term)
+                .map(|slot| (slot.requirement, slot.required_by_law.len()))
+        };
+        let required = RequirementKind::Required;
+        let optional = RequirementKind::Optional;
+        let german = entry(bt::SELLER_COUNTRY_CODE, &[], "DE");
+        let city = entry(bt::SELLER_CITY, &[], "Hof");
+
+        assert_eq!(shown(vec![], bt::INVOICE_NUMBER), Some((required, 0)));
+        assert_eq!(shown(vec![], bt::SELLER_CITY), Some((optional, 0)));
+        assert_eq!(
+            shown(vec![city.clone()], bt::SELLER_CITY),
+            Some((optional, 0))
+        );
+        assert_eq!(
+            shown(vec![german.clone()], bt::SELLER_CITY),
+            Some((required, 1))
+        );
+        assert_eq!(
+            shown(vec![german, city], bt::SELLER_CITY),
+            Some((required, 1))
+        );
+        assert_eq!(
+            shown(
+                vec![entry(bt::BUYER_REFERENCE, &[], "R-1")],
+                bt::BUYER_REFERENCE
+            ),
+            Some((optional, 0))
+        );
+        let line = [at(bg::LINE, 0)];
+        assert_eq!(
+            shown(vec![entry(bt::ITEM_NAME, &line, "Item")], bt::ITEM_NAME),
+            Some((required, 0))
+        );
+    }
+
+    // The table of `ValuedDemands`, row by row: what stays.
     #[test]
     fn a_place_that_would_come_back_empty_stays() {
         let stays = |entries: Vec<Entry>, term: u16| {

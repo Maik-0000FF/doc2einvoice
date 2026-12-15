@@ -36,6 +36,8 @@ const ON = 'RE-23';
 interface Owner {
   value: string;
   disabled: boolean;
+  /** A value is demanded: said to assistive technology. */
+  required: boolean;
   /** Its answer to a report, set by each case before the user acts. */
   answer: (text: string) => Promise<boolean>;
 }
@@ -49,6 +51,7 @@ function setup(): { field: HTMLInputElement; owner: Owner } {
   const owner: Owner = $state({
     value: OLD,
     disabled: false,
+    required: false,
     answer: () => Promise.resolve(false),
   });
   component = mount(TextField, {
@@ -62,6 +65,9 @@ function setup(): { field: HTMLInputElement; owner: Owner } {
       },
       get disabled() {
         return owner.disabled;
+      },
+      get required() {
+        return owner.required;
       },
       oncommit: (text: string) => {
         reported.push(text);
@@ -144,6 +150,15 @@ afterEach(() => {
 });
 
 describe('TextField', () => {
+  it('says a value is demanded to assistive technology alone, never to the browser', () => {
+    const { field, owner } = setup();
+    expect(field.getAttribute('aria-required')).toBeNull();
+    owner.required = true;
+    flushSync();
+    expect(field.getAttribute('aria-required')).toBe('true');
+    expect(field.hasAttribute('required')).toBe(false);
+  });
+
   it('checks and corrects no spelling, and offers no earlier entries of the system', () => {
     const { field } = setup();
     for (const [name, value] of Object.entries(NO_SYSTEM_TEXT_HELP)) {
@@ -307,6 +322,7 @@ describe('TextField with a shown form', () => {
     const owner: Owner = $state({
       value: '1234.50',
       disabled: false,
+      required: false,
       answer: () => Promise.resolve(false),
     });
     component = mount(TextField, {

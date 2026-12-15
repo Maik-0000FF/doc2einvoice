@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { actionOfKey, MAC_OS } from './actions.ts';
   import { fieldActions } from './field-help.ts';
   import FieldHelp from './FieldHelp.svelte';
+  import { REQUIRED_MARK } from './fields.ts';
   import OriginMark from './OriginMark.svelte';
 
   const {
@@ -28,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     mark,
     meta,
     origin,
+    required = false,
     onpoint,
     onfocus,
     help,
@@ -51,6 +53,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * meta, which names it in words (OriginMark.svelte).
      */
     origin?: OriginKind | undefined;
+    /**
+     * A value is demanded here: an asterisk after the name says so, as the
+     * legend of the form explains; assistive technology hears it from the
+     * control (`aria-required`), so the asterisk is hidden from it.
+     */
+    required?: boolean;
     /** Reports that the pointer came to the field. */
     onpoint?: () => void;
     /** Reports that the focus came into the field. */
@@ -107,7 +115,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   aria-labelledby="{id}-name"
 >
   <div class="field__head">
-    <label class="field__name" id="{id}-name" for={id}>{name}</label>
+    <!-- One line, so that no space comes between the name and the asterisk
+         other than its margin. -->
+    <!-- prettier-ignore -->
+    <label class="field__name" id="{id}-name" for={id}>{name}{#if required}<span class="field__required" aria-hidden="true">{REQUIRED_MARK}</span>{/if}</label>
     {#if help !== undefined}
       <FieldHelp
         bind:this={helpOf}
@@ -156,6 +167,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-text);
     font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
+  }
+
+  /* The asterisk after the name of a field that demands a value. */
+  .field__required {
+    margin-left: var(--space-xxs);
+    color: var(--color-required-mark);
   }
 
   .field__identifier,

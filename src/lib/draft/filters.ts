@@ -22,6 +22,8 @@ export interface FormFilter {
   readonly page: PageChoice;
   readonly problems: boolean;
   readonly changed: boolean;
+  /** Only the fields the profile or the tax law demands. */
+  readonly required: boolean;
 }
 
 /** Every page: no page filter. */
@@ -31,7 +33,12 @@ export const ALL_PAGES: PageChoice = { kind: 'all' };
 export const VISIBLE_PAGE: PageChoice = { kind: 'visible' };
 
 /** No filter: every field is shown. */
-export const NO_FILTER: FormFilter = { page: ALL_PAGES, problems: false, changed: false };
+export const NO_FILTER: FormFilter = {
+  page: ALL_PAGES,
+  problems: false,
+  changed: false,
+  required: false,
+};
 
 /** What a filter needs to know beyond a place itself. */
 export interface FilterContext {
@@ -69,6 +76,8 @@ function pageOf(choice: PageChoice, context: FilterContext): number | undefined 
  * | only problems                  | none                                | no    |
  * | only changed                   | changed by the user                 | yes   |
  * | only changed                   | as read                             | no    |
+ * | only required                  | demanded by the profile or the law  | yes   |
+ * | only required                  | demanded by nothing                 | no    |
  * | page 1 and only problems       | a problem, no page                  | no    |
  * | any                            | added by the user, still empty      | yes   |
  *
@@ -84,6 +93,9 @@ export function keeps(slot: DraftSlot, filter: FormFilter, context: FilterContex
     return false;
   }
   if (filter.problems && !context.hasProblem(slot)) {
+    return false;
+  }
+  if (filter.required && slot.requirement !== 'required') {
     return false;
   }
   return !filter.changed || slot.read !== null;
@@ -121,5 +133,7 @@ export function hiddenProblems(
 
 /** How many filters are in force: what the badge of the button counts. */
 export function filtersInForce(filter: FormFilter): number {
-  return [filter.page.kind !== 'all', filter.problems, filter.changed].filter(Boolean).length;
+  return [filter.page.kind !== 'all', filter.problems, filter.changed, filter.required].filter(
+    Boolean,
+  ).length;
 }

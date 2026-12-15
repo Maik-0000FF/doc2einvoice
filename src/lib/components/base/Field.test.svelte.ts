@@ -55,6 +55,7 @@ beforeEach(() => {
                 identifier: 'ID-One',
                 meta: 'read · page 1',
                 origin: 'rule',
+                required: true,
                 control: input,
                 onpoint: () => reports.push('point One'),
                 onfocus: () => reports.push('focus One'),
@@ -88,7 +89,8 @@ afterEach(() => {
 describe('Field', () => {
   it('labels its control with its name, the identifier and origin beside it', () => {
     const label = target.querySelector('label');
-    expect(label?.textContent).toBe('One');
+    // The name; the asterisk after it is hidden from assistive technology.
+    expect(label?.firstChild?.textContent).toBe('One');
     expect(document.getElementById(label?.htmlFor ?? '')).toBe(inputs()[0]);
     expect(target.querySelector('[role="group"]')?.textContent).toContain('ID-One');
     expect(target.querySelector('[role="group"]')?.textContent).toContain('read · page 1');
@@ -100,6 +102,14 @@ describe('Field', () => {
     expect(mark?.style.color).toBe('var(--color-origin-read)');
     expect(mark?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(second?.querySelector('.origin-mark')).toBeNull();
+  });
+
+  it('marks a field that demands a value with an asterisk hidden from assistive technology', () => {
+    const [first, second] = target.querySelectorAll('[role="group"]');
+    const mark = first?.querySelector('label .field__required');
+    expect(mark?.textContent).toBe('*');
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    expect(second?.querySelector('.field__required')).toBeNull();
   });
 
   it('reports the pointer and the focus coming to it', () => {

@@ -8,6 +8,7 @@ import type { KnownTerm } from "./KnownTerm";
 import type { LegalDemandView } from "./LegalDemandView";
 import type { ProblemKindView } from "./ProblemKindView";
 import type { RemovalKind } from "./RemovalKind";
+import type { RequirementKind } from "./RequirementKind";
 
 /**
  * One place of a draft: a business term at the occurrences of the groups it
@@ -89,4 +90,15 @@ demandedBy: Array<LegalDemandView>,
  * where the place would still be shown without them, leaves it standing,
  * empty. Set by the core alone.
  */
-removal: RemovalKind, };
+removal: RemovalKind, 
+/**
+ * Whether the profile or the tax law demands a value here, a value given
+ * or not. Set by the core alone.
+ */
+requirement: RequirementKind, 
+/**
+ * The provisions of the tax law checked that demand a value here, a
+ * value given or not, each with what may stand instead: what the help
+ * of the field names.
+ */
+requiredByLaw: Array<LegalDemandView>, };

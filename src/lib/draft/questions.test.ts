@@ -36,6 +36,8 @@ function slot(part: Partial<DraftSlot>): DraftSlot {
     offered: false,
     demandedBy: [],
     removal: 'deletes',
+    requirement: 'optional',
+    requiredByLaw: [],
     ...part,
   };
 }
