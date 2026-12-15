@@ -94,7 +94,7 @@ describe('removalNotes', () => {
 describe('clearingAsks', () => {
   it.each<[string, Partial<DraftSlot>, boolean]>([
     ['a value read', { entries: [entry('rule')] }, false],
-    ['a value the user typed', { entries: [entry('user')] }, true],
+    ['a value the user typed', { entries: [entry('user')], read: [] }, true],
     ['a value typed where one was read', { entries: [entry('user')], read: [entry('rule')] }, true],
   ])('%s', (_name, part, asks) => {
     expect(clearingAsks(slot(part))).toBe(asks);
@@ -104,7 +104,7 @@ describe('clearingAsks', () => {
 // The table of clearingNotes (questions.ts), row by row.
 describe('clearingNotes', () => {
   it.each<[string, Partial<DraftSlot>, string[]]>([
-    ['nothing was read', { entries: [entry('user')] }, ['draft.clear.lost']],
+    ['nothing was read', { entries: [entry('user')], read: [] }, ['draft.clear.lost']],
     [
       'a value was read there',
       { entries: [entry('user')], read: [entry('rule')] },

@@ -10,8 +10,6 @@ import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 
-import { restorable } from './slots.ts';
-
 /** A question before deleting: what it says, what goes, and the change that deletes. */
 export interface DeleteQuestion {
   /** The draft the question was asked for: it is answered for no other. */
@@ -87,11 +85,15 @@ export function clearingAsks(slot: DraftSlot): boolean {
  * | ----------------------------------------- | --------------------------------- |
  * | any that asks                             | that the entry is lost and the    |
  * |                                           | field stays                       |
- * | a value was read there                    | that "Restore" brings it back     |
+ * | a value was read there                    | that "Restore" brings back the    |
+ * |                                           | original value                    |
+ * | nothing was read there (`read` empty)     | nothing more                      |
  */
 export function clearingNotes(slot: DraftSlot): RemovalNote[] {
   return [
     { key: 'draft.clear.lost', warns: false },
-    ...(restorable(slot) ? [{ key: 'draft.clear.restorable', warns: false } as const] : []),
+    ...((slot.read ?? []).length > 0
+      ? [{ key: 'draft.clear.restorable', warns: false } as const]
+      : []),
   ];
 }

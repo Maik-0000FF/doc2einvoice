@@ -247,7 +247,7 @@
   "draft.clear.title": "Feld „{term}“ leeren?",
   "draft.clear.confirm": "Leeren",
   "draft.clear.lost": "Die Eingabe geht verloren. Das Feld bleibt.",
-  "draft.clear.restorable": "„Wiederherstellen“ holt den aus der PDF gelesenen Wert zurück.",
+  "draft.clear.restorable": "„Wiederherstellen“ holt den ursprünglichen Wert zurück.",
   "draft.placeholder": "z. B. {example}",
   "field.help.label": "Hilfe zu {name}",
   "field.help.hint": "Zeigt, was in dieses Feld gehört.",

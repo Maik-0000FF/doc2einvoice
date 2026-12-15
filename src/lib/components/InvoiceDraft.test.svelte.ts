@@ -1849,7 +1849,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     const typed: DraftSlot = {
       ...READ_NUMBER,
       entries: READ_NUMBER.entries.map((each) => ({ ...each, origin: 'user', location: null })),
-      read: null,
+      read: [],
       removal: 'clears',
     };
     await drawWith(101, [typed, itemName(0, 'First')]);
