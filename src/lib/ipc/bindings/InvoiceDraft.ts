@@ -76,13 +76,15 @@ pagesDrawable: boolean,
  */
 unsaved: boolean, 
 /**
- * The change that is undone next; none where nothing is left to undo.
+ * The changes that can be undone, the newest first: the first is undone
+ * next. No more than the list of the interface names
+ * ([`STEPS_LISTED`]); older ones follow as these are undone.
  */
-undo: StepView | null, 
+undo: Array<StepView>, 
 /**
- * The change that is done again next; none where none is undone.
+ * The changes that can be done again, the one undone last first.
  */
-redo: StepView | null, 
+redo: Array<StepView>, 
 /**
  * The name of the draft file it was saved to or opened from last,
  * without its directory; none while it was never saved.

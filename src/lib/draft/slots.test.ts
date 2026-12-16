@@ -107,8 +107,8 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     pages: [],
     pagesDrawable: true,
     unsaved: false,
-    undo: null,
-    redo: null,
+    undo: [],
+    redo: [],
     savedName: null,
     readOnly: false,
     taxLaw: {

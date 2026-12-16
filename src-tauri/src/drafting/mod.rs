@@ -43,7 +43,7 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, EditError, Slot};
-use self::history::{Did, Step, recorded};
+use self::history::{Did, Step, StepId, recorded};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
@@ -141,33 +141,35 @@ pub fn add_places(session: &DraftSession, id: DocumentId, slots: &[Slot]) -> Edi
     })
 }
 
-/// Undoes the last change of the draft named, if that draft is held, and
-/// describes the whole draft afterwards. Where nothing is to be undone, the
+/// Undoes a change of the draft named, if that draft is held, and describes
+/// the whole draft afterwards: the change `chosen`, with those resting on
+/// it, or the last one where none is. Where nothing is to be undone, the
 /// draft is described as it is.
 #[must_use]
-pub fn undo_change(session: &DraftSession, id: DocumentId) -> EditOutcome {
-    moved(session, id, history::undo)
+pub fn undo_change(session: &DraftSession, id: DocumentId, chosen: Option<StepId>) -> EditOutcome {
+    moved(session, id, |held| history::undo(held, chosen))
 }
 
-/// Does the change undone last again, as [`undo_change`] undoes one.
+/// Does a change again that was undone, the one `chosen` or the one undone
+/// last, as [`undo_change`] undoes one.
 #[must_use]
-pub fn redo_change(session: &DraftSession, id: DocumentId) -> EditOutcome {
-    moved(session, id, history::redo)
+pub fn redo_change(session: &DraftSession, id: DocumentId, chosen: Option<StepId>) -> EditOutcome {
+    moved(session, id, |held| history::redo(held, chosen))
 }
 
 /// Goes one step back or on in the history of the draft named.
 fn moved(
     session: &DraftSession,
     id: DocumentId,
-    go: impl FnOnce(&mut Held) -> Option<Arc<Step>>,
+    go: impl FnOnce(&mut Held) -> Vec<Arc<Step>>,
 ) -> EditOutcome {
     let changed = session.change(id, |held| {
-        let step = go(held);
-        (step, held.clone())
+        let steps = go(held);
+        (steps, held.clone())
     });
-    changed.map_or(EditOutcome::Closed, |(step, held)| EditOutcome::Changed {
+    changed.map_or(EditOutcome::Closed, |(steps, held)| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
-        moved: step.map(|step| MovedView::of(&step)),
+        moved: MovedView::of(&steps),
     })
 }
 
@@ -1002,17 +1004,20 @@ mod tests {
         let _saved = save_draft(&session, id, &directory.path().join("invoice.d2e"));
         let third = changed(change_value(&session, id, &number(), set("RE-3")));
         assert!(third.unsaved);
-        assert_eq!(third.undo.map(|step| step.kind), Some(StepKind::Set));
-        assert_eq!(third.redo, None);
+        assert_eq!(
+            third.undo.first().map(|step| step.kind),
+            Some(StepKind::Set)
+        );
+        assert_eq!(third.redo, []);
 
-        let back = changed(undo_change(&session, id));
+        let back = changed(undo_change(&session, id, None));
         assert!(!back.unsaved);
         assert!(back.revision > third.revision);
-        assert_eq!(back.redo.map(|step| step.kind), Some(StepKind::Set));
+        assert_eq!(back.redo.first().map(|step| step.kind), Some(StepKind::Set));
         // Further back than the file: that is a change as well.
-        assert!(changed(undo_change(&session, id)).unsaved);
-        assert!(!changed(redo_change(&session, id)).unsaved);
-        assert!(changed(redo_change(&session, id)).unsaved);
+        assert!(changed(undo_change(&session, id, None)).unsaved);
+        assert!(!changed(redo_change(&session, id, None)).unsaved);
+        assert!(changed(redo_change(&session, id, None)).unsaved);
         Ok(())
     }
 
@@ -1040,20 +1045,27 @@ mod tests {
         // Named by the group they begin, not by one of them.
         let step = added
             .undo
-            .map(|step| (step.kind, step.term, step.path.len()));
+            .first()
+            .map(|step| (step.kind, step.term.clone(), step.path.len()));
         assert_eq!(step, Some((StepKind::Added, None, 1)));
-        assert_eq!(added_in(&changed(undo_change(&session, id))), 0);
-        assert_eq!(added_in(&changed(redo_change(&session, id))), places.len());
+        assert_eq!(added_in(&changed(undo_change(&session, id, None))), 0);
+        assert_eq!(
+            added_in(&changed(redo_change(&session, id, None))),
+            places.len()
+        );
 
         // One that cannot be added keeps the others from being added.
-        let _undone = undo_change(&session, id);
+        let _undone = undo_change(&session, id, None);
         let refused = add_places(
             &session,
             id,
             &[places[0].clone(), place(bt::INVOICE_NUMBER)],
         );
         assert!(matches!(refused, EditOutcome::Refused { .. }));
-        assert_eq!(added_in(&changed(redo_change(&session, id))), places.len());
+        assert_eq!(
+            added_in(&changed(redo_change(&session, id, None))),
+            places.len()
+        );
         Ok(())
     }
 
@@ -1072,12 +1084,42 @@ mod tests {
             }
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         };
-        assert_eq!(moved(undo_change(&session, id)), None);
+        assert_eq!(moved(undo_change(&session, id, None)), None);
         let set_one = change_value(&session, id, &number(), set("RE-2"));
         assert_eq!(moved(set_one), None);
-        assert_eq!(moved(undo_change(&session, id)), Some((StepKind::Set, 1)));
+        assert_eq!(
+            moved(undo_change(&session, id, None)),
+            Some((StepKind::Set, 1))
+        );
         let _set = change_value(&session, id, &number(), set("RE-3"));
-        assert_eq!(moved(redo_change(&session, id)), None);
+        assert_eq!(moved(redo_change(&session, id, None)), None);
+
+        // One chosen that takes another along: it is named itself, with the
+        // other, and the places of both.
+        let within = vec![Occurrence {
+            group: bg::NOTE,
+            index: 0,
+        }];
+        let place = |term: u16| Slot {
+            term,
+            within: within.clone(),
+        };
+        let added = changed(add_places(&session, id, &[place(bt::INVOICE_NOTE)]));
+        let first = added.undo.first().map(|step| step.id);
+        let _subject = change_value(
+            &session,
+            id,
+            &place(bt::INVOICE_NOTE_SUBJECT_CODE),
+            set("AAI"),
+        );
+        let EditOutcome::Changed {
+            moved: Some(both), ..
+        } = undo_change(&session, id, first)
+        else {
+            unreachable!("both steps stand")
+        };
+        assert_eq!(Some(both.step.id), first);
+        assert_eq!((both.step.with.len(), both.places.len()), (1, 2));
         Ok(())
     }
 
@@ -1085,8 +1127,14 @@ mod tests {
     fn nothing_is_undone_in_a_draft_that_is_closed() {
         let session = DraftSession::default();
         let id = DocumentId::from_number(1);
-        assert!(matches!(undo_change(&session, id), EditOutcome::Closed));
-        assert!(matches!(redo_change(&session, id), EditOutcome::Closed));
+        assert!(matches!(
+            undo_change(&session, id, None),
+            EditOutcome::Closed
+        ));
+        assert!(matches!(
+            redo_change(&session, id, None),
+            EditOutcome::Closed
+        ));
     }
 
     #[test]

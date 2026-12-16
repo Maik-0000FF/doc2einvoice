@@ -3,15 +3,15 @@ import type { PlaceAt } from "./PlaceAt";
 import type { StepView } from "./StepView";
 
 /**
- * A change that was undone or done again.
+ * A change that was undone or done again, with those that went along.
  */
 export type MovedView = { 
 /**
- * The change, by name.
+ * The change asked for, by name; `with` names those that went along.
  */
 step: StepView, 
 /**
- * Every place it changed: what is typed there and not taken stands for
- * a value that is another one now.
+ * Every place they changed, each once: what is typed there and not taken
+ * stands for a value that is another one now.
  */
 places: Array<PlaceAt>, };

@@ -11,6 +11,7 @@
 //! which is known here, and the interface only draws.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, GROUPS, Location,
@@ -28,7 +29,7 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, Slot, discardable};
-use super::history::{Did, Step};
+use super::history::{Did, Listed, Step, redoable, undoable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
@@ -246,10 +247,12 @@ pub struct InvoiceDraft {
     pub pages_drawable: bool,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
-    /// The change that is undone next; none where nothing is left to undo.
-    pub undo: Option<StepView>,
-    /// The change that is done again next; none where none is undone.
-    pub redo: Option<StepView>,
+    /// The changes that can be undone, the newest first: the first is undone
+    /// next. No more than the list of the interface names
+    /// ([`STEPS_LISTED`]); older ones follow as these are undone.
+    pub undo: Vec<StepView>,
+    /// The changes that can be done again, the one undone last first.
+    pub redo: Vec<StepView>,
     /// The name of the draft file it was saved to or opened from last,
     /// without its directory; none while it was never saved.
     pub saved_name: Option<String>,
@@ -532,8 +535,8 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
-            undo: held.history.next_undone().map(StepView::of),
-            redo: held.history.next_redone().map(StepView::of),
+            undo: listed(&undoable(held, STEPS_LISTED)),
+            redo: listed(&redoable(held, STEPS_LISTED)),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -545,11 +548,28 @@ impl InvoiceDraft {
     }
 }
 
+/// How many changes the interface lists to be undone or done again: more
+/// than one looks through in a list.
+const STEPS_LISTED: usize = 100;
+
+/// The steps of a list as the interface is told of them.
+fn listed(steps: &[Listed<'_>]) -> Vec<StepView> {
+    steps.iter().map(StepView::of).collect()
+}
+
 /// A change of a draft, as the interface names it and leads to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct StepView {
+    /// What names the change when it is undone or done again by choice.
+    #[ts(type = "number")]
+    pub id: u64,
+    /// The other changes of the list that go with it, as they rest on each
+    /// other or would leave a gap in the count of a group: chosen, it takes
+    /// them along.
+    #[ts(type = "number[]")]
+    pub with: Vec<u64>,
     /// What was done.
     pub kind: StepKind,
     /// The place it was done at: the one changed, the first of those added
@@ -560,9 +580,12 @@ pub struct StepView {
     /// stands in, or the occurrence discarded; empty for a term of the
     /// invoice itself and for the whole draft.
     pub path: Vec<GroupStep>,
-    /// The identifier of the term at the place, where the change concerns
-    /// that field alone; none where several were added together, as a group.
-    pub term: Option<String>,
+    /// The term at the place, where the change concerns that field alone;
+    /// none where several were added together, as a group.
+    pub term: Option<KnownTerm>,
+    /// The value set, as a draft writes it: it tells two changes of one field
+    /// apart. None for a change of another kind.
+    pub value: Option<String>,
 }
 
 /// What a change of a draft did.
@@ -599,23 +622,26 @@ impl StepView {
     /// | several added together        | the first      | the groups of it     | none     |
     /// | an occurrence discarded       | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
-    fn of(step: &Step) -> Self {
+    fn of(listed: &Listed<'_>) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
+            id: listed.step.id,
+            with: listed.with.clone(),
             kind,
             place: Some(PlaceAt::of(slot)),
             path: path_of(slot.term, &slot.within),
-            term: alone
-                .then(|| KnownTerm::of(slot.term))
-                .flatten()
-                .map(|term| term.identifier),
+            term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
+            value: listed.step.value().map(str::to_owned),
         };
         let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
+            id: listed.step.id,
+            with: listed.with.clone(),
             kind,
             place: None,
             path,
             term: None,
+            value: None,
         };
-        match &step.did {
+        match &listed.step.did {
             Did::Set(slot) => at(StepKind::Set, slot, true),
             Did::Emptied(slot) => at(StepKind::Emptied, slot, true),
             Did::Removed(slot) => at(StepKind::Removed, slot, true),
@@ -1188,26 +1214,32 @@ pub enum SaveFailure {
     Internal,
 }
 
-/// A change that was undone or done again.
+/// A change that was undone or done again, with those that went along.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MovedView {
-    /// The change, by name.
+    /// The change asked for, by name; `with` names those that went along.
     pub step: StepView,
-    /// Every place it changed: what is typed there and not taken stands for
-    /// a value that is another one now.
+    /// Every place they changed, each once: what is typed there and not taken
+    /// stands for a value that is another one now.
     pub places: Vec<PlaceAt>,
 }
 
 impl MovedView {
-    /// A step that was undone or done again, as the interface is told of it.
+    /// The steps that were undone or done again, the one asked for last, as
+    /// the interface is told of them; nothing where there were none.
     #[must_use]
-    pub fn of(step: &Step) -> Self {
-        Self {
-            step: StepView::of(step),
-            places: step.places().map(PlaceAt::of).collect(),
-        }
+    pub fn of(steps: &[Arc<Step>]) -> Option<Self> {
+        let (step, along) = steps.split_last()?;
+        let places: BTreeSet<&Slot> = steps.iter().flat_map(|step| step.places()).collect();
+        Some(Self {
+            step: StepView::of(&Listed {
+                step,
+                with: along.iter().map(|step| step.id).collect(),
+            }),
+            places: places.into_iter().map(PlaceAt::of).collect(),
+        })
     }
 }
 

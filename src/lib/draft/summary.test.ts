@@ -246,8 +246,8 @@ describe('the texts of the conversion', () => {
       pages: [],
       pagesDrawable: true,
       unsaved: false,
-      undo: null,
-      redo: null,
+      undo: [],
+      redo: [],
       savedName: null,
       readOnly: false,
       taxLaw: {

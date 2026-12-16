@@ -32,6 +32,12 @@ export interface MenuItem<Id> {
   readonly count?: string | undefined;
   /** What tells it from the others beside its name, said on the right, such as an identifier. */
   readonly note?: string | undefined;
+  /**
+   * The entries that are done with it when it is chosen: they are marked
+   * while it is the one pointed at or the keys are on, so that it is seen
+   * before what it takes along. Its name or note says so in words.
+   */
+  readonly takes?: readonly Id[] | undefined;
 }
 
 /** A line between groups of entries. */
@@ -120,7 +126,11 @@ export function mapEntries<From, To>(
   entries: readonly MenuEntry<From>[],
   to: (id: From) => To,
 ): MenuEntry<To>[] {
-  const item = (each: MenuItem<From>): MenuItem<To> => ({ ...each, id: to(each.id) });
+  const item = (each: MenuItem<From>): MenuItem<To> => ({
+    ...each,
+    id: to(each.id),
+    takes: each.takes?.map(to),
+  });
   return entries.map((entry): MenuEntry<To> => {
     switch (entry.kind) {
       case 'item':
