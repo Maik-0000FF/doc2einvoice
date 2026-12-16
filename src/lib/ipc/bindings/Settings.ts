@@ -4,6 +4,7 @@ import type { EnterKey } from "./EnterKey";
 import type { Language } from "./Language";
 import type { MarkColor } from "./MarkColor";
 import type { Notation } from "./Notation";
+import type { NotificationPlace } from "./NotificationPlace";
 import type { Side } from "./Side";
 
 /**
@@ -82,6 +83,20 @@ differencesShown: boolean,
  * value and leaves the focus where it is.
  */
 enterKey: EnterKey, 
+/**
+ * Whether notifications are shown, such as of a change just undone.
+ */
+notificationsShown: boolean, 
+/**
+ * Where they stand.
+ */
+notificationPlace: NotificationPlace, 
+/**
+ * How many seconds one stands, between [`NOTIFICATION_LEAST_SECONDS`]
+ * and [`NOTIFICATION_MOST_SECONDS`]; none where it stays until it is
+ * closed.
+ */
+notificationSeconds: number | null, 
 /**
  * Whether a draft with changes that are not saved is backed up by
  * itself, to be recovered after the program ended without asking.

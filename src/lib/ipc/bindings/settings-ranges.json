@@ -1,4 +1,6 @@
 {
+  "notificationLeastSeconds": 3,
+  "notificationMostSeconds": 30,
   "settingsLeastHeight": 576,
   "settingsLeastWidth": 880,
   "shareWhole": 1000

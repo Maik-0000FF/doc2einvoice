@@ -110,9 +110,10 @@ writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
 **Undoing.** Every change of a draft can be undone, and done again: a value
 typed, a field deleted, restored or added, an occurrence deleted, another
 invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice**
-tab; the field a change concerned is shown afterwards, with the cursor in it.
-Each opens the list of the changes, the newest first: the one chosen goes
-alone, and the later ones stay. Where later changes rest on it, as a value
+tab; the field a change concerned is shown afterwards, with the cursor in it,
+and a notification names the change for a moment and takes it back by its
+button. Each opens the list of the changes, the newest first: the one chosen
+goes alone, and the later ones stay. Where later changes rest on it, as a value
 typed in an invoice line that was added, its entry says how many go with it,
 and they are marked in the list. While a field is typed in, the keys take back
 the typing first. A draft undone to what its file holds has nothing unsaved.
@@ -181,11 +182,11 @@ The hint of a button names its key.
 
 ## Settings
 
-| Page       | Sets                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------ |
-| General    | the language, English, German or that of the system, and how numbers and dates are written |
-| Appearance | a light or a dark theme, or that of the system, and the marks on the PDF                   |
-| Workspace  | where the PDF and the outline stand beside the form, and what the form shows               |
+| Page       | Sets                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
+| Appearance | a light or a dark theme, or that of the system, and the marks on the PDF                                                                                     |
+| Workspace  | where the PDF and the outline stand beside the form, and what the form shows                                                                                 |
 
 ## What is checked
 

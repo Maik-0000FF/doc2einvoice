@@ -141,19 +141,19 @@ pub fn add_places(session: &DraftSession, id: DocumentId, slots: &[Slot]) -> Edi
     })
 }
 
-/// Undoes a change of the draft named, if that draft is held, and describes
-/// the whole draft afterwards: the change `chosen`, with those resting on
-/// it, or the last one where none is. Where nothing is to be undone, the
+/// Undoes changes of the draft named, if that draft is held, and describes
+/// the whole draft afterwards: those `chosen`, with those resting on them,
+/// or the last one where none is. Where nothing is to be undone, the
 /// draft is described as it is.
 #[must_use]
-pub fn undo_change(session: &DraftSession, id: DocumentId, chosen: Option<StepId>) -> EditOutcome {
+pub fn undo_change(session: &DraftSession, id: DocumentId, chosen: &[StepId]) -> EditOutcome {
     moved(session, id, |held| history::undo(held, chosen))
 }
 
-/// Does a change again that was undone, the one `chosen` or the one undone
-/// last, as [`undo_change`] undoes one.
+/// Does changes again that were undone, those `chosen` or the one undone
+/// last, as [`undo_change`] undoes them.
 #[must_use]
-pub fn redo_change(session: &DraftSession, id: DocumentId, chosen: Option<StepId>) -> EditOutcome {
+pub fn redo_change(session: &DraftSession, id: DocumentId, chosen: &[StepId]) -> EditOutcome {
     moved(session, id, |held| history::redo(held, chosen))
 }
 
@@ -1010,14 +1010,14 @@ mod tests {
         );
         assert_eq!(third.redo, []);
 
-        let back = changed(undo_change(&session, id, None));
+        let back = changed(undo_change(&session, id, &[]));
         assert!(!back.unsaved);
         assert!(back.revision > third.revision);
         assert_eq!(back.redo.first().map(|step| step.kind), Some(StepKind::Set));
         // Further back than the file: that is a change as well.
-        assert!(changed(undo_change(&session, id, None)).unsaved);
-        assert!(!changed(redo_change(&session, id, None)).unsaved);
-        assert!(changed(redo_change(&session, id, None)).unsaved);
+        assert!(changed(undo_change(&session, id, &[])).unsaved);
+        assert!(!changed(redo_change(&session, id, &[])).unsaved);
+        assert!(changed(redo_change(&session, id, &[])).unsaved);
         Ok(())
     }
 
@@ -1048,14 +1048,14 @@ mod tests {
             .first()
             .map(|step| (step.kind, step.term.clone(), step.path.len()));
         assert_eq!(step, Some((StepKind::Added, None, 1)));
-        assert_eq!(added_in(&changed(undo_change(&session, id, None))), 0);
+        assert_eq!(added_in(&changed(undo_change(&session, id, &[]))), 0);
         assert_eq!(
-            added_in(&changed(redo_change(&session, id, None))),
+            added_in(&changed(redo_change(&session, id, &[]))),
             places.len()
         );
 
         // One that cannot be added keeps the others from being added.
-        let _undone = undo_change(&session, id, None);
+        let _undone = undo_change(&session, id, &[]);
         let refused = add_places(
             &session,
             id,
@@ -1063,7 +1063,7 @@ mod tests {
         );
         assert!(matches!(refused, EditOutcome::Refused { .. }));
         assert_eq!(
-            added_in(&changed(redo_change(&session, id, None))),
+            added_in(&changed(redo_change(&session, id, &[]))),
             places.len()
         );
         Ok(())
@@ -1084,15 +1084,15 @@ mod tests {
             }
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         };
-        assert_eq!(moved(undo_change(&session, id, None)), None);
+        assert_eq!(moved(undo_change(&session, id, &[])), None);
         let set_one = change_value(&session, id, &number(), set("RE-2"));
         assert_eq!(moved(set_one), None);
         assert_eq!(
-            moved(undo_change(&session, id, None)),
+            moved(undo_change(&session, id, &[])),
             Some((StepKind::Set, 1))
         );
         let _set = change_value(&session, id, &number(), set("RE-3"));
-        assert_eq!(moved(redo_change(&session, id, None)), None);
+        assert_eq!(moved(redo_change(&session, id, &[])), None);
 
         // One chosen that takes another along: it is named itself, with the
         // other, and the places of both.
@@ -1114,7 +1114,7 @@ mod tests {
         );
         let EditOutcome::Changed {
             moved: Some(both), ..
-        } = undo_change(&session, id, first)
+        } = undo_change(&session, id, first.as_slice())
         else {
             unreachable!("both steps stand")
         };
@@ -1128,11 +1128,11 @@ mod tests {
         let session = DraftSession::default();
         let id = DocumentId::from_number(1);
         assert!(matches!(
-            undo_change(&session, id, None),
+            undo_change(&session, id, &[]),
             EditOutcome::Closed
         ));
         assert!(matches!(
-            redo_change(&session, id, None),
+            redo_change(&session, id, &[]),
             EditOutcome::Closed
         ));
     }

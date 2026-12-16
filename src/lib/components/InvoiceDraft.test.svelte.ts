@@ -96,6 +96,7 @@ import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { toast } from '#lib/components/base/toast.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { joinParts } from '#lib/i18n/format.ts';
 
@@ -158,6 +159,8 @@ const discarded: string[] = [];
 
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
+// The changes the core was asked to undo or do again, by their identifiers.
+const movedSteps: [string, readonly number[]][] = [];
 
 // What the core answers to a place added; at once with `changed` unless a
 // test holds the answer back.
@@ -193,8 +196,14 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     addedTerms.push(...places.map((place) => place.number));
     return addAnswer();
   },
-  undoDraftChange: (): Promise<EditOutcome> => Promise.resolve(changed),
-  redoDraftChange: (): Promise<EditOutcome> => Promise.resolve(changed),
+  undoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
+    movedSteps.push(['undo', steps]);
+    return Promise.resolve(changed);
+  },
+  redoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
+    movedSteps.push(['redo', steps]);
+    return Promise.resolve(changed);
+  },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
   discardDraftOccurrence: (
     _draft: number,
@@ -373,6 +382,7 @@ afterEach(() => {
   prepared = undefined;
   closedDrafts.length = 0;
   addedTerms.length = 0;
+  movedSteps.length = 0;
   discarded.length = 0;
   removedTerms.length = 0;
   sentValues.length = 0;
@@ -380,6 +390,7 @@ afterEach(() => {
   settings.start(DEFAULT_SETTINGS);
   i18n.locale = INTERFACE_LOCALE;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+  toast.dismiss();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -2900,5 +2911,79 @@ describe('InvoiceDraft and undoing', () => {
       { id: 2, name: 'Invoice line 2 added', value: undefined, takes: [4] },
     ]);
     expect(status?.history.redo.map((each) => each.name)).toEqual(['Tax law changed']);
+  });
+
+  it('tells for a moment what was undone, with a button that does it again and ends it', async () => {
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    await undoing([READ_NUMBER, total], [READ_NUMBER, total], undone);
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` }),
+    );
+    if (changed.kind === 'changed') {
+      changed = {
+        kind: 'changed',
+        draft: { ...changed.draft, revision: 2, undo: [undone], redo: [] },
+        moved: movedOf(undone),
+      };
+    }
+    expect(toast.shown?.action.label).toBe('Redo');
+    const { run } = toast.shown?.action ?? { run: () => undefined };
+    toast.dismiss();
+    run();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    // Done again, and no card that offers the opposite in turn.
+    expect(marked()).toBe('2');
+    expect(toast.shown).toBeUndefined();
+  });
+
+  it('takes back what the notification names at once, with all that went along', async () => {
+    const undone = step({ id: 5, with: [9, 7], kind: 'added', path: [LINE] });
+    await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0)], undone);
+    const { run } = toast.shown?.action ?? { run: () => undefined };
+    movedSteps.length = 0;
+    run();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual([['redo', [5, 9, 7]]]);
+  });
+
+  it('only says what was undone where the draft is covered by then', async () => {
+    const said = i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` });
+    let covered = $state(false);
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(116, 1, [READ_NUMBER, total]));
+    prepare({
+      target,
+      props: {
+        get covered() {
+          return covered;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    const now = drafted(116, 1, [READ_NUMBER, total]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1, redo: [undone] },
+        moved: movedOf(undone),
+      };
+    }
+    const going = component?.undo();
+    covered = true;
+    await going;
+    flushSync();
+    await vi.runAllTimersAsync();
+    expect(toast.shown).toBeUndefined();
+    expect(marked()).toBeUndefined();
+    expect(document.body.textContent).toContain(said);
+  });
+
+  it('tells nothing where nothing was undone', async () => {
+    await undoing([READ_NUMBER, total], [READ_NUMBER, total], null);
+    expect(toast.shown).toBeUndefined();
   });
 });
