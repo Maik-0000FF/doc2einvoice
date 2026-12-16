@@ -280,7 +280,8 @@ struct Asked {
 /// alone ask for it ([`asked_by_the_conversion_once_cleared`]); the last
 /// value of a group goes with its group. A place is required where the
 /// profile demands it while its group stands
-/// ([`demanded_while_its_group_stands`]), or the tax law demands it.
+/// ([`demanded_while_its_group_stands`]), the tax law demands it, or the
+/// conversion alone would ask for it.
 ///
 /// | Place holding a value                           | Stays empty | Required        |
 /// |-------------------------------------------------|-------------|-----------------|
@@ -293,14 +294,15 @@ struct Asked {
 /// | the same, the tax number and the seller's       | no          | no              |
 /// | identifier given                                |             |                 |
 /// | the buyer reference under EN 16931              | no          | no              |
-/// | the text of a note that has a subject           | yes         | no              |
+/// | the text of a note that has a subject           | yes         | yes             |
 /// | the text of a note that has none                | no: the     | no              |
 /// |                                                 | note goes   |                 |
 #[derive(Debug, Default)]
 struct ValuedDemands {
     /// The places that would stay, empty, once their values are removed.
     staying: BTreeSet<Slot>,
-    /// The places the profile or the tax law demands.
+    /// The places the profile or the tax law demands, or the conversion alone
+    /// would ask for.
     required: BTreeSet<Slot>,
     /// The places the tax law demands, each with its provisions.
     by_law: BTreeMap<Slot, Vec<&'static LegalDuty>>,
@@ -312,7 +314,8 @@ impl ValuedDemands {
         let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
         let mut staying = demanded_once_cleared(entries, held.profile);
         staying.extend(by_law.keys().cloned());
-        staying.extend(asked_by_the_conversion_once_cleared(entries));
+        let by_conversion = asked_by_the_conversion_once_cleared(entries);
+        staying.extend(by_conversion.iter().cloned());
         staying.extend(
             given_places(entries)
                 .into_iter()
@@ -320,6 +323,7 @@ impl ValuedDemands {
         );
         let mut required = demanded_while_its_group_stands(entries, held.profile);
         required.extend(by_law.keys().cloned());
+        required.extend(by_conversion);
         Self {
             staying,
             required,
@@ -478,6 +482,7 @@ impl InvoiceDraft {
                             // would come back at once.
                             if problem.kind == ProblemKind::Missing {
                                 slot.removal = RemovalKind::Stays;
+                                slot.requirement = RequirementKind::Required;
                             }
                             if !slot.problems.contains(&kind) {
                                 slot.problems.push(kind);
@@ -641,8 +646,8 @@ pub struct DraftSlot {
     /// where the place would still be shown without them, leaves it standing,
     /// empty. Set by the core alone.
     pub removal: RemovalKind,
-    /// Whether the profile or the tax law demands a value here, a value given
-    /// or not. Set by the core alone.
+    /// Whether the profile, the tax law or the conversion alone demands a
+    /// value here, a value given or not. Set by the core alone.
     pub requirement: RequirementKind,
     /// The provisions of the tax law checked that demand a value here, a
     /// value given or not, each with what may stand instead: what the help
@@ -670,7 +675,8 @@ pub enum RemovalKind {
 #[ts(export)]
 pub enum RequirementKind {
     /// The profile or the tax law demands a value, as long as the groups the
-    /// place stands in are there.
+    /// place stands in are there, or the conversion asks for one beside the
+    /// other values of its group.
     Required,
     /// Nothing demands one.
     Optional,
@@ -2221,6 +2227,14 @@ mod tests {
             shown(vec![entry(bt::ITEM_NAME, &line, "Item")], bt::ITEM_NAME),
             Some((required, 0))
         );
+        let note = [at(bg::NOTE, 0)];
+        let text = entry(bt::INVOICE_NOTE, &note, "Text");
+        let subject = entry(bt::INVOICE_NOTE_SUBJECT_CODE, &note, "AAI");
+        assert_eq!(
+            shown(vec![text.clone(), subject], bt::INVOICE_NOTE),
+            Some((required, 0))
+        );
+        assert_eq!(shown(vec![text], bt::INVOICE_NOTE), Some((optional, 0)));
     }
 
     // The table of `ValuedDemands`, row by row: what stays.
@@ -2312,8 +2326,11 @@ mod tests {
             .slots
             .into_iter()
             .find(|slot| slot.number == bt::INVOICE_NOTE)
-            .map(|slot| (slot.entries.is_empty(), slot.removal));
-        assert_eq!(empty, Some((true, RemovalKind::Stays)));
+            .map(|slot| (slot.entries.is_empty(), slot.removal, slot.requirement));
+        assert_eq!(
+            empty,
+            Some((true, RemovalKind::Stays, RequirementKind::Required))
+        );
     }
 
     /// A place the law asks for that holds spaces alone has a reason at it

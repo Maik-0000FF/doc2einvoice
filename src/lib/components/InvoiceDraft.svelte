@@ -2455,9 +2455,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- Each kind of problem stands once at a place. -->
   <!-- The provisions of the tax law that ask for the value stand in one note
        that says once that it is missing: that is not said again, whether
-       the law or the profile asks for it as well. -->
+       the law or the profile asks for it as well. It is read aloud alone:
+       the frame and the asterisk of the field show it. -->
   {#if missingShown(slot)}
-    <Note tone={problemTone('missing')}>{i18n.t('draft.problemKind.missing')}</Note>
+    <Note tone={problemTone('missing')} heard>{i18n.t('draft.problemKind.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
@@ -2511,6 +2512,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     meta={metaOf(slot)}
     origin={valueOriginOf(slot)}
     required={slot.requirement === 'required'}
+    lacking={missingShown(slot)}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);

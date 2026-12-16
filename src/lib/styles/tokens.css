@@ -48,10 +48,10 @@
   --color-text: #1f2733;
   --color-text-muted: #556070;
   --color-danger: #b3261e;
-  /* The asterisk of a field that demands a value (Field.svelte): the
-     colour of what is wrong, as common forms draw it; the asterisk itself
-     says it, the colour only adds to it. */
-  --color-required-mark: var(--color-danger);
+  /* The asterisk of a field whose demanded value is missing: the colour of
+     the frame of the field. The asterisk itself says that a value is
+     demanded, the colour only adds to it. */
+  --color-required-mark: var(--color-warning);
   --color-warning: #8a5a00;
   --color-success: #1b6e3c;
   /* A hint that never stands in the way, such as an amount the recalculation
@@ -441,7 +441,7 @@
   --color-text: #e6eaf0;
   --color-text-muted: #aab1bd;
   --color-danger: #f2b8b5;
-  --color-required-mark: var(--color-danger);
+  --color-required-mark: var(--color-warning);
   --color-warning: #f2cf8a;
   --color-success: #8fd3a8;
   --color-notice: #8fd6d8;

@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     meta,
     origin,
     required = false,
+    lacking = false,
     onpoint,
     onfocus,
     help,
@@ -59,6 +60,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * control (`aria-required`), so the asterisk is hidden from it.
      */
     required?: boolean;
+    /**
+     * The value demanded is missing: the asterisk takes the colour of what
+     * is still to be done, else that of the name.
+     */
+    lacking?: boolean;
     /** Reports that the pointer came to the field. */
     onpoint?: () => void;
     /** Reports that the focus came into the field. */
@@ -118,7 +124,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <!-- One line, so that no space comes between the name and the asterisk
          other than its margin. -->
     <!-- prettier-ignore -->
-    <label class="field__name" id="{id}-name" for={id}>{name}{#if required}<span class="field__required" aria-hidden="true">{REQUIRED_MARK}</span>{/if}</label>
+    <label class="field__name" id="{id}-name" for={id}>{name}{#if required}<span class="field__required" class:field__required--lacking={lacking} aria-hidden="true">{REQUIRED_MARK}</span>{/if}</label>
     {#if help !== undefined}
       <FieldHelp
         bind:this={helpOf}
@@ -172,6 +178,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* The asterisk after the name of a field that demands a value. */
   .field__required {
     margin-left: var(--space-xxs);
+  }
+
+  .field__required--lacking {
     color: var(--color-required-mark);
   }
 
@@ -206,7 +215,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--icon-button-gap);
   }
 
+  /* The room of one small note is always kept: the fields stand apart, and
+     one that gains or loses a note of a line moves nothing below it. A note
+     only read aloud stays at its field, so that it widens nothing. */
   .field__notes {
+    position: relative;
+    min-block-size: calc(var(--font-size-sm) * var(--line-height-base));
     display: flex;
     flex-direction: column;
     gap: var(--space-xxs);

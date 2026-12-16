@@ -788,6 +788,12 @@ describe('a field whose value is missing or wrong', () => {
     return color;
   }
 
+  /** The colour of the asterisk after the name of a field. */
+  function asteriskColor(field: HTMLInputElement): string {
+    const mark = field.closest('.field')?.querySelector('.field__required');
+    return mark === null || mark === undefined ? '' : getComputedStyle(mark).color;
+  }
+
   /** Opens a draft of one place and gives its field and the notes below it. */
   async function drawn(slot: DraftSlot): Promise<{ field: HTMLInputElement; notes: string }> {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -809,8 +815,32 @@ describe('a field whose value is missing or wrong', () => {
     });
 
     expect(notes).toBe(i18n.t('draft.problemKind.missing'));
+    // The word is read aloud alone, in the room every field keeps for a note.
+    const below = field.closest('.field')?.querySelector<HTMLElement>('.field__notes');
+    const word = below?.querySelector('p');
+    expect(word?.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+    const room = below?.getBoundingClientRect().height ?? 0;
+    expect(room).toBeGreaterThan(0);
+    word?.remove();
+    expect(below?.getBoundingClientRect().height).toBe(room);
+    expect(asteriskColor(field)).toBe(colorOf('--color-warning'));
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+  });
+
+  it('draws the asterisk as the name once the value demanded is there', async () => {
+    const given = {
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text: 'x',
+      scheme: null,
+      origin: 'user' as const,
+      location: null,
+    };
+    const { field } = await drawn({ ...SLOT, entries: [given], requirement: 'required' });
+
+    expect(asteriskColor(field)).toBe(colorOf('--color-text'));
   });
 
   it('frames a wrong value in the colour of danger', async () => {
