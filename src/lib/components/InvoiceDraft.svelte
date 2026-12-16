@@ -208,6 +208,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Funnel from '@lucide/svelte/icons/funnel';
+  import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
+  import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -1063,6 +1065,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       findIn(identifierOf(target.slot), outlineQuery) !== undefined
     );
   }
+
+  // Whether a section shown is open. One button opens and closes all, to take
+  // little room: it closes while one is open, as common outlines close first,
+  // and opens once all are closed; its picture and its name say what it does
+  // next.
+  const anySectionOpen = $derived(
+    everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section))),
+  );
 
   /** Opens or closes every section, in the outline and the form alike. */
   function setEverySectionOpen(open: boolean): void {
@@ -2836,36 +2846,66 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet formColumn()}
-      <!-- The row of the filters stays above the fields while they scroll. -->
+      <!-- The row above the fields stays while they scroll: what opens and
+           closes their sections, then what narrows them, the filter for
+           problems by itself as the one used most, then what the filters
+           leave. It acts in the outline as well, and stands here as the
+           outline may be hidden. -->
       <div class="draft__form-column">
         {#if draft.slots.length > 0}
           <div class="draft__filters">
-            <Menu
-              bind:this={filterMenu}
-              label={i18n.t('draft.filter.button')}
-              hint={filterHint}
-              icon={Funnel}
-              compact
-              opens="start"
-              badge={filtersInForce(acting)}
-              entries={filterEntries}
-              onchoose={chooseFilter}
-            />
+            <div class="draft__tools">
+              <Button
+                icon={anySectionOpen ? ListChevronsDownUp : ListChevronsUpDown}
+                label={i18n.t(
+                  anySectionOpen ? 'draft.sections.closeAll' : 'draft.sections.openAll',
+                )}
+                hint={i18n.t(
+                  anySectionOpen ? 'draft.sections.closeAllHint' : 'draft.sections.openAllHint',
+                )}
+                disabled={(sections ?? []).length === 0}
+                onclick={() => {
+                  setEverySectionOpen(!anySectionOpen);
+                }}
+              />
+              <Button
+                icon={TriangleAlert}
+                label={i18n.t('draft.filter.problems')}
+                hint={i18n.t('draft.filter.problemsHint')}
+                pressed={filter.problems}
+                onclick={() => {
+                  chooseFilter('problems');
+                }}
+              />
+              <Menu
+                bind:this={filterMenu}
+                label={i18n.t('draft.filter.button')}
+                hint={filterHint}
+                icon={Funnel}
+                compact
+                opens="start"
+                badge={filtersInForce(acting)}
+                entries={filterEntries}
+                onchoose={chooseFilter}
+              />
+            </div>
             <!-- Says how many fields the filters leave, once they change. -->
-            <Note role="status">
-              {filtersInForce(acting) === 0
-                ? ''
-                : i18n.t('draft.filter.shown', {
-                    shown: shownSlots.length,
-                    all: draft.slots.length,
-                  })}
-            </Note>
+            <div class="draft__shown one-line">
+              <Note role="status" inline>
+                {filtersInForce(acting) === 0
+                  ? ''
+                  : i18n.t('draft.filter.shown', {
+                      shown: shownSlots.length,
+                      all: draft.slots.length,
+                    })}
+              </Note>
+            </div>
             <!-- What the asterisk after the name of a field says, once, at the
                  end of the row above the form: it stays in view while the
                  fields scroll, and takes no line of its own. -->
             {#if anyRequired}
               <span class="draft__legend">
-                <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+                <Note inline>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
               </span>
             {/if}
           </div>
@@ -2948,12 +2988,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           found={outlineSearched
             ? outlineTree.filter((row) => outlineMatches(row.id)).length
             : undefined}
-          problems={filter.problems}
-          onproblems={() => {
-            chooseFilter('problems');
-          }}
-          anyOpen={everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section)))}
-          onfold={setEverySectionOpen}
           ondown={() => {
             outlineView?.focus();
           }}
@@ -3204,7 +3238,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The rows above the fields take the whole width of the form, so that a
-     text appearing beside the filter button does not move it. */
+     text appearing beside the buttons does not move them. */
   .draft__filters {
     display: flex;
     align-items: center;
@@ -3213,12 +3247,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding-inline: var(--form-inset);
   }
 
-  /* The legend of the asterisk keeps to the end of the row of the filters,
-     on one line, as the row keeps the height of the heads beside it. */
-  .draft__legend {
+  .draft__tools {
+    display: flex;
     flex: none;
-    margin-left: auto;
+    gap: var(--icon-button-gap);
+  }
+
+  /* The texts of the row stay on one line, as the row keeps the height of the
+     heads beside it, and give way before its buttons do: first the legend of
+     the asterisk, then what the filters leave, cut with "…". */
+  .draft__shown {
+    min-width: 0;
+  }
+
+  /* The legend has the room left, at the end of the row, and is seen whole or
+     not at all: where it does not fit beside the empty start of its line, it
+     goes to a second line, which is not seen. */
+  .draft__legend {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+    height: 1lh;
+    overflow: hidden;
     white-space: nowrap;
+  }
+
+  .draft__legend::before {
+    width: 0;
+    height: 1lh;
+    content: '';
   }
 
   .draft__hidden {

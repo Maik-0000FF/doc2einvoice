@@ -367,9 +367,6 @@
   /* The least width of the outline beside them: wide enough for a short name
      at the third depth. */
   --outline-pane-min-width: 160px;
-  /* The least width of the search field above the outline; where the outline
-     is narrower, the buttons beside it go below it. */
-  --outline-search-least: 8rem;
   /* The width of the choice of a scheme before a value: its code, such as
      "0204", and the arrow of the list; the names show in the open list. */
   --scheme-choice-width: 6.5rem;
