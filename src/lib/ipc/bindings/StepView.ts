@@ -13,8 +13,9 @@ export type StepView = {
  */
 id: number, 
 /**
- * The changes before it in the list that rest on it, or that it rests
- * on: chosen, it takes them along.
+ * The other changes of the list that go with it, as they rest on each
+ * other or would leave a gap in the count of a group: chosen, it takes
+ * them along.
  */
 with: number[], 
 /**

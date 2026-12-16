@@ -29,7 +29,7 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, Slot, discardable};
-use super::history::{Did, Listed, Step};
+use super::history::{Did, Listed, Step, redoable, undoable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
@@ -535,8 +535,8 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
-            undo: listed(&held.history.undoable(STEPS_LISTED)),
-            redo: listed(&held.history.redoable(STEPS_LISTED)),
+            undo: listed(&undoable(held, STEPS_LISTED)),
+            redo: listed(&redoable(held, STEPS_LISTED)),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -565,8 +565,9 @@ pub struct StepView {
     /// What names the change when it is undone or done again by choice.
     #[ts(type = "number")]
     pub id: u64,
-    /// The changes before it in the list that rest on it, or that it rests
-    /// on: chosen, it takes them along.
+    /// The other changes of the list that go with it, as they rest on each
+    /// other or would leave a gap in the count of a group: chosen, it takes
+    /// them along.
     #[ts(type = "number[]")]
     pub with: Vec<u64>,
     /// What was done.
@@ -1220,8 +1221,8 @@ pub enum SaveFailure {
 pub struct MovedView {
     /// The change asked for, by name; `with` names those that went along.
     pub step: StepView,
-    /// Every place they changed, each once: what is typed there and not taken stands for
-    /// a value that is another one now.
+    /// Every place they changed, each once: what is typed there and not taken
+    /// stands for a value that is another one now.
     pub places: Vec<PlaceAt>,
 }
 

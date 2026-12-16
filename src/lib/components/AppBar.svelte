@@ -260,25 +260,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <!-- The button always opens the list, also of one change alone: what is undone
      is seen before it is chosen. The key undoes the last at once, as the hint
-     says. With nothing to undo, the button stands disabled. -->
+     says. With nothing to undo it is the same button, disabled: it keeps the
+     focus when the last change was chosen from its list. -->
 {#snippet historyControl(way: HistoryWay)}
   {@const steps = history[way]}
   {@const [next] = steps}
-  {#if next !== undefined && canStart(states[way])}
-    <Menu
-      label={labelOf(way)}
-      icon={APP_ACTIONS[way].button?.icon}
-      layout="stacked"
-      hint={say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', {
-        keys: keysOf(APP_ACTIONS[way], say, MAC_OS) ?? '',
-        step: next.name,
-      })}
-      entries={historyEntries(way, steps, say)}
-      onchoose={(step: number) => onhistory?.(way, step)}
-    />
-  {:else}
-    {@render control(way)}
-  {/if}
+  <Menu
+    label={labelOf(way)}
+    icon={APP_ACTIONS[way].button?.icon}
+    layout="stacked"
+    hint={next === undefined
+      ? hintOf(APP_ACTIONS[way], say, MAC_OS)
+      : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', {
+          keys: keysOf(APP_ACTIONS[way], say, MAC_OS) ?? '',
+          step: next.name,
+        })}
+    disabled={next === undefined || !canStart(states[way])}
+    entries={next === undefined ? [] : historyEntries(way, steps, say)}
+    onchoose={(step: number) => onhistory?.(way, step)}
+  />
 {/snippet}
 
 {#snippet item(entry: AppAction | RibbonMenu)}
@@ -293,7 +293,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(action: AppAction)}
   {@const state = states[action]}
-  {@const hint = hintOf(APP_ACTIONS[action], say, MAC_OS, state.hint)}
+  {@const hint = hintOf(APP_ACTIONS[action], say, MAC_OS)}
   <Button
     layout="stacked"
     icon={APP_ACTIONS[action].button?.icon}

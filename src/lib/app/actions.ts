@@ -165,11 +165,6 @@ export interface AppActionState {
    * shows.
    */
   readonly note?: MessageKey | undefined;
-  /**
-   * What it does right now, in place of the hint of its button, as undoing
-   * names the change it undoes.
-   */
-  readonly hint?: string | undefined;
 }
 
 /** The state of every action. */

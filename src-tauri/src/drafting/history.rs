@@ -19,6 +19,7 @@
 //! nor backed up.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ops::Range;
 use std::sync::Arc;
 
 use doc2einvoice_model::{Entry, Occurrence};
@@ -154,7 +155,8 @@ impl Content {
     fn occurrences(&self) -> BTreeSet<Vec<Occurrence>> {
         self.places
             .keys()
-            .flat_map(|slot| (1..=slot.within.len()).map(|length| slot.within[..length].to_vec()))
+            .flat_map(occurrences_of)
+            .map(<[Occurrence]>::to_vec)
             .collect()
     }
 
@@ -187,12 +189,25 @@ pub struct Step {
     /// The occurrences of repeatable groups that came with it or went: those
     /// something stood in only before it, or only after it.
     occurrences: BTreeSet<Vec<Occurrence>>,
+    /// Those of them that came or went beside a gap in the count of their
+    /// group: one that a later one stood without, or one that stood without
+    /// the one ahead of it. The gap is the user's: going back or on may meet
+    /// it again.
+    gaps: BTreeSet<Vec<Occurrence>>,
 }
 
 impl Step {
     /// The places it changed, in their order.
     pub fn places(&self) -> impl Iterator<Item = &Slot> {
         self.before.places.iter().map(|(slot, _)| slot)
+    }
+
+    /// What stands at the places it changed once it went the way given.
+    fn side(&self, way: Way) -> &Side {
+        match way {
+            Way::Back => &self.before,
+            Way::On => &self.after,
+        }
     }
 
     /// The step that led from one content to another.
@@ -206,16 +221,29 @@ impl Step {
             profile: (before.profile != after.profile).then_some(of.profile),
             law: (before.law != after.law).then(|| of.law.clone()),
         };
+        let (stood, stands) = (before.occurrences(), after.occurrences());
+        let occurrences: BTreeSet<Vec<Occurrence>> =
+            stood.symmetric_difference(&stands).cloned().collect();
+        let gaps = occurrences
+            .iter()
+            .filter(|named| {
+                let (with, without) = if stood.contains(*named) {
+                    (&stood, &stands)
+                } else {
+                    (&stands, &stood)
+                };
+                without.iter().any(|each| follows(each, named))
+                    || ahead_of(named).is_some_and(|ahead| !with.contains(&ahead))
+            })
+            .cloned()
+            .collect();
         Self {
             id,
             did,
             before: side(before),
             after: side(after),
-            occurrences: before
-                .occurrences()
-                .symmetric_difference(&after.occurrences())
-                .cloned()
-                .collect(),
+            occurrences,
+            gaps,
         }
     }
 
@@ -294,19 +322,6 @@ pub struct History {
 }
 
 impl History {
-    /// The steps that can be undone, the newest first, at most `count`.
-    #[must_use]
-    pub fn undoable(&self, count: usize) -> Vec<Listed<'_>> {
-        listed(self.done.iter().rev(), count)
-    }
-
-    /// The steps that can be done again, the one undone last first, at most
-    /// `count`.
-    #[must_use]
-    pub fn redoable(&self, count: usize) -> Vec<Listed<'_>> {
-        listed(self.undone.iter().rev(), count)
-    }
-
     /// Takes a new step: what was undone before it is never done again, as
     /// it was made of a draft that is another one now.
     fn push(&mut self, did: Did, before: &Content, after: &Content) {
@@ -320,45 +335,303 @@ impl History {
     }
 }
 
+/// The steps of a draft that can be undone, the newest first, at most
+/// `count`.
+#[must_use]
+pub fn undoable(held: &Held, count: usize) -> Vec<Listed<'_>> {
+    Going::new(held, held.history.done.iter().rev(), Way::Back).listed(count)
+}
+
+/// The steps of a draft that can be done again, the one undone last first,
+/// at most `count`.
+#[must_use]
+pub fn redoable(held: &Held, count: usize) -> Vec<Listed<'_>> {
+    Going::new(held, held.history.undone.iter().rev(), Way::On).listed(count)
+}
+
 /// A step as a list names it, with those that go with it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listed<'a> {
     /// The step.
     pub step: &'a Step,
-    /// The steps before it in the list that rest with it: chosen, it takes
-    /// them along. Empty where it goes alone.
+    /// The other steps that go with it: chosen, it takes them along. Empty
+    /// where it goes alone.
     pub with: Vec<StepId>,
 }
 
-/// The first `count` steps of a list, the one that goes next first, each
-/// with the steps before it that go with it.
-fn listed<'a>(steps: impl Iterator<Item = &'a Arc<Step>>, count: usize) -> Vec<Listed<'a>> {
-    let steps: Vec<&Step> = steps.take(count).map(Arc::as_ref).collect();
-    (0..steps.len())
-        .map(|chosen| Listed {
-            step: steps[chosen],
-            with: going_with(&steps, chosen)
-                .into_iter()
-                .filter(|at| *at != chosen)
-                .map(|at| steps[at].id)
-                .collect(),
-        })
-        .collect()
+/// The occurrence of the same group right ahead of one; none for the first.
+fn ahead_of(named: &[Occurrence]) -> Option<Vec<Occurrence>> {
+    let (last, around) = named.split_last()?;
+    let index = last.index.checked_sub(1)?;
+    let ahead = Occurrence {
+        group: last.group,
+        index,
+    };
+    Some([around, &[ahead]].concat())
 }
 
-/// The positions of the steps that go where the one at `chosen` does, in the
-/// order of the list, that one last. The list begins with the step that goes
-/// next: only those before the chosen one can rest on it, and those that
-/// rest on one of these go as well.
-fn going_with(steps: &[&Step], chosen: usize) -> Vec<usize> {
-    let mut going = vec![chosen];
-    for at in (0..chosen).rev() {
-        if going.iter().any(|each| steps[*each].rests_with(steps[at])) {
-            going.push(at);
+/// Which way the steps of a list go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// Undone: what each found stands again.
+    Back,
+    /// Done again: what each left stands again.
+    On,
+}
+
+/// What stands in a draft: its places, and how many of them each occurrence
+/// of a repeatable group holds.
+#[derive(Debug, Default)]
+struct Standing {
+    places: BTreeSet<Slot>,
+    filled: BTreeMap<Vec<Occurrence>, usize>,
+}
+
+impl Standing {
+    /// What stands in the draft held.
+    fn of(held: &Held) -> Self {
+        let mut standing = Self::default();
+        for slot in Content::of(held).places.into_keys() {
+            for around in occurrences_of(&slot) {
+                *standing.filled.entry(around.to_vec()).or_default() += 1;
+            }
+            standing.places.insert(slot);
+        }
+        standing
+    }
+
+    /// How many places each occurrence holds once the steps went, of those
+    /// they change.
+    fn after<'a>(
+        &self,
+        going: impl Iterator<Item = &'a Step>,
+        way: Way,
+    ) -> BTreeMap<&'a [Occurrence], usize> {
+        let mut stands: BTreeMap<&Slot, bool> = BTreeMap::new();
+        for step in going {
+            for (slot, state) in &step.side(way).places {
+                stands.insert(slot, *state != PlaceState::default());
+            }
+        }
+        let mut filled: BTreeMap<&[Occurrence], usize> = BTreeMap::new();
+        for (slot, stands) in stands {
+            let stood = self.places.contains(slot);
+            for around in occurrences_of(slot) {
+                let count = filled
+                    .entry(around)
+                    .or_insert_with(|| self.filled.get(around).copied().unwrap_or_default());
+                // One that stood is among those counted.
+                *count = *count + usize::from(stands) - usize::from(stood);
+            }
+        }
+        filled
+    }
+
+    /// Whether an occurrence holds nothing while a later one of its group
+    /// does, with the counts changed as given.
+    fn is_gap(&self, named: &[Occurrence], changed: &BTreeMap<&[Occurrence], usize>) -> bool {
+        let count = |each: &[Occurrence]| {
+            changed
+                .get(each)
+                .or_else(|| self.filled.get(each))
+                .copied()
+                .unwrap_or_default()
+        };
+        count(named) == 0
+            && self
+                .filled
+                .keys()
+                .map(Vec::as_slice)
+                .chain(changed.keys().copied())
+                .any(|each| follows(each, named) && count(each) > 0)
+    }
+}
+
+/// The occurrences of repeatable groups a place stands in, the outer ones
+/// first, each with those around it.
+fn occurrences_of(slot: &Slot) -> impl Iterator<Item = &[Occurrence]> {
+    (1..=slot.within.len()).map(|length| &slot.within[..length])
+}
+
+/// Whether one occurrence is a later one of the same group as the other,
+/// within the same occurrences around both.
+fn follows(one: &[Occurrence], other: &[Occurrence]) -> bool {
+    match (one.split_last(), other.split_last()) {
+        (Some((one, around)), Some((other, others))) => {
+            around == others && one.group == other.group && one.index > other.index
+        }
+        _ => false,
+    }
+}
+
+/// The steps that can go one way, the one that goes next first, with what
+/// tells which of them go together.
+struct Going<'a> {
+    steps: Vec<&'a Arc<Step>>,
+    way: Way,
+    standing: Standing,
+    /// The occurrences the steps change a place in: one none of them names is
+    /// none they could fill.
+    named: BTreeSet<&'a [Occurrence]>,
+}
+
+impl<'a> Going<'a> {
+    fn new(held: &Held, steps: impl Iterator<Item = &'a Arc<Step>>, way: Way) -> Self {
+        let steps: Vec<&Arc<Step>> = steps.collect();
+        let named = steps
+            .iter()
+            .flat_map(|step| step.places())
+            .flat_map(occurrences_of)
+            .collect();
+        Self {
+            steps,
+            way,
+            standing: Standing::of(held),
+            named,
         }
     }
-    going.reverse();
-    going
+
+    /// The first `count` steps, each with those that go with it.
+    fn listed(&self, count: usize) -> Vec<Listed<'a>> {
+        (0..self.steps.len().min(count))
+            .map(|chosen| Listed {
+                step: self.steps[chosen],
+                with: self
+                    .with(chosen)
+                    .into_iter()
+                    .filter(|at| *at != chosen)
+                    .map(|at| self.steps[at].id)
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The positions of the steps that go where the one at `chosen` does.
+    ///
+    /// | Another step                                     | Goes along             |
+    /// |--------------------------------------------------|------------------------|
+    /// | goes before the chosen one and rests on it, or   | yes                    |
+    /// | on another that goes                             |                        |
+    /// | changes a place in an occurrence of a group that | yes: what it took from |
+    /// | would be left with nothing, a later one standing | there stands again     |
+    /// | the same, and none changes a place in that one:  | yes: the later one     |
+    /// | it changes a place in the later one              | goes with it           |
+    /// | one of these, but goes after the chosen one      | only where none before |
+    /// |                                                  | it closes the gap      |
+    /// | the gap is there already, or one that goes left  | no: it is the user's   |
+    /// | or closed it, as when the user emptied an        |                        |
+    /// | occurrence                                       |                        |
+    /// | any other                                        | no                     |
+    fn with(&self, chosen: usize) -> BTreeSet<usize> {
+        let mut going = self.resting_on(BTreeSet::from([chosen]));
+        loop {
+            let closing = self.closing_a_gap(chosen, &going);
+            if closing.is_empty() {
+                return going;
+            }
+            going = self.resting_on(&going | &closing);
+        }
+    }
+
+    /// The steps that go, with those before them that rest on them.
+    fn resting_on(&self, mut going: BTreeSet<usize>) -> BTreeSet<usize> {
+        let last = going.last().copied().unwrap_or_default();
+        for at in (0..last).rev() {
+            if going
+                .range(at + 1..)
+                .any(|each| self.steps[*each].rests_with(self.steps[at]))
+            {
+                going.insert(at);
+            }
+        }
+        going
+    }
+
+    /// The steps to take along for a gap those going would leave in the count
+    /// of a group; none where they leave none, or none that a step closes.
+    fn closing_a_gap(&self, chosen: usize, going: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let steps = going.iter().map(|at| self.steps[*at].as_ref());
+        let after = self.standing.after(steps, self.way);
+        let now = BTreeMap::new();
+        let mut gaps = self
+            .named
+            .iter()
+            .filter(|named| self.standing.is_gap(named, &after))
+            .filter(|named| !self.standing.is_gap(named, &now))
+            .filter(|named| {
+                let mut steps = going.iter().map(|at| self.steps[*at]);
+                !steps.any(|step| {
+                    let mut gaps = step.gaps.iter();
+                    gaps.any(|gap| gap == *named || follows(gap, named))
+                })
+            });
+        let changing = |at: Range<usize>, wanted: &dyn Fn(&[Occurrence]) -> bool| {
+            at.filter(|at| !going.contains(at))
+                .filter(|at| {
+                    let mut places = self.steps[*at].places();
+                    places.any(|slot| occurrences_of(slot).any(wanted))
+                })
+                .collect::<BTreeSet<usize>>()
+        };
+        gaps.find_map(|gap| {
+            let within = |each: &[Occurrence]| each == *gap;
+            let later = |each: &[Occurrence]| follows(each, gap);
+            // After the chosen one no more than the next step goes: each is
+            // one the user did not choose.
+            let next = |wanted: &dyn Fn(&[Occurrence]) -> bool| {
+                let after = changing(chosen + 1..self.steps.len(), wanted);
+                after.into_iter().take(1).collect()
+            };
+            [
+                changing(0..chosen, &within),
+                changing(0..chosen, &later),
+                next(&|each| within(each) || later(each)),
+            ]
+            .into_iter()
+            .find(|closing| !closing.is_empty())
+        })
+        .unwrap_or_default()
+    }
+
+    /// The steps parted into those that go with the one chosen, or with the
+    /// next where none is, in the order they go in, and those left; and the
+    /// one chosen. None where the list has none of that name.
+    fn parted(&self, chosen: Option<StepId>) -> Option<Parted> {
+        let at = match chosen {
+            None => 0,
+            Some(id) => self.steps.iter().position(|step| step.id == id)?,
+        };
+        let chosen = Arc::clone(self.steps.get(at)?);
+        let with = self.with(at);
+        let part = |goes: bool| {
+            let steps = self.steps.iter().enumerate();
+            steps
+                .filter(|(at, _)| with.contains(at) == goes)
+                .map(|(_, step)| Arc::clone(step))
+                .collect()
+        };
+        Some(Parted {
+            chosen,
+            going: part(true),
+            left: part(false),
+        })
+    }
+}
+
+/// The steps of a list parted by those that go.
+struct Parted {
+    chosen: Arc<Step>,
+    going: Vec<Arc<Step>>,
+    left: Vec<Arc<Step>>,
+}
+
+impl Parted {
+    /// The steps that went, the one asked for last.
+    fn gone(self) -> Vec<Arc<Step>> {
+        let chosen = self.chosen;
+        let along = self.going.into_iter().filter(|step| step.id != chosen.id);
+        along.chain([Arc::clone(&chosen)]).collect()
+    }
 }
 
 /// Makes a change of a draft and keeps it as a step of its history.
@@ -381,9 +654,14 @@ pub fn recorded<Error>(
     change: impl FnOnce(&mut Held) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let before = Content::of(held);
+    let entries = held.draft.entries.clone();
     change(held)?;
     let after = Content::of(held);
-    if !before.same_as(&after) {
+    if before.same_as(&after) {
+        // A value set again went to the end of all: no step tells of it, so
+        // that it stays where the steps find it.
+        held.draft.entries = entries;
+    } else {
         held.history.push(did, &before, &after);
     }
     Ok(())
@@ -407,57 +685,39 @@ pub fn recorded<Error>(
 /// | one                                        | standing                        |
 /// | the same, later steps rest on it           | without those as well; each can |
 /// |                                            | be done again                   |
+/// | an occurrence of a group would be left     | without the steps as well that  |
+/// | with nothing before one that stands        | keep the count without a gap    |
 /// | has no step of that name                   | as it was: none                 |
 ///
 /// Undoing counts as a change of the draft: its revision goes on, as the
 /// answers of the core are told apart by it.
 pub fn undo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
-    let (going, left) = parted(held.history.done.iter().rev(), chosen);
-    for step in &going {
-        put(held, &step.before);
+    let steps = held.history.done.iter().rev();
+    let Some(parted) = Going::new(held, steps, Way::Back).parted(chosen) else {
+        return Vec::new();
+    };
+    for step in &parted.going {
+        put(held, step.side(Way::Back));
     }
-    held.history.done = left.into_iter().rev().collect();
-    held.history.undone.extend(going.iter().cloned());
-    going
+    held.history.done = parted.left.iter().rev().cloned().collect();
+    held.history.undone.extend(parted.going.iter().cloned());
+    parted.gone()
 }
 
 /// Does a step undone again: the one named, or the one undone last where
 /// none is, with those undone it rests on. Returns the steps done again, the
 /// one asked for last, or none where there was none.
 pub fn redo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
-    let (going, left) = parted(held.history.undone.iter().rev(), chosen);
-    for step in &going {
-        put(held, &step.after);
+    let steps = held.history.undone.iter().rev();
+    let Some(parted) = Going::new(held, steps, Way::On).parted(chosen) else {
+        return Vec::new();
+    };
+    for step in &parted.going {
+        put(held, step.side(Way::On));
     }
-    held.history.undone = left.into_iter().rev().collect();
-    held.history.done.extend(going.iter().cloned());
-    going
-}
-
-/// A list of steps parted into those that go with the one chosen, in the
-/// order they go in, and those left; none go where the list has none of that
-/// name.
-fn parted<'a>(
-    steps: impl Iterator<Item = &'a Arc<Step>>,
-    chosen: Option<StepId>,
-) -> (Vec<Arc<Step>>, Vec<Arc<Step>>) {
-    let steps: Vec<&Arc<Step>> = steps.collect();
-    let at = match chosen {
-        None => (!steps.is_empty()).then_some(0),
-        Some(id) => steps.iter().position(|step| step.id == id),
-    };
-    let plain: Vec<&Step> = steps.iter().map(AsRef::as_ref).collect();
-    let going = at.map_or_else(Vec::new, |at| going_with(&plain, at));
-    let (gone, left): (Vec<_>, Vec<_>) = steps
-        .iter()
-        .enumerate()
-        .partition(|(at, _)| going.contains(at));
-    let plain = |part: Vec<(usize, &&Arc<Step>)>| {
-        part.into_iter()
-            .map(|(_, step)| Arc::clone(step))
-            .collect::<Vec<_>>()
-    };
-    (plain(gone), plain(left))
+    held.history.undone = parted.left.iter().rev().cloned().collect();
+    held.history.done.extend(parted.going.iter().cloned());
+    parted.gone()
 }
 
 /// Puts one side of a step into the draft: its places hold what they held
@@ -585,8 +845,7 @@ mod tests {
     /// The steps that can be undone, the newest first, each with those that
     /// go with it.
     fn undoable(held: &Held) -> Vec<(StepId, Vec<StepId>)> {
-        held.history
-            .undoable(STEPS_LIMIT)
+        super::undoable(held, STEPS_LIMIT)
             .into_iter()
             .map(|listed| (listed.step.id, listed.with))
             .collect()
@@ -594,8 +853,7 @@ mod tests {
 
     /// The same of those that can be done again.
     fn redoable(held: &Held) -> Vec<(StepId, Vec<StepId>)> {
-        held.history
-            .redoable(STEPS_LIMIT)
+        super::redoable(held, STEPS_LIMIT)
             .into_iter()
             .map(|listed| (listed.step.id, listed.with))
             .collect()
@@ -820,6 +1078,68 @@ mod tests {
         assert_eq!(undoable(&held).len(), 2);
     }
 
+    /// A second line whose name was removed once its quantity was there, and
+    /// a third: the quantity alone holds the second one.
+    fn held_by_its_quantity() -> Held {
+        let second = [at(bg::LINE, 1)];
+        let name = slot(bt::ITEM_NAME, &second);
+        let quantity = slot(bt::INVOICED_QUANTITY, &second);
+        let third = slot(bt::ITEM_NAME, &[at(bg::LINE, 2)]);
+        let mut held = held();
+        for (place, change_made) in [
+            (&name, Change::Add),
+            (&quantity, Change::Add),
+            (&name, Change::Remove),
+            (&third, Change::Add),
+        ] {
+            assert_eq!(change(&mut held, place, change_made), Ok(()));
+        }
+        held
+    }
+
+    // The table of Going::with, row by row.
+    #[test]
+    fn a_step_takes_along_what_keeps_a_group_without_a_gap() {
+        let mut held = held_by_its_quantity();
+        assert_eq!(
+            undoable(&held),
+            [
+                (3, vec![]),
+                (2, vec![]),
+                // The quantity takes the removal of the name along: the line
+                // is held by its name again, and the third line stands.
+                (1, vec![2]),
+                (0, vec![3, 2, 1]),
+            ]
+        );
+        let whole = Content::of(&held);
+        assert_eq!(super::undo(&mut held, Some(1)).len(), 2);
+        assert!(lines_without_a_gap(&held));
+        // Done again, the removal takes the quantity along in turn.
+        assert_eq!(redoable(&held), [(1, vec![]), (2, vec![1])]);
+        assert_eq!(super::redo(&mut held, Some(2)).len(), 2);
+        assert!(whole.same_as(&Content::of(&held)));
+    }
+
+    #[test]
+    fn a_gap_the_user_made_takes_no_step_along() {
+        let mut held = held_by_its_quantity();
+        let quantity = slot(bt::INVOICED_QUANTITY, &[at(bg::LINE, 1)]);
+        assert_eq!(change(&mut held, &quantity, Change::Remove), Ok(()));
+        assert!(!lines_without_a_gap(&held));
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(undoable(&held).first(), Some(&(5, vec![])));
+        assert_eq!(undoable(&held).get(1), Some(&(4, vec![])));
+
+        // Filled again, undoing that meets the gap once more, one step back.
+        let emptied = Content::of(&held);
+        assert_eq!(change(&mut held, &quantity, Change::Add), Ok(()));
+        assert_eq!(undoable(&held).first(), Some(&(6, vec![])));
+        assert!(undo(&mut held));
+        assert!(emptied.same_as(&Content::of(&held)));
+    }
+
     // The table of Content::same_as, row by row.
     #[test]
     fn two_contents_are_the_same_by_what_stands_at_each_place() {
@@ -879,8 +1199,8 @@ mod tests {
     const CHANGES: usize = 40;
 
     /// The places changed by chance: with two values read, one and none, in
-    /// a line read and in one that comes and goes.
-    fn places() -> [Slot; 6] {
+    /// a line read and in two that come and go.
+    fn places() -> [Slot; 8] {
         let line = |index| [at(bg::LINE, index)];
         [
             slot(bt::BUYER_NAME, &[]),
@@ -889,6 +1209,8 @@ mod tests {
             slot(bt::ITEM_NAME, &line(0)),
             slot(bt::ITEM_NAME, &line(1)),
             slot(bt::INVOICED_QUANTITY, &line(1)),
+            slot(bt::ITEM_NAME, &line(2)),
+            slot(bt::INVOICED_QUANTITY, &line(2)),
         ]
     }
 
@@ -919,8 +1241,8 @@ mod tests {
 
     /// Single steps undone and done again by chance, anywhere in the lists:
     /// the draft is always the one read with the steps that stand, made in
-    /// their order; no line is left behind a gap; and all undone, it is as
-    /// it was read.
+    /// their order; none of it leaves a line behind a gap; and all undone, it
+    /// is as it was read.
     #[test]
     fn steps_undone_and_done_again_by_choice_leave_what_the_others_made() {
         let places = places();
@@ -930,16 +1252,18 @@ mod tests {
             let first = held.clone();
             for count in 0..CHANGES {
                 let place = &places[draw(places.len())];
+                let before = held.clone();
                 // A change refused is none: the lists are what is looked at.
                 let _refused = match draw(7) {
                     0 => change(&mut held, place, Change::Remove),
                     1 => change(&mut held, place, Change::Restore),
-                    2 => add_line(&mut held, 1),
+                    2 => add_line(&mut held, 1 + draw(2)),
                     3 | 4 => {
                         let ids = undoable(&held);
                         if let Some((id, _)) = ids.get(draw(ids.len())) {
                             assert!(!super::undo(&mut held, Some(*id)).is_empty());
                         }
+                        assert!(lines_without_a_gap(&held), "run {seed}, change {count}");
                         Ok(())
                     }
                     5 => {
@@ -947,10 +1271,16 @@ mod tests {
                         if let Some((id, _)) = ids.get(draw(ids.len())) {
                             assert!(!super::redo(&mut held, Some(*id)).is_empty());
                         }
+                        assert!(lines_without_a_gap(&held), "run {seed}, change {count}");
                         Ok(())
                     }
                     _ => change(&mut held, place, set(&format!("{}", count % 3))),
                 };
+                // A gap the change itself makes is the user's own: undoing
+                // what filled it may bring it back.
+                if !lines_without_a_gap(&held) {
+                    held = before;
+                }
                 let mut made = first.clone();
                 for step in &held.history.done {
                     super::put(&mut made, &step.after);

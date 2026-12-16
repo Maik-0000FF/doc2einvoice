@@ -539,13 +539,40 @@ describe('AppBar', () => {
     expect(reported).toEqual([]);
   });
 
+  it('keeps the focus on the button whose last change was chosen by the keys', () => {
+    const states = $state({ ...STATES, undo: { available: true, running: false } });
+    const history: HistoryLists = $state({
+      undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
+      redo: [],
+    });
+    draw(states, [], [], undefined, history);
+    const button = ribbonButton('Undo');
+    button?.focus();
+    const press = (key: string): void => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      flushSync();
+    };
+    press('ArrowDown');
+    press('Enter');
+    expect(stepsChosen).toEqual([['undo', 7]]);
+    states.undo = { available: false, running: false };
+    Object.assign(history, { undo: [] });
+    flushSync();
+    expect(document.activeElement).toBe(button);
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
+    press('ArrowDown');
+    expect(target.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
   it('names in the hint of the button what is undone next, with its key', () => {
-    draw({
-      ...STATES,
-      undo: { available: true, running: false, hint: 'Undo: Invoice number changed' },
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on }, [], [], undefined, {
+      undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
+      redo: [],
     });
     const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
-    expect(hints).toContain('Undo: Invoice number changed (Ctrl+Z)');
+    expect(hints).toContain('Choose a change to undo. Ctrl+Z undoes the last one: Third');
+    expect(hints).toContain('Redo the change undone last (Ctrl+Y)');
   });
 
   it('names the files opened last in the file menu, and opens one chosen', () => {

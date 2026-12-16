@@ -11,7 +11,7 @@ export type MovedView = {
  */
 step: StepView, 
 /**
- * Every place they changed, each once: what is typed there and not taken stands for
- * a value that is another one now.
+ * Every place they changed, each once: what is typed there and not taken
+ * stands for a value that is another one now.
  */
 places: Array<PlaceAt>, };
