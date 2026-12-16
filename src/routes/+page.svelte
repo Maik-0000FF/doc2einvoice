@@ -497,6 +497,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ? undefined
           : 'app.outlineNoRoom',
     },
+    origins: viewSwitchState('origins'),
+    differences: viewSwitchState('differences'),
     // The standard is chosen for the draft shown.
     standardEn16931: standardState('en16931'),
     standardXRechnung: standardState('xrechnung'),
@@ -854,6 +856,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'markFill':
       case 'markFrame':
       case 'outline':
+      case 'origins':
+      case 'differences':
         keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':

@@ -11,6 +11,8 @@
   "outlineShown": true,
   "outlineSide": "left",
   "outlineShare": 180,
+  "originsShown": true,
+  "differencesShown": true,
   "enterKey": "take",
   "autoBackup": true,
   "settingsWidth": 880,

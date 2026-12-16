@@ -23,6 +23,7 @@ import {
   marksOf,
   occurrencesOf,
   originCounts,
+  originNamed,
   pagesOf,
   removable,
   schemeOf,
@@ -215,6 +216,19 @@ describe('what a row shows', () => {
     expect(valueOriginOf(place) ?? null).toBe(origin);
     expect(pagesOf(place)).toBe(pages);
     expect(candidatesOf(place)).toEqual(candidates);
+  });
+});
+
+// The table of originNamed (slots.ts), row by row.
+describe('originNamed', () => {
+  it.each([
+    ['rule', true, false],
+    ['user', true, false],
+    ['derived', true, true],
+    ['model', true, true],
+  ] as const)('%s: named while shown %s, while hidden %s', (origin, shown, hidden) => {
+    expect(originNamed(origin, true)).toBe(shown);
+    expect(originNamed(origin, false)).toBe(hidden);
   });
 });
 

@@ -85,6 +85,7 @@ import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
@@ -657,6 +658,59 @@ describe('InvoiceDraft and its status', () => {
     flushSync();
     await readNext();
   }
+
+  // | Shown at a field or counted      | Both on | Both off |
+  // | -------------------------------- | ------- | -------- |
+  // | read, entered, with the page     | yes     | no       |
+  // | calculated, suggested            | yes     | yes      |
+  // | an amount that differs           | yes     | no       |
+  // | a problem, another written form, | yes     | yes      |
+  // | what is said of the tax law      |         |          |
+  it('hides origins and differences by choice, and nothing the invoice depends on', async () => {
+    const of = (number: number, origin: OriginKind, part: Partial<DraftSlot> = {}): DraftSlot => ({
+      ...READ_NUMBER,
+      number,
+      term: { identifier: `BT-${String(number)}`, dataType: 'amount' },
+      read: null,
+      entries: READ_NUMBER.entries.map((entry) => ({ ...entry, number, text: '10.00', origin })),
+      ...part,
+    });
+    await drawStatus([
+      of(106, 'rule', {
+        hints: [{ calculation: { kind: 'vatTotal' }, calculated: '12.00', written: '10.00' }],
+      }),
+      of(107, 'rule', { adjustment: { reason: 'signByTotals', written: '-10.00' } }),
+      of(109, 'derived'),
+      of(110, 'model'),
+      of(112, 'user', { problems: ['totalsDoNotAddUp'] }),
+    ]);
+    const marked = (): string[] =>
+      [...target.querySelectorAll('.field')]
+        .filter((field) => field.querySelector('.field__meta') !== null)
+        .map((field) => field.querySelector('.field__identifier')?.textContent ?? '');
+    const counted = (): string[] => status?.origins.map((each) => each.origin) ?? [];
+    const notes = (): number => target.querySelectorAll('.field__notes .note--notice').length;
+    const kept = (): unknown => ({
+      problems: status?.problems,
+      lawNotice: status?.lawNotice,
+      errors: status?.errors,
+      adjusted: target.querySelectorAll('.field__notes .note--warning').length,
+      wrong: target.querySelectorAll('.field__notes .note--danger').length,
+    });
+
+    expect(marked()).toEqual(['BT-106', 'BT-107', 'BT-109', 'BT-110', 'BT-112']);
+    expect(counted()).toEqual(['rule', 'derived', 'model', 'user']);
+    expect([notes(), status?.hints === undefined]).toEqual([1, false]);
+    const before = kept();
+    expect(before).toMatchObject({ adjusted: 1, wrong: 1 });
+
+    settings.show({ originsShown: false, differencesShown: false });
+    flushSync();
+    expect(marked()).toEqual(['BT-109', 'BT-110']);
+    expect(counted()).toEqual(['derived', 'model']);
+    expect([notes(), status?.hints === undefined]).toEqual([0, true]);
+    expect(kept()).toEqual(before);
+  });
 
   it('lists the problems of the draft, and says its state', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);

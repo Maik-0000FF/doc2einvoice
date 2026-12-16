@@ -210,6 +210,25 @@ export function valueOriginOf(slot: DraftSlot): OriginKind | undefined {
 /** The origins in the order the status bar counts them: as the values come about. */
 export const ORIGIN_ORDER: readonly OriginKind[] = ['rule', 'derived', 'model', 'user'];
 
+/**
+ * The origins that are always named: such a value does not stand in the PDF,
+ * which has to be seen whatever the user hides.
+ */
+const ALWAYS_NAMED: readonly OriginKind[] = ['derived', 'model'];
+
+/**
+ * Whether an origin is named, at a field and among the counts, given the
+ * setting that shows the origins.
+ *
+ * | Origin                | Origins shown | Origins hidden |
+ * | --------------------- | ------------- | -------------- |
+ * | read, entered         | named         | not named      |
+ * | calculated, suggested | named         | named          |
+ */
+export function originNamed(origin: OriginKind, originsShown: boolean): boolean {
+  return originsShown || ALWAYS_NAMED.includes(origin);
+}
+
 /** How many places of a draft hold a value of an origin. */
 export interface OriginCount {
   readonly origin: OriginKind;

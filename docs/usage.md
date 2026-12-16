@@ -40,6 +40,7 @@ At the top stand the **File** menu and a ribbon with two tabs:
 | Invoice | Draft | **Add**: a field or a group for the draft                 |
 | View    | PDF   | show or hide the PDF, and show it on the right instead    |
 | View    | Marks | the highlighter and the frame that mark values on the PDF |
+| View    | Form  | show or hide the outline, the origins and the differences |
 
 The **File** menu also opens the settings and the dialog about the program,
 which names its version, its licence and the libraries it contains.
@@ -79,6 +80,11 @@ Each field shows:
 - a mark that opens its help: what belongs into the field, an example, the
   codes it takes, and whether a rule of the profile demands it,
 - what keeps its value from going into an invoice, if anything does.
+
+Where a value came from, and the notes on amounts that differ when they are
+recalculated, can be hidden in the **View** tab or in the settings. Values
+calculated or suggested stay marked all the same, as they do not stand in the
+PDF, and so does everything that keeps the draft from becoming an invoice.
 
 Where several different values were read for one field, they are listed below
 it, and one of them is taken over by its button.
@@ -164,8 +170,8 @@ The hint of a button names its key.
 | Page       | Sets                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------ |
 | General    | the language, English, German or that of the system, and how numbers and dates are written |
-| Appearance | a light or a dark theme, or that of the system                                             |
-| Workspace  | where the PDF stands beside the form, and the marks on it                                  |
+| Appearance | a light or a dark theme, or that of the system, and the marks on the PDF                   |
+| Workspace  | where the PDF and the outline stand beside the form, and what the form shows               |
 
 ## What is checked
 
