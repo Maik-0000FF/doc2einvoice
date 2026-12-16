@@ -709,6 +709,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {@const key = rowKey(list, position)}
   {@const shown = open && opened[list] === position}
   <li
+    class="menu__nested"
     role="none"
     style:--menu-title-height={deep || search !== undefined
       ? `${String(titleHeights[list + 1] ?? 0)}px`
@@ -751,7 +752,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <Overlay
       kind="menu"
       tag="ul"
-      beside
+      beside={deep ? 'roomier' : true}
       open={shown}
       anchor={opensFrom[key]}
       role="menu"
@@ -943,8 +944,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /* What is found changes with every letter: the list keeps its width. */
   .menu--search {
-    --menu-min-width: var(--menu-deep-width);
+    --menu-list-least: var(--menu-deep-width);
     --menu-list-width: var(--menu-deep-width);
+  }
+
+  /* Its submenus are as wide as their names need. */
+  .menu__nested {
+    --menu-list-least: initial;
   }
 
   /* The field stays in view while the entries scroll below it, flush with

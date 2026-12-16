@@ -702,6 +702,7 @@ describe('the menu "Add" of the ribbon', () => {
     expect(lists.map((list) => Math.round(list.left))).toEqual(
       anchors.map((anchor) => Math.round(anchor.right)),
     );
+    expect(lapping()).toBe(false);
     for (const list of lists) {
       expect(list.right).toBeLessThanOrEqual(WINDOW_WIDTH);
       expect(list.bottom).toBeLessThanOrEqual(WINDOW_HEIGHT + SUBPIXEL);
@@ -725,7 +726,50 @@ describe('the menu "Add" of the ribbon', () => {
   });
 });
 
+/** Whether one list of an open menu lies over another, beyond the lane of its scroll bar. */
+function lapping(): boolean {
+  const LANE = 16;
+  const boxes = [...document.querySelectorAll<HTMLElement>('.menu--search .overlay--menu')]
+    .map((each) => each.getBoundingClientRect())
+    .filter((each) => each.height > 0)
+    .sort((one, other) => one.left - other.left);
+  return boxes.some((box, at) => {
+    const next = boxes[at + 1];
+    return next !== undefined && next.left < box.right - LANE;
+  });
+}
+
 describe('the search of the menu "Add"', () => {
+  it.each([1280, 1600, 1920, 2560])(
+    'opens its submenus beside each other in a window of %i pixels, none over another',
+    async (width) => {
+      await page.viewport(width, WINDOW_HEIGHT);
+      const line = (index: number): DraftSlot => ({
+        ...SLOT,
+        number: 131,
+        term: { identifier: 'BT-131', dataType: 'amount' },
+        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+        path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      });
+      toOpen.push({
+        kind: 'drafted',
+        draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT, line(0), line(1)] },
+      });
+      await openDraft();
+      await userEvent.keyboard('{Insert}');
+      await settled();
+      // Onto the last area, the lines, and the last of these.
+      await userEvent.keyboard('{ArrowUp}{ArrowRight}');
+      await settled();
+      await userEvent.keyboard('{End}{ArrowRight}');
+      await settled();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('[data-menu-level="2"]').length).toBeGreaterThan(0);
+        expect(lapping()).toBe(false);
+      });
+    },
+  );
+
   it('finds a field by its identifier and adds it by the keys', async () => {
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });

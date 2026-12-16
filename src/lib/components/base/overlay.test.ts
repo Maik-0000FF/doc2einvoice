@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { type Align, inSight, placeBeside, placeOver, type ScreenBox } from './overlay.ts';
+import {
+  type Align,
+  inSight,
+  placeBeside,
+  placeOver,
+  roomierSide,
+  type ScreenBox,
+} from './overlay.ts';
 
 // The table of placeOver (overlay.ts), row by row.
 describe('placeOver', () => {
@@ -235,5 +242,19 @@ describe('placeBeside', () => {
     ],
   ])('%s', (_name, anchor, overlay, placed) => {
     expect(placeBeside(anchor, overlay, WINDOW)).toEqual({ ...placed, above: false });
+  });
+
+  it('goes to the left first where it is told, as long as it fits there', () => {
+    const size = { width: 150, height: 200 };
+    expect(placeBeside(box(300, 100, 200, 30), size, WINDOW, 'left').left).toBe(150);
+    expect(placeBeside(box(100, 100, 200, 30), size, WINDOW, 'left').left).toBe(300);
+  });
+
+  it.each([
+    [100, 'right'],
+    [300, 'right'],
+    [500, 'left'],
+  ] as const)('has more room beside an anchor at %i on the %s', (left, side) => {
+    expect(roomierSide(box(left, 100, 200, 30), WINDOW)).toBe(side);
   });
 });

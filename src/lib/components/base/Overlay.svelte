@@ -64,6 +64,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     inSight,
     type Placed,
     placeBeside,
+    roomierSide,
+    type Side,
     placeOver,
     SCROLLED_BY_USER,
   } from './overlay.ts';
@@ -97,8 +99,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     seen?: HTMLElement | undefined;
     align?: Align;
-    /** Beside its anchor instead of below it, as a submenu beside its entry (placeBeside). */
-    beside?: boolean;
+    /**
+     * It stands beside its anchor, as a submenu beside its entry, not below
+     * it: on the right where it fits; with `roomier`, as a menu of several
+     * levels needs, at the side with more room. One within another that
+     * stands beside goes on to the same side, so that it does not come to
+     * lie over the list it was opened from.
+     */
+    beside?: boolean | 'roomier';
     /** Stays in the document while closed, as a hint whose text describes its control. */
     keep?: boolean;
     /** Holds the anchor and the box: what happens inside keeps the box open. */
@@ -122,6 +130,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   > = $props();
 
   let place = $state<Placed>();
+  // The side of its anchor it stands at, for one within it to go on there.
+  let side = $state<Side>();
   // The frame outside, which stands in the window.
   let frame = $state<HTMLElement>();
   // A hint is never cut: it has no bar to scroll with, and its text is short.
@@ -172,8 +182,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onclose?.({ why: 'out-of-sight', back: held });
         return;
       }
+      const around = box.parentElement?.closest<HTMLElement>('[data-side]')?.dataset['side'];
+      const first: Side =
+        around === 'left' || around === 'right'
+          ? around
+          : beside === 'roomier'
+            ? roomierSide(anchorBox, shown)
+            : 'right';
       const placed = beside
-        ? placeBeside(anchorBox, own, shown)
+        ? placeBeside(anchorBox, own, shown, first)
         : placeOver(anchorBox, own, gap, shown, align);
       if (cut && placed.height < own.height) {
         box.style.maxHeight = `${String(placed.height)}px`;
@@ -181,6 +198,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (content instanceof HTMLElement) {
         content.scrollTop = scrolled;
       }
+      side = placed.left < anchorBox.left ? 'left' : 'right';
       place = { ...placed, top: placed.top - gap };
     };
     // Scrolling within the frame moves nothing it stands beside, and every
@@ -243,6 +261,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {...{ [COVERING_ATTRIBUTE]: open && (kind === 'menu' || kind === 'list') ? '' : undefined }}
     class:overlay--above={place?.above === true}
     class:overlay--beside={beside}
+    data-side={beside ? side : undefined}
     style:left={place === undefined ? undefined : `${String(place.left)}px`}
     style:top={place === undefined ? undefined : `${String(place.top)}px`}
   >
@@ -306,8 +325,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .overlay--menu {
     z-index: var(--layer-menu);
-    min-width: var(--menu-min-width);
-    /* Set by a menu of several levels (Menu.svelte), none else. */
+    min-width: var(--menu-list-least, var(--menu-min-width));
+    /* Both set by a menu that is searched or has several levels
+       (Menu.svelte), none else. */
     max-width: var(--menu-list-width, none);
     margin-top: var(--space-xxs);
     box-shadow: var(--menu-shadow);
