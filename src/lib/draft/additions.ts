@@ -8,7 +8,7 @@
 // (`duties.ts`). A group is added by its places: those its rules demand, so
 // that a new invoice line begins with what every line needs.
 
-import type { MenuEntry, MenuItem, SubmenuEntry } from '#lib/components/base/menu.ts';
+import type { MenuEntry, MenuFound, MenuItem, SubmenuEntry } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
@@ -318,7 +318,7 @@ export function addableIn(
 }
 
 /** A group as a step of a path, at one of its occurrences where it repeats. */
-function stepOf(group: PlacedGroup, index: number | null): GroupStep {
+export function stepOf(group: PlacedGroup, index: number | null): GroupStep {
   return { group: group.number, groupIdentifier: group.identifier, index };
 }
 
@@ -492,6 +492,14 @@ export function targetOf(
 /** What an entry of the menu adds: its places; the first of them takes the focus. */
 export type Addition = readonly PlaceToAdd[];
 
+/** What can be added to a draft, put together as the menu asks for it. */
+export interface Additions {
+  /** The entries of the whole invoice. */
+  readonly entries: () => readonly MenuEntry<Addition>[];
+  /** The fields a query finds, also those that are there already. */
+  readonly find: (query: string) => MenuFound<Addition>;
+}
+
 /** How the menu names what it offers, in the language shown. */
 export interface AdditionNames {
   readonly term: (identifier: string) => string;
@@ -509,7 +517,7 @@ export interface AdditionNames {
 }
 
 /** A term as an entry that adds it, with `along` after it: what goes with its group. */
-function termItem(
+export function termItem(
   term: TermOffer,
   names: AdditionNames,
   along: readonly PlaceToAdd[] = [],
@@ -598,6 +606,19 @@ export interface AreaNames extends AdditionNames {
   readonly workedIn: string;
 }
 
+/** The groups a term stands in, the outermost first. */
+export function groupsAround(term: PlacedTerm): PlacedGroup[] {
+  const groups: PlacedGroup[] = [];
+  for (
+    let group = term.group === null ? undefined : groupOf(term.group);
+    group !== undefined;
+    group = group.parent === null ? undefined : groupOf(group.parent)
+  ) {
+    groups.unshift(group);
+  }
+  return groups;
+}
+
 /** The path of the groups a place stands in; none where its term or count does not fit. */
 function pathOf(place: PlaceAt): GroupStep[] | undefined {
   const term = STRUCTURE.terms.find((each) => each.number === place.number);
@@ -605,17 +626,13 @@ function pathOf(place: PlaceAt): GroupStep[] | undefined {
     return undefined;
   }
   const path: GroupStep[] = [];
-  for (
-    let group = term.group === null ? undefined : groupOf(term.group);
-    group !== undefined;
-    group = group.parent === null ? undefined : groupOf(group.parent)
-  ) {
+  for (const group of groupsAround(term)) {
     const { number } = group;
     const at = place.within.find((occurrence) => occurrence.group === number)?.index;
     if (group.repeatable && at === undefined) {
       return undefined;
     }
-    path.unshift(stepOf(group, at ?? null));
+    path.push(stepOf(group, at ?? null));
   }
   return path;
 }

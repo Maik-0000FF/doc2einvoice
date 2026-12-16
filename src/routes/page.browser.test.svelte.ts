@@ -702,6 +702,7 @@ describe('the menu "Add" of the ribbon', () => {
     expect(lists.map((list) => Math.round(list.left))).toEqual(
       anchors.map((anchor) => Math.round(anchor.right)),
     );
+    expect(lapping()).toBe(false);
     for (const list of lists) {
       expect(list.right).toBeLessThanOrEqual(WINDOW_WIDTH);
       expect(list.bottom).toBeLessThanOrEqual(WINDOW_HEIGHT + SUBPIXEL);
@@ -722,6 +723,164 @@ describe('the menu "Add" of the ribbon', () => {
     const place = { number: 127, within: [{ group: 25, index: 1 }] };
     expect(done).toContain(`add ${JSON.stringify([place])}`);
     expect(document.querySelector('[data-menu-level]')).toBeNull();
+  });
+});
+
+/** Whether one list of an open menu lies over another, beyond the lane of its scroll bar. */
+function lapping(): boolean {
+  const LANE = 16;
+  const boxes = [...document.querySelectorAll<HTMLElement>('.menu--search .overlay--menu')]
+    .map((each) => each.getBoundingClientRect())
+    .filter((each) => each.height > 0)
+    .sort((one, other) => one.left - other.left);
+  return boxes.some((box, at) => {
+    const next = boxes[at + 1];
+    return next !== undefined && next.left < box.right - LANE;
+  });
+}
+
+describe('the search of the menu "Add"', () => {
+  it.each([1280, 1600, 1920, 2560])(
+    'opens its submenus beside each other in a window of %i pixels, none over another',
+    async (width) => {
+      await page.viewport(width, WINDOW_HEIGHT);
+      const line = (index: number): DraftSlot => ({
+        ...SLOT,
+        number: 131,
+        term: { identifier: 'BT-131', dataType: 'amount' },
+        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+        path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      });
+      toOpen.push({
+        kind: 'drafted',
+        draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT, line(0), line(1)] },
+      });
+      await openDraft();
+      await userEvent.keyboard('{Insert}');
+      await settled();
+      // Onto the last area, the lines, and the last of these.
+      await userEvent.keyboard('{ArrowUp}{ArrowRight}');
+      await settled();
+      await userEvent.keyboard('{End}{ArrowRight}');
+      await settled();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('[data-menu-level="2"]').length).toBeGreaterThan(0);
+        expect(lapping()).toBe(false);
+      });
+    },
+  );
+
+  it('finds a field by its identifier and adds it by the keys', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
+    const width = found('.overlay--menu').getBoundingClientRect().width;
+    // Letter by letter, as it is typed: each narrows what is found.
+    for (const letter of 'bt-10') {
+      await userEvent.keyboard(letter);
+      await settled();
+    }
+    expect(found('[data-at-hand] .menu__label').textContent).toContain(i18n.termName('BT-10'));
+    // What is found changes the entries, not the width of the list.
+    const now = found('.overlay--menu').getBoundingClientRect().width;
+    expect(Math.abs(now - width)).toBeLessThanOrEqual(SUBPIXEL);
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(done).toContain(`add ${JSON.stringify([{ number: 10, within: [] }])}`);
+  });
+
+  it('adds nothing by the keys of the menu of its field, nor by a space after a hit was pointed at', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot => ({
+      ...SLOT,
+      number: 131,
+      term: { identifier: 'BT-131', dataType: 'amount' },
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+    });
+    toOpen.push({
+      kind: 'drafted',
+      draft: {
+        ...draftOf(1, 'first.pdf', false),
+        slots: [SLOT, ...Array.from({ length: 5 }, (_, index) => line(index))],
+      },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    await userEvent.keyboard('bt-127');
+    await settled();
+    const field = found('[data-menu-search] input');
+    const added = (): string[] => done.filter((each) => each.startsWith('add '));
+
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(document.activeElement).not.toBe(field);
+    // Its menu is as wide as its own names need, not as the one around it.
+    const inner = found('[data-menu-search] .overlay--menu').getBoundingClientRect().width;
+    const outer = field.closest('.overlay--menu')?.getBoundingClientRect().width ?? 0;
+    expect(inner).toBeLessThan(outer * 0.8);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(field);
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(added()).toEqual([]);
+    expect(document.querySelector('[data-menu-search]')).not.toBeNull();
+    // "Cut" cannot be chosen without a selection: its menu stands until it
+    // is left.
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(field);
+
+    // Over an entry of the submenu of the other lines, then back to typing.
+    const others = document.querySelector<HTMLElement>(
+      '[data-menu-level="0"][aria-haspopup="menu"]',
+    );
+    if (others === null) {
+      throw new Error('no submenu of the other lines');
+    }
+    await userEvent.hover(others);
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-menu-level="1"]')).not.toBeNull();
+    });
+    await settled();
+    await userEvent.hover(found('[data-menu-level="1"]'));
+    await settled();
+    await userEvent.click(field);
+    await settled();
+    await userEvent.keyboard(' ');
+    await settled();
+    expect(added()).toEqual([]);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('keeps the entry at hand clear of the field, whichever way the keys go', async () => {
+    const LOW_WINDOW = 480;
+    await page.viewport(WINDOW_WIDTH, LOW_WINDOW);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    await userEvent.keyboard('bt-1');
+    await settled();
+    const count = document.querySelectorAll('[data-menu-level="0"]').length;
+    expect(count).toBeGreaterThan(10);
+    const list = found('.overlay--menu [role="menu"]').getBoundingClientRect();
+    for (const key of ['{ArrowDown}', '{ArrowUp}']) {
+      for (let step = 0; step < count; step += 1) {
+        await userEvent.keyboard(key);
+        const entry = found('[data-at-hand]').getBoundingClientRect();
+        const top = found('[data-menu-search]').getBoundingClientRect().bottom;
+        expect(entry.top).toBeGreaterThanOrEqual(top - SUBPIXEL);
+        expect(entry.bottom).toBeLessThanOrEqual(list.bottom + SUBPIXEL);
+      }
+    }
   });
 });
 

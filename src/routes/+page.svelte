@@ -65,7 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
-  import type { Addition } from '#lib/draft/additions.ts';
+  import type { Addition, Additions } from '#lib/draft/additions.ts';
   import type { HistoryWay } from '#lib/draft/steps.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
@@ -150,7 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     unsaved: boolean;
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
-    additions: (() => readonly MenuEntry<Addition>[]) | undefined;
+    additions: Additions | undefined;
     taxLaw: TaxLawMenu | undefined;
   }
 
@@ -791,6 +791,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  const toAdd = (places: Addition): RibbonChoice => ({ menu: 'add', places });
+
   // What the menus of the ribbon list: those of the draft shown, nothing
   // while none is, or while the start page stands over it.
   const ribbonMenus: RibbonMenus = $derived.by(() => {
@@ -800,12 +802,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const { additions } = shown;
     return {
-      add: {
-        entries:
-          additions === undefined
-            ? []
-            : () => mapEntries(additions(), (places): RibbonChoice => ({ menu: 'add', places })),
-      },
+      add:
+        additions === undefined
+          ? NO_RIBBON_MENUS.add
+          : {
+              entries: () => mapEntries(additions.entries(), toAdd),
+              find: (query) => {
+                const { entries, more } = additions.find(query);
+                return { entries: mapEntries(entries, toAdd), more };
+              },
+            },
       taxLaw: {
         label: shown.taxLaw?.label,
         on: shown.taxLaw?.on,

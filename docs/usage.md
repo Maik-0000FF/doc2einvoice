@@ -140,6 +140,11 @@ last: the one whose field or heading was used last, or that was clicked
 anywhere; it is framed. The plus at the heading of a section lists that section
 alone.
 
+The field at the top of the menu searches all fields by name or identifier, such
+as `BT-10`. Enter adds the one marked. A field that is there already is found as
+well, and choosing it leads to it. Of a field every line has, the line worked in
+last comes first, then a further line; the others stand behind one entry.
+
 - A group is added with the fields its rules demand, so that a new invoice line
   begins with what every line needs. A field of a group that is not there yet
   brings these along.

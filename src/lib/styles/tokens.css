@@ -248,9 +248,11 @@
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
-  /* The most a list of a menu with submenus in its submenus takes: three
-     stand side by side in a window of common width, longer names wrapping. */
-  --menu-deep-width: 22rem;
+  /* The most a list of a menu with submenus in its submenus takes, longer
+     names wrapping: it grows with the window, so that three lists stand side
+     by side and as few names as can be wrap; no wider than the longest names
+     of the standard need. */
+  --menu-deep-width: clamp(22rem, 28vw, 36rem);
   /* The room around the text of an entry of a menu or an option of a list. */
   --menu-item-padding: var(--space-xs) var(--space-md);
   /* A scroll bar takes its own room beside what scrolls (base.css): this

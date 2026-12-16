@@ -35,7 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
   import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
-  import type { MenuEntry } from '#lib/components/base/menu.ts';
+  import type { MenuEntry, MenuSearch } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
@@ -197,6 +197,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return values === undefined ? undefined : [say(RIBBON_MENUS[menu].button.label), ...values];
   }
 
+  // The field that searches a menu of the ribbon, where it can be searched.
+  function searchOf(menu: RibbonMenu): MenuSearch<RibbonChoice> | undefined {
+    const { find } = menus[menu];
+    return find === undefined
+      ? undefined
+      : {
+          label: say('app.addSearch'),
+          placeholder: say('app.addSearchShort'),
+          find,
+          found: (count, more) =>
+            more
+              ? say('app.addFoundMore', { count })
+              : count === 0
+                ? say('draft.outline.foundNone')
+                : say('draft.outline.found', { count }),
+          say,
+        };
+  }
+
   // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
     const { entries } = menus[menu];
@@ -251,6 +270,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint={filled(menu) ? hintOf(RIBBON_MENUS[menu], say, MAC_OS) : say(RIBBON_MENUS[menu].empty)}
     disabled={!filled(menu)}
     entries={menus[menu].entries}
+    search={searchOf(menu)}
     on={menus[menu].on ?? false}
     labels={roomFor(menu)}
     name={valueName(menu)}
