@@ -58,7 +58,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PROBLEM_MARK,
     searchedRows,
   } from '#lib/draft/outline.ts';
-  import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
+  import {
+    keepsRead,
+    type DeleteQuestion as Question,
+    removalNotes,
+  } from '#lib/draft/questions.ts';
   import {
     type HistoryWay,
     STEP_KEYS,
@@ -89,7 +93,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     originCounts,
     originNamed,
     valueOriginOf,
-    occurrencesKey,
+    groupKey,
     pagesOf,
     placeKey,
     refusedAtField,
@@ -174,7 +178,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { LegalDemandView } from '#lib/ipc/bindings/LegalDemandView.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
-  import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
+  import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
   import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
@@ -195,7 +199,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { pageText } from '#lib/ipc/page-text.ts';
   import {
     addDraftPlaces,
-    discardDraftOccurrence,
+    discardDraftGroup,
     type DraftPlace,
     removeDraftValue,
     restoreDraftValue,
@@ -1273,12 +1277,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         await add(choice.places);
         return;
       case 'discard':
-        askToDiscard(
-          target.section,
-          occurrencesAlong(target.section.path),
-          sectionTitle(target.section),
-          true,
-        );
+        askToDiscard(target.section, sectionTitle(target.section), true);
         return;
       case 'remove':
         if (target.kind === 'field') {
@@ -1341,14 +1340,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     additions = draft === undefined ? undefined : everyAddition;
   });
 
-  // The occurrences the core says can be discarded whole, by their keys.
-  const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
+  // The groups the core says can be discarded whole, by their keys.
+  const discardable = $derived(new Set(draft?.discardable.map(groupKey)));
 
-  // Whether a section is an occurrence the core says can be discarded whole.
+  // The group of a section as a change names it; none for the invoice itself.
+  function groupPlaceOf(section: FormSection): GroupPlace | undefined {
+    return section.step === undefined
+      ? undefined
+      : { group: section.step.group, within: occurrencesAlong(section.path) };
+  }
+
+  // Whether a section is a group the core says can be discarded whole.
   function canDiscard(section: FormSection): boolean {
-    return (
-      section.step?.index != null && discardable.has(occurrencesKey(occurrencesAlong(section.path)))
-    );
+    const group = groupPlaceOf(section);
+    return group !== undefined && discardable.has(groupKey(group));
   }
 
   // What is asked before something is deleted from the draft, a field or an
@@ -1397,13 +1402,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!canDiscard(section)) {
       return undefined;
     }
-    const within = occurrencesAlong(section.path);
     const title = sectionTitle(section);
     return {
       label: i18n.t('draft.discard.label', { section: title }),
       hint: i18n.t('draft.discard.hint', { section: title }),
       onclick: () => {
-        askToDiscard(section, within, title);
+        askToDiscard(section, title);
       },
     };
   }
@@ -1435,30 +1439,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // Asks whether an occurrence is to be deleted, and shows what goes with
-  // it. It is asked every time, also of an empty one: nothing of it was read
-  // from the PDF, so nothing brings it back.
+  // Asks whether a group is to be deleted, and shows what goes with it. It
+  // is asked every time, also of an empty one.
   //
-  // | The occurrence                           | Said                             |
+  // | The group                                | Said                             |
   // | ---------------------------------------- | -------------------------------- |
   // | only empty fields                        | that it holds nothing            |
   // | fields with values, also in groups in it | each value, the name of a        |
   // |                                          | demanded one marked              |
-  function askToDiscard(
-    section: FormSection,
-    within: readonly GroupOccurrence[],
-    title: string,
-    inOutline = false,
-  ): void {
-    if (draft === undefined) {
+  // | values read from the PDF, also one       | that these are kept, and where   |
+  // | replaced or emptied since                | they are found                   |
+  function askToDiscard(section: FormSection, title: string, inOutline = false): void {
+    const group = groupPlaceOf(section);
+    if (draft === undefined || group === undefined) {
       return;
     }
     const sentFor = draft.id;
     const steps = section.path.length;
-    const facts = draft.slots
-      .filter(
-        (slot) => slot.entries.length > 0 && pathKey(slot.path.slice(0, steps)) === section.key,
-      )
+    const inside = draft.slots.filter((slot) => pathKey(slot.path.slice(0, steps)) === section.key);
+    const facts = inside
+      .filter((slot) => slot.entries.length > 0)
       .map((slot) => {
         const name = nameOf(slot);
         return factOf(slot, demanded(slot) ? i18n.t('draft.add.required', { name }) : name);
@@ -1467,14 +1467,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
       notes: [
-        {
-          text: i18n.t(facts.length === 0 ? 'draft.discard.empty' : 'draft.discard.text'),
-          warns: false,
-        },
-      ],
+        ...(inside.some((slot) => slot.settable && keepsRead(slot))
+          ? ['draft.discard.kept' as const]
+          : []),
+        facts.length === 0 ? ('draft.discard.empty' as const) : ('draft.discard.text' as const),
+      ].map((key) => ({ text: i18n.t(key), warns: false })),
       facts,
       key: WHOLE_DRAFT,
-      send: () => discardDraftOccurrence(sentFor, within),
+      send: () => discardDraftGroup(sentFor, group),
       inOutline,
     };
   }

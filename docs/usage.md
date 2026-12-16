@@ -147,9 +147,11 @@ alone.
   further one from the same menu. A gap in their count is filled first.
 - A field or a group that brings back a value read is named so.
 
-**Deleting an occurrence.** The last occurrence of such a group, where nothing
-was read from the PDF, has a bin at its heading. It deletes the whole
-occurrence and asks first.
+**Deleting a group.** A group the invoice does not need, such as the delivery
+address, has a bin at its heading, and of a group that occurs more than once the
+last occurrence. The only invoice line and the only row of the VAT breakdown have
+none, as every invoice needs one. The bin deletes the whole group and asks first.
+Values read from the PDF are kept: **Add** lists them under **Deleted fields**.
 
 ## The PDF beside the form
 

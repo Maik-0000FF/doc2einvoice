@@ -29,6 +29,16 @@ const PREFERRED: &[u16] = &[bt::SELLER_VAT_IDENTIFIER];
 /// the repeatable groups it stands in, itself among them where it repeats.
 type Present = (u16, Vec<Occurrence>);
 
+/// Whether every invoice of a profile needs a group that repeats at least
+/// once, such as the invoice lines and the VAT breakdown.
+#[must_use]
+pub fn needed_at_least_once(group: u16, profile: Profile) -> bool {
+    group_by_number(group).is_some_and(|group| group.repeatable)
+        && duties_under(profile).any(|duty| {
+            duty.subject == Subject::Group(group) && duty.need == Need::Always && duty.or.is_empty()
+        })
+}
+
 /// The places of the draft at which a rule of `profile` demands a value and
 /// none is given, in the order of the places.
 ///
@@ -61,11 +71,26 @@ type Present = (u16, Vec<Occurrence>);
 /// | BT-23 under XRechnung                         | of its own there               |
 #[must_use]
 pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
+    demanded_places_beside(entries, &[], profile)
+}
+
+/// The places of [`demanded_places`] in a draft that has the places `added`
+/// as well: the groups they stand in are there though they hold no value.
+/// An empty place meets no rule, neither as one of several values nor as a
+/// condition.
+#[must_use]
+pub fn demanded_places_beside(entries: &[Entry], added: &[&Slot], profile: Profile) -> Vec<Slot> {
     let given = given_places(entries);
     let valued = groups_of_values(entries);
     let valued_groups: BTreeSet<u16> = valued.iter().map(|(group, _)| *group).collect();
+    let mut standing = valued;
+    standing.extend(
+        added
+            .iter()
+            .flat_map(|slot| groups_of_place(slot.term, &slot.within)),
+    );
     let mut places = BTreeSet::new();
-    for demand in demands(entries, profile, &valued) {
+    for demand in demands(entries, profile, &standing) {
         match demand {
             Demand::Plain(place) => {
                 places.insert(place);
@@ -560,7 +585,12 @@ fn groups_of_values(entries: &[Entry]) -> BTreeSet<Present> {
 /// The occurrences of groups one value stands in: each group of its chain
 /// with the occurrences of the repeatable ones up to it.
 fn groups_of_value(entry: &Entry) -> Vec<Present> {
-    let Some(term) = term_by_number(entry.term) else {
+    groups_of_place(entry.term, &entry.within)
+}
+
+/// The occurrences of groups a place stands in, as those of a value there.
+fn groups_of_place(term: u16, within: &[Occurrence]) -> Vec<Present> {
+    let Some(term) = term_by_number(term) else {
         return Vec::new();
     };
     let mut repeated = 0;
@@ -569,7 +599,7 @@ fn groups_of_value(entry: &Entry) -> Vec<Present> {
         if group.repeatable {
             repeated += 1;
         }
-        if let Some(within) = entry.within.get(..repeated) {
+        if let Some(within) = within.get(..repeated) {
             present.push((group.number, within.to_vec()));
         }
     }
@@ -664,15 +694,16 @@ mod tests {
     use std::sync::Arc;
 
     use doc2einvoice_model::{
-        Draft, Entry, Occurrence, Origin, ProblemKind, Subject, TERMS, bg, bt, repeatable_groups,
+        Draft, Entry, GROUPS, Occurrence, Origin, ProblemKind, Subject, TERMS, bg, bt,
+        repeatable_groups,
     };
     use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
 
     use super::{
         ASKED_BY_THE_CONVERSION_ALONE, Slot, alone_in_a_group,
         asked_by_the_conversion_once_cleared, deciding_groups, demanded_once_cleared,
-        demanded_places, demanded_while_its_group_stands, given_places, place_at, values_per_group,
-        without,
+        demanded_places, demanded_while_its_group_stands, given_places, needed_at_least_once,
+        place_at, values_per_group, without,
     };
     use crate::drafting::conversion::{Converted, judge};
     use crate::drafting::session::Held;
@@ -1310,5 +1341,17 @@ mod tests {
             ASKED_BY_THE_CONVERSION_ALONE.iter().copied().collect(),
             "a term of the table no draft of this test holds"
         );
+    }
+
+    #[test]
+    fn every_invoice_needs_a_line_and_a_row_of_the_vat_breakdown() {
+        for profile in Profile::ALL {
+            let needed: Vec<u16> = GROUPS
+                .iter()
+                .map(|group| group.number)
+                .filter(|group| needed_at_least_once(*group, profile))
+                .collect();
+            assert_eq!(needed, [bg::VAT_BREAKDOWN, bg::LINE]);
+        }
     }
 }

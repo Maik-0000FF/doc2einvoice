@@ -6,13 +6,14 @@ import { invoke } from '@tauri-apps/api/core';
 import type { EditOutcome } from './bindings/EditOutcome.ts';
 import type { EntryScheme } from './bindings/EntryScheme.ts';
 import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
+import type { GroupPlace } from './bindings/GroupPlace.ts';
 import type { PlaceAt } from './bindings/PlaceAt.ts';
 import type { ProfileKind } from './bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from './bindings/TaxLawChoiceView.ts';
 
 // Names of the commands as registered by the application core.
 export const ADD_DRAFT_PLACES_COMMAND = 'add_draft_places';
-export const DISCARD_DRAFT_OCCURRENCE_COMMAND = 'discard_draft_occurrence';
+export const DISCARD_DRAFT_GROUP_COMMAND = 'discard_draft_group';
 export const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
 export const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 export const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
@@ -71,16 +72,9 @@ export function redoDraftChange(draft: number, steps: readonly number[]): Promis
   return invoke<EditOutcome>(REDO_DRAFT_CHANGE_COMMAND, { draft, steps });
 }
 
-/**
- * Discards the occurrence of a repeatable group that `within` names last,
- * after the occurrences of the groups it stands in: an invoice line added by
- * mistake, with everything in it.
- */
-export function discardDraftOccurrence(
-  draft: number,
-  within: readonly GroupOccurrence[],
-): Promise<EditOutcome> {
-  return invoke<EditOutcome>(DISCARD_DRAFT_OCCURRENCE_COMMAND, { draft, within });
+/** Discards a group of the draft whole, with everything in it. */
+export function discardDraftGroup(draft: number, group: GroupPlace): Promise<EditOutcome> {
+  return invoke<EditOutcome>(DISCARD_DRAFT_GROUP_COMMAND, { draft, group });
 }
 
 /** Writes the draft for another profile. */

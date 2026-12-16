@@ -2,7 +2,7 @@
 import type { ConversionKind } from "./ConversionKind";
 import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
-import type { GroupOccurrence } from "./GroupOccurrence";
+import type { GroupPlace } from "./GroupPlace";
 import type { GroupProblem } from "./GroupProblem";
 import type { PlaceAt } from "./PlaceAt";
 import type { ProfileKind } from "./ProfileKind";
@@ -46,11 +46,11 @@ conversion: ConversionKind,
  */
 slots: Array<DraftSlot>, 
 /**
- * The occurrences of repeatable groups that can be discarded whole,
- * each named by the occurrences around it and itself last: the last
- * one of its group, with nothing read in it.
+ * The groups that can be discarded whole: those the invoice does not
+ * need, and of one that repeats the last occurrence, unless it is the
+ * only one of a group every invoice needs.
  */
-discardable: Array<Array<GroupOccurrence>>, 
+discardable: Array<GroupPlace>, 
 /**
  * The places that are not shown and still hold what was read there: the
  * user removed them. Added again, such a place brings back what was

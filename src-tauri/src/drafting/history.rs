@@ -25,7 +25,7 @@ use std::sync::Arc;
 use doc2einvoice_model::{Entry, Occurrence};
 use doc2einvoice_validation::Profile;
 
-use super::edit::Slot;
+use super::edit::{GroupAt, Slot};
 use super::legal::TaxLawChoice;
 use super::session::Held;
 
@@ -46,9 +46,8 @@ pub enum Did {
     Restored(Slot),
     /// Places were added together: one field, or those a group begins with.
     Added(Vec<Slot>),
-    /// An occurrence of a repeatable group was discarded, the one named
-    /// last.
-    Discarded(Vec<Occurrence>),
+    /// A group was discarded whole.
+    Discarded(GroupAt),
     /// The draft was written for another profile.
     Standard,
     /// The draft was checked by another tax law.
@@ -68,6 +67,12 @@ struct PlaceState {
 }
 
 impl PlaceState {
+    /// Whether the place is shown for what it holds: a value, or that the
+    /// user added it.
+    fn stands(&self) -> bool {
+        self.added || !self.entries.is_empty()
+    }
+
     /// Whether both say the same of the place, wherever among the values of
     /// the other places its own stand: those move as others come and go.
     fn same_as(&self, other: &Self) -> bool {
@@ -150,12 +155,14 @@ impl Content {
         )
     }
 
-    /// The occurrences of repeatable groups something stands in, is set
-    /// aside in or is added in.
+    /// The occurrences of repeatable groups something stands in or is added
+    /// in. One with nothing but what is set aside is shown nowhere, and
+    /// counts for none.
     fn occurrences(&self) -> BTreeSet<Vec<Occurrence>> {
         self.places
-            .keys()
-            .flat_map(occurrences_of)
+            .iter()
+            .filter(|(_, state)| state.stands())
+            .flat_map(|(slot, _)| occurrences_of(slot))
             .map(<[Occurrence]>::to_vec)
             .collect()
     }
@@ -391,7 +398,8 @@ impl Standing {
     /// What stands in the draft held.
     fn of(held: &Held) -> Self {
         let mut standing = Self::default();
-        for slot in Content::of(held).places.into_keys() {
+        let places = Content::of(held).places.into_iter();
+        for (slot, _) in places.filter(|(_, state)| state.stands()) {
             for around in occurrences_of(&slot) {
                 *standing.filled.entry(around.to_vec()).or_default() += 1;
             }
@@ -410,7 +418,7 @@ impl Standing {
         let mut stands: BTreeMap<&Slot, bool> = BTreeMap::new();
         for step in going {
             for (slot, state) in &step.side(way).places {
-                stands.insert(slot, *state != PlaceState::default());
+                stands.insert(slot, state.stands());
             }
         }
         let mut filled: BTreeMap<&[Occurrence], usize> = BTreeMap::new();
@@ -798,12 +806,20 @@ mod tests {
     use doc2einvoice_validation::Profile;
 
     use super::{Content, Did, STEPS_LIMIT, StepId, recorded};
-    use crate::drafting::edit::{self, Change, EditError, Slot};
+    use crate::drafting::edit::{self, Change, EditError, GroupAt, Slot};
     use crate::drafting::legal::TaxLawChoice;
     use crate::drafting::session::Held;
 
     fn at(group: u16, index: usize) -> Occurrence {
         Occurrence { group, index }
+    }
+
+    /// An invoice line as a group to discard.
+    fn line_at(index: usize) -> GroupAt {
+        GroupAt {
+            group: bg::LINE,
+            within: vec![at(bg::LINE, index)],
+        }
     }
 
     fn slot(term: u16, within: &[Occurrence]) -> Slot {
@@ -938,8 +954,8 @@ mod tests {
         made(&mut held, outcome);
         let outcome = change(&mut held, &added[0], set("Second"));
         made(&mut held, outcome);
-        let outcome = recorded(&mut held, Did::Discarded(second_line.to_vec()), |held| {
-            edit::discard(held, &second_line)
+        let outcome = recorded(&mut held, Did::Discarded(line_at(1)), |held| {
+            edit::discard(held, &line_at(1))
         });
         made(&mut held, outcome);
         let outcome = recorded(&mut held, Did::Standard, |held| {
@@ -1373,7 +1389,6 @@ mod tests {
     /// the way back meets the draft as it was read, whatever was done.
     #[test]
     fn any_run_of_changes_leads_back_to_the_draft_as_it_was_read() {
-        let line = |index| [at(bg::LINE, index)];
         let places = places();
         for seed in 0..RUNS {
             let mut draw = drawn(seed);
@@ -1388,8 +1403,8 @@ mod tests {
                     1 => change(&mut held, place, Change::Remove),
                     2 => change(&mut held, place, Change::Restore),
                     3 => change(&mut held, place, Change::Add),
-                    4 => recorded(&mut held, Did::Discarded(line(1).to_vec()), |held| {
-                        edit::discard(held, &line(1))
+                    4 => recorded(&mut held, Did::Discarded(line_at(1)), |held| {
+                        edit::discard(held, &line_at(1))
                     }),
                     5 => {
                         undo(&mut held);

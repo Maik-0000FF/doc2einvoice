@@ -44,8 +44,8 @@ use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
 use crate::drafting::view::{
-    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
-    OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome, TaxLawChoiceView,
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, GroupPlace,
+    LockHolder, OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome, TaxLawChoiceView,
 };
 use crate::file;
 use crate::notices;
@@ -916,21 +916,16 @@ pub async fn redo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> E
     .await
 }
 
-/// Discards the occurrence of a repeatable group of the draft named: the one
-/// `within` names last, after the occurrences of the groups it stands in.
+/// Discards a group of the draft named whole.
 #[tauri::command]
-pub async fn discard_draft_occurrence(
-    app: AppHandle,
-    draft: u64,
-    within: Vec<GroupOccurrence>,
-) -> EditOutcome {
-    let within: Vec<_> = within.into_iter().map(Into::into).collect();
+pub async fn discard_draft_group(app: AppHandle, draft: u64, group: GroupPlace) -> EditOutcome {
+    let group = group.into();
     off_the_event_loop(
         move || {
-            drafting::discard_occurrence(
+            drafting::discard_group(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &within,
+                &group,
             )
         },
         EDIT_LOST,

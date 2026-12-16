@@ -17,6 +17,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
+import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -59,12 +60,12 @@ function occurrenceKey(occurrence: GroupOccurrence): string {
 }
 
 /**
- * The key of an occurrence of a group that repeats, named by the
- * occurrences around it and itself last: tells it from every other
- * occurrence of the draft. A place has a key of its own (`placeKey`).
+ * The key of a group of the draft, at the occurrence named where it repeats:
+ * tells it from every other group and occurrence. A place has a key of its
+ * own (`placeKey`).
  */
-export function occurrencesKey(within: readonly GroupOccurrence[]): string {
-  return within.map(occurrenceKey).join(KEY_SEPARATOR);
+export function groupKey({ group, within }: GroupPlace): string {
+  return [String(group), ...within.map(occurrenceKey)].join(KEY_SEPARATOR);
 }
 
 /** Tells the place apart from every other place of the draft. */

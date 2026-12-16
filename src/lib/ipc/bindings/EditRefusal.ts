@@ -8,7 +8,7 @@ export type EditRefusal = { "reason": "unknownTerm" } | { "reason": "misplaced" 
 /**
  * The most characters taken.
  */
-limit: number, } | { "reason": "nothingThere" } | { "reason": "nothingToRestore" } | { "reason": "notLast" } | { "reason": "readThere" } | { "reason": "invalid", 
+limit: number, } | { "reason": "nothingThere" } | { "reason": "nothingToRestore" } | { "reason": "notLast" } | { "reason": "stillDemanded" } | { "reason": "invalid", 
 /**
  * Why not.
  */
