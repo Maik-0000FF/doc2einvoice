@@ -14,23 +14,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     labelledBy,
     options,
     value = $bindable(),
-    disabled = false,
   }: {
     id?: string | undefined;
     /** The element that names the group. */
     labelledBy?: string | undefined;
     options: readonly { readonly value: Value; readonly label: string }[];
     value: Value;
-    /** The choice is kept, but cannot be changed, as while what it sets is off. */
-    disabled?: boolean;
   } = $props();
 
   let group = $state<HTMLElement>();
 
   function onkeydown(event: KeyboardEvent): void {
-    if (disabled) {
-      return;
-    }
     const at = options.findIndex((option) => option.value === value);
     const to = tabKey(event, at, options.length);
     const option = to === undefined ? undefined : options[to];
@@ -59,7 +53,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       role="radio"
       aria-checked={option.value === value}
       tabindex={option.value === value ? 0 : -1}
-      {disabled}
       onclick={() => {
         value = option.value;
       }}

@@ -267,7 +267,7 @@
   "draft.step.withMore": "{step} (mit {count} weiteren Änderungen)",
   "draft.undone": "Rückgängig gemacht: {step}",
   "draft.redone": "Wiederholt: {step}",
-  "toast.close": "Hinweis schließen",
+  "toast.close": "Benachrichtigung schließen",
   "draft.placeholder": "z. B. {example}",
   "field.help.label": "Hilfe zu {name}",
   "field.help.hint": "Zeigt, was in dieses Feld gehört.",

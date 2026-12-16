@@ -28,7 +28,6 @@ type Value = (typeof OPTIONS)[number]['value'];
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;
 let value = $state<Value>('system');
-let disabled = $state(false);
 
 const radios = (): HTMLElement[] => [...target.querySelectorAll<HTMLElement>('[role="radio"]')];
 const checked = (): string[] =>
@@ -44,7 +43,6 @@ function press(key: string, ctrlKey = false): void {
 
 beforeEach(() => {
   value = 'system';
-  disabled = false;
   target = document.createElement('div');
   document.body.append(target);
   component = mount(Segments<Value>, {
@@ -56,9 +54,6 @@ beforeEach(() => {
       },
       set value(next: Value) {
         value = next;
-      },
-      get disabled() {
-        return disabled;
       },
     },
   });
@@ -96,15 +91,6 @@ describe('Segments', () => {
     press(key);
     expect(value).toBe(to);
     expect(document.activeElement?.getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('keeps its choice while disabled, by click and by key', () => {
-    disabled = true;
-    flushSync();
-    radios()[2]?.click();
-    press('ArrowRight');
-    expect(value).toBe('system');
-    expect(checked()).toEqual(['System']);
   });
 
   it('leaves a key with Ctrl to the window', () => {

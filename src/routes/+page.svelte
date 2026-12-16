@@ -777,6 +777,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (shownTab !== noticedTab) {
       noticedTab = shownTab;
       dismissNotice();
+    }
+  });
+
+  // What is told for a moment goes with what it lies over: its button would
+  // change a draft out of sight, behind another tab or the start page.
+  let toldOver: number | undefined;
+  $effect(() => {
+    const over = startShown ? undefined : active?.id;
+    if (over !== toldOver) {
+      toldOver = over;
       toast.dismiss();
     }
   });
@@ -941,8 +951,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         />
       {/if}
       <!-- The tabs stay loaded under the start page and behind each other, so
-         that each looks as it was left when it is shown again; while nothing
-         is open, only the notes stand below. -->
+           that each looks as it was left when it is shown again; while nothing
+           is open, only the notes stand below. -->
       <main
         class="shell"
         {@attach scrollArea('y')}
@@ -991,7 +1001,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </div>
       </main>
       <!-- What is told for a moment lies over the work, between the ribbon and
-         the status bar; it covers that part without taking any room. -->
+           the status bar; it covers that part without taking any room. -->
       <ToastHost
         {say}
         visible={settings.shown.notificationsShown}

@@ -267,7 +267,7 @@
   "draft.step.withMore": "{step} (with {count} other changes)",
   "draft.undone": "Undone: {step}",
   "draft.redone": "Redone: {step}",
-  "toast.close": "Dismiss",
+  "toast.close": "Dismiss notification",
   "draft.placeholder": "e.g. {example}",
   "field.help.label": "Help on {name}",
   "field.help.hint": "Shows what belongs into this field.",

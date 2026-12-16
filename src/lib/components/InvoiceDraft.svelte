@@ -220,7 +220,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import DeleteQuestion from './DeleteQuestion.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
-  import { whenFocusLeft } from './base/focus.ts';
+  import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
   import Splitter from './base/Splitter.svelte';
@@ -964,7 +964,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const FORM_LEAST = '--form-pane-min-width';
   const SPLIT_GUTTER = '--split-gutter';
   /** What finds the part of the window that takes the focus when a control goes. */
-  const FOCUS_TARGET = '[data-focus-target]';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
   /** What finds a dialog that is open: it has the keys to itself. */
@@ -1085,11 +1084,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The splitter of the outline while it is drawn, which stands beside it.
   let outlineSplit = $state<{ hasFocus: () => boolean; focus: () => void } | null>();
 
-  /** Gives the focus to the part of the window that takes it when a control goes. */
-  function focusWindowPart(): void {
-    formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
-  }
-
   // The outline keeps or gives away the focus before it is taken from the
   // page, whatever takes it: the window too narrow, its switch or the
   // settings, or its moving to the other side, where it is drawn anew with
@@ -1118,7 +1112,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (now.shown) {
         outlineRefocus = { row: outlineView?.keyWithFocus(), splitter: onSplitter };
       } else {
-        focusWindowPart();
+        focusWindowPart(formPane);
       }
     });
   });
@@ -1141,7 +1135,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         if (refocus.splitter) {
           outlineSplit?.focus();
         } else if (outlineView?.focus(refocus.row) !== true) {
-          focusWindowPart();
+          focusWindowPart(formPane);
         }
       });
     });
@@ -1526,7 +1520,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     if (!focusFieldAt(formPane, place)) {
-      focusWindowPart();
+      focusWindowPart(formPane);
     }
   }
 
@@ -1578,12 +1572,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * named, with those resting on it, or the last one.
    */
   export function undo(step?: number): Promise<void> {
-    return goInHistory('undo', step);
+    return goInHistory('undo', step === undefined ? [] : [step]);
   }
 
   /** Does a change undone again and leads to what it concerns: the one named, or the last. */
   export function redo(step?: number): Promise<void> {
-    return goInHistory('redo', step);
+    return goInHistory('redo', step === undefined ? [] : [step]);
   }
 
   // What going back or on in the history sends, what it then says, and the
@@ -1609,25 +1603,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
-  // Takes back what the notice told, by its button. No further notice then:
-  // whoever used it has decided, and one offering the opposite each time
-  // would never end. What was done is still said to assistive technology.
-  //
-  // The changes are named, not taken as the next ones: others may have been
-  // made since. One that went along with another already is passed over.
-  async function takeBack(way: HistoryWay, steps: readonly number[]): Promise<void> {
-    for (const step of steps) {
-      if (shownNow()?.draft[way].some((each) => each.id === step) === true) {
-        await goInHistory(way, step, false);
-      }
-    }
-  }
-
   // Goes one step back or on in the history of the draft, says what was
   // undone or done again, and brings it into view: a change out of sight
   // would go unnoticed. Which change it was the core says: earlier changes
   // may still be on their way when it is asked, so that what the draft shown
   // names next may be another one by then, or none.
+  //
+  // Those chosen go together, as one answer of the core: the notice takes
+  // back all that went by naming it, as others may have been made since.
+  // Where another tab or the start page covers the draft by the time of the
+  // answer, it is only said: neither the notice nor the focus belongs there.
   //
   // | The change concerns                         | Shown                          |
   // | ------------------------------------------- | ------------------------------ |
@@ -1638,7 +1623,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | heading                        |
   // | an occurrence that went again               | the section around it          |
   // | the standard or the tax law                 | the ribbon shows the choice    |
-  async function goInHistory(way: HistoryWay, chosen?: number, notifies = true): Promise<void> {
+  async function goInHistory(
+    way: HistoryWay,
+    chosen: readonly number[],
+    notifies = true,
+  ): Promise<void> {
     const { send, said, back } = HISTORY[way];
     let moved: MovedView | undefined;
     let fieldsBefore: readonly string[] = [];
@@ -1658,6 +1647,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? -1
         : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
     const text = i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) });
+    if (covered) {
+      announce(text);
+      return;
+    }
     if (notifies) {
       const message: ToastMessage = {
         text,
@@ -1665,7 +1658,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
           label: i18n.t(back === 'undo' ? 'app.undo' : 'app.redo'),
           icon: APP_ACTIONS[back].button?.icon,
           run: () => {
-            void takeBack(back, [step.id, ...step.with]);
+            // No further notice then: whoever used it has decided, and one
+            // offering the opposite each time would never end.
+            void goInHistory(back, [step.id, ...step.with], false);
           },
         },
       };
@@ -1677,7 +1672,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (step.place !== null) {
       const there = await showField(placeKey(step.place.number, step.place.within));
       if (!there && !focusFieldAt(formPane, position)) {
-        focusWindowPart();
+        focusWindowPart(formPane);
       }
       return;
     }
@@ -2968,7 +2963,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <Tree
             bind:this={outlineView}
             label={i18n.t('draft.outline')}
-            onleave={focusWindowPart}
+            onleave={() => {
+              focusWindowPart(formPane);
+            }}
             rows={outlineTree}
             selected={outlineAt}
             shown={outlineAt}

@@ -497,7 +497,7 @@ impl<'a> Going<'a> {
             .map(|chosen| Listed {
                 step: self.steps[chosen],
                 with: self
-                    .with(chosen)
+                    .with(BTreeSet::from([chosen]))
                     .into_iter()
                     .filter(|at| *at != chosen)
                     .map(|at| self.steps[at].id)
@@ -506,7 +506,8 @@ impl<'a> Going<'a> {
             .collect()
     }
 
-    /// The positions of the steps that go where the one at `chosen` does.
+    /// The positions of the steps that go where those at `chosen` do. Before
+    /// and after them is meant of the last of them.
     ///
     /// | Another step                                     | Goes along             |
     /// |--------------------------------------------------|------------------------|
@@ -522,10 +523,11 @@ impl<'a> Going<'a> {
     /// | or closed it, as when the user emptied an        |                        |
     /// | occurrence                                       |                        |
     /// | any other                                        | no                     |
-    fn with(&self, chosen: usize) -> BTreeSet<usize> {
-        let mut going = self.resting_on(BTreeSet::from([chosen]));
+    fn with(&self, chosen: BTreeSet<usize>) -> BTreeSet<usize> {
+        let last = chosen.last().copied().unwrap_or_default();
+        let mut going = self.resting_on(chosen);
         loop {
-            let closing = self.closing_a_gap(chosen, &going);
+            let closing = self.closing_a_gap(last, &going);
             if closing.is_empty() {
                 return going;
             }
@@ -593,16 +595,29 @@ impl<'a> Going<'a> {
         .unwrap_or_default()
     }
 
-    /// The steps parted into those that go with the one chosen, or with the
+    /// The steps parted into those that go with the ones chosen, or with the
     /// next where none is, in the order they go in, and those left; and the
-    /// one chosen. None where the list has none of that name.
-    fn parted(&self, chosen: Option<StepId>) -> Option<Parted> {
-        let at = match chosen {
-            None => 0,
-            Some(id) => self.steps.iter().position(|step| step.id == id)?,
+    /// one asked for, the first of those chosen.
+    ///
+    /// | Chosen                                  | Parted                     |
+    /// |-----------------------------------------|----------------------------|
+    /// | none, the list has steps                | the next, with its own     |
+    /// | one or more of the list                 | all of them, with theirs   |
+    /// | some the list has not, or no longer     | the others alone           |
+    /// | only such                               | none                       |
+    /// | any, the list is empty                  | none                       |
+    /// | one twice                               | as once                    |
+    fn parted(&self, chosen: &[StepId]) -> Option<Parted> {
+        let at: Vec<usize> = if chosen.is_empty() {
+            vec![0]
+        } else {
+            let found = chosen
+                .iter()
+                .filter_map(|id| self.steps.iter().position(|step| step.id == *id));
+            found.collect()
         };
-        let chosen = Arc::clone(self.steps.get(at)?);
-        let with = self.with(at);
+        let chosen = Arc::clone(self.steps.get(*at.first()?)?);
+        let with = self.with(at.into_iter().collect());
         let part = |goes: bool| {
             let steps = self.steps.iter().enumerate();
             steps
@@ -667,8 +682,8 @@ pub fn recorded<Error>(
     Ok(())
 }
 
-/// Undoes a step that stands: the one named, or the newest where none is,
-/// with those resting on it. Returns the steps undone, the one asked for
+/// Undoes steps that stand: those named, or the newest where none is, with
+/// those resting on them. Returns the steps undone, the first one named
 /// last, or none where there was none: what the interface then says was
 /// undone is what was.
 ///
@@ -691,7 +706,7 @@ pub fn recorded<Error>(
 ///
 /// Undoing counts as a change of the draft: its revision goes on, as the
 /// answers of the core are told apart by it.
-pub fn undo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
+pub fn undo(held: &mut Held, chosen: &[StepId]) -> Vec<Arc<Step>> {
     let steps = held.history.done.iter().rev();
     let Some(parted) = Going::new(held, steps, Way::Back).parted(chosen) else {
         return Vec::new();
@@ -704,10 +719,10 @@ pub fn undo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
     parted.gone()
 }
 
-/// Does a step undone again: the one named, or the one undone last where
-/// none is, with those undone it rests on. Returns the steps done again, the
-/// one asked for last, or none where there was none.
-pub fn redo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
+/// Does steps undone again: those named, or the one undone last where none
+/// is, with those undone they rest on. Returns the steps done again, the
+/// first one named last, or none where there was none.
+pub fn redo(held: &mut Held, chosen: &[StepId]) -> Vec<Arc<Step>> {
     let steps = held.history.undone.iter().rev();
     let Some(parted) = Going::new(held, steps, Way::On).parted(chosen) else {
         return Vec::new();
@@ -835,11 +850,11 @@ mod tests {
     }
 
     fn undo(held: &mut Held) -> bool {
-        !super::undo(held, None).is_empty()
+        !super::undo(held, &[]).is_empty()
     }
 
     fn redo(held: &mut Held) -> bool {
-        !super::redo(held, None).is_empty()
+        !super::redo(held, &[]).is_empty()
     }
 
     /// The steps that can be undone, the newest first, each with those that
@@ -1046,7 +1061,7 @@ mod tests {
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
         let both = Content::of(&held);
-        assert!(!super::undo(&mut held, Some(0)).is_empty());
+        assert!(!super::undo(&mut held, &[0]).is_empty());
         let text = |held: &Held, term: u16| -> Vec<String> {
             held.draft
                 .entries
@@ -1058,9 +1073,9 @@ mod tests {
         assert_eq!(text(&held, bt::INVOICE_NUMBER), ["RE-1"]);
         assert_eq!(text(&held, bt::BUYER_NAME), ["Buyer"]);
         assert_eq!(redoable(&held), [(0, vec![])]);
-        assert!(super::undo(&mut held, Some(0)).is_empty());
-        assert!(super::redo(&mut held, Some(1)).is_empty());
-        assert!(!super::redo(&mut held, Some(0)).is_empty());
+        assert!(super::undo(&mut held, &[0]).is_empty());
+        assert!(super::redo(&mut held, &[1]).is_empty());
+        assert!(!super::redo(&mut held, &[0]).is_empty());
         assert!(both.same_as(&Content::of(&held)));
     }
 
@@ -1071,9 +1086,9 @@ mod tests {
         assert_eq!(add_line(&mut held, 1), Ok(()));
         assert_eq!(change(&mut held, &name, set("Second")), Ok(()));
         let whole = Content::of(&held);
-        assert!(!super::undo(&mut held, Some(0)).is_empty());
+        assert!(!super::undo(&mut held, &[0]).is_empty());
         assert_eq!(redoable(&held), [(0, vec![]), (1, vec![0])]);
-        assert!(!super::redo(&mut held, Some(1)).is_empty());
+        assert!(!super::redo(&mut held, &[1]).is_empty());
         assert!(whole.same_as(&Content::of(&held)));
         assert_eq!(undoable(&held).len(), 2);
     }
@@ -1113,11 +1128,11 @@ mod tests {
             ]
         );
         let whole = Content::of(&held);
-        assert_eq!(super::undo(&mut held, Some(1)).len(), 2);
+        assert_eq!(super::undo(&mut held, &[1]).len(), 2);
         assert!(lines_without_a_gap(&held));
         // Done again, the removal takes the quantity along in turn.
         assert_eq!(redoable(&held), [(1, vec![]), (2, vec![1])]);
-        assert_eq!(super::redo(&mut held, Some(2)).len(), 2);
+        assert_eq!(super::redo(&mut held, &[2]).len(), 2);
         assert!(whole.same_as(&Content::of(&held)));
     }
 
@@ -1138,6 +1153,43 @@ mod tests {
         assert_eq!(undoable(&held).first(), Some(&(6, vec![])));
         assert!(undo(&mut held));
         assert!(emptied.same_as(&Content::of(&held)));
+    }
+
+    // The table of Going::parted, row by row.
+    #[test]
+    fn steps_named_together_go_together() {
+        let mut held = held_by_its_quantity();
+        let before = Content::of(&held);
+        assert!(super::undo(&mut held, &[9999]).is_empty());
+        assert!(super::redo(&mut held, &[]).is_empty());
+        let gone = super::undo(&mut held, &[3, 9999, 2, 3]);
+        assert_eq!(gone.iter().map(|step| step.id).collect::<Vec<_>>(), [2, 3]);
+        let ids: Vec<StepId> = gone.iter().rev().map(|step| step.id).collect();
+        assert_eq!(super::redo(&mut held, &ids).len(), 2);
+        assert!(before.same_as(&Content::of(&held)));
+    }
+
+    /// What went together comes back by its names, all of it and in its
+    /// order, however much it was.
+    #[test]
+    fn all_that_went_along_comes_back_by_its_names() {
+        // More than the interface lists.
+        const LINES: usize = 130;
+        let mut held = held();
+        for index in 1..=LINES {
+            assert_eq!(add_line(&mut held, index), Ok(()));
+        }
+        let whole = Content::of(&held);
+        let gone = super::undo(&mut held, &[0]);
+        let ids: Vec<StepId> = gone.iter().rev().map(|step| step.id).collect();
+        assert_eq!(ids.len(), LINES);
+        let back = super::redo(&mut held, &ids);
+        assert_eq!(
+            (back.len(), back.last().map(|step| step.id)),
+            (LINES, Some(0))
+        );
+        assert!(whole.same_as(&Content::of(&held)));
+        assert!(held.history.done.iter().is_sorted_by_key(|step| step.id));
     }
 
     // The table of Content::same_as, row by row.
@@ -1261,7 +1313,7 @@ mod tests {
                     3 | 4 => {
                         let ids = undoable(&held);
                         if let Some((id, _)) = ids.get(draw(ids.len())) {
-                            assert!(!super::undo(&mut held, Some(*id)).is_empty());
+                            assert!(!super::undo(&mut held, &[*id]).is_empty());
                         }
                         assert!(lines_without_a_gap(&held), "run {seed}, change {count}");
                         Ok(())
@@ -1269,7 +1321,7 @@ mod tests {
                     5 => {
                         let ids = redoable(&held);
                         if let Some((id, _)) = ids.get(draw(ids.len())) {
-                            assert!(!super::redo(&mut held, Some(*id)).is_empty());
+                            assert!(!super::redo(&mut held, &[*id]).is_empty());
                         }
                         assert!(lines_without_a_gap(&held), "run {seed}, change {count}");
                         Ok(())
@@ -1312,7 +1364,7 @@ mod tests {
                 assert_eq!(change(&mut held, &name, set("Item")), Ok(()));
             }
             let id = undoable(&held)[chosen].0;
-            assert!(!super::undo(&mut held, Some(id)).is_empty());
+            assert!(!super::undo(&mut held, &[id]).is_empty());
             assert!(lines_without_a_gap(&held), "step {id}");
         }
     }

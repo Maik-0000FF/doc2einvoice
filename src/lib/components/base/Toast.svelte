@@ -23,6 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | its button pressed                    | over, then done: what is done may |
   // |                                       | tell something in its place       |
   // | the cross pressed, Escape in it       | over                              |
+  // | `duration` changes while it stands    | its time and its ring stay those  |
+  // |                                       | it was drawn with                 |
   // | another one takes its place           | drawn anew by its owner, with its |
   // |                                       | whole time (`{#key}`)             |
   import X from '@lucide/svelte/icons/x';
@@ -55,10 +57,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let focused = $state(false);
   const held = $derived(pointed || focused);
 
-  // The time left, counted only while nothing holds the notice. `duration`
-  // is read once on purpose: a notice drawn keeps its time.
+  // Read once on purpose: a notice drawn keeps its time, and its ring runs
+  // with it.
   // svelte-ignore state_referenced_locally
-  let left = duration;
+  const time = duration;
+  // The time left, counted only while nothing holds the notice.
+  let left = time;
 
   $effect(() => {
     if (held || left === undefined) {
@@ -79,7 +83,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   class="toast"
   class:toast--held={held}
-  style:--toast-time={duration === undefined ? undefined : `${String(duration)}ms`}
+  style:--toast-time={time === undefined ? undefined : `${String(time)}ms`}
   onpointerenter={() => {
     pointed = true;
   }}
@@ -115,7 +119,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {action.label}
   </Button>
   <span class="toast__close">
-    {#if duration !== undefined}
+    {#if time !== undefined}
       <svg class="toast__ring" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="11" pathLength="1" />
       </svg>

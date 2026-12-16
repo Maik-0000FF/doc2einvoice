@@ -24,6 +24,8 @@
 // | the same, Cancel                              | the window stays open             |
 // | Ctrl+Tab, Ctrl+Shift+Tab                      | the next tab, the one before,     |
 // |                                               | round                             |
+// | a notification over a draft, another tab      | the notification gone, also back  |
+// | or the start page shown                       | on the draft                      |
 // | a tab scrolled, another shown and this one    | it stands where it was scrolled   |
 // | again                                         | to                                |
 
@@ -45,6 +47,7 @@ import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus, SUBMENU_DELAY_TOKEN } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { ANNOUNCER_CLASS, announced } from '#lib/components/base/announce.ts';
+import { toast } from '#lib/components/base/toast.svelte.ts';
 import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
@@ -376,6 +379,32 @@ describe('the window and its tabs', () => {
 });
 
 describe('the question before a draft is closed', () => {
+  it('takes a notification away with the draft it lies over', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'a.pdf', false) });
+    toOpen.push({ kind: 'drafted', draft: draftOf(2, 'b.pdf', false) });
+    await openDraft();
+    await openDraft();
+    const card = (): Element | null => document.querySelector('.toast');
+    const tell = async (): Promise<void> => {
+      toast.tell({ text: 'Undone', action: { label: 'Redo', run: () => undefined } });
+      await settled();
+      expect(card()).not.toBeNull();
+    };
+    await tell();
+    await userEvent.click(tabNamed('a.pdf'));
+    await settled();
+    expect(card()).toBeNull();
+
+    await tell();
+    await userEvent.click(page.getByRole('button', { name: i18n.t('app.startPage') }).first());
+    await settled();
+    expect(document.querySelector('.shell--hidden')).not.toBeNull();
+    expect(card()).toBeNull();
+    await userEvent.click(tabNamed('a.pdf'));
+    await settled();
+    expect(card()).toBeNull();
+  });
+
   it('closes an unchanged draft without a question', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();

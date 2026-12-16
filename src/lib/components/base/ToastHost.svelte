@@ -7,13 +7,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the part it covers, at the place and for the time chosen in the settings.
   // It is drawn once, by the window; nothing else draws a notice of this kind.
   // Where the user wants none, what is told is read aloud alone.
+  //
+  // A notice that goes while it holds the focus gives it back, whatever took
+  // it away (closed, used, replaced, another tab shown):
+  //
+  // | The focus came to it from           | It goes                          |
+  // | ----------------------------------- | -------------------------------- |
+  // | a control still there and seen      | back to that                     |
+  // | one gone or hidden since, or nothing | to the part of the window that  |
+  // |                                     | takes it when a control goes     |
+  // | the notice does not hold it         | it stays where it is             |
+  import { untrack } from 'svelte';
+
   import { MILLISECONDS_PER_SECOND } from '#lib/i18n/format.ts';
   import type { NotificationPlace } from '#lib/ipc/bindings/NotificationPlace.ts';
 
   import type { Say } from './actions.ts';
+  import { focusWindowPart } from './focus.ts';
 
   import Toast from './Toast.svelte';
-  import { toast } from './toast.svelte.ts';
+  import { toast, type ToastMessage } from './toast.svelte.ts';
 
   /** Where along a line something stands, as a grid names it. */
   type Edge = 'start' | 'center' | 'end';
@@ -47,6 +60,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   };
   const at = $derived(PLACES[place]);
 
+  const message = $derived(visible ? toast.shown : undefined);
+
+  let host = $state<HTMLElement | null>();
+  // What held the focus before it came into the notice.
+  let origin: HTMLElement | undefined;
+
+  // Before the notice is taken from the page: gone with it, the focus would
+  // be on nothing.
+  let drawn: ToastMessage | undefined;
+  $effect.pre(() => {
+    const next = message;
+    untrack(() => {
+      const goes = drawn !== next;
+      drawn = next;
+      if (!goes || host?.contains(document.activeElement) !== true) {
+        return;
+      }
+      const before = origin;
+      origin = undefined;
+      before?.focus({ preventScroll: true });
+      if (before === undefined || document.activeElement !== before) {
+        focusWindowPart();
+      }
+    });
+  });
+
   // One told while none is wanted is over at once, so that it does not come
   // up once they are.
   $effect(() => {
@@ -56,9 +95,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
-{#if visible && toast.shown !== undefined}
-  {@const message = toast.shown}
-  <div class="toast-host" style:align-items={at[0]} style:justify-items={at[1]}>
+{#if message !== undefined}
+  <!-- The focus coming back with the window comes from nothing: what it came
+       from before still holds. -->
+  <div
+    bind:this={host}
+    class="toast-host"
+    style:align-items={at[0]}
+    style:justify-items={at[1]}
+    onfocusin={({ relatedTarget }) => {
+      if (relatedTarget instanceof HTMLElement && host?.contains(relatedTarget) !== true) {
+        origin = relatedTarget;
+      }
+    }}
+  >
     <!-- Each is drawn anew, with its whole time. -->
     {#key message}
       <Toast

@@ -882,15 +882,16 @@ pub async fn add_draft_places(app: AppHandle, draft: u64, places: Vec<PlaceAt>) 
     .await
 }
 
-/// Undoes a change of the draft named: the one `step` names, or the last.
+/// Undoes changes of the draft named: those `steps` names, or the last where
+/// it names none.
 #[tauri::command]
-pub async fn undo_draft_change(app: AppHandle, draft: u64, step: Option<u64>) -> EditOutcome {
+pub async fn undo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
     off_the_event_loop(
         move || {
             drafting::undo_change(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                step,
+                &steps,
             )
         },
         EDIT_LOST,
@@ -898,16 +899,16 @@ pub async fn undo_draft_change(app: AppHandle, draft: u64, step: Option<u64>) ->
     .await
 }
 
-/// Does a change of the draft named again that was undone: the one `step`
-/// names, or the one undone last.
+/// Does changes of the draft named again that were undone: those `steps`
+/// names, or the one undone last where it names none.
 #[tauri::command]
-pub async fn redo_draft_change(app: AppHandle, draft: u64, step: Option<u64>) -> EditOutcome {
+pub async fn redo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
     off_the_event_loop(
         move || {
             drafting::redo_change(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                step,
+                &steps,
             )
         },
         EDIT_LOST,
