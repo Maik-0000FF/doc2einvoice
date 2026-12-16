@@ -87,6 +87,7 @@ import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
@@ -2654,6 +2655,11 @@ describe('InvoiceDraft and what the tax law asks for', () => {
 // |                                          | focus                              |
 // | an occurrence deleted, there again       | its heading has the focus          |
 // | nothing left to undo                     | the focus stays, nothing said      |
+// | none, though the draft changed meanwhile | the same: the core says what it    |
+// |                                          | undid, not what the draft names    |
+// | of a field with a text refused in it     | the text and what was said of it   |
+// |                                          | gone, the value of the core shown  |
+// | of another field than the one typed in   | what is typed stays                |
 describe('InvoiceDraft and undoing', () => {
   const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1 };
   const item = (index: number): DraftSlot => ({
@@ -2665,6 +2671,12 @@ describe('InvoiceDraft and undoing', () => {
     read: null,
   });
   const total: DraftSlot = { ...TOTAL, path: [], entries: READ_NUMBER.entries };
+
+  /** A change as the core tells that it undid it. */
+  const movedOf = (undone: StepView): MovedView => ({
+    step: undone,
+    places: undone.place === null ? [] : [undone.place],
+  });
 
   /** The draft as it is drawn, then as the core answers the undoing. */
   async function undoing(
@@ -2684,6 +2696,7 @@ describe('InvoiceDraft and undoing', () => {
       changed = {
         kind: 'changed',
         draft: { ...now.draft, revision: undone === null ? 0 : 1, redo: undone },
+        ...(undone === null ? {} : { moved: movedOf(undone) }),
       };
     }
     await component?.undo();
@@ -2727,7 +2740,11 @@ describe('InvoiceDraft and undoing', () => {
     await readNext();
     const now = drafted(111, 1, [READ_NUMBER]);
     if (now.kind === 'drafted') {
-      changed = { kind: 'changed', draft: { ...now.draft, revision: 1, redo: undone } };
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1, redo: undone },
+        moved: movedOf(undone),
+      };
     }
     await component?.undo();
     flushSync();
@@ -2743,6 +2760,91 @@ describe('InvoiceDraft and undoing', () => {
   it('leaves the focus where nothing was undone', async () => {
     await undoing([READ_NUMBER, total], [READ_NUMBER, total], null);
     expect(marked()).toBeUndefined();
+  });
+
+  it('says nothing where the core undid nothing, though the draft changed meanwhile', async () => {
+    const other = step({ term: 'BT-112', place: { number: 2, within: [] } });
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(113, 1, [READ_NUMBER, total]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const now = drafted(113, 1, [READ_NUMBER, total]);
+    if (now.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, undo: other } };
+    }
+    await component?.undo();
+    flushSync();
+    expect(marked()).toBeUndefined();
+  });
+
+  /** Types a day that is none into the date and leaves it. */
+  async function typeRefused(): Promise<HTMLInputElement> {
+    const date = target.querySelector<HTMLInputElement>('[data-field="2"] input[data-field-value]');
+    if (date === null) {
+      throw new Error('no date');
+    }
+    date.focus();
+    date.value = '99.99.2026';
+    date.dispatchEvent(new Event('input', { bubbles: true }));
+    date.blur();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
+    return date;
+  }
+  const date: DraftSlot = {
+    ...total,
+    term: { identifier: 'BT-2', dataType: 'date' },
+    entries: READ_NUMBER.entries.map((entry) => ({ ...entry, text: '2026-11-21' })),
+  };
+  const shownDate = (): string | undefined =>
+    target.querySelector<HTMLInputElement>('[data-field="2"] input[data-field-value]')?.value;
+
+  it('drops a text refused in the field whose change it undid', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(114, 1, [READ_NUMBER, date]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const before = shownDate();
+    await typeRefused();
+    const undone = step({ term: 'BT-2', place: { number: 2, within: [] } });
+    const now = drafted(114, 1, [READ_NUMBER, date]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1 },
+        moved: movedOf(undone),
+      };
+    }
+    await component?.undo();
+    flushSync();
+    expect(shownDate()).toBe(before);
+    expect(target.querySelector('[data-field="2"] [role="alert"]')).toBeNull();
+    expect(marked()).toBe('2');
+  });
+
+  it('keeps a text refused in another field than the one whose change it undid', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(115, 1, [READ_NUMBER, date]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    await typeRefused();
+    const undone = step({ term: 'BT-1', place: { number: 1, within: [] } });
+    const now = drafted(115, 1, [READ_NUMBER, date]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1 },
+        moved: movedOf(undone),
+      };
+    }
+    await component?.undo();
+    flushSync();
+    expect(shownDate()).toBe('99.99.2026');
+    expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
   });
 
   it('names the change undone and done again next', async () => {

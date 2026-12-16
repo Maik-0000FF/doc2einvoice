@@ -1188,6 +1188,29 @@ pub enum SaveFailure {
     Internal,
 }
 
+/// A change that was undone or done again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MovedView {
+    /// The change, by name.
+    pub step: StepView,
+    /// Every place it changed: what is typed there and not taken stands for
+    /// a value that is another one now.
+    pub places: Vec<PlaceAt>,
+}
+
+impl MovedView {
+    /// A step that was undone or done again, as the interface is told of it.
+    #[must_use]
+    pub fn of(step: &Step) -> Self {
+        Self {
+            step: StepView::of(step),
+            places: step.places().map(PlaceAt::of).collect(),
+        }
+    }
+}
+
 /// How a change of a draft ended.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -1198,6 +1221,12 @@ pub enum EditOutcome {
     Changed {
         /// The draft after the change.
         draft: Box<InvoiceDraft>,
+        /// The change undone or done again, where that was asked and there
+        /// was one. The interface asks while earlier changes may still be on
+        /// their way, so that only the core knows which it was.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        moved: Option<MovedView>,
     },
     /// The change was not made.
     Refused {

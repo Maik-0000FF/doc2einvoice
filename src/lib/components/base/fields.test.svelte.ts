@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   FIELD_VALUE_ATTRIBUTE,
   keepsUndo,
+  RETYPING_ATTRIBUTE,
   TYPING_ATTRIBUTE,
   fieldPosition,
   focusFieldAt,
@@ -158,14 +159,21 @@ describe('keepsUndo', () => {
   const value = { type: 'text', [FIELD_VALUE_ATTRIBUTE]: '' };
 
   it.each([
-    ['a value typed in', element('input', { ...value, [TYPING_ATTRIBUTE]: '' }), true],
-    ['a value as it is shown', element('input', value), false],
-    ['a search', element('input', { type: 'search' }), true],
-    ['another text field', element('input', { type: 'text' }), true],
-    ['a button', element('button'), false],
-    ['nothing', null, false],
-  ] as const)('%s', (_case, focused, own) => {
-    expect(keepsUndo(focused)).toBe(own);
+    ['a value typed in', element('input', { ...value, [TYPING_ATTRIBUTE]: '' }), true, true],
+    [
+      'typing all taken back',
+      element('input', { ...value, [RETYPING_ATTRIBUTE]: '' }),
+      false,
+      true,
+    ],
+    ['a value as it is shown', element('input', value), false, false],
+    ['a search', element('input', { type: 'search' }), true, true],
+    ['another text field', element('input', { type: 'text' }), true, true],
+    ['a button', element('button'), false, false],
+    ['nothing', null, false, false],
+  ] as const)('%s', (_case, focused, undoes, redoes) => {
+    expect(keepsUndo(focused, 'undo')).toBe(undoes);
+    expect(keepsUndo(focused, 'redo')).toBe(redoes);
   });
 });
 

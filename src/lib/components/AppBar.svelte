@@ -30,7 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type RibbonMenus,
     ribbonMenuOfKey,
     tabOfMenu,
-    undoesOrRedoes,
+    undoWayOfKey,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
@@ -205,8 +205,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // Undoing: the field typed in takes back its typing itself, a dialog
     // keeps its keys, and else the window has the key, also where nothing is
     // left to undo.
-    if (undoesOrRedoes(event) && !dialogOpen) {
-      if (keepsUndo(event.target)) {
+    const way = undoWayOfKey(event);
+    if (way !== undefined && !dialogOpen) {
+      if (keepsUndo(event.target, way)) {
         return;
       }
       event.preventDefault();

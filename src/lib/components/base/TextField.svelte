@@ -116,7 +116,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Say } from './actions.ts';
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
-  import { FIELD_VALUE_ATTRIBUTE, NO_SYSTEM_TEXT_HELP, TYPING_ATTRIBUTE } from './fields.ts';
+  import {
+    FIELD_VALUE_ATTRIBUTE,
+    NO_SYSTEM_TEXT_HELP,
+    RETYPING_ATTRIBUTE,
+    TYPING_ATTRIBUTE,
+  } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
@@ -227,6 +232,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // shown as `1.234,50` and typed again as `1.234,50` is no change.
   const shownValue = $derived(show(value));
 
+  /** How the web view names typing it took back, and typing it did again. */
+  const TAKEN_BACK = 'historyUndo';
+  const TYPED_AGAIN = 'historyRedo';
+
   const listId = $props.id();
   // The list of suggestions is open, and which row of it is marked.
   let listOpen = $state(false);
@@ -254,6 +263,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     moveOn: (() => boolean) | undefined;
   }>();
   let reports = 0;
+  // Whether the web view can do typing again that was taken back in the field:
+  // it ends with the next thing typed, and once the field shows its value.
+  let retyping = $state(false);
   // Whether the field holds typing that is not sent: undoing takes that back
   // first. Typed back to what it shows or sent, it holds none.
   const holdsTyping = $derived(
@@ -276,6 +288,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function showValue(): void {
     text = shownValue;
     typed = false;
+    retyping = false;
   }
 
   // The report the field waits for, where it is still this one and the
@@ -311,6 +324,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // about to give way to the text sent, so typing it back is a change.
     if (waiting === undefined && text === shownValue) {
       typed = false;
+      retyping = false;
       onrevert?.('unchanged');
       moveOnFrom(moveOn);
       return;
@@ -447,7 +461,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? undefined
       : `var(--icon-size-${FIELD_MARK_SIZE})`}
     data-control="field"
-    {...{ [FIELD_VALUE_ATTRIBUTE]: '', [TYPING_ATTRIBUTE]: holdsTyping ? '' : undefined }}
+    {...{
+      [FIELD_VALUE_ATTRIBUTE]: '',
+      [TYPING_ATTRIBUTE]: holdsTyping ? '' : undefined,
+      [RETYPING_ATTRIBUTE]: retyping ? '' : undefined,
+    }}
     type="text"
     {id}
     role={suggestions === undefined ? undefined : 'combobox'}
@@ -467,6 +485,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     oninput={(event) => {
       text = event.currentTarget.value;
       typed = true;
+      const inputType = event instanceof InputEvent ? event.inputType : undefined;
+      retyping = inputType === TAKEN_BACK || (retyping && inputType === TYPED_AGAIN);
       // Only what stands in the field counts: typed back to the text sent,
       // it is as if nothing was typed since, as after Escape.
       if (waiting !== undefined) {

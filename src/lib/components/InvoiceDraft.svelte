@@ -170,6 +170,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+  import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
   import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -219,6 +220,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
   import {
+    fieldMarks,
     fieldPosition,
     focusFieldAt,
     focusMarkedField,
@@ -770,6 +772,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taxLawChosen.forget();
     worksIn = undefined;
     asked = undefined;
+    redrawn.clear();
     schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
@@ -1572,17 +1575,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return goInHistory('redo');
   }
 
-  // What going back or on in the history sends, what it then says, and
-  // where the draft names the change it was done with: one undone is the
-  // next to be done again, and the other way round.
+  // What going back or on in the history sends, and what it then says.
   const HISTORY = {
-    undo: { send: undoDraftChange, said: 'draft.undone', done: 'redo' },
-    redo: { send: redoDraftChange, said: 'draft.redone', done: 'undo' },
+    undo: { send: undoDraftChange, said: 'draft.undone' },
+    redo: { send: redoDraftChange, said: 'draft.redone' },
   } as const;
 
   // Goes one step back or on in the history of the draft, says what was
   // undone or done again, and brings it into view: a change out of sight
-  // would go unnoticed.
+  // would go unnoticed. Which change it was the core says: earlier changes
+  // may still be on their way when it is asked, so that what the draft shown
+  // names next may be another one by then, or none.
   //
   // | The change concerns                         | Shown                          |
   // | ------------------------------------------- | ------------------------------ |
@@ -1594,25 +1597,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | an occurrence that went again               | the section around it          |
   // | the standard or the tax law                 | the ribbon shows the choice    |
   async function goInHistory(way: keyof typeof HISTORY): Promise<void> {
-    const { send, said, done } = HISTORY[way];
-    const place = draft?.[way]?.place;
-    const position =
-      place === null || place === undefined
-        ? -1
-        : fieldPosition(formPane, placeKey(place.number, place.within));
-    const before = shown?.draft.revision;
-    const took = await change(WHOLE_DRAFT, send);
-    const now = shownNow()?.draft;
-    const step = now?.[done];
-    if (
-      !took ||
-      now === undefined ||
-      now.revision === before ||
-      step === null ||
-      step === undefined
-    ) {
+    const { send, said } = HISTORY[way];
+    let moved: MovedView | undefined;
+    let fieldsBefore: readonly string[] = [];
+    const took = await change(WHOLE_DRAFT, async (draftId) => {
+      const outcome = await send(draftId);
+      moved = outcome.kind === 'changed' ? outcome.moved : undefined;
+      fieldsBefore = fieldMarks(formPane);
+      return outcome;
+    });
+    if (!took || moved === undefined) {
       return;
     }
+    const { step, places } = moved;
+    forgetTyping(places.map((place) => placeKey(place.number, place.within)));
+    const position =
+      step.place === null
+        ? -1
+        : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
     announce(i18n.t(said, { step: stepName(step) }));
     if (step.place !== null) {
       const there = await showField(placeKey(step.place.number, step.place.within));
@@ -1626,6 +1628,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       filter = NO_FILTER;
       await tick();
       await showSection(section);
+    }
+  }
+
+  // How often the typing in the field of a place was dropped, by its key: the
+  // field is drawn anew then, from the value of the core.
+  const redrawn = new SvelteMap<string, number>();
+
+  // Drops what is typed at places and not taken, with what was said of it, and
+  // a scheme chosen there and not sent: it was meant for a value that is
+  // another one now, and left standing would hide it.
+  function forgetTyping(keys: readonly string[]): void {
+    for (const key of keys) {
+      schemesChosen.delete(key);
+      redrawn.set(key, (redrawn.get(key) ?? 0) + 1);
+      if (shown !== undefined) {
+        shown = withoutProblem(shown, key);
+      }
     }
   }
 
@@ -2535,7 +2554,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 {#snippet textControl(slot: DraftSlot, id: string)}
-  {#key notationKey}
+  {#key `${notationKey} ${String(redrawn.get(keyOf(slot)) ?? 0)}`}
     <TextField
       {say}
       {id}

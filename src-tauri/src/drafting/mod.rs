@@ -43,15 +43,15 @@ use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
 use self::edit::{Change, EditError, Slot};
-use self::history::{Did, recorded};
+use self::history::{Did, Step, recorded};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
 use self::session::{DraftSession, Held, Reserved};
 use self::text::PageText;
 use self::view::{
-    DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, SaveFailure,
-    SaveOutcome,
+    DraftOutcome, DraftPage, DraftRefusal, EditOutcome, EditRefusal, InvoiceDraft, MovedView,
+    SaveFailure, SaveOutcome,
 };
 use crate::documents::DocumentId;
 use crate::file;
@@ -159,13 +159,16 @@ pub fn redo_change(session: &DraftSession, id: DocumentId) -> EditOutcome {
 fn moved(
     session: &DraftSession,
     id: DocumentId,
-    go: impl FnOnce(&mut Held) -> bool,
+    go: impl FnOnce(&mut Held) -> Option<Arc<Step>>,
 ) -> EditOutcome {
     let changed = session.change(id, |held| {
-        let _moved = go(held);
-        Ok(held.clone())
+        let step = go(held);
+        (step, held.clone())
     });
-    answered(id, changed)
+    changed.map_or(EditOutcome::Closed, |(step, held)| EditOutcome::Changed {
+        draft: Box::new(described(id, &held)),
+        moved: step.map(|step| MovedView::of(&step)),
+    })
 }
 
 /// Makes a change of the draft named, if that draft is held, as one step of
@@ -202,6 +205,7 @@ fn answered(id: DocumentId, changed: Option<Result<Held, EditError>>) -> EditOut
     match changed {
         Some(Ok(held)) => EditOutcome::Changed {
             draft: Box::new(described(id, &held)),
+            moved: None,
         },
         Some(Err(error)) => EditOutcome::Refused {
             refusal: error.into(),
@@ -601,7 +605,7 @@ mod tests {
     /// The revision a change answers with, if it was made.
     fn revision_of(outcome: &EditOutcome) -> Option<u64> {
         match outcome {
-            EditOutcome::Changed { draft } => Some(draft.revision),
+            EditOutcome::Changed { draft, .. } => Some(draft.revision),
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         }
     }
@@ -819,7 +823,7 @@ mod tests {
         let session = DraftSession::default();
         let id = drafted_id(&session, &path);
         let profile_of = |outcome: &EditOutcome| match outcome {
-            EditOutcome::Changed { draft } => Some((draft.revision, draft.profile)),
+            EditOutcome::Changed { draft, .. } => Some((draft.revision, draft.profile)),
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         };
 
@@ -844,7 +848,7 @@ mod tests {
         let session = DraftSession::default();
         let id = drafted_id(&session, &path);
         let revision_of = |outcome: &EditOutcome| match outcome {
-            EditOutcome::Changed { draft } => Some(draft.revision),
+            EditOutcome::Changed { draft, .. } => Some(draft.revision),
             EditOutcome::Refused { .. } | EditOutcome::Closed => None,
         };
 
@@ -974,13 +978,13 @@ mod tests {
         assert_eq!(unsaved(&session, id), Some(false));
         let _saved = save_draft(&session, id, &directory.path().join("invoice.d2e"));
         let changed = change_value(&session, id, &number(), set("RE-2"));
-        assert!(matches!(changed, EditOutcome::Changed { draft } if draft.unsaved));
+        assert!(matches!(changed, EditOutcome::Changed { draft, .. } if draft.unsaved));
         Ok(())
     }
 
     /// The draft a change answered.
     fn changed(outcome: EditOutcome) -> InvoiceDraft {
-        let EditOutcome::Changed { draft } = outcome else {
+        let EditOutcome::Changed { draft, .. } = outcome else {
             unreachable!("the draft is held and the change is made")
         };
         *draft
@@ -1050,6 +1054,30 @@ mod tests {
         );
         assert!(matches!(refused, EditOutcome::Refused { .. }));
         assert_eq!(added_in(&changed(redo_change(&session, id))), places.len());
+        Ok(())
+    }
+
+    /// What was undone is told by the core, with every place it changed; where
+    /// there was nothing, it says nothing, as after a new value took the
+    /// place of what could be done again.
+    #[test]
+    fn the_core_tells_which_change_it_undid_if_any() -> io::Result<()> {
+        let directory = TempDir::new()?;
+        let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
+        let session = DraftSession::default();
+        let id = drafted_id(&session, &pdf);
+        let moved = |outcome: EditOutcome| match outcome {
+            EditOutcome::Changed { moved, .. } => {
+                moved.map(|moved| (moved.step.kind, moved.places.len()))
+            }
+            EditOutcome::Refused { .. } | EditOutcome::Closed => None,
+        };
+        assert_eq!(moved(undo_change(&session, id)), None);
+        let set_one = change_value(&session, id, &number(), set("RE-2"));
+        assert_eq!(moved(set_one), None);
+        assert_eq!(moved(undo_change(&session, id)), Some((StepKind::Set, 1)));
+        let _set = change_value(&session, id, &number(), set("RE-3"));
+        assert_eq!(moved(redo_change(&session, id)), None);
         Ok(())
     }
 

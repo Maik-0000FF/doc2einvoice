@@ -38,6 +38,7 @@ import {
   type KeyPress,
   MAC_OS,
 } from '#lib/components/base/actions.ts';
+import type { UndoWay } from '#lib/components/base/fields.ts';
 import type { MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
@@ -528,17 +529,15 @@ export function canStart(state: AppActionState): boolean {
   return state.available && !state.running;
 }
 
-/** The actions whose keys a text field has for itself while it is typed in. */
-const TYPING_ACTIONS: readonly AppAction[] = ['undo', 'redo'];
-
 /**
- * Whether a key is one that undoes or does again, whatever can be done right
- * now: where no text field has it for itself, the window takes it, so that
- * the web view never brings back text of its own into a field.
+ * Whether a key undoes or does again, and which, whatever can be done right
+ * now; none for any other key. Where no text field has it for itself, the
+ * window takes it, so that the web view never brings back text of its own
+ * into a field.
  */
-export function undoesOrRedoes(pressed: KeyPress): boolean {
+export function undoWayOfKey(pressed: KeyPress): UndoWay | undefined {
   const action = actionOfKey(APP_ACTIONS, pressed);
-  return action !== undefined && TYPING_ACTIONS.includes(action);
+  return action === 'undo' || action === 'redo' ? action : undefined;
 }
 
 /**

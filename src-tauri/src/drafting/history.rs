@@ -168,6 +168,11 @@ pub struct Step {
 }
 
 impl Step {
+    /// The places it changed, in their order.
+    pub fn places(&self) -> impl Iterator<Item = &Slot> {
+        self.before.places.iter().map(|(slot, _)| slot)
+    }
+
     /// The step that led from one content to another.
     fn between(did: Did, before: &Content, after: &Content) -> Self {
         let changed: Vec<&Slot> = before.changed_places(after).collect();
@@ -250,13 +255,14 @@ pub fn recorded<Error>(
     Ok(())
 }
 
-/// Undoes the newest step that stands. Returns whether there was one.
+/// Undoes the newest step that stands. Returns it, or nothing where there is
+/// none: what the interface then says was undone is what was.
 ///
 /// | The draft                                  | Afterwards                      |
 /// |--------------------------------------------|---------------------------------|
 /// | changed by one step or more                | as before the newest, which can |
 /// |                                            | be done again                   |
-/// | not changed, or every step undone          | as it was: false                |
+/// | not changed, or every step undone          | as it was: none                 |
 /// | a place the step added                     | gone with its value             |
 /// | an occurrence the step discarded           | there with all it held          |
 /// | a tax law of the file this version does    | named again as the one chosen   |
@@ -264,23 +270,20 @@ pub fn recorded<Error>(
 ///
 /// Undoing counts as a change of the draft: its revision goes on, as the
 /// answers of the core are told apart by it.
-pub fn undo(held: &mut Held) -> bool {
-    let Some(step) = held.history.done.pop_back() else {
-        return false;
-    };
+pub fn undo(held: &mut Held) -> Option<Arc<Step>> {
+    let step = held.history.done.pop_back()?;
     put(held, &step.before);
-    held.history.undone.push(step);
-    true
+    held.history.undone.push(Arc::clone(&step));
+    Some(step)
 }
 
-/// Does the step undone last again. Returns whether there was one.
-pub fn redo(held: &mut Held) -> bool {
-    let Some(step) = held.history.undone.pop() else {
-        return false;
-    };
+/// Does the step undone last again. Returns it, or nothing where there is
+/// none.
+pub fn redo(held: &mut Held) -> Option<Arc<Step>> {
+    let step = held.history.undone.pop()?;
     put(held, &step.after);
-    held.history.done.push_back(step);
-    true
+    held.history.done.push_back(Arc::clone(&step));
+    Some(step)
 }
 
 /// Puts one side of a step into the draft: its places hold what they held
@@ -345,7 +348,7 @@ mod tests {
     use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, Scheme, bg, bt};
     use doc2einvoice_validation::Profile;
 
-    use super::{Content, Did, STEPS_LIMIT, recorded, redo, undo};
+    use super::{Content, Did, STEPS_LIMIT, recorded};
     use crate::drafting::edit::{self, Change, EditError, Slot};
     use crate::drafting::legal::TaxLawChoice;
     use crate::drafting::session::Held;
@@ -395,6 +398,14 @@ mod tests {
         recorded(held, Did::Set(slot.clone()), |held| {
             edit::apply(held, slot, change)
         })
+    }
+
+    fn undo(held: &mut Held) -> bool {
+        super::undo(held).is_some()
+    }
+
+    fn redo(held: &mut Held) -> bool {
+        super::redo(held).is_some()
     }
 
     /// What a user sees and saves of a draft, with the order of its values.
