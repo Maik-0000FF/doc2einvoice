@@ -23,7 +23,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::conversion::{Converted, Judged};
-use super::demands::{demanded_once_cleared, demanded_while_its_group_stands, given_places};
+use super::demands::{
+    asked_by_the_conversion_once_cleared, demanded_once_cleared, demanded_while_its_group_stands,
+    given_places,
+};
 use super::edit::{EditError, Slot, discardable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
@@ -273,12 +276,11 @@ struct Asked {
 ///
 /// A place stays where it is a field of an address, or where the profile
 /// ([`demanded_once_cleared`]) or the tax law
-/// ([`demanded_by_law_once_cleared`]) would then demand it; the last value
-/// of a group goes with its group. A place is required where the profile
-/// demands it while its group stands ([`demanded_while_its_group_stands`]),
-/// or the tax law demands it. A place only the conversion asks for (a
-/// problem of its own) is not foreseen: that would convert the draft once
-/// for each place; it then shows as deleted and comes back, as before.
+/// ([`demanded_by_law_once_cleared`]) would then demand it, or the conversion
+/// alone ask for it ([`asked_by_the_conversion_once_cleared`]); the last
+/// value of a group goes with its group. A place is required where the
+/// profile demands it while its group stands
+/// ([`demanded_while_its_group_stands`]), or the tax law demands it.
 ///
 /// | Place holding a value                           | Stays empty | Required        |
 /// |-------------------------------------------------|-------------|-----------------|
@@ -291,6 +293,9 @@ struct Asked {
 /// | the same, the tax number and the seller's       | no          | no              |
 /// | identifier given                                |             |                 |
 /// | the buyer reference under EN 16931              | no          | no              |
+/// | the text of a note that has a subject           | yes         | no              |
+/// | the text of a note that has none                | no: the     | no              |
+/// |                                                 | note goes   |                 |
 #[derive(Debug, Default)]
 struct ValuedDemands {
     /// The places that would stay, empty, once their values are removed.
@@ -307,6 +312,7 @@ impl ValuedDemands {
         let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
         let mut staying = demanded_once_cleared(entries, held.profile);
         staying.extend(by_law.keys().cloned());
+        staying.extend(asked_by_the_conversion_once_cleared(entries));
         staying.extend(
             given_places(entries)
                 .into_iter()
@@ -468,6 +474,11 @@ impl InvoiceDraft {
                     match problem.subject {
                         Subject::Term(term) => {
                             let slot = slot_at(&mut slots, term, &problem.within);
+                            // It is shown for what it lacks: deleted, it
+                            // would come back at once.
+                            if problem.kind == ProblemKind::Missing {
+                                slot.removal = RemovalKind::Stays;
+                            }
                             if !slot.problems.contains(&kind) {
                                 slot.problems.push(kind);
                             }
@@ -647,8 +658,8 @@ pub struct DraftSlot {
 pub enum RemovalKind {
     /// The place goes from the form.
     Deletes,
-    /// The place stays, empty: what the profile or the tax law demands, or a
-    /// field of an address.
+    /// The place stays, empty: what the profile or the tax law demands, what
+    /// the conversion asks for, or a field of an address.
     Stays,
 }
 
@@ -2282,6 +2293,27 @@ mod tests {
             .find(|slot| slot.number == bt::BUYER_REFERENCE)
             .map(|slot| slot.removal);
         assert_eq!(reference, Some(RemovalKind::Deletes));
+        // What the conversion alone asks for: the text of a note that has a
+        // subject, with a value or added and empty; alone, the note goes.
+        let note = [at(bg::NOTE, 0)];
+        let text = entry(bt::INVOICE_NOTE, &note, "Text");
+        let subject = entry(bt::INVOICE_NOTE_SUBJECT_CODE, &note, "AAI");
+        assert_eq!(
+            stays(vec![text.clone(), subject.clone()], bt::INVOICE_NOTE),
+            Some(true)
+        );
+        assert_eq!(stays(vec![text], bt::INVOICE_NOTE), Some(false));
+        let mut lacking = held(vec![subject]);
+        lacking.added.insert(Slot {
+            term: bt::INVOICE_NOTE,
+            within: note.to_vec(),
+        });
+        let empty = InvoiceDraft::of(ID, &lacking, &conversion::judge(&lacking))
+            .slots
+            .into_iter()
+            .find(|slot| slot.number == bt::INVOICE_NOTE)
+            .map(|slot| (slot.entries.is_empty(), slot.removal));
+        assert_eq!(empty, Some((true, RemovalKind::Stays)));
     }
 
     /// A place the law asks for that holds spaces alone has a reason at it

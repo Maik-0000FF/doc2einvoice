@@ -240,6 +240,49 @@ fn demanded_without_value(entries: &[Entry], profile: Profile, goes: GroupGoes) 
         .collect()
 }
 
+/// The terms the conversion asks for in their group though no rule of a
+/// profile does: the text of a note (BT-22) beside its subject, and the
+/// number of a payment card (BT-87) beside its holder. A test compares them
+/// with what the conversion reports.
+const ASKED_BY_THE_CONVERSION_ALONE: &[u16] =
+    &[bt::INVOICE_NOTE, bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER];
+
+/// The places holding a value the conversion alone would ask for once the
+/// values there are removed ([`ASKED_BY_THE_CONVERSION_ALONE`]): those whose
+/// group holds another value, as it goes with its last one.
+///
+/// | The place holding a value                     | Asked for once cleared         |
+/// |-----------------------------------------------|--------------------------------|
+/// | the text of a note with a subject             | yes                            |
+/// | the text of a note without one                | no: the note goes with it      |
+/// | the same, another note has a subject          | no: each note is its own       |
+/// | the number of a card with its holder          | yes                            |
+/// | the number of a card without one, other       | no: the card goes with it      |
+/// | payment values given                          |                                |
+/// | the subject of a note, the holder of a card   | no                             |
+/// | a term a rule of the profile demands          | no: [`demanded_once_cleared`]  |
+/// |                                               | names it                       |
+#[must_use]
+pub fn asked_by_the_conversion_once_cleared(entries: &[Entry]) -> BTreeSet<Slot> {
+    let counted = values_per_group(entries);
+    let mut own: BTreeMap<Slot, usize> = BTreeMap::new();
+    for entry in entries
+        .iter()
+        .filter(|entry| ASKED_BY_THE_CONVERSION_ALONE.contains(&entry.term))
+    {
+        *own.entry(place_at(entry.term, &entry.within)).or_default() += 1;
+    }
+    own.into_iter()
+        .filter(|(place, values)| {
+            term_by_number(place.term)
+                .and_then(|term| term.group)
+                .and_then(|group| counted.get(&(group, place.within.clone())))
+                .is_some_and(|all| all > values)
+        })
+        .map(|(place, _)| place)
+        .collect()
+}
+
 /// What a rule demands at one occurrence it holds in.
 enum Demand {
     /// A value at this place.
@@ -618,14 +661,21 @@ fn demanded_group(chain: &[&Group], valued: &BTreeSet<Present>) -> Vec<Present> 
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
 
-    use doc2einvoice_model::{Entry, Occurrence, Origin, TERMS, bg, bt, repeatable_groups};
+    use doc2einvoice_model::{
+        Draft, Entry, Occurrence, Origin, ProblemKind, Subject, TERMS, bg, bt, repeatable_groups,
+    };
     use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
 
     use super::{
-        Slot, alone_in_a_group, deciding_groups, demanded_once_cleared, demanded_places,
-        demanded_while_its_group_stands, given_places, values_per_group, without,
+        ASKED_BY_THE_CONVERSION_ALONE, Slot, alone_in_a_group,
+        asked_by_the_conversion_once_cleared, deciding_groups, demanded_once_cleared,
+        demanded_places, demanded_while_its_group_stands, given_places, place_at, values_per_group,
+        without,
     };
+    use crate::drafting::conversion::{Converted, judge};
+    use crate::drafting::session::Held;
 
     /// The terms of the places at the invoice itself.
     fn of_invoice(places: &[Slot]) -> Vec<u16> {
@@ -1012,6 +1062,9 @@ mod tests {
     const OCCURRENCES: usize = 2;
     /// How many drafts are made of the values below.
     const DRAFTS: u64 = 24;
+    /// How many of the values in a hundred a draft holds, in turn: sparse ones,
+    /// where a value is often the last of its group, and full ones.
+    const DENSITIES: [u64; 4] = [5, 15, 40, 80];
 
     /// A value of every term at every occurrence the drafts use, the terms a
     /// condition looks at once with each code it names.
@@ -1060,16 +1113,21 @@ mod tests {
             .collect()
     }
 
+    /// The drafts made of values of every term, each with the number it is
+    /// picked by.
+    fn drafts_of_every_term() -> impl Iterator<Item = (u64, Vec<Entry>)> {
+        let pool = every_value();
+        (0..DRAFTS)
+            .zip(DENSITIES.into_iter().cycle())
+            .map(move |(seed, percent)| (seed, some_of(&pool, seed, percent)))
+    }
+
     /// The quick judgement answers as the slow one, for every place of many
     /// drafts made of values of every term, under both profiles: sparse ones,
     /// where a value is often the last of its group, and full ones.
     #[test]
     fn the_quick_judgement_once_cleared_answers_as_judging_anew() {
-        const DENSITIES: [u64; 4] = [5, 15, 40, 80];
-        let pool = every_value();
-        for seed in 0..DRAFTS {
-            let percent = DENSITIES[usize::try_from(seed).unwrap_or_default() % DENSITIES.len()];
-            let entries = some_of(&pool, seed, percent);
+        for (seed, entries) in drafts_of_every_term() {
             for profile in Profile::ALL {
                 assert_eq!(
                     demanded_once_cleared(&entries, profile),
@@ -1085,11 +1143,7 @@ mod tests {
     /// as the group would go with them, on every draft of the test above.
     #[test]
     fn required_while_its_group_stands_differs_only_for_the_last_value_of_a_group() {
-        const DENSITIES: [u64; 4] = [5, 15, 40, 80];
-        let pool = every_value();
-        for seed in 0..DRAFTS {
-            let percent = DENSITIES[usize::try_from(seed).unwrap_or_default() % DENSITIES.len()];
-            let entries = some_of(&pool, seed, percent);
+        for (seed, entries) in drafts_of_every_term() {
             let counted = values_per_group(&entries);
             for profile in Profile::ALL {
                 let cleared = demanded_once_cleared(&entries, profile);
@@ -1151,5 +1205,110 @@ mod tests {
             at_invoice(bt::SELLER_IDENTIFIER),
         ];
         assert!(!required(&both, bt::SELLER_VAT_IDENTIFIER, Vec::new()));
+    }
+
+    // The table of asked_by_the_conversion_once_cleared, row by row.
+    #[test]
+    fn a_place_the_conversion_alone_asks_for_is_named_as_its_table_says() {
+        let asked = |entries: &[Entry], term: u16, within: Vec<Occurrence>| {
+            asked_by_the_conversion_once_cleared(entries).contains(&Slot { term, within })
+        };
+        let note = |index: usize| one(bg::NOTE, index);
+        let text = value(bt::INVOICE_NOTE, note(0));
+        let subject = value(bt::INVOICE_NOTE_SUBJECT_CODE, note(0));
+        let with_subject = [text.clone(), subject];
+        assert!(asked(&with_subject, bt::INVOICE_NOTE, note(0)));
+        assert!(!asked(
+            &with_subject,
+            bt::INVOICE_NOTE_SUBJECT_CODE,
+            note(0)
+        ));
+        assert!(!asked(
+            std::slice::from_ref(&text),
+            bt::INVOICE_NOTE,
+            note(0)
+        ));
+        let beside_another = [text, value(bt::INVOICE_NOTE_SUBJECT_CODE, note(1))];
+        assert!(!asked(&beside_another, bt::INVOICE_NOTE, note(0)));
+
+        let number = value(bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER, Vec::new());
+        let holder = value(bt::PAYMENT_CARD_HOLDER_NAME, Vec::new());
+        let means = value(bt::PAYMENT_MEANS_TYPE_CODE, Vec::new());
+        let with_holder = [number.clone(), holder];
+        assert!(asked(
+            &with_holder,
+            bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER,
+            Vec::new()
+        ));
+        assert!(!asked(
+            &with_holder,
+            bt::PAYMENT_CARD_HOLDER_NAME,
+            Vec::new()
+        ));
+        assert!(!asked(
+            &[number, means],
+            bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER,
+            Vec::new()
+        ));
+        let line_values = [
+            value(bt::ITEM_NAME, line(0)),
+            value(bt::INVOICED_QUANTITY, line(0)),
+        ];
+        assert!(!asked(&line_values, bt::ITEM_NAME, line(0)));
+    }
+
+    /// The places the conversion misses a value at.
+    fn missed_by_the_conversion(entries: Vec<Entry>, profile: Profile) -> BTreeSet<Slot> {
+        let mut draft = Held::read_from(
+            "invoice.pdf".to_owned(),
+            Arc::default(),
+            Vec::new(),
+            Draft { entries },
+        );
+        draft.write_for(profile);
+        match judge(&draft).converted() {
+            Converted::Problems(problems) => problems
+                .iter()
+                .filter(|problem| problem.kind == ProblemKind::Missing)
+                .filter_map(|problem| match problem.subject {
+                    Subject::Term(term) => Some(place_at(term, &problem.within)),
+                    Subject::Group(_) => None,
+                })
+                .collect(),
+            Converted::Invoice(_) | Converted::Failed => BTreeSet::new(),
+        }
+    }
+
+    /// The places foreseen to stay are those the conversion then asks for, on
+    /// drafts made of values of every term: a term it comes to ask for later
+    /// without a rule is found here.
+    #[test]
+    fn what_the_conversion_asks_for_once_cleared_is_foreseen() {
+        let mut met = BTreeSet::new();
+        for (seed, entries) in drafts_of_every_term() {
+            let alone = asked_by_the_conversion_once_cleared(&entries);
+            met.extend(alone.iter().map(|place| place.term));
+            for profile in Profile::ALL {
+                let by_rules = demanded_once_cleared(&entries, profile);
+                for place in given_places(&entries) {
+                    if by_rules.contains(&place) {
+                        continue;
+                    }
+                    let missed = missed_by_the_conversion(without(&entries, &place), profile);
+                    assert_eq!(
+                        alone.contains(&place),
+                        missed.contains(&place),
+                        "draft {seed} under {profile:?}: BT-{} at {:?}",
+                        place.term,
+                        place.within
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            met,
+            ASKED_BY_THE_CONVERSION_ALONE.iter().copied().collect(),
+            "a term of the table no draft of this test holds"
+        );
     }
 }
