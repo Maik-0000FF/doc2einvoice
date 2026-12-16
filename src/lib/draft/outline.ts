@@ -11,7 +11,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 
 import type { Addition } from './additions.ts';
 import type { FormSection } from './sections.ts';
-import { keyOf, removable, restorable } from './slots.ts';
+import { keyOf, removable, wasRead } from './slots.ts';
 
 /** What a row of the outline stands for: a section of the form, or a field. */
 export type OutlineTarget =
@@ -258,7 +258,7 @@ export function outlineEntries(
   if (target.kind === 'field') {
     const { slot } = target;
     const offered: MenuEntry<OutlineChoice>[] = [
-      ...(restorable(slot)
+      ...(wasRead(slot)
         ? [
             {
               kind: 'item' as const,

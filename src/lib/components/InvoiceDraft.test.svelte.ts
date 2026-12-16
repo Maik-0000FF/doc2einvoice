@@ -1860,8 +1860,14 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ).toEqual(['Restore']);
   });
 
-  it('shows a button only where it does something, and no place for the other', async () => {
-    await drawWith(101, [{ ...READ_NUMBER, read: null }, itemName(0, 'First')]);
+  it.each([
+    ['never changed', null],
+    ['typed into where nothing was read', []],
+  ] as const)('shows a button only where it does something: %s', async (_case, read) => {
+    await drawWith(101, [
+      { ...READ_NUMBER, read: read === null ? null : [...read] },
+      itemName(0, 'First'),
+    ]);
     const actions = target.querySelector('.draft__actions');
 
     expect(

@@ -83,7 +83,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeKey,
     refusedAtField,
     removable,
-    restorable,
     withoutProblem,
     withoutRefusals,
     COMMON_SCHEMES,
@@ -93,6 +92,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type Shown,
     shownOf,
     takes,
+    wasRead,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
   import {
@@ -2562,7 +2562,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
        the rules or the address demand it, is never deleted: it is emptied in
        the field itself. -->
   <div class="draft__actions">
-    {#if restorable(slot)}
+    {#if wasRead(slot)}
       <Button
         icon={RotateCcw}
         hint={i18n.t('draft.hint.restore')}

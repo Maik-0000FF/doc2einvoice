@@ -229,22 +229,10 @@ export function originCounts(draft: InvoiceDraft | undefined): OriginCount[] {
 }
 
 /**
- * Whether a place can be brought back to what was read from the PDF: only
- * where something was read there.
- *
- * | Place                          | Restorable |
- * | ------------------------------ | ---------- |
- * | a value was read there         | yes        |
- * | nothing was read there         | no         |
- */
-export function restorable(slot: DraftSlot): boolean {
-  return slot.read !== null;
-}
-
-/**
  * Whether a value was read at a place before it was changed: what
- * "Restore" brings back. A place that held nothing when it was first
- * changed keeps an empty list, which brings back nothing.
+ * "Restore" brings back, so it is offered only there. A place that held
+ * nothing when it was first changed keeps an empty list, which brings back
+ * nothing.
  *
  * | Place                                    | Was read |
  * | ---------------------------------------- | -------- |

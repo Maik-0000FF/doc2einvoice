@@ -24,7 +24,6 @@ import {
   originCounts,
   pagesOf,
   removable,
-  restorable,
   schemeOf,
   type Shown,
   shownOf,
@@ -378,13 +377,8 @@ describe('takeOverOf', () => {
   });
 });
 
-// The tables of restorable, wasRead and removable (slots.ts), row by row.
-describe('restorable, wasRead and removable', () => {
-  it('restores only where something was read', () => {
-    expect(restorable(slot({ read: [entry({})] }))).toBe(true);
-    expect(restorable(slot({ read: null }))).toBe(false);
-  });
-
+// The tables of wasRead and removable (slots.ts), row by row.
+describe('wasRead and removable', () => {
   it('counts a value as read only where one stood before the change', () => {
     expect(wasRead(slot({ read: null }))).toBe(false);
     expect(wasRead(slot({ read: [] }))).toBe(false);
