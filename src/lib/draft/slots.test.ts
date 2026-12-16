@@ -17,6 +17,7 @@ import {
   answered,
   candidatesOf,
   failed,
+  commonText,
   fieldText,
   keyOf,
   marksOf,
@@ -214,6 +215,18 @@ describe('what a row shows', () => {
     expect(valueOriginOf(place) ?? null).toBe(origin);
     expect(pagesOf(place)).toBe(pages);
     expect(candidatesOf(place)).toEqual(candidates);
+  });
+});
+
+// The table of commonText (slots.ts), row by row.
+describe('commonText', () => {
+  it.each<[string, DraftSlot['entries'], string | undefined]>([
+    ['no value', [], undefined],
+    ['one value', [entry({ text: 'a' })], 'a'],
+    ['the same text twice', [entry({ text: 'a' }), entry({ text: 'a' })], 'a'],
+    ['different texts', [entry({ text: 'a' }), entry({ text: 'b' })], undefined],
+  ])('%s', (_case, entries, text) => {
+    expect(commonText(slot({ entries }))).toBe(text);
   });
 });
 

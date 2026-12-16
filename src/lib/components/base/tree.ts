@@ -11,6 +11,11 @@ import { KEY } from './keys.ts';
 /** A row of a tree, as far as the keys need it. */
 export interface TreeRowInfo {
   readonly label: string;
+  /**
+   * What a character typed finds the row by beside its label, where that
+   * begins with something else than its name, such as a number.
+   */
+  readonly typedAs?: string | undefined;
   /** How deep the row stands, counted from zero. */
   readonly depth: number;
   /** Whether rows stand within it. */
@@ -99,7 +104,8 @@ export type TreeOutcome =
  * |                           |                             | the one it stands in; stay if |
  * |                           |                             | there is none                 |
  * | a letter or a digit       | any                         | next row starting with it,    |
- * |                           |                             | round; stay if none does      |
+ * |                           |                             | or with the name it is typed  |
+ * |                           |                             | as, round; stay if none does  |
  * | with Ctrl, Command or Alt | any                         | none: the keys of the window  |
  * | any                       | no row, or `at` outside     | none                          |
  */
@@ -168,10 +174,9 @@ function byLetter(key: string, at: number, rows: readonly TreeRowInfo[]): TreeOu
     return { kind: 'none' };
   }
   const typed = key.toLocaleLowerCase();
-  const after = rows.findIndex(
-    (row, index) => index > at && row.label.toLocaleLowerCase().startsWith(typed),
-  );
-  const found =
-    after >= 0 ? after : rows.findIndex((row) => row.label.toLocaleLowerCase().startsWith(typed));
+  const starts = (row: TreeRowInfo): boolean =>
+    [row.label, row.typedAs].some((name) => name?.toLocaleLowerCase().startsWith(typed) === true);
+  const after = rows.findIndex((row, index) => index > at && starts(row));
+  const found = after >= 0 ? after : rows.findIndex(starts);
   return found < 0 || found === at ? { kind: 'stay' } : { kind: 'focus', at: found };
 }

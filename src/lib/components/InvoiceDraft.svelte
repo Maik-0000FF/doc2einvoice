@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     answered,
     candidatesOf,
+    commonText,
     failed,
     fieldText,
     keyOf,
@@ -1166,6 +1167,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return {
         ...shape,
         label: title,
+        // Where its number stands before its name, a letter still finds it.
+        typedAs: section.step === undefined ? title : i18n.groupName(section.step.groupIdentifier),
         hint: title,
         found: outlineSearched ? findIn(title, outlineQuery) : undefined,
         aside: section.problems > 0 ? String(section.problems) : undefined,
@@ -2004,17 +2007,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // | The place                    | Choosing a scheme                        |
   // | ---------------------------- | ---------------------------------------- |
-  // | holds one value              | sends it at once with that value; kept   |
-  // |                              | nowhere else                             |
-  // | holds none, or several       | kept for the first value typed           |
+  // | holds one value, or several  | sends it at once with that value; kept   |
+  // | that say the same            | nowhere else                             |
+  // | holds none, or several that  | kept for the first value typed           |
+  // | differ                       |                                          |
   // | "Choose scheme" chosen       | as above, without a scheme               |
   function chooseScheme(slot: DraftSlot, code: string): void {
     const scheme: EntryScheme | null = code === '' ? null : { identifier: code, version: null };
     const key = keyOf(slot);
-    const [only, ...others] = slot.entries;
-    if (only !== undefined && others.length === 0) {
+    const text = commonText(slot);
+    if (text !== undefined) {
       schemesChosen.delete(key);
-      void changeAt(slot, (place) => setDraftValue(place, only.text, scheme));
+      void changeAt(slot, (place) => setDraftValue(place, text, scheme));
     } else if (scheme === null) {
       schemesChosen.delete(key);
     } else {

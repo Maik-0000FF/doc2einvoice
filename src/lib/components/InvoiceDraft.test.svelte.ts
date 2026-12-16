@@ -1399,6 +1399,28 @@ describe('InvoiceDraft and the scheme of a value', () => {
     expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
   });
 
+  it('sends a scheme chosen at once where the same value was read twice', async () => {
+    const twice = {
+      ...READ_NUMBER.entries[0],
+      number: 49,
+      term: ADDRESS.term,
+      text: 'bills@example.org',
+      scheme: null,
+    };
+    await drawWith({
+      ...ADDRESS,
+      entries: [twice, twice],
+      problems: ['schemeMissing'],
+    } as DraftSlot);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    expect(choice.dataset['problem']).toBe('danger');
+    await choose(choice, 'EM');
+    expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
+  });
+
   it('keeps a scheme chosen at an empty place for the first value typed', async () => {
     await drawWith(ADDRESS);
     const choice = schemeChoice();
@@ -1783,6 +1805,23 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
         each.textContent.trim(),
       ),
     ).toEqual(expect.arrayContaining(['1. Rechnungsposition', '2. Rechnungsposition']));
+  });
+
+  it('finds a numbered section of the outline by the letter of its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(103, [itemName(0, 'First'), itemName(1)]);
+    const rowOf = (name: string): HTMLElement | undefined =>
+      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (each) => each.querySelector('.tree__label')?.textContent.trim() === name,
+      );
+
+    rowOf('1. Rechnungsposition')?.focus();
+    rowOf('1. Rechnungsposition')?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }),
+    );
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(rowOf('2. Rechnungsposition'));
   });
 
   it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {

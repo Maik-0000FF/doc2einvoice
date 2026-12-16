@@ -92,6 +92,23 @@ export function fieldText(slot: DraftSlot): string {
 }
 
 /**
+ * The text every value at a place says; none where there is no value or they
+ * differ. A scheme chosen goes with it at once.
+ *
+ * | Values at the place                   | Text     |
+ * | ------------------------------------- | -------- |
+ * | none                                  | none     |
+ * | one                                   | its text |
+ * | several with the same text, as read   | that one |
+ * | twice on the pages                    |          |
+ * | several with different texts          | none     |
+ */
+export function commonText(slot: DraftSlot): string | undefined {
+  const [first, ...others] = slot.entries;
+  return others.every((entry) => entry.text === first?.text) ? first?.text : undefined;
+}
+
+/**
  * The values read at a place that are shown beside its field, each to be
  * taken over: what was read before the user changed the place, or the
  * values found there if there are several.
