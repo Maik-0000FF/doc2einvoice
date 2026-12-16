@@ -149,8 +149,9 @@ alone.
 
 **Deleting a group.** A group the invoice does not need, such as the delivery
 address, has a bin at its heading, and of a group that occurs more than once the
-last occurrence. It deletes the whole group and asks first. Values read from the
-PDF are kept: **Add** lists them under **Deleted fields**.
+last occurrence. The only invoice line and the only row of the VAT breakdown have
+none, as every invoice needs one. The bin deletes the whole group and asks first.
+Values read from the PDF are kept: **Add** lists them under **Deleted fields**.
 
 ## The PDF beside the form
 

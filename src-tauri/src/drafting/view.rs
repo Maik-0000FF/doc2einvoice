@@ -28,7 +28,7 @@ use super::demands::{
     asked_by_the_conversion_once_cleared, demanded_once_cleared, demanded_while_its_group_stands,
     given_places,
 };
-use super::edit::{EditError, GroupAt, Slot, discardable, standing_places};
+use super::edit::{EditError, GroupAt, Slot, Standing};
 use super::history::{Did, Listed, Step, redoable, undoable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
@@ -230,7 +230,8 @@ pub struct InvoiceDraft {
     /// The places, in the order they are shown in.
     pub slots: Vec<DraftSlot>,
     /// The groups that can be discarded whole: those the invoice does not
-    /// need, and of one that repeats the last occurrence.
+    /// need, and of one that repeats the last occurrence, unless it is the
+    /// only one of a group every invoice needs.
     pub discardable: Vec<GroupPlace>,
     /// The places that are not shown and still hold what was read there: the
     /// user removed them. Added again, such a place brings back what was
@@ -664,15 +665,17 @@ impl StepView {
 }
 
 /// The groups of the draft that can be discarded, in their order. Whether one
-/// can, the change itself decides ([`discardable`]): the interface offers
-/// what the core would do.
+/// can, the change itself decides ([`Standing::discardable`]): the interface
+/// offers what the core would do.
 fn discardable_in(held: &Held) -> Vec<GroupPlace> {
-    let groups: BTreeSet<GroupAt> = standing_places(held)
+    let standing = Standing::of(held);
+    let groups: BTreeSet<GroupAt> = standing
+        .places()
         .flat_map(|(term, within)| groups_around(term, within))
         .collect();
     groups
         .into_iter()
-        .filter(|group| discardable(held, group).is_ok())
+        .filter(|group| standing.discardable(group).is_ok())
         .map(GroupPlace::from)
         .collect()
 }
