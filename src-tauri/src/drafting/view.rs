@@ -2316,35 +2316,6 @@ mod tests {
     /// | the same, the city given      | the seller's city        | yes     | nothing                | none    |
     /// | no country of the seller      | the seller's city        | yes     | nothing                | none    |
     /// | the same                      | the delivery date        | not shown |                      |         |
-    // The table of common_path, row by row.
-    #[test]
-    fn places_added_together_are_named_by_the_groups_all_stand_in() {
-        let line = vec![Occurrence {
-            group: bg::LINE,
-            index: 1,
-        }];
-        let named = |places: &[(u16, &[Occurrence])]| -> Vec<(u16, Option<usize>)> {
-            let slots: Vec<Slot> = places
-                .iter()
-                .map(|(term, within)| Slot {
-                    term: *term,
-                    within: within.to_vec(),
-                })
-                .collect();
-            common_path(&slots)
-                .iter()
-                .map(|step| (step.group, step.index))
-                .collect()
-        };
-        assert_eq!(
-            named(&[(146, &line), (149, &line)]),
-            [(25, Some(1)), (29, None)]
-        );
-        assert_eq!(named(&[(153, &line), (126, &line)]), [(25, Some(1))]);
-        assert_eq!(named(&[(27, &[]), (44, &[])]), []);
-        assert_eq!(named(&[]), []);
-    }
-
     #[test]
     fn the_fields_of_an_address_are_offered_and_what_the_law_demands_is_named() {
         let view = |entries: Vec<Entry>| viewed(&held(entries), Converted::Failed);
@@ -2421,6 +2392,35 @@ mod tests {
             Some((true, vec![], vec![]))
         );
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
+    }
+
+    // The table of common_path, row by row.
+    #[test]
+    fn places_added_together_are_named_by_the_groups_all_stand_in() {
+        let line = vec![Occurrence {
+            group: bg::LINE,
+            index: 1,
+        }];
+        let named = |places: &[(u16, &[Occurrence])]| -> Vec<(u16, Option<usize>)> {
+            let slots: Vec<Slot> = places
+                .iter()
+                .map(|(term, within)| Slot {
+                    term: *term,
+                    within: within.to_vec(),
+                })
+                .collect();
+            common_path(&slots)
+                .iter()
+                .map(|step| (step.group, step.index))
+                .collect()
+        };
+        assert_eq!(
+            named(&[(146, &line), (149, &line)]),
+            [(25, Some(1)), (29, None)]
+        );
+        assert_eq!(named(&[(153, &line), (126, &line)]), [(25, Some(1))]);
+        assert_eq!(named(&[(27, &[]), (44, &[])]), []);
+        assert_eq!(named(&[]), []);
     }
 
     // The table of `ValuedDemands`, row by row: what is required, and the

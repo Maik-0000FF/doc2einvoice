@@ -327,6 +327,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-xs) 0;
   }
 
+  /* Set by a menu whose submenus have their name on top (Menu.svelte): what
+     comes into view stands below it. */
+  .overlay__content--menu {
+    scroll-padding-top: var(--menu-title-height, 0);
+  }
+
   /* The options of a choice list: as a menu, and as wide as their list at
      least, which is set where the box is placed. */
   .overlay--list {

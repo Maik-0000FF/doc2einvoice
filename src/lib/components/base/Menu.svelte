@@ -69,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
@@ -207,6 +208,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The elements of the entries that open a submenu, by their list and their
   // position: the submenu stands beside its own.
   const opensFrom: Record<string, HTMLElement | undefined> = $state({});
+
+  // How high the name on top of each submenu is drawn, by its list: an entry
+  // the keys go to scrolls into view below it, not behind it. A long name
+  // wraps, so the height is measured.
+  const titleHeights: Record<number, number | undefined> = $state({});
+
+  /** Keeps the height of the name on top of the submenu at a list. */
+  function measured(list: number): Attachment<HTMLElement> {
+    return (title) => {
+      const measure = (): void => {
+        titleHeights[list] = title.offsetHeight;
+      };
+      measure();
+      const watch = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+      watch?.observe(title);
+      return () => {
+        watch?.disconnect();
+      };
+    };
+  }
 
   /** The rows of the open lists, the menu first. */
   const lists: readonly (readonly MenuRow<Id>[])[] = $derived.by(() => {
@@ -555,7 +576,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {@const key = rowKey(list, position)}
   {@const entryId = `${menuId}-submenu-${key}`}
   {@const shown = open && opened[list] === position}
-  <li role="none">
+  <li
+    role="none"
+    style:--menu-title-height={deep ? `${String(titleHeights[list + 1] ?? 0)}px` : undefined}
+  >
     <!-- The keys of the entry reach the menu around it, as those of every
          entry do. -->
     <div
@@ -603,7 +627,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     >
       {#if deep}
         <!-- Its name is that of the list already (aria-labelledby). -->
-        <li class="menu__title" role="presentation" aria-hidden="true">{entry.label}</li>
+        <li class="menu__title" role="presentation" aria-hidden="true" {@attach measured(list + 1)}>
+          {entry.label}
+        </li>
       {/if}
       {#each entry.items as inner, index (index)}
         {#if inner.kind === 'separator'}

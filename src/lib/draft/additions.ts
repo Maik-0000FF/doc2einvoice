@@ -644,9 +644,9 @@ function pathOf(place: PlaceAt): GroupStep[] | undefined {
  * | has no place yet                       | the whole group, where its own rules    |
  * |                                        | demand a field and more than one comes  |
  * |                                        | with it; then its fields, each adding   |
- * |                                        | what its rules                          |
- * |                                        | demand as well, so that the group comes |
- * |                                        | with it, and those around it            |
+ * |                                        | what its rules demand as well, so that  |
+ * |                                        | the group comes with it, and those      |
+ * |                                        | around it                               |
  * | repeats, in an area                    | a further one, then a submenu for each  |
  * |                                        | occurrence                              |
  * | repeats, within an occurrence          | a further one, then a heading over the  |
