@@ -319,8 +319,8 @@ struct ValuedDemands {
 impl ValuedDemands {
     fn of(held: &Held, offered: &[Slot]) -> Self {
         let entries = &held.draft.entries;
-        let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
         let added: Vec<&Slot> = held.added.iter().collect();
+        let by_law = demanded_by_law_once_cleared(entries, &added, held.tax_law);
         let mut staying = demanded_once_cleared(entries, &added, held.profile);
         staying.extend(by_law.keys().cloned());
         let by_conversion = asked_by_the_conversion_once_cleared(entries, &added);
@@ -430,6 +430,10 @@ impl Asked {
             slot.problems
                 .retain(|kind| *kind != ProblemKindView::Missing);
             lacking(slot, ProblemKindView::MissingByLaw);
+        }
+        // Added where another value would do, a place goes again as it came.
+        for place in judged.replaceable() {
+            slot_at(slots, place.term, &place.within).removal = RemovalKind::Deletes;
         }
     }
 }
@@ -2664,6 +2668,7 @@ mod tests {
         let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")];
         let lacking: Vec<u16> = legal_places(
             &entries,
+            &[],
             law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
         )
         .iter()
@@ -3710,6 +3715,75 @@ mod tests {
         let view = judged(&gap);
         assert_eq!(lines(&view), 0);
         assert!(missing(&view, 1).contains(&bt::ITEM_NAME));
+    }
+
+    /// Where a rule takes one of several values, the field the user added is
+    /// the one that lacks, by the profile and the tax law alike; and it can be
+    /// deleted again, the field shown before coming back.
+    #[test]
+    fn a_field_added_where_another_would_do_lacks_alone_and_goes_again() {
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let numbers = [
+            bt::SELLER_IDENTIFIER,
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+            bt::SELLER_VAT_IDENTIFIER,
+            bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+        ];
+        let lacking = |view: &InvoiceDraft| -> Vec<(u16, RemovalKind)> {
+            view.slots
+                .iter()
+                .filter(|slot| numbers.contains(&slot.number) && !slot.problems.is_empty())
+                .map(|slot| (slot.number, slot.removal))
+                .collect()
+        };
+        let add = |held: &mut Held, term: u16| {
+            held.added.insert(Slot {
+                term,
+                within: Vec::new(),
+            });
+        };
+        let vat = (bt::SELLER_VAT_IDENTIFIER, RemovalKind::Stays);
+
+        // Nothing of the seller given: any of its numbers would do.
+        for term in [
+            bt::SELLER_IDENTIFIER,
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+        ] {
+            let mut none = held(vec![entry(bt::SELLER_NAME, &[], "Seller")]);
+            assert_eq!(lacking(&judged(&none)), [vat]);
+            add(&mut none, term);
+            assert_eq!(lacking(&judged(&none)), [(term, RemovalKind::Deletes)]);
+            none.added.clear();
+            assert_eq!(lacking(&judged(&none)), [vat]);
+        }
+
+        // German law takes the VAT identifier or the tax number.
+        let mut german = held(vec![
+            entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+            entry(bt::SELLER_IDENTIFIER, &[], "4711"),
+            entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S"),
+        ]);
+        assert_eq!(lacking(&judged(&german)), [vat]);
+        let tax = bt::SELLER_TAX_REGISTRATION_IDENTIFIER;
+        add(&mut german, tax);
+        assert_eq!(lacking(&judged(&german)), [(tax, RemovalKind::Deletes)]);
+
+        // A field of a line added stays: no other takes its place.
+        let mut line = held(vec![entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "First")]);
+        for term in [bt::ITEM_NAME, bt::INVOICED_QUANTITY] {
+            line.added.insert(Slot {
+                term,
+                within: vec![at(bg::LINE, 1)],
+            });
+        }
+        assert!(
+            judged(&line)
+                .slots
+                .iter()
+                .filter(|slot| slot.added)
+                .all(|slot| slot.removal == RemovalKind::Stays)
+        );
     }
 
     /// A group read and emptied by the user still stands, and goes whole.

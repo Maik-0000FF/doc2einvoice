@@ -15,7 +15,7 @@ use doc2einvoice_model::{
     term_by_number,
 };
 use doc2einvoice_validation::{
-    Condition, Duty, Need, Profile, Subject, condition_of, duties_under,
+    Condition, Duty, Need, Profile, Subject, TAX_LAWS, condition_of, duties_under,
 };
 
 use super::edit::Slot;
@@ -465,6 +465,20 @@ fn chosen(terms: &[u16], within: &[Occurrence], added: &[&Slot]) -> u16 {
         .find(|preferred| terms.contains(preferred))
         .or_else(|| terms.first().copied())
         .unwrap_or_default()
+}
+
+/// Whether a rule of a profile, or a tax law, takes a value of a term or one
+/// of others.
+#[must_use]
+pub fn is_one_of_several(term: u16, profile: Profile) -> bool {
+    let named = |subject: Subject, or: &[Subject]| {
+        !or.is_empty() && (subject == Subject::Term(term) || or.contains(&Subject::Term(term)))
+    };
+    duties_under(profile).any(|duty| named(duty.subject, duty.or))
+        || TAX_LAWS
+            .iter()
+            .flat_map(|law| law.duties)
+            .any(|duty| named(duty.subject, duty.or))
 }
 
 /// The draft without the values at a place.
