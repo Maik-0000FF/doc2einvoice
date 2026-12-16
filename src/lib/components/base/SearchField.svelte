@@ -32,6 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label,
     placeholder = label,
     aside,
+    controls,
+    active,
     onkeydown,
     say,
   }: {
@@ -43,6 +45,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeholder?: string;
     /** What the search found, such as a count, said small beside it. */
     aside?: string | undefined;
+    /** The identifier of the list below the field it goes through while it keeps the focus. */
+    controls?: string | undefined;
+    /** The identifier of the entry of that list at hand. */
+    active?: string | undefined;
     /** A key the field does not take itself, such as an arrow down to a list. */
     onkeydown?: ((event: KeyboardEvent) => void) | undefined;
     /** How the field gets the texts of its menu. */
@@ -81,6 +87,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     role="searchbox"
     aria-label={label}
     {placeholder}
+    aria-controls={controls}
+    aria-activedescendant={active}
     aria-describedby={aside === undefined ? undefined : asideId}
     {...NO_SYSTEM_TEXT_HELP}
     onkeydown={keydown}

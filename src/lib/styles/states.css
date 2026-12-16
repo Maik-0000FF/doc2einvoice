@@ -123,8 +123,9 @@
 
 /* Focus of the keyboard: a ring on a surface (base.css); on a row of a list
    or of the rail, the ground of hover and a line inside, so that it is told
-   apart from the row under the pointer and from the row chosen. */
-[data-control='item']:is(:focus-visible, :has(:focus-visible)),
+   apart from the row under the pointer and from the row chosen. A row at hand
+   while a field above keeps the focus (Menu.svelte) is drawn the same. */
+[data-control='item']:is(:focus-visible, :has(:focus-visible), [data-at-hand]),
 [data-control='page']:focus-visible,
 :where(:root[data-keyboard]) [data-control='item']:is(:focus, :has(:focus)),
 :where(:root[data-keyboard]) [data-control='page']:focus {

@@ -100,10 +100,10 @@ import { toast } from '#lib/components/base/toast.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { joinParts } from '#lib/i18n/format.ts';
 
-import { itemsOf, type MenuEntry } from '#lib/components/base/menu.ts';
+import { itemsOf } from '#lib/components/base/menu.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
 import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
-import type { Addition } from '#lib/draft/additions.ts';
+import type { Addition, Additions } from '#lib/draft/additions.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
 
@@ -1605,7 +1605,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     added: true,
   };
 
-  let offered: (() => readonly MenuEntry<Addition>[]) | undefined;
+  let offered: Additions | undefined;
 
   function mountDraft(): void {
     prepare({
@@ -1614,7 +1614,7 @@ describe('InvoiceDraft and what can be added to it', () => {
         get additions() {
           return offered;
         },
-        set additions(entries: (() => readonly MenuEntry<Addition>[]) | undefined) {
+        set additions(entries: Additions | undefined) {
           offered = entries;
         },
       },
@@ -1624,13 +1624,15 @@ describe('InvoiceDraft and what can be added to it', () => {
 
   /** The names of what is offered, the menu put together as it opens. */
   function labels(): string[] {
-    return (offered?.() ?? []).flatMap((entry) =>
+    return (offered?.entries() ?? []).flatMap((entry) =>
       entry.kind === 'separator' ? [] : [entry.label],
     );
   }
   /** The names of the fields in the first submenu of that name. */
   function fieldsIn(name: string): string[] {
-    const found = offered?.().find((entry) => entry.kind === 'submenu' && entry.label === name);
+    const found = offered
+      ?.entries()
+      .find((entry) => entry.kind === 'submenu' && entry.label === name);
     return itemsOf(found === undefined ? [] : [found]).map((item) => item.label);
   }
 
@@ -1720,6 +1722,18 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(sellerHeading()?.getAttribute('aria-expanded')).toBe('true');
     expect(fieldOf('BT-28')).not.toBeNull();
     expect(document.activeElement).toBe(fieldOf('BT-28'));
+  });
+
+  it('leads to a field that is there already, and changes nothing', async () => {
+    answers.push(drafted(118, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    await readNext();
+    const [found] = offered?.find('BT-27') ?? [];
+    expect(found).toMatchObject({ label: 'Seller name (already there), Seller' });
+    await component?.add(found?.kind === 'item' ? found.id : []);
+    flushSync();
+    expect(addedTerms).toEqual([]);
+    expect(document.activeElement).toBe(fieldOf('BT-27'));
   });
 
   it('opens the section of the invoice for a term of the invoice itself', async () => {

@@ -725,6 +725,53 @@ describe('the menu "Add" of the ribbon', () => {
   });
 });
 
+describe('the search of the menu "Add"', () => {
+  it('finds a field by its identifier and adds it by the keys', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
+    const width = found('.overlay--menu').getBoundingClientRect().width;
+    // Letter by letter, as it is typed: each narrows what is found.
+    for (const letter of 'bt-10') {
+      await userEvent.keyboard(letter);
+      await settled();
+    }
+    expect(found('[data-at-hand] .menu__label').textContent).toContain(i18n.termName('BT-10'));
+    // What is found changes the entries, not the width of the list.
+    const now = found('.overlay--menu').getBoundingClientRect().width;
+    expect(Math.abs(now - width)).toBeLessThanOrEqual(SUBPIXEL);
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(done).toContain(`add ${JSON.stringify([{ number: 10, within: [] }])}`);
+  });
+
+  it('keeps the entry at hand clear of the field, whichever way the keys go', async () => {
+    const LOW_WINDOW = 480;
+    await page.viewport(WINDOW_WIDTH, LOW_WINDOW);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    await userEvent.keyboard('bt-1');
+    await settled();
+    const count = document.querySelectorAll('[data-menu-level="0"]').length;
+    expect(count).toBeGreaterThan(10);
+    const list = found('.overlay--menu [role="menu"]').getBoundingClientRect();
+    for (const key of ['{ArrowDown}', '{ArrowUp}']) {
+      for (let step = 0; step < count; step += 1) {
+        await userEvent.keyboard(key);
+        const entry = found('[data-at-hand]').getBoundingClientRect();
+        const top = found('[data-menu-search]').getBoundingClientRect().bottom;
+        expect(entry.top).toBeGreaterThanOrEqual(top - SUBPIXEL);
+        expect(entry.bottom).toBeLessThanOrEqual(list.bottom + SUBPIXEL);
+      }
+    }
+  });
+});
+
 describe('the row above the form', () => {
   it('keeps its buttons and its height where the form is narrow, its texts giving way', async () => {
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);

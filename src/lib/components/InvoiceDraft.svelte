@@ -40,13 +40,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/filters.ts';
   import {
     type Addition,
-    type AreaNames,
+    type Additions,
     additionEntries,
     targetOf,
     occurrencesAlong,
     addableIn,
     areaEntries,
   } from '#lib/draft/additions.ts';
+  import { additionHits, type HitNames } from '#lib/draft/addition-search.ts';
   import {
     everySection,
     fieldRowKey,
@@ -319,7 +320,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * put together when asked for; none where there is no draft. The owner
      * shows the menu and calls `add` with the entry chosen.
      */
-    additions?: (() => readonly MenuEntry<Addition>[]) | undefined;
+    additions?: Additions | undefined;
     /**
      * The tax law of the draft: the name of the law chosen, and the choices
      * as the entries of a menu; none without a draft. The owner shows the
@@ -1310,7 +1311,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // How the menus that add name what they offer, in the language shown.
-  const additionNames: AreaNames = {
+  const additionNames: HitNames = {
     term: (identifier) => i18n.termName(identifier),
     group: (identifier) => i18n.groupName(identifier),
     required: (name) => i18n.t('draft.add.required', { name }),
@@ -1320,6 +1321,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
     section: (path) => titleOf(path.at(-1)),
     whole: (group) => i18n.t('draft.add.whole', { group }),
+    present: (name) => i18n.t('draft.add.present', { name }),
+    others: (name, count) => i18n.t('draft.add.others', { name, count }),
+    get more() {
+      return i18n.t('draft.add.more');
+    },
     get removed() {
       return i18n.t('draft.add.removed');
     },
@@ -1330,11 +1336,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The entries of "Add" in the ribbon, of the whole invoice: put together
   // only as the menu opens, as a draft of many lines has thousands.
-  function everyAddition(): MenuEntry<Addition>[] {
-    return draft === undefined || addable === undefined
-      ? []
-      : areaEntries(addable, draft.kept, draft.profile, addsTo, additionNames);
-  }
+  const everyAddition: Additions = {
+    entries: () =>
+      draft === undefined || addable === undefined
+        ? []
+        : areaEntries(addable, draft.kept, draft.profile, addsTo, additionNames),
+    find: (query) =>
+      addable === undefined ? [] : additionHits(addable, addsTo, query, additionNames),
+  };
 
   $effect.pre(() => {
     additions = draft === undefined ? undefined : everyAddition;
@@ -1568,7 +1577,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /**
    * Adds the places of an entry of `additions` to the draft as one change,
    * and shows the field of the first with the focus in it (`reveal`), unless
-   * the draft was closed meanwhile.
+   * the draft was closed meanwhile. A field that is there already is only
+   * shown: nothing changes, and nothing is to be undone.
    */
   export async function add(places: Addition): Promise<void> {
     const addedTo = shown?.draft.id;
@@ -1577,6 +1587,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const key = placeKey(first.term, first.within);
+    if (draft?.slots.some((slot) => keyOf(slot) === key) === true) {
+      await showField(key);
+      return;
+    }
     await change(key, (draftId) =>
       addDraftPlaces(
         draftId,

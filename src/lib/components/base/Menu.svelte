@@ -38,7 +38,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | its entries change while open        | the focus on the entry the keys   |
   // |                                      | are on, drawn anew; on the last   |
   // |                                      | where fewer are left              |
-  // | its entries none while open          | closes, the focus back            |
+  // | its entries none while open          | closes, the focus back; with a    |
+  // |                                      | field that searches it stays open |
   // | the pointer rests on an entry that   | its submenu opens beside it, in   |
   // | opens a submenu, in any list         | place of another of that list     |
   // | the pointer rests on another entry   | the submenu open at that list     |
@@ -48,6 +49,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | of several levels the submenu     |
   // |                                      | has its name on top, also while   |
   // |                                      | its entries scroll                |
+  //
+  // With a field that searches it (`search`), the field stands above the
+  // entries and has the focus first. What its keys do is in menu.ts
+  // (`menuSearchKey`); while it holds text, it keeps the focus, and the entry
+  // at hand is marked below it.
+  //
+  // | What happens                         | The menu                          |
+  // | ------------------------------------ | --------------------------------- |
+  // | opened                               | the focus in the field            |
+  // | text in the field                    | what is found in place of the     |
+  // |                                      | entries, the first at hand        |
+  // | Escape, text in the field            | the field empty, the entries back |
+  // | a letter typed on an entry           | goes into the field               |
+  // | arrow up on the first entry          | the focus back in the field       |
+  // | Enter on an entry found that opens a | its submenu opens, the focus in   |
+  // | submenu; left or Escape in it        | it; the focus back in the field   |
+  // | closed and opened again              | the field empty                   |
   //
   // A context menu (`opensAt` given) has no button: its owner opens it from
   // outside, at an element of its own, as a tree at the row a right click
@@ -77,7 +95,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
+  import SearchField from './SearchField.svelte';
   import type { ColorToken } from '#lib/styles/theme.ts';
+  import { KEY } from './keys.ts';
   import { backInPlace, type Closing } from './overlay.ts';
   import {
     entriesOf,
@@ -85,6 +105,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type MenuItem,
     type MenuItemInfo,
     menuKey,
+    type MenuSearch,
+    menuSearchKey,
     type MenuRow,
     type MenuSource,
     type MenuSubmenu,
@@ -109,6 +131,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     labels,
     opensAt,
     entries: source,
+    search,
     onchoose,
     onclose,
   }: {
@@ -166,6 +189,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     opensAt?: HTMLElement | undefined;
     /** Its entries; put together as it opens, it is disabled by its owner where there are none. */
     entries: MenuSource<Id>;
+    /** A field above the entries that searches them, as in a menu of many. */
+    search?: MenuSearch<Id> | undefined;
     onchoose: (id: Id) => void;
     /**
      * Told once the menu closed, whatever closed it: after the focus went
@@ -182,13 +207,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The button, to give the focus back to.
   let button = $state<{ focus: (options?: FocusOptions) => void }>();
 
+  // What the field above the entries holds, and the field.
+  let query = $state('');
+  let field = $state<{ focus: () => void }>();
+  const searching = $derived(search !== undefined && query.trim() !== '');
+  /** Where the keys are as the menu opens: in the field, else on the first entry. */
+  const start = $derived(search === undefined ? 0 : -1);
+
   // What is put together only for the open menu is not asked for before.
-  const entries = $derived(open || typeof source !== 'function' ? entriesOf(source) : []);
+  const whole = $derived(open || typeof source !== 'function' ? entriesOf(source) : []);
+  // The text is read before the search is asked: read only with the question,
+  // letters typed after the first went unnoticed in the window.
+  const entries = $derived.by(() => {
+    const wanted = query;
+    return search === undefined || wanted.trim() === '' ? whole : search.find(wanted);
+  });
   const items: readonly MenuRow<Id>[] = $derived(rowsOf(entries));
   // Whether a submenu holds one of its own: three lists stand side by side
   // then, so each keeps to a width and wraps longer names.
   const deep = $derived(
-    entries.some(
+    whole.some(
       (entry) => entry.kind === 'submenu' && entry.items.some((inner) => inner.kind === 'submenu'),
     ),
   );
@@ -197,6 +235,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const ENTRY_ATTRIBUTE = 'data-menu-level';
   /** What finds such an entry, in whatever list. */
   const ENTRY = `[${ENTRY_ATTRIBUTE}]`;
+
+  /** What finds the field above the entries, with what stands in it. */
+  const SEARCH = '[data-menu-search]';
 
   // The lists open: the menu is level 0, its submenu level 1, one within that
   // level 2, and so on. `opened` names the submenus open by the position of
@@ -336,6 +377,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  /** The identifier of the element of an entry. */
+  function entryId(list: number, position: number): string {
+    return `${menuId}-entry-${rowKey(list, position)}`;
+  }
+
+  // Marks the entry at hand while the field that searches keeps the focus.
+  function atHand(list: number, position: number): '' | undefined {
+    return searching && level === 0 && list === 0 && at === position ? '' : undefined;
+  }
+
+  // An entry found comes into view as it is at hand: without the focus,
+  // nothing else brings it there.
+  $effect(() => {
+    if (searching && level === 0 && at >= 0) {
+      document.getElementById(entryId(0, at))?.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
   /** The pointer moves on an entry: the keys go on from there. */
   function pointAt(list: number, position: number): void {
     level = list;
@@ -364,6 +423,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // `still`: the focus goes back without scrolling to it (overlay.ts).
   function close(back: boolean, told = true, still = false): void {
     closeSub(0);
+    query = '';
     open = false;
     at = -1;
     const origin = cameFrom;
@@ -392,7 +452,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (open) {
       close(true);
     } else {
-      show(0);
+      show(start);
     }
   }
 
@@ -414,7 +474,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ? active
           : undefined;
     }
-    show(0);
+    show(start);
     return true;
   }
 
@@ -453,7 +513,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const counts = lists.map((list) => list.length);
     const wanted = opened.length;
     untrack(() => {
-      if (items.length === 0) {
+      if (items.length === 0 && search === undefined) {
         close(true);
         return;
       }
@@ -467,17 +527,84 @@ SPDX-License-Identifier: GPL-3.0-or-later
     });
   });
 
+  // Another text in the field: what it finds is gone through from the first.
+  $effect.pre(() => {
+    const found = searching ? query : undefined;
+    untrack(() => {
+      if (open && search !== undefined) {
+        closeSub(0);
+        level = 0;
+        at = found === undefined || items.length === 0 ? -1 : 0;
+      }
+    });
+  });
+
+  // The field keeps the focus while it is searched, and has it before the
+  // keys go to an entry.
+  $effect(() => {
+    if (open && level === 0 && (searching || at < 0)) {
+      field?.focus();
+    }
+  });
+
   // The entry the keys are on takes the focus, once it is drawn, and again
   // when the entries are drawn anew.
   $effect(() => {
+    if (searching && level === 0) {
+      return;
+    }
     if (!open || at < 0 || (lists[level]?.length ?? 0) === 0) {
       return;
     }
     root?.querySelectorAll<HTMLElement>(`[${ENTRY_ATTRIBUTE}="${String(level)}"]`)[at]?.focus();
   });
 
+  /** Whether a key types a letter: a space chooses an entry. */
+  function typed(event: KeyboardEvent): boolean {
+    const command = event.ctrlKey || event.metaKey || event.altKey;
+    return !command && event.key.length === 1 && event.key !== KEY.Space;
+  }
+
+  function onsearchkeydown(event: KeyboardEvent): void {
+    const outcome = menuSearchKey(event, { at, searching }, items.length);
+    switch (outcome.kind) {
+      case 'none':
+        return;
+      case 'close':
+        if (outcome.back) {
+          event.preventDefault();
+        }
+        close(outcome.back);
+        return;
+      case 'focus':
+        event.preventDefault();
+        closeSub(0);
+        at = outcome.at;
+        return;
+      case 'choose':
+        event.preventDefault();
+        if (items[outcome.at]?.kind === 'submenu') {
+          openSub(0, outcome.at, true);
+        } else {
+          choose(0, outcome.at);
+        }
+    }
+  }
+
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {
+      return;
+    }
+    if (open && search !== undefined && level === 0 && (searching || at < 0)) {
+      onsearchkeydown(event);
+      return;
+    }
+    // Typing on an entry goes on in the field, which takes the letter as it
+    // has the focus by then.
+    if (open && search !== undefined && typed(event)) {
+      closeSub(0);
+      at = -1;
+      field?.focus();
       return;
     }
     // A closed menu opens by a key only where it has an entry.
@@ -498,12 +625,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'focus':
         event.preventDefault();
-        if (open) {
-          closeSub(level);
-          at = outcome.at;
-        } else {
-          show(outcome.at);
+        if (!open) {
+          show(search === undefined ? outcome.at : start);
+          return;
         }
+        closeSub(level);
+        // Up from the first entry is the field, where there is one.
+        at =
+          search !== undefined && level === 0 && at === 0 && event.key === KEY.ArrowUp
+            ? -1
+            : outcome.at;
         return;
       case 'choose':
         event.preventDefault();
@@ -527,6 +658,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class="control-menu-item"
     data-control="item"
     {...{ [ENTRY_ATTRIBUTE]: list }}
+    id={entryId(list, position)}
+    data-at-hand={atHand(list, position)}
     data-taken={taken.includes(entry.id) ? '' : undefined}
     role={entry.check === undefined ? 'menuitem' : CHECK_ROLES[entry.check]}
     tabindex="-1"
@@ -574,11 +707,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {#snippet submenuOf(entry: MenuSubmenu<Id>, list: number)}
   {@const position = lists[list]?.indexOf(entry) ?? -1}
   {@const key = rowKey(list, position)}
-  {@const entryId = `${menuId}-submenu-${key}`}
   {@const shown = open && opened[list] === position}
   <li
     role="none"
-    style:--menu-title-height={deep ? `${String(titleHeights[list + 1] ?? 0)}px` : undefined}
+    style:--menu-title-height={deep || search !== undefined
+      ? `${String(titleHeights[list + 1] ?? 0)}px`
+      : undefined}
   >
     <!-- The keys of the entry reach the menu around it, as those of every
          entry do. -->
@@ -586,7 +720,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class="control-menu-item"
       data-control="item"
       {...{ [ENTRY_ATTRIBUTE]: list }}
-      id={entryId}
+      id={entryId(list, position)}
+      data-at-hand={atHand(list, position)}
       role="menuitem"
       tabindex="-1"
       aria-haspopup="menu"
@@ -620,7 +755,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       open={shown}
       anchor={opensFrom[key]}
       role="menu"
-      aria-labelledby={entryId}
+      aria-labelledby={entryId(list, position)}
       onpointerenter={() => {
         wait();
       }}
@@ -652,6 +787,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   class="menu"
   class:menu--context={opensAt !== undefined}
   class:menu--deep={deep}
+  class:menu--search={search !== undefined}
+  style:--menu-title-height={search === undefined ? undefined : `${String(titleHeights[0] ?? 0)}px`}
   bind:this={root}
   {onkeydown}
   oncontextmenu={(event: MouseEvent) => {
@@ -733,11 +870,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onpointerdown={(event: PointerEvent) => {
       // What is no entry cannot take the focus; a press on it would send
       // the focus to nothing, which closes the menu as the focus leaving it.
-      if (!(event.target instanceof Element) || event.target.closest(ENTRY) === null) {
+      if (
+        !(event.target instanceof Element) ||
+        event.target.closest(`${ENTRY}, ${SEARCH}`) === null
+      ) {
         event.preventDefault();
       }
     }}
   >
+    {#if search !== undefined}
+      <li class="menu__search" role="none" data-menu-search {@attach measured(0)}>
+        <SearchField
+          bind:this={field}
+          bind:value={query}
+          label={search.label}
+          placeholder={search.placeholder}
+          aside={searching ? search.found(itemsOf(entries).length) : undefined}
+          controls={menuId}
+          active={searching && level === 0 && at >= 0 ? entryId(0, at) : undefined}
+          say={search.say}
+        />
+      </li>
+    {/if}
     {#each entries as entry, index (index)}
       {#if entry.kind === 'separator'}
         <li class="menu__separator" role="separator"></li>
@@ -785,6 +939,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .menu--deep {
     --menu-list-width: var(--menu-deep-width);
+  }
+
+  /* What is found changes with every letter: the list keeps its width. */
+  .menu--search {
+    --menu-min-width: var(--menu-deep-width);
+    --menu-list-width: var(--menu-deep-width);
+  }
+
+  /* The field stays in view while the entries scroll below it, flush with
+     the edge of the list as the name of a submenu is. */
+  .menu__search {
+    position: sticky;
+    top: calc(-1 * var(--space-xs));
+    margin-top: calc(-1 * var(--space-xs));
+    padding: var(--space-xs) var(--space-sm);
+    background: var(--color-surface);
   }
 
   /* A context menu has no button: it takes no place of its own, its list
