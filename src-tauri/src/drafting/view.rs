@@ -320,16 +320,17 @@ impl ValuedDemands {
     fn of(held: &Held, offered: &[Slot]) -> Self {
         let entries = &held.draft.entries;
         let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
-        let mut staying = demanded_once_cleared(entries, held.profile);
+        let added: Vec<&Slot> = held.added.iter().collect();
+        let mut staying = demanded_once_cleared(entries, &added, held.profile);
         staying.extend(by_law.keys().cloned());
-        let by_conversion = asked_by_the_conversion_once_cleared(entries);
+        let by_conversion = asked_by_the_conversion_once_cleared(entries, &added);
         staying.extend(by_conversion.iter().cloned());
         staying.extend(
             given_places(entries)
                 .into_iter()
                 .filter(|place| offered.contains(place)),
         );
-        let mut required = demanded_while_its_group_stands(entries, held.profile);
+        let mut required = demanded_while_its_group_stands(entries, &added, held.profile);
         required.extend(by_law.keys().cloned());
         required.extend(by_conversion);
         Self {
@@ -505,6 +506,7 @@ impl InvoiceDraft {
             Converted::Failed => {}
         }
         asked.mark(judged, &mut slots);
+        group_problems.retain(|problem: &GroupProblem| !said_at_its_places(problem, &slots));
         let conversion = judged.kind();
         // What is set aside for a place alone does not show it.
         slots.retain(|_, slot| slot.is_shown());
@@ -662,6 +664,37 @@ impl StepView {
             Did::TaxLaw => whole(StepKind::TaxLaw, Vec::new()),
         }
     }
+}
+
+/// Whether the lack of a group is said already at the places of one that is
+/// there and still empty: the conversion sees only what holds a value, and
+/// names a group as missing that the user has just added. It is left out
+/// only where a place in it names a problem, so that no draft is locked
+/// without a reason shown.
+///
+/// | Problem of the conversion                        | Places of the draft           | Said |
+/// |--------------------------------------------------|-------------------------------|------|
+/// | no invoice line                                  | a line added, its fields      | yes  |
+/// |                                                  | missing                       |      |
+/// | no invoice line                                  | none in a line, or none that  | no   |
+/// |                                                  | names a problem               |      |
+/// | the second line is missing before the third      | the second line added, its    | yes  |
+/// |                                                  | fields missing                |      |
+/// | the same                                         | a problem in the third alone  | no   |
+fn said_at_its_places(problem: &GroupProblem, slots: &BTreeMap<Slot, DraftSlot>) -> bool {
+    let within: Vec<Occurrence> = problem
+        .within
+        .iter()
+        .map(|place| place.occurrence.into())
+        .collect();
+    slots.iter().any(|(slot, shown)| {
+        !shown.problems.is_empty()
+            && slot.within.starts_with(&within)
+            && shown
+                .path
+                .iter()
+                .any(|step| step.group_identifier == problem.group_identifier)
+    })
 }
 
 /// The groups of the draft that can be discarded, in their order. Whether one
@@ -2217,14 +2250,15 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, Asked, CalculationView, ConversionKind, DataTypeKind,
         DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
-        FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KnownTerm,
-        LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt, ProblemKindView,
-        RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, common_path, path_of,
+        FoundInView, GroupOccurrence, GroupPlace, GroupProblem, GroupStep, HintView, InvoiceDraft,
+        KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt,
+        ProblemKindView, RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes,
+        common_path, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
     use crate::drafting::conversion::{self, Converted, Judged};
-    use crate::drafting::edit::{EditError, GroupAt, Slot};
+    use crate::drafting::edit::{Change, EditError, GroupAt, Slot, apply, discard};
     use crate::drafting::legal::{Detected, OFFERED, TaxLawChoice, law_check, legal_places};
     use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
@@ -3601,6 +3635,115 @@ mod tests {
         // Removed empty, it is not added any more and still lacks its value.
         added.added.clear();
         assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, false, 1)]);
+    }
+
+    // The table of said_at_its_places, row by row, and what the places say.
+    #[test]
+    fn the_lack_of_a_line_is_said_at_the_empty_line_where_there_is_one() {
+        let line = |index: usize| at(bg::LINE, index);
+        let lines = |view: &InvoiceDraft| {
+            view.group_problems
+                .iter()
+                .filter(|problem| problem.group_identifier == "BG-25")
+                .count()
+        };
+        let missing = |view: &InvoiceDraft, index: usize| -> Vec<u16> {
+            view.slots
+                .iter()
+                .filter(|slot| {
+                    slot.problems.contains(&ProblemKindView::Missing)
+                        && slot
+                            .within
+                            .iter()
+                            .any(|place| place.occurrence.index == index)
+                })
+                .map(|slot| slot.number)
+                .collect()
+        };
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+
+        // No line at all, then one added.
+        let mut first = held(Vec::new());
+        assert_eq!(lines(&judged(&first)), 1);
+        first.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(0)],
+        });
+        let view = judged(&first);
+        assert_eq!(lines(&view), 0);
+        assert!(missing(&view, 0).contains(&bt::ITEM_NAME));
+        // What the line demands stays with it: the line goes as a whole.
+        assert!(
+            view.slots
+                .iter()
+                .filter(|slot| missing(&view, 0).contains(&slot.number) && !slot.within.is_empty())
+                .all(|slot| slot.removal == RemovalKind::Stays)
+        );
+        let group = GroupPlace::from(GroupAt {
+            group: bg::LINE,
+            within: vec![line(0)],
+        });
+        // The only line stays; beside another it goes whole.
+        assert!(!view.discardable.contains(&group));
+        let mut second = held(vec![entry(bt::ITEM_NAME, &[line(0)], "First")]);
+        second.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(1)],
+        });
+        let group = GroupPlace::from(GroupAt {
+            group: bg::LINE,
+            within: vec![line(1)],
+        });
+        assert!(judged(&second).discardable.contains(&group));
+
+        // A gap between two lines, then the second one added.
+        let mut gap = held(vec![
+            entry(bt::ITEM_NAME, &[line(0)], "First"),
+            entry(bt::ITEM_NAME, &[line(2)], "Third"),
+        ]);
+        assert_eq!(lines(&judged(&gap)), 1);
+        gap.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(1)],
+        });
+        let view = judged(&gap);
+        assert_eq!(lines(&view), 0);
+        assert!(missing(&view, 1).contains(&bt::ITEM_NAME));
+    }
+
+    /// A group read and emptied by the user still stands, and goes whole.
+    #[test]
+    fn a_group_read_and_emptied_lacks_what_it_demands_and_can_be_discarded() {
+        let mut emptied = held(vec![entry(bt::PAYEE_NAME, &[], "Read")]);
+        let name = Slot {
+            term: bt::PAYEE_NAME,
+            within: Vec::new(),
+        };
+        let cleared = Change::Set {
+            text: String::new(),
+            scheme: None,
+        };
+        assert_eq!(apply(&mut emptied, &name, cleared), Ok(()));
+        let payee = GroupAt {
+            group: bg::PAYEE,
+            within: Vec::new(),
+        };
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let lacks = |view: &InvoiceDraft| {
+            view.slots
+                .iter()
+                .any(|slot| slot.number == bt::PAYEE_NAME && !slot.problems.is_empty())
+        };
+        let view = judged(&emptied);
+        assert!(lacks(&view));
+        assert!(view.discardable.contains(&GroupPlace::from(payee.clone())));
+
+        assert_eq!(discard(&mut emptied, &payee), Ok(()));
+        let view = judged(&emptied);
+        assert!(!lacks(&view));
+        assert!(view.kept.iter().any(|place| place.number == bt::PAYEE_NAME));
     }
 
     #[test]

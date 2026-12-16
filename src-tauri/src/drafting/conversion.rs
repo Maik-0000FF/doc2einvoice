@@ -19,7 +19,7 @@ use doc2einvoice_model::{
 };
 use doc2einvoice_validation::Profile;
 
-use super::demands::demanded_places;
+use super::demands::{asked_by_the_conversion_beside, demanded_places_beside};
 use super::edit::Slot;
 use super::legal::{Detected, LawCheck, LegalPlace, detected, law_check, legal_places};
 use super::session::Held;
@@ -87,6 +87,7 @@ fn convert(draft: &Draft, profile: Profile) -> Converted {
 /// |--------------|------------------------------|--------------------------|----------------------------|-------------------------------|
 /// | an invoice   | nothing                      | nothing                  | complete                   | the invoice                   |
 /// | an invoice   | a place                      | anything                 | incomplete: it is none of its profile yet, though the conversion made one | none |
+/// | an invoice   | a place of a group added and still empty, such as a further line | anything | incomplete: the group is never left out without a word | none |
 /// | an invoice   | nothing                      | a place                  | incomplete: it lacks what tax law demands, though it conforms to its profile | none |
 /// | an invoice   | nothing                      | nothing: the law is switched off, or that of the country is not held | complete | the invoice |
 /// | problems     | anything                     | anything                 | incomplete: no country, a country that is no code, and VAT identifiers that differ end here, as the standard demands the seller's country as a code | none |
@@ -95,7 +96,8 @@ fn convert(draft: &Draft, profile: Profile) -> Converted {
 pub struct Judged {
     /// What the conversion made of the draft.
     converted: Converted,
-    /// What the rules of the profile demand and the draft lacks.
+    /// What the rules of the profile demand and the draft lacks, with what the
+    /// conversion alone asks for in a group added that is still empty.
     by_rules: Vec<Slot>,
     /// What the tax law checked demands and the draft lacks, each with its
     /// provisions.
@@ -126,9 +128,14 @@ fn judged_as(held: &Held, converted: Converted) -> Judged {
         Converted::Problems(problems) => recalculate(&held.draft, problems),
         Converted::Failed => Vec::new(),
     };
+    let added: Vec<&Slot> = held.added.iter().collect();
+    let mut by_rules = demanded_places_beside(entries, &added, held.profile);
+    by_rules.extend(asked_by_the_conversion_beside(entries, &added));
+    by_rules.sort();
+    by_rules.dedup();
     Judged {
         converted,
-        by_rules: demanded_places(entries, held.profile),
+        by_rules,
         by_law: legal_places(entries, check),
         found,
         check,
@@ -372,6 +379,47 @@ mod tests {
                 "{judged:?}"
             );
         }
+    }
+
+    /// A group just added stands though all its places are empty: it is never
+    /// left out of the invoice without a word. Once it is gone, or filled,
+    /// the draft becomes an invoice again.
+    #[test]
+    fn an_empty_line_added_keeps_the_draft_from_becoming_an_invoice() {
+        let mut held = held(least(), TaxLawChoice::Unchecked);
+        assert!(judge(&held).invoice().is_some());
+        let place = |term: u16| Slot {
+            term,
+            within: vec![Occurrence {
+                group: bg::LINE,
+                index: 1,
+            }],
+        };
+        held.added.insert(place(bt::ITEM_NAME));
+        let judged = judge(&held);
+        assert_eq!(judged.kind(), ConversionKind::Incomplete);
+        assert!(judged.by_rules().contains(&place(bt::ITEM_NAME)));
+        assert!(judged.by_rules().contains(&place(bt::INVOICED_QUANTITY)));
+        held.added.clear();
+        assert!(judge(&held).invoice().is_some());
+
+        // A field nothing demands stays without a problem.
+        held.added.insert(Slot {
+            term: bt::BUYER_REFERENCE,
+            within: Vec::new(),
+        });
+        assert!(judge(&held).invoice().is_some());
+
+        // A note added is asked for its text, which no rule demands.
+        let text = Slot {
+            term: bt::INVOICE_NOTE,
+            within: vec![Occurrence {
+                group: bg::NOTE,
+                index: 0,
+            }],
+        };
+        held.added.insert(text.clone());
+        assert_eq!(judge(&held).by_rules(), [text]);
     }
 
     #[test]

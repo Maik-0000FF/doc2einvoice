@@ -143,6 +143,9 @@ alone.
 - A group is added with the fields its rules demand, so that a new invoice line
   begins with what every line needs. A field of a group that is not there yet
   brings these along.
+- A group counts from the moment it is added: the fields it needs are marked as
+  missing until they are filled or the group is deleted, and no invoice is made
+  before.
 - A group that occurs more than once, such as the invoice lines, takes a
   further one from the same menu. A gap in their count is filled first.
 - A field or a group that brings back a value read is named so.
