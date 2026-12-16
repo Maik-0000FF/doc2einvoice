@@ -275,6 +275,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // The entries the one at hand takes along when it is chosen.
+  const taken: readonly Id[] = $derived.by(() => {
+    const row = at < 0 ? undefined : items[at];
+    return row?.kind === 'item' ? (row.takes ?? []) : [];
+  });
+
   /** The roles of the entries that are ticked: a box of their own, or a choice of a group. */
   const CHECK_ROLES = { box: 'menuitemcheckbox', radio: 'menuitemradio' } as const;
 
@@ -483,6 +489,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     class="control-menu-item"
     data-control="item"
     data-menu-item
+    data-taken={taken.includes(entry.id) ? '' : undefined}
     role={entry.check === undefined ? 'menuitem' : CHECK_ROLES[entry.check]}
     tabindex="-1"
     aria-disabled={entry.disabled}

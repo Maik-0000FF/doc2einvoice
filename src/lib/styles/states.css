@@ -106,6 +106,13 @@
   background: var(--color-rail-hover);
 }
 
+/* A row that goes with the one at hand, as a change that rests on the one to
+   be undone (Menu.svelte): the ground of hover, without the line of the row
+   the keys are on. */
+[data-control='item'][data-taken] {
+  background: var(--color-hover);
+}
+
 /* Focus of the keyboard: a ring on a surface (base.css); on a row of a list
    or of the rail, the ground of hover and a line inside, so that it is told
    apart from the row under the pointer and from the row chosen. */

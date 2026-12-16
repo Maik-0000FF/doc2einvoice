@@ -57,7 +57,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     searchedRows,
   } from '#lib/draft/outline.ts';
   import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
-  import { STEP_KEYS, stepSubject } from '#lib/draft/steps.ts';
+  import {
+    type HistoryWay,
+    STEP_KEYS,
+    type StepEntry,
+    stepSubject,
+    withOthers,
+  } from '#lib/draft/steps.ts';
   import { announce } from './base/announce.ts';
   import {
     type FormSection,
@@ -1565,14 +1571,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  /** Undoes the last change of the draft and leads to what it concerned. */
-  export function undo(): Promise<void> {
-    return goInHistory('undo');
+  /**
+   * Undoes a change of the draft and leads to what it concerned: the one
+   * named, with those resting on it, or the last one.
+   */
+  export function undo(step?: number): Promise<void> {
+    return goInHistory('undo', step);
   }
 
-  /** Does the change undone last again and leads to what it concerns. */
-  export function redo(): Promise<void> {
-    return goInHistory('redo');
+  /** Does a change undone again and leads to what it concerns: the one named, or the last. */
+  export function redo(step?: number): Promise<void> {
+    return goInHistory('redo', step);
   }
 
   // What going back or on in the history sends, and what it then says.
@@ -1596,12 +1605,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | heading                        |
   // | an occurrence that went again               | the section around it          |
   // | the standard or the tax law                 | the ribbon shows the choice    |
-  async function goInHistory(way: keyof typeof HISTORY): Promise<void> {
+  async function goInHistory(way: HistoryWay, chosen?: number): Promise<void> {
     const { send, said } = HISTORY[way];
     let moved: MovedView | undefined;
     let fieldsBefore: readonly string[] = [];
     const took = await change(WHOLE_DRAFT, async (draftId) => {
-      const outcome = await send(draftId);
+      const outcome = await send(draftId, chosen);
       moved = outcome.kind === 'changed' ? outcome.moved : undefined;
       fieldsBefore = fieldMarks(formPane);
       return outcome;
@@ -1615,7 +1624,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       step.place === null
         ? -1
         : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
-    announce(i18n.t(said, { step: stepName(step) }));
+    announce(i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) }));
     if (step.place !== null) {
       const there = await showField(placeKey(step.place.number, step.place.within));
       if (!there && !focusFieldAt(formPane, position)) {
@@ -1660,6 +1669,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }
     return path.length === 0 ? undefined : all[0];
+  }
+
+  // A change as the list of the ribbon names it, its value as its field
+  // shows one.
+  function stepEntry(step: StepView): StepEntry {
+    const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
+    return {
+      id: step.id,
+      name: stepName(step),
+      value: step.value === null ? undefined : form.show(step.value),
+      takes: step.with,
+    };
   }
 
   // A change of the draft by name, in the language shown.
@@ -1726,8 +1747,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             lawNotice: lawNotice(draft),
             lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
-            undo: draft.undo === null ? undefined : stepName(draft.undo),
-            redo: draft.redo === null ? undefined : stepName(draft.redo),
+            history: { undo: draft.undo.map(stepEntry), redo: draft.redo.map(stepEntry) },
           };
   });
 

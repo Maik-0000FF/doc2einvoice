@@ -14,6 +14,13 @@ const UTC = 'UTC';
 export const MILLISECONDS_PER_SECOND = 1000;
 
 /**
+ * Tells the letters of a text apart as a reader sees them: one that is
+ * made of several units, as an emoji or a letter with a mark set on it, is
+ * one letter.
+ */
+export const LETTERS = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
  * Writes a date of the form `YYYY-MM-DD` the way the language writes dates,
  * with the month spelled out.
  *

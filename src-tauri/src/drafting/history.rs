@@ -10,6 +10,11 @@
 //! repeated here: it is looked at before and after ([`recorded`]), so that a
 //! change of any kind is undone the same way, also one added later.
 //!
+//! Any step can be undone alone, the later ones standing, as long as none of
+//! them rests on it ([`Step::rests_with`]); those that do go with it, as
+//! the draft would lose or falsify them otherwise. Doing again is the same
+//! the other way round.
+//!
 //! The history belongs to its draft while that is open: it is neither saved
 //! nor backed up.
 
@@ -144,6 +149,15 @@ impl Content {
         )
     }
 
+    /// The occurrences of repeatable groups something stands in, is set
+    /// aside in or is added in.
+    fn occurrences(&self) -> BTreeSet<Vec<Occurrence>> {
+        self.places
+            .keys()
+            .flat_map(|slot| (1..=slot.within.len()).map(|length| slot.within[..length].to_vec()))
+            .collect()
+    }
+
     /// What stands at a place; nothing for one it does not name.
     fn at(&self, slot: &Slot) -> PlaceState {
         self.places.get(slot).cloned().unwrap_or_default()
@@ -158,13 +172,21 @@ struct Side {
     law: Option<Law>,
 }
 
+/// What names a step in the history of its draft, also once it is undone.
+pub type StepId = u64;
+
 /// A change made of a draft.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
+    /// What names it.
+    pub id: StepId,
     /// What it did.
     pub did: Did,
     before: Side,
     after: Side,
+    /// The occurrences of repeatable groups that came with it or went: those
+    /// something stood in only before it, or only after it.
+    occurrences: BTreeSet<Vec<Occurrence>>,
 }
 
 impl Step {
@@ -174,7 +196,7 @@ impl Step {
     }
 
     /// The step that led from one content to another.
-    fn between(did: Did, before: &Content, after: &Content) -> Self {
+    fn between(id: StepId, did: Did, before: &Content, after: &Content) -> Self {
         let changed: Vec<&Slot> = before.changed_places(after).collect();
         let side = |of: &Content| Side {
             places: changed
@@ -185,10 +207,76 @@ impl Step {
             law: (before.law != after.law).then(|| of.law.clone()),
         };
         Self {
+            id,
             did,
             before: side(before),
             after: side(after),
+            occurrences: before
+                .occurrences()
+                .symmetric_difference(&after.occurrences())
+                .cloned()
+                .collect(),
         }
+    }
+
+    /// The value the step set, as a draft writes it; none for a step of
+    /// another kind.
+    #[must_use]
+    pub fn value(&self) -> Option<&str> {
+        let Did::Set(slot) = &self.did else {
+            return None;
+        };
+        self.after
+            .places
+            .iter()
+            .find(|(each, _)| each == slot)
+            .and_then(|(_, state)| state.entries.first())
+            .map(|(_, entry)| entry.text.as_str())
+    }
+
+    /// Whether one of two steps rests on the other, so that neither can be
+    /// undone or done again without the other where that one came later.
+    ///
+    /// | The two steps                                    | Rest on each other |
+    /// |--------------------------------------------------|--------------------|
+    /// | change the same place                            | yes                |
+    /// | both change the profile, or both the tax law     | yes                |
+    /// | one brings or takes an occurrence of a group,    | yes                |
+    /// | the other changes a place in it                  |                    |
+    /// | the same, a place in a later occurrence of the   | yes: their count   |
+    /// | group                                            | would have a gap   |
+    /// | the same, a place in an earlier occurrence       | no                 |
+    /// | change different places of one occurrence that   | no                 |
+    /// | stood before and after both                      |                    |
+    /// | a place and the profile or the tax law           | no                 |
+    fn rests_with(&self, other: &Self) -> bool {
+        let (one, another) = (&self.before, &other.before);
+        let both = |a: bool, b: bool| a && b;
+        both(one.profile.is_some(), another.profile.is_some())
+            || both(one.law.is_some(), another.law.is_some())
+            || one
+                .places
+                .iter()
+                .any(|(slot, _)| another.places.iter().any(|(each, _)| each == slot))
+            || self.carries(other)
+            || other.carries(self)
+    }
+
+    /// Whether the other step changes a place in an occurrence this one
+    /// brings or takes, or in a later one of the same group.
+    fn carries(&self, other: &Self) -> bool {
+        self.occurrences.iter().any(|named| {
+            let Some((last, around)) = named.split_last() else {
+                return false;
+            };
+            other.before.places.iter().any(|(slot, _)| {
+                slot.within.starts_with(around)
+                    && slot
+                        .within
+                        .get(around.len())
+                        .is_some_and(|at| at.group == last.group && at.index >= last.index)
+            })
+        })
     }
 }
 
@@ -201,30 +289,76 @@ pub struct History {
     /// The steps undone, the one undone last at the end: it is done again
     /// first.
     undone: Vec<Arc<Step>>,
+    /// The identifier of the next step.
+    next: StepId,
 }
 
 impl History {
-    /// The step undone next, if any.
+    /// The steps that can be undone, the newest first, at most `count`.
     #[must_use]
-    pub fn next_undone(&self) -> Option<&Step> {
-        self.done.back().map(Arc::as_ref)
+    pub fn undoable(&self, count: usize) -> Vec<Listed<'_>> {
+        listed(self.done.iter().rev(), count)
     }
 
-    /// The step done again next, if any.
+    /// The steps that can be done again, the one undone last first, at most
+    /// `count`.
     #[must_use]
-    pub fn next_redone(&self) -> Option<&Step> {
-        self.undone.last().map(Arc::as_ref)
+    pub fn redoable(&self, count: usize) -> Vec<Listed<'_>> {
+        listed(self.undone.iter().rev(), count)
     }
 
     /// Takes a new step: what was undone before it is never done again, as
     /// it was made of a draft that is another one now.
-    fn push(&mut self, step: Step) {
+    fn push(&mut self, did: Did, before: &Content, after: &Content) {
         self.undone.clear();
+        let step = Step::between(self.next, did, before, after);
+        self.next += 1;
         self.done.push_back(Arc::new(step));
         if self.done.len() > STEPS_LIMIT {
             self.done.pop_front();
         }
     }
+}
+
+/// A step as a list names it, with those that go with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed<'a> {
+    /// The step.
+    pub step: &'a Step,
+    /// The steps before it in the list that rest with it: chosen, it takes
+    /// them along. Empty where it goes alone.
+    pub with: Vec<StepId>,
+}
+
+/// The first `count` steps of a list, the one that goes next first, each
+/// with the steps before it that go with it.
+fn listed<'a>(steps: impl Iterator<Item = &'a Arc<Step>>, count: usize) -> Vec<Listed<'a>> {
+    let steps: Vec<&Step> = steps.take(count).map(Arc::as_ref).collect();
+    (0..steps.len())
+        .map(|chosen| Listed {
+            step: steps[chosen],
+            with: going_with(&steps, chosen)
+                .into_iter()
+                .filter(|at| *at != chosen)
+                .map(|at| steps[at].id)
+                .collect(),
+        })
+        .collect()
+}
+
+/// The positions of the steps that go where the one at `chosen` does, in the
+/// order of the list, that one last. The list begins with the step that goes
+/// next: only those before the chosen one can rest on it, and those that
+/// rest on one of these go as well.
+fn going_with(steps: &[&Step], chosen: usize) -> Vec<usize> {
+    let mut going = vec![chosen];
+    for at in (0..chosen).rev() {
+        if going.iter().any(|each| steps[*each].rests_with(steps[at])) {
+            going.push(at);
+        }
+    }
+    going.reverse();
+    going
 }
 
 /// Makes a change of a draft and keeps it as a step of its history.
@@ -250,13 +384,15 @@ pub fn recorded<Error>(
     change(held)?;
     let after = Content::of(held);
     if !before.same_as(&after) {
-        held.history.push(Step::between(did, &before, &after));
+        held.history.push(did, &before, &after);
     }
     Ok(())
 }
 
-/// Undoes the newest step that stands. Returns it, or nothing where there is
-/// none: what the interface then says was undone is what was.
+/// Undoes a step that stands: the one named, or the newest where none is,
+/// with those resting on it. Returns the steps undone, the one asked for
+/// last, or none where there was none: what the interface then says was
+/// undone is what was.
 ///
 /// | The draft                                  | Afterwards                      |
 /// |--------------------------------------------|---------------------------------|
@@ -267,23 +403,61 @@ pub fn recorded<Error>(
 /// | an occurrence the step discarded           | there with all it held          |
 /// | a tax law of the file this version does    | named again as the one chosen   |
 /// | not know, given up by the step             |                                 |
+/// | changed further, the step named an earlier | without that one, the others    |
+/// | one                                        | standing                        |
+/// | the same, later steps rest on it           | without those as well; each can |
+/// |                                            | be done again                   |
+/// | has no step of that name                   | as it was: none                 |
 ///
 /// Undoing counts as a change of the draft: its revision goes on, as the
 /// answers of the core are told apart by it.
-pub fn undo(held: &mut Held) -> Option<Arc<Step>> {
-    let step = held.history.done.pop_back()?;
-    put(held, &step.before);
-    held.history.undone.push(Arc::clone(&step));
-    Some(step)
+pub fn undo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
+    let (going, left) = parted(held.history.done.iter().rev(), chosen);
+    for step in &going {
+        put(held, &step.before);
+    }
+    held.history.done = left.into_iter().rev().collect();
+    held.history.undone.extend(going.iter().cloned());
+    going
 }
 
-/// Does the step undone last again. Returns it, or nothing where there is
-/// none.
-pub fn redo(held: &mut Held) -> Option<Arc<Step>> {
-    let step = held.history.undone.pop()?;
-    put(held, &step.after);
-    held.history.done.push_back(Arc::clone(&step));
-    Some(step)
+/// Does a step undone again: the one named, or the one undone last where
+/// none is, with those undone it rests on. Returns the steps done again, the
+/// one asked for last, or none where there was none.
+pub fn redo(held: &mut Held, chosen: Option<StepId>) -> Vec<Arc<Step>> {
+    let (going, left) = parted(held.history.undone.iter().rev(), chosen);
+    for step in &going {
+        put(held, &step.after);
+    }
+    held.history.undone = left.into_iter().rev().collect();
+    held.history.done.extend(going.iter().cloned());
+    going
+}
+
+/// A list of steps parted into those that go with the one chosen, in the
+/// order they go in, and those left; none go where the list has none of that
+/// name.
+fn parted<'a>(
+    steps: impl Iterator<Item = &'a Arc<Step>>,
+    chosen: Option<StepId>,
+) -> (Vec<Arc<Step>>, Vec<Arc<Step>>) {
+    let steps: Vec<&Arc<Step>> = steps.collect();
+    let at = match chosen {
+        None => (!steps.is_empty()).then_some(0),
+        Some(id) => steps.iter().position(|step| step.id == id),
+    };
+    let plain: Vec<&Step> = steps.iter().map(AsRef::as_ref).collect();
+    let going = at.map_or_else(Vec::new, |at| going_with(&plain, at));
+    let (gone, left): (Vec<_>, Vec<_>) = steps
+        .iter()
+        .enumerate()
+        .partition(|(at, _)| going.contains(at));
+    let plain = |part: Vec<(usize, &&Arc<Step>)>| {
+        part.into_iter()
+            .map(|(_, step)| Arc::clone(step))
+            .collect::<Vec<_>>()
+    };
+    (plain(gone), plain(left))
 }
 
 /// Puts one side of a step into the draft: its places hold what they held
@@ -348,7 +522,7 @@ mod tests {
     use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, Scheme, bg, bt};
     use doc2einvoice_validation::Profile;
 
-    use super::{Content, Did, STEPS_LIMIT, recorded};
+    use super::{Content, Did, STEPS_LIMIT, StepId, recorded};
     use crate::drafting::edit::{self, Change, EditError, Slot};
     use crate::drafting::legal::TaxLawChoice;
     use crate::drafting::session::Held;
@@ -401,11 +575,30 @@ mod tests {
     }
 
     fn undo(held: &mut Held) -> bool {
-        super::undo(held).is_some()
+        !super::undo(held, None).is_empty()
     }
 
     fn redo(held: &mut Held) -> bool {
-        super::redo(held).is_some()
+        !super::redo(held, None).is_empty()
+    }
+
+    /// The steps that can be undone, the newest first, each with those that
+    /// go with it.
+    fn undoable(held: &Held) -> Vec<(StepId, Vec<StepId>)> {
+        held.history
+            .undoable(STEPS_LIMIT)
+            .into_iter()
+            .map(|listed| (listed.step.id, listed.with))
+            .collect()
+    }
+
+    /// The same of those that can be done again.
+    fn redoable(held: &Held) -> Vec<(StepId, Vec<StepId>)> {
+        held.history
+            .redoable(STEPS_LIMIT)
+            .into_iter()
+            .map(|listed| (listed.step.id, listed.with))
+            .collect()
     }
 
     /// What a user sees and saves of a draft, with the order of its values.
@@ -515,9 +708,9 @@ mod tests {
         // a step, and what was undone can still be done again.
         assert_eq!(change(&mut held, &number, set("A")), Ok(()));
         assert!(change(&mut held, &number, set("  ")).is_err());
-        assert!(held.history.next_redone().is_some());
+        assert!(!redoable(&held).is_empty());
         assert_eq!(change(&mut held, &number, set("C")), Ok(()));
-        assert!(held.history.next_redone().is_none());
+        assert!(redoable(&held).is_empty());
         assert!(undo(&mut held));
         assert!(undo(&mut held));
         assert!(!undo(&mut held));
@@ -541,6 +734,90 @@ mod tests {
             .map(|entry| entry.text.as_str())
             .collect();
         assert_eq!(left, ["0"]);
+    }
+
+    /// Adds an item name and a quantity at an invoice line, as one step.
+    fn add_line(held: &mut Held, index: usize) -> Result<(), EditError> {
+        let within = [at(bg::LINE, index)];
+        let places = [
+            slot(bt::ITEM_NAME, &within),
+            slot(bt::INVOICED_QUANTITY, &within),
+        ];
+        recorded(held, Did::Added(places.to_vec()), |held| {
+            edit::add_all(held, &places)
+        })
+    }
+
+    // The table of Step::rests_with, row by row: the steps each takes along.
+    #[test]
+    fn a_step_takes_along_the_later_ones_that_rest_on_it() {
+        let name = |index| slot(bt::ITEM_NAME, &[at(bg::LINE, index)]);
+        let mut held = held();
+        assert_eq!(
+            change(&mut held, &slot(bt::INVOICE_NUMBER, &[]), set("A")),
+            Ok(())
+        );
+        assert_eq!(change(&mut held, &name(0), set("First")), Ok(()));
+        assert_eq!(add_line(&mut held, 1), Ok(()));
+        assert_eq!(change(&mut held, &name(1), set("Second")), Ok(()));
+        assert_eq!(add_line(&mut held, 2), Ok(()));
+        assert_eq!(
+            change(&mut held, &slot(bt::INVOICE_NUMBER, &[]), set("B")),
+            Ok(())
+        );
+        assert_eq!(
+            undoable(&held),
+            [
+                (5, vec![]),
+                // The third line goes alone, the second with what was typed
+                // in it and the third, whose count would have a gap.
+                (4, vec![]),
+                (3, vec![]),
+                (2, vec![4, 3]),
+                (1, vec![]),
+                (0, vec![5]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_undone_alone_leaves_the_later_ones_and_is_done_again_alone() {
+        let number = slot(bt::INVOICE_NUMBER, &[]);
+        let buyer = slot(bt::BUYER_NAME, &[]);
+        let mut held = held();
+        assert_eq!(change(&mut held, &number, set("A")), Ok(()));
+        assert_eq!(change(&mut held, &buyer, set("Buyer")), Ok(()));
+        let both = Content::of(&held);
+        assert!(!super::undo(&mut held, Some(0)).is_empty());
+        let text = |held: &Held, term: u16| -> Vec<String> {
+            held.draft
+                .entries
+                .iter()
+                .filter(|entry| entry.term == term)
+                .map(|entry| entry.text.clone())
+                .collect()
+        };
+        assert_eq!(text(&held, bt::INVOICE_NUMBER), ["RE-1"]);
+        assert_eq!(text(&held, bt::BUYER_NAME), ["Buyer"]);
+        assert_eq!(redoable(&held), [(0, vec![])]);
+        assert!(super::undo(&mut held, Some(0)).is_empty());
+        assert!(super::redo(&mut held, Some(1)).is_empty());
+        assert!(!super::redo(&mut held, Some(0)).is_empty());
+        assert!(both.same_as(&Content::of(&held)));
+    }
+
+    #[test]
+    fn a_step_done_again_takes_along_those_it_rests_on() {
+        let name = slot(bt::ITEM_NAME, &[at(bg::LINE, 1)]);
+        let mut held = held();
+        assert_eq!(add_line(&mut held, 1), Ok(()));
+        assert_eq!(change(&mut held, &name, set("Second")), Ok(()));
+        let whole = Content::of(&held);
+        assert!(!super::undo(&mut held, Some(0)).is_empty());
+        assert_eq!(redoable(&held), [(0, vec![]), (1, vec![0])]);
+        assert!(!super::redo(&mut held, Some(1)).is_empty());
+        assert!(whole.same_as(&Content::of(&held)));
+        assert_eq!(undoable(&held).len(), 2);
     }
 
     // The table of Content::same_as, row by row.
@@ -597,31 +874,127 @@ mod tests {
         assert!(held.unsaved());
     }
 
-    /// Changes drawn by chance, undone and done again in between: going all
-    /// the way back meets the draft as it was read, whatever was done.
-    #[test]
-    fn any_run_of_changes_leads_back_to_the_draft_as_it_was_read() {
-        // The multiplier and increment of a common linear congruential
-        // generator (Knuth's MMIX).
-        const MULTIPLIER: u64 = 6_364_136_223_846_793_005;
-        const INCREMENT: u64 = 1_442_695_040_888_963_407;
-        const RUNS: u64 = 60;
-        const CHANGES: usize = 40;
+    /// How many drafts are changed by chance, and how often each.
+    const RUNS: u64 = 60;
+    const CHANGES: usize = 40;
+
+    /// The places changed by chance: with two values read, one and none, in
+    /// a line read and in one that comes and goes.
+    fn places() -> [Slot; 6] {
         let line = |index| [at(bg::LINE, index)];
-        let places = [
+        [
             slot(bt::BUYER_NAME, &[]),
             slot(bt::INVOICE_NUMBER, &[]),
             slot(bt::BUYER_REFERENCE, &[]),
             slot(bt::ITEM_NAME, &line(0)),
             slot(bt::ITEM_NAME, &line(1)),
             slot(bt::INVOICED_QUANTITY, &line(1)),
-        ];
+        ]
+    }
+
+    /// Numbers below the one asked for, the same for a seed on every run.
+    fn drawn(seed: u64) -> impl FnMut(usize) -> usize {
+        // The multiplier and increment of a common linear congruential
+        // generator (Knuth's MMIX).
+        const MULTIPLIER: u64 = 6_364_136_223_846_793_005;
+        const INCREMENT: u64 = 1_442_695_040_888_963_407;
+        let mut state = seed;
+        move |below| {
+            state = state.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
+            usize::try_from(state >> 33).unwrap_or_default() % below.max(1)
+        }
+    }
+
+    /// Whether the occurrences of the lines are counted without a gap.
+    fn lines_without_a_gap(held: &Held) -> bool {
+        let lines: BTreeSet<usize> = Content::of(held)
+            .occurrences()
+            .iter()
+            .filter_map(|within| within.first())
+            .filter(|first| first.group == bg::LINE)
+            .map(|first| first.index)
+            .collect();
+        lines.iter().copied().eq(0..lines.len())
+    }
+
+    /// Single steps undone and done again by chance, anywhere in the lists:
+    /// the draft is always the one read with the steps that stand, made in
+    /// their order; no line is left behind a gap; and all undone, it is as
+    /// it was read.
+    #[test]
+    fn steps_undone_and_done_again_by_choice_leave_what_the_others_made() {
+        let places = places();
         for seed in 0..RUNS {
-            let mut state = seed;
-            let mut draw = |below: usize| {
-                state = state.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
-                usize::try_from(state >> 33).unwrap_or_default() % below
-            };
+            let mut draw = drawn(seed);
+            let mut held = held();
+            let first = held.clone();
+            for count in 0..CHANGES {
+                let place = &places[draw(places.len())];
+                // A change refused is none: the lists are what is looked at.
+                let _refused = match draw(7) {
+                    0 => change(&mut held, place, Change::Remove),
+                    1 => change(&mut held, place, Change::Restore),
+                    2 => add_line(&mut held, 1),
+                    3 | 4 => {
+                        let ids = undoable(&held);
+                        if let Some((id, _)) = ids.get(draw(ids.len())) {
+                            assert!(!super::undo(&mut held, Some(*id)).is_empty());
+                        }
+                        Ok(())
+                    }
+                    5 => {
+                        let ids = redoable(&held);
+                        if let Some((id, _)) = ids.get(draw(ids.len())) {
+                            assert!(!super::redo(&mut held, Some(*id)).is_empty());
+                        }
+                        Ok(())
+                    }
+                    _ => change(&mut held, place, set(&format!("{}", count % 3))),
+                };
+                let mut made = first.clone();
+                for step in &held.history.done {
+                    super::put(&mut made, &step.after);
+                }
+                assert!(
+                    Content::of(&made).same_as(&Content::of(&held)),
+                    "run {seed}, change {count}"
+                );
+            }
+            while undo(&mut held) {}
+            assert!(
+                Content::of(&first).same_as(&Content::of(&held)),
+                "run {seed}"
+            );
+        }
+    }
+
+    /// Lines added and typed in, any of them undone: none is left behind a
+    /// gap in their count, which would keep the draft from becoming an
+    /// invoice.
+    #[test]
+    fn no_step_undone_by_choice_leaves_a_gap_between_the_lines() {
+        const LINES: usize = 4;
+        for chosen in 0..2 * LINES {
+            let mut held = held();
+            for index in 1..=LINES {
+                assert_eq!(add_line(&mut held, index), Ok(()));
+                let name = slot(bt::ITEM_NAME, &[at(bg::LINE, index)]);
+                assert_eq!(change(&mut held, &name, set("Item")), Ok(()));
+            }
+            let id = undoable(&held)[chosen].0;
+            assert!(!super::undo(&mut held, Some(id)).is_empty());
+            assert!(lines_without_a_gap(&held), "step {id}");
+        }
+    }
+
+    /// Changes drawn by chance, undone and done again in between: going all
+    /// the way back meets the draft as it was read, whatever was done.
+    #[test]
+    fn any_run_of_changes_leads_back_to_the_draft_as_it_was_read() {
+        let line = |index| [at(bg::LINE, index)];
+        let places = places();
+        for seed in 0..RUNS {
+            let mut draw = drawn(seed);
             let mut held = held();
             let first = all(&held);
             for count in 0..CHANGES {

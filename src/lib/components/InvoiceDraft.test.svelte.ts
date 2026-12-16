@@ -91,6 +91,7 @@ import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
+import { fieldForm } from '#lib/draft/fields.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
@@ -266,8 +267,8 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
     unsaved: false,
-    undo: null,
-    redo: null,
+    undo: [],
+    redo: [],
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -2695,7 +2696,11 @@ describe('InvoiceDraft and undoing', () => {
     if (now.kind === 'drafted') {
       changed = {
         kind: 'changed',
-        draft: { ...now.draft, revision: undone === null ? 0 : 1, redo: undone },
+        draft: {
+          ...now.draft,
+          revision: undone === null ? 0 : 1,
+          redo: undone === null ? [] : [undone],
+        },
         ...(undone === null ? {} : { moved: movedOf(undone) }),
       };
     }
@@ -2705,6 +2710,9 @@ describe('InvoiceDraft and undoing', () => {
   const marked = (): string | undefined =>
     document.activeElement?.closest<HTMLElement>('[data-field]')?.dataset['field'];
   const step = (part: Partial<StepView>): StepView => ({
+    id: 1,
+    with: [],
+    value: null,
     kind: 'set',
     place: null,
     path: [],
@@ -2713,13 +2721,13 @@ describe('InvoiceDraft and undoing', () => {
   });
 
   it('gives the focus to the field whose change it undid', async () => {
-    const undone = step({ term: 'BT-112', place: { number: 2, within: [] } });
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
     await undoing([READ_NUMBER, total], [READ_NUMBER, total], undone);
     expect(marked()).toBe('2');
   });
 
   it('shows a field a filter hides once its change is undone', async () => {
-    const undone = step({ term: 'BT-112', place: { number: 2, within: [] } });
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
     const wrong: DraftSlot = { ...READ_NUMBER, problems: ['blank'] };
     await undoing([wrong, total], [wrong, total], undone, () => {
       chooseInFilters(i18n.t('draft.filter.problems'));
@@ -2729,11 +2737,11 @@ describe('InvoiceDraft and undoing', () => {
   });
 
   it('gives the focus to the field now at the place of one that went', async () => {
-    const undone = step({ kind: 'added', term: 'BT-112', place: { number: 2, within: [] } });
+    const undone = step({ kind: 'added', term: TOTAL.term, place: { number: 2, within: [] } });
     settings.start(DEFAULT_SETTINGS);
     const before = drafted(111, 1, [READ_NUMBER, total]);
     if (before.kind === 'drafted') {
-      answers.push({ kind: 'drafted', draft: { ...before.draft, undo: undone } });
+      answers.push({ kind: 'drafted', draft: { ...before.draft, undo: [undone] } });
     }
     prepare({ target });
     flushSync();
@@ -2742,7 +2750,7 @@ describe('InvoiceDraft and undoing', () => {
     if (now.kind === 'drafted') {
       changed = {
         kind: 'changed',
-        draft: { ...now.draft, revision: 1, redo: undone },
+        draft: { ...now.draft, revision: 1, redo: [undone] },
         moved: movedOf(undone),
       };
     }
@@ -2763,7 +2771,7 @@ describe('InvoiceDraft and undoing', () => {
   });
 
   it('says nothing where the core undid nothing, though the draft changed meanwhile', async () => {
-    const other = step({ term: 'BT-112', place: { number: 2, within: [] } });
+    const other = step({ term: TOTAL.term, place: { number: 2, within: [] } });
     settings.start(DEFAULT_SETTINGS);
     answers.push(drafted(113, 1, [READ_NUMBER, total]));
     prepare({ target });
@@ -2771,7 +2779,7 @@ describe('InvoiceDraft and undoing', () => {
     await readNext();
     const now = drafted(113, 1, [READ_NUMBER, total]);
     if (now.kind === 'drafted') {
-      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, undo: other } };
+      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, undo: [other] } };
     }
     await component?.undo();
     flushSync();
@@ -2809,7 +2817,7 @@ describe('InvoiceDraft and undoing', () => {
     await readNext();
     const before = shownDate();
     await typeRefused();
-    const undone = step({ term: 'BT-2', place: { number: 2, within: [] } });
+    const undone = step({ term: date.term, place: { number: 2, within: [] } });
     const now = drafted(114, 1, [READ_NUMBER, date]);
     if (now.kind === 'drafted') {
       changed = {
@@ -2832,7 +2840,7 @@ describe('InvoiceDraft and undoing', () => {
     flushSync();
     await readNext();
     await typeRefused();
-    const undone = step({ term: 'BT-1', place: { number: 1, within: [] } });
+    const undone = step({ term: READ_NUMBER.term, place: { number: 1, within: [] } });
     const now = drafted(115, 1, [READ_NUMBER, date]);
     if (now.kind === 'drafted') {
       changed = {
@@ -2847,7 +2855,7 @@ describe('InvoiceDraft and undoing', () => {
     expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
   });
 
-  it('names the change undone and done again next', async () => {
+  it('names the changes that can be undone and done again, with the values set', async () => {
     let status: DraftStatus | undefined;
     settings.start(DEFAULT_SETTINGS);
     const named = drafted(112, 1, [READ_NUMBER]);
@@ -2856,8 +2864,16 @@ describe('InvoiceDraft and undoing', () => {
         kind: 'drafted',
         draft: {
           ...named.draft,
-          undo: step({ kind: 'removed', term: 'BT-153', path: [LINE] }),
-          redo: step({ kind: 'taxLaw' }),
+          undo: [
+            step({
+              id: 4,
+              term: { identifier: 'BT-131', dataType: 'amount' },
+              path: [LINE],
+              value: '1234.5',
+            }),
+            step({ id: 2, kind: 'added', path: [LINE], with: [4] }),
+          ],
+          redo: [step({ kind: 'taxLaw' })],
         },
       });
     }
@@ -2874,7 +2890,15 @@ describe('InvoiceDraft and undoing', () => {
     });
     flushSync();
     await readNext();
-    expect(status?.undo).toBe('Item name, Invoice line 2 deleted');
-    expect(status?.redo).toBe('Tax law changed');
+    expect(status?.history.undo).toEqual([
+      {
+        id: 4,
+        name: 'Invoice line net amount, Invoice line 2 changed',
+        value: fieldForm('amount', i18n.notation).show('1234.5'),
+        takes: [],
+      },
+      { id: 2, name: 'Invoice line 2 added', value: undefined, takes: [4] },
+    ]);
+    expect(status?.history.redo.map((each) => each.name)).toEqual(['Tax law changed']);
   });
 });

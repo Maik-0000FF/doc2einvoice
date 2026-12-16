@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
+  import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
@@ -44,6 +45,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from './base/Menu.svelte';
   import Ribbon from './base/Ribbon.svelte';
 
+  /** The lists while no draft is seen. */
+  const NO_HISTORY: HistoryLists = { undo: [], redo: [] };
+
   const {
     states,
     onaction,
@@ -51,6 +55,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrecent,
     menus,
     onmenu,
+    history = NO_HISTORY,
+    onhistory,
     documents = [],
     ondocument,
     onclosedocument,
@@ -69,6 +75,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     menus: RibbonMenus;
     onmenu: (choice: RibbonChoice) => void;
+    /** The changes of the draft seen that can be undone and done again, the next one first. */
+    history?: HistoryLists | undefined;
+    /** A change was chosen in one of those lists: it alone goes, with those it takes along. */
+    onhistory?: ((way: HistoryWay, step: number) => void) | undefined;
     /**
      * The documents open, in the order of their tabs, each by its key, its
      * name, whether it is seen, and whether it has changes that are not
@@ -248,9 +258,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
 {/snippet}
 
+<!-- The button always opens the list, also of one change alone: what is undone
+     is seen before it is chosen. The key undoes the last at once, as the hint
+     says. With nothing to undo, the button stands disabled. -->
+{#snippet historyControl(way: HistoryWay)}
+  {@const steps = history[way]}
+  {@const [next] = steps}
+  {#if next !== undefined && canStart(states[way])}
+    <Menu
+      label={labelOf(way)}
+      icon={APP_ACTIONS[way].button?.icon}
+      layout="stacked"
+      hint={say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', {
+        keys: keysOf(APP_ACTIONS[way], say, MAC_OS) ?? '',
+        step: next.name,
+      })}
+      entries={historyEntries(way, steps, say)}
+      onchoose={(step: number) => onhistory?.(way, step)}
+    />
+  {:else}
+    {@render control(way)}
+  {/if}
+{/snippet}
+
 {#snippet item(entry: AppAction | RibbonMenu)}
   {#if isRibbonMenu(entry)}
     {@render menuControl(entry)}
+  {:else if entry === 'undo' || entry === 'redo'}
+    {@render historyControl(entry)}
   {:else}
     {@render control(entry)}
   {/if}

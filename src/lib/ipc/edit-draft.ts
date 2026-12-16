@@ -58,14 +58,17 @@ export function addDraftPlaces(draft: number, places: readonly PlaceAt[]): Promi
   return invoke<EditOutcome>(ADD_DRAFT_PLACES_COMMAND, { draft, places });
 }
 
-/** Undoes the last change of the draft. */
-export function undoDraftChange(draft: number): Promise<EditOutcome> {
-  return invoke<EditOutcome>(UNDO_DRAFT_CHANGE_COMMAND, { draft });
+/** Undoes a change of the draft: the one named, with those resting on it, or the last. */
+export function undoDraftChange(draft: number, step?: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(UNDO_DRAFT_CHANGE_COMMAND, { draft, step: step ?? null });
 }
 
-/** Does the change of the draft that was undone last again. */
-export function redoDraftChange(draft: number): Promise<EditOutcome> {
-  return invoke<EditOutcome>(REDO_DRAFT_CHANGE_COMMAND, { draft });
+/**
+ * Does a change of the draft again: the one named, with those it rests on, or
+ * the one undone last.
+ */
+export function redoDraftChange(draft: number, step?: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(REDO_DRAFT_CHANGE_COMMAND, { draft, step: step ?? null });
 }
 
 /**

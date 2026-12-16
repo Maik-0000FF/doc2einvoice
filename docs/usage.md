@@ -109,11 +109,14 @@ writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
 
 **Undoing.** Every change of a draft can be undone, and done again: a value
 typed, a field deleted, restored or added, an occurrence deleted, another
-invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice** tab
-and name the change they are about; the field it concerned is shown, with the
-cursor in it. While a field is typed in, the keys take back the typing first. A
-draft undone to what its file holds has nothing unsaved. What was done is kept
-while the draft is open, not in its file.
+invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice**
+tab; the field a change concerned is shown afterwards, with the cursor in it.
+Each opens the list of the changes, the newest first: the one chosen goes
+alone, and the later ones stay. Where later changes rest on it, as a value
+typed in an invoice line that was added, its entry says how many go with it,
+and they are marked in the list. While a field is typed in, the keys take back
+the typing first. A draft undone to what its file holds has nothing unsaved.
+What was done is kept while the draft is open, not in its file.
 
 **Restoring.** The button with the arrow brings back what was read at a field
 and drops what was entered. It shows only where a value was read.

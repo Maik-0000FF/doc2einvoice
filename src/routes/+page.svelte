@@ -64,6 +64,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
   import type { Addition } from '#lib/draft/additions.ts';
+  import type { HistoryWay } from '#lib/draft/steps.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
@@ -121,8 +122,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
     togglePdf: () => void;
-    undo: () => Promise<void>;
-    redo: () => Promise<void>;
+    undo: (step?: number) => Promise<void>;
+    redo: (step?: number) => Promise<void>;
     chooseStandard: (profile: ProfileKind) => void;
     chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -482,8 +483,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     save: { available: draftShowing && !startShown, running: false },
     saveAs: { available: draftShowing && !startShown, running: false },
     // The hint names the change that is undone or done again next.
-    undo: historyState(activeDraft?.status?.undo, 'app.undoStep'),
-    redo: historyState(activeDraft?.status?.redo, 'app.redoStep'),
+    undo: historyState(activeDraft?.status?.history.undo[0]?.name, 'app.undoStep'),
+    redo: historyState(activeDraft?.status?.history.redo[0]?.name, 'app.redoStep'),
     // Every draft open is saved, whichever tab is shown, the start page too.
     saveAll: {
       available: tabs.list.some((tab) => tab.kind === 'draft'),
@@ -912,6 +913,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrecent={openRecent}
       menus={ribbonMenus}
       onmenu={chooseInRibbon}
+      history={barStatus?.history}
+      onhistory={(way: HistoryWay, step: number) => {
+        void shownDraft()?.[way](step);
+      }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',

@@ -36,6 +36,7 @@ import type { AppAction, AppActionStates, RibbonChoice } from '#lib/app/actions.
 import { FIELD_VALUE_ATTRIBUTE, TYPING_ATTRIBUTE } from '#lib/components/base/fields.ts';
 import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
+import type { HistoryLists, HistoryWay } from '#lib/draft/steps.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
@@ -94,12 +95,14 @@ let component: ReturnType<typeof mount> | undefined;
 let reported: (AppAction | number)[];
 let added: Addition[];
 let taxLawsChosen: TaxLawChoiceView[];
+let stepsChosen: [HistoryWay, number][];
 
 function draw(
   states: AppActionStates,
   recent: readonly RecentEntry[] = [],
   additions: readonly MenuEntry<Addition>[] = [],
   taxLaw?: { label: string; on?: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] },
+  history: HistoryLists = { undo: [], redo: [] },
 ): void {
   component = mount(AppBar, {
     target,
@@ -132,6 +135,10 @@ function draw(
           taxLawsChosen.push(choice.choice);
         }
       },
+      history,
+      onhistory: (way: HistoryWay, step: number) => {
+        stepsChosen.push([way, step]);
+      },
     },
   });
   flushSync();
@@ -161,6 +168,7 @@ beforeEach(() => {
   reported = [];
   added = [];
   taxLawsChosen = [];
+  stepsChosen = [];
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -480,6 +488,54 @@ describe('AppBar', () => {
     const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
+    expect(reported).toEqual([]);
+  });
+
+  it('lists one change alone as well, and undoes nothing before it is chosen', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on }, [], [], undefined, {
+      undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
+      redo: [],
+    });
+    ribbonButton('Undo')?.click();
+    flushSync();
+    const rows = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map((row) => row.querySelector('.menu__label')?.textContent)).toEqual(['Third']);
+    expect([reported, stepsChosen]).toEqual([[], []]);
+    rows[0]?.click();
+    flushSync();
+    expect(stepsChosen).toEqual([['undo', 7]]);
+  });
+
+  it('lists several changes at its button and undoes the one chosen, marking those it takes', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on }, [], [], undefined, {
+      undo: [
+        { id: 7, name: 'Third', value: 'RE-3', takes: [] },
+        { id: 5, name: 'Second', value: undefined, takes: [7] },
+        { id: 2, name: 'First', value: undefined, takes: [] },
+      ],
+      redo: [],
+    });
+    expect(ribbonButton('Redo')?.disabled).toBe(true);
+    ribbonButton('Undo')?.click();
+    flushSync();
+    const rows = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map((row) => row.querySelector('.menu__label')?.textContent)).toEqual([
+      'Third',
+      'Second (with 1 other change)',
+      'First',
+    ]);
+    const taken = (): number[] =>
+      rows.flatMap((row, index) => (row.hasAttribute('data-taken') ? [index] : []));
+    expect(taken()).toEqual([]);
+    rows[1]?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+    flushSync();
+    expect(taken()).toEqual([0]);
+
+    rows[1]?.click();
+    flushSync();
+    expect(stepsChosen).toEqual([['undo', 5]]);
     expect(reported).toEqual([]);
   });
 
