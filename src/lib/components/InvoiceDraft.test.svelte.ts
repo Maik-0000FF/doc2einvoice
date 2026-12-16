@@ -114,6 +114,9 @@ const savesOverwriting: boolean[] = [];
 // The name each save offered a copy under; none for a draft not read-only.
 const savesCopyNames: (string | null)[] = [];
 
+// The language of the tests, which one that looks at another sets back to.
+const INTERFACE_LOCALE = i18n.locale;
+
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
 
@@ -365,6 +368,7 @@ afterEach(() => {
   sentValues.length = 0;
   changed = { kind: 'closed' };
   settings.start(DEFAULT_SETTINGS);
+  i18n.locale = INTERFACE_LOCALE;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -1757,6 +1761,17 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ]);
   });
 
+  it('puts the number of an occurrence before its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(102, [itemName(0, 'First'), itemName(1)]);
+
+    expect(
+      [...target.querySelectorAll('[role="treeitem"] .tree__label')].map((each) =>
+        each.textContent.trim(),
+      ),
+    ).toEqual(expect.arrayContaining(['1. Rechnungsposition', '2. Rechnungsposition']));
+  });
+
   it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
     await drawWith(72, [itemName(0, 'First'), itemName(1)]);
 
@@ -1814,10 +1829,10 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await drawWith(76, [READ_NUMBER, read]);
     const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
 
-    expect(hints).toContain('Deletes this field from the invoice. It asks first.');
+    expect(hints).toContain('Deletes the field from the invoice after confirmation.');
     expect(
       hints.some(
-        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('It asks first.'),
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('after confirmation.'),
       ),
     ).toBe(true);
   });

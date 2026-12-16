@@ -101,14 +101,15 @@ standard. A code of a list, such as a country or a currency, is read as its list
 writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
 
 **Restoring.** The button with the arrow brings back what was read at a field
-and drops what was entered.
+and drops what was entered. It shows only where a value was read.
 
 **Deleting.** The button with the bin deletes the field: its value goes from
 the invoice, and the field from the form. It asks first and says what that
 means. A value read from the PDF is kept: when the field is added again,
 restoring brings the value back. A value that was typed is lost. A field whose
-value the invoice needs stays, marked as missing. To empty the text of a value
-without deleting the field, empty it in the field itself.
+value the invoice needs has no bin: emptied, it stays, marked as missing. To
+empty the text of a value without deleting the field, empty it in the field
+itself.
 
 **Adding.** **Add** in the ribbon lists what the section worked in can take: the
 fields it does not show yet, and the groups it does not hold yet. The section

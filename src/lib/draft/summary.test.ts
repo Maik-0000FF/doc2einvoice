@@ -24,6 +24,7 @@ import {
   hintText,
   type HintWords,
   editRefusalMessage,
+  occurrenceNumber,
   ORIGIN_KEYS,
   pageNoteMessages,
   pageOf,
@@ -103,7 +104,8 @@ const GROUP_NAMES_OF_TEST: Readonly<Record<string, string>> = {
   'BG-25': 'Line',
   'BG-32': 'Attribute',
 };
-const NAMED = (identifier: string): string => GROUP_NAMES_OF_TEST[identifier] ?? identifier;
+const NAMED = (identifier: string, index: number): string =>
+  `${GROUP_NAMES_OF_TEST[identifier] ?? identifier} ${occurrenceNumber(index)}`;
 
 describe('placeOf and pageOf', () => {
   it('name nothing for a value of the invoice itself that was found nowhere', () => {
@@ -120,7 +122,7 @@ describe('placeOf and pageOf', () => {
       location: { page: 0, left: 1, top: 2, right: 3, bottom: 4 },
     });
 
-    expect(placeOf(found, NAMED)).toBe('BG-25 Line 2, BG-32 Attribute 1');
+    expect(placeOf(found, NAMED)).toBe('Line 2, Attribute 1');
     expect(pageOf(found)).toBe('1');
   });
 });

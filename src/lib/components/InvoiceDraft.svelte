@@ -584,7 +584,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A field as an entry of the menus of the status bar names it: its term,
   // and where it stands, such as its line.
   function fieldNameOf(slot: DraftSlot): string {
-    return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+    return [nameOf(slot), placeOf(slot, placeNameOf)].filter((part) => part !== '').join(', ');
   }
 
   // The menu of an origin in the status bar: a submenu for each section
@@ -989,7 +989,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return i18n.t('draft.section.invoice');
     }
     const name = i18n.groupName(step.groupIdentifier);
-    return step.index === null ? name : `${name} ${occurrenceNumber(step.index)}`;
+    return step.index === null ? name : countedName(name, step.index);
+  }
+
+  // The name of a group with the number of one of its occurrences, put
+  // together as the language shown does: where a number behind the name would
+  // read as one of its last word, it stands before it.
+  function countedName(group: string, index: number): string {
+    return i18n.t('draft.section.counted', { group, number: occurrenceNumber(index) });
+  }
+
+  // A name with the identifier of the standard behind it.
+  function identifiedName(name: string, identifier: string): string {
+    return i18n.t('draft.outline.field', { name, identifier });
   }
 
   // What is added to: the section worked in last while the draft still has
@@ -1140,10 +1152,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ...shape,
           label: name,
           // A place without a term is named by its number alone.
-          hint:
-            target.slot.term === null
-              ? name
-              : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
+          hint: target.slot.term === null ? name : identifiedName(name, identifierOf(target.slot)),
           found: outlineSearched ? findIn(name, outlineQuery) : undefined,
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
           asideSaid: i18n.t('draft.outline.problem'),
@@ -1278,7 +1287,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       required: (name) => i18n.t('draft.add.required', { name }),
       further: (group) => i18n.t('draft.add.further', { group }),
       missing: (group, index) =>
-        i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+        i18n.t('draft.add.missing', { section: countedName(group, index) }),
       kept: (name) => i18n.t('draft.add.kept', { name }),
       requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
     });
@@ -2043,11 +2052,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return shown;
   }
 
-  // The name of a group in the language shown. A function, not a constant:
+  // An occurrence of a group with its identifier. A function, not a constant:
   // the status of the draft it was opened with is described before this
   // line runs.
-  function groupNameOf(identifier: string): string {
-    return i18n.groupName(identifier);
+  function placeNameOf(identifier: string, index: number): string {
+    return identifiedName(countedName(i18n.groupName(identifier), index), identifier);
   }
 
   function messageText(message: Message): string {
@@ -2100,7 +2109,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function termOf(slot: DraftSlot): string {
     const identifier = slot.term === null ? String(slot.number) : slot.term.identifier;
     const name = slot.term === null ? '' : i18n.termName(slot.term.identifier);
-    return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
+    const field = [identifier, name].filter((part) => part !== '').join(' ');
+    return [field, placeOf(slot, placeNameOf)].filter((part) => part !== '').join(', ');
   }
 
   // What a place means, short, as its hint says it: the description of its
@@ -2364,9 +2374,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the occurrences the conversion names end with the first one of the group
   // that is missing, so the group is named with its number.
   function groupNameAt(problem: GroupProblem): string {
-    const place = placeOf(problem, groupNameOf);
+    const place = placeOf(problem, placeNameOf);
     return place === ''
-      ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+      ? identifiedName(i18n.groupName(problem.groupIdentifier), problem.groupIdentifier)
       : place;
   }
 
