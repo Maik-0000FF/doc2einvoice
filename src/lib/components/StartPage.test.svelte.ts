@@ -50,6 +50,8 @@ const STATES: AppActionStates = {
   markFill: { available: false, running: false },
   markFrame: { available: false, running: false },
   outline: { available: false, running: false },
+  origins: { available: false, running: false },
+  differences: { available: false, running: false },
   close: { available: false, running: false },
   nextTab: { available: false, running: false },
   previousTab: { available: false, running: false },

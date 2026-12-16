@@ -6,6 +6,7 @@
 // and one place in `RIBBON`, `FILE_MENU`, `START_TILES` or
 // `KEY_ONLY_ACTIONS`, or several.
 
+import Calculator from '@lucide/svelte/icons/calculator';
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 import FileText from '@lucide/svelte/icons/file-text';
@@ -25,6 +26,7 @@ import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
+import Tag from '@lucide/svelte/icons/tag';
 
 import {
   type ActionButton,
@@ -43,10 +45,11 @@ import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill`, `markFrame` and `outline`
- * are switches of settings of the view: each changes the same setting the
- * settings dialog shows, and it is kept at once. `standardEn16931` and
- * `standardXRechnung` choose the invoice standard of the open draft.
+ * What the window can do. `pdfRight`, `markFill`, `markFrame`, `outline`,
+ * `origins` and `differences` are switches of settings of the view: each
+ * changes the same setting the settings dialog shows, and it is kept at
+ * once. `standardEn16931` and `standardXRechnung` choose the invoice
+ * standard of the open draft.
  */
 export type AppAction =
   | 'start'
@@ -63,6 +66,8 @@ export type AppAction =
   | 'markFill'
   | 'markFrame'
   | 'outline'
+  | 'origins'
+  | 'differences'
   | 'standardEn16931'
   | 'standardXRechnung'
   | 'settings'
@@ -70,17 +75,22 @@ export type AppAction =
   | 'quit';
 
 /** The actions that are switches of settings of the view. */
-export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame' | 'outline'>;
+export type ViewSwitch = Extract<
+  AppAction,
+  'pdfRight' | 'markFill' | 'markFrame' | 'outline' | 'origins' | 'differences'
+>;
 
 /**
  * Whether a switch of the view is on, as the settings shown say.
  *
- * | Switch      | On while                              |
- * | ----------- | ------------------------------------- |
- * | `pdfRight`  | the PDF stands on the right           |
- * | `markFill`  | the highlighter is shown              |
- * | `markFrame` | the frame is shown                    |
- * | `outline`   | the outline of the draft is shown     |
+ * | Switch        | On while                              |
+ * | ------------- | ------------------------------------- |
+ * | `pdfRight`    | the PDF stands on the right           |
+ * | `markFill`    | the highlighter is shown              |
+ * | `markFrame`   | the frame is shown                    |
+ * | `outline`     | the outline of the draft is shown     |
+ * | `origins`     | the origins of all values are shown   |
+ * | `differences` | the differences are shown             |
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
@@ -92,6 +102,10 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
       return shown.markFrameShown;
     case 'outline':
       return shown.outlineShown;
+    case 'origins':
+      return shown.originsShown;
+    case 'differences':
+      return shown.differencesShown;
   }
 }
 
@@ -99,16 +113,20 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  * What pressing a switch of the view changes in the settings shown: its one
  * setting, to the other of its two values. Nothing else is touched.
  *
- * | Switch      | Settings shown        | Change                   |
- * | ----------- | --------------------- | ------------------------ |
- * | `pdfRight`  | the PDF on the left   | `pdfSide: 'right'`       |
- * | `pdfRight`  | the PDF on the right  | `pdfSide: 'left'`        |
- * | `markFill`  | the highlighter shown | `markFillShown: false`   |
- * | `markFill`  | not shown             | `markFillShown: true`    |
- * | `markFrame` | the frame shown       | `markFrameShown: false`  |
- * | `markFrame` | not shown             | `markFrameShown: true`   |
- * | `outline`   | the outline shown     | `outlineShown: false`    |
- * | `outline`   | not shown             | `outlineShown: true`     |
+ * | Switch        | Settings shown        | Change                    |
+ * | ------------- | --------------------- | ------------------------- |
+ * | `pdfRight`    | the PDF on the left   | `pdfSide: 'right'`        |
+ * | `pdfRight`    | the PDF on the right  | `pdfSide: 'left'`         |
+ * | `markFill`    | the highlighter shown | `markFillShown: false`    |
+ * | `markFill`    | not shown             | `markFillShown: true`     |
+ * | `markFrame`   | the frame shown       | `markFrameShown: false`   |
+ * | `markFrame`   | not shown             | `markFrameShown: true`    |
+ * | `outline`     | the outline shown     | `outlineShown: false`     |
+ * | `outline`     | not shown             | `outlineShown: true`      |
+ * | `origins`     | all origins shown     | `originsShown: false`     |
+ * | `origins`     | not all shown         | `originsShown: true`      |
+ * | `differences` | the differences shown | `differencesShown: false` |
+ * | `differences` | not shown             | `differencesShown: true`  |
  */
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
@@ -121,6 +139,10 @@ export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<S
       return { markFrameShown: !on };
     case 'outline':
       return { outlineShown: !on };
+    case 'origins':
+      return { originsShown: !on };
+    case 'differences':
+      return { differencesShown: !on };
   }
 }
 
@@ -229,6 +251,15 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   outline: {
     button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
+    keys: [],
+  },
+  origins: {
+    button: { icon: Tag, label: 'app.origins', hint: 'app.originsSwitchHint' },
+    keys: [],
+  },
+  // The icon the differences have in the status bar.
+  differences: {
+    button: { icon: Calculator, label: 'app.differences', hint: 'app.differencesSwitchHint' },
     keys: [],
   },
   // The invoice standard of the draft: the European ground every electronic
@@ -396,7 +427,8 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
       { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
-      { label: 'app.groupForm', items: ['outline'] },
+      // The outline orders the whole form, the others concern its fields.
+      { label: 'app.groupForm', items: ['outline', 'origins', 'differences'] },
     ],
   },
 ];

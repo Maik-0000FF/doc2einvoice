@@ -78,6 +78,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takeOverOf,
     occurrencesOf,
     originCounts,
+    originNamed,
     valueOriginOf,
     occurrencesKey,
     pagesOf,
@@ -621,8 +622,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The hints of the draft as the menu of the status bar, after its
   // problems: named with their count, each entry short, the field with
-  // what it was recalculated as and what it holds.
-  const draftHints = $derived(hintsOf(draft));
+  // what it was recalculated as and what it holds. None while the user
+  // hides the differences.
+  const draftHints = $derived(settings.shown.differencesShown ? hintsOf(draft) : []);
   const hintList: DraftHints | undefined = $derived(
     draftHints.length === 0
       ? undefined
@@ -954,13 +956,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What stands between two values of one field, where they are listed. */
   const VALUES_TOGETHER = ', ';
 
+  function originShownAt(slot: DraftSlot): boolean {
+    return slot.entries.some((entry) => originNamed(entry.origin, settings.shown.originsShown));
+  }
+
   // Where the value of a place came from, and on which pages it stands,
   // said small beside its name; nothing where it holds no value. That one is
   // missing its note below says (`missingShown`), and that a field was
   // emptied, added or removed is no origin of a value: an emptied field is
-  // kept as added, which said "added" here though nothing was.
+  // kept as added, which said "added" here though nothing was. Nor where
+  // the origins are hidden, unless a value there is always named
+  // (`originNamed`).
   function metaOf(slot: DraftSlot): string | undefined {
-    if (slot.entries.length === 0) {
+    if (!originShownAt(slot)) {
       return undefined;
     }
     const origin = originText(slot);
@@ -1592,14 +1600,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
             text: messageText(conversionMessage(draft)),
             problems: problemLists,
             hints: hintList,
-            origins: originCounts(draft).map(({ origin, count }) => ({
-              origin,
-              text: i18n.t('draft.originCount', {
-                count,
-                origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
-              }),
-              entries: originEntries(draft, origin),
-            })),
+            origins: originCounts(draft)
+              .filter(({ origin }) => originNamed(origin, settings.shown.originsShown))
+              .map(({ origin, count }) => ({
+                origin,
+                text: i18n.t('draft.originCount', {
+                  count,
+                  origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
+                }),
+                entries: originEntries(draft, origin),
+              })),
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,
             lawNotice: lawNotice(draft),
@@ -2478,10 +2488,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </Note>
   {/if}
   <!-- An amount that differs from what its parts make, after the problems:
-       it never stands in the way. -->
-  {#each slot.hints as hint, index (index)}
-    <Note tone="notice">{hintText(hint, hintWords)}</Note>
-  {/each}
+       it never stands in the way, and the user may hide it. -->
+  {#if settings.shown.differencesShown}
+    {#each slot.hints as hint, index (index)}
+      <Note tone="notice">{hintText(hint, hintWords)}</Note>
+    {/each}
+  {/if}
   {#if changeProblem !== undefined}
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
   {/if}
@@ -2514,7 +2526,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
     mark={keyOf(slot)}
     meta={metaOf(slot)}
-    origin={valueOriginOf(slot)}
+    origin={originShownAt(slot) ? valueOriginOf(slot) : undefined}
     required={slot.requirement === 'required'}
     lacking={missingShown(slot)}
     help={helpOf(slot)}

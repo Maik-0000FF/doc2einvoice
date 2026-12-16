@@ -83,7 +83,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.workspace',
       hint: 'settings.workspaceHint',
       icon: Columns2,
-      settings: ['pdfSide', 'pdfShare', 'outlineShown', 'outlineSide', 'outlineShare', 'enterKey'],
+      settings: [
+        'pdfSide',
+        'pdfShare',
+        'outlineShown',
+        'outlineSide',
+        'outlineShare',
+        'originsShown',
+        'differencesShown',
+        'enterKey',
+      ],
     },
   ];
 
@@ -409,6 +418,44 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 () => settings.shown.outlineSide,
                 (outlineSide: Side) => {
                   settings.show({ outlineSide });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="form" title={i18n.t('app.groupForm')}>
+        <SettingsRow
+          label={i18n.t('app.origins')}
+          hint={i18n.t('settings.originsHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.show')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.originsShown,
+                (originsShown: boolean) => {
+                  settings.show({ originsShown });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('app.differences')}
+          hint={i18n.t('settings.differencesHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.show')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.differencesShown,
+                (differencesShown: boolean) => {
+                  settings.show({ differencesShown });
                 }
               }
             />

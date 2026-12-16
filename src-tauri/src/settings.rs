@@ -175,6 +175,13 @@ pub struct Settings {
     /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
     /// the window allows.
     pub outline_share: u16,
+    /// Whether the origin of values read and entered is marked at their
+    /// fields and counted. Values calculated or suggested are marked and
+    /// counted whatever is chosen here, as they do not stand in the PDF.
+    pub origins_shown: bool,
+    /// Whether amounts that differ from what their parts make are pointed
+    /// out at their fields and counted.
+    pub differences_shown: bool,
     /// What Enter does in a field of the form: by default it takes the
     /// value and leaves the focus where it is.
     pub enter_key: EnterKey,
@@ -210,6 +217,9 @@ impl Default for Settings {
             // 18 %: wide enough for the names of most terms, and narrow
             // beside the page and the form.
             outline_share: 180,
+            // Both on: what is hidden, the user chose to hide.
+            origins_shown: true,
+            differences_shown: true,
             enter_key: EnterKey::default(),
             // On: a crash should cost no more than the last minutes of work.
             auto_backup: true,
@@ -363,6 +373,8 @@ mod tests {
             outline_shown: false,
             outline_side: Side::Right,
             outline_share: 250,
+            origins_shown: false,
+            differences_shown: false,
             enter_key: EnterKey::MoveOn,
             auto_backup: false,
             settings_width: 1200,
@@ -403,7 +415,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take","autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"originsShown":true,"differencesShown":true,"enterKey":"take","autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -486,6 +498,8 @@ mod tests {
             outline_shown: false,
             outline_side: Side::Right,
             outline_share: 300,
+            origins_shown: false,
+            differences_shown: false,
             enter_key: EnterKey::MoveOn,
             auto_backup: false,
             settings_width: 1000,

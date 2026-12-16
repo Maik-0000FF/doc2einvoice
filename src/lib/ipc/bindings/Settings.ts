@@ -67,6 +67,17 @@ outlineSide: Side,
  */
 outlineShare: number, 
 /**
+ * Whether the origin of values read and entered is marked at their
+ * fields and counted. Values calculated or suggested are marked and
+ * counted whatever is chosen here, as they do not stand in the PDF.
+ */
+originsShown: boolean, 
+/**
+ * Whether amounts that differ from what their parts make are pointed
+ * out at their fields and counted.
+ */
+differencesShown: boolean, 
+/**
  * What Enter does in a field of the form: by default it takes the
  * value and leaves the focus where it is.
  */

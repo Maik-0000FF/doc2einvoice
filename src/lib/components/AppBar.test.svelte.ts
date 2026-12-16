@@ -53,6 +53,8 @@ const STATES: AppActionStates = {
   markFill: { available: false, running: false, pressed: true },
   markFrame: { available: false, running: false, pressed: true },
   outline: { available: false, running: false, pressed: true },
+  origins: { available: false, running: false, pressed: true },
+  differences: { available: false, running: false, pressed: true },
   close: { available: false, running: false },
   nextTab: { available: false, running: false },
   previousTab: { available: false, running: false },
@@ -368,7 +370,16 @@ describe('AppBar', () => {
   it('shows the switches of the view as their settings are, and reports them', () => {
     const on = { available: true, running: false, pressed: true };
     const off = { available: true, running: false, pressed: false };
-    draw({ ...STATES, togglePdf: on, pdfRight: off, markFill: on, markFrame: off, outline: on });
+    draw({
+      ...STATES,
+      togglePdf: on,
+      pdfRight: off,
+      markFill: on,
+      markFrame: off,
+      outline: on,
+      origins: off,
+      differences: on,
+    });
     tab('View')?.click();
     flushSync();
     const switches = ribbonButtons();
@@ -378,8 +389,12 @@ describe('AppBar', () => {
       'Highlighter',
       'Frame',
       'Outline',
+      'Origins',
+      'Differences',
     ]);
     expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
       'true',
       'false',
       'true',
@@ -389,7 +404,14 @@ describe('AppBar', () => {
     for (const button of switches.slice(1)) {
       button.click();
     }
-    expect(reported).toEqual(['pdfRight', 'markFill', 'markFrame', 'outline']);
+    expect(reported).toEqual([
+      'pdfRight',
+      'markFill',
+      'markFrame',
+      'outline',
+      'origins',
+      'differences',
+    ]);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {
