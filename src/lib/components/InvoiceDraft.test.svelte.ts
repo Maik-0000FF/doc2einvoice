@@ -2133,6 +2133,32 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     settings.start(DEFAULT_SETTINGS);
   });
 
+  it('shows the same state at the buttons above the form and above the outline', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    await drawWith(94, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const places = ['.draft__tools', '.outline-head__tools'];
+    const at = (place: string, name: string): HTMLButtonElement | null =>
+      target.querySelector(`${place} button[aria-label="${name}"]`);
+    const [form = '', outline = ''] = places;
+
+    at(outline, i18n.t('draft.sections.closeAll'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.sections.openAll'))).not.toBeNull();
+    }
+    at(form, i18n.t('draft.sections.openAll'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.sections.closeAll'))).not.toBeNull();
+    }
+
+    at(form, i18n.t('draft.filter.problems'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.filter.problems'))?.getAttribute('aria-pressed')).toBe('true');
+    }
+  });
+
   it('shows one state of the filter for problems at its button and in the menu', async () => {
     await drawWith(95, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const button = (): HTMLButtonElement | null =>

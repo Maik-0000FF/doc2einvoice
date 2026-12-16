@@ -98,8 +98,8 @@ does not become an invoice.
 The fields can be filtered: by the page their value stands on, to those with a
 problem, and to those that were changed. The form says how many fields the
 filters hide, and how many of them have a problem. The filter for problems has a
-button of its own above the form, beside the one that closes and opens all
-sections; both act in the outline as well.
+button of its own, beside the one that closes and opens all sections. Both
+stand above the form and above the outline, and act in both.
 
 ## Changing, adding and deleting
 

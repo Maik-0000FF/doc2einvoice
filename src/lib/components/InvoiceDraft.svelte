@@ -208,8 +208,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Funnel from '@lucide/svelte/icons/funnel';
-  import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
-  import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -257,6 +255,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './base/split.ts';
   import Tree from './base/Tree.svelte';
   import OutlineHead from './OutlineHead.svelte';
+  import SectionTools from './SectionTools.svelte';
   import type { TreeRow } from './base/tree.ts';
   import TextField from './base/TextField.svelte';
 
@@ -1066,10 +1065,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
   }
 
-  // Whether a section shown is open. One button opens and closes all, to take
-  // little room: it closes while one is open, as common outlines close first,
-  // and opens once all are closed; its picture and its name say what it does
-  // next.
+  // Whether a section shown is open.
   const anySectionOpen = $derived(
     everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section))),
   );
@@ -2845,38 +2841,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
       </div>
     {/snippet}
+    {#snippet sectionTools()}
+      <SectionTools
+        anyShown={(sections ?? []).length > 0}
+        anyOpen={anySectionOpen}
+        onfold={setEverySectionOpen}
+        problems={filter.problems}
+        onproblems={() => {
+          chooseFilter('problems');
+        }}
+      />
+    {/snippet}
     {#snippet formColumn()}
       <!-- The row above the fields stays while they scroll: what opens and
            closes their sections, then what narrows them, the filter for
            problems by itself as the one used most, then what the filters
-           leave. It acts in the outline as well, and stands here as the
-           outline may be hidden. -->
+           leave. The first two stand above the outline as well, and here
+           for while it is hidden. -->
       <div class="draft__form-column">
         {#if draft.slots.length > 0}
           <div class="draft__filters">
             <div class="draft__tools">
-              <Button
-                icon={anySectionOpen ? ListChevronsDownUp : ListChevronsUpDown}
-                label={i18n.t(
-                  anySectionOpen ? 'draft.sections.closeAll' : 'draft.sections.openAll',
-                )}
-                hint={i18n.t(
-                  anySectionOpen ? 'draft.sections.closeAllHint' : 'draft.sections.openAllHint',
-                )}
-                disabled={(sections ?? []).length === 0}
-                onclick={() => {
-                  setEverySectionOpen(!anySectionOpen);
-                }}
-              />
-              <Button
-                icon={TriangleAlert}
-                label={i18n.t('draft.filter.problems')}
-                hint={i18n.t('draft.filter.problemsHint')}
-                pressed={filter.problems}
-                onclick={() => {
-                  chooseFilter('problems');
-                }}
-              />
+              {@render sectionTools()}
               <Menu
                 bind:this={filterMenu}
                 label={i18n.t('draft.filter.button')}
@@ -2988,6 +2974,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           found={outlineSearched
             ? outlineTree.filter((row) => outlineMatches(row.id)).length
             : undefined}
+          tools={sectionTools}
           ondown={() => {
             outlineView?.focus();
           }}
