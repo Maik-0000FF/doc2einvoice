@@ -944,6 +944,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* A box of its own line would stand higher than the button in it, and
      higher than a button beside it in a toolbar. */
   .menu {
+    /* What a menu sets for its lists is its own: one within it, as that of
+       the field that searches, takes none of it. */
+    --menu-list-least: initial;
+    --menu-list-width: initial;
+    --menu-title-height: initial;
+
     display: inline-flex;
   }
 

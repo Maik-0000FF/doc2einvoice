@@ -819,6 +819,10 @@ describe('the search of the menu "Add"', () => {
     await userEvent.click(field, { button: 'right' });
     await settled();
     expect(document.activeElement).not.toBe(field);
+    // Its menu is as wide as its own names need, not as the one around it.
+    const inner = found('[data-menu-search] .overlay--menu').getBoundingClientRect().width;
+    const outer = field.closest('.overlay--menu')?.getBoundingClientRect().width ?? 0;
+    expect(inner).toBeLessThan(outer * 0.8);
     await userEvent.keyboard('{Escape}');
     await settled();
     expect(document.activeElement).toBe(field);

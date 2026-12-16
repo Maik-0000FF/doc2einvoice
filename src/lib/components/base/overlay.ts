@@ -97,10 +97,9 @@ export function roomierSide(anchor: ScreenBox, window: Size): Side {
  * Where an overlay of the given size stands beside its anchor, as a submenu
  * beside its entry: at the side it is to go to first, the right unless told,
  * where it fits, else at the other where it fits, else at the side with more
- * room, moved in as far as
- * it would reach past the window; its top at the top of the anchor, moved
- * up as far as it would reach past the bottom of the window, never past its
- * top, and as high as the window and no higher.
+ * room, moved in as far as it would reach past the window; its top at the top
+ * of the anchor, moved up as far as it would reach past the bottom of the
+ * window, never past its top, and as high as the window and no higher.
  *
  * | Anchor (left, top, w × h) | Overlay (w × h) | Window    | At (left, top), height           |
  * | ------------------------- | --------------- | --------- | -------------------------------- |
