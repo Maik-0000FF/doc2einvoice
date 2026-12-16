@@ -467,18 +467,28 @@ fn chosen(terms: &[u16], within: &[Occurrence], added: &[&Slot]) -> u16 {
         .unwrap_or_default()
 }
 
-/// Whether a rule of a profile, or a tax law, takes a value of a term or one
-/// of others.
+/// The terms that would do as well as this one: those of every rule of a
+/// profile and of every tax law that takes a value of this one or of one of
+/// them, itself among them; none where no rule does.
 #[must_use]
-pub fn is_one_of_several(term: u16, profile: Profile) -> bool {
-    let named = |subject: Subject, or: &[Subject]| {
-        !or.is_empty() && (subject == Subject::Term(term) || or.contains(&Subject::Term(term)))
-    };
-    duties_under(profile).any(|duty| named(duty.subject, duty.or))
-        || TAX_LAWS
-            .iter()
-            .flat_map(|law| law.duties)
-            .any(|duty| named(duty.subject, duty.or))
+pub fn alternatives(term: u16, profile: Profile) -> BTreeSet<u16> {
+    let rules = duties_under(profile).map(|duty| (duty.subject, duty.or));
+    let laws = TAX_LAWS.iter().flat_map(|law| law.duties);
+    rules
+        .chain(laws.map(|duty| (duty.subject, duty.or)))
+        .filter(|(_, or)| !or.is_empty())
+        .map(|(subject, or)| {
+            std::iter::once(&subject)
+                .chain(or)
+                .filter_map(|subject| match subject {
+                    Subject::Term(each) => Some(*each),
+                    Subject::Group(_) => None,
+                })
+                .collect::<BTreeSet<u16>>()
+        })
+        .filter(|terms| terms.contains(&term))
+        .flatten()
+        .collect()
 }
 
 /// The draft without the values at a place.
@@ -801,15 +811,14 @@ mod tests {
         Draft, Entry, GROUPS, Occurrence, Origin, ProblemKind, Subject, TERMS, bg, bt,
         repeatable_groups,
     };
-    use doc2einvoice_validation::{
-        Condition, DUTIES, Profile, Subject as DutySubject, condition_of, duties_under,
-    };
+    use doc2einvoice_validation::{Condition, DUTIES, Profile, condition_of};
 
     use super::{
-        ASKED_BY_THE_CONVERSION_ALONE, Slot, alone_in_a_group, asked_by_the_conversion_beside,
-        asked_by_the_conversion_once_cleared, deciding_groups, demanded_once_cleared,
-        demanded_places, demanded_places_beside, demanded_while_its_group_stands, given_by_profile,
-        given_places, needed_at_least_once, place_at, values_per_group, without,
+        ASKED_BY_THE_CONVERSION_ALONE, Slot, alone_in_a_group, alternatives,
+        asked_by_the_conversion_beside, asked_by_the_conversion_once_cleared, deciding_groups,
+        demanded_once_cleared, demanded_places, demanded_places_beside,
+        demanded_while_its_group_stands, given_by_profile, given_places, needed_at_least_once,
+        place_at, values_per_group, without,
     };
     use crate::drafting::conversion::{Converted, judge};
     use crate::drafting::session::Held;
@@ -1472,25 +1481,6 @@ mod tests {
                     named == term
                 }
             })
-    }
-
-    /// The terms a rule takes a value of as well as of this one, itself among
-    /// them; none where no rule does.
-    fn alternatives(term: u16, profile: Profile) -> BTreeSet<u16> {
-        duties_under(profile)
-            .filter(|duty| !duty.or.is_empty())
-            .map(|duty| {
-                std::iter::once(&duty.subject)
-                    .chain(duty.or)
-                    .filter_map(|subject| match subject {
-                        DutySubject::Term(each) => Some(*each),
-                        DutySubject::Group(_) => None,
-                    })
-                    .collect::<BTreeSet<u16>>()
-            })
-            .filter(|terms| terms.contains(&term))
-            .flatten()
-            .collect()
     }
 
     /// Every field of the standard added alone: its groups demand what they

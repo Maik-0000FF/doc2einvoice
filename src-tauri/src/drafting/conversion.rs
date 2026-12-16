@@ -21,7 +21,7 @@ use doc2einvoice_model::{
 use doc2einvoice_validation::Profile;
 
 use super::demands::{
-    asked_by_the_conversion_beside, demanded_places_beside, given_places, is_one_of_several,
+    alternatives, asked_by_the_conversion_beside, demanded_places_beside, given_places,
 };
 use super::edit::Slot;
 use super::legal::{Detected, LawCheck, LegalPlace, detected, law_check, legal_places};
@@ -137,13 +137,14 @@ fn lacking_by_rules(held: &Held, added: &[&Slot]) -> Vec<Slot> {
 
 /// The empty places the user added that lack a value only because they were
 /// added: a rule takes one of several, and without the place asks for
-/// another again. Such a place can be deleted, as the form does not lose
-/// what is demanded with it.
+/// another, whether that one is marked already or not. Such a place can be
+/// deleted, as the form does not lose what is demanded with it.
 ///
 /// | Added, empty                                     | Deleted, demanded is         | Replaceable |
 /// |--------------------------------------------------|------------------------------|-------------|
 /// | the seller's identifier, no other of the seller  | the seller's VAT identifier  | yes         |
 /// | given                                            |                              |             |
+/// | the same, another rule asking for that already   | the same                     | yes         |
 /// | the tax number, a tax law taking either          | the same                     | yes         |
 /// | the name of a line beside its other fields       | the name again               | no          |
 /// | the end of a period, alone in it                 | nothing: the period goes,    | no          |
@@ -159,9 +160,13 @@ fn replaceable(
     let by_law: Vec<&Slot> = by_law.iter().map(|place| &place.slot).collect();
     held.added
         .iter()
-        .filter(|place| !given.contains(place) && is_one_of_several(place.term, held.profile))
+        .filter(|place| !given.contains(place))
         .filter(|place| by_rules.contains(place) || by_law.contains(place))
         .filter(|place| {
+            let alike = alternatives(place.term, held.profile);
+            if alike.is_empty() {
+                return false;
+            }
             let others: Vec<&Slot> = held.added.iter().filter(|slot| slot != place).collect();
             let mut without = lacking_by_rules(held, &others);
             let legal = legal_places(entries, &others, check);
@@ -169,7 +174,7 @@ fn replaceable(
             !without.contains(place)
                 && without
                     .iter()
-                    .any(|slot| !by_rules.contains(slot) && !by_law.contains(&slot))
+                    .any(|slot| alike.contains(&slot.term) && slot.within == place.within)
         })
         .cloned()
         .collect()

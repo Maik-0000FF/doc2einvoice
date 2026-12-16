@@ -2236,6 +2236,7 @@ impl PageNotes {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::io;
 
     use doc2einvoice_model::{
@@ -2246,7 +2247,7 @@ mod tests {
         ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence, Origin,
         PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS, UNIT_CODES,
         VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt, code_list,
-        example_of, scheme_of,
+        example_of, repeatable_groups, scheme_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -3769,6 +3770,39 @@ mod tests {
         add(&mut german, tax);
         assert_eq!(lacking(&judged(&german)), [(tax, RemovalKind::Deletes)]);
 
+        // So it is where another rule asks for the VAT identifier already:
+        // the one added goes again, and that stays.
+        let rated = entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S");
+        for (country, rated) in [("DE", None), ("DE", Some(&rated)), ("FR", Some(&rated))] {
+            for term in [
+                bt::SELLER_IDENTIFIER,
+                bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+                tax,
+            ] {
+                let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], country)];
+                entries.extend(rated.cloned());
+                let mut seller = held(entries);
+                add(&mut seller, term);
+                let found = lacking(&judged(&seller));
+                assert!(
+                    found.contains(&(term, RemovalKind::Deletes)),
+                    "{term} in {country}: {found:?}"
+                );
+                seller.added.clear();
+                assert_eq!(lacking(&judged(&seller)), [vat]);
+            }
+        }
+
+        // The end of a period alone in it: without it the period goes, so it
+        // is deleted as a group.
+        let mut period = held(Vec::new());
+        add(&mut period, bt::INVOICING_PERIOD_END_DATE);
+        let end = judged(&period)
+            .slots
+            .into_iter()
+            .find(|slot| slot.number == bt::INVOICING_PERIOD_END_DATE);
+        assert_eq!(end.map(|slot| slot.removal), Some(RemovalKind::Stays));
+
         // A field of a line added stays: no other takes its place.
         let mut line = held(vec![entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "First")]);
         for term in [bt::ITEM_NAME, bt::INVOICED_QUANTITY] {
@@ -3784,6 +3818,64 @@ mod tests {
                 .filter(|slot| slot.added)
                 .all(|slot| slot.removal == RemovalKind::Stays)
         );
+    }
+
+    /// Every field of the standard added by mistake can go again, by itself or
+    /// with a group it stands in, whatever the draft lacks; but for those of
+    /// the only line and the only row of the VAT breakdown, which every
+    /// invoice needs, and those the form shows anyway.
+    #[test]
+    fn whatever_is_added_can_be_deleted_again() {
+        let country = |code: &str| entry(bt::SELLER_COUNTRY_CODE, &[], code);
+        let rated = entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S");
+        let drafts = [
+            vec![],
+            vec![country("DE")],
+            vec![country("DE"), rated.clone()],
+            vec![country("FR"), rated],
+        ];
+        for profile in [Profile::En16931, Profile::XRechnung] {
+            for entries in &drafts {
+                let mut draft = held(entries.clone());
+                draft.profile = profile;
+                let judged = |held: &Held| {
+                    InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held))
+                };
+                let before = judged(&draft);
+                for term in TERMS {
+                    let within: Vec<Occurrence> = repeatable_groups(term.group)
+                        .into_iter()
+                        .map(|group| at(group, 0))
+                        .collect();
+                    let needed = within.first().is_some_and(|first| {
+                        first.group == bg::LINE || first.group == bg::VAT_BREAKDOWN
+                    });
+                    let shown = before.slots.iter().any(|slot| {
+                        slot.number == term.number && slot.within.len() == within.len()
+                    });
+                    if needed || shown {
+                        continue;
+                    }
+                    draft.added = BTreeSet::from([Slot {
+                        term: term.number,
+                        within: within.clone(),
+                    }]);
+                    let view = judged(&draft);
+                    let alone = view.slots.iter().any(|slot| {
+                        slot.number == term.number && slot.removal == RemovalKind::Deletes
+                    });
+                    let with_group = view
+                        .discardable
+                        .iter()
+                        .any(|group| GroupAt::from(group.clone()).holds(term.number, &within));
+                    assert!(
+                        alone || with_group,
+                        "{} under {profile:?} beside {entries:?}",
+                        term.number
+                    );
+                }
+            }
+        }
     }
 
     /// A group read and emptied by the user still stands, and goes whole.
