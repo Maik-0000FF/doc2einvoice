@@ -33,6 +33,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppAction, AppActionStates, RibbonChoice } from '#lib/app/actions.ts';
+import { FIELD_VALUE_ATTRIBUTE, TYPING_ATTRIBUTE } from '#lib/components/base/fields.ts';
 import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
@@ -58,6 +59,8 @@ const STATES: AppActionStates = {
   close: { available: false, running: false },
   nextTab: { available: false, running: false },
   previousTab: { available: false, running: false },
+  undo: { available: false, running: false },
+  redo: { available: false, running: false },
   standardEn16931: { available: false, running: false, pressed: false },
   standardXRechnung: { available: false, running: false, pressed: false },
   settings: READY,
@@ -182,6 +185,8 @@ describe('AppBar', () => {
       'Save as',
       'Save all',
       'Check XML',
+      'Undo',
+      'Redo',
       'EN 16931',
       'XRechnung',
       'Tax law',
@@ -423,6 +428,68 @@ describe('AppBar', () => {
     dialog.setAttribute('open', '');
     pressCtrl('o');
     expect(reported).toEqual(['open']);
+  });
+
+  // | Ctrl+Z pressed                          | Undone | Left to the web view |
+  // | --------------------------------------- | ------ | -------------------- |
+  // | with the focus nowhere                  | yes    | no                   |
+  // | in a field of a value as it is shown    | yes    | no                   |
+  // | in a field with typing not sent         | no     | yes                  |
+  // | while a dialog is open                  | no     | yes                  |
+  // | with nothing to undo                    | no     | no                   |
+  it('undoes by its key, unless a field typed in or a dialog has it', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on, redo: on });
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.setAttribute(FIELD_VALUE_ATTRIBUTE, '');
+    target.append(field);
+    const press = (from: EventTarget, key = 'z', shiftKey = false): boolean => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: true,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      from.dispatchEvent(event);
+      flushSync();
+      return event.defaultPrevented;
+    };
+
+    expect(press(document.body)).toBe(true);
+    expect(press(field)).toBe(true);
+    expect(reported).toEqual(['undo', 'undo']);
+    expect(press(field, 'y')).toBe(true);
+    expect(press(field, 'Z', true)).toBe(true);
+    expect(reported).toEqual(['undo', 'undo', 'redo', 'redo']);
+
+    field.setAttribute(TYPING_ATTRIBUTE, '');
+    expect(press(field)).toBe(false);
+    field.removeAttribute(TYPING_ATTRIBUTE);
+    const dialog = document.createElement('dialog');
+    document.body.append(dialog);
+    dialog.setAttribute('open', '');
+    expect(press(field)).toBe(false);
+    dialog.remove();
+    expect(reported).toHaveLength(4);
+  });
+
+  it('keeps the key that undoes from the web view where nothing is left to undo', () => {
+    draw({ ...STATES, undo: { available: false, running: false } });
+    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(reported).toEqual([]);
+  });
+
+  it('names in the hint of the button what is undone next, with its key', () => {
+    draw({
+      ...STATES,
+      undo: { available: true, running: false, hint: 'Undo: Invoice number changed' },
+    });
+    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
+    expect(hints).toContain('Undo: Invoice number changed (Ctrl+Z)');
   });
 
   it('names the files opened last in the file menu, and opens one chosen', () => {

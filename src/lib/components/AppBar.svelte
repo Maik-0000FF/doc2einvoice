@@ -30,8 +30,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type RibbonMenus,
     ribbonMenuOfKey,
     tabOfMenu,
+    undoesOrRedoes,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
+  import { keepsUndo } from '#lib/components/base/fields.ts';
   import type { MenuEntry } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
@@ -200,6 +202,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function onkeydown(event: KeyboardEvent): void {
     const dialogOpen = document.querySelector('dialog[open]') !== null;
+    // Undoing: the field typed in takes back its typing itself, a dialog
+    // keeps its keys, and else the window has the key, also where nothing is
+    // left to undo.
+    if (undoesOrRedoes(event) && !dialogOpen) {
+      if (keepsUndo(event.target)) {
+        return;
+      }
+      event.preventDefault();
+    }
     const action = appActionOfKey(event, states, dialogOpen);
     if (action !== undefined) {
       event.preventDefault();
@@ -246,7 +257,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(action: AppAction)}
   {@const state = states[action]}
-  {@const hint = hintOf(APP_ACTIONS[action], say, MAC_OS)}
+  {@const hint = hintOf(APP_ACTIONS[action], say, MAC_OS, state.hint)}
   <Button
     layout="stacked"
     icon={APP_ACTIONS[action].button?.icon}

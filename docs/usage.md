@@ -34,13 +34,14 @@ menu shows it in its folder or removes it from the list.
 
 At the top stand the **File** menu and a ribbon with two tabs:
 
-| Tab     | Group | What it holds                                             |
-| ------- | ----- | --------------------------------------------------------- |
-| Invoice | File  | the start page, **Open PDF**, **Check XML**               |
-| Invoice | Draft | **Add**: a field or a group for the draft                 |
-| View    | PDF   | show or hide the PDF, and show it on the right instead    |
-| View    | Marks | the highlighter and the frame that mark values on the PDF |
-| View    | Form  | show or hide the outline, the origins and the differences |
+| Tab     | Group   | What it holds                                             |
+| ------- | ------- | --------------------------------------------------------- |
+| Invoice | File    | the start page, **Open PDF**, **Check XML**               |
+| Invoice | Changes | undo and redo the changes of the draft                    |
+| Invoice | Draft   | **Add**: a field or a group for the draft                 |
+| View    | PDF     | show or hide the PDF, and show it on the right instead    |
+| View    | Marks   | the highlighter and the frame that mark values on the PDF |
+| View    | Form    | show or hide the outline, the origins and the differences |
 
 The **File** menu also opens the settings and the dialog about the program,
 which names its version, its licence and the libraries it contains.
@@ -106,6 +107,14 @@ in the notation chosen in the settings; the draft keeps the form of the
 standard. A code of a list, such as a country or a currency, is read as its list
 writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
 
+**Undoing.** Every change of a draft can be undone, and done again: a value
+typed, a field deleted, restored or added, an occurrence deleted, another
+invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice** tab
+and name the change they are about; the field it concerned is shown, with the
+cursor in it. While a field is typed in, the keys take back the typing first. A
+draft undone to what its file holds has nothing unsaved. What was done is kept
+while the draft is open, not in its file.
+
 **Restoring.** The button with the arrow brings back what was read at a field
 and drops what was entered. It shows only where a value was read.
 
@@ -155,6 +164,8 @@ Ctrl stands for Command on macOS.
 | Insert             | open **Add**                                        |
 | Ctrl+Shift+L       | open the filters of the form                        |
 | Ctrl+,             | open the settings                                   |
+| Ctrl+Z             | undo the last change of the draft                   |
+| Ctrl+Y             | redo it; Ctrl+Shift+Z as well                       |
 | Ctrl+Q             | quit (on macOS, Command+Q of the system)            |
 | Enter, Escape      | in a field: take what was typed, or give it up      |
 | F1                 | in a field: open its help (on macOS also Command+?) |

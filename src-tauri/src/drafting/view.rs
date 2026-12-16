@@ -28,6 +28,7 @@ use super::demands::{
     given_places,
 };
 use super::edit::{EditError, Slot, discardable};
+use super::history::{Did, Step};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
@@ -235,7 +236,7 @@ pub struct InvoiceDraft {
     /// user removed them. Added again, such a place brings back what was
     /// read, so the interface names it where it offers the place. A place
     /// its term cannot stand at is not among them: it is never added again.
-    pub kept: Vec<KeptPlace>,
+    pub kept: Vec<PlaceAt>,
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
     pub group_problems: Vec<GroupProblem>,
@@ -245,6 +246,10 @@ pub struct InvoiceDraft {
     pub pages_drawable: bool,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
+    /// The change that is undone next; none where nothing is left to undo.
+    pub undo: Option<StepView>,
+    /// The change that is done again next; none where none is undone.
+    pub redo: Option<StepView>,
     /// The name of the draft file it was saved to or opened from last,
     /// without its directory; none while it was never saved.
     pub saved_name: Option<String>,
@@ -510,15 +515,7 @@ impl InvoiceDraft {
                     && !slots.contains_key(slot)
                     && stands_at(slot.term, &slot.within).is_ok()
             })
-            .map(|(slot, _)| KeptPlace {
-                number: slot.term,
-                within: slot
-                    .within
-                    .iter()
-                    .copied()
-                    .map(GroupOccurrence::from)
-                    .collect(),
-            })
+            .map(|(slot, _)| PlaceAt::of(slot))
             .collect();
         let mut slots: Vec<(Slot, DraftSlot)> = slots.into_iter().collect();
         slots.sort_by_cached_key(|(slot, _)| place_of(slot.term, &slot.within));
@@ -535,6 +532,8 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
+            undo: held.history.next_undone().map(StepView::of),
+            redo: held.history.next_redone().map(StepView::of),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -542,6 +541,96 @@ impl InvoiceDraft {
                 .map(|name| name.to_string_lossy().into_owned()),
             read_only: held.read_only,
             tax_law: asked.law.clone(),
+        }
+    }
+}
+
+/// A change of a draft, as the interface names it and leads to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StepView {
+    /// What was done.
+    pub kind: StepKind,
+    /// The place it was done at: the one changed, the first of those added
+    /// together; none for an occurrence discarded, and for a change of the
+    /// whole draft.
+    pub place: Option<PlaceAt>,
+    /// The groups the change concerns, outermost first: those the place
+    /// stands in, or the occurrence discarded; empty for a term of the
+    /// invoice itself and for the whole draft.
+    pub path: Vec<GroupStep>,
+    /// The identifier of the term at the place, where the change concerns
+    /// that field alone; none where several were added together, as a group.
+    pub term: Option<String>,
+}
+
+/// What a change of a draft did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StepKind {
+    /// A value was set.
+    Set,
+    /// A field was emptied.
+    Emptied,
+    /// A field was deleted.
+    Removed,
+    /// The value read was brought back.
+    Restored,
+    /// A field, or a group with its first fields, was added.
+    Added,
+    /// An occurrence of a group was deleted.
+    Discarded,
+    /// Another invoice standard was chosen.
+    Standard,
+    /// Another tax law was chosen.
+    TaxLaw,
+}
+
+impl StepView {
+    /// A step of the history as the interface is told of it.
+    ///
+    /// | Step                          | Place          | Path                 | Term     |
+    /// |-------------------------------|----------------|----------------------|----------|
+    /// | set, emptied, removed,        | its place      | its groups           | its term |
+    /// | restored                      |                |                      |          |
+    /// | one place added               | that one       | its groups           | its term |
+    /// | several added together        | the first      | the groups of it     | none     |
+    /// | an occurrence discarded       | none           | it and those around  | none     |
+    /// | the standard, the tax law     | none           | none                 | none     |
+    fn of(step: &Step) -> Self {
+        let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
+            kind,
+            place: Some(PlaceAt::of(slot)),
+            path: path_of(slot.term, &slot.within),
+            term: alone
+                .then(|| KnownTerm::of(slot.term))
+                .flatten()
+                .map(|term| term.identifier),
+        };
+        let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
+            kind,
+            place: None,
+            path,
+            term: None,
+        };
+        match &step.did {
+            Did::Set(slot) => at(StepKind::Set, slot, true),
+            Did::Emptied(slot) => at(StepKind::Emptied, slot, true),
+            Did::Removed(slot) => at(StepKind::Removed, slot, true),
+            Did::Restored(slot) => at(StepKind::Restored, slot, true),
+            Did::Added(slots) => match slots.as_slice() {
+                [] => whole(StepKind::Added, Vec::new()),
+                [only] => at(StepKind::Added, only, true),
+                [first, ..] => at(StepKind::Added, first, false),
+            },
+            Did::Discarded(within) => whole(
+                StepKind::Discarded,
+                steps_to(within.last().map(|last| last.group), within),
+            ),
+            Did::Standard => whole(StepKind::Standard, Vec::new()),
+            Did::TaxLaw => whole(StepKind::TaxLaw, Vec::new()),
         }
     }
 }
@@ -756,7 +845,13 @@ fn path_of(term: u16, within: &[Occurrence]) -> Vec<GroupStep> {
             })
             .collect();
     };
-    group_chain(known.group)
+    steps_to(known.group, within)
+}
+
+/// The groups on the way to one, itself last, each with the occurrence
+/// `within` names where it repeats.
+fn steps_to(group: Option<u16>, within: &[Occurrence]) -> Vec<GroupStep> {
+    group_chain(group)
         .into_iter()
         .map(|group| GroupStep {
             group: group.number,
@@ -1687,17 +1782,41 @@ pub struct PlacedTerm {
     pub group: Option<u16>,
 }
 
-/// A place that is not shown and holds what was read there, by the number of
-/// its term and the occurrences of its groups, as a change names a place.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+/// A place of a draft, by the number of its term and the occurrences of its
+/// groups, as a change names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct KeptPlace {
+pub struct PlaceAt {
     /// The number of the business term, 27 for BT-27.
     pub number: u16,
     /// The occurrences of the repeatable groups the place lies in, outermost
     /// first.
     pub within: Vec<GroupOccurrence>,
+}
+
+impl PlaceAt {
+    /// The place as the interface is given it.
+    fn of(slot: &Slot) -> Self {
+        Self {
+            number: slot.term,
+            within: slot
+                .within
+                .iter()
+                .copied()
+                .map(GroupOccurrence::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<PlaceAt> for Slot {
+    fn from(place: PlaceAt) -> Self {
+        Self {
+            term: place.number,
+            within: place.within.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// One occurrence of a repeated business group, such as the second invoice
@@ -1962,8 +2081,8 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, Asked, CalculationView, ConversionKind, DataTypeKind,
         DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
-        FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KeptPlace,
-        KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, ProblemKindView,
+        FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KnownTerm,
+        LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt, ProblemKindView,
         RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, path_of,
     };
     use crate::checking::outcome::ProfileKind;
@@ -2695,7 +2814,7 @@ mod tests {
         assert_eq!(hidden.slots, []);
         assert_eq!(
             hidden.kept,
-            [KeptPlace {
+            [PlaceAt {
                 number: bt::INVOICE_NUMBER,
                 within: Vec::new(),
             }]

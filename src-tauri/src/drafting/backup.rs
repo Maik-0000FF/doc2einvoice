@@ -1515,7 +1515,7 @@ mod tests {
                 unreachable!("the file is a PDF with text")
             };
             let id = DocumentId::from_number(draft.id);
-            let _changed = session.change(id, Held::count_change);
+            let _changed = session.change(id, |held| held.write_for(Profile::XRechnung));
             drafts.push(id);
         }
         let [first, second] = drafts[..] else {

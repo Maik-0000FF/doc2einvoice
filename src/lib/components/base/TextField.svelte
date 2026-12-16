@@ -116,7 +116,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Say } from './actions.ts';
   import { announce } from './announce.ts';
   import { FIELD_MARK_SIZE } from './field-mark.ts';
-  import { FIELD_VALUE_ATTRIBUTE, NO_SYSTEM_TEXT_HELP } from './fields.ts';
+  import { FIELD_VALUE_ATTRIBUTE, NO_SYSTEM_TEXT_HELP, TYPING_ATTRIBUTE } from './fields.ts';
   import FieldMark from './FieldMark.svelte';
   import Overlay from './Overlay.svelte';
   import { keptInView, prepare, suggest, type Suggestion } from './suggestions.ts';
@@ -254,6 +254,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     moveOn: (() => boolean) | undefined;
   }>();
   let reports = 0;
+  // Whether the field holds typing that is not sent: undoing takes that back
+  // first. Typed back to what it shows or sent, it holds none.
+  const holdsTyping = $derived(
+    typed && (waiting === undefined ? text !== shownValue : waiting.typedOn),
+  );
   // The field is gone from the page: a late answer leaves it alone.
   let gone = false;
   let markView = $state<{ showTaken: () => void; hide: () => void }>();
@@ -442,7 +447,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ? undefined
       : `var(--icon-size-${FIELD_MARK_SIZE})`}
     data-control="field"
-    {...{ [FIELD_VALUE_ATTRIBUTE]: '' }}
+    {...{ [FIELD_VALUE_ATTRIBUTE]: '', [TYPING_ATTRIBUTE]: holdsTyping ? '' : undefined }}
     type="text"
     {id}
     role={suggestions === undefined ? undefined : 'combobox'}

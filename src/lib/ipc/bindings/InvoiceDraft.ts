@@ -4,8 +4,9 @@ import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
 import type { GroupOccurrence } from "./GroupOccurrence";
 import type { GroupProblem } from "./GroupProblem";
-import type { KeptPlace } from "./KeptPlace";
+import type { PlaceAt } from "./PlaceAt";
 import type { ProfileKind } from "./ProfileKind";
+import type { StepView } from "./StepView";
 import type { TaxLawView } from "./TaxLawView";
 
 /**
@@ -56,7 +57,7 @@ discardable: Array<Array<GroupOccurrence>>,
  * read, so the interface names it where it offers the place. A place
  * its term cannot stand at is not among them: it is never added again.
  */
-kept: Array<KeptPlace>, 
+kept: Array<PlaceAt>, 
 /**
  * What stands in the way and concerns a group, not one place: a group
  * the invoice lacks, or a gap in the count of its occurrences.
@@ -74,6 +75,14 @@ pagesDrawable: boolean,
  * Whether the draft has changes that are not saved.
  */
 unsaved: boolean, 
+/**
+ * The change that is undone next; none where nothing is left to undo.
+ */
+undo: StepView | null, 
+/**
+ * The change that is done again next; none where none is undone.
+ */
+redo: StepView | null, 
 /**
  * The name of the draft file it was saved to or opened from last,
  * without its directory; none while it was never saved.

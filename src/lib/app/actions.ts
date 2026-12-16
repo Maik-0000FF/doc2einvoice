@@ -24,9 +24,11 @@ import Scale from '@lucide/svelte/icons/scale';
 import Save from '@lucide/svelte/icons/save';
 import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
+import Redo from '@lucide/svelte/icons/redo-2';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 import Tag from '@lucide/svelte/icons/tag';
+import Undo from '@lucide/svelte/icons/undo-2';
 
 import {
   type ActionButton,
@@ -61,6 +63,8 @@ export type AppAction =
   | 'close'
   | 'nextTab'
   | 'previousTab'
+  | 'undo'
+  | 'redo'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
@@ -160,6 +164,11 @@ export interface AppActionState {
    * shows.
    */
   readonly note?: MessageKey | undefined;
+  /**
+   * What it does right now, in place of the hint of its button, as undoing
+   * names the change it undoes.
+   */
+  readonly hint?: string | undefined;
 }
 
 /** The state of every action. */
@@ -252,6 +261,17 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   outline: {
     button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
     keys: [],
+  },
+  // The keys of every program that undoes; doing again has two habits.
+  undo: {
+    button: { icon: Undo, label: 'app.undo', hint: 'app.undoHint' },
+    keys: commandLetter('z'),
+  },
+  redo: {
+    button: { icon: Redo, label: 'app.redo', hint: 'app.redoHint' },
+    keys: MAC_OS
+      ? shiftedCommandLetter('z')
+      : [...commandLetter('y'), ...shiftedCommandLetter('z')],
   },
   origins: {
     button: { icon: Tag, label: 'app.origins', hint: 'app.originsSwitchHint' },
@@ -413,6 +433,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       // A file is opened, then saved; checking an XML is a work of its own.
       { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'] },
+      // Undoing far to the left, where common office programs have it: it is
+      // wanted at any time, whatever is worked on.
+      { label: 'app.groupChanges', items: ['undo', 'redo'] },
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
@@ -503,6 +526,19 @@ export const RECENT_ACTION: Readonly<Record<RecentKind, AppAction>> = {
 /** Whether an action can be started now. */
 export function canStart(state: AppActionState): boolean {
   return state.available && !state.running;
+}
+
+/** The actions whose keys a text field has for itself while it is typed in. */
+const TYPING_ACTIONS: readonly AppAction[] = ['undo', 'redo'];
+
+/**
+ * Whether a key is one that undoes or does again, whatever can be done right
+ * now: where no text field has it for itself, the window takes it, so that
+ * the web view never brings back text of its own into a field.
+ */
+export function undoesOrRedoes(pressed: KeyPress): boolean {
+  const action = actionOfKey(APP_ACTIONS, pressed);
+  return action !== undefined && TYPING_ACTIONS.includes(action);
 }
 
 /**

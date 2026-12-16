@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   FIELD_VALUE_ATTRIBUTE,
+  keepsUndo,
+  TYPING_ATTRIBUTE,
   fieldPosition,
   focusFieldAt,
   focusMarkedField,
@@ -141,6 +143,29 @@ describe('nextFieldOf', () => {
   it('moves nowhere from a field not in the form', () => {
     expect(nextFieldOf(pane, '9')()).toBe(false);
     expect(nextFieldOf(undefined, '1')()).toBe(false);
+  });
+});
+
+// The table of keepsUndo (fields.ts), row by row.
+describe('keepsUndo', () => {
+  function element(tag: string, attributes: Readonly<Record<string, string>> = {}): HTMLElement {
+    const made = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) {
+      made.setAttribute(name, value);
+    }
+    return made;
+  }
+  const value = { type: 'text', [FIELD_VALUE_ATTRIBUTE]: '' };
+
+  it.each([
+    ['a value typed in', element('input', { ...value, [TYPING_ATTRIBUTE]: '' }), true],
+    ['a value as it is shown', element('input', value), false],
+    ['a search', element('input', { type: 'search' }), true],
+    ['another text field', element('input', { type: 'text' }), true],
+    ['a button', element('button'), false],
+    ['nothing', null, false],
+  ] as const)('%s', (_case, focused, own) => {
+    expect(keepsUndo(focused)).toBe(own);
   });
 });
 

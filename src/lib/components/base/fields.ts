@@ -41,6 +41,32 @@ export const NO_SYSTEM_TEXT_HELP = {
  */
 export const FIELD_VALUE_ATTRIBUTE = 'data-field-value';
 const FIELD_VALUE = `[${FIELD_VALUE_ATTRIBUTE}]`;
+/** What text is typed into. */
+const TEXT_INPUT = 'input:is([type="text"], [type="search"]), textarea, [contenteditable]';
+
+/**
+ * What marks a text field while it holds typing that was not sent yet
+ * (TextField.svelte): the keys that undo are its own then.
+ */
+export const TYPING_ATTRIBUTE = 'data-typing';
+
+/**
+ * Whether the keys that undo and redo belong to the element with the focus,
+ * to take back what was typed there, and not to the draft.
+ *
+ * | The element with the focus                       | Its own |
+ * | ------------------------------------------------ | ------- |
+ * | a field of a value, typing in it not sent yet    | yes     |
+ * | a field of a value, as its value shows it        | no      |
+ * | any other text field, such as a search           | yes     |
+ * | a button, a list, a checkbox, nothing            | no      |
+ */
+export function keepsUndo(element: EventTarget | null): boolean {
+  if (!(element instanceof HTMLElement) || !element.matches(TEXT_INPUT)) {
+    return false;
+  }
+  return !element.matches(FIELD_VALUE) || element.hasAttribute(TYPING_ATTRIBUTE);
+}
 
 /** The control of a field that takes the focus: that of its value, else its first. */
 function controlOf(field: HTMLElement | undefined): HTMLElement | undefined {

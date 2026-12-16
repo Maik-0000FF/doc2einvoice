@@ -16,6 +16,7 @@ use doc2einvoice_validation::Profile;
 
 use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
+use super::history::{Content, History};
 use super::legal::TaxLawChoice;
 use super::pages::Original;
 use super::text::PageText;
@@ -67,6 +68,14 @@ pub struct Held {
     /// file last; that of a draft just read while it was never saved. A
     /// draft of another revision has changes that are not saved.
     pub saved_revision: u64,
+    /// What the draft held when it was saved or opened from a draft file
+    /// last, or read while it was never saved: a draft changed back to it
+    /// has nothing unsaved. None for a draft taken up from its backup, as
+    /// what its file holds is not known.
+    pub saved_content: Option<Arc<Content>>,
+    /// The changes made of the draft while it is open, to be undone and done
+    /// again.
+    pub history: History,
     /// What the draft file was like when the draft was opened from it or
     /// saved to it last; none where that is not known, as for a draft taken
     /// up from its backup.
@@ -87,7 +96,7 @@ impl Held {
         pages: Vec<DraftPage>,
         draft: Draft,
     ) -> Self {
-        Self {
+        let read = Self {
             file_name,
             pages,
             source,
@@ -102,16 +111,41 @@ impl Held {
             revision: FIRST_REVISION,
             saved_as: None,
             saved_revision: FIRST_REVISION,
+            saved_content: None,
+            history: History::default(),
             saved_stamp: None,
             read_only: false,
-        }
+        };
+        read.with_nothing_unsaved()
     }
 
-    /// Whether the draft has changes that are not saved: changes since it
-    /// was saved or opened, or, if it never was, since it was read.
+    /// The draft with what it holds now noted as what is saved, as it is
+    /// when just read or opened from its draft file.
     #[must_use]
-    pub const fn unsaved(&self) -> bool {
+    pub fn with_nothing_unsaved(mut self) -> Self {
+        self.saved_revision = self.revision;
+        self.saved_content = Some(Arc::new(Content::of(&self)));
+        self
+    }
+
+    /// Whether the draft has changes that are not saved: it holds something
+    /// else than when it was saved or opened, or, if it never was, read.
+    ///
+    /// | The draft                                        | Unsaved |
+    /// |--------------------------------------------------|---------|
+    /// | not changed since it was saved, opened or read   | no      |
+    /// | changed since                                    | yes     |
+    /// | changed, and every change undone                 | no      |
+    /// | changed, undone, and done again                  | yes     |
+    /// | changed, saved, and the change undone            | yes     |
+    /// | taken up from its backup, whatever it holds      | yes     |
+    #[must_use]
+    pub fn unsaved(&self) -> bool {
         self.revision != self.saved_revision
+            && self
+                .saved_content
+                .as_ref()
+                .is_none_or(|saved| !saved.same_as(&Content::of(self)))
     }
 
     /// The draft with the text of its pages, kept for the view.
@@ -319,7 +353,7 @@ impl DraftSession {
     }
 
     /// Notes that the draft named was saved to the draft file at `path`, as
-    /// it was at `revision`: it stands for that file from now on in place of
+    /// `written` holds it: it stands for that file from now on in place of
     /// the one it reserved, and has no changes that are not saved unless it
     /// was changed since; `stamp` is what the file is like as written.
     /// Answers the draft as it is now; nothing if it is not held.
@@ -327,10 +361,11 @@ impl DraftSession {
         &self,
         id: DocumentId,
         path: &Path,
-        revision: u64,
+        written: &Held,
         stamp: Option<FileStamp>,
     ) -> Option<Held> {
         let normalized = normalized(path);
+        let content = Arc::new(Content::of(written));
         {
             let mut drafts = self.drafts();
             let entry = drafts.get_mut(&id)?;
@@ -339,7 +374,8 @@ impl DraftSession {
         }
         self.change(id, |held| {
             held.saved_as = Some(path.to_path_buf());
-            held.saved_revision = revision;
+            held.saved_revision = written.revision;
+            held.saved_content = Some(content);
             held.saved_stamp = stamp;
             // Saved to a file of its own: the draft is no longer read-only.
             held.read_only = false;
@@ -541,7 +577,7 @@ mod tests {
         let [first, second] = ids[..] else {
             unreachable!("two drafts are held")
         };
-        let _changed = session.change(first, Held::count_change);
+        let _changed = session.change(first, |held| held.write_for(Profile::XRechnung));
         assert_eq!(session.standing(first), Some((1, true)));
         assert_eq!(session.standing(second), Some((FIRST_REVISION, false)));
     }
@@ -610,7 +646,7 @@ mod tests {
         assert_eq!(session.hold(id, held("invoice.pdf"), Some(&pdf)), Ok(()));
         assert_eq!(session.open_at(&saved), None);
 
-        let _saved = session.saved_to(id, &saved, FIRST_REVISION, None);
+        let _saved = session.saved_to(id, &saved, &held("invoice.pdf"), None);
         assert_eq!(session.open_at(&saved), Some(id));
         // Saving another draft there would leave two tabs for one file.
         assert_eq!(session.reserve(other, &saved), Reserved::Taken(id));
@@ -648,7 +684,7 @@ mod tests {
         assert_eq!(session.lockable(), [normalized(&own)].into());
 
         // Saved to a file of its own, the read-only draft is one no more.
-        let now = session.saved_to(read_only, &copy, FIRST_REVISION, None);
+        let now = session.saved_to(read_only, &copy, &held("invoice.pdf"), None);
         assert!(now.is_some_and(|held| !held.read_only));
         assert_eq!(
             session.lockable(),
@@ -675,7 +711,7 @@ mod tests {
         assert_eq!(session.open_at(&new), None);
         assert_eq!(session.reserve(second, &new), Reserved::Yes);
         // Written: the draft stands for it, and the reservation is gone.
-        let _saved = session.saved_to(second, &new, FIRST_REVISION, None);
+        let _saved = session.saved_to(second, &new, &held("invoice.pdf"), None);
         assert_eq!(session.reserve(first, &new), Reserved::Taken(second));
         assert_eq!(
             session.reserve(DocumentId::next(), &directory.path().join("other.d2e")),

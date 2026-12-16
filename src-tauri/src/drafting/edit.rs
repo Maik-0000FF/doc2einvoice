@@ -237,6 +237,31 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
     Ok(())
 }
 
+/// Adds places together, each as [`Change::Add`] adds one: those a group
+/// begins with, such as what every invoice line needs.
+///
+/// | Places                                    | Outcome                          |
+/// |-------------------------------------------|----------------------------------|
+/// | each one its term stands at               | every one added                  |
+/// | one of them holds values                  | that one as it is, the others    |
+/// |                                           | added                            |
+/// | one of a number that is no term, or at    | refused: none is added           |
+/// | occurrences its term does not stand at    |                                  |
+/// | none                                      | nothing changes                  |
+///
+/// # Errors
+///
+/// Returns the [`EditError`] of the first place that cannot be added.
+pub fn add_all(held: &mut Held, slots: &[Slot]) -> Result<(), EditError> {
+    for slot in slots {
+        stands_at(slot.term, &slot.within)?;
+    }
+    for slot in slots {
+        apply(held, slot, Change::Add)?;
+    }
+    Ok(())
+}
+
 /// Whether the occurrence of a repeatable group can be discarded: `within`
 /// names it last, after the occurrences of the groups it stands in.
 ///
