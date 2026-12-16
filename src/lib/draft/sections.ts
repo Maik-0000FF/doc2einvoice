@@ -52,6 +52,31 @@ export function pathKey(path: readonly GroupStep[]): string {
   return [ROOT_KEY, ...path.map(stepKey)].join(STEP_SEPARATOR);
 }
 
+/** What stands between a name and the sections it stands in, the innermost first. */
+export const PLACE_SEPARATOR = ', ';
+
+/**
+ * The name of a section told apart from its like in other occurrences: its
+ * own, then those of the occurrences around it, the innermost first.
+ *
+ * | Path                  | Name                                  |
+ * | --------------------- | ------------------------------------- |
+ * | none                  | the invoice                           |
+ * | BG-4, BG-5            | BG-5: nothing around it repeats       |
+ * | BG-25 #1              | BG-25 #1                              |
+ * | BG-25 #1, BG-31       | BG-31, BG-25 #1                       |
+ * | BG-25 #1, BG-27 #0    | BG-27 #0, BG-25 #1                    |
+ */
+export function sectionPlace(
+  path: readonly GroupStep[],
+  section: (path: readonly GroupStep[]) => string,
+): string {
+  const around = path
+    .slice(0, -1)
+    .flatMap((step, at) => (step.index === null ? [] : [section(path.slice(0, at + 1))]));
+  return [section(path), ...around.reverse()].join(PLACE_SEPARATOR);
+}
+
 /**
  * Whether the section with one key stands within the section with another,
  * at any depth. The invoice itself holds no section: its groups stand beside

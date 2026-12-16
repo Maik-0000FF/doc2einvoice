@@ -313,9 +313,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-shadow: var(--menu-shadow);
   }
 
-  /* Beside its anchor, as a submenu: no gap, its edge at the anchor's. */
+  /* Beside its anchor, as a submenu: no gap, its edge at the anchor's. It
+     lies beside or over another menu of the same ground, so its frame and its
+     shadow set it off more strongly than one over the content. */
   .overlay--beside {
     margin-top: 0;
+    border-color: var(--color-control-border);
+    box-shadow: var(--submenu-shadow);
   }
 
   .overlay__content--menu,

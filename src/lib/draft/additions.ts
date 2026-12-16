@@ -20,7 +20,7 @@ import structure from '#lib/ipc/bindings/structure.json';
 import type { StructureView } from '#lib/ipc/bindings/StructureView.ts';
 
 import { demandedThere, dutiesOf, groupRequired } from './duties.ts';
-import { pathKey } from './sections.ts';
+import { pathKey, sectionPlace } from './sections.ts';
 
 /** Where the terms and groups of the standard stand, as the core writes it. */
 export const STRUCTURE: StructureView = structure;
@@ -641,9 +641,10 @@ function pathOf(place: PlaceAt): GroupStep[] | undefined {
  * | The group                              | Entries                                 |
  * | -------------------------------------- | --------------------------------------- |
  * | stands once, within another            | its name as a heading over its fields   |
- * | has no place yet                       | the whole group, where its rules demand |
- * |                                        | more than one field; then its fields,   |
- * |                                        | each adding what its rules              |
+ * | has no place yet                       | the whole group, where its own rules    |
+ * |                                        | demand a field and more than one comes  |
+ * |                                        | with it; then its fields, each adding   |
+ * |                                        | what its rules                          |
  * |                                        | demand as well, so that the group comes |
  * |                                        | with it, and those around it            |
  * | repeats, in an area                    | a further one, then a submenu for each  |
@@ -659,6 +660,10 @@ export function areaEntries(
   workedIn: readonly GroupStep[],
   names: AreaNames,
 ): MenuEntry<Addition>[] {
+  // The name of a section that stands alone, as a list of its own: with the
+  // occurrences around it, such as its line.
+  const placed = (path: readonly GroupStep[]): string => sectionPlace(path, names.section);
+
   // The entry that adds a further occurrence: at once with what its rules
   // demand, else by one of its fields.
   const further = (group: FurtherOffer, nested: boolean): SubmenuEntry<Addition>[] => {
@@ -676,14 +681,18 @@ export function areaEntries(
     const offer = offerAt(path);
     const steps = stepsAt(path);
     const along = alongAt(path);
+    // What the section itself demands, beyond what comes with those around it:
+    // without that, an entry for the whole would add another group.
+    const outer = new Set(alongAt(path.slice(0, -1)).map((place) => place.term));
+    const own = along.filter((place) => !outer.has(place.term));
     const identifier = path.at(-1)?.groupIdentifier;
     const whole: SubmenuEntry<Addition>[] =
-      identifier === undefined || along.length < 2
+      identifier === undefined || own.length === 0 || along.length < 2
         ? []
         : [
             {
               kind: 'item',
-              id: along,
+              id: [...own, ...along.filter((place) => outer.has(place.term))],
               label: names.whole(names.group(identifier)),
               note: identifier,
               disabled: false,
@@ -708,10 +717,9 @@ export function areaEntries(
   // A group that has a place: one that repeats in a submenu of its own where
   // one may stand, any other under its name.
   const occurrence = (path: readonly GroupStep[], nested: boolean): SubmenuEntry<Addition>[] => {
-    const label = names.section(path);
     return nested && path.at(-1)?.index != null
-      ? [{ kind: 'submenu', label, items: within(path, false) }]
-      : under(label, within(path, nested));
+      ? [{ kind: 'submenu', label: placed(path), items: within(path, false) }]
+      : under(names.section(path), within(path, nested));
   };
 
   // An area: the invoice without its groups, which are areas themselves, or
@@ -762,7 +770,7 @@ export function areaEntries(
           { kind: 'heading' as const, label: names.workedIn },
           {
             kind: 'submenu' as const,
-            label: names.section(workedIn),
+            label: placed(workedIn),
             items: [...(own === undefined ? [] : further(own, true)), ...within(workedIn, true)],
           },
           SEPARATOR,
@@ -803,7 +811,7 @@ function removedItems(
     count: places.length,
     items: [...sections.values()].flatMap((own) =>
       under(
-        names.section(own[0]?.path ?? []),
+        sectionPlace(own[0]?.path ?? [], names.section),
         // What was read is kept in each: the name of the submenu says so.
         own.map(({ place, path, identifier }) =>
           termItem(

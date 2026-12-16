@@ -707,6 +707,16 @@ describe('the menu "Add" of the ribbon', () => {
       expect(list.bottom).toBeLessThanOrEqual(WINDOW_HEIGHT + SUBPIXEL);
     }
 
+    // The name of the line stays in view while its fields scroll.
+    const title = [...document.querySelectorAll<HTMLElement>('.menu__title')].at(-1);
+    expect(title?.textContent).toBe(second);
+    const list = title?.parentElement;
+    list?.scrollTo(0, list.scrollHeight);
+    expect(
+      (title?.getBoundingClientRect().top ?? 0) - (list?.getBoundingClientRect().top ?? 0),
+    ).toBeLessThanOrEqual(SUBPIXEL);
+    list?.scrollTo(0, 0);
+
     await userEvent.click(named(2, i18n.termName('BT-127')));
     await settled();
     const place = { number: 127, within: [{ group: 25, index: 1 }] };

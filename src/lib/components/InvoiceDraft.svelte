@@ -311,10 +311,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     status?: DraftStatus | undefined;
     /**
-     * What can be added to the draft now, as the entries of a menu, under
-     * the name of the section they are added to; none where there is no
-     * draft or nothing to add. The owner shows the menu and calls `add`
-     * with the entry chosen.
+     * What can be added to the whole invoice now, as the entries of a menu
+     * put together when asked for; none where there is no draft. The owner
+     * shows the menu and calls `add` with the entry chosen.
      */
     additions?: (() => readonly MenuEntry<Addition>[]) | undefined;
     /**
@@ -1302,8 +1301,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What adding offers in the group at the end of a path, the invoice itself
   // for none: the menu at the heading of its section, the menu of a row of
-  // the outline for its section. It stands under the heading given,
-  // as the group is named already, by its heading or its row.
+  // the outline for its section. It stands under the heading given, as the
+  // group is named already, by its heading or its row.
   function additionsAt(path: readonly GroupStep[], heading: string): MenuEntry<Addition>[] {
     if (addable === undefined) {
       return [];

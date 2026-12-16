@@ -404,15 +404,6 @@ describe('Menu of one choice', () => {
   });
 });
 
-// A context menu: opened from outside at an element of its owner.
-//
-// | What happens                               | Expected                          |
-// | ------------------------------------------ | --------------------------------- |
-// | it is drawn                                | no button                         |
-// | opened, then Escape                        | the focus back where it stood     |
-// | opened, what held the focus gone, Escape   | the focus on the element          |
-// | opened, both gone, Escape                  | closed, the focus nowhere         |
-// | a right click in its list                  | taken: no other menu opens        |
 describe('Menu put together as it opens', () => {
   it('asks for its entries only then, and opens by a key and from outside', () => {
     const place = document.createElement('div');
@@ -446,6 +437,15 @@ describe('Menu put together as it opens', () => {
   });
 });
 
+// A context menu: opened from outside at an element of its owner.
+//
+// | What happens                               | Expected                          |
+// | ------------------------------------------ | --------------------------------- |
+// | it is drawn                                | no button                         |
+// | opened, then Escape                        | the focus back where it stood     |
+// | opened, what held the focus gone, Escape   | the focus on the element          |
+// | opened, both gone, Escape                  | closed, the focus nowhere         |
+// | a right click in its list                  | taken: no other menu opens        |
 describe('Menu as a context menu', () => {
   let row: HTMLElement;
   let context: ReturnType<typeof mount> | undefined;
@@ -663,6 +663,13 @@ describe('Menu with submenus', () => {
     expect(place.querySelector('[role="menu"]')).toBeNull();
   });
 
+  it('names no submenu on top where none holds another', () => {
+    openAtSeller();
+    press('ArrowRight');
+    expect(submenu()).not.toBeNull();
+    expect(place.querySelector('.menu__title')).toBeNull();
+  });
+
   it('closes both by Tab', () => {
     openAtSeller();
     press('ArrowRight');
@@ -703,6 +710,20 @@ describe('Menu with submenus', () => {
     flushSync();
     expect(submenu()).toBeNull();
     expect(place.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('closes a submenu as the pointer rests on an entry with nothing to choose', () => {
+    button()?.click();
+    flushSync();
+    const rest = (element: Element | undefined | null): void => {
+      element?.dispatchEvent(new PointerEvent('pointerenter'));
+      vi.runAllTimers();
+      flushSync();
+    };
+    rest(seller());
+    expect(submenu()).not.toBeNull();
+    rest(place.querySelector('[role="menuitem"][aria-disabled="true"]'));
+    expect(submenu()).toBeNull();
   });
 
   it('lets no pause run on once the menu is gone', () => {
@@ -772,6 +793,18 @@ describe('Menu with submenus', () => {
       expect(document.activeElement).toBe(at(0)[0]);
       press('Escape');
       expect(place.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('names each submenu on top and marks the way to it', () => {
+      press('ArrowRight');
+      press('ArrowDown');
+      press('ArrowRight');
+      const titles = [...place.querySelectorAll('.menu__title')].map((each) => each.textContent);
+      expect(titles).toEqual(['Lines', 'Line 1']);
+      const marked = [...place.querySelectorAll('[data-opened] .menu__label')];
+      expect(marked.map((each) => each.textContent)).toEqual(['Lines', 'Line 1']);
+      press('ArrowLeft');
+      expect(place.querySelectorAll('[data-opened]')).toHaveLength(1);
     });
 
     it('chooses an entry in it and closes all', () => {

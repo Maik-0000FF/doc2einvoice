@@ -524,7 +524,7 @@ describe('areaEntries', () => {
     );
     expect(entries[0]).toMatchObject({ kind: 'submenu', label: 'Removed', count: '2' });
     const removed = read(entries, 'Removed');
-    expect(removed.slice(0, 3)).toEqual(['[Invoice]', 'BT-1*', '[BG-31]']);
+    expect(removed.slice(0, 3)).toEqual(['[Invoice]', 'BT-1*', '[BG-31, BG-25 1]']);
     // The line went: what every line needs comes back with the name.
     expect(removed[3]).toMatch(/^BT-153\* with .*BT-129/);
   });
@@ -563,6 +563,38 @@ describe('areaEntries', () => {
     const [whole] = within(entriesFor([]), 'BG-25');
     expect(whole).toMatchObject({ kind: 'item', label: 'whole BG-25' });
     expect(read(entriesFor([]), 'BG-13')[0]).toBe('BT-70');
+  });
+
+  it('offers a group whole only where it demands a field of its own', () => {
+    const wholes = (group: string, slots: readonly DraftSlot[] = []): string[] =>
+      read(entriesFor(slots), group).filter((name) => name.startsWith('whole'));
+    const names = (group: string): (string | undefined)[] =>
+      wholes(group).map((name) => name.split(' with ')[0]);
+    // The contact of the buyer demands nothing, and its address comes with
+    // the buyer; address and contact of the seller both come with it.
+    expect(names('BG-7')).toEqual(['whole BG-7']);
+    expect(names('BG-4')).toEqual(['whole BG-4']);
+    // The credit transfer and the direct debit have fields of their own: an
+    // entry begins with these, what the payment around it demands comes along.
+    expect(names('BG-16')).toEqual(['whole BG-17', 'whole BG-19']);
+    const transfer = within(entriesFor([]), 'BG-16').find(
+      (entry) => entry.kind === 'item' && entry.label === 'whole BG-17',
+    );
+    const added = transfer?.kind === 'item' ? transfer.id.map((place) => place.identifier) : [];
+    expect(added).toEqual(['BT-84', 'BT-81']);
+  });
+
+  it('names the line of a section of it that stands alone', () => {
+    const inLine = (index: number): PlaceAt => ({ number: ITEM_NAME, within: [at(25, index)] });
+    const slots = [slot(LINE_IDENTIFIER, [LINE_0]), slot(LINE_IDENTIFIER, [LINE_1])];
+    const entries = entriesFor(
+      [...slots, slot(154, [LINE_1, ITEM])],
+      [inLine(0), inLine(1)],
+      [LINE_1, ITEM],
+    );
+    const headings = read(entries, 'Removed').filter((name) => name.startsWith('['));
+    expect(headings).toEqual(['[BG-31, BG-25 1]', '[BG-31, BG-25 2]']);
+    expect(entries.map(written)).toContain('BG-31, BG-25 2 >');
   });
 
   it('gives each occurrence of a group that repeats a submenu, after a further one', () => {

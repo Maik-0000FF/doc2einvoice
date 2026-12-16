@@ -268,6 +268,8 @@
      control of the model. */
   --suggestion-row-height: 1.75rem;
   --menu-shadow: var(--shadow-raised);
+  /* Deeper than that of a menu, as a submenu lies over one. */
+  --submenu-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
 
   /* The notice over the content (Toast.svelte): its ring in units of its own
      drawing, 24 across, and its distance from the edge it stands at. */

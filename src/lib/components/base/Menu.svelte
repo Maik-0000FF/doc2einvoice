@@ -43,6 +43,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | opens a submenu, in any list         | place of another of that list     |
   // | the pointer rests on another entry   | the submenu open at that list     |
   // | of a list                            | closes, with those within it      |
+  // | a submenu is open                    | its entry stays marked, so that   |
+  // |                                      | the way to it is seen; in a menu  |
+  // |                                      | of several levels the submenu     |
+  // |                                      | has its name on top, also while   |
+  // |                                      | its entries scroll                |
   //
   // A context menu (`opensAt` given) has no button: its owner opens it from
   // outside, at an element of its own, as a tree at the row a right click
@@ -292,7 +297,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The pointer comes onto an entry of a list.
   function pointedAt(list: number, position: number): void {
     const row = lists[list]?.[position];
-    if (row?.kind === 'submenu') {
+    // One with nothing to choose is as an entry without a submenu.
+    if (row?.kind === 'submenu' && !emptySubmenu(row)) {
       if (opened[list] === position) {
         wait();
       } else {
@@ -561,6 +567,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       tabindex="-1"
       aria-haspopup="menu"
       aria-expanded={shown}
+      data-opened={shown ? '' : undefined}
       aria-disabled={emptySubmenu(entry)}
       bind:this={opensFrom[key]}
       onclick={() => {
@@ -594,6 +601,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
         wait();
       }}
     >
+      {#if deep}
+        <!-- Its name is that of the list already (aria-labelledby). -->
+        <li class="menu__title" role="presentation" aria-hidden="true">{entry.label}</li>
+      {/if}
       {#each entry.items as inner, index (index)}
         {#if inner.kind === 'separator'}
           <li class="menu__separator" role="separator"></li>
@@ -786,6 +797,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-bold);
+  }
+
+  /* Flush with the edge of the list, over the room it leaves above its first
+     entry (Overlay.svelte): nothing scrolls through above it. */
+  .menu__title {
+    position: sticky;
+    top: calc(-1 * var(--space-xs));
+    margin-top: calc(-1 * var(--space-xs));
+    padding: var(--menu-item-padding);
+    border-bottom: var(--border-width) solid var(--color-control-border);
+    background: var(--color-surface);
+    font-weight: var(--font-weight-bold);
+    overflow-wrap: anywhere;
   }
 
   .menu__group {
