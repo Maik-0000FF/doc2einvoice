@@ -12,6 +12,8 @@
 // | at the bottom of the window, as in the    | moved up, its bottom in the window |
 // | status bar                                |                                    |
 // | with more entries than the window is high | cut to the window, scrolling       |
+// | with submenus in its submenus, the keys   | the entry seen whole, below the    |
+// | going up through a long one               | name on top                        |
 //
 // | A menu given a colour                     | Its button                         |
 // | ----------------------------------------- | ---------------------------------- |
@@ -24,7 +26,7 @@ import '#lib/styles/states.css';
 
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 
 import { SUBPIXEL } from './layout-testing.ts';
 import Menu from './Menu.svelte';
@@ -124,6 +126,73 @@ describe('Menu with a submenu', () => {
 
     expect(submenu().height).toBeLessThanOrEqual(window.innerHeight + SUBPIXEL);
     expect((list?.scrollHeight ?? 0) > (list?.clientHeight ?? 0)).toBe(true);
+  });
+});
+
+describe('Menu with submenus in its submenus', () => {
+  it('keeps the entry the keys are on clear of the name on top', async () => {
+    const LOW_WINDOW = 420;
+    const FIELDS = 40;
+    target = document.createElement('div');
+    document.body.append(target);
+    await page.viewport(WINDOW.width, LOW_WINDOW);
+    component = mount(Menu<number>, {
+      target,
+      props: {
+        label: 'Add',
+        entries: [
+          {
+            kind: 'submenu',
+            label: 'Lines',
+            items: [
+              {
+                kind: 'submenu',
+                // Long enough to wrap: the room follows its height.
+                label: 'Line 1 with a name of many words that takes more than one line of the list',
+                items: Array.from({ length: FIELDS }, (_, index) => ({
+                  kind: 'item' as const,
+                  id: index,
+                  label: `Field ${String(index)}`,
+                  disabled: false,
+                })),
+              },
+            ],
+          },
+        ],
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+    target.querySelector('button')?.click();
+    flushSync();
+    const frame = (): Promise<void> =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      });
+    await userEvent.keyboard('{ArrowRight}');
+    await frame();
+    await userEvent.keyboard('{ArrowRight}');
+    await frame();
+    await frame();
+    const title = [...document.querySelectorAll<HTMLElement>('.menu__title')].at(-1);
+    const list = title?.parentElement;
+    if (title === undefined || list == null) {
+      throw new Error('no name on top');
+    }
+    // Down to the last field, then up again: each is seen whole.
+    await userEvent.keyboard('{End}');
+    for (let step = 1; step < FIELDS; step += 1) {
+      await userEvent.keyboard('{ArrowUp}');
+      const entry = document.activeElement?.getBoundingClientRect();
+      const top = title.getBoundingClientRect().bottom;
+      expect(entry?.top ?? 0).toBeGreaterThanOrEqual(top - SUBPIXEL);
+      expect(entry?.bottom ?? Infinity).toBeLessThanOrEqual(
+        list.getBoundingClientRect().bottom + SUBPIXEL,
+      );
+    }
+    expect(document.activeElement?.textContent).toContain('Field 0');
   });
 });
 

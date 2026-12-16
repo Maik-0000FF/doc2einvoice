@@ -114,6 +114,13 @@
   background: var(--color-hover);
 }
 
+/* The entry whose submenu is open (Menu.svelte): the ground of what is
+   chosen, so that the way to the submenu is seen while the keys or the
+   pointer are in it. */
+[data-control='item'][data-opened] {
+  background: var(--color-accent-soft);
+}
+
 /* Focus of the keyboard: a ring on a surface (base.css); on a row of a list
    or of the rail, the ground of hover and a line inside, so that it is told
    apart from the row under the pointer and from the row chosen. */

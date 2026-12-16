@@ -40,6 +40,8 @@ import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
 
+import { PLACE_SEPARATOR } from './sections.ts';
+
 /** The text that names where a value came from. */
 export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   rule: 'draft.origin.rule',
@@ -68,9 +70,6 @@ const NOTE_KEYS: Readonly<Record<keyof PageNotes, MessageKey>> = {
 
 /** The first page, line or occurrence is shown as number one. */
 const FIRST_SHOWN = 1;
-
-/** What stands between the groups a value stands in. */
-const PLACE_SEPARATOR = ', ';
 
 /** The text that tells the user why no invoice was read from a file. */
 export function draftRefusalMessage(refusal: DraftRefusal): Message {

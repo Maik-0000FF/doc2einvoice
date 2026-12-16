@@ -307,18 +307,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .overlay--menu {
     z-index: var(--layer-menu);
     min-width: var(--menu-min-width);
+    /* Set by a menu of several levels (Menu.svelte), none else. */
+    max-width: var(--menu-list-width, none);
     margin-top: var(--space-xxs);
     box-shadow: var(--menu-shadow);
   }
 
-  /* Beside its anchor, as a submenu: no gap, its edge at the anchor's. */
+  /* Beside its anchor, as a submenu: no gap, its edge at the anchor's. It
+     lies beside or over another menu of the same ground, so its frame and its
+     shadow set it off more strongly than one over the content. */
   .overlay--beside {
     margin-top: 0;
+    border-color: var(--color-control-border);
+    box-shadow: var(--submenu-shadow);
   }
 
   .overlay__content--menu,
   .overlay__content--list {
     padding: var(--space-xs) 0;
+  }
+
+  /* Set by a menu whose submenus have their name on top (Menu.svelte): what
+     comes into view stands below it. */
+  .overlay__content--menu {
+    scroll-padding-top: var(--menu-title-height, 0);
   }
 
   /* The options of a choice list: as a menu, and as wide as their list at

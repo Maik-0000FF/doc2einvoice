@@ -83,7 +83,13 @@ describe('menuKey', () => {
     ['right on an entry stays', press('ArrowRight'), open(2), { kind: 'stay' }],
     ['left in a submenu goes back', press('ArrowLeft'), inside(0), { kind: 'back' }],
     ['Escape in a submenu goes back', press('Escape'), inside(0), { kind: 'back' }],
-    ['right in a submenu stays', press('ArrowRight'), inside(0), { kind: 'stay' }],
+    [
+      'right in a submenu opens one of its own',
+      press('ArrowRight'),
+      inside(0),
+      { kind: 'open', at: 0 },
+    ],
+    ['right on an entry of a submenu stays', press('ArrowRight'), inside(2), { kind: 'stay' }],
     ['Tab in a submenu closes', press('Tab'), inside(0), { kind: 'close', back: false }],
     ['down in a submenu goes on', press('ArrowDown'), inside(0), { kind: 'focus', at: 1 }],
   ])('%s', (_name, pressed, state, outcome) => {

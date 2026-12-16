@@ -40,10 +40,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/filters.ts';
   import {
     type Addition,
+    type AreaNames,
     additionEntries,
     targetOf,
     occurrencesAlong,
-    offersIn,
+    addableIn,
+    areaEntries,
   } from '#lib/draft/additions.ts';
   import {
     everySection,
@@ -268,7 +270,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     unsaved = $bindable(false),
     standard = $bindable(),
     status = $bindable(),
-    additions = $bindable([]),
+    additions = $bindable(),
     taxLaw = $bindable(),
     covered = false,
   }: {
@@ -309,12 +311,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     status?: DraftStatus | undefined;
     /**
-     * What can be added to the draft now, as the entries of a menu, under
-     * the name of the section they are added to; none where there is no
-     * draft or nothing to add. The owner shows the menu and calls `add`
-     * with the entry chosen.
+     * What can be added to the whole invoice now, as the entries of a menu
+     * put together when asked for; none where there is no draft. The owner
+     * shows the menu and calls `add` with the entry chosen.
      */
-    additions?: readonly MenuEntry<Addition>[];
+    additions?: (() => readonly MenuEntry<Addition>[]) | undefined;
     /**
      * The tax law of the draft: the name of the law chosen, and the choices
      * as the entries of a menu; none without a draft. The owner shows the
@@ -1292,37 +1293,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // What each section of the draft offers to add, its places sorted by
-  // section once for every change of the draft (`offersIn`), as every
+  // section once for every change of the draft (`addableIn`), as every
   // heading asks for its own.
-  const offers = $derived(
-    draft === undefined ? undefined : offersIn(draft.slots, draft.profile, draft.kept),
+  const addable = $derived(
+    draft === undefined ? undefined : addableIn(draft.slots, draft.profile, draft.kept),
   );
 
   // What adding offers in the group at the end of a path, the invoice itself
-  // for none: the menu "Add" for the group worked in, the menu of a row of
-  // the outline for its section. It stands under the name of the group, or
-  // under the heading given where the group is named already, as by its row.
-  function additionsAt(
-    path: readonly GroupStep[],
-    heading = titleOf(path.at(-1)),
-  ): MenuEntry<Addition>[] {
-    if (offers === undefined) {
+  // for none: the menu at the heading of its section, the menu of a row of
+  // the outline for its section. It stands under the heading given, as the
+  // group is named already, by its heading or its row.
+  function additionsAt(path: readonly GroupStep[], heading: string): MenuEntry<Addition>[] {
+    if (addable === undefined) {
       return [];
     }
-    return additionEntries(offers(path), heading, {
-      term: (identifier) => i18n.termName(identifier),
-      group: (identifier) => i18n.groupName(identifier),
-      required: (name) => i18n.t('draft.add.required', { name }),
-      further: (group) => i18n.t('draft.add.further', { group }),
-      missing: (group, index) =>
-        i18n.t('draft.add.missing', { section: countedName(group, index) }),
-      kept: (name) => i18n.t('draft.add.kept', { name }),
-      requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
-    });
+    return additionEntries(addable.offerAt(path), heading, additionNames);
+  }
+
+  // How the menus that add name what they offer, in the language shown.
+  const additionNames: AreaNames = {
+    term: (identifier) => i18n.termName(identifier),
+    group: (identifier) => i18n.groupName(identifier),
+    required: (name) => i18n.t('draft.add.required', { name }),
+    further: (group) => i18n.t('draft.add.further', { group }),
+    missing: (group, index) => i18n.t('draft.add.missing', { section: countedName(group, index) }),
+    kept: (name) => i18n.t('draft.add.kept', { name }),
+    requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
+    section: (path) => titleOf(path.at(-1)),
+    whole: (group) => i18n.t('draft.add.whole', { group }),
+    get removed() {
+      return i18n.t('draft.add.removed');
+    },
+    get workedIn() {
+      return i18n.t('draft.add.workedIn');
+    },
+  };
+
+  // The entries of "Add" in the ribbon, of the whole invoice: put together
+  // only as the menu opens, as a draft of many lines has thousands.
+  function everyAddition(): MenuEntry<Addition>[] {
+    return draft === undefined || addable === undefined
+      ? []
+      : areaEntries(addable, draft.kept, draft.profile, addsTo, additionNames);
   }
 
   $effect.pre(() => {
-    additions = additionsAt(addsTo);
+    additions = draft === undefined ? undefined : everyAddition;
   });
 
   // The occurrences the core says can be discarded whole, by their keys.

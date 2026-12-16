@@ -12,6 +12,8 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { StepKind } from '#lib/ipc/bindings/StepKind.ts';
 import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 
+import { PLACE_SEPARATOR, sectionPlace } from './sections.ts';
+
 /** Going back in the history of a draft, or on. */
 export type HistoryWay = 'undo' | 'redo';
 
@@ -26,9 +28,6 @@ export const STEP_KEYS: Readonly<Record<StepKind, MessageKey>> = {
   standard: 'draft.step.standard',
   taxLaw: 'draft.step.taxLaw',
 };
-
-/** What stands between a field and the section it stands in. */
-const WITHIN = ', ';
 
 /** How many characters of a value a list shows: enough to tell two apart. */
 const VALUE_SHOWN = 32;
@@ -51,17 +50,22 @@ export interface StepNames {
  * | of a field that stands once                 | its term                        |
  * | of a field in an occurrence of a group, at  | its term and the innermost such |
  * | any depth                                   | occurrence                      |
- * | a group added, an occurrence deleted        | the innermost group             |
+ * | a group added, an occurrence deleted        | the innermost group, and the    |
+ * |                                             | occurrences around it           |
  * | of the whole draft                          | nothing                         |
  */
 export function stepSubject(step: StepView, names: StepNames): string {
   if (step.term !== null) {
     const occurrence = step.path.findLast((each) => each.index !== null);
     const term = names.term(step.term.identifier);
-    return occurrence === undefined ? term : [term, names.section(occurrence)].join(WITHIN);
+    return occurrence === undefined
+      ? term
+      : [term, names.section(occurrence)].join(PLACE_SEPARATOR);
   }
-  const group = step.path.at(-1);
-  return group === undefined ? '' : names.section(group);
+  return sectionPlace(step.path, (path) => {
+    const group = path.at(-1);
+    return group === undefined ? '' : names.section(group);
+  });
 }
 
 /** A change as a list names it. */

@@ -39,7 +39,7 @@ import {
   MAC_OS,
 } from '#lib/components/base/actions.ts';
 import type { UndoWay } from '#lib/components/base/fields.ts';
-import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { MenuSource } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
@@ -331,7 +331,7 @@ export interface RibbonMenuContent {
   readonly on?: boolean | undefined;
   /** Every text its button may show, so that it keeps the width of the widest. */
   readonly labels?: readonly string[] | undefined;
-  readonly entries: readonly MenuEntry<RibbonChoice>[];
+  readonly entries: MenuSource<RibbonChoice>;
 }
 
 /** What each menu of the ribbon lists. */

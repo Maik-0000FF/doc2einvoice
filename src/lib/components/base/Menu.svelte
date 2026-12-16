@@ -39,6 +39,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | are on, drawn anew; on the last   |
   // |                                      | where fewer are left              |
   // | its entries none while open          | closes, the focus back            |
+  // | the pointer rests on an entry that   | its submenu opens beside it, in   |
+  // | opens a submenu, in any list         | place of another of that list     |
+  // | the pointer rests on another entry   | the submenu open at that list     |
+  // | of a list                            | closes, with those within it      |
+  // | a submenu is open                    | its entry stays marked, so that   |
+  // |                                      | the way to it is seen; in a menu  |
+  // |                                      | of several levels the submenu     |
+  // |                                      | has its name on top, also while   |
+  // |                                      | its entries scroll                |
   //
   // A context menu (`opensAt` given) has no button: its owner opens it from
   // outside, at an element of its own, as a tree at the row a right click
@@ -60,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
@@ -70,12 +80,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { ColorToken } from '#lib/styles/theme.ts';
   import { backInPlace, type Closing } from './overlay.ts';
   import {
+    entriesOf,
     itemsOf,
-    type MenuEntry,
     type MenuItem,
     type MenuItemInfo,
     menuKey,
     type MenuRow,
+    type MenuSource,
     type MenuSubmenu,
     rowsOf,
     SUBMENU_DELAY_TOKEN,
@@ -97,7 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     name,
     labels,
     opensAt,
-    entries,
+    entries: source,
     onchoose,
     onclose,
   }: {
@@ -153,7 +164,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * button of its own; its name is then the name of its list.
      */
     opensAt?: HTMLElement | undefined;
-    entries: readonly MenuEntry<Id>[];
+    /** Its entries; put together as it opens, it is disabled by its owner where there are none. */
+    entries: MenuSource<Id>;
     onchoose: (id: Id) => void;
     /**
      * Told once the menu closed, whatever closed it: after the focus went
@@ -167,29 +179,73 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let open = $state(false);
   let at = $state(-1);
   let root = $state<HTMLElement>();
-  let list = $state<HTMLElement>();
   // The button, to give the focus back to.
   let button = $state<{ focus: (options?: FocusOptions) => void }>();
 
+  // What is put together only for the open menu is not asked for before.
+  const entries = $derived(open || typeof source !== 'function' ? entriesOf(source) : []);
   const items: readonly MenuRow<Id>[] = $derived(rowsOf(entries));
-  /** What finds an entry of the menu among its elements. */
-  const ENTRY = '[data-menu-item]';
-  /** What finds an entry of an open submenu. */
-  const SUB_ENTRY = '[data-submenu-item]';
+  // Whether a submenu holds one of its own: three lists stand side by side
+  // then, so each keeps to a width and wraps longer names.
+  const deep = $derived(
+    entries.some(
+      (entry) => entry.kind === 'submenu' && entry.items.some((inner) => inner.kind === 'submenu'),
+    ),
+  );
 
-  // The submenu open: the position of its entry among those of the menu,
-  // and the entry in it the keys are on; none where the pointer opened it
-  // and the keys are still in the menu.
-  let sub = $state(-1);
-  let subAt = $state(-1);
-  let subList = $state<HTMLElement>();
-  // The elements of the entries that open a submenu, by their position: the
-  // submenu stands beside its own.
-  const opensFrom: HTMLElement[] = $state([]);
-  const subItems: readonly MenuItem<Id>[] = $derived.by(() => {
-    const row = sub < 0 ? undefined : items[sub];
-    return row?.kind === 'submenu' ? itemsOf(row.items) : [];
+  /** What marks an entry the keys stop at, with the level of its list. */
+  const ENTRY_ATTRIBUTE = 'data-menu-level';
+  /** What finds such an entry, in whatever list. */
+  const ENTRY = `[${ENTRY_ATTRIBUTE}]`;
+
+  // The lists open: the menu is level 0, its submenu level 1, one within that
+  // level 2, and so on. `opened` names the submenus open by the position of
+  // their entry in the list around each, the outermost first. The keys are on
+  // the entry `at` of the list at `level`: where the pointer opened a
+  // submenu, they are still in the list around it.
+  let opened = $state<readonly number[]>([]);
+  let level = $state(0);
+  // The elements of the entries that open a submenu, by their list and their
+  // position: the submenu stands beside its own.
+  const opensFrom: Record<string, HTMLElement | undefined> = $state({});
+
+  // How high the name on top of each submenu is drawn, by its list: an entry
+  // the keys go to scrolls into view below it, not behind it. A long name
+  // wraps, so the height is measured.
+  const titleHeights: Record<number, number | undefined> = $state({});
+
+  /** Keeps the height of the name on top of the submenu at a list. */
+  function measured(list: number): Attachment<HTMLElement> {
+    return (title) => {
+      const measure = (): void => {
+        titleHeights[list] = title.offsetHeight;
+      };
+      measure();
+      const watch = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+      watch?.observe(title);
+      return () => {
+        watch?.disconnect();
+      };
+    };
+  }
+
+  /** The rows of the open lists, the menu first. */
+  const lists: readonly (readonly MenuRow<Id>[])[] = $derived.by(() => {
+    const open = [items];
+    for (const position of opened) {
+      const row = open.at(-1)?.[position];
+      if (row?.kind !== 'submenu') {
+        break;
+      }
+      open.push(rowsOf(row.items));
+    }
+    return open;
   });
+
+  /** What tells an entry from every other of the lists open. */
+  function rowKey(list: number, position: number): string {
+    return `${String(list)}-${String(position)}`;
+  }
 
   /** A submenu with nothing to choose cannot be opened. */
   function emptySubmenu(row: MenuSubmenu<Id>): boolean {
@@ -204,29 +260,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Opens the submenu of the entry at `position`; with `keys`, the focus
-   * goes to its first entry, else it stays on its entry, as where the
-   * pointer opened it.
+   * Opens the submenu of an entry, in place of one open at its list; with
+   * `keys`, the focus goes to its first entry, else to the entry itself, as
+   * where the pointer opened it.
    */
-  function openSub(position: number, keys: boolean): void {
-    const row = items[position];
+  function openSub(list: number, position: number, keys: boolean): void {
+    const row = lists[list]?.[position];
     if (row?.kind !== 'submenu' || emptySubmenu(row)) {
       return;
     }
     wait();
-    at = position;
-    sub = position;
-    subAt = keys ? 0 : -1;
+    opened = [...opened.slice(0, list), position];
+    level = keys ? list + 1 : list;
+    at = keys ? 0 : position;
   }
 
-  /** Closes the open submenu; with `back`, the focus goes to its entry. */
-  function closeSub(back: boolean): void {
+  /**
+   * Closes the submenu open at a list, and those within it; keys in one of
+   * them go back to the entry it was opened from.
+   */
+  function closeSub(list: number): void {
     wait();
-    if (back && sub >= 0) {
-      at = sub;
+    const from = opened[list];
+    opened = opened.slice(0, list);
+    if (level > list && from !== undefined) {
+      level = list;
+      at = from;
     }
-    sub = -1;
-    subAt = -1;
   }
 
   // What the pointer asked of the submenus and waits to be done: opening
@@ -255,29 +315,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
     wait();
   });
 
-  // The pointer comes onto an entry of the menu.
-  function pointedAt(position: number): void {
-    const row = items[position];
-    if (row?.kind === 'submenu') {
-      if (sub === position) {
+  // The pointer comes onto an entry of a list.
+  function pointedAt(list: number, position: number): void {
+    const row = lists[list]?.[position];
+    // One with nothing to choose is as an entry without a submenu.
+    if (row?.kind === 'submenu' && !emptySubmenu(row)) {
+      if (opened[list] === position) {
         wait();
       } else {
         wait(() => {
-          openSub(position, false);
+          openSub(list, position, false);
         });
       }
-    } else if (sub >= 0) {
+    } else if (opened.length > list) {
       wait(() => {
-        closeSub(false);
+        closeSub(list);
       });
     } else {
       wait();
     }
   }
 
+  /** The pointer moves on an entry: the keys go on from there. */
+  function pointAt(list: number, position: number): void {
+    level = list;
+    at = position;
+  }
+
   // The entries the one at hand takes along when it is chosen.
   const taken: readonly Id[] = $derived.by(() => {
-    const row = at < 0 ? undefined : items[at];
+    const row = at < 0 ? undefined : lists[level]?.[at];
     return row?.kind === 'item' ? (row.takes ?? []) : [];
   });
 
@@ -286,6 +353,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function show(position: number): void {
     open = true;
+    level = 0;
     at = position;
   }
 
@@ -295,7 +363,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // `still`: the focus goes back without scrolling to it (overlay.ts).
   function close(back: boolean, told = true, still = false): void {
-    closeSub(false);
+    closeSub(0);
     open = false;
     at = -1;
     const origin = cameFrom;
@@ -333,7 +401,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * Returns whether it opened: not while it is disabled or has no entry.
    */
   export function openMenu(): boolean {
-    if (disabled || items.length === 0) {
+    if (disabled || rowsOf(entriesOf(source)).length === 0) {
       return false;
     }
     // Where the focus stood counts only while the menu is still closed, and
@@ -351,10 +419,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // An entry that opens a submenu opens it; any other is done.
-  function choose(position: number): void {
-    const row = items[position];
+  function choose(list: number, position: number): void {
+    const row = lists[list]?.[position];
     if (row?.kind === 'submenu') {
-      openSub(position, false);
+      openSub(list, position, false);
       return;
     }
     chooseItem(row);
@@ -376,80 +444,45 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Entries that change while the menu is open: the keys stay on the last
   // where fewer are left, and a menu left without one closes. A submenu
   // whose entry went, or that has nothing left, closes, the focus back in
-  // the menu; in one that keeps fewer entries the keys stay on its last.
+  // the list around it; in one that keeps fewer entries the keys stay on its
+  // last.
   $effect.pre(() => {
     if (!open) {
       return;
     }
-    const count = items.length;
-    const row = sub < 0 ? undefined : items[sub];
-    const subCount = subItems.length;
+    const counts = lists.map((list) => list.length);
+    const wanted = opened.length;
     untrack(() => {
-      if (count === 0) {
+      if (items.length === 0) {
         close(true);
         return;
       }
-      if (at >= count) {
-        at = count - 1;
+      // The first submenu that is none any more, or holds nothing.
+      const gone = counts.findIndex((count, list) => list > 0 && count === 0);
+      const kept = gone < 0 ? counts.length - 1 : gone - 1;
+      if (kept < wanted) {
+        closeSub(kept);
       }
-      if (sub >= 0 && (row?.kind !== 'submenu' || subCount === 0)) {
-        closeSub(false);
-        at = Math.min(at, count - 1);
-      } else if (subAt >= subCount) {
-        subAt = subCount - 1;
-      }
+      at = Math.min(at, (counts[level] ?? 0) - 1);
     });
   });
 
   // The entry the keys are on takes the focus, once it is drawn, and again
-  // when the entries are drawn anew: one of the submenu where the keys are
-  // in it, else one of the menu.
+  // when the entries are drawn anew.
   $effect(() => {
-    if (!open) {
+    if (!open || at < 0 || (lists[level]?.length ?? 0) === 0) {
       return;
     }
-    if (sub >= 0 && subAt >= 0 && subItems.length > 0) {
-      subList?.querySelectorAll<HTMLElement>(SUB_ENTRY)[subAt]?.focus();
-    } else if (at >= 0 && items.length > 0) {
-      list?.querySelectorAll<HTMLElement>(ENTRY)[at]?.focus();
-    }
+    root?.querySelectorAll<HTMLElement>(`[${ENTRY_ATTRIBUTE}="${String(level)}"]`)[at]?.focus();
   });
-
-  // The keys in an open submenu: its own entries, back to the menu, or out.
-  function onsubkeydown(event: KeyboardEvent): void {
-    const outcome = menuKey(event, { open: true, at: subAt, within: true }, subItems);
-    switch (outcome.kind) {
-      case 'none':
-        return;
-      case 'close':
-        close(outcome.back);
-        return;
-      case 'back':
-        event.preventDefault();
-        closeSub(true);
-        return;
-      case 'focus':
-        event.preventDefault();
-        subAt = outcome.at;
-        return;
-      case 'choose':
-        event.preventDefault();
-        chooseItem(subItems[outcome.at]);
-        return;
-      default:
-        event.preventDefault();
-    }
-  }
 
   function onkeydown(event: KeyboardEvent): void {
     if (disabled) {
       return;
     }
-    if (open && sub >= 0 && subAt >= 0) {
-      onsubkeydown(event);
-      return;
-    }
-    const outcome = menuKey(event, { open, at }, items.map(infoOf));
+    // A closed menu opens by a key only where it has an entry.
+    const rows = open ? (lists[level] ?? []) : rowsOf(entriesOf(source));
+    const outcome = menuKey(event, { open, at, within: level > 0 }, rows.map(infoOf));
     switch (outcome.kind) {
       case 'none':
         return;
@@ -465,44 +498,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'focus':
         event.preventDefault();
-        closeSub(false);
-        show(outcome.at);
+        if (open) {
+          closeSub(level);
+          at = outcome.at;
+        } else {
+          show(outcome.at);
+        }
         return;
       case 'choose':
         event.preventDefault();
-        choose(outcome.at);
+        choose(level, outcome.at);
         return;
       case 'open':
         event.preventDefault();
-        openSub(outcome.at, true);
+        openSub(level, outcome.at, true);
         return;
       case 'back':
         event.preventDefault();
+        closeSub(level - 1);
     }
   }
 </script>
 
-{#snippet itemOf(entry: MenuItem<Id>)}
-  {@const position = items.indexOf(entry)}
+{#snippet itemOf(entry: MenuItem<Id>, list: number)}
+  {@const position = lists[list]?.indexOf(entry) ?? -1}
   <!-- The keys of an entry reach the menu around it. -->
   <li
     class="control-menu-item"
     data-control="item"
-    data-menu-item
+    {...{ [ENTRY_ATTRIBUTE]: list }}
     data-taken={taken.includes(entry.id) ? '' : undefined}
     role={entry.check === undefined ? 'menuitem' : CHECK_ROLES[entry.check]}
     tabindex="-1"
     aria-disabled={entry.disabled}
     aria-checked={entry.check === undefined ? undefined : entry.checked === true}
     onclick={() => {
-      choose(position);
+      choose(list, position);
     }}
     onpointerenter={() => {
-      pointedAt(position);
+      pointedAt(list, position);
     }}
     onpointermove={() => {
       if (!entry.disabled) {
-        at = position;
+        pointAt(list, position);
       }
     }}
   >
@@ -530,60 +568,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 
-<!-- An entry of a submenu: as one of the menu, found apart from them. -->
-{#snippet subItemOf(entry: MenuItem<Id>)}
-  {@const position = subItems.indexOf(entry)}
-  <li
-    class="control-menu-item"
-    data-control="item"
-    data-submenu-item
-    role={entry.check === undefined ? 'menuitem' : CHECK_ROLES[entry.check]}
-    tabindex="-1"
-    aria-disabled={entry.disabled}
-    aria-checked={entry.check === undefined ? undefined : entry.checked === true}
-    onclick={() => {
-      chooseItem(entry);
-    }}
-    onpointermove={() => {
-      if (!entry.disabled) {
-        subAt = position;
-      }
-    }}
-  >
-    {@render itemContent(entry)}
-  </li>
-{/snippet}
-
 <!-- An entry that opens a submenu beside it, after the ARIA pattern of a
      menu with submenus: the entry names the submenu, which stands in a
-     list of its own. -->
-{#snippet submenuOf(entry: MenuSubmenu<Id>)}
-  {@const position = items.indexOf(entry)}
-  {@const entryId = `${menuId}-submenu-${String(position)}`}
-  <li role="none">
+     list of its own, and may hold such entries itself. -->
+{#snippet submenuOf(entry: MenuSubmenu<Id>, list: number)}
+  {@const position = lists[list]?.indexOf(entry) ?? -1}
+  {@const key = rowKey(list, position)}
+  {@const entryId = `${menuId}-submenu-${key}`}
+  {@const shown = open && opened[list] === position}
+  <li
+    role="none"
+    style:--menu-title-height={deep ? `${String(titleHeights[list + 1] ?? 0)}px` : undefined}
+  >
     <!-- The keys of the entry reach the menu around it, as those of every
          entry do. -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
       class="control-menu-item"
       data-control="item"
-      data-menu-item
+      {...{ [ENTRY_ATTRIBUTE]: list }}
       id={entryId}
       role="menuitem"
       tabindex="-1"
       aria-haspopup="menu"
-      aria-expanded={sub === position}
+      aria-expanded={shown}
+      data-opened={shown ? '' : undefined}
       aria-disabled={emptySubmenu(entry)}
-      bind:this={opensFrom[position]}
+      bind:this={opensFrom[key]}
       onclick={() => {
-        choose(position);
+        choose(list, position);
       }}
       onpointerenter={() => {
-        pointedAt(position);
+        pointedAt(list, position);
       }}
       onpointermove={() => {
         if (!emptySubmenu(entry)) {
-          at = position;
+          pointAt(list, position);
         }
       }}
     >
@@ -598,22 +617,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
       kind="menu"
       tag="ul"
       beside
-      open={open && sub === position}
-      anchor={opensFrom[position]}
-      bind:element={subList}
+      open={shown}
+      anchor={opensFrom[key]}
       role="menu"
       aria-labelledby={entryId}
       onpointerenter={() => {
         wait();
       }}
     >
+      {#if deep}
+        <!-- Its name is that of the list already (aria-labelledby). -->
+        <li class="menu__title" role="presentation" aria-hidden="true" {@attach measured(list + 1)}>
+          {entry.label}
+        </li>
+      {/if}
       {#each entry.items as inner, index (index)}
         {#if inner.kind === 'separator'}
           <li class="menu__separator" role="separator"></li>
         {:else if inner.kind === 'heading'}
           <li class="menu__heading" role="presentation">{inner.label}</li>
+        {:else if inner.kind === 'submenu'}
+          {@render submenuOf(inner, list + 1)}
         {:else}
-          {@render subItemOf(inner)}
+          {@render itemOf(inner, list + 1)}
         {/if}
       {/each}
     </Overlay>
@@ -625,6 +651,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   class="menu"
   class:menu--context={opensAt !== undefined}
+  class:menu--deep={deep}
   bind:this={root}
   {onkeydown}
   oncontextmenu={(event: MouseEvent) => {
@@ -700,17 +727,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
         );
       }
     }}
-    bind:element={list}
     id={menuId}
     role="menu"
     aria-label={name ?? label}
     onpointerdown={(event: PointerEvent) => {
       // What is no entry cannot take the focus; a press on it would send
       // the focus to nothing, which closes the menu as the focus leaving it.
-      if (
-        !(event.target instanceof Element) ||
-        event.target.closest(`${ENTRY}, ${SUB_ENTRY}`) === null
-      ) {
+      if (!(event.target instanceof Element) || event.target.closest(ENTRY) === null) {
         event.preventDefault();
       }
     }}
@@ -725,14 +748,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <span class="menu__heading" id="{menuId}-group-{String(index)}">{entry.label}</span>
           <ul class="menu__group" role="group" aria-labelledby="{menuId}-group-{String(index)}">
             {#each entry.items as item, inner (inner)}
-              {@render itemOf(item)}
+              {@render itemOf(item, 0)}
             {/each}
           </ul>
         </li>
       {:else if entry.kind === 'submenu'}
-        {@render submenuOf(entry)}
+        {@render submenuOf(entry, 0)}
       {:else}
-        {@render itemOf(entry)}
+        {@render itemOf(entry, 0)}
       {/if}
     {/each}
   </Overlay>
@@ -760,6 +783,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     visibility: hidden;
   }
 
+  .menu--deep {
+    --menu-list-width: var(--menu-deep-width);
+  }
+
   /* A context menu has no button: it takes no place of its own, its list
      stands at the element of its owner. */
   .menu--context {
@@ -777,11 +804,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .menu__icon {
     display: inline-flex;
+    flex: none;
     width: var(--icon-size-sm);
   }
 
   .menu__label {
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
   .menu__keys {
@@ -794,6 +823,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-bold);
+  }
+
+  /* Flush with the edge of the list, over the room it leaves above its first
+     entry (Overlay.svelte): nothing scrolls through above it. */
+  .menu__title {
+    position: sticky;
+    top: calc(-1 * var(--space-xs));
+    margin-top: calc(-1 * var(--space-xs));
+    padding: var(--menu-item-padding);
+    border-bottom: var(--border-width) solid var(--color-control-border);
+    background: var(--color-surface);
+    font-weight: var(--font-weight-bold);
+    overflow-wrap: anywhere;
   }
 
   .menu__group {

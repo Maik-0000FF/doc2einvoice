@@ -39,6 +39,11 @@ describe('stepSubject', () => {
       '<BT-153>, BG-25 #2',
     ],
     ['a group added', { kind: 'added', path: [LINE] }, 'BG-25 #2'],
+    [
+      'a group added in an occurrence',
+      { kind: 'added', path: [LINE, { group: 31, groupIdentifier: 'BG-31', index: null }] },
+      'BG-31, BG-25 #2',
+    ],
     ['an occurrence deleted', { kind: 'discarded', path: [LINE] }, 'BG-25 #2'],
     ['the whole draft', { kind: 'standard' }, ''],
   ])('%s', (_case, part, named) => {

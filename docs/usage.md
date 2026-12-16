@@ -132,13 +132,17 @@ value the invoice needs has no bin: emptied, it stays, marked as missing. To
 empty the text of a value without deleting the field, empty it in the field
 itself.
 
-**Adding.** **Add** in the ribbon lists what the section worked in can take: the
-fields it does not show yet, and the groups it does not hold yet. The section
-worked in is the one whose field or heading was used last, or that was clicked
-anywhere; it is framed. The menu names it at its top.
+**Adding.** **Add** in the ribbon lists the whole invoice: the invoice itself and
+each of its groups, with the fields they do not show yet. A group within
+another stands under its name, and each invoice line has a list of its own. On
+top stand the fields deleted that keep a value read, and the section worked in
+last: the one whose field or heading was used last, or that was clicked
+anywhere; it is framed. The plus at the heading of a section lists that section
+alone.
 
 - A group is added with the fields its rules demand, so that a new invoice line
-  begins with what every line needs.
+  begins with what every line needs. A field of a group that is not there yet
+  brings these along.
 - A group that occurs more than once, such as the invoice lines, takes a
   further one from the same menu. A gap in their count is filled first.
 - A field or a group that brings back a value read is named so.

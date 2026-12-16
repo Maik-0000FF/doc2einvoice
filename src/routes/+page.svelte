@@ -150,7 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     unsaved: boolean;
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
-    additions: readonly MenuEntry<Addition>[];
+    additions: (() => readonly MenuEntry<Addition>[]) | undefined;
     taxLaw: TaxLawMenu | undefined;
   }
 
@@ -341,7 +341,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           unsaved: false,
           standard: undefined,
           status: undefined,
-          additions: [],
+          additions: undefined,
           taxLaw: undefined,
         });
         return;
@@ -798,9 +798,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (shown === undefined) {
       return NO_RIBBON_MENUS;
     }
+    const { additions } = shown;
     return {
       add: {
-        entries: mapEntries(shown.additions, (places): RibbonChoice => ({ menu: 'add', places })),
+        entries:
+          additions === undefined
+            ? []
+            : () => mapEntries(additions(), (places): RibbonChoice => ({ menu: 'add', places })),
       },
       taxLaw: {
         label: shown.taxLaw?.label,

@@ -619,7 +619,8 @@ impl StepView {
     /// | set, emptied, removed,        | its place      | its groups           | its term |
     /// | restored                      |                |                      |          |
     /// | one place added               | that one       | its groups           | its term |
-    /// | several added together        | the first      | the groups of it     | none     |
+    /// | several added together        | the first      | the groups all of    | none     |
+    /// |                               |                | them stand in        |          |
     /// | an occurrence discarded       | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
     fn of(listed: &Listed<'_>) -> Self {
@@ -649,7 +650,10 @@ impl StepView {
             Did::Added(slots) => match slots.as_slice() {
                 [] => whole(StepKind::Added, Vec::new()),
                 [only] => at(StepKind::Added, only, true),
-                [first, ..] => at(StepKind::Added, first, false),
+                [first, ..] => Self {
+                    path: common_path(slots),
+                    ..at(StepKind::Added, first, false)
+                },
             },
             Did::Discarded(within) => whole(
                 StepKind::Discarded,
@@ -872,6 +876,31 @@ fn path_of(term: u16, within: &[Occurrence]) -> Vec<GroupStep> {
             .collect();
     };
     steps_to(known.group, within)
+}
+
+/// The groups all places stand in: what is added where places are added
+/// together.
+///
+/// | Places                                              | Path             |
+/// |-----------------------------------------------------|------------------|
+/// | BT-146, BT-149 in BG-25 #1                          | BG-25 #1, BG-29  |
+/// | BT-153, BT-126 in BG-25 #1: a field of a group in a | BG-25 #1         |
+/// | line that comes with it                             |                  |
+/// | BT-27 and BT-44                                     | none             |
+/// | none                                                | none             |
+fn common_path(slots: &[Slot]) -> Vec<GroupStep> {
+    slots
+        .iter()
+        .map(|slot| path_of(slot.term, &slot.within))
+        .reduce(|common, path| {
+            common
+                .into_iter()
+                .zip(path)
+                .take_while(|(one, other)| one == other)
+                .map(|(one, _)| one)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The groups on the way to one, itself last, each with the occurrence
@@ -2144,7 +2173,7 @@ mod tests {
         DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
         FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KnownTerm,
         LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt, ProblemKindView,
-        RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, path_of,
+        RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, common_path, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
@@ -2363,6 +2392,35 @@ mod tests {
             Some((true, vec![], vec![]))
         );
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
+    }
+
+    // The table of common_path, row by row.
+    #[test]
+    fn places_added_together_are_named_by_the_groups_all_stand_in() {
+        let line = vec![Occurrence {
+            group: bg::LINE,
+            index: 1,
+        }];
+        let named = |places: &[(u16, &[Occurrence])]| -> Vec<(u16, Option<usize>)> {
+            let slots: Vec<Slot> = places
+                .iter()
+                .map(|(term, within)| Slot {
+                    term: *term,
+                    within: within.to_vec(),
+                })
+                .collect();
+            common_path(&slots)
+                .iter()
+                .map(|step| (step.group, step.index))
+                .collect()
+        };
+        assert_eq!(
+            named(&[(146, &line), (149, &line)]),
+            [(25, Some(1)), (29, None)]
+        );
+        assert_eq!(named(&[(153, &line), (126, &line)]), [(25, Some(1))]);
+        assert_eq!(named(&[(27, &[]), (44, &[])]), []);
+        assert_eq!(named(&[]), []);
     }
 
     // The table of `ValuedDemands`, row by row: what is required, and the

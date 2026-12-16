@@ -248,6 +248,9 @@
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
+  /* The most a list of a menu with submenus in its submenus takes: three
+     stand side by side in a window of common width, longer names wrapping. */
+  --menu-deep-width: 22rem;
   /* The room around the text of an entry of a menu or an option of a list. */
   --menu-item-padding: var(--space-xs) var(--space-md);
   /* A scroll bar takes its own room beside what scrolls (base.css): this
@@ -265,6 +268,8 @@
      control of the model. */
   --suggestion-row-height: 1.75rem;
   --menu-shadow: var(--shadow-raised);
+  /* Deeper than that of a menu, as a submenu lies over one. */
+  --submenu-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
 
   /* The notice over the content (Toast.svelte): its ring in units of its own
      drawing, 24 across, and its distance from the edge it stands at. */
