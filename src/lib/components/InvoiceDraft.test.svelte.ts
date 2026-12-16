@@ -154,7 +154,7 @@ const sentValues: { term: number; text: string; scheme: string | null }[] = [];
 // The terms of the places the core was asked to remove, in order.
 const removedTerms: number[] = [];
 
-// The occurrences the core was asked to discard, each written out.
+// The groups the core was asked to discard, each written out.
 const discarded: string[] = [];
 
 // The terms of the places the core was asked to add, in order.
@@ -205,11 +205,12 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     return Promise.resolve(changed);
   },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
-  discardDraftOccurrence: (
+  discardDraftGroup: (
     _draft: number,
-    within: readonly { group: number; index: number }[],
+    group: { group: number; within: readonly { group: number; index: number }[] },
   ): Promise<EditOutcome> => {
-    discarded.push(within.map((each) => `${String(each.group)}#${String(each.index)}`).join(' '));
+    const within = group.within.map((each) => `${String(each.group)}#${String(each.index)}`);
+    discarded.push(within.length === 0 ? String(group.group) : within.join(' '));
     return Promise.resolve(changed);
   },
 }));
@@ -1846,7 +1847,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
     const outcome = drafted(id, 1, slots);
     if (outcome.kind === 'drafted') {
-      outcome.draft.discardable = [[{ group: 25, index: 1 }]];
+      outcome.draft.discardable = [{ group: 25, within: [{ group: 25, index: 1 }] }];
     }
     return outcome;
   }
@@ -1928,10 +1929,37 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     discardButtons()[0]?.click();
     flushSync();
     expect(dialog()?.textContent).toContain('Item name (required)');
+    expect(dialog()?.textContent).not.toContain(i18n.t('draft.discard.kept'));
     expect(dialog()?.textContent).toContain('Typed');
     press('Cancel');
     expect(dialog()).toBeNull();
     expect(discarded).toEqual([]);
+  });
+
+  it('offers it at a group that stands once, and says that what was read is kept', async () => {
+    const name: DraftSlot = {
+      ...READ_NUMBER,
+      number: 59,
+      term: { identifier: 'BT-59', dataType: 'text' },
+      path: [{ group: 10, groupIdentifier: 'BG-10', index: null }],
+    };
+    const outcome = drafted(117, 1, [READ_NUMBER, name]);
+    if (outcome.kind === 'drafted') {
+      outcome.draft.discardable = [{ group: 10, within: [] }];
+    }
+    answers.push(outcome);
+    prepare({ target });
+    flushSync();
+    await readNext();
+
+    const payee = i18n.t('draft.discard.label', { section: i18n.groupName('BG-10') });
+    target.querySelector<HTMLButtonElement>(`button[aria-label="${payee}"]`)?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain(i18n.t('draft.discard.kept'));
+    expect(dialog()?.textContent).toContain(i18n.t('draft.discard.text'));
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(discarded).toEqual(['10']);
   });
 
   it('drops the question once another file is read', async () => {

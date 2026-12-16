@@ -38,11 +38,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use doc2einvoice_model::Occurrence;
 use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
-use self::edit::{Change, EditError, Slot};
+use self::edit::{Change, EditError, GroupAt, Slot};
 use self::history::{Did, Step, StepId, recorded};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
@@ -187,17 +186,13 @@ fn step(
     answered(id, changed)
 }
 
-/// Discards the occurrence of a repeatable group of the draft named, if that
-/// draft is held, and describes the whole draft afterwards. The answers are
-/// those of a change at a place.
+/// Discards a group of the draft named whole, if that draft is held, and
+/// describes the whole draft afterwards. The answers are those of a change
+/// at a place.
 #[must_use]
-pub fn discard_occurrence(
-    session: &DraftSession,
-    id: DocumentId,
-    within: &[Occurrence],
-) -> EditOutcome {
-    step(session, id, Did::Discarded(within.to_vec()), |held| {
-        edit::discard(held, within)
+pub fn discard_group(session: &DraftSession, id: DocumentId, group: &GroupAt) -> EditOutcome {
+    step(session, id, Did::Discarded(group.clone()), |held| {
+        edit::discard(held, group)
     })
 }
 

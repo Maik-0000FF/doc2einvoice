@@ -28,7 +28,7 @@ use super::demands::{
     asked_by_the_conversion_once_cleared, demanded_once_cleared, demanded_while_its_group_stands,
     given_places,
 };
-use super::edit::{EditError, Slot, discardable};
+use super::edit::{EditError, GroupAt, Slot, discardable, standing_places};
 use super::history::{Did, Listed, Step, redoable, undoable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
@@ -229,10 +229,9 @@ pub struct InvoiceDraft {
     pub conversion: ConversionKind,
     /// The places, in the order they are shown in.
     pub slots: Vec<DraftSlot>,
-    /// The occurrences of repeatable groups that can be discarded whole,
-    /// each named by the occurrences around it and itself last: the last
-    /// one of its group, with nothing read in it.
-    pub discardable: Vec<Vec<GroupOccurrence>>,
+    /// The groups that can be discarded whole: those the invoice does not
+    /// need, and of one that repeats the last occurrence.
+    pub discardable: Vec<GroupPlace>,
     /// The places that are not shown and still hold what was read there: the
     /// user removed them. Added again, such a place brings back what was
     /// read, so the interface names it where it offers the place. A place
@@ -621,7 +620,7 @@ impl StepView {
     /// | one place added               | that one       | its groups           | its term |
     /// | several added together        | the first      | the groups all of    | none     |
     /// |                               |                | them stand in        |          |
-    /// | an occurrence discarded       | none           | it and those around  | none     |
+    /// | a group discarded             | none           | it and those around  | none     |
     /// | the standard, the tax law     | none           | none                 | none     |
     fn of(listed: &Listed<'_>) -> Self {
         let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
@@ -655,30 +654,42 @@ impl StepView {
                     ..at(StepKind::Added, first, false)
                 },
             },
-            Did::Discarded(within) => whole(
-                StepKind::Discarded,
-                steps_to(within.last().map(|last| last.group), within),
-            ),
+            Did::Discarded(GroupAt { group, within }) => {
+                whole(StepKind::Discarded, steps_to(Some(*group), within))
+            }
             Did::Standard => whole(StepKind::Standard, Vec::new()),
             Did::TaxLaw => whole(StepKind::TaxLaw, Vec::new()),
         }
     }
 }
 
-/// The occurrences of the draft that can be discarded, in the order of their
-/// groups and counts. Whether one can, the change itself decides
-/// ([`discardable`]): the interface offers what the core would do.
-fn discardable_in(held: &Held) -> Vec<Vec<GroupOccurrence>> {
-    let entries = held.draft.entries.iter().map(|entry| &entry.within);
-    let kept = held.read.keys().chain(&held.added).map(|slot| &slot.within);
-    let named: BTreeSet<&[Occurrence]> = entries
-        .chain(kept)
-        .flat_map(|within| (1..=within.len()).map(|length| &within[..length]))
+/// The groups of the draft that can be discarded, in their order. Whether one
+/// can, the change itself decides ([`discardable`]): the interface offers
+/// what the core would do.
+fn discardable_in(held: &Held) -> Vec<GroupPlace> {
+    let groups: BTreeSet<GroupAt> = standing_places(held)
+        .flat_map(|(term, within)| groups_around(term, within))
         .collect();
-    named
+    groups
         .into_iter()
-        .filter(|within| discardable(held, within).is_ok())
-        .map(|within| within.iter().copied().map(GroupOccurrence::from).collect())
+        .filter(|group| discardable(held, group).is_ok())
+        .map(GroupPlace::from)
+        .collect()
+}
+
+/// The groups a place stands in, each with the occurrences up to it; for a
+/// term that cannot stand where it is named, the occurrences named.
+fn groups_around(term: u16, within: &[Occurrence]) -> Vec<GroupAt> {
+    let mut repeated = 0;
+    path_of(term, within)
+        .into_iter()
+        .map(|step| {
+            repeated += usize::from(step.index.is_some());
+            GroupAt {
+                group: step.group,
+                within: within[..repeated.min(within.len())].to_vec(),
+            }
+        })
         .collect()
 }
 
@@ -1321,8 +1332,9 @@ pub enum EditRefusal {
     /// A later occurrence of the group holds something: only the last one
     /// is discarded.
     NotLast,
-    /// Something was read in the occurrence: it is not discarded whole.
-    ReadThere,
+    /// The invoice would still demand a value in the group: it is not
+    /// discarded whole.
+    StillDemanded,
     /// The value is not one the conversion takes; the draft keeps what stood
     /// there. The field says why, as it says it for a value read.
     Invalid {
@@ -1348,7 +1360,7 @@ impl From<EditError> for EditRefusal {
             EditError::NothingThere => Self::NothingThere,
             EditError::NothingToRestore => Self::NothingToRestore,
             EditError::NotLast => Self::NotLast,
-            EditError::ReadThere => Self::ReadThere,
+            EditError::StillDemanded => Self::StillDemanded,
             EditError::Invalid(problem) => Self::Invalid {
                 problem: problem.into(),
             },
@@ -1941,6 +1953,37 @@ impl From<GroupOccurrence> for Occurrence {
     }
 }
 
+/// A group of a draft, as the interface is given it and names it back to
+/// discard it whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GroupPlace {
+    /// The number of the business group, 25 for BG-25.
+    pub group: u16,
+    /// The occurrences of the repeatable groups it stands in, outermost
+    /// first, itself last where it repeats.
+    pub within: Vec<GroupOccurrence>,
+}
+
+impl From<GroupAt> for GroupPlace {
+    fn from(GroupAt { group, within }: GroupAt) -> Self {
+        Self {
+            group,
+            within: within.into_iter().map(GroupOccurrence::from).collect(),
+        }
+    }
+}
+
+impl From<GroupPlace> for GroupAt {
+    fn from(GroupPlace { group, within }: GroupPlace) -> Self {
+        Self {
+            group,
+            within: within.into_iter().map(Occurrence::from).collect(),
+        }
+    }
+}
+
 /// One occurrence of a repeated business group a value stands in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -2178,7 +2221,7 @@ mod tests {
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
     use crate::drafting::conversion::{self, Converted, Judged};
-    use crate::drafting::edit::{EditError, Slot};
+    use crate::drafting::edit::{EditError, GroupAt, Slot};
     use crate::drafting::legal::{Detected, OFFERED, TaxLawChoice, law_check, legal_places};
     use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
@@ -3152,7 +3195,7 @@ mod tests {
             (EditError::NothingThere, EditRefusal::NothingThere),
             (EditError::NothingToRestore, EditRefusal::NothingToRestore),
             (EditError::NotLast, EditRefusal::NotLast),
-            (EditError::ReadThere, EditRefusal::ReadThere),
+            (EditError::StillDemanded, EditRefusal::StillDemanded),
         ];
         for (error, refusal) in refusals {
             assert_eq!(EditRefusal::from(error), refusal);
@@ -3558,26 +3601,36 @@ mod tests {
     }
 
     #[test]
-    fn the_occurrences_that_can_be_discarded_are_named() {
+    fn the_groups_that_can_be_discarded_are_named() {
         let typed = |term: u16, within: &[Occurrence]| {
             Entry::new(term, "x", Origin::User).in_occurrences(within.to_vec())
         };
         let allowance = [at(bg::LINE, 1), at(bg::LINE_ALLOWANCE, 0)];
         let view = shown(&held(vec![
+            entry(bt::SELLER_NAME, &[], "read"),
+            entry(bt::PAYEE_NAME, &[], "read"),
             entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "read"),
             typed(bt::ITEM_NAME, &[at(bg::LINE, 1)]),
             typed(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance),
             entry(bt::INVOICE_NOTE, &[at(bg::NOTE, 0)], "read"),
         ]));
 
-        // The line read and the note read are not; the line typed is, and so
-        // is the allowance within it.
-        let named: Vec<Vec<Occurrence>> = view
-            .discardable
-            .into_iter()
-            .map(|within| within.into_iter().map(Occurrence::from).collect())
-            .collect();
-        assert_eq!(named, [vec![at(bg::LINE, 1)], allowance.to_vec()]);
+        // The seller is needed, the first line is not the last, and an item
+        // is demanded in the second; whatever else stands can go, read or not.
+        let named: Vec<GroupAt> = view.discardable.into_iter().map(GroupAt::from).collect();
+        let group = |group: u16, within: &[Occurrence]| GroupAt {
+            group,
+            within: within.to_vec(),
+        };
+        assert_eq!(
+            named,
+            [
+                group(bg::NOTE, &[at(bg::NOTE, 0)]),
+                group(bg::PAYEE, &[]),
+                group(bg::LINE, &[at(bg::LINE, 1)]),
+                group(bg::LINE_ALLOWANCE, &allowance),
+            ]
+        );
     }
 
     #[test]

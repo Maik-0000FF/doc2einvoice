@@ -61,11 +61,26 @@ type Present = (u16, Vec<Occurrence>);
 /// | BT-23 under XRechnung                         | of its own there               |
 #[must_use]
 pub fn demanded_places(entries: &[Entry], profile: Profile) -> Vec<Slot> {
+    demanded_places_beside(entries, &[], profile)
+}
+
+/// The places of [`demanded_places`] in a draft that has the places `added`
+/// as well: the groups they stand in are there though they hold no value.
+/// An empty place meets no rule, neither as one of several values nor as a
+/// condition.
+#[must_use]
+pub fn demanded_places_beside(entries: &[Entry], added: &[&Slot], profile: Profile) -> Vec<Slot> {
     let given = given_places(entries);
     let valued = groups_of_values(entries);
     let valued_groups: BTreeSet<u16> = valued.iter().map(|(group, _)| *group).collect();
+    let mut standing = valued;
+    standing.extend(
+        added
+            .iter()
+            .flat_map(|slot| groups_of_place(slot.term, &slot.within)),
+    );
     let mut places = BTreeSet::new();
-    for demand in demands(entries, profile, &valued) {
+    for demand in demands(entries, profile, &standing) {
         match demand {
             Demand::Plain(place) => {
                 places.insert(place);
@@ -560,7 +575,12 @@ fn groups_of_values(entries: &[Entry]) -> BTreeSet<Present> {
 /// The occurrences of groups one value stands in: each group of its chain
 /// with the occurrences of the repeatable ones up to it.
 fn groups_of_value(entry: &Entry) -> Vec<Present> {
-    let Some(term) = term_by_number(entry.term) else {
+    groups_of_place(entry.term, &entry.within)
+}
+
+/// The occurrences of groups a place stands in, as those of a value there.
+fn groups_of_place(term: u16, within: &[Occurrence]) -> Vec<Present> {
+    let Some(term) = term_by_number(term) else {
         return Vec::new();
     };
     let mut repeated = 0;
@@ -569,7 +589,7 @@ fn groups_of_value(entry: &Entry) -> Vec<Present> {
         if group.repeatable {
             repeated += 1;
         }
-        if let Some(within) = entry.within.get(..repeated) {
+        if let Some(within) = within.get(..repeated) {
             present.push((group.number, within.to_vec()));
         }
     }

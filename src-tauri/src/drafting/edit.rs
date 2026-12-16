@@ -19,22 +19,26 @@
 //! A place the user adds holds nothing: it is kept beside the draft as well,
 //! and shown empty until a value is set there or it is removed.
 //!
-//! The last occurrence of a repeatable group, such as an invoice line added
-//! by mistake, is discarded whole where nothing was read in it: no other
-//! occurrence changes its count then, and nothing found on a page is lost.
+//! A group the invoice does not need, such as a delivery address or the last
+//! invoice line, is discarded whole. What was read in it is set aside as when
+//! its places are removed one by one; of a group that repeats only the last
+//! occurrence goes, so that no other changes its count.
 //!
 //! Only what names no place of a draft is refused here. Whether a value is
 //! valid is decided by the conversion alone, so that a value typed and a
 //! value read are checked the same way.
 
+use std::collections::BTreeSet;
 use std::mem;
 
 use doc2einvoice_model::{
-    Entry, Misplacement, Occurrence, Origin, ProblemKind, Scheme, check_value, repeatable_groups,
-    stands_at, term_by_number,
+    Entry, Misplacement, Occurrence, Origin, ProblemKind, Scheme, check_value, group_by_number,
+    group_chain, repeatable_groups, stands_at, term_by_number,
 };
 
 use super::conversion::invoice_profile;
+use super::demands::demanded_places_beside;
+use super::legal::{detected, law_check, legal_places, offered_places};
 use super::session::Held;
 
 /// The most characters a value, the identifier of its scheme or the version
@@ -52,6 +56,32 @@ pub struct Slot {
     pub term: u16,
     /// The occurrences of the repeatable groups, outermost first.
     pub within: Vec<Occurrence>,
+}
+
+/// A group of a draft: its number, and the occurrences of the repeatable
+/// groups it stands in, itself last where it repeats.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GroupAt {
+    /// The number of the business group.
+    pub group: u16,
+    /// The occurrences of the repeatable groups, outermost first.
+    pub within: Vec<Occurrence>,
+}
+
+impl GroupAt {
+    /// Whether a place stands in the group, or in a group within it. All
+    /// that stands in an occurrence counts to it, also a term that cannot.
+    #[must_use]
+    pub fn holds(&self, term: u16, within: &[Occurrence]) -> bool {
+        within.starts_with(&self.within)
+            && (self
+                .within
+                .last()
+                .is_some_and(|last| last.group == self.group)
+                || group_chain(term_by_number(term).and_then(|term| term.group))
+                    .iter()
+                    .any(|group| group.number == self.group))
+    }
 }
 
 impl Slot {
@@ -100,9 +130,9 @@ pub enum EditError {
     /// A later occurrence of the group holds something: discarding this one
     /// would leave a gap in their count.
     NotLast,
-    /// Something was read in the occurrence: what was found on a page is
-    /// removed place by place, so that it can be brought back.
-    ReadThere,
+    /// The invoice would still demand a value in the group: its places would
+    /// come back empty.
+    StillDemanded,
     /// The value is not one the conversion takes, for the reason given: the
     /// draft keeps what stood there.
     Invalid(ProblemKind),
@@ -262,84 +292,142 @@ pub fn add_all(held: &mut Held, slots: &[Slot]) -> Result<(), EditError> {
     Ok(())
 }
 
-/// Whether the occurrence of a repeatable group can be discarded: `within`
-/// names it last, after the occurrences of the groups it stands in.
+/// The places of a draft that are shown for what they hold: those with a
+/// value, and those the user added. What is only set aside is shown nowhere.
+pub fn standing_places(held: &Held) -> impl Iterator<Item = (u16, &[Occurrence])> {
+    let entries = held.draft.entries.iter();
+    let entries = entries.map(|entry| (entry.term, entry.within.as_slice()));
+    let added = held.added.iter();
+    entries.chain(added.map(|slot| (slot.term, slot.within.as_slice())))
+}
+
+/// Whether a group of the draft can be discarded whole.
 ///
-/// | Occurrence named                                          | Outcome                |
-/// |-----------------------------------------------------------|------------------------|
-/// | none                                                      | refused: misplaced     |
-/// | of a group that stands once, or of no group               | refused: misplaced     |
-/// | of a group, without the occurrences of those around it    | refused: misplaced     |
-/// | nothing stands in it, nothing set aside, nothing added    | refused: nothing there |
-/// | a later occurrence of the group holds something           | refused: not the last  |
-/// | a later occurrence within another occurrence around it    | does not count         |
-/// | a value read stands in it, also in a group within it      | refused: read there    |
-/// | a value read there was removed or replaced (set aside)    | refused: read there    |
-/// | only values of the user, places added, nothing set aside  | can be discarded       |
-/// | the last one, an earlier one holds values read            | can be discarded       |
+/// | Group named                                               | Outcome                 |
+/// |-----------------------------------------------------------|-------------------------|
+/// | a number that is no group                                 | refused: misplaced      |
+/// | one that repeats, without its occurrence or that of a     | refused: misplaced      |
+/// | group around it, or with one it does not stand in         |                         |
+/// | nothing stands in it and nothing is added, also where     | refused: nothing there  |
+/// | what was read is set aside                                |                         |
+/// | one that repeats, a later occurrence holds something      | refused: not the last   |
+/// | the only one in an occurrence around it, which would go   | refused: not the last   |
+/// | with it, a later one of that holding something            |                         |
+/// | a later occurrence within another occurrence around it    | does not count          |
+/// | a later occurrence with nothing but what is set aside     | does not count          |
+/// | a place in it would be demanded once it is gone: by the   | refused: still demanded |
+/// | profile, the tax law, under a condition the rest meets,   |                         |
+/// | or as a field of an address that is always offered        |                         |
+/// | any other, whether its values were read or typed          | can be discarded        |
 ///
 /// # Errors
 ///
 /// Returns the [`EditError`] that says why it cannot.
-pub fn discardable(held: &Held, within: &[Occurrence]) -> Result<(), EditError> {
-    let Some((last, around)) = within.split_last() else {
-        return Err(EditError::Misplaced);
-    };
-    let named = within.iter().map(|occurrence| occurrence.group);
-    if !named.eq(repeatable_groups(Some(last.group))) {
+pub fn discardable(held: &Held, target: &GroupAt) -> Result<(), EditError> {
+    if group_by_number(target.group).is_none() {
         return Err(EditError::Misplaced);
     }
-    let later = |place: &[Occurrence]| {
-        place.starts_with(around)
-            && place
-                .get(around.len())
-                .is_some_and(|next| next.group == last.group && next.index > last.index)
-    };
-    let places = || {
-        let entries = held
-            .draft
-            .entries
-            .iter()
-            .map(|entry| entry.within.as_slice());
-        let kept = held.read.keys().chain(&held.added);
-        entries.chain(kept.map(|slot| slot.within.as_slice()))
-    };
-    if !places().any(|place| place.starts_with(within)) {
+    let named = target.within.iter().map(|occurrence| occurrence.group);
+    if !named.eq(repeatable_groups(Some(target.group))) {
+        return Err(EditError::Misplaced);
+    }
+    if !standing_places(held).any(|(term, within)| target.holds(term, within)) {
         return Err(EditError::NothingThere);
     }
-    if places().any(later) {
-        return Err(EditError::NotLast);
+    // Each occurrence that would hold nothing any more, the group itself where
+    // it repeats, goes with it: only the last one may.
+    for depth in 0..target.within.len() {
+        let (around, last) = (&target.within[..depth], target.within[depth]);
+        let named = &target.within[..=depth];
+        let emptied = !standing_places(held)
+            .any(|(term, within)| within.starts_with(named) && !target.holds(term, within));
+        let later = |within: &[Occurrence]| {
+            within.starts_with(around)
+                && within
+                    .get(depth)
+                    .is_some_and(|next| next.group == last.group && next.index > last.index)
+        };
+        if emptied && standing_places(held).any(|(_, within)| later(within)) {
+            return Err(EditError::NotLast);
+        }
     }
-    let read_stands = held
-        .draft
-        .entries
-        .iter()
-        .any(|entry| entry.within.starts_with(within) && entry.origin != Origin::User);
-    let read_aside = held
-        .read
-        .iter()
-        .any(|(slot, read)| slot.within.starts_with(within) && !read.is_empty());
-    if read_stands || read_aside {
-        return Err(EditError::ReadThere);
+    if demanded_once_gone(held, target) {
+        return Err(EditError::StillDemanded);
     }
     Ok(())
 }
 
-/// Discards the occurrence of a repeatable group that `within` names last:
-/// every value of the user in it, every place added in it, and what is set
-/// aside for its places, also in the groups within it. The table of
-/// [`discardable`] says when; a refused request changes nothing.
+/// Whether a value in a group would be demanded once the group is gone.
+///
+/// What is demanded within an occurrence is decided by the values in the
+/// outermost occurrence around it and by those of the invoice itself: those
+/// of the other lines are left out, as a draft may have hundreds. A test
+/// holds this to the answer all values give.
+fn demanded_once_gone(held: &Held, target: &GroupAt) -> bool {
+    let around = target.within.first();
+    let near =
+        |within: &[Occurrence]| around.is_none() || within.is_empty() || within.first() == around;
+    demanded_in(held, target, near)
+}
+
+/// Whether the rules or the tax law demand a value in a group, or always
+/// offer a field of it, once the group is gone: judged by the places of the
+/// draft outside it that are `near`, those with a value and those added.
+fn demanded_in(held: &Held, target: &GroupAt, near: impl Fn(&[Occurrence]) -> bool) -> bool {
+    let left = |term: u16, within: &[Occurrence]| near(within) && !target.holds(term, within);
+    let entries: Vec<Entry> = held
+        .draft
+        .entries
+        .iter()
+        .filter(|entry| left(entry.term, &entry.within))
+        .cloned()
+        .collect();
+    let added: Vec<&Slot> = held
+        .added
+        .iter()
+        .filter(|slot| left(slot.term, &slot.within))
+        .collect();
+    let there = |slot: &Slot| target.holds(slot.term, &slot.within);
+    offered_places().iter().any(there)
+        || demanded_places_beside(&entries, &added, held.profile)
+            .iter()
+            .any(there)
+        // The law demands nothing within an occurrence.
+        || (target.within.is_empty()
+            && legal_places(&entries, law_check(held.tax_law, &detected(&entries)))
+                .iter()
+                .any(|place| there(&place.slot)))
+}
+
+/// Discards a group: every value of the user in it and every place added in
+/// it goes, also in the groups within it; what was read there is set aside,
+/// as when its places are removed one by one ([`Change::Remove`]). The table
+/// of [`discardable`] says when; a refused request changes nothing.
 ///
 /// # Errors
 ///
 /// Returns the [`EditError`] that says why nothing was discarded.
-pub fn discard(held: &mut Held, within: &[Occurrence]) -> Result<(), EditError> {
-    discardable(held, within)?;
-    held.draft
-        .entries
-        .retain(|entry| !entry.within.starts_with(within));
-    held.read.retain(|slot, _| !slot.within.starts_with(within));
-    held.added.retain(|slot| !slot.within.starts_with(within));
+pub fn discard(held: &mut Held, target: &GroupAt) -> Result<(), EditError> {
+    discardable(held, target)?;
+    let (gone, kept) = mem::take(&mut held.draft.entries)
+        .into_iter()
+        .partition::<Vec<Entry>, _>(|entry| target.holds(entry.term, &entry.within));
+    held.draft.entries = kept;
+    // The first change of a place sets aside what was read there.
+    let before: BTreeSet<Slot> = held.read.keys().cloned().collect();
+    for entry in gone {
+        let slot = Slot {
+            term: entry.term,
+            within: entry.within.clone(),
+        };
+        if entry.origin != Origin::User && !before.contains(&slot) {
+            held.read.entry(slot).or_default().push(entry);
+        }
+    }
+    held.read
+        .retain(|slot, read| !read.is_empty() || !target.holds(slot.term, &slot.within));
+    held.added
+        .retain(|slot| !target.holds(slot.term, &slot.within));
     held.count_change();
     Ok(())
 }
@@ -408,11 +496,18 @@ fn within_limit(text: &str) -> Result<(), EditError> {
 #[cfg(test)]
 mod tests {
     use doc2einvoice_model::{
-        Draft, Entry, Location, Occurrence, Origin, ProblemKind, Scheme, UNASSIGNED_TERMS, bg, bt,
+        Draft, Entry, GROUPS, Location, Occurrence, Origin, ProblemKind, Scheme, UNASSIGNED_TERMS,
+        bg, bt, repeatable_groups,
     };
 
-    use super::{Change, EditError, Slot, SlotState, VALUE_LIMIT, discard, state_at};
+    use doc2einvoice_validation::Profile;
+
+    use super::{
+        Change, EditError, GroupAt, Slot, SlotState, VALUE_LIMIT, demanded_in, demanded_once_gone,
+        discard, state_at,
+    };
     use crate::drafting::conversion::{Converted, judge};
+    use crate::drafting::legal::TaxLawChoice;
     use crate::drafting::session::{FIRST_REVISION, Held};
 
     /// A place after a change: the revision of the draft, what stands there,
@@ -1021,16 +1116,39 @@ mod tests {
         index: 0,
     };
 
+    /// The group the occurrences name last.
+    fn occurrence(within: &[Occurrence]) -> GroupAt {
+        GroupAt {
+            group: within.last().map_or(0, |last| last.group),
+            within: within.to_vec(),
+        }
+    }
+
+    /// A group that stands once, at the invoice itself.
+    fn once(group: u16) -> GroupAt {
+        GroupAt {
+            group,
+            within: Vec::new(),
+        }
+    }
+
+    // The table of discardable, row by row.
     #[test]
-    fn only_an_occurrence_of_a_repeatable_group_is_discarded() {
+    fn only_a_group_named_with_its_occurrences_is_discarded() {
         let mut held = held(vec![users(bt::ITEM_NAME, &[LINE], "Item")]);
 
+        let group = |group: u16, within: &[Occurrence]| GroupAt {
+            group,
+            within: within.to_vec(),
+        };
         for misplaced in [
-            Vec::new(),
-            vec![at(bg::SELLER, 0)],
-            vec![at(0, 0)],
-            vec![ALLOWANCE],
-            vec![LINE, LINE],
+            once(0),
+            once(9999),
+            once(bg::LINE),
+            group(bg::SELLER, &[at(bg::SELLER, 0)]),
+            group(bg::LINE_ALLOWANCE, &[ALLOWANCE]),
+            group(bg::LINE, &[LINE, LINE]),
+            group(bg::SELLER, &[LINE]),
         ] {
             assert_eq!(
                 discard(&mut held, &misplaced),
@@ -1038,7 +1156,14 @@ mod tests {
                 "{misplaced:?}"
             );
         }
-        assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::NothingThere));
+        assert_eq!(
+            discard(&mut held, &occurrence(&[SECOND])),
+            Err(EditError::NothingThere)
+        );
+        assert_eq!(
+            discard(&mut held, &once(bg::PAYEE)),
+            Err(EditError::NothingThere)
+        );
         assert_eq!(held.revision, FIRST_REVISION);
     }
 
@@ -1049,14 +1174,20 @@ mod tests {
             users(bt::ITEM_NAME, &[SECOND], "Second"),
         ]);
 
-        assert_eq!(discard(&mut held, &[LINE]), Err(EditError::NotLast));
+        assert_eq!(
+            discard(&mut held, &occurrence(&[LINE])),
+            Err(EditError::NotLast)
+        );
         // A place added in a later one, or one emptied there, counts as well.
         let third = slot(bt::ITEM_NAME, &[at(bg::LINE, 2)]);
         let _added = apply(&mut held, &third, Change::Add);
-        assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::NotLast));
+        assert_eq!(
+            discard(&mut held, &occurrence(&[SECOND])),
+            Err(EditError::NotLast)
+        );
         let _removed = apply(&mut held, &third, Change::Remove);
-        assert_eq!(discard(&mut held, &[SECOND]), Ok(()));
-        assert_eq!(discard(&mut held, &[LINE]), Ok(()));
+        assert_eq!(discard(&mut held, &occurrence(&[SECOND])), Ok(()));
+        assert_eq!(discard(&mut held, &occurrence(&[LINE])), Ok(()));
         assert_eq!(held.draft.entries, []);
     }
 
@@ -1071,36 +1202,45 @@ mod tests {
             ),
         ]);
 
-        // The allowance of the first line is its last, whatever the second holds.
-        assert_eq!(discard(&mut held, &[LINE, ALLOWANCE]), Ok(()));
-        assert_eq!(held.draft.entries.len(), 1);
+        // The allowance of the first line is its last, whatever the second
+        // holds; but all the line has, it would take the line with it.
+        let allowance = occurrence(&[LINE, ALLOWANCE]);
+        assert_eq!(discard(&mut held, &allowance), Err(EditError::NotLast));
+        let _name = apply(&mut held, &slot(bt::ITEM_NAME, &[LINE]), set("Item"));
+        assert_eq!(discard(&mut held, &allowance), Ok(()));
+        assert_eq!(held.draft.entries.len(), 2);
     }
 
     #[test]
-    fn an_occurrence_something_was_read_in_is_not_discarded() {
+    fn what_was_read_in_a_group_discarded_is_set_aside() {
         let name = slot(bt::ITEM_NAME, &[SECOND]);
         let found = read(bt::ITEM_NAME, &[SECOND], "Read");
-        let within = read(
-            bt::INVOICE_LINE_ALLOWANCE_AMOUNT,
-            &[SECOND, at(bg::LINE_ALLOWANCE, 0)],
-            "1",
-        );
-        for entry in [found.clone(), within] {
-            let mut held = held(vec![entry]);
-            assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::ReadThere));
-            assert_eq!(held.revision, FIRST_REVISION);
-        }
-        // Nor one whose value read was replaced or removed: it is set aside.
-        for change in [set("Typed"), Change::Remove] {
-            let mut held = held(vec![found.clone()]);
-            let _changed = apply(&mut held, &name, change);
-            assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::ReadThere));
-            assert_eq!(held.read.len(), 1);
+        // Untouched, replaced by the user, or emptied: the value read is kept.
+        for change in [None, Some(set("Typed")), Some(set(""))] {
+            let mut held = held(vec![read(bt::ITEM_NAME, &[LINE], "First"), found.clone()]);
+            if let Some(change) = change {
+                let _changed = apply(&mut held, &name, change);
+            }
+            let _quantity = apply(&mut held, &slot(bt::INVOICED_QUANTITY, &[SECOND]), set("2"));
+            assert_eq!(discard(&mut held, &occurrence(&[SECOND])), Ok(()));
+            assert_eq!(held.draft.entries.len(), 1);
+            assert!(held.added.is_empty());
+            let aside: Vec<_> = held.read.iter().collect();
+            assert_eq!(aside, [(&name, &vec![found.clone()])]);
+            // The line before it is the last now, though what was read in the
+            // one gone is kept.
+            assert_eq!(discard(&mut held, &occurrence(&[LINE])), Ok(()));
+            // Brought back, the line stands again.
+            let restored = apply(&mut held, &name, Change::Restore);
+            assert_eq!(
+                restored.map(|changed| changed.entries),
+                Ok(vec![found.clone()])
+            );
         }
     }
 
     #[test]
-    fn discarding_takes_the_values_the_places_added_and_what_is_set_aside() {
+    fn discarding_takes_the_values_and_places_of_the_user_without_a_trace() {
         let first = read(bt::ITEM_NAME, &[LINE], "Read");
         let mut held = held(vec![first.clone()]);
         let name = slot(bt::ITEM_NAME, &[SECOND]);
@@ -1114,13 +1254,124 @@ mod tests {
         let _allowance = apply(&mut held, &allowance, set("1"));
         let revision = held.revision;
 
-        assert_eq!(discard(&mut held, &[SECOND]), Ok(()));
+        assert_eq!(discard(&mut held, &occurrence(&[SECOND])), Ok(()));
 
         // The line read before it is untouched; of the second nothing is left.
         assert_eq!(held.draft.entries, [first]);
         assert!(held.read.is_empty());
         assert!(held.added.is_empty());
         assert_eq!(held.revision, revision + 1);
-        assert_eq!(discard(&mut held, &[SECOND]), Err(EditError::NothingThere));
+        assert_eq!(
+            discard(&mut held, &occurrence(&[SECOND])),
+            Err(EditError::NothingThere)
+        );
+    }
+
+    #[test]
+    fn a_group_that_stands_once_is_discarded_with_the_groups_within_it() {
+        let city = read(bt::DELIVER_TO_CITY, &[], "Berlin");
+        let mut held = held(vec![
+            city.clone(),
+            users(bt::ACTUAL_DELIVERY_DATE, &[], "2026-11-21"),
+            users(bt::INVOICE_NUMBER, &[], "RE-1"),
+        ]);
+        assert_eq!(discard(&mut held, &once(bg::DELIVERY)), Ok(()));
+        assert_eq!(held.draft.entries.len(), 1);
+        assert_eq!(
+            held.read.get(&slot(bt::DELIVER_TO_CITY, &[])),
+            Some(&vec![city])
+        );
+    }
+
+    /// A group stays as long as a rule would demand a value in it: always,
+    /// under a condition the rest meets, by the tax law, or as a field of an
+    /// address always offered.
+    #[test]
+    fn a_group_still_demanded_is_not_discarded() {
+        let seller = users(bt::SELLER_NAME, &[], "Seller");
+        let country = users(bt::SELLER_COUNTRY_CODE, &[], "DE");
+        let name = users(bt::ITEM_NAME, &[LINE], "Item");
+        let price = users(bt::ITEM_NET_PRICE, &[LINE], "1");
+        let date = users(bt::ACTUAL_DELIVERY_DATE, &[], "2026-11-21");
+        let outcome = |entries: &[&Entry], target: &GroupAt, law: TaxLawChoice| {
+            let mut held = held(entries.iter().map(|entry| (*entry).clone()).collect());
+            held.tax_law = law;
+            discard(&mut held, target)
+        };
+        let unchecked = TaxLawChoice::Unchecked;
+        let demanded = Err(EditError::StillDemanded);
+        assert_eq!(outcome(&[&seller], &once(bg::SELLER), unchecked), demanded);
+        assert_eq!(
+            outcome(&[&country], &once(bg::SELLER_ADDRESS), unchecked),
+            demanded
+        );
+        // The price is demanded in a line that holds more than it.
+        let details = GroupAt {
+            group: bg::PRICE,
+            within: vec![LINE],
+        };
+        assert_eq!(outcome(&[&name, &price], &details, unchecked), demanded);
+        assert_eq!(outcome(&[&price], &details, unchecked), Ok(()));
+        // So it is in a line just added, though all its fields are empty:
+        // the line goes as a whole, not the groups it needs.
+        let mut line = held(Vec::new());
+        for term in [bt::ITEM_NAME, bt::ITEM_NET_PRICE, bt::INVOICED_QUANTITY] {
+            let _added = apply(&mut line, &slot(term, &[LINE]), Change::Add);
+        }
+        assert_eq!(discard(&mut line, &details), demanded);
+        assert_eq!(discard(&mut line, &occurrence(&[LINE])), Ok(()));
+        // German law demands the day of delivery, no law does not.
+        let delivery = once(bg::DELIVERY);
+        assert_eq!(
+            outcome(&[&country, &date], &delivery, TaxLawChoice::Automatic),
+            demanded
+        );
+        assert_eq!(outcome(&[&country, &date], &delivery, unchecked), Ok(()));
+    }
+
+    /// The answer of the values around a group is that of the whole draft.
+    #[test]
+    fn what_stands_in_other_lines_decides_nothing() {
+        let lines: Vec<Entry> = (0..3)
+            .flat_map(|index| {
+                let line = [at(bg::LINE, index)];
+                let allowance = [at(bg::LINE, index), at(bg::LINE_ALLOWANCE, 0)];
+                [
+                    users(bt::ITEM_NAME, &line, "Item"),
+                    users(bt::ITEM_NET_PRICE, &line, "1"),
+                    users(
+                        bt::INVOICED_ITEM_VAT_CATEGORY_CODE,
+                        &line,
+                        ["S", "E", "AE"][index],
+                    ),
+                    users(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance, "1"),
+                ]
+            })
+            .chain([
+                users(bt::SELLER_NAME, &[], "Seller"),
+                users(bt::PAYMENT_MEANS_TYPE_CODE, &[], "58"),
+            ])
+            .collect();
+        for profile in [Profile::En16931, Profile::XRechnung] {
+            let mut held = held(lines.clone());
+            held.profile = profile;
+            for group in GROUPS {
+                for index in 0..3 {
+                    let within: Vec<Occurrence> = repeatable_groups(Some(group.number))
+                        .into_iter()
+                        .map(|number| at(number, if number == bg::LINE { index } else { 0 }))
+                        .collect();
+                    let target = GroupAt {
+                        group: group.number,
+                        within,
+                    };
+                    assert_eq!(
+                        demanded_once_gone(&held, &target),
+                        demanded_in(&held, &target, |_| true),
+                        "{target:?} under {profile:?}"
+                    );
+                }
+            }
+        }
     }
 }
