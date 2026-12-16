@@ -16,8 +16,8 @@ import { isFieldRefusal } from './fields.ts';
 import {
   answered,
   candidatesOf,
-  failed,
   commonText,
+  failed,
   fieldText,
   keyOf,
   marksOf,
