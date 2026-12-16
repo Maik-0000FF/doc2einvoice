@@ -311,6 +311,7 @@ describe('outlineEntries', () => {
 
     expect(offered({ entries: [VALUE], read: [VALUE] })).toEqual(['Restore', 'Delete field']);
     expect(offered({ entries: [VALUE] })).toEqual(['Delete field']);
+    expect(offered({ entries: [VALUE], read: [] })).toEqual(['Delete field']);
     expect(offered({ added: true })).toEqual(['Delete field']);
   });
 

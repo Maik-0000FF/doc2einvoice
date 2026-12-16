@@ -16,6 +16,7 @@ import { isFieldRefusal } from './fields.ts';
 import {
   answered,
   candidatesOf,
+  commonText,
   failed,
   fieldText,
   keyOf,
@@ -24,7 +25,6 @@ import {
   originCounts,
   pagesOf,
   removable,
-  restorable,
   schemeOf,
   type Shown,
   shownOf,
@@ -218,6 +218,18 @@ describe('what a row shows', () => {
   });
 });
 
+// The table of commonText (slots.ts), row by row.
+describe('commonText', () => {
+  it.each<[string, DraftSlot['entries'], string | undefined]>([
+    ['no value', [], undefined],
+    ['one value', [entry({ text: 'a' })], 'a'],
+    ['the same text twice', [entry({ text: 'a' }), entry({ text: 'a' })], 'a'],
+    ['different texts', [entry({ text: 'a' }), entry({ text: 'b' })], undefined],
+  ])('%s', (_case, entries, text) => {
+    expect(commonText(slot({ entries }))).toBe(text);
+  });
+});
+
 describe('schemeOf', () => {
   const withScheme = entry({ scheme: ROUTING });
   const otherScheme = entry({ text: 'RE-7', scheme: OTHER_ROUTING });
@@ -378,13 +390,8 @@ describe('takeOverOf', () => {
   });
 });
 
-// The tables of restorable, wasRead and removable (slots.ts), row by row.
-describe('restorable, wasRead and removable', () => {
-  it('restores only where something was read', () => {
-    expect(restorable(slot({ read: [entry({})] }))).toBe(true);
-    expect(restorable(slot({ read: null }))).toBe(false);
-  });
-
+// The tables of wasRead and removable (slots.ts), row by row.
+describe('wasRead and removable', () => {
   it('counts a value as read only where one stood before the change', () => {
     expect(wasRead(slot({ read: null }))).toBe(false);
     expect(wasRead(slot({ read: [] }))).toBe(false);

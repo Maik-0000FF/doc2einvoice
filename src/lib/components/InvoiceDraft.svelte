@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     answered,
     candidatesOf,
+    commonText,
     failed,
     fieldText,
     keyOf,
@@ -83,7 +84,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     placeKey,
     refusedAtField,
     removable,
-    restorable,
     withoutProblem,
     withoutRefusals,
     COMMON_SCHEMES,
@@ -93,6 +93,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type Shown,
     shownOf,
     takes,
+    wasRead,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
   import {
@@ -108,8 +109,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type ProblemSource,
     problemsOf,
     type ProblemTarget,
+    schemeTone,
     type SourceProblems,
     sourceOf,
+    valueTone,
   } from '#lib/draft/problems.ts';
   import {
     adjustmentMessage,
@@ -584,7 +587,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A field as an entry of the menus of the status bar names it: its term,
   // and where it stands, such as its line.
   function fieldNameOf(slot: DraftSlot): string {
-    return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+    return [nameOf(slot), placeOf(slot, placeNameOf)].filter((part) => part !== '').join(', ');
   }
 
   // The menu of an origin in the status bar: a submenu for each section
@@ -989,7 +992,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return i18n.t('draft.section.invoice');
     }
     const name = i18n.groupName(step.groupIdentifier);
-    return step.index === null ? name : `${name} ${occurrenceNumber(step.index)}`;
+    return step.index === null ? name : countedName(name, step.index);
+  }
+
+  // The name of a group with the number of one of its occurrences, put
+  // together as the language shown does: where a number behind the name would
+  // read as one of its last word, it stands before it.
+  function countedName(group: string, index: number): string {
+    return i18n.t('draft.section.counted', { group, number: occurrenceNumber(index) });
+  }
+
+  // A name with the identifier of the standard behind it.
+  function identifiedName(name: string, identifier: string): string {
+    return i18n.t('draft.outline.field', { name, identifier });
   }
 
   // What is added to: the section worked in last while the draft still has
@@ -1140,10 +1155,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ...shape,
           label: name,
           // A place without a term is named by its number alone.
-          hint:
-            target.slot.term === null
-              ? name
-              : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
+          hint: target.slot.term === null ? name : identifiedName(name, identifierOf(target.slot)),
           found: outlineSearched ? findIn(name, outlineQuery) : undefined,
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
           asideSaid: i18n.t('draft.outline.problem'),
@@ -1155,6 +1167,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return {
         ...shape,
         label: title,
+        // Where its number stands before its name, a letter still finds it.
+        typedAs: section.step === undefined ? title : i18n.groupName(section.step.groupIdentifier),
         hint: title,
         found: outlineSearched ? findIn(title, outlineQuery) : undefined,
         aside: section.problems > 0 ? String(section.problems) : undefined,
@@ -1278,7 +1292,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       required: (name) => i18n.t('draft.add.required', { name }),
       further: (group) => i18n.t('draft.add.further', { group }),
       missing: (group, index) =>
-        i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
+        i18n.t('draft.add.missing', { section: countedName(group, index) }),
       kept: (name) => i18n.t('draft.add.kept', { name }),
       requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
     });
@@ -1993,17 +2007,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // | The place                    | Choosing a scheme                        |
   // | ---------------------------- | ---------------------------------------- |
-  // | holds one value              | sends it at once with that value; kept   |
-  // |                              | nowhere else                             |
-  // | holds none, or several       | kept for the first value typed           |
+  // | holds one value, or several  | sends it at once with that value; kept   |
+  // | that say the same            | nowhere else                             |
+  // | holds none, or several that  | kept for the first value typed           |
+  // | differ                       |                                          |
   // | "Choose scheme" chosen       | as above, without a scheme               |
   function chooseScheme(slot: DraftSlot, code: string): void {
     const scheme: EntryScheme | null = code === '' ? null : { identifier: code, version: null };
     const key = keyOf(slot);
-    const [only, ...others] = slot.entries;
-    if (only !== undefined && others.length === 0) {
+    const text = commonText(slot);
+    if (text !== undefined) {
       schemesChosen.delete(key);
-      void changeAt(slot, (place) => setDraftValue(place, only.text, scheme));
+      void changeAt(slot, (place) => setDraftValue(place, text, scheme));
     } else if (scheme === null) {
       schemesChosen.delete(key);
     } else {
@@ -2043,11 +2058,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return shown;
   }
 
-  // The name of a group in the language shown. A function, not a constant:
+  // An occurrence of a group with its identifier. A function, not a constant:
   // the status of the draft it was opened with is described before this
   // line runs.
-  function groupNameOf(identifier: string): string {
-    return i18n.groupName(identifier);
+  function placeNameOf(identifier: string, index: number): string {
+    return identifiedName(countedName(i18n.groupName(identifier), index), identifier);
   }
 
   function messageText(message: Message): string {
@@ -2100,7 +2115,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function termOf(slot: DraftSlot): string {
     const identifier = slot.term === null ? String(slot.number) : slot.term.identifier;
     const name = slot.term === null ? '' : i18n.termName(slot.term.identifier);
-    return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
+    const field = [identifier, name].filter((part) => part !== '').join(' ');
+    return [field, placeOf(slot, placeNameOf)].filter((part) => part !== '').join(', ');
   }
 
   // What a place means, short, as its hint says it: the description of its
@@ -2209,24 +2225,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | missing one nothing asks for          | no      |
   function missingShown(slot: DraftSlot): boolean {
     return slot.problems.some(isMissingValue);
-  }
-
-  // The tone of what a field says of its value, which its frame takes: a
-  // wrong value before a missing one, as it weighs more; none for a sound
-  // value.
-  //
-  // | The field                        | Tone    |
-  // | -------------------------------- | ------- |
-  // | sound                            | none    |
-  // | missing its value                | warning |
-  // | holding a wrong value            | danger  |
-  // | a wrong value and a missing one  | danger  |
-  function fieldTone(slot: DraftSlot): 'warning' | 'danger' | undefined {
-    const tones = [
-      ...(missingShown(slot) ? (['warning'] as const) : []),
-      ...fieldProblems(slot).map(problemTone),
-    ];
-    return tones.includes('danger') ? 'danger' : tones[0];
   }
 
   // What the provisions of tax law ask for at a field, as its help says it:
@@ -2364,9 +2362,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the occurrences the conversion names end with the first one of the group
   // that is missing, so the group is named with its number.
   function groupNameAt(problem: GroupProblem): string {
-    const place = placeOf(problem, groupNameOf);
+    const place = placeOf(problem, placeNameOf);
     return place === ''
-      ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+      ? identifiedName(i18n.groupName(problem.groupIdentifier), problem.groupIdentifier)
       : place;
   }
 
@@ -2412,6 +2410,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           value={schemeFor(slot)?.identifier ?? ''}
           options={schemes}
           disabled={!slot.settable}
+          problem={schemeTone(slot, schemeFor(slot))}
           hint={i18n.t('draft.scheme.hint')}
           onchange={(code: string) => {
             chooseScheme(slot, code);
@@ -2443,7 +2442,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
-      problem={fieldTone(slot)}
+      problem={valueTone(slot)}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -2460,9 +2459,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- Each kind of problem stands once at a place. -->
   <!-- The provisions of the tax law that ask for the value stand in one note
        that says once that it is missing: that is not said again, whether
-       the law or the profile asks for it as well. -->
+       the law or the profile asks for it as well. It is read aloud alone:
+       the frame and the asterisk of the field show it. -->
   {#if missingShown(slot)}
-    <Note tone={problemTone('missing')}>{i18n.t('draft.problemKind.missing')}</Note>
+    <Note tone={problemTone('missing')} heard>{i18n.t('draft.problemKind.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
@@ -2516,6 +2516,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     meta={metaOf(slot)}
     origin={valueOriginOf(slot)}
     required={slot.requirement === 'required'}
+    lacking={missingShown(slot)}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);
@@ -2562,7 +2563,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
        the rules or the address demand it, is never deleted: it is emptied in
        the field itself. -->
   <div class="draft__actions">
-    {#if restorable(slot)}
+    {#if wasRead(slot)}
       <Button
         icon={RotateCcw}
         hint={i18n.t('draft.hint.restore')}

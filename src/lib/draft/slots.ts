@@ -92,6 +92,23 @@ export function fieldText(slot: DraftSlot): string {
 }
 
 /**
+ * The text every value at a place says; none where there is no value or they
+ * differ. A scheme chosen goes with it at once.
+ *
+ * | Values at the place                   | Text     |
+ * | ------------------------------------- | -------- |
+ * | none                                  | none     |
+ * | one                                   | its text |
+ * | several with the same text, as read   | that one |
+ * | twice on the pages                    |          |
+ * | several with different texts          | none     |
+ */
+export function commonText(slot: DraftSlot): string | undefined {
+  const [first, ...others] = slot.entries;
+  return others.every((entry) => entry.text === first?.text) ? first?.text : undefined;
+}
+
+/**
  * The values read at a place that are shown beside its field, each to be
  * taken over: what was read before the user changed the place, or the
  * values found there if there are several.
@@ -229,22 +246,10 @@ export function originCounts(draft: InvoiceDraft | undefined): OriginCount[] {
 }
 
 /**
- * Whether a place can be brought back to what was read from the PDF: only
- * where something was read there.
- *
- * | Place                          | Restorable |
- * | ------------------------------ | ---------- |
- * | a value was read there         | yes        |
- * | nothing was read there         | no         |
- */
-export function restorable(slot: DraftSlot): boolean {
-  return slot.read !== null;
-}
-
-/**
  * Whether a value was read at a place before it was changed: what
- * "Restore" brings back. A place that held nothing when it was first
- * changed keeps an empty list, which brings back nothing.
+ * "Restore" brings back, so it is offered only there. A place that held
+ * nothing when it was first changed keeps an empty list, which brings back
+ * nothing.
  *
  * | Place                                    | Was read |
  * | ---------------------------------------- | -------- |

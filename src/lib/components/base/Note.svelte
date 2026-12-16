@@ -8,7 +8,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // anything (a notice), or a plain line of text of a dialog. Its tone says
   // which; how large and how strong it is, and whether it stands in a line
   // of other text, its owner says. Views take every coloured or sized text
-  // from here.
+  // from here. What the content already shows otherwise, such as by the frame
+  // of a field, a note may say to assistive technology alone.
   import type { Snippet } from 'svelte';
 
   const {
@@ -19,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     long = false,
     strong = false,
     inline = false,
+    heard = false,
     role,
   }: {
     children: Snippet;
@@ -32,6 +34,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     strong?: boolean;
     /** Stands within a line of other text, as a word of a cell does. */
     inline?: boolean;
+    /** Only read aloud, not seen: what it says is shown in another way. */
+    heard?: boolean;
     /** Keeps a gap to what follows. */
     spaced?: boolean;
     /** The note holds a word that may be longer than the space it is shown in. */
@@ -48,6 +52,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   class:note--large={size === 'large'}
   class:note--strong={strong}
   class:note--spaced={spaced}
+  class:note--heard={heard}
   class:long-words={long}
   {role}
 >
@@ -99,5 +104,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .note--spaced {
     margin-bottom: var(--space-sm);
+  }
+
+  /* Out of sight, yet read aloud: one clipped pixel outside the flow, as an
+     element without a size or not displayed is left out of what is read. */
+  .note--heard {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

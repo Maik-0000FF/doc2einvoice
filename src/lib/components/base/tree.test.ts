@@ -38,6 +38,23 @@ const NONE: TreeOutcome = { kind: 'none' };
 const STAY: TreeOutcome = { kind: 'stay' };
 const focus = (at: number): TreeOutcome => ({ kind: 'focus', at });
 
+describe('treeKey and a row that is typed as another name', () => {
+  const NUMBERED: readonly TreeRowInfo[] = [
+    row('Invoice', 0),
+    { ...row('1. Line', 0), typedAs: 'Line' },
+    { ...row('2. Line', 0), typedAs: 'Line' },
+  ];
+
+  it.each<[string, string, number, TreeOutcome]>([
+    ['its letter finds it', 'l', 0, focus(1)],
+    ['its letter finds the next one', 'l', 1, focus(2)],
+    ['its letter goes round', 'l', 2, focus(1)],
+    ['the number it begins with finds it as well', '2', 0, focus(2)],
+  ])('%s', (_name, key, at, outcome) => {
+    expect(treeKey(press(key), at, NUMBERED)).toEqual(outcome);
+  });
+});
+
 // The table of treeKey (tree.ts), row by row.
 describe('treeKey', () => {
   it.each<[string, KeyPress, number, TreeOutcome]>([

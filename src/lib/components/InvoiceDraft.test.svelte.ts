@@ -114,6 +114,9 @@ const savesOverwriting: boolean[] = [];
 // The name each save offered a copy under; none for a draft not read-only.
 const savesCopyNames: (string | null)[] = [];
 
+// The language of the tests, which one that looks at another sets back to.
+const INTERFACE_LOCALE = i18n.locale;
+
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
 
@@ -365,6 +368,7 @@ afterEach(() => {
   sentValues.length = 0;
   changed = { kind: 'closed' };
   settings.start(DEFAULT_SETTINGS);
+  i18n.locale = INTERFACE_LOCALE;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -1360,6 +1364,19 @@ describe('InvoiceDraft and the scheme of a value', () => {
     );
   });
 
+  it('frames the choice of a scheme still lacking, until one is chosen', async () => {
+    await drawWith(ADDRESS);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    expect(choice.dataset['problem']).toBe('warning');
+    expect(choice.getAttribute('aria-invalid')).toBe('true');
+    await choose(choice, 'EM');
+    expect(schemeChoice()?.dataset['problem']).toBeUndefined();
+    expect(schemeChoice()?.hasAttribute('aria-invalid')).toBe(false);
+  });
+
   it('sends a scheme chosen at once with the value that stands there', async () => {
     await drawWith({
       ...ADDRESS,
@@ -1378,6 +1395,28 @@ describe('InvoiceDraft and the scheme of a value', () => {
     if (choice === null) {
       throw new Error('no choice of the scheme');
     }
+    await choose(choice, 'EM');
+    expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
+  });
+
+  it('sends a scheme chosen at once where the same value was read twice', async () => {
+    const twice = {
+      ...READ_NUMBER.entries[0],
+      number: 49,
+      term: ADDRESS.term,
+      text: 'bills@example.org',
+      scheme: null,
+    };
+    await drawWith({
+      ...ADDRESS,
+      entries: [twice, twice],
+      problems: ['schemeMissing'],
+    } as DraftSlot);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    expect(choice.dataset['problem']).toBe('danger');
     await choose(choice, 'EM');
     expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
   });
@@ -1757,6 +1796,34 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ]);
   });
 
+  it('puts the number of an occurrence before its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(102, [itemName(0, 'First'), itemName(1)]);
+
+    expect(
+      [...target.querySelectorAll('[role="treeitem"] .tree__label')].map((each) =>
+        each.textContent.trim(),
+      ),
+    ).toEqual(expect.arrayContaining(['1. Rechnungsposition', '2. Rechnungsposition']));
+  });
+
+  it('finds a numbered section of the outline by the letter of its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(103, [itemName(0, 'First'), itemName(1)]);
+    const rowOf = (name: string): HTMLElement | undefined =>
+      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (each) => each.querySelector('.tree__label')?.textContent.trim() === name,
+      );
+
+    rowOf('1. Rechnungsposition')?.focus();
+    rowOf('1. Rechnungsposition')?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }),
+    );
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(rowOf('2. Rechnungsposition'));
+  });
+
   it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
     await drawWith(72, [itemName(0, 'First'), itemName(1)]);
 
@@ -1814,10 +1881,10 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await drawWith(76, [READ_NUMBER, read]);
     const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
 
-    expect(hints).toContain('Deletes this field from the invoice. It asks first.');
+    expect(hints).toContain('Deletes the field from the invoice after confirmation.');
     expect(
       hints.some(
-        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('It asks first.'),
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('after confirmation.'),
       ),
     ).toBe(true);
   });
@@ -1860,8 +1927,14 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ).toEqual(['Restore']);
   });
 
-  it('shows a button only where it does something, and no place for the other', async () => {
-    await drawWith(101, [{ ...READ_NUMBER, read: null }, itemName(0, 'First')]);
+  it.each([
+    ['never changed', null],
+    ['typed into where nothing was read', []],
+  ] as const)('shows a button only where it does something: %s', async (_case, read) => {
+    await drawWith(101, [
+      { ...READ_NUMBER, read: read === null ? null : [...read] },
+      itemName(0, 'First'),
+    ]);
     const actions = target.querySelector('.draft__actions');
 
     expect(

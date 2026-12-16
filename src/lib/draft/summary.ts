@@ -108,20 +108,17 @@ export function occurrenceNumber(index: number): string {
 }
 
 /**
- * Where a value stands, as the groups of the standard name it:
- * `BG-25 Invoice line 2` for the second invoice line, nothing for a value of
- * the invoice itself. It names the place of an entry or of a row of the table
- * alike; `groupName` gives the name of a group in the language shown.
+ * Where a value stands, as the groups of the standard name it: each
+ * occurrence of a group that repeats, from the outermost in, as `sectionName`
+ * names it in the language shown; nothing for a value of the invoice itself.
+ * It names the place of an entry or of a row of the table alike.
  */
 export function placeOf(
   entry: { readonly within: readonly EntryPlace[] },
-  groupName: (identifier: string) => string,
+  sectionName: (groupIdentifier: string, index: number) => string,
 ): string {
   return entry.within
-    .map(
-      (place) =>
-        `${place.groupIdentifier} ${groupName(place.groupIdentifier)} ${occurrenceNumber(place.occurrence.index)}`,
-    )
+    .map((place) => sectionName(place.groupIdentifier, place.occurrence.index))
     .join(PLACE_SEPARATOR);
 }
 
