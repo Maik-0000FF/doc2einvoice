@@ -2092,7 +2092,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(labels()).toEqual(whole);
   });
 
-  it('closes and opens every section in the form and the outline from the head', async () => {
+  it('closes and opens every section in the form and the outline from above the form', async () => {
     await drawWith(97, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const headings = (): (string | null)[] =>
       [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
@@ -2103,16 +2103,74 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
       flushSync();
     };
 
-    press(i18n.t('draft.outline.collapseAll'));
+    press(i18n.t('draft.sections.closeAll'));
     expect(headings().length).toBeGreaterThan(1);
     expect(headings().every((open) => open === 'false')).toBe(true);
     expect(target.querySelectorAll('[role="treeitem"][aria-expanded="true"]')).toHaveLength(0);
 
-    press(i18n.t('draft.outline.expandAll'));
+    press(i18n.t('draft.sections.openAll'));
     expect(headings().every((open) => open === 'true')).toBe(true);
   });
 
-  it('switches the filter for problems of the form from the head of the outline', async () => {
+  it('keeps what acts on all sections above the form while the outline is hidden', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, outlineShown: false });
+    await drawWith(96, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    const names = [...target.querySelectorAll('.draft__tools button')].map((each) =>
+      each.getAttribute('aria-label'),
+    );
+    expect(names).toEqual([
+      i18n.t('draft.sections.closeAll'),
+      i18n.t('draft.filter.problems'),
+      i18n.t('draft.filter.button'),
+    ]);
+    target.querySelector<HTMLButtonElement>('.draft__tools button')?.click();
+    flushSync();
+    const open = [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
+      each.getAttribute('aria-expanded'),
+    );
+    expect(new Set(open)).toEqual(new Set(['false']));
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  it('shows the same state at the buttons above the form and above the outline', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    await drawWith(94, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const places = ['.draft__tools', '.outline-head__tools'];
+    const at = (place: string, name: string): HTMLButtonElement | null =>
+      target.querySelector(`${place} button[aria-label="${name}"]`);
+    const [form = '', outline = ''] = places;
+
+    at(outline, i18n.t('draft.sections.closeAll'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.sections.openAll'))).not.toBeNull();
+    }
+    at(form, i18n.t('draft.sections.openAll'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.sections.closeAll'))).not.toBeNull();
+    }
+
+    at(form, i18n.t('draft.filter.problems'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.filter.problems'))?.getAttribute('aria-pressed')).toBe('true');
+    }
+  });
+
+  it('shows one state of the filter for problems at its button and in the menu', async () => {
+    await drawWith(95, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const button = (): HTMLButtonElement | null =>
+      target.querySelector(`button[aria-label="${i18n.t('draft.filter.problems')}"]`);
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(button()?.getAttribute('aria-pressed')).toBe('true');
+    button()?.click();
+    flushSync();
+    expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('switches the filter for problems from above the form', async () => {
     await drawWith(98, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const problems = (): HTMLButtonElement | null =>
       target.querySelector<HTMLButtonElement>(

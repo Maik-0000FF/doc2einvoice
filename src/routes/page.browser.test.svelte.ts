@@ -260,6 +260,15 @@ function tabNames(): string[] {
     });
 }
 
+/** The element a selector finds, which has to be there. */
+function found(selector: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (element === null) {
+    throw new Error(`no ${selector}`);
+  }
+  return element;
+}
+
 function tabNamed(name: string): HTMLElement {
   const found = [...document.querySelectorAll<HTMLElement>(documentTabs())].find(
     (each) => each.querySelector('.document-tab__name')?.textContent === name,
@@ -634,6 +643,43 @@ describe('the legend of the asterisk of a required field', () => {
     expect(
       Math.abs(row.getBoundingClientRect().height - outline.getBoundingClientRect().height),
     ).toBeLessThanOrEqual(SUBPIXEL);
+  });
+});
+
+describe('the row above the form', () => {
+  it('keeps its buttons and its height where the form is narrow, its texts giving way', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const required: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+    });
+    await openDraft();
+    const problems = `button[aria-label="${i18n.t('draft.filter.problems')}"]`;
+    await userEvent.click(page.elementLocator(found(problems)));
+    await settled();
+    const row = found('.draft__filters');
+    const tools = found('.draft__tools');
+    const legend = found('.draft__legend');
+    const shown = found('.draft__shown');
+    const cut = (text: HTMLElement): boolean => text.scrollWidth > text.clientWidth;
+    const height = row.getBoundingClientRect().height;
+    const width = tools.getBoundingClientRect().width;
+    const seen = (): boolean => {
+      const text = found('.draft__legend > *').getBoundingClientRect();
+      return text.top < legend.getBoundingClientRect().bottom - SUBPIXEL;
+    };
+    expect([cut(shown), seen()]).toEqual([false, true]);
+
+    // Without the room for the legend, it goes whole; the number of the
+    // fields is cut only after that, and the buttons stay.
+    const spare = legend.clientWidth;
+    row.style.width = `${String(row.getBoundingClientRect().width - spare + 1)}px`;
+    expect([cut(shown), seen()]).toEqual([false, false]);
+    row.style.width = `${String(width * 2)}px`;
+    expect(cut(shown)).toBe(true);
+    expect(Math.abs(tools.getBoundingClientRect().width - width)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(Math.abs(row.getBoundingClientRect().height - height)).toBeLessThanOrEqual(SUBPIXEL);
   });
 });
 
