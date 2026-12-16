@@ -8,7 +8,7 @@
 // (`duties.ts`). A group is added by its places: those its rules demand, so
 // that a new invoice line begins with what every line needs.
 
-import type { MenuEntry, MenuItem, SubmenuEntry } from '#lib/components/base/menu.ts';
+import type { MenuEntry, MenuFound, MenuItem, SubmenuEntry } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
@@ -497,7 +497,7 @@ export interface Additions {
   /** The entries of the whole invoice. */
   readonly entries: () => readonly MenuEntry<Addition>[];
   /** The fields a query finds, also those that are there already. */
-  readonly find: (query: string) => readonly MenuEntry<Addition>[];
+  readonly find: (query: string) => MenuFound<Addition>;
 }
 
 /** How the menu names what it offers, in the language shown. */

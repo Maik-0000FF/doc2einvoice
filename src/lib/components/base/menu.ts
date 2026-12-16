@@ -82,6 +82,13 @@ export type MenuEntry<Id> =
  */
 export type MenuSource<Id> = readonly MenuEntry<Id>[] | (() => readonly MenuEntry<Id>[]);
 
+/** What a search finds. */
+export interface MenuFound<Id> {
+  readonly entries: readonly MenuEntry<Id>[];
+  /** Whether there is more than these. */
+  readonly more: boolean;
+}
+
 /** A field at the top of a menu that searches what can be chosen. */
 export interface MenuSearch<Id> {
   /** The name of the field for assistive technology. */
@@ -89,9 +96,9 @@ export interface MenuSearch<Id> {
   /** What the field shows while it is empty. */
   readonly placeholder: string;
   /** The entries for a query that is not empty, in place of those of the menu. */
-  readonly find: (query: string) => readonly MenuEntry<Id>[];
-  /** How many were found, as it is said beside the field. */
-  readonly found: (count: number) => string;
+  readonly find: (query: string) => MenuFound<Id>;
+  /** How many were found, or more than how many, as it is said beside the field. */
+  readonly found: (count: number, more: boolean) => string;
   /** How the field gets the texts of its own menu. */
   readonly say: Say;
 }

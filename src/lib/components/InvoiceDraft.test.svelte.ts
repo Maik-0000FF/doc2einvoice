@@ -1728,7 +1728,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     answers.push(drafted(118, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
     await readNext();
-    const [found] = offered?.find('BT-27') ?? [];
+    const [found] = offered?.find('BT-27').entries ?? [];
     expect(found).toMatchObject({ label: 'Seller name (already there), Seller' });
     await component?.add(found?.kind === 'item' ? found.id : []);
     flushSync();

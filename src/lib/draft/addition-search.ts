@@ -4,7 +4,7 @@
 // What the search of "Add" finds: every field of the invoice by its name or
 // its identifier, where it can be added and where it is there already.
 
-import type { MenuEntry, MenuItem } from '#lib/components/base/menu.ts';
+import type { MenuEntry, MenuFound, MenuItem } from '#lib/components/base/menu.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { PlacedTerm } from '#lib/ipc/bindings/PlacedTerm.ts';
 
@@ -109,7 +109,8 @@ function shared(one: readonly GroupStep[], other: readonly GroupStep[]): number 
  * | has a place                              | the same, marked as there: chosen, |
  * |                                          | it leads to the field              |
  * | stands in a group that repeats           | one for each occurrence, then one  |
- * |                                          | for a further occurrence           |
+ * |                                          | for a further occurrence, with the |
+ * |                                          | one it would stand in              |
  * | the same, of more than a few             | the one nearest to the section     |
  * |                                          | worked in last, else the last; the |
  * |                                          | further one; a submenu of the      |
@@ -123,7 +124,7 @@ export function additionHits(
   workedIn: readonly GroupStep[],
   query: string,
   names: HitNames,
-): MenuEntry<Addition>[] {
+): MenuFound<Addition> {
   // Every field of a section asks for the same offer.
   const offers = new Map<string, Offer>();
   const offerOnce = (path: readonly GroupStep[]): Offer => {
@@ -191,11 +192,14 @@ export function additionHits(
     }
     const path = [...around, { ...step, index }, ...nearest.slice(at + 1)];
     const group = names.group(further.identifier);
-    return hitAt(
-      term,
-      path,
-      further.fills === undefined ? names.further(group) : names.missing(group, further.fills),
-    );
+    const named =
+      further.fills === undefined ? names.further(group) : names.missing(group, further.fills);
+    // Within another occurrence, such as the allowances of a line, that one
+    // is named as well: each has a further one of its own.
+    const inside = around.some((each) => each.index !== null)
+      ? [named, sectionPlace(around, names.section)]
+      : [named];
+    return hitAt(term, path, inside.join(PLACE_SEPARATOR));
   };
 
   const hitsOf = (term: PlacedTerm): MenuEntry<Addition>[] => {
@@ -231,9 +235,12 @@ export function additionHits(
   const hits: MenuEntry<Addition>[] = [];
   for (const { term } of answers) {
     if (hits.length >= MOST_HITS) {
-      return [...hits.slice(0, MOST_HITS), { kind: 'heading', label: names.more }];
+      return {
+        entries: [...hits.slice(0, MOST_HITS), { kind: 'heading', label: names.more }],
+        more: true,
+      };
     }
     hits.push(...hitsOf(term));
   }
-  return hits;
+  return { entries: hits, more: false };
 }

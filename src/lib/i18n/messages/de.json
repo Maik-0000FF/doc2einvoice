@@ -81,6 +81,7 @@
   "app.addEmptyHint": "Hier lässt sich nichts hinzufügen.",
   "app.addSearch": "Felder der Rechnung durchsuchen",
   "app.addSearchShort": "Name oder Kennung suchen",
+  "app.addFoundMore": "Mehr als {count} Treffer",
   "app.taxLaw": "Steuerrecht",
   "app.menuValue": "{menu}: {value}",
   "app.taxLawHint": "Wählt das Steuerrecht, nach dem die Pflichtangaben der Rechnung geprüft werden. Automatisch nimmt das Land, das der Entwurf nennt.",

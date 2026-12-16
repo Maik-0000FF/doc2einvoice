@@ -39,7 +39,7 @@ import {
   MAC_OS,
 } from '#lib/components/base/actions.ts';
 import type { UndoWay } from '#lib/components/base/fields.ts';
-import type { MenuEntry, MenuSource } from '#lib/components/base/menu.ts';
+import type { MenuFound, MenuSource } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
@@ -333,7 +333,7 @@ export interface RibbonMenuContent {
   readonly labels?: readonly string[] | undefined;
   readonly entries: MenuSource<RibbonChoice>;
   /** What a query finds among all it can list, where it can be searched. */
-  readonly find?: ((query: string) => readonly MenuEntry<RibbonChoice>[]) | undefined;
+  readonly find?: ((query: string) => MenuFound<RibbonChoice>) | undefined;
 }
 
 /** What each menu of the ribbon lists. */

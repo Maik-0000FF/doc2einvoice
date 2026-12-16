@@ -206,8 +206,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           label: say('app.addSearch'),
           placeholder: say('app.addSearchShort'),
           find,
-          found: (count) =>
-            count === 0 ? say('draft.outline.foundNone') : say('draft.outline.found', { count }),
+          found: (count, more) =>
+            more
+              ? say('app.addFoundMore', { count })
+              : count === 0
+                ? say('draft.outline.foundNone')
+                : say('draft.outline.found', { count }),
           say,
         };
   }

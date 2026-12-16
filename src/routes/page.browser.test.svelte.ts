@@ -792,6 +792,70 @@ describe('the search of the menu "Add"', () => {
     expect(done).toContain(`add ${JSON.stringify([{ number: 10, within: [] }])}`);
   });
 
+  it('adds nothing by the keys of the menu of its field, nor by a space after a hit was pointed at', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot => ({
+      ...SLOT,
+      number: 131,
+      term: { identifier: 'BT-131', dataType: 'amount' },
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+    });
+    toOpen.push({
+      kind: 'drafted',
+      draft: {
+        ...draftOf(1, 'first.pdf', false),
+        slots: [SLOT, ...Array.from({ length: 5 }, (_, index) => line(index))],
+      },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    await userEvent.keyboard('bt-127');
+    await settled();
+    const field = found('[data-menu-search] input');
+    const added = (): string[] => done.filter((each) => each.startsWith('add '));
+
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(document.activeElement).not.toBe(field);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(field);
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(added()).toEqual([]);
+    expect(document.querySelector('[data-menu-search]')).not.toBeNull();
+    // "Cut" cannot be chosen without a selection: its menu stands until it
+    // is left.
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(field);
+
+    // Over an entry of the submenu of the other lines, then back to typing.
+    const others = document.querySelector<HTMLElement>(
+      '[data-menu-level="0"][aria-haspopup="menu"]',
+    );
+    if (others === null) {
+      throw new Error('no submenu of the other lines');
+    }
+    await userEvent.hover(others);
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-menu-level="1"]')).not.toBeNull();
+    });
+    await settled();
+    await userEvent.hover(found('[data-menu-level="1"]'));
+    await settled();
+    await userEvent.click(field);
+    await settled();
+    await userEvent.keyboard(' ');
+    await settled();
+    expect(added()).toEqual([]);
+    expect(document.activeElement).toBe(field);
+  });
+
   it('keeps the entry at hand clear of the field, whichever way the keys go', async () => {
     const LOW_WINDOW = 480;
     await page.viewport(WINDOW_WIDTH, LOW_WINDOW);

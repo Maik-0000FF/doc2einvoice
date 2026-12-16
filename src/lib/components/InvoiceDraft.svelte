@@ -1342,7 +1342,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ? []
         : areaEntries(addable, draft.kept, draft.profile, addsTo, additionNames),
     find: (query) =>
-      addable === undefined ? [] : additionHits(addable, addsTo, query, additionNames),
+      addable === undefined
+        ? { entries: [], more: false }
+        : additionHits(addable, addsTo, query, additionNames),
   };
 
   $effect.pre(() => {

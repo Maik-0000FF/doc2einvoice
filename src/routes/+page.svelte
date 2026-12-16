@@ -807,7 +807,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ? NO_RIBBON_MENUS.add
           : {
               entries: () => mapEntries(additions.entries(), toAdd),
-              find: (query) => mapEntries(additions.find(query), toAdd),
+              find: (query) => {
+                const { entries, more } = additions.find(query);
+                return { entries: mapEntries(entries, toAdd), more };
+              },
             },
       taxLaw: {
         label: shown.taxLaw?.label,

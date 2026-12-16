@@ -488,8 +488,12 @@ describe('Menu with a field that searches it', () => {
         search: {
           label: 'Search',
           placeholder: 'Search',
-          find: (query: string) => (query.startsWith('s') ? FOUND : []),
-          found: (count: number) => `${String(count)} found`,
+          find: (query: string) => ({
+            entries: query.startsWith('s') ? FOUND : [],
+            more: query === 'seller',
+          }),
+          found: (count: number, more: boolean) =>
+            more ? `more than ${String(count)}` : `${String(count)} found`,
           say,
         },
         onchoose: (id: string) => {
@@ -578,6 +582,50 @@ describe('Menu with a field that searches it', () => {
     press('Enter');
     expect(field()).not.toBeNull();
     expect(picked).toEqual([]);
+  });
+
+  it('says that there is more than is shown', () => {
+    type('seller');
+    expect(place.textContent).toContain('more than 3');
+  });
+
+  it('leaves the keys of the menu of its field to that menu', () => {
+    type('se');
+    const input = field();
+    input?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    const inner = document.activeElement;
+    expect(inner).not.toBe(input);
+    expect(inner?.getAttribute('role')).toBe('menuitem');
+    press('Escape');
+    expect(field()?.value).toBe('se');
+    input?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    press('Enter');
+    expect(picked).toEqual([]);
+    expect(field()).not.toBeNull();
+  });
+
+  it('forgets the entry the pointer was on once the field is pressed', () => {
+    type('se');
+    press('ArrowUp');
+    press('Enter');
+    expect(document.activeElement?.textContent).toContain('Line 1');
+    field()?.focus();
+    flushSync();
+    expect(atHand()).toBe('Seller name');
+    press(' ');
+    expect(picked).toEqual([]);
+    expect(place.querySelector('[data-menu-level="1"]')).toBeNull();
+
+    type('');
+    press('ArrowDown');
+    field()?.focus();
+    flushSync();
+    press(' ');
+    press('Enter');
+    expect(picked).toEqual([]);
+    expect(document.activeElement).toBe(field());
   });
 
   it('opens the submenu of one found, and comes back to the field', () => {

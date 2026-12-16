@@ -65,6 +65,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | arrow up on the first entry          | the focus back in the field       |
   // | Enter on an entry found that opens a | its submenu opens, the focus in   |
   // | submenu; left or Escape in it        | it; the focus back in the field   |
+  // | the field pressed while the keys are | the first found at hand again,    |
+  // | on an entry, as of a submenu         | none in the empty field           |
+  // | a key its own menu takes, as Enter   | only what that menu does          |
+  // | on "Paste"                           |                                   |
   // | closed and opened again              | the field empty                   |
   //
   // A context menu (`opensAt` given) has no button: its owner opens it from
@@ -218,10 +222,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const whole = $derived(open || typeof source !== 'function' ? entriesOf(source) : []);
   // The text is read before the search is asked: read only with the question,
   // letters typed after the first went unnoticed in the window.
-  const entries = $derived.by(() => {
+  const found = $derived.by(() => {
     const wanted = query;
-    return search === undefined || wanted.trim() === '' ? whole : search.find(wanted);
+    return search === undefined || wanted.trim() === '' ? undefined : search.find(wanted);
   });
+  const entries = $derived(found === undefined ? whole : found.entries);
   const items: readonly MenuRow<Id>[] = $derived(rowsOf(entries));
   // Whether a submenu holds one of its own: three lists stand side by side
   // then, so each keeps to a width and wraps longer names.
@@ -529,12 +534,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Another text in the field: what it finds is gone through from the first.
   $effect.pre(() => {
-    const found = searching ? query : undefined;
+    const asked = searching ? query : undefined;
     untrack(() => {
       if (open && search !== undefined) {
         closeSub(0);
         level = 0;
-        at = found === undefined || items.length === 0 ? -1 : 0;
+        at = asked === undefined || items.length === 0 ? -1 : 0;
       }
     });
   });
@@ -591,8 +596,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // The focus comes into the field: from an entry the pointer was on, as by a
+  // press, its keys no longer mean that entry.
+  function onsearchfocus(): void {
+    if (level > 0 || (!searching && at >= 0)) {
+      closeSub(0);
+      at = searching && items.length > 0 ? 0 : -1;
+    }
+  }
+
   function onkeydown(event: KeyboardEvent): void {
-    if (disabled) {
+    // A key a menu within this one took, as that of the field that searches,
+    // means nothing here.
+    if (disabled || event.defaultPrevented) {
       return;
     }
     if (open && search !== undefined && level === 0 && (searching || at < 0)) {
@@ -880,13 +896,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
   >
     {#if search !== undefined}
-      <li class="menu__search" role="none" data-menu-search {@attach measured(0)}>
+      <li
+        class="menu__search"
+        role="none"
+        data-menu-search
+        {@attach measured(0)}
+        onfocusin={onsearchfocus}
+      >
         <SearchField
           bind:this={field}
           bind:value={query}
           label={search.label}
           placeholder={search.placeholder}
-          aside={searching ? search.found(itemsOf(entries).length) : undefined}
+          aside={found === undefined
+            ? undefined
+            : search.found((found.more ? items : itemsOf(entries)).length, found.more)}
           controls={menuId}
           active={searching && level === 0 && at >= 0 ? entryId(0, at) : undefined}
           say={search.say}

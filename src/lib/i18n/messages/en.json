@@ -81,6 +81,7 @@
   "app.addEmptyHint": "Nothing can be added here.",
   "app.addSearch": "Search the fields of the invoice",
   "app.addSearchShort": "Search by name or identifier",
+  "app.addFoundMore": "More than {count} found",
   "app.taxLaw": "Tax law",
   "app.menuValue": "{menu}: {value}",
   "app.taxLawHint": "Chooses the tax law the mandatory details of the invoice are checked against. Automatic takes the country the draft names.",

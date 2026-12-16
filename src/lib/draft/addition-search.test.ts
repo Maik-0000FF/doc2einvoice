@@ -91,8 +91,8 @@ function hits(
   query: string,
   slots: readonly DraftSlot[],
   workedIn: readonly GroupStep[] = [],
-): MenuEntry<Addition>[] {
-  return additionHits(addableIn(slots, 'en16931'), workedIn, query, NAMES);
+): readonly MenuEntry<Addition>[] {
+  return additionHits(addableIn(slots, 'en16931'), workedIn, query, NAMES).entries;
 }
 const labels = (entries: readonly MenuEntry<Addition>[]): string[] =>
   entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
@@ -143,6 +143,15 @@ describe('additionHits', () => {
     expect(labels(hits('BT-127', lines(6)))[0]).toBe('field BT-127, BG-25 6');
   });
 
+  it('names the line a further allowance would stand in', () => {
+    const allowances = [0, 1].map((index) => slot(136, [line(index), step(27, 0)]));
+    expect(labels(hits('BT-136', allowances))).toEqual([
+      'field BT-136 (there), BG-27 1, BG-25 1',
+      'field BT-136 (there), BG-27 1, BG-25 2',
+      'field BT-136*, another BG-27, BG-25 2',
+    ]);
+  });
+
   it('adds a field of a further occurrence with what that needs', () => {
     const further = hits('BT-127', lines(1))[1];
     const places = further?.kind === 'item' ? further.id : [];
@@ -161,6 +170,8 @@ describe('additionHits', () => {
     const found = hits('field', []);
     expect(found).toHaveLength(MOST_HITS + 1);
     expect(found.at(-1)).toEqual({ kind: 'heading', label: 'More' });
+    expect(additionHits(addableIn([], 'en16931'), [], 'field', NAMES).more).toBe(true);
+    expect(additionHits(addableIn([], 'en16931'), [], 'BT-80', NAMES).more).toBe(false);
   });
 
   it('finds nothing where no field answers', () => {
