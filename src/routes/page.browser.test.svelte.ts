@@ -376,9 +376,7 @@ describe('the window and its tabs', () => {
     await settled();
     expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
   });
-});
 
-describe('the question before a draft is closed', () => {
   it('takes a notification away with the draft it lies over', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'a.pdf', false) });
     toOpen.push({ kind: 'drafted', draft: draftOf(2, 'b.pdf', false) });
@@ -404,7 +402,9 @@ describe('the question before a draft is closed', () => {
     await settled();
     expect(card()).toBeNull();
   });
+});
 
+describe('the question before a draft is closed', () => {
   it('closes an unchanged draft without a question', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();

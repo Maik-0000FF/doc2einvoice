@@ -963,7 +963,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const PDF_LEAST = '--pdf-pane-min-width';
   const FORM_LEAST = '--form-pane-min-width';
   const SPLIT_GUTTER = '--split-gutter';
-  /** What finds the part of the window that takes the focus when a control goes. */
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
   /** What finds a dialog that is open: it has the keys to itself. */
