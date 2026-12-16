@@ -31,6 +31,7 @@
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
+ * | `slider`  | none             | the ring of base.css      | –                           | half opaque      |
  * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
  * |           |                  | of base.css               | ink of the text             |                  |
  *
@@ -234,6 +235,11 @@
 [data-control='gutter']:is(:hover, :focus-visible, [data-dragging]),
 :where(:root[data-keyboard]) [data-control='gutter']:focus {
   background: var(--color-accent-soft);
+}
+
+/* A slider is dragged along its track. */
+[data-control='slider'] {
+  cursor: ew-resize;
 }
 
 /* Disabled: half opaque, as the model draws it; the pointer says why. */

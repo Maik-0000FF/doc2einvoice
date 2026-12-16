@@ -14,6 +14,9 @@
   "originsShown": true,
   "differencesShown": true,
   "enterKey": "take",
+  "notificationsShown": true,
+  "notificationPlace": "bottomRight",
+  "notificationSeconds": 6,
   "autoBackup": true,
   "settingsWidth": 880,
   "settingsHeight": 576

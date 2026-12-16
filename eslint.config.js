@@ -67,6 +67,19 @@ export default defineConfig(
     files: ['src/**/*.svelte'],
     ignores: ['src/lib/components/base/**'],
     rules: {
+      // What is told for a moment has one way: a second place to draw it
+      // would drift apart from the first.
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '/Toast\\.svelte$',
+              message: 'Tell it by `toast` in src/lib/components/base/toast.svelte.ts.',
+            },
+          ],
+        },
+      ],
       'svelte/no-restricted-html-elements': [
         'error',
         {

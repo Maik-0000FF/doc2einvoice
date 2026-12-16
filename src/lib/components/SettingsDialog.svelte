@@ -24,7 +24,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
-  import { DEFAULT_SETTINGS, SETTINGS_LEAST, settings } from '#lib/app/settings.svelte.ts';
+  import {
+    DEFAULT_SETTINGS,
+    NOTIFICATION_SECONDS,
+    SETTINGS_LEAST,
+    settings,
+  } from '#lib/app/settings.svelte.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
@@ -33,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Language } from '#lib/ipc/bindings/Language.ts';
   import type { MarkColor } from '#lib/ipc/bindings/MarkColor.ts';
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
+  import type { NotificationPlace } from '#lib/ipc/bindings/NotificationPlace.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { Side } from '#lib/ipc/bindings/Side.ts';
   import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
@@ -49,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Select from './base/Select.svelte';
   import SettingsRow from './base/SettingsRow.svelte';
   import Checkbox from './base/Checkbox.svelte';
+  import Slider from './base/Slider.svelte';
   import Section from './base/Section.svelte';
   import Swatches from './base/Swatches.svelte';
 
@@ -69,7 +76,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.general',
       hint: 'settings.generalHint',
       icon: SlidersHorizontal,
-      settings: ['language', 'notation', 'autoBackup'],
+      settings: [
+        'language',
+        'notation',
+        'autoBackup',
+        'notificationsShown',
+        'notificationPlace',
+        'notificationSeconds',
+      ],
     },
     {
       id: 'appearance',
@@ -121,6 +135,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'take', label: 'settings.enterTake' },
     { value: 'moveOn', label: 'settings.enterMoveOn' },
   ];
+
+  /** Where a notification stands: line by line from the top, each from the left. */
+  const NOTIFICATION_PLACES: readonly { value: NotificationPlace; label: MessageKey }[] = [
+    { value: 'topLeft', label: 'settings.notificationTopLeft' },
+    { value: 'top', label: 'settings.notificationTop' },
+    { value: 'topRight', label: 'settings.notificationTopRight' },
+    { value: 'left', label: 'settings.notificationLeft' },
+    { value: 'centre', label: 'settings.notificationCentre' },
+    { value: 'right', label: 'settings.notificationRight' },
+    { value: 'bottomLeft', label: 'settings.notificationBottomLeft' },
+    { value: 'bottom', label: 'settings.notificationBottom' },
+    { value: 'bottomRight', label: 'settings.notificationBottomRight' },
+  ];
+
+  // How long a notification stands, on a slider: second by second, and one
+  // step beyond the most it stays until it is closed.
+  const UNTIL_CLOSED = NOTIFICATION_SECONDS.most + 1;
+  const TIME_RANGE = { least: NOTIFICATION_SECONDS.least, most: UNTIL_CLOSED, step: 1 };
+
+  function timeText(seconds: number): string {
+    return seconds === UNTIL_CLOSED
+      ? i18n.t('settings.notificationStays')
+      : i18n.t('settings.notificationSeconds', { count: seconds });
+  }
 
   /** The colours of the marks as fields, as a highlighter or as a frame. */
   function markOptions(part: MarkPart): { value: MarkColor; label: string; color: string }[] {
@@ -271,6 +309,68 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 () => settings.shown.autoBackup,
                 (autoBackup: boolean) => {
                   settings.show({ autoBackup });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
+      <Section key="notifications" title={i18n.t('settings.notificationSection')}>
+        <SettingsRow
+          label={i18n.t('settings.notifications')}
+          hint={i18n.t('settings.notificationsHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.show')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.notificationsShown,
+                (notificationsShown: boolean) => {
+                  settings.show({ notificationsShown });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('settings.side')}
+          hint={i18n.t('settings.notificationPlaceHint')}
+        >
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={settings.shown.notificationPlace}
+              disabled={!settings.shown.notificationsShown}
+              options={NOTIFICATION_PLACES.map((each) => ({
+                value: each.value,
+                label: i18n.t(each.label),
+              }))}
+              onchange={(notificationPlace: NotificationPlace) => {
+                settings.show({ notificationPlace });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('settings.notificationTime')}
+          hint={i18n.t('settings.notificationTimeHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Slider
+              {id}
+              labelledBy="{id}-label"
+              disabled={!settings.shown.notificationsShown}
+              range={TIME_RANGE}
+              text={timeText}
+              bind:value={
+                () => settings.shown.notificationSeconds ?? UNTIL_CLOSED,
+                (seconds: number) => {
+                  settings.show({
+                    notificationSeconds: seconds === UNTIL_CLOSED ? null : seconds,
+                  });
                 }
               }
             />

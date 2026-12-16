@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from './base/scroll-area.ts';
   import { type ComponentProps, tick, untrack } from 'svelte';
 
-  import { FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
+  import { APP_ACTIONS, FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
@@ -64,7 +64,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     stepSubject,
     withOthers,
   } from '#lib/draft/steps.ts';
-  import { announce } from './base/announce.ts';
   import {
     type FormSection,
     formSections,
@@ -215,6 +214,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
+  import { announce } from './base/announce.ts';
+  import { toast, type ToastMessage } from './base/toast.svelte.ts';
   import ChangedFileQuestion, { type ChangedFileAnswer } from './ChangedFileQuestion.svelte';
   import DeleteQuestion from './DeleteQuestion.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
@@ -779,6 +780,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     worksIn = undefined;
     asked = undefined;
     redrawn.clear();
+    told = undefined;
     schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
@@ -1584,11 +1586,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return goInHistory('redo', step);
   }
 
-  // What going back or on in the history sends, and what it then says.
+  // What going back or on in the history sends, what it then says, and the
+  // way that takes it back.
   const HISTORY = {
-    undo: { send: undoDraftChange, said: 'draft.undone' },
-    redo: { send: redoDraftChange, said: 'draft.redone' },
+    undo: { send: undoDraftChange, said: 'draft.undone', back: 'redo' },
+    redo: { send: redoDraftChange, said: 'draft.redone', back: 'undo' },
   } as const;
+
+  // What was just undone or done again, as the window tells it for a moment;
+  // none once another draft took the place of this one.
+  let told:
+    | { readonly message: ToastMessage; readonly step: number; readonly back: HistoryWay }
+    | undefined;
+
+  // The notice goes as soon as the draft no longer has the change where its
+  // button would take it back, as after a new change.
+  $effect(() => {
+    const now = draft;
+    if (told !== undefined && now?.[told.back].some((each) => each.id === told?.step) !== true) {
+      toast.dismiss(told.message);
+      told = undefined;
+    }
+  });
+
+  // Takes back what the notice told, by its button. No further notice then:
+  // whoever used it has decided, and one offering the opposite each time
+  // would never end. What was done is still said to assistive technology.
+  //
+  // The changes are named, not taken as the next ones: others may have been
+  // made since. One that went along with another already is passed over.
+  async function takeBack(way: HistoryWay, steps: readonly number[]): Promise<void> {
+    for (const step of steps) {
+      if (shownNow()?.draft[way].some((each) => each.id === step) === true) {
+        await goInHistory(way, step, false);
+      }
+    }
+  }
 
   // Goes one step back or on in the history of the draft, says what was
   // undone or done again, and brings it into view: a change out of sight
@@ -1605,8 +1638,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                             | heading                        |
   // | an occurrence that went again               | the section around it          |
   // | the standard or the tax law                 | the ribbon shows the choice    |
-  async function goInHistory(way: HistoryWay, chosen?: number): Promise<void> {
-    const { send, said } = HISTORY[way];
+  async function goInHistory(way: HistoryWay, chosen?: number, notifies = true): Promise<void> {
+    const { send, said, back } = HISTORY[way];
     let moved: MovedView | undefined;
     let fieldsBefore: readonly string[] = [];
     const took = await change(WHOLE_DRAFT, async (draftId) => {
@@ -1624,7 +1657,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
       step.place === null
         ? -1
         : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
-    announce(i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) }));
+    const text = i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) });
+    if (notifies) {
+      const message: ToastMessage = {
+        text,
+        action: {
+          label: i18n.t(back === 'undo' ? 'app.undo' : 'app.redo'),
+          icon: APP_ACTIONS[back].button?.icon,
+          run: () => {
+            void takeBack(back, [step.id, ...step.with]);
+          },
+        },
+      };
+      told = { message, step: step.id, back };
+      toast.tell(message);
+    } else {
+      announce(text);
+    }
     if (step.place !== null) {
       const there = await showField(placeKey(step.place.number, step.place.within));
       if (!there && !focusFieldAt(formPane, position)) {

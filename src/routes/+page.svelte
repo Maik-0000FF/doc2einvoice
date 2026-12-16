@@ -43,6 +43,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from '#lib/components/base/Menu.svelte';
   import { ORIGIN_MARKS } from '#lib/components/base/origin.ts';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
+  import { toast } from '#lib/components/base/toast.svelte.ts';
+  import ToastHost from '#lib/components/base/ToastHost.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
     draftRefusalMessage,
@@ -775,6 +777,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (shownTab !== noticedTab) {
       noticedTab = shownTab;
       dismissNotice();
+      toast.dismiss();
     }
   });
 
@@ -924,68 +927,78 @@ SPDX-License-Identifier: GPL-3.0-or-later
         tabs = moved(tabs, key, place);
       }}
     />
-    {#if startShown}
-      <StartPage
-        {states}
-        onaction={act}
-        recent={recentList}
-        error={startError ?? openError}
-        back={workspaceOpen ? openName : undefined}
-        onback={() => {
-          startAsked = false;
-        }}
-      />
-    {/if}
-    <!-- The tabs stay loaded under the start page and behind each other, so
+    <div class="window__work">
+      {#if startShown}
+        <StartPage
+          {states}
+          onaction={act}
+          recent={recentList}
+          error={startError ?? openError}
+          back={workspaceOpen ? openName : undefined}
+          onback={() => {
+            startAsked = false;
+          }}
+        />
+      {/if}
+      <!-- The tabs stay loaded under the start page and behind each other, so
          that each looks as it was left when it is shown again; while nothing
          is open, only the notes stand below. -->
-    <main
-      class="shell"
-      {@attach scrollArea('y')}
-      class:shell--notes={startShown}
-      class:shell--hidden={startShown && workspaceOpen}
-      tabindex="-1"
-      data-focus-target
-      bind:this={workspace}
-    >
-      {#if closeFailure !== undefined}
-        <Note tone="danger" size="body" role="alert">
-          {i18n.t('app.quitFailed', { detail: closeFailure })}
-        </Note>
-      {/if}
-      {#if openError !== undefined && !startShown}
-        <Note tone="danger" size="body" long role="alert">{openError}</Note>
-      {/if}
-      <div class="tabs">
-        {#each tabs.list as tab (tab.id)}
-          <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
-            {#if tab.kind === 'draft'}
-              <InvoiceDraft
-                bind:this={draftParts[tab.id]}
-                initial={tab.initial}
-                bind:pdfShown={tab.pdfShown}
-                bind:outlineRoom={tab.outlineRoom}
-                bind:showing={tab.showing}
-                bind:openName={tab.openName}
-                bind:unsaved={tab.unsaved}
-                bind:standard={tab.standard}
-                bind:status={tab.status}
-                bind:additions={tab.additions}
-                bind:taxLaw={tab.taxLaw}
-                covered={startShown || tab.id !== tabs.active}
-              />
-            {:else}
-              <InvoiceCheck
-                bind:this={checkParts[tab.id]}
-                id={tab.id}
-                initial={tab.initial}
-                bind:openName={tab.openName}
-              />
-            {/if}
-          </TabPanel>
-        {/each}
-      </div>
-    </main>
+      <main
+        class="shell"
+        {@attach scrollArea('y')}
+        class:shell--notes={startShown}
+        class:shell--hidden={startShown && workspaceOpen}
+        tabindex="-1"
+        data-focus-target
+        bind:this={workspace}
+      >
+        {#if closeFailure !== undefined}
+          <Note tone="danger" size="body" role="alert">
+            {i18n.t('app.quitFailed', { detail: closeFailure })}
+          </Note>
+        {/if}
+        {#if openError !== undefined && !startShown}
+          <Note tone="danger" size="body" long role="alert">{openError}</Note>
+        {/if}
+        <div class="tabs">
+          {#each tabs.list as tab (tab.id)}
+            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+              {#if tab.kind === 'draft'}
+                <InvoiceDraft
+                  bind:this={draftParts[tab.id]}
+                  initial={tab.initial}
+                  bind:pdfShown={tab.pdfShown}
+                  bind:outlineRoom={tab.outlineRoom}
+                  bind:showing={tab.showing}
+                  bind:openName={tab.openName}
+                  bind:unsaved={tab.unsaved}
+                  bind:standard={tab.standard}
+                  bind:status={tab.status}
+                  bind:additions={tab.additions}
+                  bind:taxLaw={tab.taxLaw}
+                  covered={startShown || tab.id !== tabs.active}
+                />
+              {:else}
+                <InvoiceCheck
+                  bind:this={checkParts[tab.id]}
+                  id={tab.id}
+                  initial={tab.initial}
+                  bind:openName={tab.openName}
+                />
+              {/if}
+            </TabPanel>
+          {/each}
+        </div>
+      </main>
+      <!-- What is told for a moment lies over the work, between the ribbon and
+         the status bar; it covers that part without taking any room. -->
+      <ToastHost
+        {say}
+        visible={settings.shown.notificationsShown}
+        place={settings.shown.notificationPlace}
+        seconds={settings.shown.notificationSeconds}
+      />
+    </div>
     <!-- The state of the draft seen: its problems as a menu for each source,
          the standard and tax law, that leads to each, or, where there are
          none, what becomes of it; then what is to say of the tax law. -->
@@ -1113,7 +1126,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-lg);
   }
 
-  .window > .shell {
+  /* Between the ribbon and the status bar: the start page, the work, and what
+     is told over them. */
+  .window__work {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .window__work > .shell {
     flex: 1;
     min-height: 0;
   }
@@ -1130,14 +1153,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* Below the start page the work holds only its notes, if any. */
-  .window > .shell--notes {
+  .window__work > .shell--notes {
     flex: none;
     padding-block: 0;
   }
 
   /* Under the start page, the work that is open is kept, but not shown. It
      stands after the rules above, and is as specific, so that it wins. */
-  .window > .shell--hidden {
+  .window__work > .shell--hidden {
     display: none;
   }
 </style>
