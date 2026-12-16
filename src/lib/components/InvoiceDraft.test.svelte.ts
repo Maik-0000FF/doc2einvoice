@@ -1364,6 +1364,19 @@ describe('InvoiceDraft and the scheme of a value', () => {
     );
   });
 
+  it('frames the choice of a scheme still lacking, until one is chosen', async () => {
+    await drawWith(ADDRESS);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    expect(choice.dataset['problem']).toBe('warning');
+    expect(choice.getAttribute('aria-invalid')).toBe('true');
+    await choose(choice, 'EM');
+    expect(schemeChoice()?.dataset['problem']).toBeUndefined();
+    expect(schemeChoice()?.hasAttribute('aria-invalid')).toBe(false);
+  });
+
   it('sends a scheme chosen at once with the value that stands there', async () => {
     await drawWith({
       ...ADDRESS,

@@ -108,8 +108,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type ProblemSource,
     problemsOf,
     type ProblemTarget,
+    schemeTone,
     type SourceProblems,
     sourceOf,
+    valueTone,
   } from '#lib/draft/problems.ts';
   import {
     adjustmentMessage,
@@ -2221,24 +2223,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return slot.problems.some(isMissingValue);
   }
 
-  // The tone of what a field says of its value, which its frame takes: a
-  // wrong value before a missing one, as it weighs more; none for a sound
-  // value.
-  //
-  // | The field                        | Tone    |
-  // | -------------------------------- | ------- |
-  // | sound                            | none    |
-  // | missing its value                | warning |
-  // | holding a wrong value            | danger  |
-  // | a wrong value and a missing one  | danger  |
-  function fieldTone(slot: DraftSlot): 'warning' | 'danger' | undefined {
-    const tones = [
-      ...(missingShown(slot) ? (['warning'] as const) : []),
-      ...fieldProblems(slot).map(problemTone),
-    ];
-    return tones.includes('danger') ? 'danger' : tones[0];
-  }
-
   // What the provisions of tax law ask for at a field, as its help says it:
   // that the value is required by which provisions (`draft.duty.byLaw`), said
   // once, and what will do instead, where anything does.
@@ -2422,6 +2406,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           value={schemeFor(slot)?.identifier ?? ''}
           options={schemes}
           disabled={!slot.settable}
+          problem={schemeTone(slot, schemeFor(slot))}
           hint={i18n.t('draft.scheme.hint')}
           onchange={(code: string) => {
             chooseScheme(slot, code);
@@ -2453,7 +2438,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
-      problem={fieldTone(slot)}
+      problem={valueTone(slot)}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
