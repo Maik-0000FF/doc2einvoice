@@ -55,6 +55,8 @@ const ALL_READY: AppActionStates = {
   close: READY,
   nextTab: READY,
   previousTab: READY,
+  undo: READY,
+  redo: READY,
   standardEn16931: READY,
   standardXRechnung: READY,
   settings: READY,

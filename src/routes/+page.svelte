@@ -121,6 +121,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
     togglePdf: () => void;
+    undo: () => Promise<void>;
+    redo: () => Promise<void>;
     chooseStandard: (profile: ProfileKind) => void;
     chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -446,6 +448,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
+  /** The button that undoes or does again: `step` is the change it would do, by name. */
+  function historyState(
+    step: string | undefined,
+    says: 'app.undoStep' | 'app.redoStep',
+  ): AppActionState {
+    return {
+      available: draftShowing && !startShown && step !== undefined,
+      running: false,
+      hint: step === undefined ? undefined : i18n.t(says, { step }),
+    };
+  }
+
   /** The button of a standard: on where the draft shown is written to it. */
   function standardState(profile: ProfileKind): AppActionState {
     return {
@@ -467,6 +481,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // A draft is saved where it is seen; a check holds nothing to save.
     save: { available: draftShowing && !startShown, running: false },
     saveAs: { available: draftShowing && !startShown, running: false },
+    // The hint names the change that is undone or done again next.
+    undo: historyState(activeDraft?.status?.undo, 'app.undoStep'),
+    redo: historyState(activeDraft?.status?.redo, 'app.redoStep'),
     // Every draft open is saved, whichever tab is shown, the start page too.
     saveAll: {
       available: tabs.list.some((tab) => tab.kind === 'draft'),
@@ -845,6 +862,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
         if (active !== undefined) {
           closeTab(active.id);
         }
+        return;
+      case 'undo':
+        void shownDraft()?.undo();
+        return;
+      case 'redo':
+        void shownDraft()?.redo();
         return;
       case 'standardEn16931':
         shownDraft()?.chooseStandard('en16931');

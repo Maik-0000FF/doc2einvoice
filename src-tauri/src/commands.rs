@@ -45,7 +45,7 @@ use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
 use crate::drafting::view::{
     DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
-    OpenElsewhereAnswer, SaveFailure, SaveOutcome, TaxLawChoiceView,
+    OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome, TaxLawChoiceView,
 };
 use crate::file;
 use crate::notices;
@@ -864,15 +864,42 @@ pub async fn restore_draft_value(
     change_draft(app, draft, term, within, Change::Restore).await
 }
 
-/// Adds a place to the draft named, empty, for the user to fill.
+/// Adds places to the draft named, empty, for the user to fill: one field,
+/// or those a group begins with, as one change.
 #[tauri::command]
-pub async fn add_draft_place(
-    app: AppHandle,
-    draft: u64,
-    term: u16,
-    within: Vec<GroupOccurrence>,
-) -> EditOutcome {
-    change_draft(app, draft, term, within, Change::Add).await
+pub async fn add_draft_places(app: AppHandle, draft: u64, places: Vec<PlaceAt>) -> EditOutcome {
+    let slots: Vec<Slot> = places.into_iter().map(Into::into).collect();
+    off_the_event_loop(
+        move || {
+            drafting::add_places(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &slots,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Undoes the last change of the draft named.
+#[tauri::command]
+pub async fn undo_draft_change(app: AppHandle, draft: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || drafting::undo_change(&app.state::<DraftSession>(), DocumentId::from_number(draft)),
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Does the change of the draft named that was undone last again.
+#[tauri::command]
+pub async fn redo_draft_change(app: AppHandle, draft: u64) -> EditOutcome {
+    off_the_event_loop(
+        move || drafting::redo_change(&app.state::<DraftSession>(), DocumentId::from_number(draft)),
+        EDIT_LOST,
+    )
+    .await
 }
 
 /// Discards the occurrence of a repeatable group of the draft named: the one

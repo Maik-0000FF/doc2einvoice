@@ -43,10 +43,11 @@ export interface RemovalNote {
  * | holds a value read, or one was read there | that it is kept: the field can be |
  * |                                           | added again and the value brought |
  * |                                           | back                              |
- * | the same, where its term cannot stand     | that it goes for good, as a       |
- * |                                           | warning: such a field is never    |
- * |                                           | added again                       |
- * | holds a value the user typed              | that the entry is lost            |
+ * | the same, where its term cannot stand     | that undoing alone restores it,   |
+ * |                                           | as a warning: such a field is     |
+ * |                                           | never added again                 |
+ * | holds a value the user typed              | that the entry goes with it, and  |
+ * |                                           | undoing restores it               |
  * | holds nothing and nothing was read        | that it is empty                  |
  */
 export function removalNotes(slot: DraftSlot, demanded: boolean): RemovalNote[] {

@@ -57,6 +57,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     searchedRows,
   } from '#lib/draft/outline.ts';
   import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
+  import { STEP_KEYS, stepSubject } from '#lib/draft/steps.ts';
+  import { announce } from './base/announce.ts';
   import {
     type FormSection,
     formSections,
@@ -168,6 +170,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+  import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
+  import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
@@ -183,14 +187,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { pageText } from '#lib/ipc/page-text.ts';
   import {
-    addDraftPlace,
+    addDraftPlaces,
     discardDraftOccurrence,
     type DraftPlace,
     removeDraftValue,
     restoreDraftValue,
     setDraftProfile,
     setDraftTaxLaw,
+    redoDraftChange,
     setDraftValue,
+    undoDraftChange,
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
@@ -214,6 +220,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
   import {
+    fieldMarks,
     fieldPosition,
     focusFieldAt,
     focusMarkedField,
@@ -765,6 +772,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taxLawChosen.forget();
     worksIn = undefined;
     asked = undefined;
+    redrawn.clear();
     schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
@@ -772,10 +780,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hasProblem: (slot: DraftSlot) =>
       slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
   });
-  // A field a problem of the status bar leads to, drawn whatever the
-  // filters say until it has the focus: from then on it stays as the field
-  // being edited does.
-  let problemChosen = $state<string>();
+  // A field led to, by a problem of the status bar or by undoing, drawn
+  // whatever the filters say until it has the focus: from then on it stays
+  // as the field being edited does.
+  let fieldChosen = $state<string>();
   // The places shown: those the filters keep, and the one being edited,
   // which stays until the focus leaves it, so that typing never loses it.
   const shownSlots = $derived(
@@ -784,7 +792,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : draft.slots.filter(
           (slot) =>
             keyOf(slot) === fieldFocused ||
-            keyOf(slot) === problemChosen ||
+            keyOf(slot) === fieldChosen ||
             keeps(slot, filter, filterContext),
         ),
   );
@@ -1535,30 +1543,133 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Adds the places of an entry of `additions` to the draft, in turn, and
-   * shows the field of the first with the focus in it (`reveal`).
-   *
-   * | While the places are added                | Done                              |
-   * | ----------------------------------------- | --------------------------------- |
-   * | the draft stays the one shown             | every place, then the focus       |
-   * | the draft is closed                       | no further place: the entry was   |
-   * |                                           | chosen for the draft before       |
+   * Adds the places of an entry of `additions` to the draft as one change,
+   * and shows the field of the first with the focus in it (`reveal`), unless
+   * the draft was closed meanwhile.
    */
   export async function add(places: Addition): Promise<void> {
     const addedTo = shown?.draft.id;
-    for (const place of places) {
-      if (addedTo === undefined || shown?.draft.id !== addedTo) {
-        return;
-      }
-      await change(placeKey(place.term, place.within), () =>
-        addDraftPlace({ draft: addedTo, term: place.term, within: place.within }),
-      );
-    }
     const [first] = places;
-    if (first === undefined || shown?.draft.id !== addedTo) {
+    if (first === undefined) {
       return;
     }
-    await reveal(placeKey(first.term, first.within));
+    const key = placeKey(first.term, first.within);
+    await change(key, (draftId) =>
+      addDraftPlaces(
+        draftId,
+        places.map((place) => ({ number: place.term, within: [...place.within] })),
+      ),
+    );
+    if (shown?.draft.id === addedTo) {
+      await reveal(key);
+    }
+  }
+
+  /** Undoes the last change of the draft and leads to what it concerned. */
+  export function undo(): Promise<void> {
+    return goInHistory('undo');
+  }
+
+  /** Does the change undone last again and leads to what it concerns. */
+  export function redo(): Promise<void> {
+    return goInHistory('redo');
+  }
+
+  // What going back or on in the history sends, and what it then says.
+  const HISTORY = {
+    undo: { send: undoDraftChange, said: 'draft.undone' },
+    redo: { send: redoDraftChange, said: 'draft.redone' },
+  } as const;
+
+  // Goes one step back or on in the history of the draft, says what was
+  // undone or done again, and brings it into view: a change out of sight
+  // would go unnoticed. Which change it was the core says: earlier changes
+  // may still be on their way when it is asked, so that what the draft shown
+  // names next may be another one by then, or none.
+  //
+  // | The change concerns                         | Shown                          |
+  // | ------------------------------------------- | ------------------------------ |
+  // | a field the form has now                    | the field, the focus in it,    |
+  // |                                             | also where a filter hides it   |
+  // | a field that went with it                   | the one now at its place       |
+  // | an occurrence that is there again           | its section, the focus on its  |
+  // |                                             | heading                        |
+  // | an occurrence that went again               | the section around it          |
+  // | the standard or the tax law                 | the ribbon shows the choice    |
+  async function goInHistory(way: keyof typeof HISTORY): Promise<void> {
+    const { send, said } = HISTORY[way];
+    let moved: MovedView | undefined;
+    let fieldsBefore: readonly string[] = [];
+    const took = await change(WHOLE_DRAFT, async (draftId) => {
+      const outcome = await send(draftId);
+      moved = outcome.kind === 'changed' ? outcome.moved : undefined;
+      fieldsBefore = fieldMarks(formPane);
+      return outcome;
+    });
+    if (!took || moved === undefined) {
+      return;
+    }
+    const { step, places } = moved;
+    forgetTyping(places.map((place) => placeKey(place.number, place.within)));
+    const position =
+      step.place === null
+        ? -1
+        : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
+    announce(i18n.t(said, { step: stepName(step) }));
+    if (step.place !== null) {
+      const there = await showField(placeKey(step.place.number, step.place.within));
+      if (!there && !focusFieldAt(formPane, position)) {
+        focusWindowPart();
+      }
+      return;
+    }
+    const section = sectionAlong(step.path);
+    if (section !== undefined && !(await showSection(section))) {
+      filter = NO_FILTER;
+      await tick();
+      await showSection(section);
+    }
+  }
+
+  // How often the typing in the field of a place was dropped, by its key: the
+  // field is drawn anew then, from the value of the core.
+  const redrawn = new SvelteMap<string, number>();
+
+  // Drops what is typed at places and not taken, with what was said of it, and
+  // a scheme chosen there and not sent: it was meant for a value that is
+  // another one now, and left standing would hide it.
+  function forgetTyping(keys: readonly string[]): void {
+    for (const key of keys) {
+      schemesChosen.delete(key);
+      redrawn.set(key, (redrawn.get(key) ?? 0) + 1);
+      if (shown !== undefined) {
+        shown = withoutProblem(shown, key);
+      }
+    }
+  }
+
+  // The section a change leads to: that of its innermost group the form has
+  // now; none for a change of the whole draft.
+  function sectionAlong(path: readonly GroupStep[]): FormSection | undefined {
+    const all = everySection(formSections(draft?.slots ?? []));
+    for (let length = path.length; length > 0; length -= 1) {
+      const key = pathKey(path.slice(0, length));
+      const found = all.find((section) => section.key === key);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return path.length === 0 ? undefined : all[0];
+  }
+
+  // A change of the draft by name, in the language shown.
+  function stepName(step: StepView): string {
+    return i18n.t(STEP_KEYS[step.kind], {
+      name: stepSubject(step, {
+        term: (identifier) => i18n.termName(identifier),
+        section: (each) => titleOf(each),
+      }),
+    });
   }
 
   // What the group of a section means and what it demands under the profile
@@ -1615,6 +1726,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             lawNotice: lawNotice(draft),
             lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
+            undo: draft.undo === null ? undefined : stepName(draft.undo),
+            redo: draft.redo === null ? undefined : stepName(draft.redo),
           };
   });
 
@@ -1655,10 +1768,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    */
   export async function showProblem(target: ProblemTarget): Promise<void> {
     if (target.kind === 'field') {
-      problemChosen = target.key;
-      await tick();
-      await reveal(target.key);
-      problemChosen = undefined;
+      await showField(target.key);
       return;
     }
     const problem = draft?.groupProblems[target.index];
@@ -1671,6 +1781,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       await tick();
       await showSection(section);
     }
+  }
+
+  // Shows a field with the focus in it, also where a filter hides it.
+  // Returns whether the draft shows such a field.
+  async function showField(key: string): Promise<boolean> {
+    fieldChosen = key;
+    await tick();
+    const found = await reveal(key);
+    fieldChosen = undefined;
+    return found;
   }
 
   // The section a problem of a group stands at.
@@ -2434,7 +2554,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 {#snippet textControl(slot: DraftSlot, id: string)}
-  {#key notationKey}
+  {#key `${notationKey} ${String(redrawn.get(keyOf(slot)) ?? 0)}`}
     <TextField
       {say}
       {id}

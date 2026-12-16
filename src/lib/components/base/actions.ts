@@ -96,9 +96,17 @@ export function keysOf(definition: ActionDefinition, say: Say, macOS: boolean): 
   );
 }
 
-/** The hint of a button: what it does, and the keys that do it as well (`keysOf`). */
-export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
-  const hint = definition.button === undefined ? '' : say(definition.button.hint);
+/**
+ * The hint of a button: what it does, and the keys that do it as well
+ * (`keysOf`). `hint` takes the place of the text of its button where what it
+ * does right now can be said better.
+ */
+export function hintOf(
+  definition: ActionDefinition,
+  say: Say,
+  macOS: boolean,
+  hint = definition.button === undefined ? '' : say(definition.button.hint),
+): string {
   const keys = keysOf(definition, say, macOS);
   return keys === undefined ? hint : say('action.hintWithKeys', { hint, keys });
 }

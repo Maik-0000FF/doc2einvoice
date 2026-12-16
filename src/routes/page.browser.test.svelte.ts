@@ -144,6 +144,8 @@ function draftOf(
     pages: [],
     pagesDrawable: true,
     unsaved,
+    undo: null,
+    redo: null,
     savedName,
     readOnly: false,
     taxLaw: {

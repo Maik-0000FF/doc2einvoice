@@ -12,7 +12,7 @@ import type { MenuEntry, MenuItem } from '#lib/components/base/menu.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
-import type { KeptPlace } from '#lib/ipc/bindings/KeptPlace.ts';
+import type { PlaceAt } from '#lib/ipc/bindings/PlaceAt.ts';
 import type { PlacedGroup } from '#lib/ipc/bindings/PlacedGroup.ts';
 import type { PlacedTerm } from '#lib/ipc/bindings/PlacedTerm.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
@@ -210,7 +210,7 @@ export function offerOf(
   path: readonly GroupStep[],
   slots: readonly DraftSlot[],
   profile: ProfileKind,
-  kept: readonly KeptPlace[] = [],
+  kept: readonly PlaceAt[] = [],
 ): Offer {
   return offersIn(slots, profile, kept)(path);
 }
@@ -223,7 +223,7 @@ export function offerOf(
 export function offersIn(
   slots: readonly DraftSlot[],
   profile: ProfileKind,
-  kept: readonly KeptPlace[] = [],
+  kept: readonly PlaceAt[] = [],
 ): (path: readonly GroupStep[]) => Offer {
   const held = heldBySection(slots);
   const drawn: Drawn = { profile, kept };
@@ -324,11 +324,11 @@ function heldBySection(slots: readonly DraftSlot[]): Map<string, HeldAt> {
 /** What an offer depends on beside the places shown: the profile, and the places kept. */
 interface Drawn {
   readonly profile: ProfileKind;
-  readonly kept: readonly KeptPlace[];
+  readonly kept: readonly PlaceAt[];
 }
 
 /** Whether the occurrences of a place begin with those named. */
-function standsWithin(place: KeptPlace, within: readonly GroupOccurrence[]): boolean {
+function standsWithin(place: PlaceAt, within: readonly GroupOccurrence[]): boolean {
   return within.every((occurrence, index) => {
     const named = place.within[index];
     return named?.group === occurrence.group && named.index === occurrence.index;

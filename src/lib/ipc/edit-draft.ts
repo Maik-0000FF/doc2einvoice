@@ -6,17 +6,20 @@ import { invoke } from '@tauri-apps/api/core';
 import type { EditOutcome } from './bindings/EditOutcome.ts';
 import type { EntryScheme } from './bindings/EntryScheme.ts';
 import type { GroupOccurrence } from './bindings/GroupOccurrence.ts';
+import type { PlaceAt } from './bindings/PlaceAt.ts';
 import type { ProfileKind } from './bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from './bindings/TaxLawChoiceView.ts';
 
 // Names of the commands as registered by the application core.
-export const ADD_DRAFT_PLACE_COMMAND = 'add_draft_place';
+export const ADD_DRAFT_PLACES_COMMAND = 'add_draft_places';
 export const DISCARD_DRAFT_OCCURRENCE_COMMAND = 'discard_draft_occurrence';
 export const SET_DRAFT_VALUE_COMMAND = 'set_draft_value';
 export const REMOVE_DRAFT_VALUE_COMMAND = 'remove_draft_value';
 export const RESTORE_DRAFT_VALUE_COMMAND = 'restore_draft_value';
 export const SET_DRAFT_PROFILE_COMMAND = 'set_draft_profile';
 export const SET_DRAFT_TAX_LAW_COMMAND = 'set_draft_tax_law';
+export const UNDO_DRAFT_CHANGE_COMMAND = 'undo_draft_change';
+export const REDO_DRAFT_CHANGE_COMMAND = 'redo_draft_change';
 
 /**
  * A place of a draft: the draft, the number of the business term and the
@@ -47,9 +50,22 @@ export function restoreDraftValue(place: DraftPlace): Promise<EditOutcome> {
   return invoke<EditOutcome>(RESTORE_DRAFT_VALUE_COMMAND, { ...place });
 }
 
-/** Adds a place to the draft, empty, for the user to fill. */
-export function addDraftPlace(place: DraftPlace): Promise<EditOutcome> {
-  return invoke<EditOutcome>(ADD_DRAFT_PLACE_COMMAND, { ...place });
+/**
+ * Adds places to the draft, empty, for the user to fill: one field, or those
+ * a group begins with, which are one change.
+ */
+export function addDraftPlaces(draft: number, places: readonly PlaceAt[]): Promise<EditOutcome> {
+  return invoke<EditOutcome>(ADD_DRAFT_PLACES_COMMAND, { draft, places });
+}
+
+/** Undoes the last change of the draft. */
+export function undoDraftChange(draft: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(UNDO_DRAFT_CHANGE_COMMAND, { draft });
+}
+
+/** Does the change of the draft that was undone last again. */
+export function redoDraftChange(draft: number): Promise<EditOutcome> {
+  return invoke<EditOutcome>(REDO_DRAFT_CHANGE_COMMAND, { draft });
 }
 
 /**

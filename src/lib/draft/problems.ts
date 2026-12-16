@@ -175,6 +175,9 @@ export interface DraftStatus {
   readonly lawToMend: boolean;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */
   readonly conversion: ConversionKind;
+  /** The change undone next and the one done again next, by name; none where there is none. */
+  readonly undo: string | undefined;
+  readonly redo: string | undefined;
 }
 
 /**
