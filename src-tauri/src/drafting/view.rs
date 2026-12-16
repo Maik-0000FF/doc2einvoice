@@ -319,17 +319,18 @@ struct ValuedDemands {
 impl ValuedDemands {
     fn of(held: &Held, offered: &[Slot]) -> Self {
         let entries = &held.draft.entries;
-        let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
-        let mut staying = demanded_once_cleared(entries, held.profile);
+        let added: Vec<&Slot> = held.added.iter().collect();
+        let by_law = demanded_by_law_once_cleared(entries, &added, held.tax_law);
+        let mut staying = demanded_once_cleared(entries, &added, held.profile);
         staying.extend(by_law.keys().cloned());
-        let by_conversion = asked_by_the_conversion_once_cleared(entries);
+        let by_conversion = asked_by_the_conversion_once_cleared(entries, &added);
         staying.extend(by_conversion.iter().cloned());
         staying.extend(
             given_places(entries)
                 .into_iter()
                 .filter(|place| offered.contains(place)),
         );
-        let mut required = demanded_while_its_group_stands(entries, held.profile);
+        let mut required = demanded_while_its_group_stands(entries, &added, held.profile);
         required.extend(by_law.keys().cloned());
         required.extend(by_conversion);
         Self {
@@ -430,6 +431,10 @@ impl Asked {
                 .retain(|kind| *kind != ProblemKindView::Missing);
             lacking(slot, ProblemKindView::MissingByLaw);
         }
+        // Added where another value would do, a place goes again as it came.
+        for place in judged.replaceable() {
+            slot_at(slots, place.term, &place.within).removal = RemovalKind::Deletes;
+        }
     }
 }
 
@@ -505,6 +510,7 @@ impl InvoiceDraft {
             Converted::Failed => {}
         }
         asked.mark(judged, &mut slots);
+        group_problems.retain(|problem: &GroupProblem| !said_at_its_places(problem, &slots));
         let conversion = judged.kind();
         // What is set aside for a place alone does not show it.
         slots.retain(|_, slot| slot.is_shown());
@@ -662,6 +668,37 @@ impl StepView {
             Did::TaxLaw => whole(StepKind::TaxLaw, Vec::new()),
         }
     }
+}
+
+/// Whether the lack of a group is said already at the places of one that is
+/// there and still empty: the conversion sees only what holds a value, and
+/// names a group as missing that the user has just added. It is left out
+/// only where a place in it names a problem, so that no draft is locked
+/// without a reason shown.
+///
+/// | Problem of the conversion                        | Places of the draft           | Said |
+/// |--------------------------------------------------|-------------------------------|------|
+/// | no invoice line                                  | a line added, its fields      | yes  |
+/// |                                                  | missing                       |      |
+/// | no invoice line                                  | none in a line, or none that  | no   |
+/// |                                                  | names a problem               |      |
+/// | the second line is missing before the third      | the second line added, its    | yes  |
+/// |                                                  | fields missing                |      |
+/// | the same                                         | a problem in the third alone  | no   |
+fn said_at_its_places(problem: &GroupProblem, slots: &BTreeMap<Slot, DraftSlot>) -> bool {
+    let within: Vec<Occurrence> = problem
+        .within
+        .iter()
+        .map(|place| place.occurrence.into())
+        .collect();
+    slots.iter().any(|(slot, shown)| {
+        !shown.problems.is_empty()
+            && slot.within.starts_with(&within)
+            && shown
+                .path
+                .iter()
+                .any(|step| step.group_identifier == problem.group_identifier)
+    })
 }
 
 /// The groups of the draft that can be discarded, in their order. Whether one
@@ -2199,6 +2236,7 @@ impl PageNotes {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::io;
 
     use doc2einvoice_model::{
@@ -2209,7 +2247,7 @@ mod tests {
         ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence, Origin,
         PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS, UNIT_CODES,
         VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt, code_list,
-        example_of, scheme_of,
+        example_of, repeatable_groups, scheme_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -2217,14 +2255,15 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, Asked, CalculationView, ConversionKind, DataTypeKind,
         DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
-        FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KnownTerm,
-        LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt, ProblemKindView,
-        RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, common_path, path_of,
+        FoundInView, GroupOccurrence, GroupPlace, GroupProblem, GroupStep, HintView, InvoiceDraft,
+        KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt,
+        ProblemKindView, RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes,
+        common_path, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
     use crate::drafting::conversion::{self, Converted, Judged};
-    use crate::drafting::edit::{EditError, GroupAt, Slot};
+    use crate::drafting::edit::{Change, EditError, GroupAt, Slot, apply, discard};
     use crate::drafting::legal::{Detected, OFFERED, TaxLawChoice, law_check, legal_places};
     use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
@@ -2630,6 +2669,7 @@ mod tests {
         let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")];
         let lacking: Vec<u16> = legal_places(
             &entries,
+            &[],
             law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
         )
         .iter()
@@ -3601,6 +3641,275 @@ mod tests {
         // Removed empty, it is not added any more and still lacks its value.
         added.added.clear();
         assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, false, 1)]);
+    }
+
+    // The table of said_at_its_places, row by row, and what the places say.
+    #[test]
+    fn the_lack_of_a_line_is_said_at_the_empty_line_where_there_is_one() {
+        let line = |index: usize| at(bg::LINE, index);
+        let lines = |view: &InvoiceDraft| {
+            view.group_problems
+                .iter()
+                .filter(|problem| problem.group_identifier == "BG-25")
+                .count()
+        };
+        let missing = |view: &InvoiceDraft, index: usize| -> Vec<u16> {
+            view.slots
+                .iter()
+                .filter(|slot| {
+                    slot.problems.contains(&ProblemKindView::Missing)
+                        && slot
+                            .within
+                            .iter()
+                            .any(|place| place.occurrence.index == index)
+                })
+                .map(|slot| slot.number)
+                .collect()
+        };
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+
+        // No line at all, then one added.
+        let mut first = held(Vec::new());
+        assert_eq!(lines(&judged(&first)), 1);
+        first.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(0)],
+        });
+        let view = judged(&first);
+        assert_eq!(lines(&view), 0);
+        assert!(missing(&view, 0).contains(&bt::ITEM_NAME));
+        // What the line demands stays with it: the line goes as a whole.
+        assert!(
+            view.slots
+                .iter()
+                .filter(|slot| missing(&view, 0).contains(&slot.number) && !slot.within.is_empty())
+                .all(|slot| slot.removal == RemovalKind::Stays)
+        );
+        let group = GroupPlace::from(GroupAt {
+            group: bg::LINE,
+            within: vec![line(0)],
+        });
+        // The only line stays; beside another it goes whole.
+        assert!(!view.discardable.contains(&group));
+        let mut second = held(vec![entry(bt::ITEM_NAME, &[line(0)], "First")]);
+        second.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(1)],
+        });
+        let group = GroupPlace::from(GroupAt {
+            group: bg::LINE,
+            within: vec![line(1)],
+        });
+        assert!(judged(&second).discardable.contains(&group));
+
+        // A gap between two lines, then the second one added.
+        let mut gap = held(vec![
+            entry(bt::ITEM_NAME, &[line(0)], "First"),
+            entry(bt::ITEM_NAME, &[line(2)], "Third"),
+        ]);
+        assert_eq!(lines(&judged(&gap)), 1);
+        gap.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(1)],
+        });
+        let view = judged(&gap);
+        assert_eq!(lines(&view), 0);
+        assert!(missing(&view, 1).contains(&bt::ITEM_NAME));
+    }
+
+    /// Where a rule takes one of several values, the field the user added is
+    /// the one that lacks, by the profile and the tax law alike; and it can be
+    /// deleted again, the field shown before coming back.
+    #[test]
+    fn a_field_added_where_another_would_do_lacks_alone_and_goes_again() {
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let numbers = [
+            bt::SELLER_IDENTIFIER,
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+            bt::SELLER_VAT_IDENTIFIER,
+            bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+        ];
+        let lacking = |view: &InvoiceDraft| -> Vec<(u16, RemovalKind)> {
+            view.slots
+                .iter()
+                .filter(|slot| numbers.contains(&slot.number) && !slot.problems.is_empty())
+                .map(|slot| (slot.number, slot.removal))
+                .collect()
+        };
+        let add = |held: &mut Held, term: u16| {
+            held.added.insert(Slot {
+                term,
+                within: Vec::new(),
+            });
+        };
+        let vat = (bt::SELLER_VAT_IDENTIFIER, RemovalKind::Stays);
+
+        // Nothing of the seller given: any of its numbers would do.
+        for term in [
+            bt::SELLER_IDENTIFIER,
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+        ] {
+            let mut none = held(vec![entry(bt::SELLER_NAME, &[], "Seller")]);
+            assert_eq!(lacking(&judged(&none)), [vat]);
+            add(&mut none, term);
+            assert_eq!(lacking(&judged(&none)), [(term, RemovalKind::Deletes)]);
+            none.added.clear();
+            assert_eq!(lacking(&judged(&none)), [vat]);
+        }
+
+        // German law takes the VAT identifier or the tax number.
+        let mut german = held(vec![
+            entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+            entry(bt::SELLER_IDENTIFIER, &[], "4711"),
+            entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S"),
+        ]);
+        assert_eq!(lacking(&judged(&german)), [vat]);
+        let tax = bt::SELLER_TAX_REGISTRATION_IDENTIFIER;
+        add(&mut german, tax);
+        assert_eq!(lacking(&judged(&german)), [(tax, RemovalKind::Deletes)]);
+
+        // So it is where another rule asks for the VAT identifier already:
+        // the one added goes again, and that stays.
+        let rated = entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S");
+        for (country, rated) in [("DE", None), ("DE", Some(&rated)), ("FR", Some(&rated))] {
+            for term in [
+                bt::SELLER_IDENTIFIER,
+                bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+                tax,
+            ] {
+                let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], country)];
+                entries.extend(rated.cloned());
+                let mut seller = held(entries);
+                add(&mut seller, term);
+                let found = lacking(&judged(&seller));
+                assert!(
+                    found.contains(&(term, RemovalKind::Deletes)),
+                    "{term} in {country}: {found:?}"
+                );
+                seller.added.clear();
+                assert_eq!(lacking(&judged(&seller)), [vat]);
+            }
+        }
+
+        // The end of a period alone in it: without it the period goes, so it
+        // is deleted as a group.
+        let mut period = held(Vec::new());
+        add(&mut period, bt::INVOICING_PERIOD_END_DATE);
+        let end = judged(&period)
+            .slots
+            .into_iter()
+            .find(|slot| slot.number == bt::INVOICING_PERIOD_END_DATE);
+        assert_eq!(end.map(|slot| slot.removal), Some(RemovalKind::Stays));
+
+        // A field of a line added stays: no other takes its place.
+        let mut line = held(vec![entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "First")]);
+        for term in [bt::ITEM_NAME, bt::INVOICED_QUANTITY] {
+            line.added.insert(Slot {
+                term,
+                within: vec![at(bg::LINE, 1)],
+            });
+        }
+        assert!(
+            judged(&line)
+                .slots
+                .iter()
+                .filter(|slot| slot.added)
+                .all(|slot| slot.removal == RemovalKind::Stays)
+        );
+    }
+
+    /// Every field of the standard added by mistake can go again, by itself or
+    /// with a group it stands in, whatever the draft lacks; but for those of
+    /// the only line and the only row of the VAT breakdown, which every
+    /// invoice needs, and those the form shows anyway.
+    #[test]
+    fn whatever_is_added_can_be_deleted_again() {
+        let country = |code: &str| entry(bt::SELLER_COUNTRY_CODE, &[], code);
+        let rated = entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S");
+        let drafts = [
+            vec![],
+            vec![country("DE")],
+            vec![country("DE"), rated.clone()],
+            vec![country("FR"), rated],
+        ];
+        for profile in [Profile::En16931, Profile::XRechnung] {
+            for entries in &drafts {
+                let mut draft = held(entries.clone());
+                draft.profile = profile;
+                let judged = |held: &Held| {
+                    InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held))
+                };
+                let before = judged(&draft);
+                for term in TERMS {
+                    let within: Vec<Occurrence> = repeatable_groups(term.group)
+                        .into_iter()
+                        .map(|group| at(group, 0))
+                        .collect();
+                    let needed = within.first().is_some_and(|first| {
+                        first.group == bg::LINE || first.group == bg::VAT_BREAKDOWN
+                    });
+                    let shown = before.slots.iter().any(|slot| {
+                        slot.number == term.number && slot.within.len() == within.len()
+                    });
+                    if needed || shown {
+                        continue;
+                    }
+                    draft.added = BTreeSet::from([Slot {
+                        term: term.number,
+                        within: within.clone(),
+                    }]);
+                    let view = judged(&draft);
+                    let alone = view.slots.iter().any(|slot| {
+                        slot.number == term.number && slot.removal == RemovalKind::Deletes
+                    });
+                    let with_group = view
+                        .discardable
+                        .iter()
+                        .any(|group| GroupAt::from(group.clone()).holds(term.number, &within));
+                    assert!(
+                        alone || with_group,
+                        "{} under {profile:?} beside {entries:?}",
+                        term.number
+                    );
+                }
+            }
+        }
+    }
+
+    /// A group read and emptied by the user still stands, and goes whole.
+    #[test]
+    fn a_group_read_and_emptied_lacks_what_it_demands_and_can_be_discarded() {
+        let mut emptied = held(vec![entry(bt::PAYEE_NAME, &[], "Read")]);
+        let name = Slot {
+            term: bt::PAYEE_NAME,
+            within: Vec::new(),
+        };
+        let cleared = Change::Set {
+            text: String::new(),
+            scheme: None,
+        };
+        assert_eq!(apply(&mut emptied, &name, cleared), Ok(()));
+        let payee = GroupAt {
+            group: bg::PAYEE,
+            within: Vec::new(),
+        };
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let lacks = |view: &InvoiceDraft| {
+            view.slots
+                .iter()
+                .any(|slot| slot.number == bt::PAYEE_NAME && !slot.problems.is_empty())
+        };
+        let view = judged(&emptied);
+        assert!(lacks(&view));
+        assert!(view.discardable.contains(&GroupPlace::from(payee.clone())));
+
+        assert_eq!(discard(&mut emptied, &payee), Ok(()));
+        let view = judged(&emptied);
+        assert!(!lacks(&view));
+        assert!(view.kept.iter().any(|place| place.number == bt::PAYEE_NAME));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 //! What the conversion makes is judged here as well, against what the profile
 //! and the tax law demand ([`Judged`]): an invoice is released nowhere else.
 
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use doc2einvoice_model::{
@@ -19,7 +20,9 @@ use doc2einvoice_model::{
 };
 use doc2einvoice_validation::Profile;
 
-use super::demands::demanded_places;
+use super::demands::{
+    alternatives, asked_by_the_conversion_beside, demanded_places_beside, given_places,
+};
 use super::edit::Slot;
 use super::legal::{Detected, LawCheck, LegalPlace, detected, law_check, legal_places};
 use super::session::Held;
@@ -87,6 +90,7 @@ fn convert(draft: &Draft, profile: Profile) -> Converted {
 /// |--------------|------------------------------|--------------------------|----------------------------|-------------------------------|
 /// | an invoice   | nothing                      | nothing                  | complete                   | the invoice                   |
 /// | an invoice   | a place                      | anything                 | incomplete: it is none of its profile yet, though the conversion made one | none |
+/// | an invoice   | a place of a group added and still empty, such as a further line | anything | incomplete: the group is never left out without a word | none |
 /// | an invoice   | nothing                      | a place                  | incomplete: it lacks what tax law demands, though it conforms to its profile | none |
 /// | an invoice   | nothing                      | nothing: the law is switched off, or that of the country is not held | complete | the invoice |
 /// | problems     | anything                     | anything                 | incomplete: no country, a country that is no code, and VAT identifiers that differ end here, as the standard demands the seller's country as a code | none |
@@ -95,11 +99,15 @@ fn convert(draft: &Draft, profile: Profile) -> Converted {
 pub struct Judged {
     /// What the conversion made of the draft.
     converted: Converted,
-    /// What the rules of the profile demand and the draft lacks.
+    /// What the rules of the profile demand and the draft lacks, with what the
+    /// conversion alone asks for in a group added that is still empty.
     by_rules: Vec<Slot>,
     /// What the tax law checked demands and the draft lacks, each with its
     /// provisions.
     by_law: Vec<LegalPlace>,
+    /// Of these, the places the user added and may delete again
+    /// ([`replaceable`]).
+    replaceable: BTreeSet<Slot>,
     /// The country the draft most likely owes its tax law to.
     found: Detected,
     /// Whether the tax law of a country is checked, and if not, why.
@@ -116,6 +124,62 @@ pub fn judge(held: &Held) -> Judged {
     judged_as(held, convert(&held.draft, held.profile))
 }
 
+/// What the rules of the profile demand and the draft lacks, with what the
+/// conversion alone asks for in the groups of the places `added`.
+fn lacking_by_rules(held: &Held, added: &[&Slot]) -> Vec<Slot> {
+    let entries = &held.draft.entries;
+    let mut lacking = demanded_places_beside(entries, added, held.profile);
+    lacking.extend(asked_by_the_conversion_beside(entries, added));
+    lacking.sort();
+    lacking.dedup();
+    lacking
+}
+
+/// The empty places the user added that lack a value only because they were
+/// added: a rule takes one of several, and without the place asks for
+/// another, whether that one is marked already or not. Such a place can be
+/// deleted, as the form does not lose what is demanded with it.
+///
+/// | Added, empty                                     | Deleted, demanded is         | Replaceable |
+/// |--------------------------------------------------|------------------------------|-------------|
+/// | the seller's identifier, no other of the seller  | the seller's VAT identifier  | yes         |
+/// | given                                            |                              |             |
+/// | the same, another rule asking for that already   | the same                     | yes         |
+/// | the tax number, a tax law taking either          | the same                     | yes         |
+/// | the name of a line beside its other fields       | the name again               | no          |
+/// | the end of a period, alone in it                 | nothing: the period goes,    | no          |
+/// |                                                  | which is deleted as a group  |             |
+fn replaceable(
+    held: &Held,
+    check: LawCheck,
+    by_rules: &[Slot],
+    by_law: &[LegalPlace],
+) -> BTreeSet<Slot> {
+    let entries = &held.draft.entries;
+    let given = given_places(entries);
+    let by_law: Vec<&Slot> = by_law.iter().map(|place| &place.slot).collect();
+    held.added
+        .iter()
+        .filter(|place| !given.contains(place))
+        .filter(|place| by_rules.contains(place) || by_law.contains(place))
+        .filter(|place| {
+            let alike = alternatives(place.term, held.profile);
+            if alike.is_empty() {
+                return false;
+            }
+            let others: Vec<&Slot> = held.added.iter().filter(|slot| slot != place).collect();
+            let mut without = lacking_by_rules(held, &others);
+            let legal = legal_places(entries, &others, check);
+            without.extend(legal.into_iter().map(|legal| legal.slot));
+            !without.contains(place)
+                && without
+                    .iter()
+                    .any(|slot| alike.contains(&slot.term) && slot.within == place.within)
+        })
+        .cloned()
+        .collect()
+}
+
 /// Judges the draft held as if the conversion had made `converted` of it.
 fn judged_as(held: &Held, converted: Converted) -> Judged {
     let entries = &held.draft.entries;
@@ -126,10 +190,15 @@ fn judged_as(held: &Held, converted: Converted) -> Judged {
         Converted::Problems(problems) => recalculate(&held.draft, problems),
         Converted::Failed => Vec::new(),
     };
+    let added: Vec<&Slot> = held.added.iter().collect();
+    let by_rules = lacking_by_rules(held, &added);
+    let by_law = legal_places(entries, &added, check);
+    let replaceable = replaceable(held, check, &by_rules, &by_law);
     Judged {
         converted,
-        by_rules: demanded_places(entries, held.profile),
-        by_law: legal_places(entries, check),
+        by_rules,
+        by_law,
+        replaceable,
         found,
         check,
         differences,
@@ -179,6 +248,11 @@ impl Judged {
         &self.by_law
     }
 
+    /// The places that lack a value and can be deleted all the same.
+    pub(super) const fn replaceable(&self) -> &BTreeSet<Slot> {
+        &self.replaceable
+    }
+
     /// The country the draft most likely owes its tax law to.
     pub(super) const fn found(&self) -> &Detected {
         &self.found
@@ -201,6 +275,7 @@ impl Judged {
             converted,
             by_rules,
             by_law,
+            replaceable: BTreeSet::new(),
             found: Detected::Nothing,
             check: LawCheck::NoCountry,
             differences: Vec::new(),
@@ -372,6 +447,47 @@ mod tests {
                 "{judged:?}"
             );
         }
+    }
+
+    /// A group just added stands though all its places are empty: it is never
+    /// left out of the invoice without a word. Once it is gone, or filled,
+    /// the draft becomes an invoice again.
+    #[test]
+    fn an_empty_line_added_keeps_the_draft_from_becoming_an_invoice() {
+        let mut held = held(least(), TaxLawChoice::Unchecked);
+        assert!(judge(&held).invoice().is_some());
+        let place = |term: u16| Slot {
+            term,
+            within: vec![Occurrence {
+                group: bg::LINE,
+                index: 1,
+            }],
+        };
+        held.added.insert(place(bt::ITEM_NAME));
+        let judged = judge(&held);
+        assert_eq!(judged.kind(), ConversionKind::Incomplete);
+        assert!(judged.by_rules().contains(&place(bt::ITEM_NAME)));
+        assert!(judged.by_rules().contains(&place(bt::INVOICED_QUANTITY)));
+        held.added.clear();
+        assert!(judge(&held).invoice().is_some());
+
+        // A field nothing demands stays without a problem.
+        held.added.insert(Slot {
+            term: bt::BUYER_REFERENCE,
+            within: Vec::new(),
+        });
+        assert!(judge(&held).invoice().is_some());
+
+        // A note added is asked for its text, which no rule demands.
+        let text = Slot {
+            term: bt::INVOICE_NOTE,
+            within: vec![Occurrence {
+                group: bg::NOTE,
+                index: 0,
+            }],
+        };
+        held.added.insert(text.clone());
+        assert_eq!(judge(&held).by_rules(), [text]);
     }
 
     #[test]
