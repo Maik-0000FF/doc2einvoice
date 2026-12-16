@@ -52,11 +52,10 @@ export interface MenuHeading {
 }
 
 /**
- * What a submenu holds: entries, and the lines and names between them. A
- * submenu within a submenu is not drawn; it may be added to this type later
- * without changing what a submenu is.
+ * What a submenu holds: entries, the lines and names between them, and
+ * submenus of its own, such as the fields of one line among the lines.
  */
-export type SubmenuEntry<Id> = MenuItem<Id> | MenuSeparator | MenuHeading;
+export type SubmenuEntry<Id> = MenuItem<Id> | MenuSeparator | MenuHeading | MenuSubmenu<Id>;
 
 /** An entry that opens a menu of its own beside it, such as the fields of a section. */
 export interface MenuSubmenu<Id> {
@@ -75,6 +74,18 @@ export type MenuEntry<Id> =
   /** Entries that belong together under a name, such as the choices of one setting. */
   | { readonly kind: 'group'; readonly label: string; readonly items: readonly MenuItem<Id>[] }
   | MenuSubmenu<Id>;
+
+/**
+ * The entries of a menu, or how they are put together: a menu of many is
+ * asked for them only as it opens, and again while it is open and what they
+ * depend on changes.
+ */
+export type MenuSource<Id> = readonly MenuEntry<Id>[] | (() => readonly MenuEntry<Id>[]);
+
+/** The entries a menu is given, put together where they are not yet. */
+export function entriesOf<Id>(source: MenuSource<Id>): readonly MenuEntry<Id>[] {
+  return typeof source === 'function' ? source() : source;
+}
 
 /** An entry the keys stop at in a menu: one to choose, or one that opens a submenu. */
 export type MenuRow<Id> = MenuItem<Id> | MenuSubmenu<Id>;
@@ -101,10 +112,11 @@ export function itemsOf<Id>(
 }
 
 /**
- * The entries the keys stop at in a menu, in their order: those to choose,
- * those of groups, and those that open a submenu, not what is in it.
+ * The entries the keys stop at in a menu or a submenu, in their order: those
+ * to choose, those of groups, and those that open a submenu, not what is in
+ * it.
  */
-export function rowsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuRow<Id>[] {
+export function rowsOf<Id>(entries: readonly (MenuEntry<Id> | SubmenuEntry<Id>)[]): MenuRow<Id>[] {
   return entries.flatMap((entry): MenuRow<Id>[] => {
     switch (entry.kind) {
       case 'item':
@@ -131,6 +143,19 @@ export function mapEntries<From, To>(
     id: to(each.id),
     takes: each.takes?.map(to),
   });
+  const submenu = (each: MenuSubmenu<From>): MenuSubmenu<To> => ({
+    ...each,
+    items: each.items.map((inner): SubmenuEntry<To> => {
+      switch (inner.kind) {
+        case 'item':
+          return item(inner);
+        case 'submenu':
+          return submenu(inner);
+        default:
+          return inner;
+      }
+    }),
+  });
   return entries.map((entry): MenuEntry<To> => {
     switch (entry.kind) {
       case 'item':
@@ -138,10 +163,7 @@ export function mapEntries<From, To>(
       case 'group':
         return { ...entry, items: entry.items.map(item) };
       case 'submenu':
-        return {
-          ...entry,
-          items: entry.items.map((each) => (each.kind === 'item' ? item(each) : each)),
-        };
+        return submenu(entry);
       default:
         return entry;
     }
@@ -206,7 +228,7 @@ export type MenuOutcome =
  * |        | elsewhere                |                                            |
  * | in a   | ArrowLeft, Escape        | back: the submenu closes, focus on its     |
  * | submenu|                          | entry                                      |
- * | in a   | Tab                      | close, both menus, the focus moves on      |
+ * | in a   | Tab                      | close, all menus, the focus moves on       |
  * | submenu|                          |                                            |
  * | in a   | any other                | as in the menu, among its own entries      |
  * | submenu|                          |                                            |
@@ -234,7 +256,8 @@ export function menuKey(
     if (key === KEY.ArrowLeft || key === KEY.Escape) {
       return { kind: 'back' };
     }
-  } else if (
+  }
+  if (
     items[at]?.opens === true &&
     (key === KEY.ArrowRight || key === KEY.Enter || key === KEY.Space)
   ) {

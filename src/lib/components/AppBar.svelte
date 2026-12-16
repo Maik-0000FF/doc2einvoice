@@ -199,7 +199,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
-    return menus[menu].entries.length > 0;
+    const { entries } = menus[menu];
+    return typeof entries === 'function' || entries.length > 0;
   }
 
   // Opens a menu of the ribbon by its key: its tab is chosen first, since a

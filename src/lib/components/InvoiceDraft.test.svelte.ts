@@ -1604,7 +1604,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     added: true,
   };
 
-  let offered: readonly MenuEntry<Addition>[] = [];
+  let offered: (() => readonly MenuEntry<Addition>[]) | undefined;
 
   function mountDraft(): void {
     prepare({
@@ -1613,7 +1613,7 @@ describe('InvoiceDraft and what can be added to it', () => {
         get additions() {
           return offered;
         },
-        set additions(entries: readonly MenuEntry<Addition>[]) {
+        set additions(entries: (() => readonly MenuEntry<Addition>[]) | undefined) {
           offered = entries;
         },
       },
@@ -1621,9 +1621,16 @@ describe('InvoiceDraft and what can be added to it', () => {
     flushSync();
   }
 
-  /** The names of what is offered: the section first, then its entries. */
+  /** The names of what is offered, the menu put together as it opens. */
   function labels(): string[] {
-    return offered.flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]));
+    return (offered?.() ?? []).flatMap((entry) =>
+      entry.kind === 'separator' ? [] : [entry.label],
+    );
+  }
+  /** The names of the fields in the first submenu of that name. */
+  function fieldsIn(name: string): string[] {
+    const found = offered?.().find((entry) => entry.kind === 'submenu' && entry.label === name);
+    return itemsOf(found === undefined ? [] : [found]).map((item) => item.label);
   }
 
   function sellerHeading(): HTMLButtonElement | undefined {
@@ -1632,23 +1639,23 @@ describe('InvoiceDraft and what can be added to it', () => {
     );
   }
 
-  it('offers what the invoice lacks, then what the group worked in last lacks', async () => {
+  it('offers the whole invoice, the group worked in last on top', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
-    expect(offered).toEqual([]);
+    expect(offered).toBeUndefined();
 
     await readNext();
     expect(labels()[0]).toBe('Invoice');
-    expect(labels()).not.toContain('Invoice number');
-    expect(labels()).not.toContain('Seller');
+    expect(labels()).toContain('Seller');
+    expect(fieldsIn('Invoice')).not.toContain('Invoice number');
 
     fieldOf('BT-27')?.focus();
     flushSync();
     outside.focus();
     flushSync();
-    expect(labels()[0]).toBe('Seller');
-    expect(labels()).toContain('Seller trading name');
-    expect(labels()).not.toContain('Seller name');
+    expect(labels().slice(0, 3)).toEqual(['Recently edited', 'Seller', 'Invoice']);
+    expect(fieldsIn('Seller')).toContain('Seller trading name');
+    expect(fieldsIn('Seller')).not.toContain('Seller name (required)');
   });
 
   it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
@@ -1682,11 +1689,11 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(marked()).toEqual([]);
 
     press(contentOf('Seller'));
-    expect(labels()[0]).toBe('Seller');
+    expect(labels()[1]).toBe('Seller');
     expect(marked()).toEqual(['Seller']);
 
     press(contentOf('Seller postal address'));
-    expect(labels()[0]).toBe('Seller postal address');
+    expect(labels()[1]).toBe('Seller postal address');
     expect(marked()).toEqual(['Seller postal address']);
   });
 

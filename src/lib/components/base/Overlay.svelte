@@ -307,6 +307,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .overlay--menu {
     z-index: var(--layer-menu);
     min-width: var(--menu-min-width);
+    /* Set by a menu of several levels (Menu.svelte), none else. */
+    max-width: var(--menu-list-width, none);
     margin-top: var(--space-xxs);
     box-shadow: var(--menu-shadow);
   }

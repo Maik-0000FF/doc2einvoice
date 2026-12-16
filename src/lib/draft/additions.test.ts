@@ -7,10 +7,17 @@ import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+import type { PlaceAt } from '#lib/ipc/bindings/PlaceAt.ts';
+
+import type { MenuEntry, SubmenuEntry } from '#lib/components/base/menu.ts';
 
 import {
+  addableIn,
+  type Addition,
   type AdditionNames,
   additionEntries,
+  areaEntries,
+  type AreaNames,
   type GroupOffer,
   type Offer,
   offerOf,
@@ -429,5 +436,165 @@ describe('additionEntries', () => {
       label: 'group BG-26',
       items: [{ kind: 'item', id: [note], label: 'term BT-127', note: 'BT-127', disabled: false }],
     });
+  });
+});
+
+// The tables of areaEntries (additions.ts), row by row. A name is its
+// identifier here; what is added along with an entry is written behind it.
+describe('areaEntries', () => {
+  const NAMES: AreaNames = {
+    term: (identifier) => identifier,
+    group: (identifier) => identifier,
+    required: (name) => `${name}*`,
+    further: (group) => `another ${group}`,
+    missing: (group, index) => `missing ${group} ${String(index + 1)}`,
+    kept: (name) => `${name} kept`,
+    requiredKept: (name) => `${name}* kept`,
+    section: (path) => {
+      const last = path.at(-1);
+      return last === undefined
+        ? 'Invoice'
+        : last.index === null
+          ? last.groupIdentifier
+          : `${last.groupIdentifier} ${String(last.index + 1)}`;
+    },
+    whole: (group) => `whole ${group}`,
+    removed: 'Removed',
+    workedIn: 'Worked in',
+  };
+  type Entry = MenuEntry<Addition> | SubmenuEntry<Addition>;
+  const written = (entry: Entry): string => {
+    switch (entry.kind) {
+      case 'separator':
+        return '-';
+      case 'heading':
+        return `[${entry.label}]`;
+      case 'item': {
+        const along = entry.id.slice(1).map((place) => place.identifier);
+        return along.length === 0 ? entry.label : `${entry.label} with ${along.join(', ')}`;
+      }
+      default:
+        return `${entry.label} >`;
+    }
+  };
+  const entriesFor = (
+    slots: readonly DraftSlot[],
+    kept: readonly PlaceAt[] = [],
+    workedIn: readonly GroupStep[] = [],
+  ): MenuEntry<Addition>[] =>
+    areaEntries(addableIn(slots, 'xrechnung', kept), kept, 'xrechnung', workedIn, NAMES);
+  const within = (entries: readonly Entry[], ...labels: readonly string[]): readonly Entry[] =>
+    labels.reduce<readonly Entry[]>((list, label) => {
+      const found = list.find((entry) => entry.kind === 'submenu' && entry.label === label);
+      if (found?.kind !== 'submenu') {
+        throw new Error(`no submenu ${label}`);
+      }
+      return found.items;
+    }, entries);
+  const read = (entries: readonly Entry[], ...labels: readonly string[]): string[] =>
+    within(entries, ...labels).map(written);
+
+  it('lists the invoice and every group that stands in no other, wherever was worked', () => {
+    const areas = STRUCTURE.groups.filter((each) => each.parent === null);
+    expect(entriesFor([]).map(written)).toEqual([
+      'Invoice >',
+      ...areas.map((each) => `${each.identifier} >`),
+    ]);
+  });
+
+  it('puts the section worked in last on top, with a further one of its own group', () => {
+    const entries = entriesFor([slot(LINE_IDENTIFIER, [LINE_0])], [], [LINE_0]);
+    expect(entries.slice(0, 4).map(written)).toEqual([
+      '[Worked in]',
+      'BG-25 1 >',
+      '-',
+      'Invoice >',
+    ]);
+    expect(read(entries, 'BG-25 1')[0]).toMatch(/^another BG-25 with /);
+    expect(read(entries, 'BG-25 1')).not.toContain('BT-126*');
+  });
+
+  it('puts the fields removed first, under their sections, their groups along', () => {
+    const entries = entriesFor(
+      [slot(SELLER_NAME, [SELLER])],
+      [
+        { number: INVOICE_NUMBER, within: [] },
+        { number: ITEM_NAME, within: [at(25, 0)] },
+      ],
+    );
+    expect(entries[0]).toMatchObject({ kind: 'submenu', label: 'Removed', count: '2' });
+    const removed = read(entries, 'Removed');
+    expect(removed.slice(0, 3)).toEqual(['[Invoice]', 'BT-1*', '[BG-31]']);
+    // The line went: what every line needs comes back with the name.
+    expect(removed[3]).toMatch(/^BT-153\* with .*BT-129/);
+  });
+
+  it('names a place kept whose count does not fit nowhere', () => {
+    const entries = entriesFor([], [{ number: ITEM_NAME, within: [] }]);
+    expect(entries.map(written)).not.toContain('Removed >');
+  });
+
+  it('puts a group within another under its name, and leaves one with nothing to add out', () => {
+    const seller = read(entriesFor([slot(SELLER_NAME, [SELLER])]), 'BG-4');
+    expect(seller).not.toContain('BT-27*');
+    expect(seller).toContain('[BG-5]');
+    expect(seller.indexOf('[BG-5]')).toBeGreaterThan(seller.indexOf('BT-28'));
+
+    const address = STRUCTURE.terms
+      .filter((term) => term.group === SELLER_ADDRESS.group)
+      .map((term) => slot(term.number, [SELLER, SELLER_ADDRESS]));
+    expect(read(entriesFor(address), 'BG-4')).not.toContain('[BG-5]');
+  });
+
+  it('adds the groups on the way with a field, each place once', () => {
+    const delivery = within(entriesFor([]), 'BG-13');
+    const country = delivery.find((entry) => entry.kind === 'item' && entry.label === 'BT-80*');
+    if (country?.kind !== 'item') {
+      throw new Error('no country of delivery');
+    }
+    const identifiers = country.id.map((place) => place.identifier);
+    expect(identifiers[0]).toBe('BT-80');
+    expect(new Set(identifiers).size).toBe(identifiers.length);
+    // A field of a group that has a place comes alone.
+    expect(read(entriesFor([slot(SELLER_NAME, [SELLER])]), 'BG-4')).toContain('BT-28');
+  });
+
+  it('offers a group without a place whole where its rules demand more than one field', () => {
+    const [whole] = within(entriesFor([]), 'BG-25');
+    expect(whole).toMatchObject({ kind: 'item', label: 'whole BG-25' });
+    expect(read(entriesFor([]), 'BG-13')[0]).toBe('BT-70');
+  });
+
+  it('gives each occurrence of a group that repeats a submenu, after a further one', () => {
+    const entries = entriesFor([
+      slot(LINE_IDENTIFIER, [LINE_0], { entries: [HELD] }),
+      slot(LINE_IDENTIFIER, [LINE_1], { entries: [HELD] }),
+    ]);
+    const lines = read(entries, 'BG-25');
+    expect(lines[0]).toMatch(/^another BG-25 with /);
+    expect(lines.slice(1)).toEqual(['-', 'BG-25 1 >', 'BG-25 2 >']);
+    const [field] = within(entries, 'BG-25', 'BG-25 2');
+    expect(field?.kind === 'item' ? field.id[0]?.within : []).toEqual([at(25, 1)]);
+  });
+
+  it('goes no deeper than a submenu in a submenu', () => {
+    const entries = entriesFor([
+      slot(ITEM_NAME, [LINE_0, ITEM]),
+      slot(160, [LINE_0, ITEM, step(32, 0)], { entries: [HELD] }),
+    ]);
+    const line = within(entries, 'BG-25', 'BG-25 1');
+    expect(line.some((entry) => entry.kind === 'submenu')).toBe(false);
+    const names = line.map(written);
+    expect(names).toContain('[BG-32 1]');
+    expect(names.some((name) => name.startsWith('another BG-32'))).toBe(true);
+  });
+
+  it('leaves an area empty where nothing is left to add', () => {
+    const entries = entriesFor(
+      STRUCTURE.terms
+        .filter((term) => term.group === 2)
+        .map((term) => slot(term.number, [step(2)])),
+    );
+    expect(read(entries, 'BG-2')).toEqual([]);
   });
 });

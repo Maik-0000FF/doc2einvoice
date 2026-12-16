@@ -55,6 +55,7 @@ import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
@@ -68,6 +69,7 @@ import {
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
+import { ADD_DRAFT_PLACES_COMMAND } from '#lib/ipc/edit-draft.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
@@ -225,6 +227,13 @@ function core(command: string, payload?: InvokeArgs): unknown {
         draft === undefined
           ? { kind: 'closed' }
           : { kind: 'saved', draft: { ...draft, unsaved: false } };
+      return outcome;
+    }
+    case ADD_DRAFT_PLACES_COMMAND: {
+      done.push(`add ${JSON.stringify(args?.['places'])}`);
+      const draft = drafts[Number(args?.['draft'])];
+      const outcome: EditOutcome =
+        draft === undefined ? { kind: 'closed' } : { kind: 'changed', draft };
       return outcome;
     }
     case CLOSE_DRAFT_COMMAND:
@@ -646,6 +655,66 @@ describe('the legend of the asterisk of a required field', () => {
   });
 });
 
+describe('the menu "Add" of the ribbon', () => {
+  it('leads under the pointer through the lines to a field of one of them', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot => ({
+      ...SLOT,
+      number: 131,
+      term: { identifier: 'BT-131', dataType: 'amount' },
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+    });
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT, line(0), line(1)] },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    const named = (level: number, text: string): HTMLElement => {
+      const entry = [
+        ...document.querySelectorAll<HTMLElement>(`[data-menu-level="${String(level)}"]`),
+      ].find((each) => each.querySelector('.menu__label')?.textContent === text);
+      if (entry === undefined) {
+        throw new Error(`no entry ${text}`);
+      }
+      return entry;
+    };
+    const lines = i18n.groupName('BG-25');
+    const second = i18n.t('draft.section.counted', { group: lines, number: 2 });
+    const open = async (entry: HTMLElement): Promise<void> => {
+      await userEvent.hover(entry);
+      await vi.waitFor(() => {
+        expect(entry.getAttribute('aria-expanded')).toBe('true');
+      });
+      await settled();
+    };
+    await open(named(0, lines));
+    await open(named(1, second));
+
+    // The menu and both submenus stand side by side, also with the long names
+    // of the standard, each beside the entry it belongs to.
+    const lists = [...document.querySelectorAll<HTMLElement>('.overlay--beside')].map((each) =>
+      each.getBoundingClientRect(),
+    );
+    const anchors = [named(0, lines), named(1, second)].map((each) => each.getBoundingClientRect());
+    expect(lists.map((list) => Math.round(list.left))).toEqual(
+      anchors.map((anchor) => Math.round(anchor.right)),
+    );
+    for (const list of lists) {
+      expect(list.right).toBeLessThanOrEqual(WINDOW_WIDTH);
+      expect(list.bottom).toBeLessThanOrEqual(WINDOW_HEIGHT + SUBPIXEL);
+    }
+
+    await userEvent.click(named(2, i18n.termName('BT-127')));
+    await settled();
+    const place = { number: 127, within: [{ group: 25, index: 1 }] };
+    expect(done).toContain(`add ${JSON.stringify([place])}`);
+    expect(document.querySelector('[data-menu-level]')).toBeNull();
+  });
+});
+
 describe('the row above the form', () => {
   it('keeps its buttons and its height where the form is narrow, its texts giving way', async () => {
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -804,7 +873,7 @@ describe('the menu of an origin in the status bar', () => {
     document.documentElement.style.setProperty(SUBMENU_DELAY_TOKEN, '0ms');
     await userEvent.hover(section);
     await settled();
-    const field = document.querySelector<HTMLElement>('[data-submenu-item]');
+    const field = document.querySelector<HTMLElement>('[data-menu-level="1"]');
     if (field === null) {
       throw new Error('no submenu under the pointer');
     }
