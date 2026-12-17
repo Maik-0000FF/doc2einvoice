@@ -38,6 +38,7 @@
 // |                                           | narrower than a card is           |
 // | a button described, its card unseen or    | by the text and the keys, without |
 // | shown                                     | its name                          |
+// | a group that became one button            | its arrow smaller than its icon   |
 // | the pointer on a button that cannot be    | an arrow, on its card as well     |
 // | used                                      |                                   |
 // | the arrow keys                            | go over shown controls alone      |
@@ -423,6 +424,17 @@ describe('the ribbon in a narrow window', () => {
     button.closest('.tooltip')?.dispatchEvent(new PointerEvent('pointerenter'));
     await expect.poll(() => all('.overlay--tooltip.overlay--shown').length).toBe(1);
     await described.toHaveAccessibleDescription(`${text ?? ''} ${keys ?? ''}`);
+  });
+
+  it('keeps the arrow of a group that became one button small, below its icon', async () => {
+    await widen(600);
+    const opener = all('.ribbon-row__opener button').find(seen);
+    const icons = [...(opener?.querySelectorAll('.app-icon') ?? [])].map(
+      (icon) => icon.getBoundingClientRect().width,
+    );
+    const sizeOf = (role: string): number =>
+      Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(role));
+    expect(icons).toEqual([sizeOf('--icon-size-md'), sizeOf('--icon-size-xs')]);
   });
 
   it('keeps the pointer an arrow on a button that cannot be used, and on its card', async () => {

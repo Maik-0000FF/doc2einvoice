@@ -60,7 +60,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      focus come from states.css. */
   .control-checkbox {
     --control-ground: var(--color-control-fill);
-    --control-border: var(--color-control-border);
+    --control-border: var(--color-strong-border);
 
     display: inline-grid;
     place-items: center;

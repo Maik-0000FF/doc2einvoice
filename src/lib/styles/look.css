@@ -22,20 +22,24 @@
 
   /* The ground of the window, and the raised surfaces on it: dialogs and
      hints. */
-  --color-ground: #eef1f5;
+  --color-ground: #f6f7f9;
   --color-surface: #ffffff;
   /* The thumb of a scroll bar (base.css), standing out from every ground. */
   --color-scrollbar: #7d8797;
-  /* Fields and buttons, with a border of at least 3:1 against them and the
-     grounds around them (WCAG 1.4.11). */
+  /* Fields and buttons, with the fine border of the model: less than the 3:1
+     of WCAG 1.4.11, as a field is told by its name, and the one worked in by
+     the focus. Stronger borders belong to a high contrast. */
   --color-control-fill: #ffffff;
-  --color-control-border: #7b8796;
+  --color-control-border: #c3cbd6;
+  /* Where a border alone says something: an empty checkbox, and the section of
+     the form worked in. At least 3:1 against the grounds (WCAG 1.4.11). */
+  --color-strong-border: #7b8796;
   /* The main action: text on it at least 4.5:1. */
   --color-accent: #236ead;
   --color-on-accent: #ffffff;
   /* A soft ground of the accent: the tab chosen, a switch that is on, the
      entry of a menu the keyboard is on. Text on it at least 4.5:1. */
-  --color-accent-soft: #d6e6f5;
+  --color-accent-soft: #d6e6fa;
   /* The page chosen in a list of pages, as the model marks it: a quiet
      ground and letters in the accent. */
   --color-selected: #e8f1fa;
@@ -47,15 +51,22 @@
   --color-rail: #236ead;
   --color-rail-hover: #2b76b4;
   --color-on-rail: #ffffff;
-  --color-text: #1f2733;
-  --color-text-muted: #556070;
-  --color-danger: #b3261e;
+  /* The start page: its ground, the lines around its tiles and its list, and
+     the tile of the main thing to do, with letters of at least 4.5:1. */
+  --color-start-ground: #f7f9fb;
+  --color-start-border: #e0e5ec;
+  --color-main-tile: #e3f0fb;
+  --color-main-tile-ink: #1a507f;
+  --color-main-tile-border: #328bd3;
+  --color-text: #262a32;
+  --color-text-muted: #4a5868;
+  --color-danger: #a1342c;
   /* The asterisk of a field whose demanded value is missing: the colour of
      the frame of the field. The asterisk itself says that a value is
      demanded, the colour only adds to it. */
   --color-required-mark: var(--color-warning);
-  --color-warning: #8a5a00;
-  --color-success: #1b6e3c;
+  --color-warning: #7a4a05;
+  --color-success: #276b2c;
   /* A hint that never stands in the way, such as an amount the recalculation
      finds otherwise: its own petrol, apart from the accent, which marks what
      is chosen and can be used, and from warning and danger. */
@@ -69,62 +80,71 @@
   --color-origin-model: #4f5d1a;
   --color-origin-user: #a0207a;
   /* Lines that part content, not controls. */
-  --color-border: #cfd6df;
+  --color-border: #d0d4dc;
   /* A section of the form (Section.svelte): the grey ground of the one the
      pointer is in, a step darker than the ground of the window, and the grey
-     frame of the one worked in, as strong as the border of a control. */
-  --color-section-hover: #e3e6eb;
-  --color-section-frame: var(--color-control-border);
+     frame of the one worked in, stronger than the border of a control. */
+  --color-section-hover: #eceef2;
+  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 40%);
+  /* What a raised surface throws on the ground: the colour of the top row in
+     the light appearance; darker than every ground in the dark one, where
+     that colour would not show. */
+  --color-shadow: rgb(52 56 64 / 18%);
   /* Marks the control the keyboard is on; at least 3:1 against every ground. */
-  --color-focus: #1d5fd1;
+  --color-focus: #2678da;
   /* The ground the pages of a PDF lie on (PdfView.svelte). */
   --color-pdf-ground: #e4e7ec;
 
-  /* The bundled typeface (fonts.css) first; the rest only if it fails to load. */
+  /* The bundled typefaces (fonts.css) first; the rest only if one fails to
+     load. */
   --look-font-family-base:
-    'InterVariable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
-  /* Paths of folders, whose characters line up; the fixed-width face of the
-     system, none is bundled. */
-  --look-font-family-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
-  --look-font-size-xxs: 0.6875rem;
-  --look-font-size-xs: 0.78125rem;
-  /* Hints, and the keys named in them and elsewhere. */
-  --look-font-size-hint: 12px;
-  --look-font-size-sm: 0.875rem;
-  --look-font-size-md: 1rem;
-  --look-font-size-lg: 1.25rem;
+    'IBM Plex Sans Var', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  /* Keys, codes and paths, whose characters line up. */
+  --look-font-family-mono:
+    'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
+  /* The sizes of the letters, each named by what it is for. */
+  --look-font-size-small: 11px;
+  --look-font-size-body: 12px;
+  --look-font-size-label: 12.5px;
+  --look-font-size-name: 13px;
+  --look-font-size-heading: 14px;
+  --look-font-size-section: 16px;
   /* The heading of a page (PageTitle.svelte). */
-  --look-font-size-title: 1.75rem;
+  --look-font-size-title: 28px;
   --look-font-weight-regular: 400;
-  --look-font-weight-bold: 650;
-  --look-line-height-base: 1.5;
+  --look-font-weight-medium: 500;
+  --look-font-weight-bold: 600;
+  /* As the typeface sets its lines, rounded so that a line of a control is 16
+     whole pixels high: engines round the parts of a pixel apart. */
+  --look-line-height-base: 1.28;
 
-  /* The steps of room. */
-  --look-space-xxs: 0.125rem;
-  --look-space-xs: 0.25rem;
-  --look-space-sm: 0.5rem;
-  --look-space-md: 1rem;
-  --look-space-lg: 2rem;
+  /* The steps of room, named by their pixels. */
+  --look-space-2: 2px;
+  --look-space-4: 4px;
+  --look-space-6: 6px;
+  --look-space-8: 8px;
+  --look-space-10: 10px;
+  --look-space-12: 12px;
+  --look-space-14: 14px;
+  --look-space-16: 16px;
   /* Between the rows of a form, and how high a control in one is. */
-  --look-form-row-gap: 0.875rem;
-  --look-control-height: 1.75rem;
+  --look-form-row-gap: 5px;
+  --look-control-height: 28px;
 
   --look-border-width: 1px;
-  /* The corners, as the model rounds them: controls 6, a ring around a
-     control 8, dialogs, tiles and framed lists 10. */
+  /* The corners, as the model rounds them: controls 6, panes 8,
+     dialogs, menus, tiles and framed lists 10. */
   --look-radius-xs: 2px;
-  --look-radius-sm: 0.25rem;
-  --look-radius-md: 0.375rem;
-  --look-radius-lg: 0.5rem;
-  --look-radius-xl: 0.625rem;
+  --look-radius-sm: 4px;
+  --look-radius-md: 6px;
+  --look-radius-lg: 8px;
+  --look-radius-xl: 10px;
 
   /* The shadow of what lies over the content: hints and menus. */
-  --look-shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
-  /* The shadow of what lies over something raised already. */
-  --look-shadow-deep: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
+  --look-shadow-raised: 0 14px 36px var(--color-shadow);
   /* The shadow of a sheet of paper. */
-  --look-shadow-page: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
+  --look-shadow-page: 0 2px 8px var(--color-shadow);
 }
 
 /* Colours that are the same in both appearances, set once for both. */
@@ -183,13 +203,14 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --color-ground: #2e3440;
+  --color-ground: #272b34;
   --color-surface: #272b34;
   --color-scrollbar: #8a93a3;
-  --color-control-fill: #21252c;
-  --color-control-border: #788396;
-  --color-accent: #2369a8;
-  --color-on-accent: #ffffff;
+  --color-control-fill: #1c1f26;
+  --color-control-border: #4a5262;
+  --color-strong-border: #788396;
+  --color-accent: #3a88ee;
+  --color-on-accent: #000000;
   --color-accent-soft: #2a466e;
   /* The accent itself would stand too faint on this ground; the model has a
      lighter ink for what is chosen. */
@@ -199,21 +220,27 @@
   --color-rail: #1e5080;
   --color-rail-hover: #2e6395;
   --color-on-rail: #ffffff;
-  --color-text: #e6eaf0;
-  --color-text-muted: #aab1bd;
-  --color-danger: #f2b8b5;
+  --color-start-ground: #1f232b;
+  --color-start-border: #3f4552;
+  --color-main-tile: #1b3048;
+  --color-main-tile-ink: #9cc7f5;
+  --color-main-tile-border: #3a88ee;
+  --color-text: #dee2e8;
+  --color-text-muted: #b4bbc8;
+  --color-danger: #f59a97;
   --color-required-mark: var(--color-warning);
-  --color-warning: #f2cf8a;
-  --color-success: #8fd3a8;
+  --color-warning: #f5cc89;
+  --color-success: #8fdb9a;
   --color-notice: #8fd6d8;
   --color-origin-read: #b8bfcc;
   --color-origin-derived: #cdb4f0;
   --color-origin-model: #c9d58a;
   --color-origin-user: #f0a6d8;
-  --color-border: #3a3f4a;
-  --color-section-hover: #383e4a;
-  --color-section-frame: var(--color-control-border);
+  --color-border: #3f4552;
+  --color-section-hover: #2f343e;
+  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 60%);
+  --color-shadow: rgb(0 0 0 / 50%);
   --color-focus: #8ab4f8;
-  --color-pdf-ground: #1c1f26;
+  --color-pdf-ground: #2e3440;
 }

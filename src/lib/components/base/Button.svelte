@@ -198,6 +198,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-radius: var(--button-radius);
   }
 
+  /* Its own icon, not one in its content, as the arrow of a button that
+     opens a menu, which keeps its size. */
+  .control-button > :global(.app-icon) {
+    width: var(--button-icon-size);
+    height: var(--button-icon-size);
+  }
+
   /* The count at the corner: the accent, small letters, round. */
   .button__badge {
     position: absolute;
@@ -259,7 +266,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--icon-size-xs);
   }
 
-  /* Of an icon alone: a square of 22 px with a drawing of 16 px. */
+  /* Of an icon alone: a square of 22 px with a drawing of 14 px. */
   .control-button--small-icon {
     height: auto;
     padding: var(--button-small-icon-padding);
@@ -281,5 +288,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: var(--button-stacked-min-width);
     padding: var(--button-stacked-padding);
     font-size: var(--button-stacked-font-size);
+  }
+
+  .control-button--stacked > :global(.app-icon) {
+    width: var(--button-stacked-icon-size);
+    height: var(--button-stacked-icon-size);
   }
 </style>

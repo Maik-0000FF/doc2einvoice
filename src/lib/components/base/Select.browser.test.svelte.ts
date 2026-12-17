@@ -25,6 +25,7 @@
 // | the pointer on the list until its     | the hint gone once it opens, and over |
 // | hint shows, then a click              | its options                           |
 
+import '#lib/styles/fonts.css';
 import '#lib/styles/look.css';
 import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
@@ -130,6 +131,10 @@ afterEach(async () => {
 
 describe('the choice list as it is laid out', () => {
   it('stands as high as a text field beside it', async () => {
+    // With the typeface of the program, whose lines fit the height of a control.
+    await document.fonts.load(
+      `1em ${getComputedStyle(document.documentElement).getPropertyValue('--look-font-family-base')}`,
+    );
     const control = draw(OPTIONS, 'width');
     drawn.push(
       mount(TextField, {

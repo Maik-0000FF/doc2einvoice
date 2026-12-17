@@ -39,7 +39,6 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
   ['--color-warning', TEXT],
   ['--color-success', TEXT],
   ['--color-notice', TEXT],
-  ['--color-control-border', NON_TEXT],
   ['--color-scrollbar', NON_TEXT],
   ['--color-focus', NON_TEXT],
 ];
@@ -91,6 +90,13 @@ const MEANINGS = [
  */
 const APART = 10;
 
+/**
+ * What a problem and a success are written in: also on a row, in a section
+ * and in an entry the pointer or the keyboard is on, and in the status bar on
+ * the ground of its own tone.
+ */
+const TONES = ['--color-danger', '--color-warning', '--color-success'];
+
 /** Pairs that stand out from each other on their own. */
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
@@ -99,6 +105,10 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-text-muted', '--color-hover', TEXT],
   ['--color-focus', '--color-hover', NON_TEXT],
   ['--color-on-rail', '--color-rail', TEXT],
+  ['--color-text', '--color-start-ground', TEXT],
+  ['--color-text-muted', '--color-start-ground', TEXT],
+  ['--color-main-tile-ink', '--color-main-tile', TEXT],
+  ['--color-text-muted', '--color-main-tile', TEXT],
   ['--color-on-rail', '--color-rail-hover', TEXT],
   ['--color-focus', '--color-accent-soft', NON_TEXT],
   ['--color-selected-ink', '--color-selected', TEXT],
@@ -334,6 +344,24 @@ describe('look.css', () => {
     )('%s stands out from %s by at least %d:1', (token, ground, least) => {
       expect(contrast(value(String(token)), value(String(ground)))).toBeGreaterThanOrEqual(
         Number(least),
+      );
+    });
+
+    it.each(ORIGIN_GROUNDS.flatMap((ground) => TONES.map((token) => [token, ground])))(
+      '%s stands out from %s as text of a problem or a success',
+      (token, ground) => {
+        expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(TEXT);
+      },
+    );
+
+    it.each(TONES)('%s stands out from the status bar in its own tone', (tone) => {
+      const ground = mixed(value(tone), toneShare(), value('--color-ground'));
+      expect(contrast(value(tone), ground)).toBeGreaterThanOrEqual(TEXT);
+    });
+
+    it.each(GROUNDS)('a border that alone says something stands out from %s', (ground) => {
+      expect(contrast(value('--color-strong-border'), value(ground))).toBeGreaterThanOrEqual(
+        NON_TEXT,
       );
     });
 
