@@ -124,6 +124,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PageSize,
     ToolbarItem,
     ViewAction,
+    ViewStand,
     Zoom,
   } from './pdf-view.ts';
 
@@ -136,6 +137,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusedKey,
     onpage,
     text,
+    stood,
+    onstand,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -160,7 +163,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * view only. Without it, the pages are pictures alone.
      */
     text?: ((page: number) => Promise<PageText | null>) | undefined;
+    /** How the view of these pages stood before it was taken down: it is put up so again. */
+    stood?: ViewStand | undefined;
+    /** Reports how the view stands, each time that changes. */
+    onstand?: ((stand: ViewStand) => void) | undefined;
   } = $props();
+
+  // Taken once, as the view is put up: afterwards it stands as it is used.
+  const before = untrack(() => stood);
 
   /** The key that gives up selecting all the text while its words are asked for. */
   const GIVE_UP_KEY = KEY.Escape;
@@ -184,13 +194,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // room for its bars on the right and at the bottom, so the sides differ.
   let padding = $state({ across: 0, down: 0 });
   let density = $state(pixelDensity());
-  let zoom = $state<Zoom>(FIRST_ZOOM);
-  let current = $state(0);
+  let zoom = $state<Zoom>(before?.zoom ?? FIRST_ZOOM);
+  let current = $state(before?.held?.page ?? 0);
   // The page field was given a number that names no page.
   let refused = $state(false);
   // The point at the top of the view, held when the pages change size
   // because the view did.
-  let held: Anchor | undefined;
+  let held: Anchor | undefined = before?.held;
   // The move of the wheel gathered toward the next step of the zoom.
   let wheeled = 0;
   // Whether each page is in or next to the view.
@@ -325,6 +335,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function followScroll(): void {
     current = pageAtTop();
     held = topAnchor();
+    reportStand();
+  }
+
+  function reportStand(): void {
+    onstand?.({ zoom, held, key: shownKey });
   }
 
   /** Scrolls to the start of a page, its shadow still in sight. */
@@ -553,7 +568,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The row the view last scrolled to the places of. Only another row
   // scrolls: the same row answered anew after a change does not.
-  let shownKey: string | undefined;
+  let shownKey: string | undefined = before?.key;
 
   // Scrolls the first framed place into sight when another row takes the
   // focus, once the pages have a size.
@@ -564,6 +579,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     shownKey = key;
+    untrack(reportStand);
     const first = untrack(() => focused[0]);
     const page = first === undefined ? undefined : untrack(() => boxes()[first.page]);
     if (first === undefined || page === undefined) {

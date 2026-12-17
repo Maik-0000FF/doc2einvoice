@@ -231,6 +231,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
+  import type { ViewStand } from './base/pdf-view.ts';
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
@@ -480,6 +481,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the form alone, as in a small window or where the interface is shown very
   // large. It comes back once there is.
   const pdfSeen = $derived(pdfShown && pdfRoom);
+  // How the PDF of the draft stood: hidden or given way, it comes back with
+  // its zoom and at its place. Its view reads it only as it is put up.
+  let pdfStood = $state.raw<{ readonly draft: number; readonly stand: ViewStand }>();
 
   function measureFrame(): void {
     if (frame === undefined || frame === null) {
@@ -2937,6 +2941,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
               {focusedKey}
               onpage={(page: number) => {
                 visiblePage = page;
+              }}
+              stood={pdfStood?.draft === draftId ? pdfStood.stand : undefined}
+              onstand={(stand: ViewStand) => {
+                pdfStood = { draft: draftId, stand };
               }}
             />
           {/key}

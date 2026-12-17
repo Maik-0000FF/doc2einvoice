@@ -1148,6 +1148,54 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(pdf()).not.toBeNull();
   });
 
+  it.each(['given way', 'hidden'] as const)(
+    'bring the PDF back with its zoom and at its place once it was %s',
+    async (how) => {
+      const size = {
+        width: 595,
+        height: 842,
+        notes: { unreadable: 0, offAxis: 0, copied: 0 },
+      };
+      toOpen.push({
+        kind: 'drafted',
+        draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+      });
+      await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+      await openDraft();
+      await measured();
+      const view = (): HTMLElement => found('.pdf-view__scroller');
+      const larger = found(`.pdf-view__head button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+      for (let step = 0; step < 3; step += 1) {
+        larger.click();
+        await settled();
+      }
+      const zoom = (): string => found('.pdf-view__head [role="combobox"]').textContent;
+      view().scrollTop = view().scrollHeight / 2;
+      await measured();
+      const before = { zoom: zoom(), top: view().scrollTop };
+      expect(before.top).toBeGreaterThan(0);
+
+      const away = async (): Promise<void> => {
+        if (how === 'hidden') {
+          await userEvent.keyboard('{Control>}b{/Control}');
+        } else {
+          await page.viewport(NARROW_WINDOWS[0] ?? 0, WINDOW_HEIGHT);
+        }
+        await measured();
+      };
+      await away();
+      expect(document.querySelector('.pdf-view')).toBeNull();
+      if (how === 'hidden') {
+        await away();
+      } else {
+        await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+        await measured();
+      }
+      expect(zoom()).toBe(before.zoom);
+      expect(Math.abs(view().scrollTop - before.top)).toBeLessThanOrEqual(2);
+    },
+  );
+
   it('keep the form high enough for a field in the lowest window, scrolling as a whole', async () => {
     toOpen.push({
       kind: 'drafted',

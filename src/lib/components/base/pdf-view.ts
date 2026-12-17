@@ -388,6 +388,16 @@ export interface Anchor {
 }
 
 /**
+ * How the view stands, for a view that is taken down to be put up again as it
+ * was: its zoom, the point at its top, and the row it last scrolled to.
+ */
+export interface ViewStand {
+  readonly zoom: Zoom;
+  readonly held: Anchor | undefined;
+  readonly key: string | undefined;
+}
+
+/**
  * The anchor for the point at `inView`, with the view scrolled to `scroll`;
  * nothing while no page has a size.
  *
