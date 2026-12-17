@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
   import { actionOfKey, MAC_OS } from './actions.ts';
+  import type { Hint } from './hint.ts';
   import { fieldActions } from './field-help.ts';
   import FieldHelp from './FieldHelp.svelte';
   import { REQUIRED_MARK } from './fields.ts';
@@ -75,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           /** The name of the mark, such as "Help on Invoice number". */
           readonly label: string;
           /** What the mark does, with its keys. */
-          readonly hint: string;
+          readonly hint: Hint;
           readonly paragraphs: readonly string[];
           /** The codes the field takes, each with its name, where it takes codes of a list. */
           readonly codes?: readonly {

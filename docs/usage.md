@@ -202,7 +202,8 @@ Ctrl stands for Command on macOS.
 | Page Up, Page Down | in the PDF: the previous, the next page             |
 | Home, End          | in the PDF: the first, the last page                |
 
-The hint of a button names its key.
+The hint of a button names its key. In the ribbon the hint is a card with the name,
+the key and what the button does, or why it cannot be used just then.
 
 ## Settings
 

@@ -126,6 +126,8 @@
   --icon-stroke-width-mark: 1px;
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
+  /* The icon of a hint that is a card (HintCard.svelte). */
+  --icon-size-card: 32px;
   --icon-size-lg: 48px;
   /* A button that is only an icon (Button.svelte): how wide and high it is,
      as wide as an icon of a toolbar with its padding and border, and how
@@ -295,7 +297,6 @@
      a framed list. */
   --start-rail-width: 15.5rem;
   /* The lines between groups of the rail, drawn faint in its ink. */
-  --rail-key-opacity: 0.8;
   --rail-padding-block: 0.875rem;
   --rail-padding-inline: 0.625rem;
   --rail-row-height: 2.375rem;
@@ -340,12 +341,15 @@
   );
   --field-taken-time: 1500ms;
 
-  /* A hint shown on hover or focus (Tooltip.svelte) appears after half a
-     second, the pause desktop systems commonly wait before a tooltip. The
-     same pause on focus keeps tabbing through a table from flashing a hint
-     at every field. */
-  --tooltip-delay-hover: 500ms;
+  /* A hint (Tooltip.svelte) appears once the pointer has rested on its control
+     this long, the next one at once while one was seen no longer ago than the
+     grace: going along the buttons of a row, only the first is waited for.
+     The focus waits longer, as desktop systems do, which keeps tabbing
+     through a form from flashing a hint at every field. */
+  --tooltip-delay-hover: 300ms;
   --tooltip-delay-focus: 500ms;
+  --tooltip-grace: 300ms;
+  --tooltip-fade: 100ms;
   /* A submenu (Menu.svelte) opens, and another takes its place, after the
      pointer has rested on its entry this long, so that a pointer passing
      over the entries on its way into an open submenu does not switch it.
@@ -353,6 +357,22 @@
      225 ms in GTK 2 (gtk-menu-popup-delay, ignored since GTK 3.10). */
   --menu-submenu-delay: 300ms;
   --tooltip-width: 22rem;
+  /* A hint at the measures of the model: 6 px around it, letters of 12 px. */
+  --tooltip-padding: 6px;
+  --tooltip-font-size: 12px;
+  --tooltip-line-height: 1.25;
+  /* A hint that is a card, as of the ribbon (HintCard.svelte), at the
+     measures of the model as well: an icon of 32 px, 10 px beside it the name
+     in letters of 14 px, and 4 px below both the text. It is 280 px wide, or
+     as wide as its first row needs, whatever the length of the text, so that
+     going from one card to the next stays calm. */
+  --tooltip-card-width: 280px;
+  --tooltip-card-name-size: 14px;
+  --tooltip-card-gap-inline: 10px;
+  --tooltip-card-gap-block: 4px;
+  /* A key (Key.svelte): a cap on a ground of its own. */
+  --key-padding: 1px 5px;
+  --key-radius: 3px;
   --tooltip-shadow: var(--shadow-raised);
 
   /* A help that opens beside a field (Overlay.svelte, kind `popover`): wider

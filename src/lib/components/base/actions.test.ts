@@ -54,34 +54,34 @@ describe('hintOf', () => {
   const say: Say = (key, values) => `${key}${values === undefined ? '' : JSON.stringify(values)}`;
 
   it('names a key that is not written as it is', () => {
-    expect(hintOf(ACTIONS.plain, say, false)).toBe(
-      'action.hintWithKeys{"hint":"draft.pdf.nextHint","keys":"action.keyPageDown"}',
-    );
+    expect(hintOf(ACTIONS.plain, say, false)).toEqual({
+      text: 'draft.pdf.nextHint',
+      keys: 'action.keyPageDown',
+    });
   });
 
   it('names Ctrl, or Command on macOS', () => {
-    expect(hintOf(ACTIONS.command, say, false)).toContain('action.keyCtrl');
-    expect(hintOf(ACTIONS.command, say, true)).toContain('action.keyCommand');
+    expect(hintOf(ACTIONS.command, say, false).keys).toContain('action.keyCtrl');
+    expect(hintOf(ACTIONS.command, say, true).keys).toContain('action.keyCommand');
   });
 
   it('names Shift where a key demands it, after Ctrl', () => {
     const plain: Say = (key, values) =>
-      key === 'action.keyWith'
-        ? `${String(values?.['modifier'])}+${String(values?.['key'])}`
-        : key === 'action.hintWithKeys'
-          ? String(values?.['keys'])
-          : key;
+      key === 'action.keyWith' ? `${String(values?.['modifier'])}+${String(values?.['key'])}` : key;
 
-    expect(hintOf(ACTIONS.second, plain, false)).toBe('action.keyCtrl+action.keyShift+O');
-    expect(hintOf(ACTIONS.shiftOnly, plain, false)).toBe('action.keyShift+F2');
+    expect(hintOf(ACTIONS.second, plain, false).keys).toBe('action.keyCtrl+action.keyShift+O');
+    expect(hintOf(ACTIONS.shiftOnly, plain, false).keys).toBe('action.keyShift+F2');
     // Shift that is only allowed is not named.
-    expect(hintOf({ button: BUTTON, keys: ACTIONS.shifted.keys }, plain, false)).toBe(
+    expect(hintOf({ button: BUTTON, keys: ACTIONS.shifted.keys }, plain, false).keys).toBe(
       'action.keyCtrl++',
     );
   });
 
   it('gives the hint alone to an action without keys', () => {
-    expect(hintOf(ACTIONS.silent, say, false)).toBe('draft.pdf.nextHint');
+    expect(hintOf(ACTIONS.silent, say, false)).toEqual({
+      text: 'draft.pdf.nextHint',
+      keys: undefined,
+    });
   });
 });
 

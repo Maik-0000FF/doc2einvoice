@@ -17,12 +17,20 @@ import TextField from './TextField.svelte';
 import Tooltip from './Tooltip.svelte';
 import { millisecondsOf } from '#lib/styles/time.ts';
 
-import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
+import {
+  FOCUS_DELAY_TOKEN,
+  GRACE_TOKEN,
+  hintLeft,
+  hintsForgotten,
+  HOVER_DELAY_TOKEN,
+  hoverPause,
+} from './tooltip.ts';
 
 const HINT = 'Sets exactly this value.';
 const SHOWN = 'overlay--shown';
 const HOVER_PAUSE = 500;
 const FOCUS_PAUSE = 300;
+const GRACE = 200;
 const JUST_BEFORE = 1;
 
 let target: HTMLElement;
@@ -49,6 +57,7 @@ function parts(selector: string): Drawn {
   }
   wrapper.style.setProperty(HOVER_DELAY_TOKEN, `${String(HOVER_PAUSE)}ms`);
   wrapper.style.setProperty(FOCUS_DELAY_TOKEN, `${String(FOCUS_PAUSE)}ms`);
+  wrapper.style.setProperty(GRACE_TOKEN, `${String(GRACE)}ms`);
   return { wrapper, control, hint };
 }
 
@@ -104,6 +113,7 @@ function reaches(drawn: Drawn, name: string): { reached: boolean; event: Keyboar
 }
 
 beforeEach(() => {
+  hintsForgotten();
   // The focus these tests give comes from the keyboard, as the window keeps
   // it (focus.ts); a test of the pointer says so itself.
   document.documentElement.setAttribute(KEYBOARD_ATTRIBUTE, '');
@@ -185,6 +195,55 @@ describe('Tooltip', () => {
     // does not leave.
     pointer(drawn.wrapper, 'pointerleave');
     expect(shown(drawn)).toBe(false);
+  });
+
+  it('comes at once where one was just seen, and waits again later or after a press', () => {
+    const drawn = button();
+    const seen = (): void => {
+      pointer(drawn.wrapper, 'pointerenter');
+      wait(HOVER_PAUSE);
+      expect(shown(drawn)).toBe(true);
+    };
+    seen();
+    pointer(drawn.wrapper, 'pointerleave');
+    wait(GRACE);
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(0);
+    expect(shown(drawn)).toBe(true);
+
+    pointer(drawn.wrapper, 'pointerleave');
+    wait(GRACE + JUST_BEFORE);
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(0);
+    expect(shown(drawn)).toBe(false);
+    wait(HOVER_PAUSE);
+
+    pointer(drawn.control, 'pointerdown');
+    pointer(drawn.wrapper, 'pointerleave');
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(0);
+    expect(shown(drawn)).toBe(false);
+  });
+
+  // The table of hoverPause (tooltip.ts), row by row.
+  it('waits the pause on a wide control, whatever was seen', () => {
+    hintLeft(1000);
+    expect(hoverPause(1000 + GRACE, HOVER_PAUSE, GRACE, false)).toBe(0);
+    expect(hoverPause(1001 + GRACE, HOVER_PAUSE, GRACE, false)).toBe(HOVER_PAUSE);
+    expect(hoverPause(1000, HOVER_PAUSE, GRACE, true)).toBe(HOVER_PAUSE);
+    hintsForgotten();
+    expect(hoverPause(1000, HOVER_PAUSE, GRACE, false)).toBe(HOVER_PAUSE);
+  });
+
+  it('draws its keys as a key after its text', () => {
+    component = mount(Button, {
+      target,
+      props: { hint: { text: HINT, keys: 'Ctrl+S' }, children: textSnippet('Save') },
+    });
+    const { hint } = parts('button');
+    expect(hint.textContent.trim()).toBe(`${HINT} Ctrl+S`);
+    expect(hint.querySelector('kbd')?.textContent).toBe('Ctrl+S');
+    expect(hint.querySelector('.hint-card')).toBeNull();
   });
 
   it('is not shown while a menu or the options of a list are open', () => {

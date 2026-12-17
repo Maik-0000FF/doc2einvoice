@@ -37,6 +37,7 @@ import { FIELD_VALUE_ATTRIBUTE, TYPING_ATTRIBUTE } from '#lib/components/base/fi
 import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { HistoryLists, HistoryWay } from '#lib/draft/steps.ts';
+import { say } from '#lib/i18n/i18n.svelte.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
@@ -155,6 +156,19 @@ function ribbonButtons(): HTMLButtonElement[] {
 /** The button of the ribbon named so. */
 function ribbonButton(name: string): HTMLButtonElement | undefined {
   return ribbonButtons().find((button) => button.textContent.trim() === name);
+}
+
+/** What the card of the hint with a name says, and the keys it shows. */
+function cardOf(name: string): { text: string | undefined; keys: string | undefined } | undefined {
+  const card = [...target.querySelectorAll('[role="tooltip"] .hint-card')].find(
+    (each) => each.querySelector('strong')?.textContent === name,
+  );
+  return card === undefined
+    ? undefined
+    : {
+        text: card.querySelector('.hint-card__text')?.textContent,
+        keys: card.querySelector('kbd')?.textContent,
+      };
 }
 
 function tab(name: string): HTMLElement | undefined {
@@ -303,11 +317,20 @@ describe('AppBar', () => {
         each.textContent.includes('Seller name'),
       ),
     ).toBe(true);
-    expect(
-      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
-        each.textContent.endsWith('(Ins)'),
-      ),
-    ).toBe(true);
+    expect(cardOf('Add')).toEqual({ text: say('app.addHint'), keys: 'Ins' });
+  });
+
+  it('says at a button what it does, and why where it cannot be used', () => {
+    draw({
+      ...STATES,
+      save: { available: true, running: false, reason: 'app.unavailable.noDraft' },
+      saveAs: { available: false, running: false, reason: 'app.unavailable.noDraft' },
+      redo: { available: false, running: false, reason: 'app.unavailable.nothingToRedo' },
+    });
+    expect(cardOf('Save')?.text).toBe(say('app.saveHint'));
+    expect(cardOf('Save as')?.text).toBe(say('app.unavailable.noDraft'));
+    expect(cardOf('Redo')?.text).toBe(say('app.unavailable.nothingToRedo'));
+    expect(cardOf('Tax law')?.text).toBe(say('app.unavailable.noDraft'));
   });
 
   it('opens nothing by that key while nothing can be added', async () => {
@@ -377,11 +400,7 @@ describe('AppBar', () => {
     const outline = ribbonButtons().find((button) => button.textContent.trim() === 'Outline');
     expect(outline?.disabled).toBe(false);
     expect(outline?.getAttribute('aria-pressed')).toBe('true');
-    expect(
-      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
-        each.textContent.startsWith('The window is too narrow to show the outline'),
-      ),
-    ).toBe(true);
+    expect(cardOf('Outline')?.text).toBe(say('app.outlineNoRoom'));
   });
 
   it('shows the switches of the view as their settings are, and reports them', () => {
@@ -574,9 +593,11 @@ describe('AppBar', () => {
       undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
       redo: [],
     });
-    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
-    expect(hints).toContain('Choose a change to undo. Ctrl+Z undoes the last one: Third');
-    expect(hints).toContain('Redo the change undone last (Ctrl+Y)');
+    expect(cardOf('Undo')).toEqual({
+      text: say('app.undoChoose', { step: 'Third' }),
+      keys: 'Ctrl+Z',
+    });
+    expect(cardOf('Redo')?.keys).toBe('Ctrl+Y');
   });
 
   it('names the files opened last in the file menu, and opens one chosen', () => {

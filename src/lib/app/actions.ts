@@ -161,11 +161,13 @@ export interface AppActionState {
   /** For a switch: whether it is on. */
   readonly pressed?: boolean | undefined;
   /**
-   * Why what it does cannot be seen right now, said before its hint, as for
-   * a switch whose setting is on while the window has no room for what it
+   * Why what it does cannot be seen right now, said in place of its hint, as
+   * for a switch whose setting is on while the window has no room for what it
    * shows.
    */
   readonly note?: MessageKey | undefined;
+  /** Why it cannot be done, said by its hint while it is not available. */
+  readonly reason?: MessageKey | undefined;
 }
 
 /** The state of every action. */
@@ -333,6 +335,8 @@ export interface RibbonMenuContent {
   /** Every text its button may show, so that it keeps the width of the widest. */
   readonly labels?: readonly string[] | undefined;
   readonly entries: MenuSource<RibbonChoice>;
+  /** Why it lists nothing, where it does; without it, as its button says (`empty`). */
+  readonly reason?: MessageKey | undefined;
   /** What a query finds among all it can list, where it can be searched. */
   readonly find?: ((query: string) => MenuFound<RibbonChoice>) | undefined;
 }
@@ -341,7 +345,10 @@ export interface RibbonMenuContent {
 export type RibbonMenus = Readonly<Record<RibbonMenu, RibbonMenuContent>>;
 
 /** The menus of the ribbon while no draft is shown: none lists anything. */
-export const NO_RIBBON_MENUS: RibbonMenus = { add: { entries: [] }, taxLaw: { entries: [] } };
+export const NO_RIBBON_MENUS: RibbonMenus = {
+  add: { entries: [], reason: 'app.unavailable.noDraft' },
+  taxLaw: { entries: [], reason: 'app.unavailable.noDraft' },
+};
 
 /**
  * How the button of each menu of the ribbon is drawn and named, and the keys
@@ -363,7 +370,7 @@ export const RIBBON_MENUS: Readonly<
   },
   taxLaw: {
     button: { icon: Scale, label: TAX_LAW_NAME, hint: 'app.taxLawHint' },
-    empty: 'app.taxLawEmptyHint',
+    empty: 'app.unavailable.noDraft',
     keys: [],
   },
 };

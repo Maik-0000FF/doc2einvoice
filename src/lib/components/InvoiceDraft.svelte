@@ -920,10 +920,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let filterMenu = $state<{ openMenu: () => void }>();
 
   // The name of the filter button, and its hint with the keys that open it.
-  const filterHint = $derived.by(() => {
-    const hint = i18n.t('draft.filter.button');
-    const keys = keysOf(FORM_ACTIONS.filter, say, MAC_OS);
-    return keys === undefined ? hint : i18n.t('action.hintWithKeys', { hint, keys });
+  const filterHint = $derived({
+    text: i18n.t('draft.filter.button'),
+    keys: keysOf(FORM_ACTIONS.filter, say, MAC_OS),
   });
 
   // What a key of the window does in the form.
@@ -2409,12 +2408,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The keys that open the help of a field, as its mark names them.
-  const helpHint = $derived(
-    i18n.t('action.hintWithKeys', {
-      hint: i18n.t('field.help.hint'),
-      keys: keysOf(fieldActions(MAC_OS).help, say, MAC_OS) ?? '',
-    }),
-  );
+  const helpHint = $derived({
+    text: i18n.t('field.help.hint'),
+    keys: keysOf(fieldActions(MAC_OS).help, say, MAC_OS),
+  });
 
   // The codes a place takes, each with its name in the language of the
   // interface, where its term takes codes of a list the interface names;

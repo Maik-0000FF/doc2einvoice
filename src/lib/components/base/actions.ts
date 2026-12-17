@@ -5,6 +5,7 @@
 // how its hint names the keys, and which action a pressed key does. A table
 // of actions (of the view of a PDF, of the window) is a record of these.
 
+import type { HintParts } from './hint.ts';
 import type { IconDrawing } from './icon.ts';
 import { KEY } from './keys.ts';
 import type { MessageKey, MessageValues } from '#lib/i18n/translate.ts';
@@ -100,10 +101,11 @@ export function keysOf(definition: ActionDefinition, say: Say, macOS: boolean): 
  * The hint of a button: what it does, and the keys that do it as well
  * (`keysOf`).
  */
-export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
-  const hint = definition.button === undefined ? '' : say(definition.button.hint);
-  const keys = keysOf(definition, say, macOS);
-  return keys === undefined ? hint : say('action.hintWithKeys', { hint, keys });
+export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): HintParts {
+  return {
+    text: definition.button === undefined ? '' : say(definition.button.hint),
+    keys: keysOf(definition, say, macOS),
+  };
 }
 
 /**
