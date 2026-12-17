@@ -38,6 +38,8 @@
 // |                                           | narrower than a card is           |
 // | a button described, its card unseen or    | by the text and the keys, without |
 // | shown                                     | its name                          |
+// | the pointer on a button that cannot be    | an arrow, on its card as well     |
+// | used                                      |                                   |
 // | the arrow keys                            | go over shown controls alone      |
 
 import '#lib/styles/tokens.css';
@@ -420,6 +422,21 @@ describe('the ribbon in a narrow window', () => {
     button.closest('.tooltip')?.dispatchEvent(new PointerEvent('pointerenter'));
     await expect.poll(() => all('.overlay--tooltip.overlay--shown').length).toBe(1);
     await described.toHaveAccessibleDescription(`${text ?? ''} ${keys ?? ''}`);
+  });
+
+  it('keeps the pointer an arrow on a button that cannot be used, and on its card', async () => {
+    const button = all('[data-ribbon-part] button:disabled').find(seen);
+    const around = button?.closest('.tooltip');
+    around?.dispatchEvent(new PointerEvent('pointerenter'));
+    await expect.poll(() => all('.overlay--tooltip.overlay--shown').length).toBe(1);
+    const text = around?.querySelector('.hint-card__text');
+    const cursorAt = (element: Element | null | undefined): string | undefined => {
+      const box = element?.getBoundingClientRect();
+      const under = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return under ? getComputedStyle(under).cursor : undefined;
+    };
+    expect(cursorAt(button)).toBe('default');
+    expect(cursorAt(text)).toBe('default');
   });
 
   it('goes over the shown controls alone with the arrow keys', async () => {
