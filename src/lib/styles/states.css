@@ -63,8 +63,9 @@
    in the colour of the tone of its note, a value missing in the colour of
    warning, a wrong one in that of danger, as problemTone tells them apart.
    The note says it in words, so that the colour never stands alone. The
-   frame is a little stronger than at rest, as the model draws it: a line on
-   the border, so that the text does not move. */
+   frame is a line on the border, so that the text does not move. It is a
+   little stronger than the border where the screen has the pixels for it;
+   at one pixel to a unit the engines round it to the width of the border. */
 [data-control='field'][aria-invalid='true'][data-problem='warning']:not(:focus) {
   --field-frame: var(--color-missing-edge);
 }
@@ -74,15 +75,17 @@
 }
 
 /* The field typed in: its frame in the accent, in place of the ring around
-   other controls, also after a press of the pointer, as the model draws it. */
+   other controls and as wide as it, so that it is found at once with Tab;
+   also after a press of the pointer, as the model draws it. */
 [data-control='field']:focus {
   --field-frame: var(--color-accent);
+  --field-frame-line: var(--focus-ring-width);
 }
 
 [data-control='field']:is(:focus, [aria-invalid='true'][data-problem]) {
   border-color: var(--field-frame);
-  outline: var(--field-frame-width) solid var(--field-frame);
-  outline-offset: calc(-1 * var(--field-frame-width));
+  outline: var(--field-frame-line, var(--field-frame-width)) solid var(--field-frame);
+  outline-offset: calc(-1 * var(--field-frame-line, var(--field-frame-width)));
 }
 
 /* Text is typed into a field: the pointer says so. */

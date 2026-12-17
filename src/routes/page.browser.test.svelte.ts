@@ -1669,7 +1669,7 @@ describe('a field whose value is missing or wrong', () => {
       colorOf('--color-accent'),
       colorOf('--color-accent'),
     ]);
-    expect(Number.parseFloat(style.outlineOffset)).toBeLessThan(0);
+    expect([style.outlineWidth, style.outlineOffset]).toEqual(['2px', '-2px']);
     expect(field.getBoundingClientRect().height).toBe(before.height);
   });
 

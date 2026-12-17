@@ -104,8 +104,11 @@ export function rowKeys({ setOpen, ondelete }: RowActions): Attachment<HTMLEleme
       if (key === undefined) {
         return;
       }
-      setOpen(key, true);
-      await tick();
+      // An open row stays as it is, and so do the rows within it.
+      if (!infoOf(row).open) {
+        setOpen(key, true);
+        await tick();
+      }
       focusFieldAt(row.closest(SECTION) ?? undefined, 0);
     }
 

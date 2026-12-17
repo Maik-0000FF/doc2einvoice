@@ -1434,6 +1434,13 @@ describe('InvoiceDraft and its sections', () => {
     rowNamed('Seller postal address').click();
     flushSync();
     expect(open()).toEqual(['false', 'true', 'false', 'true', 'false']);
+    // Enter on an open row leads into it and opens nothing.
+    seller.focus();
+    pressOn(seller, 'Enter');
+    await tick();
+    flushSync();
+    expect(document.activeElement).toBe(fieldOf('BT-27'));
+    expect(open()).toEqual(['false', 'true', 'false', 'true', 'false']);
     seller.click();
     flushSync();
     expect(open()).toEqual(['false', 'false', 'false']);

@@ -16,7 +16,7 @@
 :root {
   /* ---- Taken by several blocks ---- */
 
-  /* The frame of a field that is typed in or has a problem. */
+  /* The frame of a field that has a problem. */
   --field-frame-width: 1.5px;
   /* The ring around the control the keyboard is on. */
   --focus-ring-width: 2px;
