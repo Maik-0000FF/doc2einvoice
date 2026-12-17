@@ -68,6 +68,9 @@
   --pane-head-height: calc(
     var(--icon-button-size) + 2 * var(--look-space-2) + var(--look-border-width)
   );
+  /* The least width of the list of pages of the settings (PageList.svelte),
+     the icons of its pages: the page beside it takes the rest. */
+  --page-list-least-width: 3rem;
   /* The room around the buttons of the head of the outline and of the PDF. */
   --pane-head-padding: var(--look-space-2) var(--look-space-4);
   /* The status bar at the bottom of the window (StatusBar.svelte), as high as
@@ -247,8 +250,12 @@
      of a setting of 28 px, their names in a column of 150 px. */
   --settings-row-height: var(--look-control-height);
   --settings-label-width: 9.375rem;
+  /* The least a control has beside its name: with less it stands below it. */
+  --settings-control-least: 13rem;
+  /* What the page wants beside the list of pages, which gives way to it. */
+  --settings-page-least: 20rem;
   --settings-page-padding: var(--look-space-12) var(--look-space-16) var(--look-space-16);
-  --settings-row-columns-gap: var(--look-space-12);
+  --settings-row-gap: var(--look-space-2) var(--look-space-12);
   --settings-row-label-font-size: var(--look-font-size-label);
   --settings-row-control-gap: var(--look-space-2);
   --settings-row-hint-font-size: var(--look-font-size-small);
@@ -543,6 +550,7 @@
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 15rem;
+  --draft-alone-min-height: 9rem;
   --draft-gap: var(--look-space-12);
   --draft-schemed-gap: var(--look-space-4);
   --draft-panes-gap: var(--look-space-12);

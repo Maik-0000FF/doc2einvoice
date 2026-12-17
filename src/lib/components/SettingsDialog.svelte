@@ -666,8 +666,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </Dialog>
 
 <style>
+  /* The list of pages beside it gives way before the page does. */
   .settings__page {
-    flex: 1;
+    flex: 1 0 min(var(--settings-page-least), 100% - var(--page-list-least-width));
+    box-sizing: border-box;
     min-width: 0;
     padding: var(--settings-page-padding);
   }

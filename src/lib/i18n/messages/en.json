@@ -163,6 +163,7 @@
   "app.originsHint": "Lists the fields with values of this origin, grouped by section. Choosing an entry goes to its field.",
   "app.outline": "Outline",
   "app.outlineHint": "Shows or hides the outline. It leads to every section and field of the draft.",
+  "app.pdfNoRoom": "The window is too narrow to show the PDF beside the form; it appears once the window is wide enough.",
   "app.outlineNoRoom": "The window is too narrow to show the outline beside the form; it appears once the window is wide enough.",
   "app.origins": "Origins",
   "app.originsSwitchHint": "Shows at the fields where their values came from. Calculated and suggested values are always marked.",

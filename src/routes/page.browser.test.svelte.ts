@@ -982,10 +982,56 @@ describe('how the whole program is shown', () => {
   });
 });
 
+describe('the settings in a small window', () => {
+  it.each([
+    [500, 333],
+    [400, 300],
+    [333, 250],
+  ])(
+    'hold every control within their page at %d by %d, the keys of the size working',
+    async (width, height) => {
+      await page.viewport(width, height);
+      await settled();
+      await userEvent.keyboard('{Control>},{/Control}');
+      await settled();
+      const dialog = found('dialog[open]').getBoundingClientRect();
+      expect(dialog.right).toBeLessThanOrEqual(width);
+      for (const tab of document.querySelectorAll<HTMLElement>('dialog[open] [role="tab"]')) {
+        tab.click();
+        await settled();
+        const area = found('.settings__page');
+        const edge = area.getBoundingClientRect().left + area.clientLeft + area.clientWidth;
+        expect(area.scrollWidth).toBeLessThanOrEqual(area.clientWidth + 1);
+        for (const control of area.querySelectorAll('[data-control]')) {
+          expect(
+            control.getBoundingClientRect().right,
+            control.outerHTML.slice(0, 90),
+          ).toBeLessThanOrEqual(edge + SUBPIXEL);
+        }
+      }
+      for (const button of document.querySelectorAll('dialog[open] .dialog__actions button')) {
+        const box = button.getBoundingClientRect();
+        expect(box.left).toBeGreaterThanOrEqual(dialog.left);
+        expect(box.right).toBeLessThanOrEqual(dialog.right);
+      }
+      await userEvent.keyboard('{Control>}+{/Control}');
+      await settled();
+      expect(settings.kept.zoom).toBe(110);
+      await userEvent.keyboard('{Control>}0{/Control}');
+      await settled();
+      expect(settings.kept.zoom).toBe(ZOOM_WHOLE);
+    },
+  );
+});
+
 describe('the panes of a draft, which reach to the edge of the window', () => {
   /** The least height of the window (tauri.conf.json). */
   const LEAST_WINDOW_HEIGHT = 600;
   const LOWEST = 400;
+  /** The least window with the interface at its largest, in pixels of the page. */
+  const LEAST_AT_LARGEST = 250;
+  /** The usual window and the least one, with the interface at its largest. */
+  const NARROW_WINDOWS = [500, 333];
   /** A height no size of the interface divides evenly. */
   const UNEVEN_HEIGHT = 1063;
   const LONG_FORM: DraftSlot[] = Array.from({ length: 40 }, (_, at) => ({
@@ -1067,7 +1113,55 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     }
   });
 
-  it('leave the scrolling to the form alone, however low the window is', async () => {
+  /** What is measured of the panes follows the window by a frame. */
+  async function measured(): Promise<void> {
+    for (let frame = 0; frame < 2; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await settled();
+    }
+  }
+
+  it('give the form its least width: the PDF gives way, and comes back with the room', async () => {
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await openDraft();
+    const least = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--form-pane-min-width'),
+    );
+    const pdf = (): Element | null => document.querySelector('.draft__pdf');
+    expect(pdf()).not.toBeNull();
+    found('.pdf-view__scroller').focus();
+    for (const width of NARROW_WINDOWS) {
+      await page.viewport(width, WINDOW_HEIGHT);
+      await measured();
+      const form = found('.draft__form-column').getBoundingClientRect();
+      expect(pdf(), String(width)).toBeNull();
+      // Narrower than the least width of the form, the form takes all there is.
+      expect(form.width + SUBPIXEL, String(width)).toBeGreaterThanOrEqual(
+        Math.min(least, found('.tab-panel--to-edge .draft').clientWidth),
+      );
+    }
+    // The focus was in the PDF: the part of the window that takes it has it now.
+    expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(pdf()).not.toBeNull();
+  });
+
+  it('keep the form high enough for a field in the lowest window, scrolling as a whole', async () => {
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await page.viewport(WINDOW_WIDTH, LEAST_AT_LARGEST);
+    await openDraft();
+    const field = found('.draft__form .field').getBoundingClientRect().height;
+    expect(found('.draft__form').clientHeight).toBeGreaterThan(field);
+    const panel = found('main [role="tabpanel"]');
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+  });
+
+  it('leave the scrolling to the form alone, in all but the lowest windows', async () => {
     toOpen.push({
       kind: 'drafted',
       draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
@@ -1501,6 +1595,20 @@ describe('the control the keys move to after a click', () => {
     const on = document.activeElement;
     expect(on?.closest('[role="tab"]')).toBe(tabNamed('second.pdf'));
     expect(on === null ? false : drawnFocused(on)).toBe(true);
+  });
+
+  it('leaves the keys of the zoom to the PDF, from its toolbar as well', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    const larger = found(`.pdf-view__head button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    const zoom = (): string => found('.pdf-view__head [role="combobox"]').textContent;
+    await userEvent.click(page.elementLocator(larger));
+    await settled();
+    const before = zoom();
+    await userEvent.keyboard('{Control>}+{/Control}');
+    await settled();
+    expect(zoom()).not.toBe(before);
+    expect(settings.shown.zoom).toBe(ZOOM_WHOLE);
   });
 
   it('is drawn as the focus of the keyboard in the toolbar of the PDF', async () => {

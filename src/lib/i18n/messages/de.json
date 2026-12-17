@@ -163,6 +163,7 @@
   "app.originsHint": "Listet die Felder mit Werten dieser Herkunft, nach Abschnitten gegliedert. Ein gewählter Eintrag führt zu seinem Feld.",
   "app.outline": "Gliederung",
   "app.outlineHint": "Blendet die Gliederung ein oder aus. Sie führt zu jedem Abschnitt und Feld des Entwurfs.",
+  "app.pdfNoRoom": "Das Fenster ist zu schmal, um die PDF neben dem Formular zu zeigen; sie erscheint, sobald das Fenster breit genug ist.",
   "app.outlineNoRoom": "Das Fenster ist zu schmal, um die Gliederung neben dem Formular zu zeigen; sie erscheint, sobald das Fenster breit genug ist.",
   "app.origins": "Herkunft",
   "app.originsSwitchHint": "Zeigt an den Feldern, woher ihre Werte stammen. Berechnete und vorgeschlagene Werte sind immer gekennzeichnet.",

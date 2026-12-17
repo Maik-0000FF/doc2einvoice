@@ -270,6 +270,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let {
     initial,
     pdfShown = $bindable(true),
+    pdfRoom = $bindable(true),
     outlineRoom = $bindable(true),
     showing = $bindable(false),
     openName = $bindable(),
@@ -287,6 +288,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     initial: InvoiceDraftData;
     /** The pages are shown beside the form until the user hides them. */
     pdfShown?: boolean;
+    /**
+     * The window has room for the PDF beside the form; where it has none, the
+     * PDF gives way, shown or not.
+     */
+    pdfRoom?: boolean;
     /**
      * The window has room for the outline beside the form and the PDF; where
      * it has none, the outline gives way whatever the setting says.
@@ -422,8 +428,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function moveOutline(first: number): void {
-    const before = pdfShown ? panesSpan(outlineFirstShare) : undefined;
-    const after = pdfShown ? panesSpan(first) : undefined;
+    const before = pdfSeen ? panesSpan(outlineFirstShare) : undefined;
+    const after = pdfSeen ? panesSpan(first) : undefined;
     if (before !== undefined && after !== undefined) {
       const form: SplitSide = pdfRight ? 'first' : 'second';
       formKept ??= sideWidths(firstShare, before)[form];
@@ -470,6 +476,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     | undefined;
   const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
+  // The PDF gives way after the outline, where there is no room for it and
+  // the form alone, as in a small window or where the interface is shown very
+  // large. It comes back once there is.
+  const pdfSeen = $derived(pdfShown && pdfRoom);
 
   function measureFrame(): void {
     if (frame === undefined || frame === null) {
@@ -479,7 +489,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     const least = (token: string): number => pixelsOf(style.getPropertyValue(token), rootFont);
     const gutter = least(SPLIT_GUTTER);
-    const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
+    pdfRoom = paneFits(frame.clientWidth, least(PDF_LEAST), gutter, least(FORM_LEAST));
+    const rest = least(FORM_LEAST) + (pdfSeen ? least(PDF_LEAST) + gutter : 0);
     outlineRoom = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
     const pane = least(OUTLINE_LEAST);
     frameLengths = {
@@ -792,7 +803,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
-    visiblePage: pdfShown ? visiblePage : undefined,
+    visiblePage: pdfSeen ? visiblePage : undefined,
     hasProblem: (slot: DraftSlot) =>
       slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
   });
@@ -815,7 +826,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The filters as they act: the page shown in the PDF counts for nothing
   // while the PDF is hidden, so it neither shows as ticked nor counts.
   const acting: FormFilter = $derived(
-    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
+    filter.page.kind === 'visible' && !pdfSeen ? { ...filter, page: ALL_PAGES } : filter,
   );
   // Whether a field shown demands a value: only then the legend of its
   // asterisk stands in the row above the form.
@@ -862,10 +873,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
           kind: 'item',
           id: VISIBLE_PAGE,
           label: i18n.t('draft.filter.visiblePage'),
-          disabled: !pdfShown,
+          disabled: !pdfSeen,
           check: 'radio',
           checked: acting.page.kind === 'visible',
-          count: pdfShown ? countOf({ page: VISIBLE_PAGE }) : undefined,
+          count: pdfSeen ? countOf({ page: VISIBLE_PAGE }) : undefined,
         },
         ...(draft?.pages ?? []).map((_page, index) => ({
           kind: 'item' as const,
@@ -1123,6 +1134,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (now.shown) {
         outlineRefocus = { row: outlineView?.keyWithFocus(), splitter: onSplitter };
       } else {
+        focusWindowPart(formPane);
+      }
+    });
+  });
+
+  // The PDF giving way with the focus in it leaves the focus to the part of
+  // the window around it; its frame is forgotten, as where the PDF is hidden
+  // (`togglePdf`).
+  $effect.pre(() => {
+    const gone = !pdfSeen;
+    untrack(() => {
+      if (gone && pdfPane?.contains(document.activeElement) === true) {
+        focusedKey = undefined;
         focusWindowPart(formPane);
       }
     });
@@ -3096,7 +3120,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       class="draft__frame"
       class:draft__frame--outline={outlineShown}
       class:draft__frame--outline-right={outlineShown && outlineRight}
-      class:draft__frame--pdf={pdfShown}
+      class:draft__frame--pdf={pdfSeen}
       style:--outline-share={outlineFirstShare}
       bind:this={frame}
     >
@@ -3106,11 +3130,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {/if}
       <div
         class="draft__panes"
-        class:draft__panes--pdf={pdfShown}
-        class:draft__panes--pdf-right={pdfShown && pdfRight}
+        class:draft__panes--pdf={pdfSeen}
+        class:draft__panes--pdf-right={pdfSeen && pdfRight}
         style:--first-share={firstShare}
       >
-        {#if pdfShown && !pdfRight}
+        {#if pdfSeen && !pdfRight}
           {@render pdfColumn()}
           <Splitter
             bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
@@ -3120,7 +3144,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           />
         {/if}
         {@render formColumn()}
-        {#if pdfShown && pdfRight}
+        {#if pdfSeen && pdfRight}
           <Splitter
             bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
             home={firstHome}
@@ -3156,10 +3180,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: var(--draft-min-height);
   }
 
-  /* With nothing above it, the draft is never higher than the window, how
-     low that is: the form alone scrolls. */
+  /* With nothing above it, it is kept no higher than its form needs to show a
+     field: above that the form alone scrolls. */
   .draft--open:has(> .draft__frame:first-child) {
-    min-height: 0;
+    min-height: var(--draft-alone-min-height);
   }
 
   /* The outline at an edge of the window, the gutter, and the PDF with the

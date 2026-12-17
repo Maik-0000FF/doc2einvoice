@@ -650,6 +650,12 @@ export function undoWayOfKey(pressed: KeyPress): UndoWay | undefined {
 }
 
 /**
+ * The actions whose keys work while a dialog is open as well: the size of the
+ * interface, which the dialog is shown in too.
+ */
+const DIALOG_ACTIONS: readonly AppAction[] = ['zoomOut', 'zoomReset', 'zoomIn'];
+
+/**
  * Which action of the window a key starts, or none.
  *
  * | Key           | Dialog open | State of the action      | Starts |
@@ -657,6 +663,7 @@ export function undoWayOfKey(pressed: KeyPress): UndoWay | undefined {
  * | Ctrl+O        | no          | available, not running   | open   |
  * | Ctrl+O        | yes         | any                      | none   |
  * | Ctrl+O        | no          | running                  | none   |
+ * | Ctrl+0        | yes or no   | available                | zoomReset |
  * | Ctrl+o (Caps) | no          | available, not running   | open   |
  * | Ctrl+Shift+O  | no          | available, not running   | check  |
  * | Ctrl+Shift+o (Caps) | no    | available, not running   | check  |
@@ -673,9 +680,10 @@ export function appActionOfKey(
   states: AppActionStates,
   dialogOpen: boolean,
 ): AppAction | undefined {
-  if (dialogOpen) {
-    return undefined;
-  }
   const action = actionOfKey(APP_ACTIONS, pressed);
-  return action !== undefined && canStart(states[action]) ? action : undefined;
+  return action !== undefined &&
+    canStart(states[action]) &&
+    (!dialogOpen || DIALOG_ACTIONS.includes(action))
+    ? action
+    : undefined;
 }

@@ -102,6 +102,9 @@ describe('appActionOfKey', () => {
     ['Ctrl+S with a dialog open', press('s', CTRL), ALL_READY, true, undefined],
     ['Ctrl+Q quits', press('q', CTRL), ALL_READY, false, 'quit'],
     ['Ctrl+Q with a dialog open', press('q', CTRL), ALL_READY, true, undefined],
+    ['Ctrl+0 leads the size back', press('0', CTRL), ALL_READY, false, 'zoomReset'],
+    ['Ctrl+0 with a dialog open', press('0', CTRL), ALL_READY, true, 'zoomReset'],
+    ['Ctrl++ with a dialog open', press('+', CTRL), ALL_READY, true, 'zoomIn'],
   ])('%s', (_name, pressed, states, dialogOpen, action) => {
     expect(appActionOfKey(pressed, states, dialogOpen)).toBe(action);
   });

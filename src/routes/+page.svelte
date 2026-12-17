@@ -149,6 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     readonly id: number;
     readonly initial: DraftData;
     pdfShown: boolean;
+    pdfRoom: boolean;
     outlineRoom: boolean;
     showing: boolean;
     openName: string | undefined;
@@ -344,6 +345,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           id: outcome.draft.id,
           initial: outcome.draft,
           pdfShown: true,
+          pdfRoom: true,
           outlineRoom: true,
           showing: true,
           openName: undefined,
@@ -526,6 +528,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       reason: NO_DRAFT,
       running: false,
       pressed: activeDraft?.pdfShown === true,
+      // Shown by its switch, but given way for want of room.
+      note: activeDraft?.pdfShown === true && !activeDraft.pdfRoom ? 'app.pdfNoRoom' : undefined,
     },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
@@ -575,6 +579,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and is kept with the next change, as the width of the PDF is.
   function keepSetting(change: Partial<Settings>): void {
     settings.keepNow(change).catch(() => undefined);
+  }
+
+  /**
+   * Keeps the size of the interface by its key, also while the settings are
+   * open: what is tried out there stays tried out, and Cancel keeps the size.
+   */
+  function keepZoom(zoom: number): void {
+    settings.keepBeside({ zoom }).catch(() => undefined);
   }
 
   // The drafts whose changes are asked about, by their identifiers and
@@ -972,12 +984,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'zoomIn': {
         const zoom = nextZoom(settings.shown.zoom, action === 'zoomIn');
         if (zoom !== undefined) {
-          keepSetting({ zoom });
+          keepZoom(zoom);
         }
         return;
       }
       case 'zoomReset':
-        keepSetting({ zoom: ZOOM_WHOLE });
+        keepZoom(ZOOM_WHOLE);
         return;
       case 'otherAppearance':
         keepSetting({ appearance: otherAppearance.leadsTo });
@@ -1080,6 +1092,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   bind:this={draftParts[tab.id]}
                   initial={tab.initial}
                   bind:pdfShown={tab.pdfShown}
+                  bind:pdfRoom={tab.pdfRoom}
                   bind:outlineRoom={tab.outlineRoom}
                   bind:showing={tab.showing}
                   bind:openName={tab.openName}

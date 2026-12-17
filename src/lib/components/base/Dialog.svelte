@@ -497,6 +497,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .dialog__actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--button-gap);

@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   // The one row of a setting, as the model draws it: its name on the left in
   // a column of one width, the control on the right, and a quiet line below
-  // the control that says what the setting does. The control is given the
+  // the control that says what the setting does. Where there is no room for
+  // both, the control stands below its name. The control is given the
   // identifier its name labels (`control`).
   //
   // | The control                          | Its name                         |
@@ -48,14 +49,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .settings-row {
-    display: grid;
-    grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
-    align-items: start;
-    gap: var(--settings-row-columns-gap);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--settings-row-gap);
   }
 
   .settings-row__label {
     display: flex;
+    flex: 0 1 var(--settings-label-width);
     align-items: center;
     min-height: var(--settings-row-height);
     color: var(--color-text);
@@ -64,6 +66,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .settings-row__control {
     display: flex;
+    flex: 1 1 var(--settings-control-least);
     flex-direction: column;
     gap: var(--settings-row-control-gap);
     min-width: 0;

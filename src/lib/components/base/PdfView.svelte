@@ -501,6 +501,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // In the toolbar only the zoom has its keys, as the hints of its buttons
+  // say: the others move within its fields.
+  function onToolbarKey(event: KeyboardEvent): void {
+    const action = viewActionOfKey(event);
+    if (action === 'smaller' || action === 'larger' || action === 'width') {
+      event.preventDefault();
+      act(action);
+    }
+  }
+
   // Ctrl and the wheel zoom about the pointer, and do not also scroll.
   function onwheel(event: WheelEvent): void {
     if (!(event.ctrlKey || event.metaKey) || scroller === undefined) {
@@ -747,7 +757,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <div class="pdf-view">
-  <div class="pdf-view__head pane-head">
+  <!-- What its controls leave of the keys passes through here. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="pdf-view__head pane-head" onkeydown={onToolbarKey}>
     <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
   </div>
   <div class="pdf-view__body">
