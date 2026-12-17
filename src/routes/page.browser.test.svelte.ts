@@ -44,7 +44,7 @@ import { cdp, page, server, userEvent } from 'vitest/browser';
 
 import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
-import { followKeyboard } from '#lib/components/base/focus.ts';
+import { followKeyboard, KEYBOARD_ATTRIBUTE } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus, SUBMENU_DELAY_TOKEN } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
@@ -1265,6 +1265,12 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
         document.body.append(chosen);
         const highlight = ground(chosen);
         chosen.remove();
+        expect(ground(gutter)).toBe(highlight);
+        // The focus still of the keyboard, the pointer used last and on it.
+        await userEvent.hover(page.elementLocator(gutter));
+        document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
+        await Promise.all(gutter.getAnimations().map((each) => each.finished));
+        expect(gutter.matches(':focus-visible:hover')).toBe(true);
         expect(ground(gutter)).toBe(highlight);
       } finally {
         await forced('none');

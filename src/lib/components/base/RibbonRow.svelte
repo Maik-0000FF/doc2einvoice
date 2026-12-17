@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { MenuEntry, MenuItem } from './menu.ts';
   import type { RibbonGroup, RibbonTexts } from './ribbon.ts';
   import { fitGroups, type GroupFit } from './ribbon-fit.ts';
+  import { evenGap, offTheTurn, pixelDensity, whenDensityChanges } from './screen.ts';
   import Toolbar from './Toolbar.svelte';
   import { AWAY_ATTRIBUTE } from './toolbar.ts';
 
@@ -52,9 +53,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What finds the parts of the row that are measured. */
   const PART = '[data-ribbon-part]';
 
+  /** The token of the least gap between the buttons of a group. */
+  const BUTTONS_GAP = '--ribbon-row-buttons-gap';
+
   let row = $state<HTMLElement>();
   // How each group is shown; none before the row is measured: then all is.
   let fits = $state.raw<readonly GroupFit[]>([]);
+
+  // The gap between the buttons of each group, which are alike in width: so
+  // wide that it is drawn alike between all of them, at every size of the
+  // interface. None before the row is measured: then it is that of the style.
+  let gaps = $state.raw<readonly number[]>([]);
+  // How far each group is moved so that its edges round alike (screen.ts).
+  let moves = $state.raw<readonly number[]>([]);
 
   // The elements that open the lists: the names of the groups, their single
   // buttons, and the menu at the end of the row.
@@ -103,7 +114,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const style = getComputedStyle(row);
     const [first] = boxes;
     const inner = first === undefined ? undefined : getComputedStyle(first);
-    const buttonRow = first?.querySelector('[data-ribbon-buttons]') ?? undefined;
+    const density = pixelDensity();
+    const least = pixels(style.getPropertyValue(BUTTONS_GAP));
+    const even = boxes.map((box) =>
+      evenGap(widthOf(box.querySelector(PART) ?? undefined), least, density),
+    );
     const next = fitGroups(
       groups.map((group, at) => {
         const parts = [...(boxes[at]?.querySelectorAll(PART) ?? [])];
@@ -115,7 +130,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }),
       widthOf(row),
       {
-        buttons: buttonRow === undefined ? 0 : pixels(getComputedStyle(buttonRow).columnGap),
+        buttons: Math.max(least, ...even),
         groups:
           pixels(style.columnGap) +
           (inner === undefined ? 0 : pixels(inner.paddingRight) + pixels(inner.borderRightWidth)),
@@ -125,7 +140,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // Read for the focus alone: how the groups stand does not ask for
     // another measuring.
     untrack(() => {
+      gaps = even;
       show(next);
+      void tick().then(settle);
+    });
+  }
+
+  // Once the groups stand where their gaps put them: moved by less than a
+  // pixel of the screen, which takes no room and moves nothing beside them.
+  function settle(): void {
+    const density = pixelDensity();
+    moves = [...(row?.querySelectorAll('[data-ribbon-buttons]') ?? [])].map((buttons, at) => {
+      const box = buttons.querySelector(PART)?.getBoundingClientRect();
+      return box === undefined ? 0 : offTheTurn(box.left - (moves[at] ?? 0), box.width, density);
     });
   }
 
@@ -142,8 +169,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     for (const part of element.querySelectorAll(PART)) {
       watch.observe(part);
     }
+    const stop = whenDensityChanges(measure);
     return () => {
       watch.disconnect();
+      stop();
     };
   });
 
@@ -245,7 +274,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
         aria-label={group.label}
         data-ribbon-group
       >
-        <div class="ribbon-row__buttons" data-ribbon-buttons>
+        <div
+          class="ribbon-row__buttons"
+          data-ribbon-buttons
+          style:margin-inline={(moves[at] ?? 0) === 0
+            ? undefined
+            : `${String(moves[at])}px ${String(-(moves[at] ?? 0))}px`}
+          style:column-gap={gaps[at] === undefined ? undefined : `${String(gaps[at])}px`}
+        >
           {#each group.items as entry, position (position)}
             {#snippet button()}{@render item(entry, standIn(at, position))}{/snippet}
             {@render part(shows(at, position), button)}
