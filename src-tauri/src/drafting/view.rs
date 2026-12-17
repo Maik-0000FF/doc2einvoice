@@ -34,7 +34,7 @@ use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
 };
-use super::numbering::{Named, Numbering, OccurrenceId};
+use super::numbering::{Named, Numbering, OccurrenceId, counted};
 use super::session::Held;
 use crate::checking::outcome::ProfileKind;
 use crate::documents::DocumentId;
@@ -450,6 +450,7 @@ impl InvoiceDraft {
     /// | lacks a value a rule of the profile demands, in every invoice, in every occurrence of its group, or under a condition the draft meets | yes, empty, missing, as above; the draft counts as no invoice yet |
     /// | was added by the user, holds a value or none             | yes, named as added             |
     /// | the user filled, though the profile no longer asks for it | yes: it holds a value          |
+    /// | demanded in an occurrence of a group that is gone        | yes, empty, as in one never read: what was read there is named among the places kept |
     /// | lacked a value, the profile changed, never filled        | no                              |
     /// | a problem concerns a group                               | no place: among the group problems |
     #[must_use]
@@ -460,13 +461,17 @@ impl InvoiceDraft {
     /// The view of a draft held, with its judgement and the places shown
     /// though they may hold nothing (`asked`), as [`Self::of`] finds them.
     fn with_asked(id: DocumentId, held: &Held, judged: &Judged, asked: &Asked) -> Self {
+        let numbering = counted(held);
         let mut slots: BTreeMap<Slot, DraftSlot> = BTreeMap::new();
         for entry in &held.draft.entries {
             slot_at(&mut slots, entry.term, &entry.within)
                 .entries
                 .push(DraftEntry::of(entry));
         }
-        for (slot, read) in &held.read {
+        // What was read in an occurrence that is gone belongs to that one, not
+        // to a place demanded where it stood.
+        let here = |slot: &Slot| numbering.stands(&slot.within);
+        for (slot, read) in held.read.iter().filter(|(slot, _)| here(slot)) {
             slot_at(&mut slots, slot.term, &slot.within).read =
                 Some(read.iter().map(DraftEntry::of).collect());
         }
@@ -521,9 +526,8 @@ impl InvoiceDraft {
             // Where its term cannot stand, a place is never added again: what
             // was read there does not come back, and it is not named.
             .filter(|(slot, read)| {
-                !read.is_empty()
-                    && !slots.contains_key(slot)
-                    && stands_at(slot.term, &slot.within).is_ok()
+                let shown = here(slot) && slots.contains_key(slot);
+                !read.is_empty() && !shown && stands_at(slot.term, &slot.within).is_ok()
             })
             .map(|(slot, _)| PlaceAt::of(slot))
             .collect();
@@ -542,8 +546,8 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
-            undo: listed(&undoable(held, STEPS_LISTED), &held.numbering),
-            redo: listed(&redoable(held, STEPS_LISTED), &held.numbering),
+            undo: listed(&undoable(held, STEPS_LISTED), &numbering),
+            redo: listed(&redoable(held, STEPS_LISTED), &numbering),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -552,7 +556,7 @@ impl InvoiceDraft {
             read_only: held.read_only,
             tax_law: asked.law.clone(),
         };
-        draft.identified(&held.numbering)
+        draft.identified(&numbering)
     }
 
     /// The draft with the identifier of each occurrence it names: by these a
@@ -588,11 +592,11 @@ impl InvoiceDraft {
 /// Gives occurrences, the outermost first, the identifiers they have.
 fn identify(
     mut within: Vec<&mut GroupOccurrence>,
-    ids: impl FnOnce(&[Occurrence]) -> Vec<Option<OccurrenceId>>,
+    ids: impl FnOnce(&[Occurrence]) -> Vec<OccurrenceId>,
 ) {
     let named: Vec<Occurrence> = within.iter().map(|each| each.occurrence()).collect();
     for (each, id) in within.iter_mut().zip(ids(&named)) {
-        each.id = id;
+        each.id = Some(id);
     }
 }
 
@@ -603,14 +607,11 @@ fn identify_places(within: &mut [EntryPlace], numbering: &Numbering) {
 }
 
 /// Gives the steps of a path that repeat the identifiers they have.
-fn identify_steps(
-    path: &mut [GroupStep],
-    ids: impl FnOnce(&[Occurrence]) -> Vec<Option<OccurrenceId>>,
-) {
+fn identify_steps(path: &mut [GroupStep], ids: impl FnOnce(&[Occurrence]) -> Vec<OccurrenceId>) {
     let named: Vec<Occurrence> = path.iter().filter_map(GroupStep::occurrence).collect();
     let repeating = path.iter_mut().filter(|step| step.index.is_some());
     for (step, id) in repeating.zip(ids(&named)) {
-        step.id = id;
+        step.id = Some(id);
     }
 }
 
@@ -4053,6 +4054,73 @@ mod tests {
         let view = judged(&emptied);
         assert!(!lacks(&view));
         assert!(view.kept.iter().any(|place| place.number == bt::PAYEE_NAME));
+    }
+
+    /// A credit transfer demands its account, which was not read, or was
+    /// deleted: the field shown takes the value typed and stays the same one.
+    #[test]
+    fn a_field_demanded_in_a_group_without_an_occurrence_takes_its_value() {
+        use crate::drafting::edit::{NamedGroup, NamedPlace, apply_at, discard_at};
+        use crate::drafting::history::{Did, recorded_as};
+
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let account = |view: &InvoiceDraft| {
+            let is = |slot: &&DraftSlot| slot.number == bt::PAYMENT_ACCOUNT_IDENTIFIER;
+            let slot = view.slots.iter().find(is).cloned();
+            slot.unwrap_or_else(|| unreachable!("the account is demanded"))
+        };
+        let place = |slot: &DraftSlot| NamedPlace {
+            term: slot.number,
+            within: slot
+                .within
+                .iter()
+                .map(|each| each.occurrence.into())
+                .collect(),
+        };
+        let iban = Change::Set {
+            text: "DE89370400440532013000".to_owned(),
+            scheme: None,
+        };
+        let code = entry(bt::PAYMENT_MEANS_TYPE_CODE, &[], "30");
+        let read = entry(
+            bt::PAYMENT_ACCOUNT_IDENTIFIER,
+            &[at(bg::CREDIT_TRANSFER, 0)],
+            "DE02120300000000202051",
+        );
+        for entries in [vec![code.clone()], vec![read, code]] {
+            let deleted = entries.len() > 1;
+            let mut held = held(entries);
+            held.write_for(Profile::XRechnung);
+            if deleted {
+                let group = NamedGroup {
+                    group: bg::CREDIT_TRANSFER,
+                    within: place(&account(&judged(&held))).within,
+                };
+                // Its fields go, whatever demands them: the group is taken
+                // out as where the means of payment was another one then.
+                let code = held.draft.entries.pop();
+                let outcome = recorded_as(&mut held, |held| {
+                    discard_at(held, &group).map(Did::Discarded)
+                });
+                assert_eq!(outcome, Ok(()));
+                held.draft.entries.extend(code);
+            }
+            let view = judged(&held);
+            let shown = account(&view);
+            assert!(shown.entries.is_empty());
+            // What was read in the one deleted belongs to that one.
+            assert_eq!(shown.read, None);
+            assert_eq!(view.kept.len(), usize::from(deleted));
+
+            let outcome = recorded_as(&mut held, |held| {
+                apply_at(held, &place(&shown), iban.clone()).map(Did::Set)
+            });
+            assert_eq!(outcome, Ok(()));
+            let filled = account(&judged(&held));
+            assert_eq!(filled.entries.len(), 1);
+            assert_eq!(place(&filled), place(&shown));
+        }
     }
 
     #[test]

@@ -21,6 +21,8 @@
 //! |                                              | nothing that was read before   |
 //! | what was read in one that is gone is brought | a new one, the last, has all   |
 //! | back by choice                               | that is set aside for it       |
+//! | a place is demanded in a group that has none | shown as if one stood there,   |
+//! |                                              | by the identifier it will have |
 //! | an index without anything before one that    | stays: a line that was not     |
 //! | stands, in the draft as it was read          | read is named as missing       |
 //! | such an index is filled, and that undone     | it is without anything again   |
@@ -135,22 +137,62 @@ pub struct Numbering {
 }
 
 impl Numbering {
-    /// The identifiers of the occurrences a place stands in, the outermost
-    /// first; none for one that is not counted among those that stand.
+    /// The identifiers of the occurrences a place shown stands in, the
+    /// outermost first.
+    ///
+    /// A place demanded in a group without an occurrence is shown before one
+    /// is there: it has the identifier the next one gets, so that it is the
+    /// same place once it is filled, and not one that is gone.
+    ///
+    /// | The occurrence                              | Its identifier        |
+    /// |---------------------------------------------|-----------------------|
+    /// | stands                                      | its own               |
+    /// | holds nothing, the group never had one      | 0, that of the first  |
+    /// | holds nothing, others of the group are gone | the next not given    |
+    /// | within one that holds nothing               | as of a group that    |
+    /// |                                             | never had one         |
     #[must_use]
-    pub fn ids_of(&self, within: &[Occurrence]) -> Vec<Option<OccurrenceId>> {
-        self.each(within, |member, at| match member {
-            Some(member) => (!member.gone).then_some(member.id),
-            None => Some(at.index),
+    pub fn ids_of(&self, within: &[Occurrence]) -> Vec<OccurrenceId> {
+        let mut stands = true;
+        let depths = within.iter().enumerate();
+        depths
+            .map(|(depth, at)| {
+                if !stands {
+                    return at.index;
+                }
+                let members = self.beside(&within[..depth], at.group);
+                match members.get(at.index) {
+                    Some(member) if !member.gone => member.id,
+                    _ => {
+                        stands = false;
+                        let standing = members.iter().filter(|member| !member.gone).count();
+                        members.len() + at.index.saturating_sub(standing)
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// Whether a place stands in occurrences none of which is gone.
+    #[must_use]
+    pub fn stands(&self, within: &[Occurrence]) -> bool {
+        within.iter().enumerate().all(|(depth, at)| {
+            let members = self.beside(&within[..depth], at.group);
+            !members.get(at.index).is_some_and(|member| member.gone)
         })
     }
 
-    /// The same of a place that may stand in an occurrence that is gone.
+    /// The identifiers of the occurrences a place set aside or named by a step
+    /// stands in, also where one is gone.
     #[must_use]
-    pub fn ids_also_gone(&self, within: &[Occurrence]) -> Vec<Option<OccurrenceId>> {
-        self.each(within, |member, at| {
-            Some(member.map_or(at.index, |member| member.id))
-        })
+    pub fn ids_also_gone(&self, within: &[Occurrence]) -> Vec<OccurrenceId> {
+        let depths = within.iter().enumerate();
+        depths
+            .map(|(depth, at)| {
+                let members = self.beside(&within[..depth], at.group);
+                members.get(at.index).map_or(at.index, |member| member.id)
+            })
+            .collect()
     }
 
     /// The occurrences a place stands in as they are told to the user: one
@@ -178,17 +220,6 @@ impl Numbering {
     #[must_use]
     pub fn renumbered(&self) -> &[Renumbered] {
         &self.renumbered
-    }
-
-    fn each<T>(
-        &self,
-        within: &[Occurrence],
-        of: impl Fn(Option<&Member>, &Occurrence) -> T,
-    ) -> Vec<T> {
-        let depths = within.iter().enumerate();
-        depths
-            .map(|(depth, at)| of(self.beside(&within[..depth], at.group).get(at.index), at))
-            .collect()
     }
 
     /// The occurrences of a group within those named.
@@ -224,36 +255,69 @@ pub fn empty_ones(held: &Held, standing: &BTreeSet<Vec<Occurrence>>) -> BTreeSet
     empty
 }
 
-/// Counts every occurrence the draft names that is not counted yet. One
-/// behind the last that holds something is gone already: what was read in it
-/// was set aside in the draft file.
-fn cover(held: &mut Held) {
-    // How many are named, and how many up to the last that holds something.
-    let mut named: BTreeMap<Counted, (usize, usize)> = BTreeMap::new();
-    let mut count = |within: &[Occurrence], stands: bool| {
+/// The most occurrences a draft file may count, all groups together. An
+/// invoice has far fewer; a damaged file could name one so far behind the
+/// last that counting up to it would take all memory.
+const OCCURRENCES_LIMIT: usize = 1_000_000;
+
+/// Whether the occurrences named in a draft file can be counted.
+///
+/// | The file names                              | Can be counted |
+/// |---------------------------------------------|----------------|
+/// | the lines of an invoice, also with a gap    | yes            |
+/// | an index as far behind as the limit         | no             |
+/// | the largest index there is                  | no             |
+/// | many groups, each far behind, that together | no             |
+/// | go beyond the limit                         |                |
+pub fn can_be_counted<'a>(named: impl Iterator<Item = &'a [Occurrence]>) -> bool {
+    let mut counts = Counts::default();
+    for within in named {
+        counts.add(within, true);
+    }
+    let all = counts.0.values().map(|(all, _)| *all);
+    all.fold(0, usize::saturating_add) <= OCCURRENCES_LIMIT
+}
+
+/// How many occurrences are named of each group, and how many up to the last
+/// that holds something.
+#[derive(Default)]
+struct Counts(BTreeMap<Counted, (usize, usize)>);
+
+impl Counts {
+    fn add(&mut self, within: &[Occurrence], stands: bool) {
         for (depth, at) in within.iter().enumerate() {
             let counted = Counted {
                 around: within[..depth].to_vec(),
                 group: at.group,
             };
-            let (all, standing) = named.entry(counted).or_default();
-            *all = (*all).max(at.index + 1);
+            let (all, standing) = self.0.entry(counted).or_default();
+            let count = at.index.saturating_add(1);
+            *all = (*all).max(count);
             if stands {
-                *standing = (*standing).max(at.index + 1);
+                *standing = (*standing).max(count);
             }
         }
-    };
+    }
+}
+
+/// The count of a draft with every occurrence it names. One not counted yet
+/// behind the last that holds something is gone already: what was read in it
+/// was set aside in the draft file.
+#[must_use]
+pub fn counted(held: &Held) -> Numbering {
+    let mut counts = Counts::default();
     for entry in &held.draft.entries {
-        count(&entry.within, true);
+        counts.add(&entry.within, true);
     }
     for slot in &held.added {
-        count(&slot.within, true);
+        counts.add(&slot.within, true);
     }
     for slot in held.read.keys() {
-        count(&slot.within, false);
+        counts.add(&slot.within, false);
     }
-    for (counted, (all, standing)) in named {
-        let members = held.numbering.members.entry(counted).or_default();
+    let mut numbering = held.numbering.clone();
+    for (counted, (all, standing)) in counts.0 {
+        let members = numbering.members.entry(counted).or_default();
         for index in members.len()..all {
             members.push(Member {
                 id: index,
@@ -261,6 +325,11 @@ fn cover(held: &mut Held) {
             });
         }
     }
+    numbering
+}
+
+fn cover(held: &mut Held) {
+    held.numbering = counted(held);
 }
 
 /// What is done at a place named from outside.
@@ -283,14 +352,17 @@ pub enum Meant {
 /// | one that is gone, by its identifier        | refused     | a new one, the | refused     |
 /// |                                            |             | last, with all |             |
 /// |                                            |             | set aside      |             |
-/// | an identifier no occurrence has            | refused     | refused        | refused     |
+/// | the identifier the next one gets, as of a  | a new one,  | nothing there  | nothing     |
+/// | place demanded where none stands           | the last    |                | there       |
+/// | any other identifier no occurrence has     | refused     | refused        | refused     |
 /// | an index before or at the last             | that one                                     |||
 /// | an index behind the last, how far behind   | a new one,  | as one gone,   | that index  |
 /// | does not matter                            | the last    | or that index  |             |
 ///
 /// # Errors
 ///
-/// Returns [`EditError::Gone`] where the table says refused. What was made
+/// Returns [`EditError::Gone`] where the table says refused, and
+/// [`EditError::NothingThere`] where it says so. What was made
 /// ready for a change that is then refused, the caller takes back.
 pub fn placed(
     held: &mut Held,
@@ -309,7 +381,10 @@ pub fn placed(
         let members = held.numbering.beside(&counted.around, counted.group);
         let standing = members.iter().filter(|member| !member.gone).count();
         let counts = members.len();
+        let next = each.id == Some(counts);
         let index = match each.id {
+            Some(_) if next && meant != Meant::Filled => return Err(EditError::NothingThere),
+            Some(_) if next => counts,
             Some(id) => members
                 .iter()
                 .position(|member| member.id == id)
@@ -320,7 +395,7 @@ pub fn placed(
             index
         } else {
             match meant {
-                Meant::Filled | Meant::TakenOut if each.id.is_some() => {
+                Meant::Filled | Meant::TakenOut if each.id.is_some() && !next => {
                     return Err(EditError::Gone);
                 }
                 Meant::Filled => {
@@ -529,7 +604,7 @@ mod tests {
 
     use doc2einvoice_model::{Draft, Entry, Occurrence, Origin, bg, bt};
 
-    use super::Named;
+    use super::{Named, OCCURRENCES_LIMIT, can_be_counted, counted};
     use crate::drafting::edit::{
         Change, EditError, NamedGroup, NamedPlace, Slot, add_all_at, apply_at, discard_at,
     };
@@ -735,8 +810,76 @@ mod tests {
         // A, D, then B and C, which are gone.
         let shown = |index| held.numbering.shown(&[line(index)])[0].index;
         assert_eq!([0, 1, 2, 3].map(shown), [0, 1, 1, 1]);
+        // One shown where none stands is the next, none of those gone.
         let ids = |index| held.numbering.ids_of(&[line(index)])[0];
-        assert_eq!([0, 1, 2, 3].map(ids), [Some(0), Some(3), None, None]);
-        assert_eq!(held.numbering.ids_also_gone(&[line(2)]), [Some(1)]);
+        assert_eq!([0, 1, 2].map(ids), [0, 3, 4]);
+        assert_eq!(held.numbering.ids_also_gone(&[line(2)]), [1]);
+        let stands = |index| held.numbering.stands(&[line(index)]);
+        assert_eq!([0, 1, 2, 3].map(stands), [true, true, false, false]);
+    }
+
+    /// A place shown in a group that has no occurrence, as the account of a
+    /// credit transfer, is filled by the identifier it was shown with, and is
+    /// the same place from then on; also where one was deleted before.
+    #[test]
+    fn a_place_shown_where_none_stands_is_filled_as_it_was_named() {
+        let account = [Occurrence {
+            group: bg::CREDIT_TRANSFER,
+            index: 0,
+        }];
+        let place = |held: &Held| NamedPlace {
+            term: bt::PAYMENT_ACCOUNT_IDENTIFIER,
+            within: vec![Named {
+                id: Some(counted(held).ids_of(&account)[0]),
+                ..Named::from(account[0])
+            }],
+        };
+        let mut held = held();
+        for expected in [0, 1] {
+            let shown = place(&held);
+            assert_eq!(shown.within[0].id, Some(expected));
+            for nothing in [Change::Remove, Change::Restore] {
+                assert_eq!(
+                    change(&mut held, &shown, nothing),
+                    Err(EditError::NothingThere)
+                );
+            }
+            assert_eq!(change(&mut held, &shown, set("DE1")), Ok(()));
+            assert_eq!(place(&held), shown);
+            assert_eq!(change(&mut held, &shown, set("DE2")), Ok(()));
+            let group = NamedGroup {
+                group: bg::CREDIT_TRANSFER,
+                within: shown.within,
+            };
+            let outcome = recorded_as(&mut held, |held| {
+                discard_at(held, &group).map(Did::Discarded)
+            });
+            assert_eq!(outcome, Ok(()));
+        }
+    }
+
+    // The table of can_be_counted, row by row.
+    #[test]
+    fn only_so_many_occurrences_can_be_counted() {
+        let can = |indexes: &[usize]| {
+            let named: Vec<[Occurrence; 1]> = indexes.iter().map(|index| [line(*index)]).collect();
+            can_be_counted(named.iter().map(<[Occurrence; 1]>::as_slice))
+        };
+        assert!(can(&[0, 1, 5]));
+        assert!(can(&[OCCURRENCES_LIMIT - 1]));
+        assert!(!can(&[OCCURRENCES_LIMIT]));
+        assert!(!can(&[usize::MAX]));
+        let many: Vec<[Occurrence; 2]> = (0..3)
+            .map(|index| {
+                let last = Occurrence {
+                    group: bg::LINE_ALLOWANCE,
+                    index: OCCURRENCES_LIMIT / 2,
+                };
+                [line(index), last]
+            })
+            .collect();
+        assert!(!can_be_counted(
+            many.iter().map(<[Occurrence; 2]>::as_slice)
+        ));
     }
 }

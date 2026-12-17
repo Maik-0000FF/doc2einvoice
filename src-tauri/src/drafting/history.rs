@@ -776,7 +776,7 @@ mod tests {
     use super::{Content, Did, PlaceState, STEPS_LIMIT, StepId, recorded, recorded_as};
     use crate::drafting::edit::{self, Change, EditError, GroupAt, NamedGroup, NamedPlace, Slot};
     use crate::drafting::legal::TaxLawChoice;
-    use crate::drafting::numbering::Named;
+    use crate::drafting::numbering::{self, Named};
     use crate::drafting::session::Held;
 
     fn at(group: u16, index: usize) -> Occurrence {
@@ -1310,7 +1310,7 @@ mod tests {
         within
             .iter()
             .zip(ids)
-            .map(|(each, id)| at(each.group, id.unwrap_or(each.index)))
+            .map(|(each, id)| at(each.group, id))
             .collect()
     }
 
@@ -1368,23 +1368,30 @@ mod tests {
     }
 
     /// A place as the interface names it: by the identifiers of its
-    /// occurrences, a line or an allowance to be added by none.
+    /// occurrences, one shown where none stands by the one it will have.
     fn named(held: &Held, slot: &Slot) -> NamedPlace {
-        let ids = held.numbering.ids_also_gone(&slot.within);
-        let standing = Content::of(held).occurrences();
-        let within = slot.within.iter().zip(ids).enumerate();
+        let numbering = numbering::counted(held);
+        let ids = if held.read.contains_key(slot) {
+            numbering.ids_also_gone(&slot.within)
+        } else {
+            numbering.ids_of(&slot.within)
+        };
+        let within = slot.within.iter().zip(ids);
         NamedPlace {
             term: slot.term,
             within: within
-                .map(|(depth, (each, id))| Named {
+                .map(|(each, id)| Named {
                     group: each.group,
                     index: each.index,
-                    id: id.filter(|_| {
-                        standing.contains(&slot.within[..=depth]) || held.read.contains_key(slot)
-                    }),
+                    id: Some(id),
                 })
                 .collect(),
         }
+    }
+
+    fn slot_within(place: &NamedPlace) -> Vec<Occurrence> {
+        let within = place.within.iter();
+        within.map(|each| at(each.group, each.index)).collect()
     }
 
     /// Makes one change drawn by chance, as the interface would ask for it;
@@ -1396,7 +1403,10 @@ mod tests {
         const ALLOWANCES: usize = 3;
         let line = [at(bg::LINE, draw(LINES))];
         let allowance = [line[0], at(bg::LINE_ALLOWANCE, draw(ALLOWANCES))];
-        let place = match draw(7) {
+        let account = [at(bg::CREDIT_TRANSFER, 0)];
+        let place = match draw(9) {
+            // Demanded by the means of payment where no account stands.
+            7 | 8 => slot(bt::PAYMENT_ACCOUNT_IDENTIFIER, &account),
             0 => slot(bt::INVOICE_NUMBER, &[]),
             1 | 2 => slot(bt::ITEM_NAME, &line),
             3 | 4 => slot(bt::INVOICED_QUANTITY, &line),
@@ -1411,7 +1421,13 @@ mod tests {
             }
             _ => place,
         };
-        let place = named(held, &place);
+        let mut place = named(held, &place);
+        // One to be added has no identifier yet.
+        if draw(3) == 0 && !held.numbering.stands(&slot_within(&place)) {
+            for each in &mut place.within {
+                each.id = None;
+            }
+        }
         let _refused = match draw(8) {
             0 | 1 => {
                 let group = place.within.get(draw(place.within.len())).copied();

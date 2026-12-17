@@ -343,6 +343,12 @@ describe('targetOf', () => {
     expect(targetOf(worksIn, slots)).toEqual(target);
   });
 
+  it('names an occurrence that moved up by the count it has now', () => {
+    const third = { ...step(25, 2) };
+    const moved = { ...third, index: 1 };
+    expect(targetOf([third, ITEM], [slot(ITEM_NAME, [moved, ITEM])])).toEqual([moved, ITEM]);
+  });
+
   it('is the invoice in a draft without a place', () => {
     expect(targetOf([SELLER], [])).toEqual([]);
   });
