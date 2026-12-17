@@ -40,7 +40,7 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, server, userEvent } from 'vitest/browser';
 
 import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
@@ -1244,6 +1244,35 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     );
   });
 
+  it.runIf(server.browser === 'chromium')(
+    'tell the gutter with the focus where the system sets the colours',
+    async () => {
+      const forced = (value: string): Promise<unknown> =>
+        cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value }] });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+      await openDraft();
+      await userEvent.keyboard('{Shift}');
+      const gutter = found('.draft__panes > [role="separator"]');
+      const ground = (element: Element): string => getComputedStyle(element).backgroundColor;
+      try {
+        await forced('active');
+        expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
+        gutter.focus();
+        await Promise.all(gutter.getAnimations().map((each) => each.finished));
+        // The ground the system gives whatever states none of its own.
+        const plain = document.createElement('div');
+        plain.style.background = 'Canvas';
+        document.body.append(plain);
+        const canvas = ground(plain);
+        plain.remove();
+        expect([canvas, 'rgba(0, 0, 0, 0)']).not.toContain(ground(gutter));
+      } finally {
+        await forced('none');
+      }
+    },
+  );
+
   it('show the whole ring of the focus, around the pages and in their heads', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
@@ -1834,6 +1863,9 @@ describe('the help of a field in the form', () => {
     for (const each of document.querySelectorAll<HTMLElement>('.tooltip')) {
       each.style.setProperty(FOCUS_DELAY_TOKEN, '0ms');
     }
+    // The pointer goes first: left on the mark, it would bring the hint as
+    // the mark comes back under it.
+    await userEvent.hover(page.elementLocator(found('.status-bar')));
     // Just past the mark: the rest of its field is still seen.
     form.scrollTop += mark.getBoundingClientRect().bottom - form.getBoundingClientRect().top + 1;
     await settled();

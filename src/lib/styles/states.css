@@ -312,6 +312,17 @@
   background: var(--color-accent-soft);
 }
 
+/* Where the system sets the colours, it would take the ground away, and with
+   it all that tells the gutter is lit: there it takes the colour of the
+   system for what is chosen. */
+@media (forced-colors: active) {
+  [data-control='gutter']:is(:hover, [data-dragging]),
+  :where(:root[data-keyboard]) [data-control='gutter']:focus {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
 /* A slider is dragged along its track. */
 [data-control='slider'] {
   cursor: ew-resize;

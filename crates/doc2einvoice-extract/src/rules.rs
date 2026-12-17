@@ -1063,12 +1063,13 @@ fn marked_currency(lines: &[Line]) -> Option<Entry> {
         }
     }
     let (code, span) = seen.first()?;
+    let left_out = values::trailing(&span.words.first()?.text);
     if seen.iter().any(|(other, _)| other != code) {
         return None;
     }
     Some(
         Entry::new(bt::INVOICE_CURRENCY_CODE, code.clone(), Origin::Rule)
-            .found_at(span.location(0, 1)),
+            .found_at(span.location_without(0, 1, left_out)),
     )
 }
 
@@ -2859,6 +2860,13 @@ mod tests {
             value(&euro, bt::INVOICE_CURRENCY_CODE).as_deref(),
             Some("EUR")
         );
+        let joined = [page(vec![block(50.0, 100.0, &["Summe", "€571,04,"])])];
+        let width = draft(&joined)
+            .values_of(bt::INVOICE_CURRENCY_CODE)
+            .next()
+            .and_then(|entry| entry.location)
+            .map(|at| at.right - at.left);
+        assert_eq!(width, Some(7.0 * CHARACTER), "without the comma");
         let mixed = [page(vec![
             block(50.0, 100.0, &["571,04", "€"]),
             block(50.0, 120.0, &["CHF", "12,00"]),

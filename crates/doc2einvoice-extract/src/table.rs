@@ -295,7 +295,7 @@ pub mod printed {
     /// The font size of every word, the width of one character, the gap
     /// between two words and the distance of two baselines.
     const FONT: f64 = 10.0;
-    const CHARACTER: f64 = 5.0;
+    pub const CHARACTER: f64 = 5.0;
     const GAP: f64 = 3.0;
     pub const PITCH: f64 = 12.0;
     /// Where the rows start.
@@ -308,12 +308,19 @@ pub mod printed {
         texts
             .iter()
             .map(|text| {
-                let right = text.chars().fold(at, |end, _| end + CHARACTER);
+                let ends: Vec<f64> = text
+                    .chars()
+                    .scan(at, |end, _| {
+                        *end += CHARACTER;
+                        Some(*end)
+                    })
+                    .collect();
+                let right = ends.last().copied().unwrap_or(at);
                 let word = Word {
                     text: (*text).to_owned(),
                     left: at,
                     right,
-                    ends: Vec::new(),
+                    ends,
                     baseline,
                     font_size: FONT,
                     extent: None,
