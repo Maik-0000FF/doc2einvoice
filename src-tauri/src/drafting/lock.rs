@@ -1069,13 +1069,13 @@ impl Locks {
     /// as soon as that work ends, not in one step; two windows at that very
     /// moment are not told apart.
     pub fn take(&self, path: &Path, now: u64) -> Took {
-        self.take_by(path, now, &OnDisk)
+        self.take_by(path, now, TAKE_WAIT, &OnDisk)
     }
 
-    /// [`Self::take`] with `files` doing the work on the files.
-    fn take_by(&self, path: &Path, now: u64, files: &impl LockFiles) -> Took {
-        let until = Instant::now() + TAKE_WAIT;
-        let Some(opened) = self.claim(path, now, until) else {
+    /// [`Self::take`] waiting for other work on the draft file for `wait` at
+    /// most, with `files` doing the work on the files.
+    fn take_by(&self, path: &Path, now: u64, wait: Duration, files: &impl LockFiles) -> Took {
+        let Some(opened) = self.claim(path, now, Instant::now() + wait) else {
             return self.take_by_looking(path, now);
         };
         if self.has_ended() {
@@ -2431,8 +2431,15 @@ mod tests {
                 std::thread::sleep(SLOW);
                 files.let_go();
             });
-            assert_eq!(locks.take(&draft, now), Took::Taken);
-            assert!(began.elapsed() >= SLOW && began.elapsed() < TAKE_WAIT);
+            // Waited for as long as a slow machine may take. Its lock written
+            // as this returns shows that it was taken in one step: past the
+            // wait it is only looked at.
+            assert_eq!(
+                locks.take_by(&draft, now, HANG_LONGEST, &OnDisk),
+                Took::Taken
+            );
+            assert!(began.elapsed() >= SLOW);
+            assert!(locked(&draft));
             let _kept = keeping.join();
         });
         assert!(locked(&draft));
@@ -2465,7 +2472,7 @@ mod tests {
         let locks = Locks::default();
         let files = Hanging::at(&taken);
         std::thread::scope(|scope| {
-            let taking = scope.spawn(|| locks.take_by(&taken, now, &files));
+            let taking = scope.spawn(|| locks.take_by(&taken, now, TAKE_WAIT, &files));
             files.reached();
             locks.keep(&BTreeSet::from([taken.clone(), other.clone()]), now);
             assert!(files.still_hangs());
@@ -2554,7 +2561,7 @@ mod tests {
         let locks = Locks::default();
         let files = Hanging::at(&draft);
         std::thread::scope(|scope| {
-            let taking = scope.spawn(|| locks.take_by(&draft, now, &files));
+            let taking = scope.spawn(|| locks.take_by(&draft, now, TAKE_WAIT, &files));
             files.reached();
             locks.let_go_all(Instant::now() + LET_GO_WAIT);
             files.let_go();
