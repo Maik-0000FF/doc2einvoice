@@ -164,6 +164,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--file-row-gap);
     padding-right: var(--file-row-padding-right);
+    border-radius: var(--file-row-radius);
   }
 
   /* The hint around the button takes what the action at the end leaves. */

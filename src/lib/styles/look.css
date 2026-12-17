@@ -83,7 +83,7 @@
   --color-border: #d0d4dc;
   /* A section of the form (Section.svelte): the grey ground of the one the
      pointer is in, a step darker than the ground of the window, and the grey
-     frame of the one worked in, as strong as the border of a control. */
+     frame of the one worked in, stronger than the border of a control. */
   --color-section-hover: #eceef2;
   --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 40%);

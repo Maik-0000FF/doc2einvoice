@@ -465,6 +465,7 @@
   /* ---- FileRow.svelte ---- */
 
   --file-row-height: 52px;
+  --file-row-radius: var(--look-radius-lg);
   --file-row-preview-width: 48px;
   /* The page in the slot of a row, the share of the slot it fills at most,
      and how it rises while the pointer is on the row. */
@@ -673,7 +674,6 @@
 
   --file-list-border: var(--look-border-width) solid var(--color-start-border);
   --file-list-radius: var(--look-radius-xl);
-  --file-list-item-next-border-top: var(--look-border-width) solid var(--color-start-border);
 
   /* ---- OriginMark.svelte ---- */
 
