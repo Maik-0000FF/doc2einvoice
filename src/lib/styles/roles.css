@@ -68,6 +68,8 @@
   --pane-head-height: calc(
     var(--icon-button-size) + 2 * var(--look-space-2) + var(--look-border-width)
   );
+  /* The room around the buttons of the head of the outline and of the PDF. */
+  --pane-head-padding: var(--look-space-2) var(--look-space-4);
   /* The status bar at the bottom of the window (StatusBar.svelte), as high as
      the model draws it. */
   --status-bar-height: 24px;
@@ -522,8 +524,8 @@
 
   /* ---- InvoiceDraft.svelte, Splitter.svelte ---- */
 
-  /* The form of a draft is kept 24 px off the edges of its column, so that
-     its fields do not run into the gutter or the edge of the window. */
+  /* The form of a draft is kept off the edges of its column, so that its
+     fields do not run into the gutter or the edge of the window. */
   --form-inset: var(--look-space-14);
   /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
      gutter of the model, taking the pointer a little beyond its edges. */
@@ -650,7 +652,6 @@
 
   /* ---- OutlineHead.svelte ---- */
 
-  --outline-head-padding: var(--look-space-2) var(--look-space-4);
   /* The least width of the search field above the outline; where the outline
      is narrower, the buttons beside it go below it. */
   --outline-search-least: 8rem;
@@ -768,6 +769,11 @@
   --table-cell-border-bottom: var(--look-border-width) solid var(--color-border);
   --table-cell-font-weight: var(--look-font-weight-regular);
 
+  /* ---- TabPanel.svelte ---- */
+
+  /* Around the panes of a draft: as wide as the gutter between them. */
+  --tab-panel-edge: var(--split-gutter);
+
   /* ---- Toolbar.svelte ---- */
 
   --toolbar-gap: var(--look-space-4) var(--look-space-16);
@@ -776,6 +782,6 @@
 
   --shell-gap: var(--look-space-6);
   --shell-padding: var(--look-space-16);
-  /* Around the panes of a draft: as wide as the gutter between them. */
-  --shell-draft-padding: 7px;
+  /* What is said above the panes of a draft: as far from the edges as they. */
+  --shell-draft-notes-padding: var(--tab-panel-edge) var(--tab-panel-edge) 0;
 }

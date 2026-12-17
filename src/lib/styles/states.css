@@ -256,6 +256,12 @@
   background: var(--color-bar-chosen);
 }
 
+/* One dragged over the others hides what it passes: the ground of what is
+   chosen, on that of the row. */
+[data-bar] [data-control][data-dragging]:not(.overlay *) {
+  background: linear-gradient(var(--color-bar-chosen), var(--color-bar-chosen)), var(--color-bar);
+}
+
 [data-bar] [data-control]:focus-visible:not(.overlay *),
 :where(:root[data-keyboard]) [data-bar] [data-control]:focus:not(.overlay *) {
   outline: var(--focus-ring-width) solid var(--color-on-bar);

@@ -887,7 +887,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: none;
     align-items: center;
+    box-sizing: border-box;
     min-height: var(--pane-head-height);
+    padding: var(--pane-head-padding);
   }
 
   /* The pages and what is said over them. */

@@ -365,7 +365,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <div
             class="control-document-tab"
             class:document-tab--out={!inRow(at)}
-            class:document-tab--dragged={drag?.from === at && drag.moved}
+            data-dragging={drag?.from === at && drag.moved ? '' : undefined}
             style:translate={shiftOf(at) === 0 ? undefined : `${String(shiftOf(at))}px 0`}
             data-control="page"
             role="tab"
@@ -510,7 +510,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The dragged tab is drawn over the others it passes. */
-  .document-tab--dragged {
+  .control-document-tab[data-dragging] {
     z-index: var(--layer-grip);
   }
 

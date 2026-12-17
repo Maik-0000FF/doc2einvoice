@@ -29,7 +29,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label: string;
     /** Whether its tab is on. */
     shown: boolean;
-    /** Its content reaches to its edge, so that no room is kept for a bar (scroll-area.ts). */
+    /**
+     * Whether its content reaches to its edge, as the panes of a draft: room
+     * for a bar is kept only while there is something to scroll
+     * (scroll-area.ts), and the edge around the panes is its own, so that it
+     * does not cut off their shadows.
+     */
     toEdge?: boolean;
     children: Snippet;
   } = $props();
@@ -38,10 +43,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   class="tab-panel"
   class:tab-panel--hidden={!shown}
+  class:tab-panel--to-edge={toEdge}
   role="tabpanel"
   aria-label={label}
   inert={!shown}
-  {@attach scrollArea('y', { room: !toEdge })}
+  {@attach scrollArea('y', { room: toEdge ? 'needed' : 'always' })}
 >
   {@render children()}
 </div>
@@ -56,6 +62,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     min-width: 0;
     min-height: 0;
+  }
+
+  .tab-panel--to-edge {
+    padding: var(--tab-panel-edge);
   }
 
   .tab-panel--hidden {

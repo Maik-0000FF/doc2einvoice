@@ -102,6 +102,13 @@ textarea {
   transition: opacity var(--scrollbar-fade);
 }
 
+/* An area out of reach, as that of a tab not shown, shows none of its bars:
+   they stand beside it, so that they would lie over the area shown. */
+[data-scroll-area][inert] + .scroll-bar,
+[data-scroll-area][inert] + .scroll-bar + .scroll-bar {
+  display: none;
+}
+
 .scroll-bar:hover,
 .scroll-bar[data-scrolling],
 .scroll-bar[data-dragging] {
@@ -203,6 +210,18 @@ p {
   border-radius: var(--pane-radius);
   background: var(--color-pane);
   box-shadow: var(--pane-shadow);
+}
+
+/* A pane cuts off what reaches over its edge, so an area that fills it draws
+   the ring of its focus inside. */
+.pane [data-scroll-area]:focus {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* The head of a pane has less room around its buttons than the ring of the
+   focus takes elsewhere: there it lies close around them. */
+.pane-head :focus {
+  outline-offset: 0;
 }
 
 .pane-head {

@@ -11,7 +11,9 @@
 // |                                     | thumb follows; unmarked once the    |
 // |                                     | time ends                           |
 // | attached to an area that keeps room | room as wide as the bar beside the  |
-// | for its bar, or none                | content, or none                    |
+// | always                              | content                             |
+// | attached to one that keeps it as    | none while the content fits, then   |
+// | needed                              | as wide as the bar, then none again |
 // | detached                            | the bar gone, the area as before    |
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -81,12 +83,17 @@ describe('scrollArea', () => {
     expect(bar()?.hasAttribute(SCROLLING_ATTRIBUTE)).toBe(false);
   });
 
-  it('keeps room for its bar, unless its content reaches to the edge', () => {
+  it('keeps room for its bar always, or only while there is something to scroll', () => {
     expect(area.style.paddingInlineEnd).toBe('10px');
     detach?.();
-    detach = scrollArea('y', { room: false })(area) ?? undefined;
+    detach = scrollArea('y', { room: 'needed' })(area) ?? undefined;
     expect(bar()).not.toBeNull();
-    expect(area.style.paddingInlineEnd).toBe('');
+    const roomWith = (long: number): string => {
+      content = long;
+      window.dispatchEvent(new Event('resize'));
+      return area.style.paddingInlineEnd;
+    };
+    expect([VIEW, 4 * VIEW, VIEW].map(roomWith)).toEqual(['', '10px', '']);
   });
 
   it('leaves the area as it was once detached', () => {

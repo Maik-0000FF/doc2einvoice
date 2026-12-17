@@ -988,7 +988,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
            is open, only the notes stand below. -->
       <main
         class="shell"
-        {@attach scrollArea('y', { room: false })}
+        {@attach scrollArea('y', { room: 'needed' })}
         class:shell--draft={draftSeen}
         class:desk={draftSeen}
         class:shell--notes={startShown}
@@ -997,13 +997,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
         data-focus-target
         bind:this={workspace}
       >
-        {#if closeFailure !== undefined}
-          <Note tone="danger" size="body" role="alert">
-            {i18n.t('app.quitFailed', { detail: closeFailure })}
-          </Note>
-        {/if}
-        {#if openError !== undefined && !startShown}
-          <Note tone="danger" size="body" long role="alert">{openError}</Note>
+        {#if closeFailure !== undefined || (openError !== undefined && !startShown)}
+          <div class="shell__notes">
+            {#if closeFailure !== undefined}
+              <Note tone="danger" size="body" role="alert">
+                {i18n.t('app.quitFailed', { detail: closeFailure })}
+              </Note>
+            {/if}
+            {#if openError !== undefined && !startShown}
+              <Note tone="danger" size="body" long role="alert">{openError}</Note>
+            {/if}
+          </div>
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
@@ -1175,8 +1179,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--shell-padding);
   }
 
+  .shell__notes {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--shell-gap);
+    width: 100%;
+  }
+
+  /* The panes of a draft keep their edge themselves (TabPanel.svelte); what
+     is said above them keeps one of its own. */
   .shell--draft {
-    padding: var(--shell-draft-padding);
+    gap: 0;
+    padding: 0;
+  }
+
+  .shell--draft > .shell__notes {
+    box-sizing: border-box;
+    padding: var(--shell-draft-notes-padding);
   }
 
   /* Between the ribbon and the status bar: the start page, the work, and what
