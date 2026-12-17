@@ -126,6 +126,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     height: var(--rail-back-height);
     margin-bottom: var(--rail-back-margin-bottom);
+    font-size: var(--rail-back-font-size);
   }
 
   /* A label longer than the rail is cut (one-line), never drawn past its

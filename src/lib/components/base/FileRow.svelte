@@ -237,6 +237,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .file-row__name {
+    font-size: var(--file-row-name-font-size);
     font-weight: var(--file-row-name-font-weight);
   }
 

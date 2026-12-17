@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The typefaces of the interface: Plex Sans for text, Plex Mono where
- * characters line up. They are shipped with the application, so that
- * text has the same shapes and the same widths on every operating system and
- * nothing is loaded from a network.
+ * characters line up. They are shipped with the application, so that text has
+ * the same shapes and the same widths on every operating system and nothing is
+ * loaded from a network.
  *
  * The family names stated here are those the values --look-font-family-… begin
  * with (look.css); a font-face rule cannot read a custom property. No text is

@@ -217,20 +217,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
     {onback}
   />
-  <div class="start__content" {@attach scrollArea('y')}>
+  <div class="start__content start-ground" {@attach scrollArea('y')}>
     <PageTitle text={i18n.t('app.start')} hint={i18n.t('app.startHint')} />
     {#if error !== undefined}
       <Note tone="danger" size="body" role="alert">{error}</Note>
     {/if}
 
     <section class="start__section" aria-label={i18n.t('app.startActions')}>
-      <SectionHeading text={i18n.t('app.startActions')} />
+      <SectionHeading text={i18n.t('app.startActions')} page />
       <div class="start__tiles">
-        {#each START_TILES as action (action)}
+        {#each START_TILES as action, position (action)}
           {@const button = APP_ACTIONS[action].button}
           {#if button !== undefined}
             <Tile
               icon={button.icon}
+              main={position === 0}
               title={i18n.t(button.label)}
               text={i18n.t(button.hint)}
               disabled={!states[action].available}
@@ -248,7 +249,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     <section class="start__section" aria-label={i18n.t('app.recent')}>
       <div class="start__section-head">
-        <SectionHeading text={i18n.t('app.recent')} />
+        <SectionHeading text={i18n.t('app.recent')} page />
         {#if recent.entries.length > 0}
           <Button
             onclick={() => {

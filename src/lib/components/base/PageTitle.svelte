@@ -32,5 +32,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .page-title__hint {
     margin: 0;
     color: var(--color-text-muted);
+    font-size: var(--page-title-hint-font-size);
   }
 </style>

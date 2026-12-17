@@ -36,15 +36,22 @@
   /* The icon of a hint that is a card (HintCard.svelte). */
   --icon-size-card: 32px;
   --icon-size-lg: 48px;
-  /* A button that is only an icon (Button.svelte): how wide and high it is,
-     as wide as an icon of a toolbar with its padding and border, and how
-     large its drawing stands in it: smaller than its square, and of a size
-     that leaves whole pixels around it, so that it stands sharp. What keeps
-     the place of such a button is as wide. */
+  /* The room in a field, a choice and a button with text: above and below so
+     much that one line of text makes it as high as a control is, and beside
+     the text of a field and a choice. */
+  --control-padding-block: calc(
+    (var(--look-control-height) - var(--look-font-size-label) * var(--look-line-height-base)) / 2 -
+      var(--look-border-width)
+  );
+  --control-padding-inline: 9px;
+  /* A button that is only an icon (Button.svelte): a square as high as any
+     control, and how large its drawing stands in it, of a size that leaves
+     whole pixels around it, so that it stands sharp. What keeps the place of
+     such a button is as wide. */
   --icon-button-size: var(--look-control-height);
   --icon-button-drawing: var(--icon-size-sm);
   /* A small button of an icon alone, in the bar of the window beside the
-     tabs, at the measures of the model: 22 px square, its drawing 16 px. */
+     tabs, at the measures of the model: 22 px square, its drawing 14 px. */
   --icon-button-small-size: 22px;
   --icon-button-small-drawing: 14px;
   /* The room between buttons side by side, the same wherever they stand: a
@@ -59,8 +66,8 @@
   /* The head of each column of a draft (the outline, the PDF, the form):
      one height for all, so that their buttons stand on one line. */
   --pane-head-height: calc(var(--icon-button-size) + 2 * var(--look-space-2));
-  /* The status bar at the bottom of the window (StatusBar.svelte): a little
-     higher than the model draws it, so that its larger letters stand out. */
+  /* The status bar at the bottom of the window (StatusBar.svelte), as high as
+     the model draws it. */
   --status-bar-height: 24px;
   --status-bar-inset: 3px;
   /* The longest line of running text that still reads well: 45 to 75
@@ -102,11 +109,7 @@
   --window-font-size: var(--look-font-size-label);
   --window-font-weight: var(--look-font-weight-regular);
   --window-line-height: var(--look-line-height-base);
-  --field-box-padding: calc(
-      (var(--look-control-height) - var(--look-font-size-label) * var(--look-line-height-base)) /
-        2 - var(--look-border-width)
-    )
-    9px;
+  --field-box-padding: var(--control-padding-block) var(--control-padding-inline);
   --field-box-border-width: var(--look-border-width);
   --field-box-radius: var(--look-radius-md);
   --page-tab-chosen-font-weight: var(--look-font-weight-bold);
@@ -124,6 +127,10 @@
 
   /* The room beside the text of a small button. */
   --button-small-inset: 6px;
+  /* The icon beside the text of a button, no higher than its line; on a
+     ribbon, where it stands above the text, it is larger. */
+  --button-icon-size: var(--icon-size-sm);
+  --button-stacked-icon-size: var(--icon-size-md);
   --button-parts-gap: var(--look-space-6);
   --button-border-width: var(--look-border-width);
   --button-radius: var(--look-radius-md);
@@ -131,17 +138,9 @@
   --button-badge-right: calc(-1 * var(--look-space-4));
   --button-badge-padding: 0 var(--look-space-2);
   --button-badge-font-size: var(--look-font-size-small);
-  --button-primary-padding: calc(
-      (var(--look-control-height) - var(--look-font-size-label) * var(--look-line-height-base)) /
-        2 - var(--look-border-width)
-    )
-    var(--look-space-12);
+  --button-primary-padding: var(--control-padding-block) var(--look-space-12);
   --button-primary-font-weight: var(--look-font-weight-bold);
-  --button-secondary-padding: calc(
-      (var(--look-control-height) - var(--look-font-size-label) * var(--look-line-height-base)) /
-        2 - var(--look-border-width)
-    )
-    var(--look-space-12);
+  --button-secondary-padding: var(--control-padding-block) var(--look-space-12);
   --button-icon-padding: calc(
     (var(--icon-button-size) - var(--icon-button-drawing)) / 2 - var(--look-border-width)
   );
@@ -173,10 +172,10 @@
   --dialog-width: 40rem;
   /* A dialog of text that shows tables (the about dialog): as wide as its
      widest table without wrapping, with the padding of the dialog. Measured
-     with the content of 2026-12-15: the publications under German headings,
-     804 px in Chromium and WebKit, 870 px with the padding, rounded up to a
-     whole rem. */
-  --dialog-width-wide: 55rem;
+     with the content and the typeface of 2026-12-17: the publications take
+     708 px in Chromium, less in WebKit, and 752 px with the padding and the
+     border, rounded up to the next whole rem. */
+  --dialog-width-wide: 48rem;
   /* The edges of a dialog that is dragged larger: how far in from the border
      the pointer finds an edge, and how long a corner is along each side. */
   --dialog-grip-reach: var(--look-space-4);
@@ -422,67 +421,72 @@
      as fit at their least width; each is as high as an icon, a title and two
      lines of text need. The files opened last stand in rows of one height in
      a framed list. */
-  --start-section-gap: 1.75rem;
-  --start-grid-gap: 0.875rem;
+  --start-section-gap: 28px;
+  --start-grid-gap: var(--look-space-14);
   --tile-min-width: 15rem;
-  --tile-height: 5.25rem;
-  --start-content-padding: var(--look-space-16);
+  --tile-height: 84px;
+  --tile-icon-size: 44px;
+  /* The main thing to do has a frame a little stronger. */
+  --tile-main-border-width: 1.5px;
+  --start-content-padding: 32px 40px;
   --start-section-head-gap: var(--look-space-12);
-  --tile-gap: var(--look-space-12);
-  --tile-padding: var(--look-space-12);
+  --tile-gap: var(--look-space-14);
+  --tile-padding: var(--look-space-16);
   --tile-border-width: var(--look-border-width);
   --tile-radius: var(--look-radius-xl);
   --tile-words-gap: var(--look-space-2);
-  --tile-title-font-size: var(--look-font-size-label);
+  --tile-title-font-size: var(--look-font-size-heading);
   --tile-title-font-weight: var(--look-font-weight-bold);
-  --tile-text-font-size: var(--look-font-size-small);
+  --tile-text-font-size: var(--look-font-size-label);
 
   /* ---- Rail.svelte ---- */
 
-  --rail-padding-block: 0.875rem;
-  --rail-padding-inline: 0.625rem;
-  --rail-row-height: 2.375rem;
-  --rail-back-height: 2.5rem;
-  --rail-row-padding: 0.75rem;
-  --rail-row-radius: 0.5rem;
+  --rail-padding-block: var(--look-space-14);
+  --rail-padding-inline: var(--look-space-10);
+  --rail-row-height: 38px;
+  --rail-back-height: 40px;
+  --rail-row-padding: var(--look-space-12);
+  --rail-row-radius: var(--look-radius-lg);
   /* The lines between groups of the rail, drawn faint in its ink. */
   --rail-separator-opacity: 0.25;
   --rail-gap: var(--look-space-2);
-  --rail-row-gap: var(--look-space-6);
-  --rail-row-font-size: var(--look-font-size-label);
-  --rail-back-margin-bottom: var(--look-space-8);
+  --rail-row-gap: var(--look-space-8);
+  --rail-row-font-size: var(--look-font-size-heading);
+  --rail-back-margin-bottom: var(--look-space-10);
+  --rail-back-font-size: var(--look-font-size-name);
   --rail-name-font-weight: var(--look-font-weight-bold);
   --rail-keys-font-family: var(--look-font-family-mono);
   --rail-keys-font-size: var(--look-font-size-small);
-  --rail-separator-margin: var(--look-space-8) 0;
+  --rail-separator-margin: var(--look-space-10) var(--look-space-12);
   --rail-separator-border-top: var(--look-border-width) solid var(--color-on-rail);
   /* The rail of the start page. */
-  --rail-width: 15.5rem;
+  --rail-width: 248px;
 
   /* ---- FileRow.svelte ---- */
 
-  --file-row-height: 3.25rem;
-  --file-row-preview-width: 3rem;
+  --file-row-height: 52px;
+  --file-row-preview-width: 48px;
   /* The page in the slot of a row, the share of the slot it fills at most,
      and how it rises while the pointer is on the row. */
   --file-row-page-share: 80%;
-  --file-row-lift: -0.125rem;
+  --file-row-lift: -2px;
   --file-row-lift-growth: 0.06;
   --file-row-lift-time: 120ms;
   /* The icon of a file no picture could be made of. */
   --file-row-faint-opacity: 0.4;
   --file-row-gap: var(--look-space-4);
   --file-row-padding-right: var(--look-space-8);
-  --file-row-open-gap: var(--look-space-12);
-  --file-row-open-padding: var(--look-space-8) var(--look-space-12);
+  --file-row-open-gap: var(--look-space-14);
+  --file-row-open-padding: var(--look-space-8) var(--look-space-14);
   --file-row-preview-radius: var(--look-radius-md);
-  --file-row-name-font-weight: var(--look-font-weight-bold);
+  --file-row-name-font-weight: var(--look-font-weight-medium);
+  --file-row-name-font-size: var(--look-font-size-name);
   --file-row-folder-font-family: var(--look-font-family-mono);
-  --file-row-folder-font-size: var(--look-font-size-label);
-  --file-row-when-font-size: var(--look-font-size-small);
+  --file-row-folder-font-size: var(--look-font-size-body);
+  --file-row-when-font-size: var(--look-font-size-label);
   --file-row-kind-mark-width: var(--look-space-8);
   --file-row-kind-mark-height: var(--look-space-8);
-  --file-row-kind-mark-gap: var(--look-space-4);
+  --file-row-kind-mark-gap: var(--look-space-6);
   --file-row-page-shadow: var(--look-shadow-page);
 
   /* ---- FoldedText.svelte ---- */
@@ -577,8 +581,7 @@
   --menu-min-width: 14rem;
   /* What lies over the content is raised. */
   --menu-shadow: var(--look-shadow-raised);
-  /* Deeper than that of a menu, as a submenu lies over one. */
-  --submenu-shadow: var(--look-shadow-deep);
+  --submenu-shadow: var(--look-shadow-raised);
   /* The longest line of a hint; a longer text wraps. */
   --tooltip-width: 300px;
   /* A hint at the measures of the model: 6 px around it, letters of 12 px. */
@@ -668,9 +671,9 @@
 
   /* ---- FileList.svelte ---- */
 
-  --file-list-border: var(--look-border-width) solid var(--color-border);
+  --file-list-border: var(--look-border-width) solid var(--color-start-border);
   --file-list-radius: var(--look-radius-xl);
-  --file-list-item-next-border-top: var(--look-border-width) solid var(--color-border);
+  --file-list-item-next-border-top: var(--look-border-width) solid var(--color-start-border);
 
   /* ---- OriginMark.svelte ---- */
 
@@ -692,9 +695,10 @@
 
   /* ---- PageTitle.svelte ---- */
 
-  --page-title-gap: var(--look-space-4);
+  --page-title-gap: var(--look-space-6);
   --page-title-text-font-size: var(--look-font-size-title);
   --page-title-text-font-weight: var(--look-font-weight-bold);
+  --page-title-hint-font-size: var(--look-font-size-heading);
 
   /* ---- SearchField.svelte ---- */
 
@@ -711,6 +715,9 @@
   --section-heading-margin-bottom: var(--look-space-8);
   --section-heading-font-size: var(--look-font-size-label);
   --section-heading-font-weight: var(--look-font-weight-bold);
+  /* On a page of its own, which parts its sections itself. */
+  --section-heading-page-margin-bottom: var(--look-space-12);
+  --section-heading-page-font-size: var(--look-font-size-section);
 
   /* ---- Segments.svelte ---- */
 
@@ -725,11 +732,7 @@
   /* ---- Select.svelte ---- */
 
   --select-gap: var(--look-space-4);
-  --select-padding: calc(
-      (var(--look-control-height) - var(--look-font-size-label) * var(--look-line-height-base)) /
-        2 - var(--look-border-width)
-    )
-    9px;
+  --select-padding: var(--control-padding-block) var(--control-padding-inline);
   --select-border-width: var(--look-border-width);
   --select-radius: var(--look-radius-md);
   /* The room around the text of an option of the list. */

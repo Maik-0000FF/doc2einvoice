@@ -31,6 +31,9 @@
      the focus. Stronger borders belong to a high contrast. */
   --color-control-fill: #ffffff;
   --color-control-border: #c3cbd6;
+  /* Where a border alone says something: an empty checkbox, and the section of
+     the form worked in. At least 3:1 against the grounds (WCAG 1.4.11). */
+  --color-strong-border: #7b8796;
   /* The main action: text on it at least 4.5:1. */
   --color-accent: #236ead;
   --color-on-accent: #ffffff;
@@ -48,6 +51,13 @@
   --color-rail: #236ead;
   --color-rail-hover: #2b76b4;
   --color-on-rail: #ffffff;
+  /* The start page: its ground, the lines around its tiles and its list, and
+     the tile of the main thing to do, with letters of at least 4.5:1. */
+  --color-start-ground: #f7f9fb;
+  --color-start-border: #e0e5ec;
+  --color-main-tile: #e3f0fb;
+  --color-main-tile-ink: #1a507f;
+  --color-main-tile-border: #328bd3;
   --color-text: #262a32;
   --color-text-muted: #4a5868;
   --color-danger: #a1342c;
@@ -75,8 +85,12 @@
      pointer is in, a step darker than the ground of the window, and the grey
      frame of the one worked in, as strong as the border of a control. */
   --color-section-hover: #eceef2;
-  --color-section-frame: var(--color-control-border);
+  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 40%);
+  /* What a raised surface throws on the ground: the colour of the top row in
+     the light appearance; darker than every ground in the dark one, where
+     that colour would not show. */
+  --color-shadow: rgb(52 56 64 / 18%);
   /* Marks the control the keyboard is on; at least 3:1 against every ground. */
   --color-focus: #2678da;
   /* The ground the pages of a PDF lie on (PdfView.svelte). */
@@ -90,14 +104,16 @@
   --look-font-family-mono:
     'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
   /* The sizes of the letters, each named by what it is for. */
-  --look-font-size-badge: 9.5px;
   --look-font-size-small: 11px;
   --look-font-size-body: 12px;
   --look-font-size-label: 12.5px;
+  --look-font-size-name: 13px;
   --look-font-size-heading: 14px;
+  --look-font-size-section: 16px;
   /* The heading of a page (PageTitle.svelte). */
   --look-font-size-title: 28px;
   --look-font-weight-regular: 400;
+  --look-font-weight-medium: 500;
   --look-font-weight-bold: 600;
   /* As the typeface sets its lines, rounded so that a line of a control is 16
      whole pixels high: engines round the parts of a pixel apart. */
@@ -112,7 +128,6 @@
   --look-space-12: 12px;
   --look-space-14: 14px;
   --look-space-16: 16px;
-  --look-space-24: 24px;
   /* Between the rows of a form, and how high a control in one is. */
   --look-form-row-gap: 5px;
   --look-control-height: 28px;
@@ -127,11 +142,9 @@
   --look-radius-xl: 10px;
 
   /* The shadow of what lies over the content: hints and menus. */
-  --look-shadow-raised: 0 14px 36px rgb(52 56 64 / 18%);
-  /* The shadow of what lies over something raised already. */
-  --look-shadow-deep: 0 14px 36px rgb(52 56 64 / 18%);
+  --look-shadow-raised: 0 14px 36px var(--color-shadow);
   /* The shadow of a sheet of paper. */
-  --look-shadow-page: 0 2px 8px rgb(52 56 64 / 18%);
+  --look-shadow-page: 0 2px 8px var(--color-shadow);
 }
 
 /* Colours that are the same in both appearances, set once for both. */
@@ -195,6 +208,7 @@
   --color-scrollbar: #8a93a3;
   --color-control-fill: #1c1f26;
   --color-control-border: #4a5262;
+  --color-strong-border: #788396;
   --color-accent: #3a88ee;
   --color-on-accent: #000000;
   --color-accent-soft: #2a466e;
@@ -206,9 +220,14 @@
   --color-rail: #1e5080;
   --color-rail-hover: #2e6395;
   --color-on-rail: #ffffff;
+  --color-start-ground: #1f232b;
+  --color-start-border: #3f4552;
+  --color-main-tile: #1b3048;
+  --color-main-tile-ink: #9cc7f5;
+  --color-main-tile-border: #3a88ee;
   --color-text: #dee2e8;
   --color-text-muted: #b4bbc8;
-  --color-danger: #f06460;
+  --color-danger: #f59a97;
   --color-required-mark: var(--color-warning);
   --color-warning: #f5cc89;
   --color-success: #8fdb9a;
@@ -219,8 +238,9 @@
   --color-origin-user: #f0a6d8;
   --color-border: #3f4552;
   --color-section-hover: #2f343e;
-  --color-section-frame: var(--color-control-border);
+  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 60%);
+  --color-shadow: rgb(0 0 0 / 50%);
   --color-focus: #8ab4f8;
   --color-pdf-ground: #2e3440;
 }

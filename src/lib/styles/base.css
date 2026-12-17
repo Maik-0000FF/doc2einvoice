@@ -183,3 +183,9 @@ h4,
 p {
   margin: 0;
 }
+
+/* The ground of the start page (StartPage.svelte), which its tiles and its
+   list stand out from. */
+.start-ground {
+  background: var(--color-start-ground);
+}
