@@ -19,11 +19,14 @@
 //! A place the user adds holds nothing: it is kept beside the draft as well,
 //! and shown empty until a value is set there or it is removed.
 //!
-//! A group the invoice does not need, such as a delivery address or the last
+//! A group the invoice does not need, such as a delivery address or an
 //! invoice line, is discarded whole. What was read in it is set aside as when
-//! its places are removed one by one; of a group that repeats only the last
-//! occurrence goes, so that no other changes its count, and never the only
-//! one of a group every invoice needs.
+//! its places are removed one by one. Any occurrence of a group that repeats
+//! can go, but never the only one of a group every invoice needs.
+//!
+//! An occurrence that holds nothing any more, discarded whole or place by
+//! place, leaves no gap in the count of its group: the later ones move up
+//! ([`numbering`](super::numbering)), once the change is made.
 //!
 //! Only what names no place of a draft is refused here. Whether a value is
 //! valid is decided by the conversion alone, so that a value typed and a
@@ -31,7 +34,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
-use std::ops::Bound;
 
 use doc2einvoice_model::{
     Entry, Misplacement, Occurrence, Origin, ProblemKind, Scheme, check_value, group_by_number,
@@ -41,6 +43,7 @@ use doc2einvoice_model::{
 use super::conversion::invoice_profile;
 use super::demands::{demanded_places_beside, needed_at_least_once};
 use super::legal::{detected, law_check, legal_places, offered_places};
+use super::numbering::{Meant, Named, placed, set_aside_at};
 use super::session::Held;
 
 /// The most characters a value, the identifier of its scheme or the version
@@ -93,6 +96,42 @@ impl Slot {
     }
 }
 
+/// A place as it is named from outside: its occurrences by their identifiers.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NamedPlace {
+    /// The number of the business term.
+    pub term: u16,
+    /// The occurrences of the repeatable groups, outermost first.
+    pub within: Vec<Named>,
+}
+
+/// A group as it is named from outside: its occurrences by their identifiers.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NamedGroup {
+    /// The number of the business group.
+    pub group: u16,
+    /// The occurrences of the repeatable groups, outermost first.
+    pub within: Vec<Named>,
+}
+
+impl From<Slot> for NamedPlace {
+    fn from(Slot { term, within }: Slot) -> Self {
+        Self {
+            term,
+            within: within.into_iter().map(Named::from).collect(),
+        }
+    }
+}
+
+impl From<GroupAt> for NamedGroup {
+    fn from(GroupAt { group, within }: GroupAt) -> Self {
+        Self {
+            group,
+            within: within.into_iter().map(Named::from).collect(),
+        }
+    }
+}
+
 /// What the user does at a place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
@@ -129,9 +168,8 @@ pub enum EditError {
     NothingThere,
     /// The place was not changed, so there is nothing to bring back.
     NothingToRestore,
-    /// A later occurrence of the group holds something: discarding this one
-    /// would leave a gap in their count.
-    NotLast,
+    /// The occurrence named is gone: it was deleted before the change came.
+    Gone,
     /// The invoice would still demand a value in the group: its places would
     /// come back empty.
     StillDemanded,
@@ -269,6 +307,82 @@ pub fn apply(held: &mut Held, slot: &Slot, change: Change) -> Result<(), EditErr
     Ok(())
 }
 
+/// Makes a change at a place named by the identifiers of its occurrences, and
+/// tells where that is now. One of a group is made ready where the change
+/// fills a new one or brings back what was read in one gone ([`placed`]).
+///
+/// # Errors
+///
+/// Returns the [`EditError`] that says why the change was not made; what was
+/// made ready for it, the caller takes back.
+pub fn apply_at(held: &mut Held, place: &NamedPlace, change: Change) -> Result<Slot, EditError> {
+    let meant = match change {
+        Change::Set { .. } => Meant::Filled,
+        Change::Remove => Meant::TakenOut,
+        Change::Restore => Meant::BroughtBack,
+        Change::Add => adding(held, place),
+    };
+    let slot = Slot {
+        term: place.term,
+        within: placed(held, &place.within, meant)?,
+    };
+    apply(held, &slot, change)?;
+    Ok(slot)
+}
+
+/// What adding a place means: a place set aside in an occurrence that is gone
+/// is brought back, any other is filled.
+fn adding(held: &Held, place: &NamedPlace) -> Meant {
+    match set_aside_at(held, place.term, &place.within) {
+        Some(_) => Meant::BroughtBack,
+        None => Meant::Filled,
+    }
+}
+
+/// Adds places together ([`add_all`]), named by the identifiers of their
+/// occurrences, and tells where they are now: those named in the same new
+/// occurrence stand in the same one.
+///
+/// # Errors
+///
+/// Returns the [`EditError`] of the first place that cannot be added; what was
+/// made ready, the caller takes back.
+pub fn add_all_at(held: &mut Held, places: &[NamedPlace]) -> Result<Vec<Slot>, EditError> {
+    // One brought back takes the places along that are added beside it, such
+    // as those its line needs: they are named in the occurrence that is gone.
+    let bringing = places
+        .iter()
+        .any(|place| adding(held, place) == Meant::BroughtBack);
+    // Where the occurrences named are, once one of their places was added.
+    let mut ready: BTreeMap<&[Named], Vec<Occurrence>> = BTreeMap::new();
+    let mut slots = Vec::new();
+    for place in places {
+        let known = (0..=place.within.len())
+            .rev()
+            .find_map(|depth| Some((depth, ready.get(&place.within[..depth])?.clone())));
+        let (depth, around) = known.unwrap_or_default();
+        let meant = if bringing && place.within.iter().all(|each| each.id.is_some()) {
+            Meant::BroughtBack
+        } else {
+            Meant::Filled
+        };
+        let around = around.into_iter().map(Named::from);
+        let named: Vec<Named> = around
+            .chain(place.within[depth..].iter().copied())
+            .collect();
+        let within = placed(held, &named, meant)?;
+        for depth in 1..=within.len() {
+            ready.insert(&place.within[..depth], within[..depth].to_vec());
+        }
+        slots.push(Slot {
+            term: place.term,
+            within,
+        });
+    }
+    add_all(held, &slots)?;
+    Ok(slots)
+}
+
 /// Adds places together, each as [`Change::Add`] adds one: those a group
 /// begins with, such as what every invoice line needs.
 ///
@@ -380,11 +494,7 @@ impl<'a> Standing<'a> {
     /// | group around it, or with one it does not stand in         |                         |
     /// | nothing stands in it and nothing is added, also where     | refused: nothing there  |
     /// | what was read is set aside                                |                         |
-    /// | one that repeats, a later occurrence holds something      | refused: not the last   |
-    /// | the only one in an occurrence around it, which would go   | refused: not the last   |
-    /// | with it, a later one of that holding something            |                         |
-    /// | a later occurrence within another occurrence around it    | does not count          |
-    /// | a later occurrence with nothing but what is set aside     | does not count          |
+    /// | one that repeats, with others before or after it          | does not matter         |
     /// | the only occurrence of a group every invoice needs at     | refused: still demanded |
     /// | least once, such as the invoice lines, or all it holds    |                         |
     /// | a place in it would be demanded once it is gone: by the   | refused: still demanded |
@@ -411,20 +521,14 @@ impl<'a> Standing<'a> {
             return Err(EditError::NothingThere);
         }
         // Each occurrence that would hold nothing any more, the group itself
-        // where it repeats, goes with it: only the last one may, and not the
-        // only one of a group the invoice needs.
+        // where it repeats, goes with it, but not the only one of a group the
+        // invoice needs.
         for depth in 0..target.within.len() {
             let named = &target.within[..=depth];
             let emptied = !around
                 .iter()
                 .any(|(term, within)| within.starts_with(named) && !target.holds(*term, within));
-            if !emptied {
-                continue;
-            }
-            if self.has_later(named, &around) {
-                return Err(EditError::NotLast);
-            }
-            if self.is_needed(named) {
+            if emptied && self.is_needed(named) {
                 return Err(EditError::StillDemanded);
             }
         }
@@ -432,24 +536,6 @@ impl<'a> Standing<'a> {
             return Err(EditError::StillDemanded);
         }
         Ok(())
-    }
-
-    /// Whether a later occurrence of the same group stands within the same
-    /// occurrences around both; `around` are the places of the outermost.
-    fn has_later(&self, named: &[Occurrence], around: &[(u16, &[Occurrence])]) -> bool {
-        match named {
-            [] => false,
-            [only] => self
-                .by_occurrence
-                .range((Bound::Excluded(*only), Bound::Unbounded))
-                .any(|(other, _)| other.group == only.group),
-            [outer @ .., last] => around.iter().any(|(_, within)| {
-                within.starts_with(outer)
-                    && within
-                        .get(outer.len())
-                        .is_some_and(|next| next.group == last.group && next.index > last.index)
-            }),
-        }
     }
 
     /// Whether an occurrence is the only one of a group every invoice needs.
@@ -545,6 +631,21 @@ pub fn discard(held: &mut Held, target: &GroupAt) -> Result<(), EditError> {
         .retain(|slot| !target.holds(slot.term, &slot.within));
     held.count_change();
     Ok(())
+}
+
+/// Discards a group ([`discard`]) named by the identifiers of its occurrences,
+/// and tells where it stood.
+///
+/// # Errors
+///
+/// Returns the [`EditError`] that says why nothing was discarded.
+pub fn discard_at(held: &mut Held, group: &NamedGroup) -> Result<GroupAt, EditError> {
+    let target = GroupAt {
+        group: group.group,
+        within: placed(held, &group.within, Meant::TakenOut)?,
+    };
+    discard(held, &target)?;
+    Ok(target)
 }
 
 /// A place as a change finds and leaves it.
@@ -1282,35 +1383,35 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_occurrence_is_discarded() {
+    fn any_occurrence_but_the_only_one_needed_is_discarded() {
         let mut held = held(vec![
             users(bt::ITEM_NAME, &[LINE], "First"),
             users(bt::ITEM_NAME, &[SECOND], "Second"),
         ]);
 
-        assert_eq!(
-            discard(&mut held, &occurrence(&[LINE])),
-            Err(EditError::NotLast)
-        );
-        // A place added in a later one, or one emptied there, counts as well.
-        let third = slot(bt::ITEM_NAME, &[at(bg::LINE, 2)]);
-        let _added = apply(&mut held, &third, Change::Add);
-        assert_eq!(
-            discard(&mut held, &occurrence(&[SECOND])),
-            Err(EditError::NotLast)
-        );
-        let _removed = apply(&mut held, &third, Change::Remove);
+        for gone in [LINE, SECOND] {
+            let mut held = held.clone();
+            assert_eq!(discard(&mut held, &occurrence(&[gone])), Ok(()));
+            assert_eq!(held.draft.entries.len(), 1);
+        }
+        // A place added in another, or one emptied there, counts as well.
         assert_eq!(discard(&mut held, &occurrence(&[SECOND])), Ok(()));
-        // The only one left stays: every invoice has a line.
+        let only = occurrence(&[LINE]);
+        let second = slot(bt::ITEM_NAME, &[SECOND]);
         assert_eq!(
-            discard(&mut held, &occurrence(&[LINE])),
+            discard(&mut held.clone(), &only),
             Err(EditError::StillDemanded)
         );
+        let _added = apply(&mut held, &second, Change::Add);
+        assert_eq!(discard(&mut held.clone(), &only), Ok(()));
+        // The only one left stays: every invoice has a line.
+        let _removed = apply(&mut held, &second, Change::Remove);
+        assert_eq!(discard(&mut held, &only), Err(EditError::StillDemanded));
         assert_eq!(held.draft.entries.len(), 1);
     }
 
     #[test]
-    fn a_later_occurrence_counts_only_within_the_same_occurrence_around_it() {
+    fn a_group_that_is_all_its_line_holds_takes_the_line_with_it() {
         let mut held = held(vec![
             users(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &[LINE, ALLOWANCE], "1"),
             users(
@@ -1320,10 +1421,15 @@ mod tests {
             ),
         ]);
 
-        // The allowance of the first line is its last, whatever the second
-        // holds; but all the line has, it would take the line with it.
         let allowance = occurrence(&[LINE, ALLOWANCE]);
-        assert_eq!(discard(&mut held, &allowance), Err(EditError::NotLast));
+        assert_eq!(discard(&mut held.clone(), &allowance), Ok(()));
+        // Not where the line is the only one: every invoice has one.
+        let mut only = held.clone();
+        assert_eq!(discard(&mut only, &occurrence(&[SECOND])), Ok(()));
+        assert_eq!(
+            discard(&mut only, &allowance),
+            Err(EditError::StillDemanded)
+        );
         let _name = apply(&mut held, &slot(bt::ITEM_NAME, &[LINE]), set("Item"));
         assert_eq!(discard(&mut held, &allowance), Ok(()));
         assert_eq!(held.draft.entries.len(), 2);
