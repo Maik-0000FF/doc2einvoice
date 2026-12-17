@@ -78,22 +78,6 @@ export function sectionPlace(
 }
 
 /**
- * Whether the section with one key stands within the section with another,
- * at any depth. The invoice itself holds no section: its groups stand beside
- * it.
- *
- * | Inner                | Outer             | Stands within |
- * | -------------------- | ----------------- | ------------- |
- * | `invoice/BG-4/BG-5`  | `invoice/BG-4`    | yes           |
- * | `invoice/BG-25#1`    | `invoice/BG-25#1` | no: itself    |
- * | `invoice/BG-25#10`   | `invoice/BG-25#1` | no: another   |
- * | `invoice/BG-4`       | `invoice`         | no            |
- */
-export function standsWithin(inner: string, outer: string): boolean {
-  return outer !== ROOT_KEY && inner.startsWith(`${outer}${STEP_SEPARATOR}`);
-}
-
-/**
  * The keys of the sections to open so that the section at a path is seen:
  * each group on the way, itself last. The invoice itself holds no group, so
  * it is opened only for its own places.

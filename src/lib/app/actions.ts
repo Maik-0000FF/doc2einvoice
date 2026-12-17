@@ -16,7 +16,6 @@ import Globe from '@lucide/svelte/icons/globe';
 import Info from '@lucide/svelte/icons/info';
 import X from '@lucide/svelte/icons/x';
 import Landmark from '@lucide/svelte/icons/landmark';
-import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
 import PanelLeft from '@lucide/svelte/icons/panel-left';
 import PanelRight from '@lucide/svelte/icons/panel-right';
@@ -54,7 +53,7 @@ import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill`, `markFrame`, `outline`,
+ * What the window can do. `pdfRight`, `markFill`, `markFrame`,
  * `origins`, `differences` and `fixedWidth` are switches of settings of the
  * view: each changes the same setting the settings dialog shows, and it is
  * kept at once, as the size of the interface (`zoomOut`, `zoomReset`,
@@ -77,7 +76,6 @@ export type AppAction =
   | 'pdfRight'
   | 'markFill'
   | 'markFrame'
-  | 'outline'
   | 'origins'
   | 'differences'
   | 'zoomOut'
@@ -94,7 +92,7 @@ export type AppAction =
 /** The actions that are switches of settings of the view. */
 export type ViewSwitch = Extract<
   AppAction,
-  'pdfRight' | 'markFill' | 'markFrame' | 'outline' | 'origins' | 'differences' | 'fixedWidth'
+  'pdfRight' | 'markFill' | 'markFrame' | 'origins' | 'differences' | 'fixedWidth'
 >;
 
 /**
@@ -105,7 +103,6 @@ export type ViewSwitch = Extract<
  * | `pdfRight`    | the PDF stands on the right           |
  * | `markFill`    | the highlighter is shown              |
  * | `markFrame`   | the frame is shown                    |
- * | `outline`     | the outline of the draft is shown     |
  * | `origins`     | the origins of all values are shown   |
  * | `differences` | the differences are shown             |
  * | `fixedWidth`  | fields are set in one width           |
@@ -118,8 +115,6 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
       return shown.markFillShown;
     case 'markFrame':
       return shown.markFrameShown;
-    case 'outline':
-      return shown.outlineShown;
     case 'origins':
       return shown.originsShown;
     case 'differences':
@@ -141,8 +136,6 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  * | `markFill`    | not shown             | `markFillShown: true`     |
  * | `markFrame`   | the frame shown       | `markFrameShown: false`   |
  * | `markFrame`   | not shown             | `markFrameShown: true`    |
- * | `outline`     | the outline shown     | `outlineShown: false`     |
- * | `outline`     | not shown             | `outlineShown: true`      |
  * | `origins`     | all origins shown     | `originsShown: false`     |
  * | `origins`     | not all shown         | `originsShown: true`      |
  * | `differences` | the differences shown | `differencesShown: false` |
@@ -159,8 +152,6 @@ export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<S
       return { markFillShown: !on };
     case 'markFrame':
       return { markFrameShown: !on };
-    case 'outline':
-      return { outlineShown: !on };
     case 'origins':
       return { originsShown: !on };
     case 'differences':
@@ -297,10 +288,6 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   markFrame: {
     button: { icon: SquareDashed, label: 'app.markFrame', hint: 'app.markFrameHint' },
-    keys: [],
-  },
-  outline: {
-    button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
     keys: [],
   },
   // The keys of every program that undoes; doing again has two habits.
@@ -449,12 +436,14 @@ export const RIBBON_MENUS: Readonly<
 };
 
 /** What the form of a draft does by a key of the window. */
-export type FormAction = 'filter';
+export type FormAction = 'filter' | 'search';
 
-/** The actions of the form of a draft that have a key: the list of its filters. */
+/** The actions of the form of a draft that have a key: its search and the list of its filters. */
 export const FORM_ACTIONS: Readonly<Record<FormAction, ActionDefinition>> = {
   // Ctrl and Shift and L, as a table sets and takes its filter in a spreadsheet.
   filter: { keys: shiftedCommandLetter('l') },
+  // Ctrl and F, as in every program that searches what it shows.
+  search: { keys: commandLetter('f') },
 };
 
 /**
@@ -542,12 +531,11 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       { label: 'app.groupPdf', icon: PanelLeft, items: ['togglePdf', 'pdfRight'], stays: 1 },
       { label: 'app.groupMarks', icon: Highlighter, items: ['markFill', 'markFrame'] },
-      // The outline orders the whole form, the others concern its fields;
-      // they are switched while working, so the group stays longest.
+      // They are switched while working, so the group stays longest.
       {
         label: 'app.groupForm',
-        icon: ListTree,
-        items: ['outline', 'origins', 'differences'],
+        icon: Tag,
+        items: ['origins', 'differences'],
         stays: 2,
       },
       // After what concerns the draft, how the whole program is shown: its

@@ -11,9 +11,7 @@ import {
   pixelsOf,
   shareAt,
   shareBounds,
-  shareKeeping,
   shareOfKey,
-  sideWidths,
   type SplitSpan,
 } from './split.ts';
 
@@ -85,44 +83,6 @@ describe('shareOfKey', () => {
     } else {
       expect(result).toBeCloseTo(moved);
     }
-  });
-});
-
-/** A span of a width, with the least widths of its sides. */
-const spanOf = (width: number, minFirst: number, minSecond: number): SplitSpan => ({
-  left: 0,
-  width,
-  gutter: 12,
-  minFirst,
-  minSecond,
-});
-
-// The table of sideWidths (split.ts), row by row.
-describe('sideWidths', () => {
-  it.each([
-    [0.4, 1000, 400, 600],
-    [0.1, 1000, 240, 760],
-    [0.9, 1000, 640, 360],
-    [0.5, 500, 240, 260],
-  ])('share %d of %d px', (share, width, first, second) => {
-    expect(sideWidths(share, spanOf(width, 240, 360))).toEqual({ first, second });
-  });
-});
-
-// The table of shareKeeping (split.ts), row by row.
-describe('shareKeeping', () => {
-  it.each([
-    ['second', 1000, 240, 360, 0.4],
-    ['second', 900, 240, 360, 1 / 3],
-    ['second', 800, 240, 360, 0.3],
-    ['first', 900, 360, 240, 2 / 3],
-    ['first', 800, 360, 240, 0.7],
-  ] as const)('keeps the %s at 600 px in %d px', (kept, width, minFirst, minSecond, share) => {
-    expect(shareKeeping(kept, 600, spanOf(width, minFirst, minSecond))).toBeCloseTo(share);
-  });
-
-  it('stands in the middle where nothing is laid out', () => {
-    expect(shareKeeping('second', 600, spanOf(0, 240, 360))).toBe(0.5);
   });
 });
 

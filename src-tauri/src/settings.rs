@@ -23,7 +23,7 @@ use crate::file;
 pub const SETTINGS_FILE: &str = "settings.json";
 
 /// The whole of a width, in the thousandths a share of it is kept in: the
-/// share of the PDF beside the form, and that of the outline in the window.
+/// share of the PDF beside the form.
 /// A share is at most this.
 pub const SHARE_WHOLE: u16 = 1000;
 
@@ -213,16 +213,6 @@ pub struct Settings {
     /// [`SHARE_WHOLE`]. The interface holds it within the bounds the
     /// window allows.
     pub pdf_share: u16,
-    /// Whether the outline of the draft is shown: its sections and fields,
-    /// to go to one of them.
-    pub outline_shown: bool,
-    /// At which edge of the window the outline stands; on the left by
-    /// default, before the PDF and the form, as the contents of a document.
-    pub outline_side: Side,
-    /// The share of the outline in the width of the draft, in thousandths;
-    /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
-    /// the window allows.
-    pub outline_share: u16,
     /// Whether the origin of values read and entered is marked at their
     /// fields and counted. Values calculated or suggested are marked and
     /// counted whatever is chosen here, as they do not stand in the PDF.
@@ -270,11 +260,6 @@ impl Default for Settings {
             pdf_side: Side::default(),
             // 40 %, so that the form keeps the larger part.
             pdf_share: 400,
-            outline_shown: true,
-            outline_side: Side::default(),
-            // 18 %: wide enough for the names of most terms, and narrow
-            // beside the page and the form.
-            outline_share: 180,
             // Both on: what is hidden, the user chose to hide.
             origins_shown: true,
             differences_shown: true,
@@ -300,7 +285,6 @@ impl Settings {
     pub fn in_range(&self) -> bool {
         ZOOM_STEPS.contains(&self.zoom)
             && self.pdf_share <= SHARE_WHOLE
-            && self.outline_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
             && match self.notification_seconds {
@@ -443,9 +427,6 @@ mod tests {
             mark_frame: MarkColor::Green,
             pdf_side: Side::Right,
             pdf_share: 550,
-            outline_shown: false,
-            outline_side: Side::Right,
-            outline_share: 250,
             origins_shown: false,
             differences_shown: false,
             enter_key: EnterKey::MoveOn,
@@ -511,13 +492,13 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
     #[test]
     fn a_file_written_before_enter_moved_on_reads_enter_as_taking() {
-        let read = Settings::from_json(br#"{"appearance":"dark","outlineShown":false}"#);
+        let read = Settings::from_json(br#"{"appearance":"dark","originsShown":false}"#);
         assert_eq!(read.enter_key, EnterKey::Take);
         assert_eq!(Settings::default().enter_key, EnterKey::Take);
         assert_eq!(
@@ -603,9 +584,6 @@ mod tests {
             mark_frame: MarkColor::Blue,
             pdf_side: Side::Right,
             pdf_share: 600,
-            outline_shown: false,
-            outline_side: Side::Right,
-            outline_share: 300,
             origins_shown: false,
             differences_shown: false,
             enter_key: EnterKey::MoveOn,

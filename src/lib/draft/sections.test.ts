@@ -13,7 +13,6 @@ import {
   originSections,
   pathKey,
   sectionsAlong,
-  standsWithin,
 } from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
@@ -131,20 +130,6 @@ describe('formSections', () => {
     expect([invoice?.values, invoice?.problems]).toEqual([1, 1]);
     expect([seller?.values, seller?.problems]).toEqual([1, 1]);
     expect([seller?.sections[0]?.values, seller?.sections[0]?.problems]).toEqual([0, 0]);
-  });
-});
-
-// The table of standsWithin (sections.ts), row by row.
-describe('standsWithin', () => {
-  it.each([
-    ['invoice/BG-4/BG-5', 'invoice/BG-4', true],
-    ['invoice/BG-25#1/BG-31/BG-32#0', 'invoice/BG-25#1', true],
-    ['invoice/BG-25#1', 'invoice/BG-25#1', false],
-    ['invoice/BG-25#10', 'invoice/BG-25#1', false],
-    ['invoice/BG-4', 'invoice', false],
-    ['invoice/BG-4', 'invoice/BG-4/BG-5', false],
-  ])('%s within %s: %s', (inner, outer, within) => {
-    expect(standsWithin(inner, outer)).toBe(within);
   });
 });
 

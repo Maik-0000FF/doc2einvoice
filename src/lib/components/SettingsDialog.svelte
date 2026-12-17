@@ -106,16 +106,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.workspace',
       hint: 'settings.workspaceHint',
       icon: Columns2,
-      settings: [
-        'pdfSide',
-        'pdfShare',
-        'outlineShown',
-        'outlineSide',
-        'outlineShare',
-        'originsShown',
-        'differencesShown',
-        'enterKey',
-      ],
+      settings: ['pdfSide', 'pdfShare', 'originsShown', 'differencesShown', 'enterKey'],
     },
   ];
 
@@ -133,7 +124,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'dark', label: 'settings.appearanceDark' },
   ];
 
-  /** The sides a pane can stand at, the PDF beside the form and the outline at an edge. */
+  /** The sides the PDF can stand at beside the form. */
   const SIDES: readonly { value: Side; label: MessageKey }[] = [
     { value: 'left', label: 'settings.sideLeft' },
     { value: 'right', label: 'settings.sideRight' },
@@ -520,48 +511,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 () => settings.shown.pdfSide,
                 (pdfSide: Side) => {
                   settings.show({ pdfSide });
-                }
-              }
-            />
-          {/snippet}
-        </SettingsRow>
-      </Section>
-      <Section key="outline" title={i18n.t('settings.outlineSection')}>
-        <SettingsRow
-          label={i18n.t('settings.outlineShown')}
-          hint={i18n.t('settings.outlineShownHint')}
-          names="group"
-        >
-          {#snippet control(id)}
-            <Checkbox
-              label={i18n.t('settings.show')}
-              labelledBy="{id}-label"
-              bind:checked={
-                () => settings.shown.outlineShown,
-                (outlineShown: boolean) => {
-                  settings.show({ outlineShown });
-                }
-              }
-            />
-          {/snippet}
-        </SettingsRow>
-        <SettingsRow
-          label={i18n.t('settings.side')}
-          hint={i18n.t('settings.outlineSideHint')}
-          names="group"
-        >
-          {#snippet control(id)}
-            <Segments
-              {id}
-              labelledBy="{id}-label"
-              options={SIDES.map((each) => ({
-                value: each.value,
-                label: i18n.t(each.label),
-              }))}
-              bind:value={
-                () => settings.shown.outlineSide,
-                (outlineSide: Side) => {
-                  settings.show({ outlineSide });
                 }
               }
             />

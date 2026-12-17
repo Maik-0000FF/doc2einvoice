@@ -289,25 +289,41 @@
   /* Between the parts of a section: the rows of a form. */
   --section-parts-gap: var(--look-form-row-gap);
 
-  /* ---- Tree.svelte ---- */
+  /* ---- PaneHead.svelte ---- */
 
-  /* A tree (Tree.svelte), as the model sets one: the height of a row, how far
-     the first row stands in and each depth further, and the bars down the
-     side of the row the user is at and of the rows that lead to it. */
-  --tree-row-height: 26px;
-  --tree-inset: var(--look-space-2);
-  --tree-indent: 14px;
-  --tree-bar-here: 3px;
-  --tree-bar-branch: 2px;
-  --tree-bar-branch-opacity: 0.4;
-  --tree-row-gap: var(--look-space-4);
-  --tree-row-padding-end: var(--look-space-8);
-  --tree-row-radius: var(--look-radius-sm);
-  --tree-row-font-size: var(--look-font-size-label);
-  --tree-row-selected-font-weight: var(--look-font-weight-bold);
-  --tree-bar-inset-block: var(--look-space-2);
-  --tree-bar-radius: var(--look-radius-xs);
-  --tree-aside-font-size: var(--look-font-size-small);
+  --pane-title-gap: var(--look-space-6);
+  --pane-title-padding: var(--look-space-2) var(--look-space-4) var(--look-space-2) 9px;
+  --pane-title-font-size: var(--look-font-size-name);
+  --pane-title-font-weight: var(--look-font-weight-bold);
+  --pane-count-padding: 1px 7px;
+  --pane-count-radius: 9px;
+  --pane-count-font-size: var(--look-font-size-small);
+  --pane-count-line-height: 16px;
+
+  /* ---- RowSection.svelte ---- */
+
+  /* A row of the panel of the form, as the model sets the rows of a list. */
+  --row-section-height: 26px;
+  --row-section-margin: var(--look-space-4);
+  --row-section-inset: var(--look-space-4);
+  --row-section-indent: 14px;
+  --row-section-end: var(--look-space-2);
+  --row-section-gap: var(--look-space-4);
+  --row-section-radius: var(--look-radius-sm);
+  --row-section-turn: 120ms;
+  --row-section-title-least: 48px;
+  --row-section-title-font-size: var(--look-font-size-label);
+  --row-section-title-font-weight: var(--look-font-weight-regular);
+  --row-section-title-current-font-weight: var(--look-font-weight-bold);
+  --row-section-parts-gap: 5px;
+  --row-section-brief-padding-left: 14px;
+  --row-section-missing-padding: 0 var(--look-space-6);
+  --row-section-missing-radius: var(--look-space-8);
+  --row-section-missing-font-size: var(--look-font-size-small);
+  --row-section-missing-line-height: 16px;
+  --row-section-fields-gap: var(--look-form-row-gap);
+  --row-section-fields-inset: 22px;
+  --row-section-fields-end: var(--look-space-12);
 
   /* ---- Swatches.svelte ---- */
 
@@ -407,6 +423,10 @@
   --suggestion-row-height: var(--look-control-height);
   --field-gap: var(--look-space-2);
   --field-head-gap: var(--look-space-6);
+  /* Beside its field, the name takes a column of this width. */
+  --field-name-width: 11rem;
+  --field-columns-gap: var(--look-space-12);
+  --field-head-wide-height: var(--look-control-height);
   --field-name-font-size: var(--look-font-size-label);
   --field-required-margin-left: var(--look-space-2);
   --field-identifier-font-size: var(--look-font-size-small);
@@ -548,19 +568,19 @@
      never goes below. They must stand in px: the gutter reads them as pixels. */
   --form-pane-min-width: 360px;
   --pdf-pane-min-width: 240px;
-  /* The least width of the outline beside them: wide enough for a short name
-     at the third depth. */
-  --outline-pane-min-width: 160px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 15rem;
   --draft-alone-min-height: 9rem;
   --draft-gap: var(--look-space-12);
   --draft-schemed-gap: var(--look-space-4);
+  /* What stands below the title row of the form: the search, how many fields
+     the filters leave; and the legend below the rows. */
+  --draft-below-head-padding: var(--look-space-6) var(--look-space-8);
+  --draft-legend-padding: var(--look-space-8) var(--look-space-12);
   --draft-panes-gap: var(--look-space-12);
   --draft-form-column-gap: var(--look-space-4);
   --draft-form-gap: var(--look-space-12);
-  --draft-filters-gap: var(--look-space-6);
   --draft-hidden-gap: var(--look-space-6);
   /* The gutter lit: round at its ends, coming and going softly. */
   --splitter-radius: 3px;
@@ -671,12 +691,6 @@
 
   --invoice-check-gap: var(--look-space-12);
 
-  /* ---- OutlineHead.svelte ---- */
-
-  /* The least width of the search field above the outline; where the outline
-     is narrower, the buttons beside it go below it. */
-  --outline-search-least: 8rem;
-
   /* ---- FactList.svelte ---- */
 
   --facts-gap: var(--look-space-4) var(--look-space-12);
@@ -685,7 +699,7 @@
 
   /* ---- FieldArea.svelte ---- */
 
-  --field-area-gap: var(--look-space-12);
+  --field-area-gap: 0;
 
   /* ---- FieldHelp.svelte ---- */
 

@@ -62,22 +62,6 @@ pdfSide: Side,
  */
 pdfShare: number, 
 /**
- * Whether the outline of the draft is shown: its sections and fields,
- * to go to one of them.
- */
-outlineShown: boolean, 
-/**
- * At which edge of the window the outline stands; on the left by
- * default, before the PDF and the form, as the contents of a document.
- */
-outlineSide: Side, 
-/**
- * The share of the outline in the width of the draft, in thousandths;
- * at most [`SHARE_WHOLE`]. The interface holds it within the bounds
- * the window allows.
- */
-outlineShare: number, 
-/**
  * Whether the origin of values read and entered is marked at their
  * fields and counted. Values calculated or suggested are marked and
  * counted whatever is chosen here, as they do not stand in the PDF.

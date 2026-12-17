@@ -101,6 +101,8 @@ const TONES = ['--color-danger', '--color-warning', '--color-success'];
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
   ['--color-text', '--color-accent-soft', TEXT],
+  ['--color-warning', '--color-missing-ground', TEXT],
+  ['--color-text-quiet', '--color-pane', TEXT],
   ['--color-text', '--color-hover', TEXT],
   ['--color-text-muted', '--color-hover', TEXT],
   ['--color-focus', '--color-hover', NON_TEXT],

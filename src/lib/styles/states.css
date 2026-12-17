@@ -32,6 +32,10 @@
  * | `gutter`  | soft accent      | the accent, no ring       | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
  * | `slider`  | none             | the ring of base.css      | –                           | half opaque      |
+ * | `row`     | ground `hover`   | of the row in it: a line  | the section worked in:      | –                |
+ * |           |                  | inside in the accent      | soft accent                 |                  |
+ * | `bare`    | none: the row    | none: the row around it   | –                           | –                |
+ * |           | around it shows  | shows it                  |                             |                  |
  * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
  * |           |                  | of base.css               | ink of the text             |                  |
  *
@@ -60,7 +64,7 @@
    warning, a wrong one in that of danger, as problemTone tells them apart.
    The note says it in words, so that the colour never stands alone. */
 [data-control='field'][aria-invalid='true'][data-problem='warning'] {
-  border-color: var(--color-warning);
+  border-color: var(--color-missing-edge);
 }
 
 [data-control='field'][aria-invalid='true'][data-problem='danger'] {
@@ -159,6 +163,27 @@
 :where(:root[data-keyboard]) [data-control='on-rail']:focus {
   background: var(--color-rail-hover);
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
+}
+
+/* A row of the panel of the form (RowSection.svelte): lit as a whole, also
+   over its menu; what opens and closes it shows its focus through it, its
+   menu and its help keep their own. */
+[data-control='row']:hover {
+  background: var(--color-hover);
+}
+
+[data-control='row'][data-on='true'] {
+  background: var(--color-accent-soft);
+}
+
+[data-control='row']:has([data-control='bare']:focus-visible),
+:where(:root[data-keyboard]) [data-control='row']:has([data-control='bare']:focus) {
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+[data-control='bare']:focus-visible,
+:where(:root[data-keyboard]) [data-control='bare']:focus {
+  outline: none;
 }
 
 /* On: chosen, pressed down, a setting in effect, the place shown. */

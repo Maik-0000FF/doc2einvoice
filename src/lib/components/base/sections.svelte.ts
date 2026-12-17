@@ -16,9 +16,12 @@ import { SvelteMap } from 'svelte/reactivity';
 
 const opened = new SvelteMap<string, boolean>();
 
-/** Whether the section with a key is open. */
-export function sectionOpen(key: string): boolean {
-  return opened.get(key) ?? true;
+/**
+ * Whether the section with a key is open: as it was left, or `initially`
+ * while nobody opened or closed it.
+ */
+export function sectionOpen(key: string, initially = true): boolean {
+  return opened.get(key) ?? initially;
 }
 
 /** Opens or closes the section with a key, as a click on its heading does. */

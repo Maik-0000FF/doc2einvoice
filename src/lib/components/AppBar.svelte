@@ -282,8 +282,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
             more
               ? say('app.addFoundMore', { count })
               : count === 0
-                ? say('draft.outline.foundNone')
-                : say('draft.outline.found', { count }),
+                ? say('draft.search.foundNone')
+                : say('draft.search.found', { count }),
           say,
         };
   }
