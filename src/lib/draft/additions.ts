@@ -21,12 +21,18 @@ import type { StructureView } from '#lib/ipc/bindings/StructureView.ts';
 
 import { demandedThere, dutiesOf, groupRequired } from './duties.ts';
 import { pathKey, sectionPlace } from './sections.ts';
+import { occurrenceMark } from './slots.ts';
 
 /** Where the terms and groups of the standard stand, as the core writes it. */
 export const STRUCTURE: StructureView = structure;
 
 /** The occurrence a repeatable group is added at where it has none yet. */
 const FIRST_OCCURRENCE = 0;
+
+/** An occurrence the draft does not have yet: the core gives it its identifier. */
+function newOccurrence(group: number, index: number): GroupOccurrence {
+  return { group, index, id: null };
+}
 
 /** A place to add: a business term at the occurrences of its groups. */
 export interface PlaceToAdd {
@@ -87,7 +93,7 @@ export interface Offer {
 /** The occurrences a path names: those of its groups that repeat. */
 export function occurrencesAlong(path: readonly GroupStep[]): GroupOccurrence[] {
   return path.flatMap((step) =>
-    step.index === null ? [] : [{ group: step.group, index: step.index }],
+    step.index === null ? [] : [{ group: step.group, index: step.index, id: step.id }],
   );
 }
 
@@ -267,7 +273,9 @@ export function addableIn(
       const indices = counted.get(inner.number);
       return indices === undefined
         ? [stepOf(inner, null)]
-        : [...indices.keys()].sort((one, another) => one - another).map((at) => stepOf(inner, at));
+        : [...indices.entries()]
+            .sort(([one], [another]) => one - another)
+            .map(([at, { id }]) => stepOf(inner, at, id));
     });
   };
   const offerAt = (path: readonly GroupStep[]): Offer => {
@@ -285,9 +293,7 @@ export function addableIn(
         .map((inner) =>
           groupOffer(
             inner,
-            inner.repeatable
-              ? [...within, { group: inner.number, index: FIRST_OCCURRENCE }]
-              : within,
+            inner.repeatable ? [...within, newOccurrence(inner.number, FIRST_OCCURRENCE)] : within,
             drawn,
           ),
         ),
@@ -317,9 +323,16 @@ export function addableIn(
   return { offerAt, stepsAt, alongAt };
 }
 
-/** A group as a step of a path, at one of its occurrences where it repeats. */
-export function stepOf(group: PlacedGroup, index: number | null): GroupStep {
-  return { group: group.number, groupIdentifier: group.identifier, index };
+/**
+ * A group as a step of a path, at one of its occurrences where it repeats,
+ * with the identifier of that one where the draft has it.
+ */
+export function stepOf(
+  group: PlacedGroup,
+  index: number | null,
+  id: number | null = null,
+): GroupStep {
+  return { group: group.number, groupIdentifier: group.identifier, index, id };
 }
 
 /** What the draft holds at a section: its terms, its groups, and their occurrences. */
@@ -330,9 +343,17 @@ interface HeldAt {
   readonly begun: ReadonlySet<number>;
   /**
    * The occurrences of the groups within it that repeat, by the number of the
-   * group: each index with whether a place of it holds a value.
+   * group, each by its index.
    */
-  readonly counted: ReadonlyMap<number, ReadonlyMap<number, boolean>>;
+  readonly counted: ReadonlyMap<number, ReadonlyMap<number, Occurring>>;
+}
+
+/** An occurrence the draft has a place in. */
+interface Occurring {
+  /** Its identifier. */
+  readonly id: number | null;
+  /** Whether a place of it holds a value. */
+  readonly holds: boolean;
 }
 
 /** What a section without a place holds. */
@@ -349,7 +370,7 @@ function heldBySection(slots: readonly DraftSlot[]): Map<string, HeldAt> {
   interface Filling {
     readonly placed: Set<number>;
     readonly begun: Set<number>;
-    readonly counted: Map<number, Map<number, boolean>>;
+    readonly counted: Map<number, Map<number, Occurring>>;
   }
   const held = new Map<string, Filling>();
   for (const slot of slots) {
@@ -361,7 +382,7 @@ function heldBySection(slots: readonly DraftSlot[]): Map<string, HeldAt> {
       const here: Filling = held.get(key) ?? {
         placed: new Set<number>(),
         begun: new Set<number>(),
-        counted: new Map<number, Map<number, boolean>>(),
+        counted: new Map<number, Map<number, Occurring>>(),
       };
       held.set(key, here);
       const inner = slot.path[depth];
@@ -371,9 +392,9 @@ function heldBySection(slots: readonly DraftSlot[]): Map<string, HeldAt> {
       }
       here.begun.add(inner.group);
       if (inner.index !== null) {
-        const indices = here.counted.get(inner.group) ?? new Map<number, boolean>();
-        const holds = indices.get(inner.index) === true || slot.entries.length > 0;
-        indices.set(inner.index, holds);
+        const indices = here.counted.get(inner.group) ?? new Map<number, Occurring>();
+        const holds = indices.get(inner.index)?.holds === true || slot.entries.length > 0;
+        indices.set(inner.index, { id: inner.id, holds });
         here.counted.set(inner.group, indices);
       }
     }
@@ -391,7 +412,9 @@ interface Drawn {
 function standsWithin(place: PlaceAt, within: readonly GroupOccurrence[]): boolean {
   return within.every((occurrence, index) => {
     const named = place.within[index];
-    return named?.group === occurrence.group && named.index === occurrence.index;
+    return (
+      named?.group === occurrence.group && occurrenceMark(named) === occurrenceMark(occurrence)
+    );
   });
 }
 
@@ -428,11 +451,27 @@ function groupOffer(
 }
 
 /**
+ * The occurrence that fills a gap: one that keeps what was read in it, as in
+ * a draft file whose fields were deleted one by one, has an identifier.
+ */
+function missingOccurrence(
+  group: number,
+  index: number,
+  within: readonly GroupOccurrence[],
+  drawn: Drawn,
+): GroupOccurrence {
+  const kept = drawn.kept
+    .filter((place) => standsWithin(place, within))
+    .map((place) => place.within[within.length])
+    .find((each) => each?.group === group && each.index === index);
+  return kept ?? newOccurrence(group, index);
+}
+
+/**
  * A further occurrence of each group that repeats and has one, within the
  * occurrences named. A gap in their count is filled before another is added
- * behind the last: the conversion names a gap, and where the fields of an
- * occurrence were all deleted, what was read in it is brought back only in
- * that occurrence.
+ * behind the last: the conversion names a gap, as where a line was not read.
+ * Deleting leaves none, as the later ones move up.
  *
  * | Occurrences of the group                 | Offered at                              |
  * | ---------------------------------------- | --------------------------------------- |
@@ -463,8 +502,14 @@ function furtherOf(
       gap += 1;
     }
     const fills = gap < last ? gap : undefined;
-    const index = fills ?? (indices.get(last) === true ? last + 1 : last);
-    return [{ ...groupOffer(group, [...within, { group: group.number, index }], drawn), fills }];
+    const at = indices.get(last);
+    const occurrence =
+      fills === undefined && at?.holds === false
+        ? { group: group.number, index: last, id: at.id }
+        : fills === undefined
+          ? newOccurrence(group.number, last + 1)
+          : missingOccurrence(group.number, fills, within, drawn);
+    return [{ ...groupOffer(group, [...within, occurrence], drawn), fills }];
   });
 }
 
@@ -628,11 +673,11 @@ function pathOf(place: PlaceAt): GroupStep[] | undefined {
   const path: GroupStep[] = [];
   for (const group of groupsAround(term)) {
     const { number } = group;
-    const at = place.within.find((occurrence) => occurrence.group === number)?.index;
+    const at = place.within.find((occurrence) => occurrence.group === number);
     if (group.repeatable && at === undefined) {
       return undefined;
     }
-    path.push(stepOf(group, at ?? null));
+    path.push(stepOf(group, at?.index ?? null, at?.id ?? null));
   }
   return path;
 }

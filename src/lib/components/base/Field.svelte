@@ -220,7 +220,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      only read aloud stays at its field, so that it widens nothing. */
   .field__notes {
     position: relative;
-    min-block-size: calc(var(--font-size-sm) * var(--line-height-base));
+    min-block-size: var(--field-note-height);
     display: flex;
     flex-direction: column;
     gap: var(--space-xxs);

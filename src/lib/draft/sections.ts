@@ -12,7 +12,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
-import { valueOriginOf } from './slots.ts';
+import { occurrenceMark, valueOriginOf } from './slots.ts';
 
 /** A section of the form: the group it is for, its places and its sections. */
 export interface FormSection {
@@ -41,7 +41,7 @@ const STEP_SEPARATOR = '/';
 function stepKey(step: GroupStep): string {
   return step.index === null
     ? step.groupIdentifier
-    : `${step.groupIdentifier}#${String(step.index)}`;
+    : `${step.groupIdentifier}#${occurrenceMark({ id: step.id, index: step.index })}`;
 }
 
 /**

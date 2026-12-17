@@ -662,8 +662,8 @@ describe('the menu "Add" of the ribbon', () => {
       ...SLOT,
       number: 131,
       term: { identifier: 'BT-131', dataType: 'amount' },
-      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
-      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index, id: index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index, id: index }],
     });
     toOpen.push({
       kind: 'drafted',
@@ -725,7 +725,7 @@ describe('the menu "Add" of the ribbon', () => {
 
     await userEvent.click(named(2, i18n.termName('BT-127')));
     await settled();
-    const place = { number: 127, within: [{ group: 25, index: 1 }] };
+    const place = { number: 127, within: [{ group: 25, index: 1, id: 1 }] };
     expect(done).toContain(`add ${JSON.stringify([place])}`);
     expect(document.querySelector('[data-menu-level]')).toBeNull();
   });
@@ -753,8 +753,8 @@ describe('the search of the menu "Add"', () => {
         ...SLOT,
         number: 131,
         term: { identifier: 'BT-131', dataType: 'amount' },
-        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
-        path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index, id: index } }],
+        path: [{ group: 25, groupIdentifier: 'BG-25', index, id: index }],
       });
       toOpen.push({
         kind: 'drafted',
@@ -803,8 +803,8 @@ describe('the search of the menu "Add"', () => {
       ...SLOT,
       number: 131,
       term: { identifier: 'BT-131', dataType: 'amount' },
-      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
-      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index, id: index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index, id: index }],
     });
     toOpen.push({
       kind: 'drafted',
@@ -990,6 +990,40 @@ describe('the width of the outline', () => {
 
     await widen(MANY_STEPS);
     expect(widthOf('.draft__form-column')).toBeLessThan(form);
+  });
+});
+
+describe('what was read, said below a field', () => {
+  it('takes the room kept there, so that nothing below moves', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const value = (text: string): DraftSlot['entries'][number] => ({
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text,
+      scheme: null,
+      origin: 'rule',
+      location: null,
+    });
+    const heights: number[] = [];
+    // Untouched, and emptied or replaced where a value was read.
+    for (const read of [null, [value('RE-1')]]) {
+      toOpen.push({
+        kind: 'drafted',
+        draft: {
+          ...draftOf(heights.length + 1, `${String(heights.length)}.pdf`, false),
+          slots: [{ ...SLOT, read }],
+        },
+      });
+      await openDraft();
+      const notes = [...document.querySelectorAll('.field__notes')].filter(
+        (each) => each.closest('[inert]') === null,
+      );
+      heights.push(notes[0]?.getBoundingClientRect().height ?? 0);
+    }
+    const [line = 0, one = 0] = heights;
+    expect(line).toBeGreaterThan(0);
+    expect(Math.abs(one - line)).toBeLessThan(SUBPIXEL);
   });
 });
 

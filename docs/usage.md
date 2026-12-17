@@ -161,10 +161,13 @@ last comes first, then a further line; the others stand behind one entry.
 - A field or a group that brings back a value read is named so.
 
 **Deleting a group.** A group the invoice does not need, such as the delivery
-address, has a bin at its heading, and of a group that occurs more than once the
-last occurrence. The only invoice line and the only row of the VAT breakdown have
-none, as every invoice needs one. The bin deletes the whole group and asks first.
-Values read from the PDF are kept: **Add** lists them under **Deleted fields**.
+address, has a bin at its heading, and so has each occurrence of a group that
+occurs more than once, such as any invoice line. The only invoice line and the
+only row of the VAT breakdown have none, as every invoice needs one. The bin
+deletes the whole group and asks first. The later occurrences move up with all
+they hold, also where the last field of one is deleted by itself. Values read
+from the PDF are kept: **Add** lists them under **Deleted fields** and puts them
+back as the last occurrence, while undoing brings one back to its place.
 
 ## The PDF beside the form
 
