@@ -540,6 +540,7 @@ mod tests {
         FORMAT, OpenRefusal, Saved, Slot, TaxLawChoice, automatic, chosen_tax_law, looks_like,
         read, saved_tax_law, write, write_as,
     };
+    use crate::drafting::demands::demanded_places_beside;
 
     /// The largest PDF these tests read.
     const LARGEST_PDF: u64 = 1024 * 1024;
@@ -776,6 +777,37 @@ mod tests {
             read(&write(&added)?, LARGEST_PDF),
             Err(OpenRefusal::Damaged)
         );
+        Ok(())
+    }
+
+    /// A draft saved with a group added and still empty: opened again, the
+    /// group stands as it did, and the draft becomes no invoice before it is
+    /// filled or deleted.
+    #[test]
+    fn a_group_added_stands_in_a_draft_opened_again() -> std::io::Result<()> {
+        let quantity = Slot {
+            term: bt::INVOICED_QUANTITY,
+            within: vec![Occurrence {
+                group: bg::LINE,
+                index: 1,
+            }],
+        };
+        let mut saved = sample();
+        saved.added.insert(quantity.clone());
+        let Ok(opened) = read(&write(&saved)?, LARGEST_PDF) else {
+            unreachable!("the draft is whole")
+        };
+        assert!(opened.added.contains(&quantity));
+        let lacking = demanded_places_beside(
+            &opened.draft.entries,
+            &opened.added.iter().collect::<Vec<_>>(),
+            opened.profile,
+        );
+        let name = Slot {
+            term: bt::ITEM_NAME,
+            ..quantity.clone()
+        };
+        assert!(lacking.contains(&quantity) && lacking.contains(&name));
         Ok(())
     }
 

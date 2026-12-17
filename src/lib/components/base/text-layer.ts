@@ -14,6 +14,7 @@
 // |                                  | between two blocks when copied        |
 // | the page shown larger or smaller | every box scaled by the same factor   |
 
+import { LETTERS } from '#lib/i18n/format.ts';
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 
 import { MAC_OS } from './actions.ts';
@@ -264,13 +265,6 @@ function nearest<Item>(
     undefined,
   );
 }
-
-/**
- * Tells the letters of a text apart as a reader sees them: one that is
- * made of several units, as an emoji or a letter with a mark set on it, is
- * one letter.
- */
-const LETTERS = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /**
  * How far into `text` the place lies that is nearest to `share` of the

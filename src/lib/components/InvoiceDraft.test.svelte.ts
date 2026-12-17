@@ -51,10 +51,11 @@
 // |                                                   | demand before that          |
 // | that button pressed                               | asked: a demand as a        |
 // |                                                   | warning; a value read is    |
-// |                                                   | kept, or goes for good      |
-// |                                                   | where its term cannot       |
-// |                                                   | stand; an entry is lost; an |
-// |                                                   | empty field is empty        |
+// |                                                   | kept, or undoing alone      |
+// |                                                   | restores it where its term  |
+// |                                                   | cannot stand; an entry is   |
+// |                                                   | deleted with it; an empty   |
+// |                                                   | field is empty              |
 // | asked about a field, confirmed                    | the core asked to remove it; |
 // |                                                   | the focus on the field at   |
 // |                                                   | its place                   |
@@ -85,19 +86,24 @@ import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { DraftPage } from '#lib/ipc/bindings/DraftPage.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { InvoiceDraft as Draft } from '#lib/ipc/bindings/InvoiceDraft.ts';
+import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
+import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
+import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
+import { fieldForm } from '#lib/draft/fields.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
+import { toast } from '#lib/components/base/toast.svelte.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { joinParts } from '#lib/i18n/format.ts';
 
-import { itemsOf, type MenuEntry } from '#lib/components/base/menu.ts';
+import { itemsOf } from '#lib/components/base/menu.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
 import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
-import type { Addition } from '#lib/draft/additions.ts';
+import type { Addition, Additions } from '#lib/draft/additions.ts';
 
 import InvoiceDraft from './InvoiceDraft.svelte';
 
@@ -113,6 +119,9 @@ const savesChoosing: boolean[] = [];
 const savesOverwriting: boolean[] = [];
 // The name each save offered a copy under; none for a draft not read-only.
 const savesCopyNames: (string | null)[] = [];
+
+// The language of the tests, which one that looks at another sets back to.
+const INTERFACE_LOCALE = i18n.locale;
 
 // The drafts the core was told to let go of, in order.
 const closedDrafts: number[] = [];
@@ -145,11 +154,13 @@ const sentValues: { term: number; text: string; scheme: string | null }[] = [];
 // The terms of the places the core was asked to remove, in order.
 const removedTerms: number[] = [];
 
-// The occurrences the core was asked to discard, each written out.
+// The groups the core was asked to discard, each written out.
 const discarded: string[] = [];
 
 // The terms of the places the core was asked to add, in order.
 const addedTerms: number[] = [];
+// The changes the core was asked to undo or do again, by their identifiers.
+const movedSteps: [string, readonly number[]][] = [];
 
 // What the core answers to a place added; at once with `changed` unless a
 // test holds the answer back.
@@ -181,16 +192,25 @@ vi.mock('#lib/ipc/edit-draft.ts', () => ({
     removedTerms.push(place.term);
     return Promise.resolve(changed);
   },
-  addDraftPlace: (place: { term: number }): Promise<EditOutcome> => {
-    addedTerms.push(place.term);
+  addDraftPlaces: (_draft: number, places: readonly { number: number }[]): Promise<EditOutcome> => {
+    addedTerms.push(...places.map((place) => place.number));
     return addAnswer();
   },
+  undoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
+    movedSteps.push(['undo', steps]);
+    return Promise.resolve(changed);
+  },
+  redoDraftChange: (_draft: number, steps: readonly number[]): Promise<EditOutcome> => {
+    movedSteps.push(['redo', steps]);
+    return Promise.resolve(changed);
+  },
   restoreDraftValue: (): Promise<EditOutcome> => Promise.resolve(changed),
-  discardDraftOccurrence: (
+  discardDraftGroup: (
     _draft: number,
-    within: readonly { group: number; index: number }[],
+    group: { group: number; within: readonly { group: number; index: number }[] },
   ): Promise<EditOutcome> => {
-    discarded.push(within.map((each) => `${String(each.group)}#${String(each.index)}`).join(' '));
+    const within = group.within.map((each) => `${String(each.group)}#${String(each.index)}`);
+    discarded.push(within.length === 0 ? String(group.group) : within.join(' '));
     return Promise.resolve(changed);
   },
 }));
@@ -257,6 +277,8 @@ function drafted(id: number, pages: number, slots: DraftSlot[] = []): DraftOutco
     pages: Array.from({ length: pages }, () => A4),
     pagesDrawable: true,
     unsaved: false,
+    undo: [],
+    redo: [],
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -282,6 +304,7 @@ let component:
       togglePdf: () => void;
       add: (places: Addition) => Promise<void>;
       close: () => void;
+      undo: () => Promise<void>;
     }
   | undefined;
 // What the draft is mounted with once a file is read: the window mounts a
@@ -360,12 +383,15 @@ afterEach(() => {
   prepared = undefined;
   closedDrafts.length = 0;
   addedTerms.length = 0;
+  movedSteps.length = 0;
   discarded.length = 0;
   removedTerms.length = 0;
   sentValues.length = 0;
   changed = { kind: 'closed' };
   settings.start(DEFAULT_SETTINGS);
+  i18n.locale = INTERFACE_LOCALE;
   addAnswer = (): Promise<EditOutcome> => Promise.resolve(changed);
+  toast.dismiss();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -425,6 +451,21 @@ function outlineSplitter(): HTMLElement | null {
   return target.querySelector<HTMLElement>('[role="separator"][aria-label="Width of the outline"]');
 }
 
+/** Chooses an entry of the list of the filters, opening it first. */
+function chooseInFilters(name: string): void {
+  const button = target.querySelector<HTMLButtonElement>(
+    `button[aria-label="${i18n.t('draft.filter.button')}"]`,
+  );
+  if (button?.getAttribute('aria-expanded') !== 'true') {
+    button?.click();
+    flushSync();
+  }
+  [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+    .find((entry) => entry.textContent.includes(name))
+    ?.click();
+  flushSync();
+}
+
 describe('InvoiceDraft and where the PDF stands', () => {
   afterEach(() => {
     settings.start(DEFAULT_SETTINGS);
@@ -466,20 +507,6 @@ describe('InvoiceDraft and where the PDF stands', () => {
 describe('InvoiceDraft and its filters', () => {
   /** The total, missing: a problem on no page. */
   const MISSING_TOTAL: DraftSlot = { ...TOTAL, problems: ['missing'] };
-
-  function chooseInFilters(name: string): void {
-    const button = target.querySelector<HTMLButtonElement>(
-      `button[aria-label="${i18n.t('draft.filter.button')}"]`,
-    );
-    if (button?.getAttribute('aria-expanded') !== 'true') {
-      button?.click();
-      flushSync();
-    }
-    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
-      .find((entry) => entry.textContent.includes(name))
-      ?.click();
-    flushSync();
-  }
 
   function labels(): string[] {
     return [...target.querySelectorAll('[role="group"] label')].map((label) => label.textContent);
@@ -653,6 +680,59 @@ describe('InvoiceDraft and its status', () => {
     flushSync();
     await readNext();
   }
+
+  // | Shown at a field or counted      | Both on | Both off |
+  // | -------------------------------- | ------- | -------- |
+  // | read, entered, with the page     | yes     | no       |
+  // | calculated, suggested            | yes     | yes      |
+  // | an amount that differs           | yes     | no       |
+  // | a problem, another written form, | yes     | yes      |
+  // | what is said of the tax law      |         |          |
+  it('hides origins and differences by choice, and nothing the invoice depends on', async () => {
+    const of = (number: number, origin: OriginKind, part: Partial<DraftSlot> = {}): DraftSlot => ({
+      ...READ_NUMBER,
+      number,
+      term: { identifier: `BT-${String(number)}`, dataType: 'amount' },
+      read: null,
+      entries: READ_NUMBER.entries.map((entry) => ({ ...entry, number, text: '10.00', origin })),
+      ...part,
+    });
+    await drawStatus([
+      of(106, 'rule', {
+        hints: [{ calculation: { kind: 'vatTotal' }, calculated: '12.00', written: '10.00' }],
+      }),
+      of(107, 'rule', { adjustment: { reason: 'signByTotals', written: '-10.00' } }),
+      of(109, 'derived'),
+      of(110, 'model'),
+      of(112, 'user', { problems: ['totalsDoNotAddUp'] }),
+    ]);
+    const marked = (): string[] =>
+      [...target.querySelectorAll('.field')]
+        .filter((field) => field.querySelector('.field__meta') !== null)
+        .map((field) => field.querySelector('.field__identifier')?.textContent ?? '');
+    const counted = (): string[] => status?.origins.map((each) => each.origin) ?? [];
+    const notes = (): number => target.querySelectorAll('.field__notes .note--notice').length;
+    const kept = (): unknown => ({
+      problems: status?.problems,
+      lawNotice: status?.lawNotice,
+      errors: status?.errors,
+      adjusted: target.querySelectorAll('.field__notes .note--warning').length,
+      wrong: target.querySelectorAll('.field__notes .note--danger').length,
+    });
+
+    expect(marked()).toEqual(['BT-106', 'BT-107', 'BT-109', 'BT-110', 'BT-112']);
+    expect(counted()).toEqual(['rule', 'derived', 'model', 'user']);
+    expect([notes(), status?.hints === undefined]).toEqual([1, false]);
+    const before = kept();
+    expect(before).toMatchObject({ adjusted: 1, wrong: 1 });
+
+    settings.show({ originsShown: false, differencesShown: false });
+    flushSync();
+    expect(marked()).toEqual(['BT-109', 'BT-110']);
+    expect(counted()).toEqual(['derived', 'model']);
+    expect([notes(), status?.hints === undefined]).toEqual([0, true]);
+    expect(kept()).toEqual(before);
+  });
 
   it('lists the problems of the draft, and says its state', async () => {
     await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
@@ -1360,6 +1440,19 @@ describe('InvoiceDraft and the scheme of a value', () => {
     );
   });
 
+  it('frames the choice of a scheme still lacking, until one is chosen', async () => {
+    await drawWith(ADDRESS);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    expect(choice.dataset['problem']).toBe('warning');
+    expect(choice.getAttribute('aria-invalid')).toBe('true');
+    await choose(choice, 'EM');
+    expect(schemeChoice()?.dataset['problem']).toBeUndefined();
+    expect(schemeChoice()?.hasAttribute('aria-invalid')).toBe(false);
+  });
+
   it('sends a scheme chosen at once with the value that stands there', async () => {
     await drawWith({
       ...ADDRESS,
@@ -1378,6 +1471,28 @@ describe('InvoiceDraft and the scheme of a value', () => {
     if (choice === null) {
       throw new Error('no choice of the scheme');
     }
+    await choose(choice, 'EM');
+    expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
+  });
+
+  it('sends a scheme chosen at once where the same value was read twice', async () => {
+    const twice = {
+      ...READ_NUMBER.entries[0],
+      number: 49,
+      term: ADDRESS.term,
+      text: 'bills@example.org',
+      scheme: null,
+    };
+    await drawWith({
+      ...ADDRESS,
+      entries: [twice, twice],
+      problems: ['schemeMissing'],
+    } as DraftSlot);
+    const choice = schemeChoice();
+    if (choice === null) {
+      throw new Error('no choice of the scheme');
+    }
+    expect(choice.dataset['problem']).toBe('danger');
     await choose(choice, 'EM');
     expect(sentValues).toEqual([{ term: 49, text: 'bills@example.org', scheme: 'EM' }]);
   });
@@ -1490,7 +1605,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     added: true,
   };
 
-  let offered: readonly MenuEntry<Addition>[] = [];
+  let offered: Additions | undefined;
 
   function mountDraft(): void {
     prepare({
@@ -1499,7 +1614,7 @@ describe('InvoiceDraft and what can be added to it', () => {
         get additions() {
           return offered;
         },
-        set additions(entries: readonly MenuEntry<Addition>[]) {
+        set additions(entries: Additions | undefined) {
           offered = entries;
         },
       },
@@ -1507,9 +1622,18 @@ describe('InvoiceDraft and what can be added to it', () => {
     flushSync();
   }
 
-  /** The names of what is offered: the section first, then its entries. */
+  /** The names of what is offered, the menu put together as it opens. */
   function labels(): string[] {
-    return offered.flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]));
+    return (offered?.entries() ?? []).flatMap((entry) =>
+      entry.kind === 'separator' ? [] : [entry.label],
+    );
+  }
+  /** The names of the fields in the first submenu of that name. */
+  function fieldsIn(name: string): string[] {
+    const found = offered
+      ?.entries()
+      .find((entry) => entry.kind === 'submenu' && entry.label === name);
+    return itemsOf(found === undefined ? [] : [found]).map((item) => item.label);
   }
 
   function sellerHeading(): HTMLButtonElement | undefined {
@@ -1518,23 +1642,23 @@ describe('InvoiceDraft and what can be added to it', () => {
     );
   }
 
-  it('offers what the invoice lacks, then what the group worked in last lacks', async () => {
+  it('offers the whole invoice, the group worked in last on top', async () => {
     answers.push(drafted(61, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
-    expect(offered).toEqual([]);
+    expect(offered).toBeUndefined();
 
     await readNext();
     expect(labels()[0]).toBe('Invoice');
-    expect(labels()).not.toContain('Invoice number');
-    expect(labels()).not.toContain('Seller');
+    expect(labels()).toContain('Seller');
+    expect(fieldsIn('Invoice')).not.toContain('Invoice number');
 
     fieldOf('BT-27')?.focus();
     flushSync();
     outside.focus();
     flushSync();
-    expect(labels()[0]).toBe('Seller');
-    expect(labels()).toContain('Seller trading name');
-    expect(labels()).not.toContain('Seller name');
+    expect(labels().slice(0, 3)).toEqual(['Recently edited', 'Seller', 'Invoice']);
+    expect(fieldsIn('Seller')).toContain('Seller trading name');
+    expect(fieldsIn('Seller')).not.toContain('Seller name (required)');
   });
 
   it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
@@ -1568,11 +1692,11 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(marked()).toEqual([]);
 
     press(contentOf('Seller'));
-    expect(labels()[0]).toBe('Seller');
+    expect(labels()[1]).toBe('Seller');
     expect(marked()).toEqual(['Seller']);
 
     press(contentOf('Seller postal address'));
-    expect(labels()[0]).toBe('Seller postal address');
+    expect(labels()[1]).toBe('Seller postal address');
     expect(marked()).toEqual(['Seller postal address']);
   });
 
@@ -1598,6 +1722,18 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(sellerHeading()?.getAttribute('aria-expanded')).toBe('true');
     expect(fieldOf('BT-28')).not.toBeNull();
     expect(document.activeElement).toBe(fieldOf('BT-28'));
+  });
+
+  it('leads to a field that is there already, and changes nothing', async () => {
+    answers.push(drafted(118, 1, [READ_NUMBER, SELLER_NAME]));
+    mountDraft();
+    await readNext();
+    const [found] = offered?.find('BT-27').entries ?? [];
+    expect(found).toMatchObject({ label: 'Seller name (already there), Seller' });
+    await component?.add(found?.kind === 'item' ? found.id : []);
+    flushSync();
+    expect(addedTerms).toEqual([]);
+    expect(document.activeElement).toBe(fieldOf('BT-27'));
   });
 
   it('opens the section of the invoice for a term of the invoice itself', async () => {
@@ -1648,7 +1784,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(addedTerms).toEqual([28]);
   });
 
-  it('adds no further place once the draft is closed', async () => {
+  it('adds the places of an entry as one change, and leaves a draft closed meanwhile', async () => {
     answers.push(drafted(65, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
     await readNext();
@@ -1669,7 +1805,8 @@ describe('InvoiceDraft and what can be added to it', () => {
     await vi.runAllTimersAsync();
     await adding;
 
-    expect(addedTerms).toEqual([28]);
+    expect(addedTerms).toEqual([28, 29]);
+    expect(target.querySelector('[data-field]')).toBeNull();
   });
 
   it('lets an added field that is empty be removed, and keeps it under a filter', async () => {
@@ -1724,7 +1861,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
     const outcome = drafted(id, 1, slots);
     if (outcome.kind === 'drafted') {
-      outcome.draft.discardable = [[{ group: 25, index: 1 }]];
+      outcome.draft.discardable = [{ group: 25, within: [{ group: 25, index: 1 }] }];
     }
     return outcome;
   }
@@ -1757,6 +1894,34 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ]);
   });
 
+  it('puts the number of an occurrence before its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(102, [itemName(0, 'First'), itemName(1)]);
+
+    expect(
+      [...target.querySelectorAll('[role="treeitem"] .tree__label')].map((each) =>
+        each.textContent.trim(),
+      ),
+    ).toEqual(expect.arrayContaining(['1. Rechnungsposition', '2. Rechnungsposition']));
+  });
+
+  it('finds a numbered section of the outline by the letter of its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(103, [itemName(0, 'First'), itemName(1)]);
+    const rowOf = (name: string): HTMLElement | undefined =>
+      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+        (each) => each.querySelector('.tree__label')?.textContent.trim() === name,
+      );
+
+    rowOf('1. Rechnungsposition')?.focus();
+    rowOf('1. Rechnungsposition')?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }),
+    );
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(rowOf('2. Rechnungsposition'));
+  });
+
   it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
     await drawWith(72, [itemName(0, 'First'), itemName(1)]);
 
@@ -1778,10 +1943,37 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     discardButtons()[0]?.click();
     flushSync();
     expect(dialog()?.textContent).toContain('Item name (required)');
+    expect(dialog()?.textContent).not.toContain(i18n.t('draft.discard.kept'));
     expect(dialog()?.textContent).toContain('Typed');
     press('Cancel');
     expect(dialog()).toBeNull();
     expect(discarded).toEqual([]);
+  });
+
+  it('offers it at a group that stands once, and says that what was read is kept', async () => {
+    const name: DraftSlot = {
+      ...READ_NUMBER,
+      number: 59,
+      term: { identifier: 'BT-59', dataType: 'text' },
+      path: [{ group: 10, groupIdentifier: 'BG-10', index: null }],
+    };
+    const outcome = drafted(117, 1, [READ_NUMBER, name]);
+    if (outcome.kind === 'drafted') {
+      outcome.draft.discardable = [{ group: 10, within: [] }];
+    }
+    answers.push(outcome);
+    prepare({ target });
+    flushSync();
+    await readNext();
+
+    const payee = i18n.t('draft.discard.label', { section: i18n.groupName('BG-10') });
+    target.querySelector<HTMLButtonElement>(`button[aria-label="${payee}"]`)?.click();
+    flushSync();
+    expect(dialog()?.textContent).toContain(i18n.t('draft.discard.kept'));
+    expect(dialog()?.textContent).toContain(i18n.t('draft.discard.text'));
+    press('Delete');
+    await vi.runAllTimersAsync();
+    expect(discarded).toEqual(['10']);
   });
 
   it('drops the question once another file is read', async () => {
@@ -1814,10 +2006,10 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await drawWith(76, [READ_NUMBER, read]);
     const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
 
-    expect(hints).toContain('Deletes this field from the invoice. It asks first.');
+    expect(hints).toContain('Deletes the field from the invoice after confirmation.');
     expect(
       hints.some(
-        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('It asks first.'),
+        (hint) => hint.startsWith('Required in EN 16931') && hint.endsWith('after confirmation.'),
       ),
     ).toBe(true);
   });
@@ -1860,8 +2052,14 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     ).toEqual(['Restore']);
   });
 
-  it('shows a button only where it does something, and no place for the other', async () => {
-    await drawWith(101, [{ ...READ_NUMBER, read: null }, itemName(0, 'First')]);
+  it.each([
+    ['never changed', null],
+    ['typed into where nothing was read', []],
+  ] as const)('shows a button only where it does something: %s', async (_case, read) => {
+    await drawWith(101, [
+      { ...READ_NUMBER, read: read === null ? null : [...read] },
+      itemName(0, 'First'),
+    ]);
     const actions = target.querySelector('.draft__actions');
 
     expect(
@@ -1943,7 +2141,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(labels()).toEqual(whole);
   });
 
-  it('closes and opens every section in the form and the outline from the head', async () => {
+  it('closes and opens every section in the form and the outline from above the form', async () => {
     await drawWith(97, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const headings = (): (string | null)[] =>
       [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
@@ -1954,16 +2152,74 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
       flushSync();
     };
 
-    press(i18n.t('draft.outline.collapseAll'));
+    press(i18n.t('draft.sections.closeAll'));
     expect(headings().length).toBeGreaterThan(1);
     expect(headings().every((open) => open === 'false')).toBe(true);
     expect(target.querySelectorAll('[role="treeitem"][aria-expanded="true"]')).toHaveLength(0);
 
-    press(i18n.t('draft.outline.expandAll'));
+    press(i18n.t('draft.sections.openAll'));
     expect(headings().every((open) => open === 'true')).toBe(true);
   });
 
-  it('switches the filter for problems of the form from the head of the outline', async () => {
+  it('keeps what acts on all sections above the form while the outline is hidden', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, outlineShown: false });
+    await drawWith(96, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    expect(target.querySelector('[role="tree"]')).toBeNull();
+    const names = [...target.querySelectorAll('.draft__tools button')].map((each) =>
+      each.getAttribute('aria-label'),
+    );
+    expect(names).toEqual([
+      i18n.t('draft.sections.closeAll'),
+      i18n.t('draft.filter.problems'),
+      i18n.t('draft.filter.button'),
+    ]);
+    target.querySelector<HTMLButtonElement>('.draft__tools button')?.click();
+    flushSync();
+    const open = [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
+      each.getAttribute('aria-expanded'),
+    );
+    expect(new Set(open)).toEqual(new Set(['false']));
+    settings.start(DEFAULT_SETTINGS);
+  });
+
+  it('shows the same state at the buttons above the form and above the outline', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    await drawWith(94, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const places = ['.draft__tools', '.outline-head__tools'];
+    const at = (place: string, name: string): HTMLButtonElement | null =>
+      target.querySelector(`${place} button[aria-label="${name}"]`);
+    const [form = '', outline = ''] = places;
+
+    at(outline, i18n.t('draft.sections.closeAll'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.sections.openAll'))).not.toBeNull();
+    }
+    at(form, i18n.t('draft.sections.openAll'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.sections.closeAll'))).not.toBeNull();
+    }
+
+    at(form, i18n.t('draft.filter.problems'))?.click();
+    flushSync();
+    for (const place of places) {
+      expect(at(place, i18n.t('draft.filter.problems'))?.getAttribute('aria-pressed')).toBe('true');
+    }
+  });
+
+  it('shows one state of the filter for problems at its button and in the menu', async () => {
+    await drawWith(95, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
+    const button = (): HTMLButtonElement | null =>
+      target.querySelector(`button[aria-label="${i18n.t('draft.filter.problems')}"]`);
+    chooseInFilters(i18n.t('draft.filter.problems'));
+    expect(button()?.getAttribute('aria-pressed')).toBe('true');
+    button()?.click();
+    flushSync();
+    expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('switches the filter for problems from above the form', async () => {
     await drawWith(98, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const problems = (): HTMLButtonElement | null =>
       target.querySelector<HTMLButtonElement>(
@@ -2195,18 +2451,18 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(addedTerms.length).toBeGreaterThan(0);
   });
 
-  it('says that a value read goes for good where its term cannot stand', async () => {
+  it('says that only undoing restores a value read where its term cannot stand', async () => {
     const misplaced: DraftSlot = { ...READ_NUMBER, settable: false };
     await drawWith(80, [misplaced]);
 
     deleteOf('BT-1')?.click();
     flushSync();
     const text = dialog()?.textContent ?? '';
-    expect(text).toContain('It goes for good');
+    expect(text).toContain('Only “Undo” restores it');
     expect(text).not.toContain('is kept');
   });
 
-  it('says that an entry is lost, and that an empty field is empty', async () => {
+  it('says that an entry is deleted, and that an empty field is empty', async () => {
     await drawWith(78, [itemName(0, 'First'), itemName(1)]);
     const [typed, empty] = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
       (each) => each.getAttribute('aria-label')?.startsWith('Delete field') === true,
@@ -2214,7 +2470,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
     typed?.click();
     flushSync();
-    expect(dialog()?.textContent).toContain('The entry is lost with it.');
+    expect(dialog()?.textContent).toContain('The entry is deleted with it.');
     press('Cancel');
 
     empty?.click();
@@ -2505,5 +2761,336 @@ describe('InvoiceDraft and what the tax law asks for', () => {
     expect(text).toContain(i18n.t('draft.duty.byLaw', { source: i18n.together([first, second]) }));
     const others = i18n.either([`${i18n.termName('BT-32')} (BT-32)`]);
     expect(text.split(i18n.t('draft.duty.or', { others })).length).toBe(2);
+  });
+});
+
+// What undoing leads to, so that no change goes unnoticed:
+//
+// | The change undone                        | Afterwards                         |
+// | ---------------------------------------- | ---------------------------------- |
+// | of a field the form shows                | the field has the focus            |
+// | of a field a filter hides                | the same: it is shown for that     |
+// | a field added, gone with it              | the field at its place has the     |
+// |                                          | focus                              |
+// | an occurrence deleted, there again       | its heading has the focus          |
+// | nothing left to undo                     | the focus stays, nothing said      |
+// | none, though the draft changed meanwhile | the same: the core says what it    |
+// |                                          | undid, not what the draft names    |
+// | of a field with a text refused in it     | the text and what was said of it   |
+// |                                          | gone, the value of the core shown  |
+// | of another field than the one typed in   | what is typed stays                |
+describe('InvoiceDraft and undoing', () => {
+  const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1 };
+  const item = (index: number): DraftSlot => ({
+    ...READ_NUMBER,
+    number: 153,
+    term: { identifier: 'BT-153', dataType: 'text' },
+    within: [{ occurrence: { group: 25, index }, groupIdentifier: 'BG-25' }],
+    path: [{ ...LINE, index }],
+    read: null,
+  });
+  const total: DraftSlot = { ...TOTAL, path: [], entries: READ_NUMBER.entries };
+
+  /** A change as the core tells that it undid it. */
+  const movedOf = (undone: StepView): MovedView => ({
+    step: undone,
+    places: undone.place === null ? [] : [undone.place],
+  });
+
+  /** The draft as it is drawn, then as the core answers the undoing. */
+  async function undoing(
+    before: DraftSlot[],
+    after: DraftSlot[],
+    undone: StepView | null,
+    prepareView: () => void = () => undefined,
+  ): Promise<void> {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(110, 1, before));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    prepareView();
+    const now = drafted(110, 1, after);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: {
+          ...now.draft,
+          revision: undone === null ? 0 : 1,
+          redo: undone === null ? [] : [undone],
+        },
+        ...(undone === null ? {} : { moved: movedOf(undone) }),
+      };
+    }
+    await component?.undo();
+    flushSync();
+  }
+  const marked = (): string | undefined =>
+    document.activeElement?.closest<HTMLElement>('[data-field]')?.dataset['field'];
+  const step = (part: Partial<StepView>): StepView => ({
+    id: 1,
+    with: [],
+    value: null,
+    kind: 'set',
+    place: null,
+    path: [],
+    term: null,
+    ...part,
+  });
+
+  it('gives the focus to the field whose change it undid', async () => {
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    await undoing([READ_NUMBER, total], [READ_NUMBER, total], undone);
+    expect(marked()).toBe('2');
+  });
+
+  it('shows a field a filter hides once its change is undone', async () => {
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    const wrong: DraftSlot = { ...READ_NUMBER, problems: ['blank'] };
+    await undoing([wrong, total], [wrong, total], undone, () => {
+      chooseInFilters(i18n.t('draft.filter.problems'));
+      expect(target.querySelector('[data-field="2"]')).toBeNull();
+    });
+    expect(marked()).toBe('2');
+  });
+
+  it('gives the focus to the field now at the place of one that went', async () => {
+    const undone = step({ kind: 'added', term: TOTAL.term, place: { number: 2, within: [] } });
+    settings.start(DEFAULT_SETTINGS);
+    const before = drafted(111, 1, [READ_NUMBER, total]);
+    if (before.kind === 'drafted') {
+      answers.push({ kind: 'drafted', draft: { ...before.draft, undo: [undone] } });
+    }
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const now = drafted(111, 1, [READ_NUMBER]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1, redo: [undone] },
+        moved: movedOf(undone),
+      };
+    }
+    await component?.undo();
+    flushSync();
+    expect(marked()).toBe('1');
+  });
+
+  it('gives the focus to the heading of an occurrence that is there again', async () => {
+    const undone = step({ kind: 'discarded', path: [LINE] });
+    await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0), item(1)], undone);
+    expect(document.activeElement?.closest('.section')?.textContent).toContain('Invoice line 2');
+  });
+
+  it('leaves the focus where nothing was undone', async () => {
+    await undoing([READ_NUMBER, total], [READ_NUMBER, total], null);
+    expect(marked()).toBeUndefined();
+  });
+
+  it('says nothing where the core undid nothing, though the draft changed meanwhile', async () => {
+    const other = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(113, 1, [READ_NUMBER, total]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const now = drafted(113, 1, [READ_NUMBER, total]);
+    if (now.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...now.draft, revision: 4, undo: [other] } };
+    }
+    await component?.undo();
+    flushSync();
+    expect(marked()).toBeUndefined();
+  });
+
+  /** Types a day that is none into the date and leaves it. */
+  async function typeRefused(): Promise<HTMLInputElement> {
+    const date = target.querySelector<HTMLInputElement>('[data-field="2"] input[data-field-value]');
+    if (date === null) {
+      throw new Error('no date');
+    }
+    date.focus();
+    date.value = '99.99.2026';
+    date.dispatchEvent(new Event('input', { bubbles: true }));
+    date.blur();
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
+    return date;
+  }
+  const date: DraftSlot = {
+    ...total,
+    term: { identifier: 'BT-2', dataType: 'date' },
+    entries: READ_NUMBER.entries.map((entry) => ({ ...entry, text: '2026-11-21' })),
+  };
+  const shownDate = (): string | undefined =>
+    target.querySelector<HTMLInputElement>('[data-field="2"] input[data-field-value]')?.value;
+
+  it('drops a text refused in the field whose change it undid', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(114, 1, [READ_NUMBER, date]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const before = shownDate();
+    await typeRefused();
+    const undone = step({ term: date.term, place: { number: 2, within: [] } });
+    const now = drafted(114, 1, [READ_NUMBER, date]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1 },
+        moved: movedOf(undone),
+      };
+    }
+    await component?.undo();
+    flushSync();
+    expect(shownDate()).toBe(before);
+    expect(target.querySelector('[data-field="2"] [role="alert"]')).toBeNull();
+    expect(marked()).toBe('2');
+  });
+
+  it('keeps a text refused in another field than the one whose change it undid', async () => {
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(115, 1, [READ_NUMBER, date]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    await typeRefused();
+    const undone = step({ term: READ_NUMBER.term, place: { number: 1, within: [] } });
+    const now = drafted(115, 1, [READ_NUMBER, date]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1 },
+        moved: movedOf(undone),
+      };
+    }
+    await component?.undo();
+    flushSync();
+    expect(shownDate()).toBe('99.99.2026');
+    expect(target.querySelector('[data-field="2"] [role="alert"]')).not.toBeNull();
+  });
+
+  it('names the changes that can be undone and done again, with the values set', async () => {
+    let status: DraftStatus | undefined;
+    settings.start(DEFAULT_SETTINGS);
+    const named = drafted(112, 1, [READ_NUMBER]);
+    if (named.kind === 'drafted') {
+      answers.push({
+        kind: 'drafted',
+        draft: {
+          ...named.draft,
+          undo: [
+            step({
+              id: 4,
+              term: { identifier: 'BT-131', dataType: 'amount' },
+              path: [LINE],
+              value: '1234.5',
+            }),
+            step({ id: 2, kind: 'added', path: [LINE], with: [4] }),
+          ],
+          redo: [step({ kind: 'taxLaw' })],
+        },
+      });
+    }
+    prepare({
+      target,
+      props: {
+        get status() {
+          return status;
+        },
+        set status(next: DraftStatus | undefined) {
+          status = next;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    expect(status?.history.undo).toEqual([
+      {
+        id: 4,
+        name: 'Invoice line net amount, Invoice line 2 changed',
+        value: fieldForm('amount', i18n.notation).show('1234.5'),
+        takes: [],
+      },
+      { id: 2, name: 'Invoice line 2 added', value: undefined, takes: [4] },
+    ]);
+    expect(status?.history.redo.map((each) => each.name)).toEqual(['Tax law changed']);
+  });
+
+  it('tells for a moment what was undone, with a button that does it again and ends it', async () => {
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    await undoing([READ_NUMBER, total], [READ_NUMBER, total], undone);
+    expect(toast.shown?.text).toBe(
+      i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` }),
+    );
+    if (changed.kind === 'changed') {
+      changed = {
+        kind: 'changed',
+        draft: { ...changed.draft, revision: 2, undo: [undone], redo: [] },
+        moved: movedOf(undone),
+      };
+    }
+    expect(toast.shown?.action.label).toBe('Redo');
+    const { run } = toast.shown?.action ?? { run: () => undefined };
+    toast.dismiss();
+    run();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    // Done again, and no card that offers the opposite in turn.
+    expect(marked()).toBe('2');
+    expect(toast.shown).toBeUndefined();
+  });
+
+  it('takes back what the notification names at once, with all that went along', async () => {
+    const undone = step({ id: 5, with: [9, 7], kind: 'added', path: [LINE] });
+    await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0)], undone);
+    const { run } = toast.shown?.action ?? { run: () => undefined };
+    movedSteps.length = 0;
+    run();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(movedSteps).toEqual([['redo', [5, 9, 7]]]);
+  });
+
+  it('only says what was undone where the draft is covered by then', async () => {
+    const said = i18n.t('draft.undone', { step: `${i18n.termName('BT-112')} changed` });
+    let covered = $state(false);
+    settings.start(DEFAULT_SETTINGS);
+    answers.push(drafted(116, 1, [READ_NUMBER, total]));
+    prepare({
+      target,
+      props: {
+        get covered() {
+          return covered;
+        },
+      },
+    });
+    flushSync();
+    await readNext();
+    const undone = step({ term: TOTAL.term, place: { number: 2, within: [] } });
+    const now = drafted(116, 1, [READ_NUMBER, total]);
+    if (now.kind === 'drafted') {
+      changed = {
+        kind: 'changed',
+        draft: { ...now.draft, revision: 1, redo: [undone] },
+        moved: movedOf(undone),
+      };
+    }
+    const going = component?.undo();
+    covered = true;
+    await going;
+    flushSync();
+    await vi.runAllTimersAsync();
+    expect(toast.shown).toBeUndefined();
+    expect(marked()).toBeUndefined();
+    expect(document.body.textContent).toContain(said);
+  });
+
+  it('tells nothing where nothing was undone', async () => {
+    await undoing([READ_NUMBER, total], [READ_NUMBER, total], null);
+    expect(toast.shown).toBeUndefined();
   });
 });

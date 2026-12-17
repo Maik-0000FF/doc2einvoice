@@ -44,8 +44,8 @@ use crate::drafting::saved;
 use crate::drafting::session::DraftSession;
 use crate::drafting::text::PageText;
 use crate::drafting::view::{
-    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, LockHolder,
-    OpenElsewhereAnswer, SaveFailure, SaveOutcome, TaxLawChoiceView,
+    DraftOutcome, DraftRefusal, EditOutcome, EditRefusal, EntryScheme, GroupOccurrence, GroupPlace,
+    LockHolder, OpenElsewhereAnswer, PlaceAt, SaveFailure, SaveOutcome, TaxLawChoiceView,
 };
 use crate::file;
 use crate::notices;
@@ -864,32 +864,68 @@ pub async fn restore_draft_value(
     change_draft(app, draft, term, within, Change::Restore).await
 }
 
-/// Adds a place to the draft named, empty, for the user to fill.
+/// Adds places to the draft named, empty, for the user to fill: one field,
+/// or those a group begins with, as one change.
 #[tauri::command]
-pub async fn add_draft_place(
-    app: AppHandle,
-    draft: u64,
-    term: u16,
-    within: Vec<GroupOccurrence>,
-) -> EditOutcome {
-    change_draft(app, draft, term, within, Change::Add).await
-}
-
-/// Discards the occurrence of a repeatable group of the draft named: the one
-/// `within` names last, after the occurrences of the groups it stands in.
-#[tauri::command]
-pub async fn discard_draft_occurrence(
-    app: AppHandle,
-    draft: u64,
-    within: Vec<GroupOccurrence>,
-) -> EditOutcome {
-    let within: Vec<_> = within.into_iter().map(Into::into).collect();
+pub async fn add_draft_places(app: AppHandle, draft: u64, places: Vec<PlaceAt>) -> EditOutcome {
+    let slots: Vec<Slot> = places.into_iter().map(Into::into).collect();
     off_the_event_loop(
         move || {
-            drafting::discard_occurrence(
+            drafting::add_places(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &within,
+                &slots,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Undoes changes of the draft named: those `steps` names, or the last where
+/// it names none.
+#[tauri::command]
+pub async fn undo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::undo_change(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Does changes of the draft named again that were undone: those `steps`
+/// names, or the one undone last where it names none.
+#[tauri::command]
+pub async fn redo_draft_change(app: AppHandle, draft: u64, steps: Vec<u64>) -> EditOutcome {
+    off_the_event_loop(
+        move || {
+            drafting::redo_change(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &steps,
+            )
+        },
+        EDIT_LOST,
+    )
+    .await
+}
+
+/// Discards a group of the draft named whole.
+#[tauri::command]
+pub async fn discard_draft_group(app: AppHandle, draft: u64, group: GroupPlace) -> EditOutcome {
+    let group = group.into();
+    off_the_event_loop(
+        move || {
+            drafting::discard_group(
+                &app.state::<DraftSession>(),
+                DocumentId::from_number(draft),
+                &group,
             )
         },
         EDIT_LOST,

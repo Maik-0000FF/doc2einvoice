@@ -96,7 +96,10 @@ export function keysOf(definition: ActionDefinition, say: Say, macOS: boolean): 
   );
 }
 
-/** The hint of a button: what it does, and the keys that do it as well (`keysOf`). */
+/**
+ * The hint of a button: what it does, and the keys that do it as well
+ * (`keysOf`).
+ */
 export function hintOf(definition: ActionDefinition, say: Say, macOS: boolean): string {
   const hint = definition.button === undefined ? '' : say(definition.button.hint);
   const keys = keysOf(definition, say, macOS);

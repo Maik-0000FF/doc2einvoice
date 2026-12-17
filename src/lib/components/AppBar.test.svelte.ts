@@ -33,8 +33,10 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppAction, AppActionStates, RibbonChoice } from '#lib/app/actions.ts';
+import { FIELD_VALUE_ATTRIBUTE, TYPING_ATTRIBUTE } from '#lib/components/base/fields.ts';
 import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
+import type { HistoryLists, HistoryWay } from '#lib/draft/steps.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
@@ -53,9 +55,13 @@ const STATES: AppActionStates = {
   markFill: { available: false, running: false, pressed: true },
   markFrame: { available: false, running: false, pressed: true },
   outline: { available: false, running: false, pressed: true },
+  origins: { available: false, running: false, pressed: true },
+  differences: { available: false, running: false, pressed: true },
   close: { available: false, running: false },
   nextTab: { available: false, running: false },
   previousTab: { available: false, running: false },
+  undo: { available: false, running: false },
+  redo: { available: false, running: false },
   standardEn16931: { available: false, running: false, pressed: false },
   standardXRechnung: { available: false, running: false, pressed: false },
   settings: READY,
@@ -89,12 +95,14 @@ let component: ReturnType<typeof mount> | undefined;
 let reported: (AppAction | number)[];
 let added: Addition[];
 let taxLawsChosen: TaxLawChoiceView[];
+let stepsChosen: [HistoryWay, number][];
 
 function draw(
   states: AppActionStates,
   recent: readonly RecentEntry[] = [],
   additions: readonly MenuEntry<Addition>[] = [],
   taxLaw?: { label: string; on?: boolean; entries: readonly MenuEntry<TaxLawChoiceView>[] },
+  history: HistoryLists = { undo: [], redo: [] },
 ): void {
   component = mount(AppBar, {
     target,
@@ -127,6 +135,10 @@ function draw(
           taxLawsChosen.push(choice.choice);
         }
       },
+      history,
+      onhistory: (way: HistoryWay, step: number) => {
+        stepsChosen.push([way, step]);
+      },
     },
   });
   flushSync();
@@ -156,6 +168,7 @@ beforeEach(() => {
   reported = [];
   added = [];
   taxLawsChosen = [];
+  stepsChosen = [];
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -180,6 +193,8 @@ describe('AppBar', () => {
       'Save as',
       'Save all',
       'Check XML',
+      'Undo',
+      'Redo',
       'EN 16931',
       'XRechnung',
       'Tax law',
@@ -368,7 +383,16 @@ describe('AppBar', () => {
   it('shows the switches of the view as their settings are, and reports them', () => {
     const on = { available: true, running: false, pressed: true };
     const off = { available: true, running: false, pressed: false };
-    draw({ ...STATES, togglePdf: on, pdfRight: off, markFill: on, markFrame: off, outline: on });
+    draw({
+      ...STATES,
+      togglePdf: on,
+      pdfRight: off,
+      markFill: on,
+      markFrame: off,
+      outline: on,
+      origins: off,
+      differences: on,
+    });
     tab('View')?.click();
     flushSync();
     const switches = ribbonButtons();
@@ -378,8 +402,12 @@ describe('AppBar', () => {
       'Highlighter',
       'Frame',
       'Outline',
+      'Origins',
+      'Differences',
     ]);
     expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
       'true',
       'false',
       'true',
@@ -389,7 +417,14 @@ describe('AppBar', () => {
     for (const button of switches.slice(1)) {
       button.click();
     }
-    expect(reported).toEqual(['pdfRight', 'markFill', 'markFrame', 'outline']);
+    expect(reported).toEqual([
+      'pdfRight',
+      'markFill',
+      'markFrame',
+      'outline',
+      'origins',
+      'differences',
+    ]);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {
@@ -401,6 +436,143 @@ describe('AppBar', () => {
     dialog.setAttribute('open', '');
     pressCtrl('o');
     expect(reported).toEqual(['open']);
+  });
+
+  // | Ctrl+Z pressed                          | Undone | Left to the web view |
+  // | --------------------------------------- | ------ | -------------------- |
+  // | with the focus nowhere                  | yes    | no                   |
+  // | in a field of a value as it is shown    | yes    | no                   |
+  // | in a field with typing not sent         | no     | yes                  |
+  // | while a dialog is open                  | no     | yes                  |
+  // | with nothing to undo                    | no     | no                   |
+  it('undoes by its key, unless a field typed in or a dialog has it', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on, redo: on });
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.setAttribute(FIELD_VALUE_ATTRIBUTE, '');
+    target.append(field);
+    const press = (from: EventTarget, key = 'z', shiftKey = false): boolean => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: true,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      from.dispatchEvent(event);
+      flushSync();
+      return event.defaultPrevented;
+    };
+
+    expect(press(document.body)).toBe(true);
+    expect(press(field)).toBe(true);
+    expect(reported).toEqual(['undo', 'undo']);
+    expect(press(field, 'y')).toBe(true);
+    expect(press(field, 'Z', true)).toBe(true);
+    expect(reported).toEqual(['undo', 'undo', 'redo', 'redo']);
+
+    field.setAttribute(TYPING_ATTRIBUTE, '');
+    expect(press(field)).toBe(false);
+    field.removeAttribute(TYPING_ATTRIBUTE);
+    const dialog = document.createElement('dialog');
+    document.body.append(dialog);
+    dialog.setAttribute('open', '');
+    expect(press(field)).toBe(false);
+    dialog.remove();
+    expect(reported).toHaveLength(4);
+  });
+
+  it('keeps the key that undoes from the web view where nothing is left to undo', () => {
+    draw({ ...STATES, undo: { available: false, running: false } });
+    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(reported).toEqual([]);
+  });
+
+  it('lists one change alone as well, and undoes nothing before it is chosen', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on }, [], [], undefined, {
+      undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
+      redo: [],
+    });
+    ribbonButton('Undo')?.click();
+    flushSync();
+    const rows = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map((row) => row.querySelector('.menu__label')?.textContent)).toEqual(['Third']);
+    expect([reported, stepsChosen]).toEqual([[], []]);
+    rows[0]?.click();
+    flushSync();
+    expect(stepsChosen).toEqual([['undo', 7]]);
+  });
+
+  it('lists several changes at its button and undoes the one chosen, marking those it takes', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on }, [], [], undefined, {
+      undo: [
+        { id: 7, name: 'Third', value: 'RE-3', takes: [] },
+        { id: 5, name: 'Second', value: undefined, takes: [7] },
+        { id: 2, name: 'First', value: undefined, takes: [] },
+      ],
+      redo: [],
+    });
+    expect(ribbonButton('Redo')?.disabled).toBe(true);
+    ribbonButton('Undo')?.click();
+    flushSync();
+    const rows = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map((row) => row.querySelector('.menu__label')?.textContent)).toEqual([
+      'Third',
+      'Second (with 1 other change)',
+      'First',
+    ]);
+    const taken = (): number[] =>
+      rows.flatMap((row, index) => (row.hasAttribute('data-taken') ? [index] : []));
+    expect(taken()).toEqual([]);
+    rows[1]?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+    flushSync();
+    expect(taken()).toEqual([0]);
+
+    rows[1]?.click();
+    flushSync();
+    expect(stepsChosen).toEqual([['undo', 5]]);
+    expect(reported).toEqual([]);
+  });
+
+  it('keeps the focus on the button whose last change was chosen by the keys', () => {
+    const states = $state({ ...STATES, undo: { available: true, running: false } });
+    const history: HistoryLists = $state({
+      undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
+      redo: [],
+    });
+    draw(states, [], [], undefined, history);
+    const button = ribbonButton('Undo');
+    button?.focus();
+    const press = (key: string): void => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      flushSync();
+    };
+    press('ArrowDown');
+    press('Enter');
+    expect(stepsChosen).toEqual([['undo', 7]]);
+    states.undo = { available: false, running: false };
+    Object.assign(history, { undo: [] });
+    flushSync();
+    expect(document.activeElement).toBe(button);
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
+    press('ArrowDown');
+    expect(target.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  it('names in the hint of the button what is undone next, with its key', () => {
+    const on = { available: true, running: false };
+    draw({ ...STATES, undo: on }, [], [], undefined, {
+      undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
+      redo: [],
+    });
+    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
+    expect(hints).toContain('Choose a change to undo. Ctrl+Z undoes the last one: Third');
+    expect(hints).toContain('Redo the change undone last (Ctrl+Y)');
   });
 
   it('names the files opened last in the file menu, and opens one chosen', () => {

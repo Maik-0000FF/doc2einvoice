@@ -40,6 +40,8 @@ import type { FoundInView } from '#lib/ipc/bindings/FoundInView.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import type { TaxLawView } from '#lib/ipc/bindings/TaxLawView.ts';
 
+import { PLACE_SEPARATOR } from './sections.ts';
+
 /** The text that names where a value came from. */
 export const ORIGIN_KEYS: Readonly<Record<OriginKind, MessageKey>> = {
   rule: 'draft.origin.rule',
@@ -68,9 +70,6 @@ const NOTE_KEYS: Readonly<Record<keyof PageNotes, MessageKey>> = {
 
 /** The first page, line or occurrence is shown as number one. */
 const FIRST_SHOWN = 1;
-
-/** What stands between the groups a value stands in. */
-const PLACE_SEPARATOR = ', ';
 
 /** The text that tells the user why no invoice was read from a file. */
 export function draftRefusalMessage(refusal: DraftRefusal): Message {
@@ -108,20 +107,17 @@ export function occurrenceNumber(index: number): string {
 }
 
 /**
- * Where a value stands, as the groups of the standard name it:
- * `BG-25 Invoice line 2` for the second invoice line, nothing for a value of
- * the invoice itself. It names the place of an entry or of a row of the table
- * alike; `groupName` gives the name of a group in the language shown.
+ * Where a value stands, as the groups of the standard name it: each
+ * occurrence of a group that repeats, from the outermost in, as `sectionName`
+ * names it in the language shown; nothing for a value of the invoice itself.
+ * It names the place of an entry or of a row of the table alike.
  */
 export function placeOf(
   entry: { readonly within: readonly EntryPlace[] },
-  groupName: (identifier: string) => string,
+  sectionName: (groupIdentifier: string, index: number) => string,
 ): string {
   return entry.within
-    .map(
-      (place) =>
-        `${place.groupIdentifier} ${groupName(place.groupIdentifier)} ${occurrenceNumber(place.occurrence.index)}`,
-    )
+    .map((place) => sectionName(place.groupIdentifier, place.occurrence.index))
     .join(PLACE_SEPARATOR);
 }
 
@@ -168,8 +164,8 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.nothingToRestore' };
     case 'notLast':
       return { name: 'draft.edit.refusal.notLast' };
-    case 'readThere':
-      return { name: 'draft.edit.refusal.readThere' };
+    case 'stillDemanded':
+      return { name: 'draft.edit.refusal.stillDemanded' };
     case 'invalid':
       // The same text as for a value read: one case, one text.
       return { name: PROBLEM_KEYS[refusal.problem] };

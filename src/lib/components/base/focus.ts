@@ -96,3 +96,16 @@ export function followKeyboard(root: HTMLElement = document.documentElement): ()
 export function keyboardInUse(): boolean {
   return document.documentElement.hasAttribute(KEYBOARD_ATTRIBUTE);
 }
+
+/** What marks the part of the window that takes the focus when a control goes. */
+const FOCUS_TARGET = '[data-focus-target]';
+
+/**
+ * Gives the focus to the part of the window that takes it when the control
+ * that held it goes: the one around an element, else the first there is.
+ */
+export function focusWindowPart(within?: Element): void {
+  const part =
+    within?.closest<HTMLElement>(FOCUS_TARGET) ?? document.querySelector<HTMLElement>(FOCUS_TARGET);
+  part?.focus();
+}

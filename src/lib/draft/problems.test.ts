@@ -16,8 +16,10 @@ import {
   type DraftStatus,
   hintsOf,
   problemsOf,
+  schemeTone,
   sourceOf,
   statusTone,
+  valueTone,
 } from './problems.ts';
 import { keyOf } from './slots.ts';
 
@@ -58,6 +60,8 @@ function draft(slots: DraftSlot[], groupProblems: GroupProblem[] = []): InvoiceD
     pages: [],
     pagesDrawable: true,
     unsaved: false,
+    undo: [],
+    redo: [],
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -106,6 +110,36 @@ describe('problemsOf', () => {
   });
 });
 
+// The tables of valueTone and schemeTone (problems.ts), row by row: BT-49
+// has to name a scheme, BT-29 may, BT-158 has to and offers no choice.
+describe('valueTone and schemeTone', () => {
+  const CHOSEN = { identifier: 'EM', version: null };
+
+  it.each([
+    ['sound', 49, [], undefined],
+    ['missing its value', 49, ['missing'], 'warning'],
+    ['holding a wrong value', 49, ['blank'], 'danger'],
+    ['a wrong value and a missing one', 49, ['missing', 'conflict'], 'danger'],
+    ['its scheme missing, with a choice', 49, ['schemeMissing'], undefined],
+    ['its scheme missing, without a choice', 158, ['schemeMissing'], 'danger'],
+  ] as const)('frames the text: %s', (_case, number, problems, tone) => {
+    expect(valueTone(slot(number, [...problems]))).toBe(tone);
+  });
+
+  it.each([
+    ['a value whose scheme is missing', 49, ['schemeMissing'], null, 'danger'],
+    ['a value whose scheme is wrong', 49, ['schemeBlank'], CHOSEN, 'danger'],
+    ['value missing, no scheme chosen', 49, ['missing'], null, 'warning'],
+    ['missing by law, no scheme chosen', 49, ['missingByLaw'], null, 'warning'],
+    ['value missing, a scheme chosen', 49, ['missing'], CHOSEN, undefined],
+    ['value missing, no scheme asked for', 29, ['missing'], null, undefined],
+    ['empty, not asked for', 49, [], null, undefined],
+    ['wrong in its text alone', 49, ['blank'], CHOSEN, undefined],
+  ] as const)('frames the choice of the scheme: %s', (_case, number, problems, shown, tone) => {
+    expect(schemeTone(slot(number, [...problems]), shown)).toBe(tone);
+  });
+});
+
 // The table of statusTone (problems.ts), row by row.
 describe('statusTone', () => {
   const status = (part: Partial<DraftStatus>): DraftStatus => ({
@@ -118,6 +152,7 @@ describe('statusTone', () => {
     lawNotice: undefined,
     lawToMend: false,
     conversion: 'incomplete',
+    history: { undo: [], redo: [] },
     ...part,
   });
 

@@ -16,15 +16,16 @@ import { isFieldRefusal } from './fields.ts';
 import {
   answered,
   candidatesOf,
+  commonText,
   failed,
   fieldText,
   keyOf,
   marksOf,
   occurrencesOf,
   originCounts,
+  originNamed,
   pagesOf,
   removable,
-  restorable,
   schemeOf,
   type Shown,
   shownOf,
@@ -106,6 +107,8 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
     pages: [],
     pagesDrawable: true,
     unsaved: false,
+    undo: [],
+    redo: [],
     savedName: null,
     readOnly: false,
     taxLaw: {
@@ -215,6 +218,31 @@ describe('what a row shows', () => {
     expect(valueOriginOf(place) ?? null).toBe(origin);
     expect(pagesOf(place)).toBe(pages);
     expect(candidatesOf(place)).toEqual(candidates);
+  });
+});
+
+// The table of originNamed (slots.ts), row by row.
+describe('originNamed', () => {
+  it.each([
+    ['rule', true, false],
+    ['user', true, false],
+    ['derived', true, true],
+    ['model', true, true],
+  ] as const)('%s: named while shown %s, while hidden %s', (origin, shown, hidden) => {
+    expect(originNamed(origin, true)).toBe(shown);
+    expect(originNamed(origin, false)).toBe(hidden);
+  });
+});
+
+// The table of commonText (slots.ts), row by row.
+describe('commonText', () => {
+  it.each<[string, DraftSlot['entries'], string | undefined]>([
+    ['no value', [], undefined],
+    ['one value', [entry({ text: 'a' })], 'a'],
+    ['the same text twice', [entry({ text: 'a' }), entry({ text: 'a' })], 'a'],
+    ['different texts', [entry({ text: 'a' }), entry({ text: 'b' })], undefined],
+  ])('%s', (_case, entries, text) => {
+    expect(commonText(slot({ entries }))).toBe(text);
   });
 });
 
@@ -378,13 +406,8 @@ describe('takeOverOf', () => {
   });
 });
 
-// The tables of restorable, wasRead and removable (slots.ts), row by row.
-describe('restorable, wasRead and removable', () => {
-  it('restores only where something was read', () => {
-    expect(restorable(slot({ read: [entry({})] }))).toBe(true);
-    expect(restorable(slot({ read: null }))).toBe(false);
-  });
-
+// The tables of wasRead and removable (slots.ts), row by row.
+describe('wasRead and removable', () => {
   it('counts a value as read only where one stood before the change', () => {
     expect(wasRead(slot({ read: null }))).toBe(false);
     expect(wasRead(slot({ read: [] }))).toBe(false);

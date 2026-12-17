@@ -11,6 +11,7 @@ import type { MenuEntry } from '#lib/components/base/menu.ts';
 import type { Message } from '#lib/file/summary.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
 import type { HintView } from '#lib/ipc/bindings/HintView.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -18,8 +19,72 @@ import type { ConversionKind } from '#lib/ipc/bindings/ConversionKind.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { ProblemKindView } from '#lib/ipc/bindings/ProblemKindView.ts';
 
-import { keyOf } from './slots.ts';
-import { problemTone } from './summary.ts';
+import { keyOf, schemeOfTerm } from './slots.ts';
+import type { HistoryLists } from './steps.ts';
+import { isMissingValue, problemTone } from './summary.ts';
+
+/** How a problem is shown, and the frame of the control it concerns. */
+export type ProblemTone = ReturnType<typeof problemTone>;
+
+/** The problems of a value that concern its scheme, not its text. */
+const SCHEME_PROBLEMS: readonly ProblemKindView[] = [
+  'schemeMissing',
+  'schemeNotAllowed',
+  'schemeBlank',
+  'schemeVersionNotAllowed',
+];
+
+/** The scheme the choice of a place offers, if it has one. */
+function offeredScheme(slot: DraftSlot): ReturnType<typeof schemeOfTerm> {
+  return slot.term === null ? undefined : schemeOfTerm(slot.term.identifier);
+}
+
+/** The tone of several problems: a wrong value weighs more than a missing one. */
+function toneOf(problems: readonly ProblemKindView[]): ProblemTone | undefined {
+  const tones = problems.map(problemTone);
+  return tones.includes('danger') ? 'danger' : tones[0];
+}
+
+/**
+ * The tone the frame of the text of a field takes; none for a sound value.
+ *
+ * | The field                                  | Tone    |
+ * | ------------------------------------------ | ------- |
+ * | sound                                      | none    |
+ * | missing its value                          | warning |
+ * | holding a wrong value                      | danger  |
+ * | a wrong value and a missing one            | danger  |
+ * | its scheme alone wrong or missing, a       | none: the choice is framed |
+ * | choice of the scheme before it             | (`schemeTone`)             |
+ * | the same, without such a choice            | danger  |
+ */
+export function valueTone(slot: DraftSlot): ProblemTone | undefined {
+  const chooses = offeredScheme(slot) !== undefined;
+  return toneOf(slot.problems.filter((problem) => !chooses || !SCHEME_PROBLEMS.includes(problem)));
+}
+
+/**
+ * The tone the frame of the choice of a scheme takes, given the scheme it
+ * shows; none for a sound one.
+ *
+ * | The field                                     | Tone    |
+ * | --------------------------------------------- | ------- |
+ * | a value whose scheme is missing or wrong      | danger  |
+ * | its value missing, no scheme chosen, and the  | warning |
+ * | term asks for one                             |         |
+ * | the same, a scheme chosen                     | none    |
+ * | the same, the term does not ask for a scheme  | none    |
+ * | empty, and nothing asks for its value         | none    |
+ * | sound, or wrong in its text alone             | none    |
+ */
+export function schemeTone(slot: DraftSlot, shown: EntryScheme | null): ProblemTone | undefined {
+  const lacks = shown === null && offeredScheme(slot)?.required === true;
+  return toneOf(
+    slot.problems.filter(
+      (problem) => SCHEME_PROBLEMS.includes(problem) || (lacks && isMissingValue(problem)),
+    ),
+  );
+}
 
 /**
  * What a problem concerns, as plain data a menu can carry: the place of a
@@ -111,6 +176,8 @@ export interface DraftStatus {
   readonly lawToMend: boolean;
   /** Whether the draft becomes an invoice, does not, or could not be checked. */
   readonly conversion: ConversionKind;
+  /** The changes that can be undone, the next one first, and those that can be done again. */
+  readonly history: HistoryLists;
 }
 
 /**

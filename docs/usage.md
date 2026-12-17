@@ -34,12 +34,14 @@ menu shows it in its folder or removes it from the list.
 
 At the top stand the **File** menu and a ribbon with two tabs:
 
-| Tab     | Group | What it holds                                             |
-| ------- | ----- | --------------------------------------------------------- |
-| Invoice | File  | the start page, **Open PDF**, **Check XML**               |
-| Invoice | Draft | **Add**: a field or a group for the draft                 |
-| View    | PDF   | show or hide the PDF, and show it on the right instead    |
-| View    | Marks | the highlighter and the frame that mark values on the PDF |
+| Tab     | Group   | What it holds                                             |
+| ------- | ------- | --------------------------------------------------------- |
+| Invoice | File    | the start page, **Open PDF**, **Check XML**               |
+| Invoice | Changes | undo and redo the changes of the draft                    |
+| Invoice | Draft   | **Add**: a field or a group for the draft                 |
+| View    | PDF     | show or hide the PDF, and show it on the right instead    |
+| View    | Marks   | the highlighter and the frame that mark values on the PDF |
+| View    | Form    | show or hide the outline, the origins and the differences |
 
 The **File** menu also opens the settings and the dialog about the program,
 which names its version, its licence and the libraries it contains.
@@ -80,6 +82,11 @@ Each field shows:
   codes it takes, and whether a rule of the profile demands it,
 - what keeps its value from going into an invoice, if anything does.
 
+Where a value came from, and the notes on amounts that differ when they are
+recalculated, can be hidden in the **View** tab or in the settings. Values
+calculated or suggested stay marked all the same, as they do not stand in the
+PDF, and so does everything that keeps the draft from becoming an invoice.
+
 Where several different values were read for one field, they are listed below
 it, and one of them is taken over by its button.
 
@@ -90,7 +97,9 @@ does not become an invoice.
 
 The fields can be filtered: by the page their value stands on, to those with a
 problem, and to those that were changed. The form says how many fields the
-filters hide, and how many of them have a problem.
+filters hide, and how many of them have a problem. The filter for problems has a
+button of its own, beside the one that closes and opens all sections. Both
+stand above the form and above the outline, and act in both.
 
 ## Changing, adding and deleting
 
@@ -100,30 +109,57 @@ in the notation chosen in the settings; the draft keeps the form of the
 standard. A code of a list, such as a country or a currency, is read as its list
 writes it: `de` becomes `DE`. A value read from the PDF is never rewritten.
 
+**Undoing.** Every change of a draft can be undone, and done again: a value
+typed, a field deleted, restored or added, an occurrence deleted, another
+invoice standard or tax law. **Undo** and **Redo** stand in the **Invoice**
+tab; the field a change concerned is shown afterwards, with the cursor in it,
+and a notification names the change for a moment and takes it back by its
+button. Each opens the list of the changes, the newest first: the one chosen
+goes alone, and the later ones stay. Where later changes rest on it, as a value
+typed in an invoice line that was added, its entry says how many go with it,
+and they are marked in the list. While a field is typed in, the keys take back
+the typing first. A draft undone to what its file holds has nothing unsaved.
+What was done is kept while the draft is open, not in its file.
+
 **Restoring.** The button with the arrow brings back what was read at a field
-and drops what was entered.
+and drops what was entered. It shows only where a value was read.
 
 **Deleting.** The button with the bin deletes the field: its value goes from
 the invoice, and the field from the form. It asks first and says what that
 means. A value read from the PDF is kept: when the field is added again,
 restoring brings the value back. A value that was typed is lost. A field whose
-value the invoice needs stays, marked as missing. To empty the text of a value
-without deleting the field, empty it in the field itself.
+value the invoice needs has no bin: emptied, it stays, marked as missing. To
+empty the text of a value without deleting the field, empty it in the field
+itself.
 
-**Adding.** **Add** in the ribbon lists what the section worked in can take: the
-fields it does not show yet, and the groups it does not hold yet. The section
-worked in is the one whose field or heading was used last, or that was clicked
-anywhere; it is framed. The menu names it at its top.
+**Adding.** **Add** in the ribbon lists the whole invoice: the invoice itself and
+each of its groups, with the fields they do not show yet. A group within
+another stands under its name, and each invoice line has a list of its own. On
+top stand the fields deleted that keep a value read, and the section worked in
+last: the one whose field or heading was used last, or that was clicked
+anywhere; it is framed. The plus at the heading of a section lists that section
+alone.
+
+The field at the top of the menu searches all fields by name or identifier, such
+as `BT-10`. Enter adds the one marked. A field that is there already is found as
+well, and choosing it leads to it. Of a field every line has, the line worked in
+last comes first, then a further line; the others stand behind one entry.
 
 - A group is added with the fields its rules demand, so that a new invoice line
-  begins with what every line needs.
+  begins with what every line needs. A field of a group that is not there yet
+  brings these along.
+- A group counts from the moment it is added: the fields it needs are marked as
+  missing until they are filled or the group is deleted, and no invoice is made
+  before.
 - A group that occurs more than once, such as the invoice lines, takes a
   further one from the same menu. A gap in their count is filled first.
 - A field or a group that brings back a value read is named so.
 
-**Deleting an occurrence.** The last occurrence of such a group, where nothing
-was read from the PDF, has a bin at its heading. It deletes the whole
-occurrence and asks first.
+**Deleting a group.** A group the invoice does not need, such as the delivery
+address, has a bin at its heading, and of a group that occurs more than once the
+last occurrence. The only invoice line and the only row of the VAT breakdown have
+none, as every invoice needs one. The bin deletes the whole group and asks first.
+Values read from the PDF are kept: **Add** lists them under **Deleted fields**.
 
 ## The PDF beside the form
 
@@ -148,6 +184,8 @@ Ctrl stands for Command on macOS.
 | Insert             | open **Add**                                        |
 | Ctrl+Shift+L       | open the filters of the form                        |
 | Ctrl+,             | open the settings                                   |
+| Ctrl+Z             | undo the last change of the draft                   |
+| Ctrl+Y             | redo it; Ctrl+Shift+Z as well                       |
 | Ctrl+Q             | quit (on macOS, Command+Q of the system)            |
 | Enter, Escape      | in a field: take what was typed, or give it up      |
 | F1                 | in a field: open its help (on macOS also Command+?) |
@@ -160,11 +198,11 @@ The hint of a button names its key.
 
 ## Settings
 
-| Page       | Sets                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------ |
-| General    | the language, English, German or that of the system, and how numbers and dates are written |
-| Appearance | a light or a dark theme, or that of the system                                             |
-| Workspace  | where the PDF stands beside the form, and the marks on it                                  |
+| Page       | Sets                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
+| Appearance | a light or a dark theme, or that of the system, and the marks on the PDF                                                                                     |
+| Workspace  | where the PDF and the outline stand beside the form, and what the form shows                                                                                 |
 
 ## What is checked
 

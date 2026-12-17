@@ -17,6 +17,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
 import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
+import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { PageLocation } from '#lib/ipc/bindings/PageLocation.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
@@ -59,12 +60,12 @@ function occurrenceKey(occurrence: GroupOccurrence): string {
 }
 
 /**
- * The key of an occurrence of a group that repeats, named by the
- * occurrences around it and itself last: tells it from every other
- * occurrence of the draft. A place has a key of its own (`placeKey`).
+ * The key of a group of the draft, at the occurrence named where it repeats:
+ * tells it from every other group and occurrence. A place has a key of its
+ * own (`placeKey`).
  */
-export function occurrencesKey(within: readonly GroupOccurrence[]): string {
-  return within.map(occurrenceKey).join(KEY_SEPARATOR);
+export function groupKey({ group, within }: GroupPlace): string {
+  return [String(group), ...within.map(occurrenceKey)].join(KEY_SEPARATOR);
 }
 
 /** Tells the place apart from every other place of the draft. */
@@ -89,6 +90,23 @@ export function occurrencesOf(slot: DraftSlot): GroupOccurrence[] {
 export function fieldText(slot: DraftSlot): string {
   const [only, ...others] = slot.entries;
   return only !== undefined && others.length === 0 ? only.text : '';
+}
+
+/**
+ * The text every value at a place says; none where there is no value or they
+ * differ. A scheme chosen goes with it at once.
+ *
+ * | Values at the place                   | Text     |
+ * | ------------------------------------- | -------- |
+ * | none                                  | none     |
+ * | one                                   | its text |
+ * | several with the same text, as read   | that one |
+ * | twice on the pages                    |          |
+ * | several with different texts          | none     |
+ */
+export function commonText(slot: DraftSlot): string | undefined {
+  const [first, ...others] = slot.entries;
+  return others.every((entry) => entry.text === first?.text) ? first?.text : undefined;
 }
 
 /**
@@ -193,6 +211,25 @@ export function valueOriginOf(slot: DraftSlot): OriginKind | undefined {
 /** The origins in the order the status bar counts them: as the values come about. */
 export const ORIGIN_ORDER: readonly OriginKind[] = ['rule', 'derived', 'model', 'user'];
 
+/**
+ * The origins that are always named: such a value does not stand in the PDF,
+ * which has to be seen whatever the user hides.
+ */
+const ALWAYS_NAMED: readonly OriginKind[] = ['derived', 'model'];
+
+/**
+ * Whether an origin is named, at a field and among the counts, given the
+ * setting that shows the origins.
+ *
+ * | Origin                | Origins shown | Origins hidden |
+ * | --------------------- | ------------- | -------------- |
+ * | read, entered         | named         | not named      |
+ * | calculated, suggested | named         | named          |
+ */
+export function originNamed(origin: OriginKind, originsShown: boolean): boolean {
+  return originsShown || ALWAYS_NAMED.includes(origin);
+}
+
 /** How many places of a draft hold a value of an origin. */
 export interface OriginCount {
   readonly origin: OriginKind;
@@ -229,22 +266,10 @@ export function originCounts(draft: InvoiceDraft | undefined): OriginCount[] {
 }
 
 /**
- * Whether a place can be brought back to what was read from the PDF: only
- * where something was read there.
- *
- * | Place                          | Restorable |
- * | ------------------------------ | ---------- |
- * | a value was read there         | yes        |
- * | nothing was read there         | no         |
- */
-export function restorable(slot: DraftSlot): boolean {
-  return slot.read !== null;
-}
-
-/**
  * Whether a value was read at a place before it was changed: what
- * "Restore" brings back. A place that held nothing when it was first
- * changed keeps an empty list, which brings back nothing.
+ * "Restore" brings back, so it is offered only there. A place that held
+ * nothing when it was first changed keeps an empty list, which brings back
+ * nothing.
  *
  * | Place                                    | Was read |
  * | ---------------------------------------- | -------- |

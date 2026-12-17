@@ -5,7 +5,7 @@
 // the ARIA pattern "menu button": the keys open it, go through its entries,
 // choose one or close it, and the focus goes back to the button.
 
-import type { KeyPress } from './actions.ts';
+import type { KeyPress, Say } from './actions.ts';
 import type { IconDrawing } from './icon.ts';
 import { KEY } from './keys.ts';
 
@@ -32,6 +32,12 @@ export interface MenuItem<Id> {
   readonly count?: string | undefined;
   /** What tells it from the others beside its name, said on the right, such as an identifier. */
   readonly note?: string | undefined;
+  /**
+   * The entries that are done with it when it is chosen: they are marked
+   * while it is the one pointed at or the keys are on, so that it is seen
+   * before what it takes along. Its name or note says so in words.
+   */
+  readonly takes?: readonly Id[] | undefined;
 }
 
 /** A line between groups of entries. */
@@ -46,11 +52,10 @@ export interface MenuHeading {
 }
 
 /**
- * What a submenu holds: entries, and the lines and names between them. A
- * submenu within a submenu is not drawn; it may be added to this type later
- * without changing what a submenu is.
+ * What a submenu holds: entries, the lines and names between them, and
+ * submenus of its own, such as the fields of one line among the lines.
  */
-export type SubmenuEntry<Id> = MenuItem<Id> | MenuSeparator | MenuHeading;
+export type SubmenuEntry<Id> = MenuItem<Id> | MenuSeparator | MenuHeading | MenuSubmenu<Id>;
 
 /** An entry that opens a menu of its own beside it, such as the fields of a section. */
 export interface MenuSubmenu<Id> {
@@ -69,6 +74,39 @@ export type MenuEntry<Id> =
   /** Entries that belong together under a name, such as the choices of one setting. */
   | { readonly kind: 'group'; readonly label: string; readonly items: readonly MenuItem<Id>[] }
   | MenuSubmenu<Id>;
+
+/**
+ * The entries of a menu, or how they are put together: a menu of many is
+ * asked for them only as it opens, and again while it is open and what they
+ * depend on changes.
+ */
+export type MenuSource<Id> = readonly MenuEntry<Id>[] | (() => readonly MenuEntry<Id>[]);
+
+/** What a search finds. */
+export interface MenuFound<Id> {
+  readonly entries: readonly MenuEntry<Id>[];
+  /** Whether there is more than these. */
+  readonly more: boolean;
+}
+
+/** A field at the top of a menu that searches what can be chosen. */
+export interface MenuSearch<Id> {
+  /** The name of the field for assistive technology. */
+  readonly label: string;
+  /** What the field shows while it is empty. */
+  readonly placeholder: string;
+  /** The entries for a query that is not empty, in place of those of the menu. */
+  readonly find: (query: string) => MenuFound<Id>;
+  /** How many were found, or more than how many, as it is said beside the field. */
+  readonly found: (count: number, more: boolean) => string;
+  /** How the field gets the texts of its own menu. */
+  readonly say: Say;
+}
+
+/** The entries a menu is given, put together where they are not yet. */
+export function entriesOf<Id>(source: MenuSource<Id>): readonly MenuEntry<Id>[] {
+  return typeof source === 'function' ? source() : source;
+}
 
 /** An entry the keys stop at in a menu: one to choose, or one that opens a submenu. */
 export type MenuRow<Id> = MenuItem<Id> | MenuSubmenu<Id>;
@@ -95,10 +133,11 @@ export function itemsOf<Id>(
 }
 
 /**
- * The entries the keys stop at in a menu, in their order: those to choose,
- * those of groups, and those that open a submenu, not what is in it.
+ * The entries the keys stop at in a menu or a submenu, in their order: those
+ * to choose, those of groups, and those that open a submenu, not what is in
+ * it.
  */
-export function rowsOf<Id>(entries: readonly MenuEntry<Id>[]): MenuRow<Id>[] {
+export function rowsOf<Id>(entries: readonly (MenuEntry<Id> | SubmenuEntry<Id>)[]): MenuRow<Id>[] {
   return entries.flatMap((entry): MenuRow<Id>[] => {
     switch (entry.kind) {
       case 'item':
@@ -120,7 +159,24 @@ export function mapEntries<From, To>(
   entries: readonly MenuEntry<From>[],
   to: (id: From) => To,
 ): MenuEntry<To>[] {
-  const item = (each: MenuItem<From>): MenuItem<To> => ({ ...each, id: to(each.id) });
+  const item = (each: MenuItem<From>): MenuItem<To> => ({
+    ...each,
+    id: to(each.id),
+    takes: each.takes?.map(to),
+  });
+  const submenu = (each: MenuSubmenu<From>): MenuSubmenu<To> => ({
+    ...each,
+    items: each.items.map((inner): SubmenuEntry<To> => {
+      switch (inner.kind) {
+        case 'item':
+          return item(inner);
+        case 'submenu':
+          return submenu(inner);
+        default:
+          return inner;
+      }
+    }),
+  });
   return entries.map((entry): MenuEntry<To> => {
     switch (entry.kind) {
       case 'item':
@@ -128,10 +184,7 @@ export function mapEntries<From, To>(
       case 'group':
         return { ...entry, items: entry.items.map(item) };
       case 'submenu':
-        return {
-          ...entry,
-          items: entry.items.map((each) => (each.kind === 'item' ? item(each) : each)),
-        };
+        return submenu(entry);
       default:
         return entry;
     }
@@ -196,7 +249,7 @@ export type MenuOutcome =
  * |        | elsewhere                |                                            |
  * | in a   | ArrowLeft, Escape        | back: the submenu closes, focus on its     |
  * | submenu|                          | entry                                      |
- * | in a   | Tab                      | close, both menus, the focus moves on      |
+ * | in a   | Tab                      | close, all menus, the focus moves on       |
  * | submenu|                          |                                            |
  * | in a   | any other                | as in the menu, among its own entries      |
  * | submenu|                          |                                            |
@@ -224,7 +277,8 @@ export function menuKey(
     if (key === KEY.ArrowLeft || key === KEY.Escape) {
       return { kind: 'back' };
     }
-  } else if (
+  }
+  if (
     items[at]?.opens === true &&
     (key === KEY.ArrowRight || key === KEY.Enter || key === KEY.Space)
   ) {
@@ -248,6 +302,63 @@ export function menuKey(
       return { kind: 'close', back: false };
     default:
       return key.length === 1 ? startingWith(key, at, items) : { kind: 'stay' };
+  }
+}
+
+/** What the field that searches a menu does about a key. */
+export type MenuSearchOutcome =
+  /** Nothing: the key is left to the field. */
+  | { readonly kind: 'none' }
+  /** The keys go on in the list, or the entry at hand changes while the field keeps them. */
+  | { readonly kind: 'focus'; readonly at: number }
+  | { readonly kind: 'choose'; readonly at: number }
+  | { readonly kind: 'close'; readonly back: boolean };
+
+/**
+ * What a key does in the field that searches a menu, the entries those shown
+ * below it. Escape with text in the field empties it and does not come here.
+ *
+ * | The field | Key                    | Outcome                                  |
+ * | --------- | ---------------------- | ---------------------------------------- |
+ * | empty     | ArrowDown / ArrowUp    | the first / the last entry takes the     |
+ * |           |                        | focus                                    |
+ * | empty     | Enter                  | none: nothing is at hand                 |
+ * | any       | Escape                 | close, focus back                        |
+ * | any       | Tab                    | close, the focus moves on                |
+ * | with text | ArrowDown / ArrowUp    | the next / the previous entry is at      |
+ * |           |                        | hand, round from the end                 |
+ * | with text | Enter                  | choose the entry at hand                 |
+ * | any       | any other, as a letter | none: it is typed, or moves the caret    |
+ * | any       | an arrow or Enter, no  | none                                     |
+ * |           | entry                  |                                          |
+ * | any       | with Ctrl, Command,    | none                                     |
+ * |           | Alt                    |                                          |
+ */
+export function menuSearchKey(
+  pressed: KeyPress,
+  state: { readonly at: number; readonly searching: boolean },
+  count: number,
+): MenuSearchOutcome {
+  if (pressed.ctrlKey || pressed.metaKey || pressed.altKey) {
+    return { kind: 'none' };
+  }
+  const { key } = pressed;
+  if (key === KEY.Escape || key === KEY.Tab) {
+    return { kind: 'close', back: key === KEY.Escape };
+  }
+  if (count === 0) {
+    return { kind: 'none' };
+  }
+  const { at, searching } = state;
+  switch (key) {
+    case KEY.ArrowDown:
+      return { kind: 'focus', at: searching ? (at + 1) % count : 0 };
+    case KEY.ArrowUp:
+      return { kind: 'focus', at: searching && at > 0 ? at - 1 : count - 1 };
+    case KEY.Enter:
+      return searching && at >= 0 ? { kind: 'choose', at } : { kind: 'none' };
+    default:
+      return { kind: 'none' };
   }
 }
 

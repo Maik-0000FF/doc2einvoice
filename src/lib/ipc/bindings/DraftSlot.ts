@@ -92,8 +92,8 @@ demandedBy: Array<LegalDemandView>,
  */
 removal: RemovalKind, 
 /**
- * Whether the profile or the tax law demands a value here, a value given
- * or not. Set by the core alone.
+ * Whether the profile, the tax law or the conversion alone demands a
+ * value here, a value given or not. Set by the core alone.
  */
 requirement: RequirementKind, 
 /**

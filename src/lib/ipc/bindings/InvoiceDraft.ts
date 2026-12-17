@@ -2,10 +2,11 @@
 import type { ConversionKind } from "./ConversionKind";
 import type { DraftPage } from "./DraftPage";
 import type { DraftSlot } from "./DraftSlot";
-import type { GroupOccurrence } from "./GroupOccurrence";
+import type { GroupPlace } from "./GroupPlace";
 import type { GroupProblem } from "./GroupProblem";
-import type { KeptPlace } from "./KeptPlace";
+import type { PlaceAt } from "./PlaceAt";
 import type { ProfileKind } from "./ProfileKind";
+import type { StepView } from "./StepView";
 import type { TaxLawView } from "./TaxLawView";
 
 /**
@@ -45,18 +46,18 @@ conversion: ConversionKind,
  */
 slots: Array<DraftSlot>, 
 /**
- * The occurrences of repeatable groups that can be discarded whole,
- * each named by the occurrences around it and itself last: the last
- * one of its group, with nothing read in it.
+ * The groups that can be discarded whole: those the invoice does not
+ * need, and of one that repeats the last occurrence, unless it is the
+ * only one of a group every invoice needs.
  */
-discardable: Array<Array<GroupOccurrence>>, 
+discardable: Array<GroupPlace>, 
 /**
  * The places that are not shown and still hold what was read there: the
  * user removed them. Added again, such a place brings back what was
  * read, so the interface names it where it offers the place. A place
  * its term cannot stand at is not among them: it is never added again.
  */
-kept: Array<KeptPlace>, 
+kept: Array<PlaceAt>, 
 /**
  * What stands in the way and concerns a group, not one place: a group
  * the invoice lacks, or a gap in the count of its occurrences.
@@ -74,6 +75,16 @@ pagesDrawable: boolean,
  * Whether the draft has changes that are not saved.
  */
 unsaved: boolean, 
+/**
+ * The changes that can be undone, the newest first: the first is undone
+ * next. No more than the list of the interface names
+ * ([`STEPS_LISTED`]); older ones follow as these are undone.
+ */
+undo: Array<StepView>, 
+/**
+ * The changes that can be done again, the one undone last first.
+ */
+redo: Array<StepView>, 
 /**
  * The name of the draft file it was saved to or opened from last,
  * without its directory; none while it was never saved.

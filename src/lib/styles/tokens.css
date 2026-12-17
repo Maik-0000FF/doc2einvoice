@@ -48,10 +48,10 @@
   --color-text: #1f2733;
   --color-text-muted: #556070;
   --color-danger: #b3261e;
-  /* The asterisk of a field that demands a value (Field.svelte): the
-     colour of what is wrong, as common forms draw it; the asterisk itself
-     says it, the colour only adds to it. */
-  --color-required-mark: var(--color-danger);
+  /* The asterisk of a field whose demanded value is missing: the colour of
+     the frame of the field. The asterisk itself says that a value is
+     demanded, the colour only adds to it. */
+  --color-required-mark: var(--color-warning);
   --color-warning: #8a5a00;
   --color-success: #1b6e3c;
   /* A hint that never stands in the way, such as an amount the recalculation
@@ -169,6 +169,9 @@
   --layer-menu: calc(var(--layer-grip) + 1);
   --layer-popover: calc(var(--layer-menu) + 1);
   --layer-tooltip: calc(var(--layer-popover) + 1);
+  /* What is told for a moment (Toast.svelte) lies over everything else: it
+     goes by itself, and what it offers with it. */
+  --layer-toast: calc(var(--layer-tooltip) + 1);
 
   /* The shadow of what lies over the content: hints and menus. */
   --shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
@@ -245,6 +248,11 @@
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
   --menu-min-width: 14rem;
+  /* The most a list of a menu with submenus in its submenus takes, longer
+     names wrapping: it grows with the window, so that three lists stand side
+     by side and as few names as can be wrap; no wider than the longest names
+     of the standard need. */
+  --menu-deep-width: clamp(22rem, 28vw, 36rem);
   /* The room around the text of an entry of a menu or an option of a list. */
   --menu-item-padding: var(--space-xs) var(--space-md);
   /* A scroll bar takes its own room beside what scrolls (base.css): this
@@ -262,6 +270,21 @@
      control of the model. */
   --suggestion-row-height: 1.75rem;
   --menu-shadow: var(--shadow-raised);
+  /* Deeper than that of a menu, as a submenu lies over one. */
+  --submenu-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
+
+  /* The notice over the content (Toast.svelte): its ring in units of its own
+     drawing, 24 across, and its distance from the edge it stands at. */
+  --toast-shadow: var(--shadow-raised);
+  --toast-ring-width: 1.5;
+  --toast-inset: 1rem;
+
+  /* A slider (Slider.svelte), as the model draws it: a track of 4 px, a
+     thumb of 16 px with an edge of 2. */
+  --slider-width: 14rem;
+  --slider-track: 0.25rem;
+  --slider-thumb: 1rem;
+  --slider-thumb-edge: 2px;
 
   /* The start page (StartPage.svelte): a rail on the left, a title, and
      sections below it. Tiles stand in a grid from the left, as many to a row
@@ -441,7 +464,7 @@
   --color-text: #e6eaf0;
   --color-text-muted: #aab1bd;
   --color-danger: #f2b8b5;
-  --color-required-mark: var(--color-danger);
+  --color-required-mark: var(--color-warning);
   --color-warning: #f2cf8a;
   --color-success: #8fd3a8;
   --color-notice: #8fd6d8;

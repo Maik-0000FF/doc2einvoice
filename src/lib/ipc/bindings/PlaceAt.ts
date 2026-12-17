@@ -2,10 +2,10 @@
 import type { GroupOccurrence } from "./GroupOccurrence";
 
 /**
- * A place that is not shown and holds what was read there, by the number of
- * its term and the occurrences of its groups, as a change names a place.
+ * A place of a draft, by the number of its term and the occurrences of its
+ * groups, as a change names it.
  */
-export type KeptPlace = { 
+export type PlaceAt = { 
 /**
  * The number of the business term, 27 for BT-27.
  */

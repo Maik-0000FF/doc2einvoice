@@ -26,7 +26,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { NO_SYSTEM_TEXT_HELP } from './fields.ts';
+import { NO_SYSTEM_TEXT_HELP, RETYPING_ATTRIBUTE, TYPING_ATTRIBUTE } from './fields.ts';
 import TextField from './TextField.svelte';
 
 const OLD = 'RE-1';
@@ -164,6 +164,60 @@ describe('TextField', () => {
     for (const [name, value] of Object.entries(NO_SYSTEM_TEXT_HELP)) {
       expect(field.getAttribute(name)).toBe(value);
     }
+  });
+
+  it('says that it holds typing until that is sent, given up or typed back', async () => {
+    const { field, owner } = setup();
+    owner.answer = takesOver(owner);
+    const holds = (): boolean => field.hasAttribute(TYPING_ATTRIBUTE);
+    expect(holds()).toBe(false);
+    type(field, NEW);
+    expect(holds()).toBe(true);
+    type(field, OLD);
+    expect(holds()).toBe(false);
+    type(field, NEW);
+    press(field, 'Escape');
+    expect(holds()).toBe(false);
+    type(field, NEW);
+    press(field, 'Enter');
+    expect(holds()).toBe(false);
+    await settle();
+    expect(holds()).toBe(false);
+  });
+
+  // | What happens                                | Can be typed again |
+  // | ------------------------------------------- | ------------------ |
+  // | typed                                       | no                 |
+  // | all of it taken back by the web view        | yes                |
+  // | typed again by the web view                 | yes                |
+  // | taken back, then something else typed       | no                 |
+  // | taken back, then Escape or the field left   | no                 |
+  it('says while typing taken back can be done again', () => {
+    const { field } = setup();
+    const again = (): boolean => field.hasAttribute(RETYPING_ATTRIBUTE);
+    const input = (text: string, inputType: string): void => {
+      field.value = text;
+      field.dispatchEvent(new InputEvent('input', { inputType, bubbles: true }));
+      flushSync();
+    };
+    input(NEW, 'insertText');
+    expect(again()).toBe(false);
+    input(OLD, 'historyUndo');
+    expect(again()).toBe(true);
+    expect(field.hasAttribute(TYPING_ATTRIBUTE)).toBe(false);
+    input(NEW, 'historyRedo');
+    expect(again()).toBe(true);
+    input(OLD, 'historyUndo');
+    input(ON, 'insertText');
+    expect(again()).toBe(false);
+    input(OLD, 'historyUndo');
+    press(field, 'Escape');
+    expect(again()).toBe(false);
+    input(NEW, 'insertText');
+    input(OLD, 'historyUndo');
+    leave(field);
+    flushSync();
+    expect(again()).toBe(false);
   });
 
   it('reports a text on Enter and shows what the owner takes over', async () => {

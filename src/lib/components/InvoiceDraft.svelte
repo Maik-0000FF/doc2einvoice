@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { scrollArea } from './base/scroll-area.ts';
   import { type ComponentProps, tick, untrack } from 'svelte';
 
-  import { FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
+  import { APP_ACTIONS, FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
@@ -40,11 +40,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/filters.ts';
   import {
     type Addition,
+    type Additions,
     additionEntries,
     targetOf,
     occurrencesAlong,
-    offersIn,
+    addableIn,
+    areaEntries,
   } from '#lib/draft/additions.ts';
+  import { additionHits, type HitNames } from '#lib/draft/addition-search.ts';
   import {
     everySection,
     fieldRowKey,
@@ -56,7 +59,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PROBLEM_MARK,
     searchedRows,
   } from '#lib/draft/outline.ts';
-  import { type DeleteQuestion as Question, removalNotes } from '#lib/draft/questions.ts';
+  import {
+    keepsRead,
+    type DeleteQuestion as Question,
+    removalNotes,
+  } from '#lib/draft/questions.ts';
+  import {
+    type HistoryWay,
+    STEP_KEYS,
+    type StepEntry,
+    stepSubject,
+    withOthers,
+  } from '#lib/draft/steps.ts';
   import {
     type FormSection,
     formSections,
@@ -70,6 +84,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     answered,
     candidatesOf,
+    commonText,
     failed,
     fieldText,
     keyOf,
@@ -77,13 +92,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     takeOverOf,
     occurrencesOf,
     originCounts,
+    originNamed,
     valueOriginOf,
-    occurrencesKey,
+    groupKey,
     pagesOf,
     placeKey,
     refusedAtField,
     removable,
-    restorable,
     withoutProblem,
     withoutRefusals,
     COMMON_SCHEMES,
@@ -93,6 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type Shown,
     shownOf,
     takes,
+    wasRead,
     WHOLE_DRAFT,
   } from '#lib/draft/slots.ts';
   import {
@@ -108,8 +124,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type ProblemSource,
     problemsOf,
     type ProblemTarget,
+    schemeTone,
     type SourceProblems,
     sourceOf,
+    valueTone,
   } from '#lib/draft/problems.ts';
   import {
     adjustmentMessage,
@@ -161,9 +179,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { LegalDemandView } from '#lib/ipc/bindings/LegalDemandView.ts';
   import type { EntryScheme } from '#lib/ipc/bindings/EntryScheme.ts';
   import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
-  import type { GroupOccurrence } from '#lib/ipc/bindings/GroupOccurrence.ts';
+  import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+  import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
+  import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
   import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
@@ -179,14 +199,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { pageImageUrl } from '#lib/ipc/page-image.ts';
   import { pageText } from '#lib/ipc/page-text.ts';
   import {
-    addDraftPlace,
-    discardDraftOccurrence,
+    addDraftPlaces,
+    discardDraftGroup,
     type DraftPlace,
     removeDraftValue,
     restoreDraftValue,
     setDraftProfile,
     setDraftTaxLaw,
+    redoDraftChange,
     setDraftValue,
+    undoDraftChange,
   } from '#lib/ipc/edit-draft.ts';
 
   import Check from '@lucide/svelte/icons/check';
@@ -199,17 +221,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Trash from '@lucide/svelte/icons/trash';
 
   import Button from './base/Button.svelte';
+  import { announce } from './base/announce.ts';
+  import { toast, type ToastMessage } from './base/toast.svelte.ts';
   import ChangedFileQuestion, { type ChangedFileAnswer } from './ChangedFileQuestion.svelte';
   import DeleteQuestion from './DeleteQuestion.svelte';
   import { actionOfKey, keysOf, MAC_OS } from './base/actions.ts';
   import { fieldActions } from './base/field-help.ts';
-  import { whenFocusLeft } from './base/focus.ts';
+  import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
   import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
   import {
+    fieldMarks,
     fieldPosition,
     focusFieldAt,
     focusMarkedField,
@@ -237,6 +262,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './base/split.ts';
   import Tree from './base/Tree.svelte';
   import OutlineHead from './OutlineHead.svelte';
+  import SectionTools from './SectionTools.svelte';
   import type { TreeRow } from './base/tree.ts';
   import TextField from './base/TextField.svelte';
 
@@ -249,7 +275,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     unsaved = $bindable(false),
     standard = $bindable(),
     status = $bindable(),
-    additions = $bindable([]),
+    additions = $bindable(),
     taxLaw = $bindable(),
     covered = false,
   }: {
@@ -290,12 +316,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     status?: DraftStatus | undefined;
     /**
-     * What can be added to the draft now, as the entries of a menu, under
-     * the name of the section they are added to; none where there is no
-     * draft or nothing to add. The owner shows the menu and calls `add`
-     * with the entry chosen.
+     * What can be added to the whole invoice now, as the entries of a menu
+     * put together when asked for; none where there is no draft. The owner
+     * shows the menu and calls `add` with the entry chosen.
      */
-    additions?: readonly MenuEntry<Addition>[];
+    additions?: Additions | undefined;
     /**
      * The tax law of the draft: the name of the law chosen, and the choices
      * as the entries of a menu; none without a draft. The owner shows the
@@ -584,7 +609,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // A field as an entry of the menus of the status bar names it: its term,
   // and where it stands, such as its line.
   function fieldNameOf(slot: DraftSlot): string {
-    return [nameOf(slot), placeOf(slot, groupNameOf)].filter((part) => part !== '').join(', ');
+    return [nameOf(slot), placeOf(slot, placeNameOf)].filter((part) => part !== '').join(', ');
   }
 
   // The menu of an origin in the status bar: a submenu for each section
@@ -618,8 +643,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The hints of the draft as the menu of the status bar, after its
   // problems: named with their count, each entry short, the field with
-  // what it was recalculated as and what it holds.
-  const draftHints = $derived(hintsOf(draft));
+  // what it was recalculated as and what it holds. None while the user
+  // hides the differences.
+  const draftHints = $derived(settings.shown.differencesShown ? hintsOf(draft) : []);
   const hintList: DraftHints | undefined = $derived(
     draftHints.length === 0
       ? undefined
@@ -760,6 +786,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     taxLawChosen.forget();
     worksIn = undefined;
     asked = undefined;
+    redrawn.clear();
+    told = undefined;
     schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
@@ -767,10 +795,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hasProblem: (slot: DraftSlot) =>
       slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
   });
-  // A field a problem of the status bar leads to, drawn whatever the
-  // filters say until it has the focus: from then on it stays as the field
-  // being edited does.
-  let problemChosen = $state<string>();
+  // A field led to, by a problem of the status bar or by undoing, drawn
+  // whatever the filters say until it has the focus: from then on it stays
+  // as the field being edited does.
+  let fieldChosen = $state<string>();
   // The places shown: those the filters keep, and the one being edited,
   // which stays until the focus leaves it, so that typing never loses it.
   const shownSlots = $derived(
@@ -779,7 +807,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       : draft.slots.filter(
           (slot) =>
             keyOf(slot) === fieldFocused ||
-            keyOf(slot) === problemChosen ||
+            keyOf(slot) === fieldChosen ||
             keeps(slot, filter, filterContext),
         ),
   );
@@ -942,8 +970,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const PDF_LEAST = '--pdf-pane-min-width';
   const FORM_LEAST = '--form-pane-min-width';
   const SPLIT_GUTTER = '--split-gutter';
-  /** What finds the part of the window that takes the focus when a control goes. */
-  const FOCUS_TARGET = '[data-focus-target]';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
   /** What finds a dialog that is open: it has the keys to itself. */
@@ -951,13 +977,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What stands between two values of one field, where they are listed. */
   const VALUES_TOGETHER = ', ';
 
+  function originShownAt(slot: DraftSlot): boolean {
+    return slot.entries.some((entry) => originNamed(entry.origin, settings.shown.originsShown));
+  }
+
   // Where the value of a place came from, and on which pages it stands,
   // said small beside its name; nothing where it holds no value. That one is
   // missing its note below says (`missingShown`), and that a field was
   // emptied, added or removed is no origin of a value: an emptied field is
-  // kept as added, which said "added" here though nothing was.
+  // kept as added, which said "added" here though nothing was. Nor where
+  // the origins are hidden, unless a value there is always named
+  // (`originNamed`).
   function metaOf(slot: DraftSlot): string | undefined {
-    if (slot.entries.length === 0) {
+    if (!originShownAt(slot)) {
       return undefined;
     }
     const origin = originText(slot);
@@ -989,7 +1021,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return i18n.t('draft.section.invoice');
     }
     const name = i18n.groupName(step.groupIdentifier);
-    return step.index === null ? name : `${name} ${occurrenceNumber(step.index)}`;
+    return step.index === null ? name : countedName(name, step.index);
+  }
+
+  // The name of a group with the number of one of its occurrences, put
+  // together as the language shown does: where a number behind the name would
+  // read as one of its last word, it stands before it.
+  function countedName(group: string, index: number): string {
+    return i18n.t('draft.section.counted', { group, number: occurrenceNumber(index) });
+  }
+
+  // A name with the identifier of the standard behind it.
+  function identifiedName(name: string, identifier: string): string {
+    return i18n.t('draft.outline.field', { name, identifier });
   }
 
   // What is added to: the section worked in last while the draft still has
@@ -1027,6 +1071,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     );
   }
 
+  // Whether a section shown is open.
+  const anySectionOpen = $derived(
+    everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section))),
+  );
+
   /** Opens or closes every section, in the outline and the form alike. */
   function setEverySectionOpen(open: boolean): void {
     for (const section of everySection(sections ?? [])) {
@@ -1045,11 +1094,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let outlineNav = $state<HTMLElement | null>();
   // The splitter of the outline while it is drawn, which stands beside it.
   let outlineSplit = $state<{ hasFocus: () => boolean; focus: () => void } | null>();
-
-  /** Gives the focus to the part of the window that takes it when a control goes. */
-  function focusWindowPart(): void {
-    formPane?.closest<HTMLElement>(FOCUS_TARGET)?.focus();
-  }
 
   // The outline keeps or gives away the focus before it is taken from the
   // page, whatever takes it: the window too narrow, its switch or the
@@ -1079,7 +1123,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       if (now.shown) {
         outlineRefocus = { row: outlineView?.keyWithFocus(), splitter: onSplitter };
       } else {
-        focusWindowPart();
+        focusWindowPart(formPane);
       }
     });
   });
@@ -1102,7 +1146,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         if (refocus.splitter) {
           outlineSplit?.focus();
         } else if (outlineView?.focus(refocus.row) !== true) {
-          focusWindowPart();
+          focusWindowPart(formPane);
         }
       });
     });
@@ -1140,10 +1184,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ...shape,
           label: name,
           // A place without a term is named by its number alone.
-          hint:
-            target.slot.term === null
-              ? name
-              : i18n.t('draft.outline.field', { name, identifier: identifierOf(target.slot) }),
+          hint: target.slot.term === null ? name : identifiedName(name, identifierOf(target.slot)),
           found: outlineSearched ? findIn(name, outlineQuery) : undefined,
           aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
           asideSaid: i18n.t('draft.outline.problem'),
@@ -1155,6 +1196,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return {
         ...shape,
         label: title,
+        // Where its number stands before its name, a letter still finds it.
+        typedAs: section.step === undefined ? title : i18n.groupName(section.step.groupIdentifier),
         hint: title,
         found: outlineSearched ? findIn(title, outlineQuery) : undefined,
         aside: section.problems > 0 ? String(section.problems) : undefined,
@@ -1235,12 +1278,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         await add(choice.places);
         return;
       case 'discard':
-        askToDiscard(
-          target.section,
-          occurrencesAlong(target.section.path),
-          sectionTitle(target.section),
-          true,
-        );
+        askToDiscard(target.section, sectionTitle(target.section), true);
         return;
       case 'remove':
         if (target.kind === 'field') {
@@ -1255,47 +1293,78 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // What each section of the draft offers to add, its places sorted by
-  // section once for every change of the draft (`offersIn`), as every
+  // section once for every change of the draft (`addableIn`), as every
   // heading asks for its own.
-  const offers = $derived(
-    draft === undefined ? undefined : offersIn(draft.slots, draft.profile, draft.kept),
+  const addable = $derived(
+    draft === undefined ? undefined : addableIn(draft.slots, draft.profile, draft.kept),
   );
 
   // What adding offers in the group at the end of a path, the invoice itself
-  // for none: the menu "Add" for the group worked in, the menu of a row of
-  // the outline for its section. It stands under the name of the group, or
-  // under the heading given where the group is named already, as by its row.
-  function additionsAt(
-    path: readonly GroupStep[],
-    heading = titleOf(path.at(-1)),
-  ): MenuEntry<Addition>[] {
-    if (offers === undefined) {
+  // for none: the menu at the heading of its section, the menu of a row of
+  // the outline for its section. It stands under the heading given, as the
+  // group is named already, by its heading or its row.
+  function additionsAt(path: readonly GroupStep[], heading: string): MenuEntry<Addition>[] {
+    if (addable === undefined) {
       return [];
     }
-    return additionEntries(offers(path), heading, {
-      term: (identifier) => i18n.termName(identifier),
-      group: (identifier) => i18n.groupName(identifier),
-      required: (name) => i18n.t('draft.add.required', { name }),
-      further: (group) => i18n.t('draft.add.further', { group }),
-      missing: (group, index) =>
-        i18n.t('draft.add.missing', { group, number: occurrenceNumber(index) }),
-      kept: (name) => i18n.t('draft.add.kept', { name }),
-      requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
-    });
+    return additionEntries(addable.offerAt(path), heading, additionNames);
   }
 
+  // How the menus that add name what they offer, in the language shown.
+  const additionNames: HitNames = {
+    term: (identifier) => i18n.termName(identifier),
+    group: (identifier) => i18n.groupName(identifier),
+    required: (name) => i18n.t('draft.add.required', { name }),
+    further: (group) => i18n.t('draft.add.further', { group }),
+    missing: (group, index) => i18n.t('draft.add.missing', { section: countedName(group, index) }),
+    kept: (name) => i18n.t('draft.add.kept', { name }),
+    requiredKept: (name) => i18n.t('draft.add.requiredKept', { name }),
+    section: (path) => titleOf(path.at(-1)),
+    whole: (group) => i18n.t('draft.add.whole', { group }),
+    present: (name) => i18n.t('draft.add.present', { name }),
+    others: (name, count) => i18n.t('draft.add.others', { name, count }),
+    get more() {
+      return i18n.t('draft.add.more');
+    },
+    get removed() {
+      return i18n.t('draft.add.removed');
+    },
+    get workedIn() {
+      return i18n.t('draft.add.workedIn');
+    },
+  };
+
+  // The entries of "Add" in the ribbon, of the whole invoice: put together
+  // only as the menu opens, as a draft of many lines has thousands.
+  const everyAddition: Additions = {
+    entries: () =>
+      draft === undefined || addable === undefined
+        ? []
+        : areaEntries(addable, draft.kept, draft.profile, addsTo, additionNames),
+    find: (query) =>
+      addable === undefined
+        ? { entries: [], more: false }
+        : additionHits(addable, addsTo, query, additionNames),
+  };
+
   $effect.pre(() => {
-    additions = additionsAt(addsTo);
+    additions = draft === undefined ? undefined : everyAddition;
   });
 
-  // The occurrences the core says can be discarded whole, by their keys.
-  const discardable = $derived(new Set(draft?.discardable.map(occurrencesKey)));
+  // The groups the core says can be discarded whole, by their keys.
+  const discardable = $derived(new Set(draft?.discardable.map(groupKey)));
 
-  // Whether a section is an occurrence the core says can be discarded whole.
+  // The group of a section as a change names it; none for the invoice itself.
+  function groupPlaceOf(section: FormSection): GroupPlace | undefined {
+    return section.step === undefined
+      ? undefined
+      : { group: section.step.group, within: occurrencesAlong(section.path) };
+  }
+
+  // Whether a section is a group the core says can be discarded whole.
   function canDiscard(section: FormSection): boolean {
-    return (
-      section.step?.index != null && discardable.has(occurrencesKey(occurrencesAlong(section.path)))
-    );
+    const group = groupPlaceOf(section);
+    return group !== undefined && discardable.has(groupKey(group));
   }
 
   // What is asked before something is deleted from the draft, a field or an
@@ -1344,13 +1413,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!canDiscard(section)) {
       return undefined;
     }
-    const within = occurrencesAlong(section.path);
     const title = sectionTitle(section);
     return {
       label: i18n.t('draft.discard.label', { section: title }),
       hint: i18n.t('draft.discard.hint', { section: title }),
       onclick: () => {
-        askToDiscard(section, within, title);
+        askToDiscard(section, title);
       },
     };
   }
@@ -1382,30 +1450,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
-  // Asks whether an occurrence is to be deleted, and shows what goes with
-  // it. It is asked every time, also of an empty one: nothing of it was read
-  // from the PDF, so nothing brings it back.
+  // Asks whether a group is to be deleted, and shows what goes with it. It
+  // is asked every time, also of an empty one.
   //
-  // | The occurrence                           | Said                             |
+  // | The group                                | Said                             |
   // | ---------------------------------------- | -------------------------------- |
   // | only empty fields                        | that it holds nothing            |
   // | fields with values, also in groups in it | each value, the name of a        |
   // |                                          | demanded one marked              |
-  function askToDiscard(
-    section: FormSection,
-    within: readonly GroupOccurrence[],
-    title: string,
-    inOutline = false,
-  ): void {
-    if (draft === undefined) {
+  // | values read from the PDF, also one       | that these are kept, and where   |
+  // | replaced or emptied since                | they are found                   |
+  function askToDiscard(section: FormSection, title: string, inOutline = false): void {
+    const group = groupPlaceOf(section);
+    if (draft === undefined || group === undefined) {
       return;
     }
     const sentFor = draft.id;
     const steps = section.path.length;
-    const facts = draft.slots
-      .filter(
-        (slot) => slot.entries.length > 0 && pathKey(slot.path.slice(0, steps)) === section.key,
-      )
+    const inside = draft.slots.filter((slot) => pathKey(slot.path.slice(0, steps)) === section.key);
+    const facts = inside
+      .filter((slot) => slot.entries.length > 0)
       .map((slot) => {
         const name = nameOf(slot);
         return factOf(slot, demanded(slot) ? i18n.t('draft.add.required', { name }) : name);
@@ -1414,14 +1478,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
       notes: [
-        {
-          text: i18n.t(facts.length === 0 ? 'draft.discard.empty' : 'draft.discard.text'),
-          warns: false,
-        },
-      ],
+        ...(inside.some((slot) => slot.settable && keepsRead(slot))
+          ? ['draft.discard.kept' as const]
+          : []),
+        facts.length === 0 ? ('draft.discard.empty' as const) : ('draft.discard.text' as const),
+      ].map((key) => ({ text: i18n.t(key), warns: false })),
       facts,
       key: WHOLE_DRAFT,
-      send: () => discardDraftOccurrence(sentFor, within),
+      send: () => discardDraftGroup(sentFor, group),
       inOutline,
     };
   }
@@ -1488,7 +1552,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     if (!focusFieldAt(formPane, place)) {
-      focusWindowPart();
+      focusWindowPart(formPane);
     }
   }
 
@@ -1513,30 +1577,201 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /**
-   * Adds the places of an entry of `additions` to the draft, in turn, and
-   * shows the field of the first with the focus in it (`reveal`).
-   *
-   * | While the places are added                | Done                              |
-   * | ----------------------------------------- | --------------------------------- |
-   * | the draft stays the one shown             | every place, then the focus       |
-   * | the draft is closed                       | no further place: the entry was   |
-   * |                                           | chosen for the draft before       |
+   * Adds the places of an entry of `additions` to the draft as one change,
+   * and shows the field of the first with the focus in it (`reveal`), unless
+   * the draft was closed meanwhile. A field that is there already is only
+   * shown: nothing changes, and nothing is to be undone.
    */
   export async function add(places: Addition): Promise<void> {
     const addedTo = shown?.draft.id;
-    for (const place of places) {
-      if (addedTo === undefined || shown?.draft.id !== addedTo) {
-        return;
-      }
-      await change(placeKey(place.term, place.within), () =>
-        addDraftPlace({ draft: addedTo, term: place.term, within: place.within }),
-      );
-    }
     const [first] = places;
-    if (first === undefined || shown?.draft.id !== addedTo) {
+    if (first === undefined) {
       return;
     }
-    await reveal(placeKey(first.term, first.within));
+    const key = placeKey(first.term, first.within);
+    if (draft?.slots.some((slot) => keyOf(slot) === key) === true) {
+      await showField(key);
+      return;
+    }
+    await change(key, (draftId) =>
+      addDraftPlaces(
+        draftId,
+        places.map((place) => ({ number: place.term, within: [...place.within] })),
+      ),
+    );
+    if (shown?.draft.id === addedTo) {
+      await reveal(key);
+    }
+  }
+
+  /**
+   * Undoes a change of the draft and leads to what it concerned: the one
+   * named, with those resting on it, or the last one.
+   */
+  export function undo(step?: number): Promise<void> {
+    return goInHistory('undo', step === undefined ? [] : [step]);
+  }
+
+  /** Does a change undone again and leads to what it concerns: the one named, or the last. */
+  export function redo(step?: number): Promise<void> {
+    return goInHistory('redo', step === undefined ? [] : [step]);
+  }
+
+  // What going back or on in the history sends, what it then says, and the
+  // way that takes it back.
+  const HISTORY = {
+    undo: { send: undoDraftChange, said: 'draft.undone', back: 'redo' },
+    redo: { send: redoDraftChange, said: 'draft.redone', back: 'undo' },
+  } as const;
+
+  // What was just undone or done again, as the window tells it for a moment;
+  // none once another draft took the place of this one.
+  let told:
+    | { readonly message: ToastMessage; readonly step: number; readonly back: HistoryWay }
+    | undefined;
+
+  // The notice goes as soon as the draft no longer has the change where its
+  // button would take it back, as after a new change.
+  $effect(() => {
+    const now = draft;
+    if (told !== undefined && now?.[told.back].some((each) => each.id === told?.step) !== true) {
+      toast.dismiss(told.message);
+      told = undefined;
+    }
+  });
+
+  // Goes one step back or on in the history of the draft, says what was
+  // undone or done again, and brings it into view: a change out of sight
+  // would go unnoticed. Which change it was the core says: earlier changes
+  // may still be on their way when it is asked, so that what the draft shown
+  // names next may be another one by then, or none.
+  //
+  // Those chosen go together, as one answer of the core: the notice takes
+  // back all that went by naming it, as others may have been made since.
+  // Where another tab or the start page covers the draft by the time of the
+  // answer, it is only said: neither the notice nor the focus belongs there.
+  //
+  // | The change concerns                         | Shown                          |
+  // | ------------------------------------------- | ------------------------------ |
+  // | a field the form has now                    | the field, the focus in it,    |
+  // |                                             | also where a filter hides it   |
+  // | a field that went with it                   | the one now at its place       |
+  // | an occurrence that is there again           | its section, the focus on its  |
+  // |                                             | heading                        |
+  // | an occurrence that went again               | the section around it          |
+  // | the standard or the tax law                 | the ribbon shows the choice    |
+  async function goInHistory(
+    way: HistoryWay,
+    chosen: readonly number[],
+    notifies = true,
+  ): Promise<void> {
+    const { send, said, back } = HISTORY[way];
+    let moved: MovedView | undefined;
+    let fieldsBefore: readonly string[] = [];
+    const took = await change(WHOLE_DRAFT, async (draftId) => {
+      const outcome = await send(draftId, chosen);
+      moved = outcome.kind === 'changed' ? outcome.moved : undefined;
+      fieldsBefore = fieldMarks(formPane);
+      return outcome;
+    });
+    if (!took || moved === undefined) {
+      return;
+    }
+    const { step, places } = moved;
+    forgetTyping(places.map((place) => placeKey(place.number, place.within)));
+    const position =
+      step.place === null
+        ? -1
+        : fieldsBefore.indexOf(placeKey(step.place.number, step.place.within));
+    const text = i18n.t(said, { step: withOthers(stepName(step), step.with.length, say) });
+    if (covered) {
+      announce(text);
+      return;
+    }
+    if (notifies) {
+      const message: ToastMessage = {
+        text,
+        action: {
+          label: i18n.t(back === 'undo' ? 'app.undo' : 'app.redo'),
+          icon: APP_ACTIONS[back].button?.icon,
+          run: () => {
+            // No further notice then: whoever used it has decided, and one
+            // offering the opposite each time would never end.
+            void goInHistory(back, [step.id, ...step.with], false);
+          },
+        },
+      };
+      told = { message, step: step.id, back };
+      toast.tell(message);
+    } else {
+      announce(text);
+    }
+    if (step.place !== null) {
+      const there = await showField(placeKey(step.place.number, step.place.within));
+      if (!there && !focusFieldAt(formPane, position)) {
+        focusWindowPart(formPane);
+      }
+      return;
+    }
+    const section = sectionAlong(step.path);
+    if (section !== undefined && !(await showSection(section))) {
+      filter = NO_FILTER;
+      await tick();
+      await showSection(section);
+    }
+  }
+
+  // How often the typing in the field of a place was dropped, by its key: the
+  // field is drawn anew then, from the value of the core.
+  const redrawn = new SvelteMap<string, number>();
+
+  // Drops what is typed at places and not taken, with what was said of it, and
+  // a scheme chosen there and not sent: it was meant for a value that is
+  // another one now, and left standing would hide it.
+  function forgetTyping(keys: readonly string[]): void {
+    for (const key of keys) {
+      schemesChosen.delete(key);
+      redrawn.set(key, (redrawn.get(key) ?? 0) + 1);
+      if (shown !== undefined) {
+        shown = withoutProblem(shown, key);
+      }
+    }
+  }
+
+  // The section a change leads to: that of its innermost group the form has
+  // now; none for a change of the whole draft.
+  function sectionAlong(path: readonly GroupStep[]): FormSection | undefined {
+    const all = everySection(formSections(draft?.slots ?? []));
+    for (let length = path.length; length > 0; length -= 1) {
+      const key = pathKey(path.slice(0, length));
+      const found = all.find((section) => section.key === key);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return path.length === 0 ? undefined : all[0];
+  }
+
+  // A change as the list of the ribbon names it, its value as its field
+  // shows one.
+  function stepEntry(step: StepView): StepEntry {
+    const form = fieldForm(step.term?.dataType, i18n.notation, i18n.notationChosen);
+    return {
+      id: step.id,
+      name: stepName(step),
+      value: step.value === null ? undefined : form.show(step.value),
+      takes: step.with,
+    };
+  }
+
+  // A change of the draft by name, in the language shown.
+  function stepName(step: StepView): string {
+    return i18n.t(STEP_KEYS[step.kind], {
+      name: stepSubject(step, {
+        term: (identifier) => i18n.termName(identifier),
+        section: (each) => titleOf(each),
+      }),
+    });
   }
 
   // What the group of a section means and what it demands under the profile
@@ -1578,19 +1813,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
             text: messageText(conversionMessage(draft)),
             problems: problemLists,
             hints: hintList,
-            origins: originCounts(draft).map(({ origin, count }) => ({
-              origin,
-              text: i18n.t('draft.originCount', {
-                count,
-                origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
-              }),
-              entries: originEntries(draft, origin),
-            })),
+            origins: originCounts(draft)
+              .filter(({ origin }) => originNamed(origin, settings.shown.originsShown))
+              .map(({ origin, count }) => ({
+                origin,
+                text: i18n.t('draft.originCount', {
+                  count,
+                  origin: i18n.t(ORIGIN_COUNT_KEYS[origin]),
+                }),
+                entries: originEntries(draft, origin),
+              })),
             missing: countByTone(draftProblems).lacking,
             errors: countByTone(draftProblems).wrong,
             lawNotice: lawNotice(draft),
             lawToMend: lawToMend(draft.taxLaw),
             conversion: draft.conversion,
+            history: { undo: draft.undo.map(stepEntry), redo: draft.redo.map(stepEntry) },
           };
   });
 
@@ -1631,10 +1869,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    */
   export async function showProblem(target: ProblemTarget): Promise<void> {
     if (target.kind === 'field') {
-      problemChosen = target.key;
-      await tick();
-      await reveal(target.key);
-      problemChosen = undefined;
+      await showField(target.key);
       return;
     }
     const problem = draft?.groupProblems[target.index];
@@ -1647,6 +1882,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
       await tick();
       await showSection(section);
     }
+  }
+
+  // Shows a field with the focus in it, also where a filter hides it.
+  // Returns whether the draft shows such a field.
+  async function showField(key: string): Promise<boolean> {
+    fieldChosen = key;
+    await tick();
+    const found = await reveal(key);
+    fieldChosen = undefined;
+    return found;
   }
 
   // The section a problem of a group stands at.
@@ -1993,17 +2238,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // | The place                    | Choosing a scheme                        |
   // | ---------------------------- | ---------------------------------------- |
-  // | holds one value              | sends it at once with that value; kept   |
-  // |                              | nowhere else                             |
-  // | holds none, or several       | kept for the first value typed           |
+  // | holds one value, or several  | sends it at once with that value; kept   |
+  // | that say the same            | nowhere else                             |
+  // | holds none, or several that  | kept for the first value typed           |
+  // | differ                       |                                          |
   // | "Choose scheme" chosen       | as above, without a scheme               |
   function chooseScheme(slot: DraftSlot, code: string): void {
     const scheme: EntryScheme | null = code === '' ? null : { identifier: code, version: null };
     const key = keyOf(slot);
-    const [only, ...others] = slot.entries;
-    if (only !== undefined && others.length === 0) {
+    const text = commonText(slot);
+    if (text !== undefined) {
       schemesChosen.delete(key);
-      void changeAt(slot, (place) => setDraftValue(place, only.text, scheme));
+      void changeAt(slot, (place) => setDraftValue(place, text, scheme));
     } else if (scheme === null) {
       schemesChosen.delete(key);
     } else {
@@ -2043,11 +2289,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return shown;
   }
 
-  // The name of a group in the language shown. A function, not a constant:
+  // An occurrence of a group with its identifier. A function, not a constant:
   // the status of the draft it was opened with is described before this
   // line runs.
-  function groupNameOf(identifier: string): string {
-    return i18n.groupName(identifier);
+  function placeNameOf(identifier: string, index: number): string {
+    return identifiedName(countedName(i18n.groupName(identifier), index), identifier);
   }
 
   function messageText(message: Message): string {
@@ -2100,7 +2346,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function termOf(slot: DraftSlot): string {
     const identifier = slot.term === null ? String(slot.number) : slot.term.identifier;
     const name = slot.term === null ? '' : i18n.termName(slot.term.identifier);
-    return [identifier, name, placeOf(slot, groupNameOf)].filter((part) => part !== '').join(' ');
+    const field = [identifier, name].filter((part) => part !== '').join(' ');
+    return [field, placeOf(slot, placeNameOf)].filter((part) => part !== '').join(', ');
   }
 
   // What a place means, short, as its hint says it: the description of its
@@ -2209,24 +2456,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | missing one nothing asks for          | no      |
   function missingShown(slot: DraftSlot): boolean {
     return slot.problems.some(isMissingValue);
-  }
-
-  // The tone of what a field says of its value, which its frame takes: a
-  // wrong value before a missing one, as it weighs more; none for a sound
-  // value.
-  //
-  // | The field                        | Tone    |
-  // | -------------------------------- | ------- |
-  // | sound                            | none    |
-  // | missing its value                | warning |
-  // | holding a wrong value            | danger  |
-  // | a wrong value and a missing one  | danger  |
-  function fieldTone(slot: DraftSlot): 'warning' | 'danger' | undefined {
-    const tones = [
-      ...(missingShown(slot) ? (['warning'] as const) : []),
-      ...fieldProblems(slot).map(problemTone),
-    ];
-    return tones.includes('danger') ? 'danger' : tones[0];
   }
 
   // What the provisions of tax law ask for at a field, as its help says it:
@@ -2364,9 +2593,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the occurrences the conversion names end with the first one of the group
   // that is missing, so the group is named with its number.
   function groupNameAt(problem: GroupProblem): string {
-    const place = placeOf(problem, groupNameOf);
+    const place = placeOf(problem, placeNameOf);
     return place === ''
-      ? `${problem.groupIdentifier} ${i18n.groupName(problem.groupIdentifier)}`
+      ? identifiedName(i18n.groupName(problem.groupIdentifier), problem.groupIdentifier)
       : place;
   }
 
@@ -2412,6 +2641,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           value={schemeFor(slot)?.identifier ?? ''}
           options={schemes}
           disabled={!slot.settable}
+          problem={schemeTone(slot, schemeFor(slot))}
           hint={i18n.t('draft.scheme.hint')}
           onchange={(code: string) => {
             chooseScheme(slot, code);
@@ -2425,7 +2655,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 {#snippet textControl(slot: DraftSlot, id: string)}
-  {#key notationKey}
+  {#key `${notationKey} ${String(redrawn.get(keyOf(slot)) ?? 0)}`}
     <TextField
       {say}
       {id}
@@ -2443,7 +2673,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       suggestions={suggestionsFor(slot)}
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
-      problem={fieldTone(slot)}
+      problem={valueTone(slot)}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
@@ -2460,9 +2690,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <!-- Each kind of problem stands once at a place. -->
   <!-- The provisions of the tax law that ask for the value stand in one note
        that says once that it is missing: that is not said again, whether
-       the law or the profile asks for it as well. -->
+       the law or the profile asks for it as well. It is read aloud alone:
+       the frame and the asterisk of the field show it. -->
   {#if missingShown(slot)}
-    <Note tone={problemTone('missing')}>{i18n.t('draft.problemKind.missing')}</Note>
+    <Note tone={problemTone('missing')} heard>{i18n.t('draft.problemKind.missing')}</Note>
   {/if}
   {#each fieldProblems(slot) as problem (problem)}
     <Note tone={problemTone(problem)}>{i18n.t(PROBLEM_KEYS[problem])}</Note>
@@ -2478,10 +2709,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </Note>
   {/if}
   <!-- An amount that differs from what its parts make, after the problems:
-       it never stands in the way. -->
-  {#each slot.hints as hint, index (index)}
-    <Note tone="notice">{hintText(hint, hintWords)}</Note>
-  {/each}
+       it never stands in the way, and the user may hide it. -->
+  {#if settings.shown.differencesShown}
+    {#each slot.hints as hint, index (index)}
+      <Note tone="notice">{hintText(hint, hintWords)}</Note>
+    {/each}
+  {/if}
   {#if changeProblem !== undefined}
     <Note tone="danger" role="alert">{messageText(changeProblem)}</Note>
   {/if}
@@ -2514,8 +2747,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
     mark={keyOf(slot)}
     meta={metaOf(slot)}
-    origin={valueOriginOf(slot)}
+    origin={originShownAt(slot) ? valueOriginOf(slot) : undefined}
     required={slot.requirement === 'required'}
+    lacking={missingShown(slot)}
     help={helpOf(slot)}
     onpoint={() => {
       pointedKey = keyOf(slot);
@@ -2562,7 +2796,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
        the rules or the address demand it, is never deleted: it is emptied in
        the field itself. -->
   <div class="draft__actions">
-    {#if restorable(slot)}
+    {#if wasRead(slot)}
       <Button
         icon={RotateCcw}
         hint={i18n.t('draft.hint.restore')}
@@ -2639,37 +2873,57 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {/if}
       </div>
     {/snippet}
+    {#snippet sectionTools()}
+      <SectionTools
+        anyShown={(sections ?? []).length > 0}
+        anyOpen={anySectionOpen}
+        onfold={setEverySectionOpen}
+        problems={filter.problems}
+        onproblems={() => {
+          chooseFilter('problems');
+        }}
+      />
+    {/snippet}
     {#snippet formColumn()}
-      <!-- The row of the filters stays above the fields while they scroll. -->
+      <!-- The row above the fields stays while they scroll: what opens and
+           closes their sections, then what narrows them, the filter for
+           problems by itself as the one used most, then what the filters
+           leave. The first two stand above the outline as well, and here
+           for while it is hidden. -->
       <div class="draft__form-column">
         {#if draft.slots.length > 0}
           <div class="draft__filters">
-            <Menu
-              bind:this={filterMenu}
-              label={i18n.t('draft.filter.button')}
-              hint={filterHint}
-              icon={Funnel}
-              compact
-              opens="start"
-              badge={filtersInForce(acting)}
-              entries={filterEntries}
-              onchoose={chooseFilter}
-            />
+            <div class="draft__tools">
+              {@render sectionTools()}
+              <Menu
+                bind:this={filterMenu}
+                label={i18n.t('draft.filter.button')}
+                hint={filterHint}
+                icon={Funnel}
+                compact
+                opens="start"
+                badge={filtersInForce(acting)}
+                entries={filterEntries}
+                onchoose={chooseFilter}
+              />
+            </div>
             <!-- Says how many fields the filters leave, once they change. -->
-            <Note role="status">
-              {filtersInForce(acting) === 0
-                ? ''
-                : i18n.t('draft.filter.shown', {
-                    shown: shownSlots.length,
-                    all: draft.slots.length,
-                  })}
-            </Note>
+            <div class="draft__shown one-line">
+              <Note role="status" inline>
+                {filtersInForce(acting) === 0
+                  ? ''
+                  : i18n.t('draft.filter.shown', {
+                      shown: shownSlots.length,
+                      all: draft.slots.length,
+                    })}
+              </Note>
+            </div>
             <!-- What the asterisk after the name of a field says, once, at the
                  end of the row above the form: it stays in view while the
                  fields scroll, and takes no line of its own. -->
             {#if anyRequired}
               <span class="draft__legend">
-                <Note>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+                <Note inline>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
               </span>
             {/if}
           </div>
@@ -2752,12 +3006,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           found={outlineSearched
             ? outlineTree.filter((row) => outlineMatches(row.id)).length
             : undefined}
-          problems={filter.problems}
-          onproblems={() => {
-            chooseFilter('problems');
-          }}
-          anyOpen={everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section)))}
-          onfold={setEverySectionOpen}
+          tools={sectionTools}
           ondown={() => {
             outlineView?.focus();
           }}
@@ -2766,7 +3015,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <Tree
             bind:this={outlineView}
             label={i18n.t('draft.outline')}
-            onleave={focusWindowPart}
+            onleave={() => {
+              focusWindowPart(formPane);
+            }}
             rows={outlineTree}
             selected={outlineAt}
             shown={outlineAt}
@@ -3006,7 +3257,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The rows above the fields take the whole width of the form, so that a
-     text appearing beside the filter button does not move it. */
+     text appearing beside the buttons does not move them. */
   .draft__filters {
     display: flex;
     align-items: center;
@@ -3015,12 +3266,37 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding-inline: var(--form-inset);
   }
 
-  /* The legend of the asterisk keeps to the end of the row of the filters,
-     on one line, as the row keeps the height of the heads beside it. */
-  .draft__legend {
+  .draft__tools {
+    display: flex;
     flex: none;
-    margin-left: auto;
+    gap: var(--icon-button-gap);
+  }
+
+  /* The texts of the row stay on one line, as the row keeps the height of the
+     heads beside it, and give way before its buttons do: first the legend of
+     the asterisk, then what the filters leave, cut with "…". */
+  .draft__shown {
+    min-width: 0;
+  }
+
+  /* The legend has the room left, at the end of the row, and is seen whole or
+     not at all: where it does not fit beside the empty start of its line, it
+     goes to a second line, which is not seen. */
+  .draft__legend {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+    height: 1lh;
+    overflow: hidden;
     white-space: nowrap;
+  }
+
+  .draft__legend::before {
+    width: 0;
+    height: 1lh;
+    content: '';
   }
 
   .draft__hidden {

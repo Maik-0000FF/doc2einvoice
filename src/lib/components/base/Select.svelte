@@ -64,6 +64,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value,
     options,
     disabled = false,
+    problem,
     hint,
     onchange,
   }: {
@@ -74,6 +75,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     value: Value;
     options: readonly { value: Value; label: string; short?: string | undefined }[];
     disabled?: boolean;
+    /**
+     * How the choice is wrong or missing, as its owner says beside it: its
+     * frame shows it in the colour of that tone (states.css), and assistive
+     * technology hears that it is invalid. None for a sound choice.
+     */
+    problem?: 'warning' | 'danger' | undefined;
     /** What the choice decides, shown as a hint on hover and focus. */
     hint?: string;
     onchange: (value: Value) => void;
@@ -221,6 +228,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       aria-haspopup="listbox"
       aria-expanded={open}
       aria-controls="{id}-options"
+      aria-invalid={problem === undefined ? undefined : true}
+      data-problem={problem}
       value={shownValue}
       {disabled}
       onclick={() => {

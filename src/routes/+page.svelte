@@ -43,6 +43,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from '#lib/components/base/Menu.svelte';
   import { ORIGIN_MARKS } from '#lib/components/base/origin.ts';
   import StatusBar from '#lib/components/base/StatusBar.svelte';
+  import { toast } from '#lib/components/base/toast.svelte.ts';
+  import ToastHost from '#lib/components/base/ToastHost.svelte';
   import { type DraftStatus, type ProblemTarget, statusTone } from '#lib/draft/problems.ts';
   import {
     draftRefusalMessage,
@@ -63,7 +65,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import InvoiceDraft from '#lib/components/InvoiceDraft.svelte';
   import StartPage from '#lib/components/StartPage.svelte';
   import SettingsDialog from '#lib/components/SettingsDialog.svelte';
-  import type { Addition } from '#lib/draft/additions.ts';
+  import type { Addition, Additions } from '#lib/draft/additions.ts';
+  import type { HistoryWay } from '#lib/draft/steps.ts';
   import { announce } from '#lib/components/base/announce.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { together, type MessageKey } from '#lib/i18n/translate.ts';
@@ -121,6 +124,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What a draft open in a tab does, as the window asks it.
   interface DraftActions {
     togglePdf: () => void;
+    undo: (step?: number) => Promise<void>;
+    redo: (step?: number) => Promise<void>;
     chooseStandard: (profile: ProfileKind) => void;
     chooseTaxLaw: (choice: TaxLawChoiceView) => void;
     showProblem: (target: ProblemTarget) => Promise<void>;
@@ -145,7 +150,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     unsaved: boolean;
     standard: ProfileKind | undefined;
     status: DraftStatus | undefined;
-    additions: readonly MenuEntry<Addition>[];
+    additions: Additions | undefined;
     taxLaw: TaxLawMenu | undefined;
   }
 
@@ -336,7 +341,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           unsaved: false,
           standard: undefined,
           status: undefined,
-          additions: [],
+          additions: undefined,
           taxLaw: undefined,
         });
         return;
@@ -446,6 +451,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
+  /** The button that undoes or does again: usable while there is a change to. */
+  function historyState(way: HistoryWay): AppActionState {
+    const steps = activeDraft?.status?.history[way] ?? [];
+    return { available: draftShowing && !startShown && steps.length > 0, running: false };
+  }
+
   /** The button of a standard: on where the draft shown is written to it. */
   function standardState(profile: ProfileKind): AppActionState {
     return {
@@ -467,6 +478,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     // A draft is saved where it is seen; a check holds nothing to save.
     save: { available: draftShowing && !startShown, running: false },
     saveAs: { available: draftShowing && !startShown, running: false },
+    undo: historyState('undo'),
+    redo: historyState('redo'),
     // Every draft open is saved, whichever tab is shown, the start page too.
     saveAll: {
       available: tabs.list.some((tab) => tab.kind === 'draft'),
@@ -497,6 +510,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           ? undefined
           : 'app.outlineNoRoom',
     },
+    origins: viewSwitchState('origins'),
+    differences: viewSwitchState('differences'),
     // The standard is chosen for the draft shown.
     standardEn16931: standardState('en16931'),
     standardXRechnung: standardState('xrechnung'),
@@ -765,6 +780,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   });
 
+  // What is told for a moment goes with what it lies over: its button would
+  // change a draft out of sight, behind another tab or the start page.
+  let toldOver: number | undefined;
+  $effect(() => {
+    const over = startShown ? undefined : active?.id;
+    if (over !== toldOver) {
+      toldOver = over;
+      toast.dismiss();
+    }
+  });
+
+  const toAdd = (places: Addition): RibbonChoice => ({ menu: 'add', places });
+
   // What the menus of the ribbon list: those of the draft shown, nothing
   // while none is, or while the start page stands over it.
   const ribbonMenus: RibbonMenus = $derived.by(() => {
@@ -772,10 +800,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (shown === undefined) {
       return NO_RIBBON_MENUS;
     }
+    const { additions } = shown;
     return {
-      add: {
-        entries: mapEntries(shown.additions, (places): RibbonChoice => ({ menu: 'add', places })),
-      },
+      add:
+        additions === undefined
+          ? NO_RIBBON_MENUS.add
+          : {
+              entries: () => mapEntries(additions.entries(), toAdd),
+              find: (query) => {
+                const { entries, more } = additions.find(query);
+                return { entries: mapEntries(entries, toAdd), more };
+              },
+            },
       taxLaw: {
         label: shown.taxLaw?.label,
         on: shown.taxLaw?.on,
@@ -844,6 +880,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           closeTab(active.id);
         }
         return;
+      case 'undo':
+        void shownDraft()?.undo();
+        return;
+      case 'redo':
+        void shownDraft()?.redo();
+        return;
       case 'standardEn16931':
         shownDraft()?.chooseStandard('en16931');
         return;
@@ -854,6 +896,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'markFill':
       case 'markFrame':
       case 'outline':
+      case 'origins':
+      case 'differences':
         keepSetting(viewSwitchChange(action, settings.shown));
         return;
       case 'settings':
@@ -885,6 +929,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onrecent={openRecent}
       menus={ribbonMenus}
       onmenu={chooseInRibbon}
+      history={barStatus?.history}
+      onhistory={(way: HistoryWay, step: number) => {
+        void shownDraft()?.[way](step);
+      }}
       documents={tabs.list.map((tab) => ({
         key: tab.id,
         name: tab.openName ?? '',
@@ -899,68 +947,78 @@ SPDX-License-Identifier: GPL-3.0-or-later
         tabs = moved(tabs, key, place);
       }}
     />
-    {#if startShown}
-      <StartPage
-        {states}
-        onaction={act}
-        recent={recentList}
-        error={startError ?? openError}
-        back={workspaceOpen ? openName : undefined}
-        onback={() => {
-          startAsked = false;
-        }}
+    <div class="window__work">
+      {#if startShown}
+        <StartPage
+          {states}
+          onaction={act}
+          recent={recentList}
+          error={startError ?? openError}
+          back={workspaceOpen ? openName : undefined}
+          onback={() => {
+            startAsked = false;
+          }}
+        />
+      {/if}
+      <!-- The tabs stay loaded under the start page and behind each other, so
+           that each looks as it was left when it is shown again; while nothing
+           is open, only the notes stand below. -->
+      <main
+        class="shell"
+        {@attach scrollArea('y')}
+        class:shell--notes={startShown}
+        class:shell--hidden={startShown && workspaceOpen}
+        tabindex="-1"
+        data-focus-target
+        bind:this={workspace}
+      >
+        {#if closeFailure !== undefined}
+          <Note tone="danger" size="body" role="alert">
+            {i18n.t('app.quitFailed', { detail: closeFailure })}
+          </Note>
+        {/if}
+        {#if openError !== undefined && !startShown}
+          <Note tone="danger" size="body" long role="alert">{openError}</Note>
+        {/if}
+        <div class="tabs">
+          {#each tabs.list as tab (tab.id)}
+            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+              {#if tab.kind === 'draft'}
+                <InvoiceDraft
+                  bind:this={draftParts[tab.id]}
+                  initial={tab.initial}
+                  bind:pdfShown={tab.pdfShown}
+                  bind:outlineRoom={tab.outlineRoom}
+                  bind:showing={tab.showing}
+                  bind:openName={tab.openName}
+                  bind:unsaved={tab.unsaved}
+                  bind:standard={tab.standard}
+                  bind:status={tab.status}
+                  bind:additions={tab.additions}
+                  bind:taxLaw={tab.taxLaw}
+                  covered={startShown || tab.id !== tabs.active}
+                />
+              {:else}
+                <InvoiceCheck
+                  bind:this={checkParts[tab.id]}
+                  id={tab.id}
+                  initial={tab.initial}
+                  bind:openName={tab.openName}
+                />
+              {/if}
+            </TabPanel>
+          {/each}
+        </div>
+      </main>
+      <!-- What is told for a moment lies over the work, between the ribbon and
+           the status bar; it covers that part without taking any room. -->
+      <ToastHost
+        {say}
+        visible={settings.shown.notificationsShown}
+        place={settings.shown.notificationPlace}
+        seconds={settings.shown.notificationSeconds}
       />
-    {/if}
-    <!-- The tabs stay loaded under the start page and behind each other, so
-         that each looks as it was left when it is shown again; while nothing
-         is open, only the notes stand below. -->
-    <main
-      class="shell"
-      {@attach scrollArea('y')}
-      class:shell--notes={startShown}
-      class:shell--hidden={startShown && workspaceOpen}
-      tabindex="-1"
-      data-focus-target
-      bind:this={workspace}
-    >
-      {#if closeFailure !== undefined}
-        <Note tone="danger" size="body" role="alert">
-          {i18n.t('app.quitFailed', { detail: closeFailure })}
-        </Note>
-      {/if}
-      {#if openError !== undefined && !startShown}
-        <Note tone="danger" size="body" long role="alert">{openError}</Note>
-      {/if}
-      <div class="tabs">
-        {#each tabs.list as tab (tab.id)}
-          <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
-            {#if tab.kind === 'draft'}
-              <InvoiceDraft
-                bind:this={draftParts[tab.id]}
-                initial={tab.initial}
-                bind:pdfShown={tab.pdfShown}
-                bind:outlineRoom={tab.outlineRoom}
-                bind:showing={tab.showing}
-                bind:openName={tab.openName}
-                bind:unsaved={tab.unsaved}
-                bind:standard={tab.standard}
-                bind:status={tab.status}
-                bind:additions={tab.additions}
-                bind:taxLaw={tab.taxLaw}
-                covered={startShown || tab.id !== tabs.active}
-              />
-            {:else}
-              <InvoiceCheck
-                bind:this={checkParts[tab.id]}
-                id={tab.id}
-                initial={tab.initial}
-                bind:openName={tab.openName}
-              />
-            {/if}
-          </TabPanel>
-        {/each}
-      </div>
-    </main>
+    </div>
     <!-- The state of the draft seen: its problems as a menu for each source,
          the standard and tax law, that leads to each, or, where there are
          none, what becomes of it; then what is to say of the tax law. -->
@@ -1088,7 +1146,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--space-lg);
   }
 
-  .window > .shell {
+  /* Between the ribbon and the status bar: the start page, the work, and what
+     is told over them. */
+  .window__work {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .window__work > .shell {
     flex: 1;
     min-height: 0;
   }
@@ -1105,14 +1173,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* Below the start page the work holds only its notes, if any. */
-  .window > .shell--notes {
+  .window__work > .shell--notes {
     flex: none;
     padding-block: 0;
   }
 
   /* Under the start page, the work that is open is kept, but not shown. It
      stands after the rules above, and is as specific, so that it wins. */
-  .window > .shell--hidden {
+  .window__work > .shell--hidden {
     display: none;
   }
 </style>

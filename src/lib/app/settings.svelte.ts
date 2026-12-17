@@ -35,6 +35,12 @@ export const SETTINGS_LEAST = {
   height: ranges.settingsLeastHeight,
 } as const;
 
+/** The least and the most seconds a notification stands that goes by itself. */
+export const NOTIFICATION_SECONDS = {
+  least: ranges.notificationLeastSeconds,
+  most: ranges.notificationMostSeconds,
+} as const;
+
 let kept = $state<Settings>(DEFAULT_SETTINGS);
 // Counts what was asked of the core to keep. Every answer says what the core
 // keeps now, and is taken as kept; only the answer to the latest is shown as

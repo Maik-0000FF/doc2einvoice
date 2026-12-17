@@ -10,6 +10,8 @@ import {
   type MenuEntry,
   type MenuItemInfo,
   type MenuOutcome,
+  type MenuSearchOutcome,
+  menuSearchKey,
   menuKey,
   rowsOf,
 } from './menu.ts';
@@ -83,7 +85,13 @@ describe('menuKey', () => {
     ['right on an entry stays', press('ArrowRight'), open(2), { kind: 'stay' }],
     ['left in a submenu goes back', press('ArrowLeft'), inside(0), { kind: 'back' }],
     ['Escape in a submenu goes back', press('Escape'), inside(0), { kind: 'back' }],
-    ['right in a submenu stays', press('ArrowRight'), inside(0), { kind: 'stay' }],
+    [
+      'right in a submenu opens one of its own',
+      press('ArrowRight'),
+      inside(0),
+      { kind: 'open', at: 0 },
+    ],
+    ['right on an entry of a submenu stays', press('ArrowRight'), inside(2), { kind: 'stay' }],
     ['Tab in a submenu closes', press('Tab'), inside(0), { kind: 'close', back: false }],
     ['down in a submenu goes on', press('ArrowDown'), inside(0), { kind: 'focus', at: 1 }],
   ])('%s', (_name, pressed, state, outcome) => {
@@ -92,6 +100,32 @@ describe('menuKey', () => {
 
   it('does nothing in a menu without entries', () => {
     expect(menuKey(press('Enter'), CLOSED, [])).toEqual({ kind: 'none' });
+  });
+});
+
+// The table of menuSearchKey, row by row.
+describe('menuSearchKey', () => {
+  const empty = { at: -1, searching: false };
+  const found = (at: number) => ({ at, searching: true });
+
+  it.each<[string, KeyPress, { at: number; searching: boolean }, number, MenuSearchOutcome]>([
+    ['down, empty', press('ArrowDown'), empty, 3, { kind: 'focus', at: 0 }],
+    ['up, empty', press('ArrowUp'), empty, 3, { kind: 'focus', at: 2 }],
+    ['Enter, empty', press('Enter'), empty, 3, { kind: 'none' }],
+    ['Escape', press('Escape'), empty, 3, { kind: 'close', back: true }],
+    ['Tab', press('Tab'), found(1), 3, { kind: 'close', back: false }],
+    ['down, with text', press('ArrowDown'), found(0), 3, { kind: 'focus', at: 1 }],
+    ['down from the last', press('ArrowDown'), found(2), 3, { kind: 'focus', at: 0 }],
+    ['up, with text', press('ArrowUp'), found(2), 3, { kind: 'focus', at: 1 }],
+    ['up from the first', press('ArrowUp'), found(0), 3, { kind: 'focus', at: 2 }],
+    ['Enter, with text', press('Enter'), found(1), 3, { kind: 'choose', at: 1 }],
+    ['a letter', press('a'), found(1), 3, { kind: 'none' }],
+    ['right', press('ArrowRight'), found(1), 3, { kind: 'none' }],
+    ['down, nothing found', press('ArrowDown'), found(-1), 0, { kind: 'none' }],
+    ['Enter, nothing found', press('Enter'), found(-1), 0, { kind: 'none' }],
+    ['Ctrl and a', press('a', 'ctrlKey'), found(1), 3, { kind: 'none' }],
+  ])('%s', (_name, pressed, state, count, outcome) => {
+    expect(menuSearchKey(pressed, state, count)).toEqual(outcome);
   });
 });
 

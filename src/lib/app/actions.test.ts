@@ -50,9 +50,13 @@ const ALL_READY: AppActionStates = {
   markFill: READY,
   markFrame: READY,
   outline: READY,
+  origins: READY,
+  differences: READY,
   close: READY,
   nextTab: READY,
   previousTab: READY,
+  undo: READY,
+  redo: READY,
   standardEn16931: READY,
   standardXRechnung: READY,
   settings: READY,
@@ -163,6 +167,8 @@ describe('the switches of the view', () => {
   const framed = { ...DEFAULT_SETTINGS, markFillShown: false, markFrameShown: true };
   const outlined = { ...DEFAULT_SETTINGS, outlineShown: true };
   const plain = { ...DEFAULT_SETTINGS, outlineShown: false };
+  const told = { ...DEFAULT_SETTINGS, originsShown: true, differencesShown: true };
+  const quiet = { ...DEFAULT_SETTINGS, originsShown: false, differencesShown: false };
 
   it.each([
     ['pdfRight', left, false, { pdfSide: 'right' }],
@@ -173,15 +179,26 @@ describe('the switches of the view', () => {
     ['markFrame', marked, false, { markFrameShown: true }],
     ['outline', outlined, true, { outlineShown: false }],
     ['outline', plain, false, { outlineShown: true }],
+    ['origins', told, true, { originsShown: false }],
+    ['origins', quiet, false, { originsShown: true }],
+    ['differences', told, true, { differencesShown: false }],
+    ['differences', quiet, false, { differencesShown: true }],
   ] as const)('%s says %j is on: %s, and changes one setting', (action, shown, on, change) => {
     expect(viewSwitchOn(action, shown)).toBe(on);
     expect(viewSwitchChange(action, shown)).toEqual(change);
   });
 
   it('is off again after it was pressed, with every other setting as it was', () => {
-    const switches: readonly ViewSwitch[] = ['pdfRight', 'markFill', 'markFrame', 'outline'];
+    const switches: readonly ViewSwitch[] = [
+      'pdfRight',
+      'markFill',
+      'markFrame',
+      'outline',
+      'origins',
+      'differences',
+    ];
     for (const action of switches) {
-      for (const shown of [left, right, marked, framed, outlined, plain]) {
+      for (const shown of [left, right, marked, framed, outlined, plain, told, quiet]) {
         const pressed = { ...shown, ...viewSwitchChange(action, shown) };
         expect(viewSwitchOn(action, pressed), action).toBe(!viewSwitchOn(action, shown));
         for (const other of switches.filter((each) => each !== action)) {

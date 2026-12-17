@@ -6,6 +6,7 @@
 // and one place in `RIBBON`, `FILE_MENU`, `START_TILES` or
 // `KEY_ONLY_ACTIONS`, or several.
 
+import Calculator from '@lucide/svelte/icons/calculator';
 import FileCheck from '@lucide/svelte/icons/file-check';
 import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 import FileText from '@lucide/svelte/icons/file-text';
@@ -23,8 +24,11 @@ import Scale from '@lucide/svelte/icons/scale';
 import Save from '@lucide/svelte/icons/save';
 import SaveAll from '@lucide/svelte/icons/save-all';
 import Plus from '@lucide/svelte/icons/plus';
+import Redo from '@lucide/svelte/icons/redo-2';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
+import Tag from '@lucide/svelte/icons/tag';
+import Undo from '@lucide/svelte/icons/undo-2';
 
 import {
   type ActionButton,
@@ -34,7 +38,8 @@ import {
   type KeyPress,
   MAC_OS,
 } from '#lib/components/base/actions.ts';
-import type { MenuEntry } from '#lib/components/base/menu.ts';
+import type { UndoWay } from '#lib/components/base/fields.ts';
+import type { MenuFound, MenuSource } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
@@ -43,10 +48,11 @@ import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill`, `markFrame` and `outline`
- * are switches of settings of the view: each changes the same setting the
- * settings dialog shows, and it is kept at once. `standardEn16931` and
- * `standardXRechnung` choose the invoice standard of the open draft.
+ * What the window can do. `pdfRight`, `markFill`, `markFrame`, `outline`,
+ * `origins` and `differences` are switches of settings of the view: each
+ * changes the same setting the settings dialog shows, and it is kept at
+ * once. `standardEn16931` and `standardXRechnung` choose the invoice
+ * standard of the open draft.
  */
 export type AppAction =
   | 'start'
@@ -58,11 +64,15 @@ export type AppAction =
   | 'close'
   | 'nextTab'
   | 'previousTab'
+  | 'undo'
+  | 'redo'
   | 'togglePdf'
   | 'pdfRight'
   | 'markFill'
   | 'markFrame'
   | 'outline'
+  | 'origins'
+  | 'differences'
   | 'standardEn16931'
   | 'standardXRechnung'
   | 'settings'
@@ -70,17 +80,22 @@ export type AppAction =
   | 'quit';
 
 /** The actions that are switches of settings of the view. */
-export type ViewSwitch = Extract<AppAction, 'pdfRight' | 'markFill' | 'markFrame' | 'outline'>;
+export type ViewSwitch = Extract<
+  AppAction,
+  'pdfRight' | 'markFill' | 'markFrame' | 'outline' | 'origins' | 'differences'
+>;
 
 /**
  * Whether a switch of the view is on, as the settings shown say.
  *
- * | Switch      | On while                              |
- * | ----------- | ------------------------------------- |
- * | `pdfRight`  | the PDF stands on the right           |
- * | `markFill`  | the highlighter is shown              |
- * | `markFrame` | the frame is shown                    |
- * | `outline`   | the outline of the draft is shown     |
+ * | Switch        | On while                              |
+ * | ------------- | ------------------------------------- |
+ * | `pdfRight`    | the PDF stands on the right           |
+ * | `markFill`    | the highlighter is shown              |
+ * | `markFrame`   | the frame is shown                    |
+ * | `outline`     | the outline of the draft is shown     |
+ * | `origins`     | the origins of all values are shown   |
+ * | `differences` | the differences are shown             |
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
@@ -92,6 +107,10 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
       return shown.markFrameShown;
     case 'outline':
       return shown.outlineShown;
+    case 'origins':
+      return shown.originsShown;
+    case 'differences':
+      return shown.differencesShown;
   }
 }
 
@@ -99,16 +118,20 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  * What pressing a switch of the view changes in the settings shown: its one
  * setting, to the other of its two values. Nothing else is touched.
  *
- * | Switch      | Settings shown        | Change                   |
- * | ----------- | --------------------- | ------------------------ |
- * | `pdfRight`  | the PDF on the left   | `pdfSide: 'right'`       |
- * | `pdfRight`  | the PDF on the right  | `pdfSide: 'left'`        |
- * | `markFill`  | the highlighter shown | `markFillShown: false`   |
- * | `markFill`  | not shown             | `markFillShown: true`    |
- * | `markFrame` | the frame shown       | `markFrameShown: false`  |
- * | `markFrame` | not shown             | `markFrameShown: true`   |
- * | `outline`   | the outline shown     | `outlineShown: false`    |
- * | `outline`   | not shown             | `outlineShown: true`     |
+ * | Switch        | Settings shown        | Change                    |
+ * | ------------- | --------------------- | ------------------------- |
+ * | `pdfRight`    | the PDF on the left   | `pdfSide: 'right'`        |
+ * | `pdfRight`    | the PDF on the right  | `pdfSide: 'left'`         |
+ * | `markFill`    | the highlighter shown | `markFillShown: false`    |
+ * | `markFill`    | not shown             | `markFillShown: true`     |
+ * | `markFrame`   | the frame shown       | `markFrameShown: false`   |
+ * | `markFrame`   | not shown             | `markFrameShown: true`    |
+ * | `outline`     | the outline shown     | `outlineShown: false`     |
+ * | `outline`     | not shown             | `outlineShown: true`      |
+ * | `origins`     | all origins shown     | `originsShown: false`     |
+ * | `origins`     | not all shown         | `originsShown: true`      |
+ * | `differences` | the differences shown | `differencesShown: false` |
+ * | `differences` | not shown             | `differencesShown: true`  |
  */
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
@@ -121,6 +144,10 @@ export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<S
       return { markFrameShown: !on };
     case 'outline':
       return { outlineShown: !on };
+    case 'origins':
+      return { originsShown: !on };
+    case 'differences':
+      return { differencesShown: !on };
   }
 }
 
@@ -231,6 +258,26 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
     keys: [],
   },
+  // The keys of every program that undoes; doing again has two habits.
+  undo: {
+    button: { icon: Undo, label: 'app.undo', hint: 'app.undoHint' },
+    keys: commandLetter('z'),
+  },
+  redo: {
+    button: { icon: Redo, label: 'app.redo', hint: 'app.redoHint' },
+    keys: MAC_OS
+      ? shiftedCommandLetter('z')
+      : [...commandLetter('y'), ...shiftedCommandLetter('z')],
+  },
+  origins: {
+    button: { icon: Tag, label: 'app.origins', hint: 'app.originsSwitchHint' },
+    keys: [],
+  },
+  // The icon the differences have in the status bar.
+  differences: {
+    button: { icon: Calculator, label: 'app.differences', hint: 'app.differencesSwitchHint' },
+    keys: [],
+  },
   // The invoice standard of the draft: the European ground every electronic
   // invoice stands on, or the German form public bodies ask for.
   standardEn16931: {
@@ -284,7 +331,9 @@ export interface RibbonMenuContent {
   readonly on?: boolean | undefined;
   /** Every text its button may show, so that it keeps the width of the widest. */
   readonly labels?: readonly string[] | undefined;
-  readonly entries: readonly MenuEntry<RibbonChoice>[];
+  readonly entries: MenuSource<RibbonChoice>;
+  /** What a query finds among all it can list, where it can be searched. */
+  readonly find?: ((query: string) => MenuFound<RibbonChoice>) | undefined;
 }
 
 /** What each menu of the ribbon lists. */
@@ -382,6 +431,9 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       // A file is opened, then saved; checking an XML is a work of its own.
       { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'] },
+      // Undoing far to the left, where common office programs have it: it is
+      // wanted at any time, whatever is worked on.
+      { label: 'app.groupChanges', items: ['undo', 'redo'] },
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
       { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
@@ -396,7 +448,8 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     groups: [
       { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
       { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
-      { label: 'app.groupForm', items: ['outline'] },
+      // The outline orders the whole form, the others concern its fields.
+      { label: 'app.groupForm', items: ['outline', 'origins', 'differences'] },
     ],
   },
 ];
@@ -471,6 +524,17 @@ export const RECENT_ACTION: Readonly<Record<RecentKind, AppAction>> = {
 /** Whether an action can be started now. */
 export function canStart(state: AppActionState): boolean {
   return state.available && !state.running;
+}
+
+/**
+ * Whether a key undoes or does again, and which, whatever can be done right
+ * now; none for any other key. Where no text field has it for itself, the
+ * window takes it, so that the web view never brings back text of its own
+ * into a field.
+ */
+export function undoWayOfKey(pressed: KeyPress): UndoWay | undefined {
+  const action = actionOfKey(APP_ACTIONS, pressed);
+  return action === 'undo' || action === 'redo' ? action : undefined;
 }
 
 /**

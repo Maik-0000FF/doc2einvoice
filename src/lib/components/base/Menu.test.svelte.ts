@@ -30,8 +30,10 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { say } from '#lib/i18n/i18n.svelte.ts';
+
 import Menu from './Menu.svelte';
-import type { MenuEntry } from './menu.ts';
+import type { MenuEntry, MenuItem } from './menu.ts';
 
 type Id = 'open' | 'check' | 'about' | 'quit';
 
@@ -404,6 +406,244 @@ describe('Menu of one choice', () => {
   });
 });
 
+describe('Menu put together as it opens', () => {
+  it('asks for its entries only then, and opens by a key and from outside', () => {
+    const place = document.createElement('div');
+    document.body.append(place);
+    let asked = 0;
+    const menu = mount(Menu<string>, {
+      target: place,
+      props: {
+        label: 'Add',
+        entries: () => {
+          asked += 1;
+          return [{ kind: 'item' as const, id: 'one', label: 'One', disabled: false }];
+        },
+        onchoose: () => undefined,
+      },
+    });
+    flushSync();
+    expect(asked).toBe(0);
+    const button = place.querySelector('button');
+    button?.focus();
+    press('ArrowDown');
+    expect(asked).toBeGreaterThan(0);
+    expect(document.activeElement?.textContent).toContain('One');
+    press('Escape');
+    expect(place.querySelector('[role="menu"]')).toBeNull();
+    expect((menu as { openMenu: () => boolean }).openMenu()).toBe(true);
+    flushSync();
+    expect(place.querySelector('[role="menu"]')).not.toBeNull();
+    void unmount(menu);
+    place.remove();
+  });
+});
+
+// A menu with a field that searches it.
+//
+// | What happens                          | Expected                               |
+// | ------------------------------------- | -------------------------------------- |
+// | it opens                              | the focus in the field, nothing at     |
+// |                                       | hand                                   |
+// | text typed                            | what is found, the first at hand, the  |
+// |                                       | focus still in the field, the count    |
+// |                                       | beside it                              |
+// | arrows, Enter in the field            | another at hand, chosen, all closed    |
+// | Escape, text in the field             | emptied, the entries back; again:      |
+// |                                       | closed                                 |
+// | arrow down in the empty field, up     | onto the first entry, back             |
+// | a letter on an entry                  | the focus in the field                 |
+// | nothing found                         | open, no entry, said beside the field  |
+// | Enter on one found that opens a       | its submenu, the focus in it; Escape:  |
+// | submenu                               | back in the field, the text kept       |
+// | closed and opened again               | the field empty                        |
+describe('Menu with a field that searches it', () => {
+  const item = (id: string): MenuItem<string> => ({
+    kind: 'item',
+    id,
+    label: id,
+    disabled: false,
+  });
+  const ENTRIES: readonly MenuEntry<string>[] = [item('Seller'), item('Buyer')];
+  const FOUND: readonly MenuEntry<string>[] = [
+    item('Seller name'),
+    item('Seller city'),
+    { kind: 'submenu', label: 'More', items: [item('Line 1'), item('Line 2')] },
+  ];
+  let place: HTMLElement;
+  let searched: ReturnType<typeof mount> | undefined;
+  let picked: string[];
+
+  beforeEach(() => {
+    // Nothing scrolls without a layout.
+    HTMLElement.prototype.scrollIntoView = () => undefined;
+    picked = [];
+    place = document.createElement('div');
+    document.body.append(place);
+    searched = mount(Menu<string>, {
+      target: place,
+      props: {
+        label: 'Add',
+        entries: () => ENTRIES,
+        search: {
+          label: 'Search',
+          placeholder: 'Search',
+          find: (query: string) => ({
+            entries: query.startsWith('s') ? FOUND : [],
+            more: query === 'seller',
+          }),
+          found: (count: number, more: boolean) =>
+            more ? `more than ${String(count)}` : `${String(count)} found`,
+          say,
+        },
+        onchoose: (id: string) => {
+          picked.push(id);
+        },
+      },
+    });
+    flushSync();
+    place.querySelector('button')?.click();
+    flushSync();
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    if (searched !== undefined) {
+      void unmount(searched);
+      searched = undefined;
+    }
+    place.remove();
+  });
+
+  const field = (): HTMLInputElement | null => place.querySelector('[role="searchbox"]');
+  const shown = (): (string | undefined)[] =>
+    [...place.querySelectorAll('[data-menu-level="0"] .menu__label')].map(
+      (each) => each.textContent,
+    );
+  const atHand = (): string | null | undefined =>
+    place.querySelector('[data-at-hand] .menu__label')?.textContent;
+  function type(text: string): void {
+    const input = field();
+    if (input === null) {
+      throw new Error('no field');
+    }
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  }
+
+  it('has the focus in the field, and finds while it is typed', () => {
+    expect(document.activeElement).toBe(field());
+    expect(shown()).toEqual(['Seller', 'Buyer']);
+    expect(atHand()).toBeUndefined();
+
+    type('se');
+    expect(shown()).toEqual(['Seller name', 'Seller city', 'More']);
+    expect(atHand()).toBe('Seller name');
+    expect(document.activeElement).toBe(field());
+    expect(place.textContent).toContain('4 found');
+    const named = field()?.getAttribute('aria-activedescendant') ?? '';
+    expect(document.getElementById(named)?.textContent).toContain('Seller name');
+
+    press('ArrowDown');
+    expect(atHand()).toBe('Seller city');
+    press('Enter');
+    expect(picked).toEqual(['Seller city']);
+    expect(place.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('empties the field by Escape, then closes, and opens empty again', () => {
+    type('se');
+    press('Escape');
+    expect(field()?.value).toBe('');
+    expect(shown()).toEqual(['Seller', 'Buyer']);
+    press('Escape');
+    expect(field()).toBeNull();
+    place.querySelector('button')?.click();
+    flushSync();
+    expect(field()?.value).toBe('');
+  });
+
+  it('goes from the field to the entries and back', () => {
+    press('ArrowDown');
+    expect(document.activeElement?.textContent).toContain('Seller');
+    press('ArrowUp');
+    expect(document.activeElement).toBe(field());
+    press('ArrowDown');
+    press('ArrowDown');
+    press('n');
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('stays open where nothing is found', () => {
+    type('x');
+    expect(shown()).toEqual([]);
+    expect(place.textContent).toContain('0 found');
+    press('Enter');
+    expect(field()).not.toBeNull();
+    expect(picked).toEqual([]);
+  });
+
+  it('says that there is more than is shown', () => {
+    type('seller');
+    expect(place.textContent).toContain('more than 3');
+  });
+
+  it('leaves the keys of the menu of its field to that menu', () => {
+    type('se');
+    const input = field();
+    input?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    const inner = document.activeElement;
+    expect(inner).not.toBe(input);
+    expect(inner?.getAttribute('role')).toBe('menuitem');
+    press('Escape');
+    expect(field()?.value).toBe('se');
+    input?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    press('Enter');
+    expect(picked).toEqual([]);
+    expect(field()).not.toBeNull();
+  });
+
+  it('forgets the entry the pointer was on once the field is pressed', () => {
+    type('se');
+    press('ArrowUp');
+    press('Enter');
+    expect(document.activeElement?.textContent).toContain('Line 1');
+    field()?.focus();
+    flushSync();
+    expect(atHand()).toBe('Seller name');
+    press(' ');
+    expect(picked).toEqual([]);
+    expect(place.querySelector('[data-menu-level="1"]')).toBeNull();
+
+    type('');
+    press('ArrowDown');
+    field()?.focus();
+    flushSync();
+    press(' ');
+    press('Enter');
+    expect(picked).toEqual([]);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('opens the submenu of one found, and comes back to the field', () => {
+    type('se');
+    press('ArrowUp');
+    expect(atHand()).toBe('More');
+    press('Enter');
+    expect(document.activeElement?.textContent).toContain('Line 1');
+    press('Escape');
+    expect(document.activeElement).toBe(field());
+    expect(field()?.value).toBe('se');
+    press('Enter');
+    press('ArrowDown');
+    press('Enter');
+    expect(picked).toEqual(['Line 2']);
+  });
+});
+
 // A context menu: opened from outside at an element of its owner.
 //
 // | What happens                               | Expected                          |
@@ -630,6 +870,13 @@ describe('Menu with submenus', () => {
     expect(place.querySelector('[role="menu"]')).toBeNull();
   });
 
+  it('names no submenu on top where none holds another', () => {
+    openAtSeller();
+    press('ArrowRight');
+    expect(submenu()).not.toBeNull();
+    expect(place.querySelector('.menu__title')).toBeNull();
+  });
+
   it('closes both by Tab', () => {
     openAtSeller();
     press('ArrowRight');
@@ -672,6 +919,20 @@ describe('Menu with submenus', () => {
     expect(place.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
   });
 
+  it('closes a submenu as the pointer rests on an entry with nothing to choose', () => {
+    button()?.click();
+    flushSync();
+    const rest = (element: Element | undefined | null): void => {
+      element?.dispatchEvent(new PointerEvent('pointerenter'));
+      vi.runAllTimers();
+      flushSync();
+    };
+    rest(seller());
+    expect(submenu()).not.toBeNull();
+    rest(place.querySelector('[role="menuitem"][aria-disabled="true"]'));
+    expect(submenu()).toBeNull();
+  });
+
   it('lets no pause run on once the menu is gone', () => {
     button()?.click();
     flushSync();
@@ -684,6 +945,107 @@ describe('Menu with submenus', () => {
       nested = undefined;
     }
     expect(vi.getTimerCount()).toBe(others);
+  });
+
+  describe('in a submenu', () => {
+    const DEEP: readonly MenuEntry<Field>[] = [
+      {
+        kind: 'submenu',
+        label: 'Lines',
+        items: [
+          { kind: 'item', id: 'number', label: 'Another', disabled: false },
+          {
+            kind: 'submenu',
+            label: 'Line 1',
+            items: [
+              { kind: 'item', id: 'name', label: 'Name', disabled: false },
+              { kind: 'item', id: 'city', label: 'City', disabled: false },
+            ],
+          },
+        ],
+      },
+      { kind: 'item', id: 'number', label: 'Number', disabled: false },
+    ];
+    const at = (level: number): HTMLElement[] => [
+      ...place.querySelectorAll<HTMLElement>(`[data-menu-level="${String(level)}"]`),
+    ];
+    const names = (level: number): string[] =>
+      at(level).map((each) => each.querySelector('.menu__label')?.textContent ?? '');
+    const rest = (element: HTMLElement | undefined): void => {
+      element?.dispatchEvent(new PointerEvent('pointerenter'));
+      vi.runAllTimers();
+      flushSync();
+    };
+
+    beforeEach(() => {
+      shown = DEEP;
+      flushSync();
+      button()?.click();
+      flushSync();
+    });
+
+    it('opens another by the keys, and goes back one at a time', () => {
+      press('ArrowRight');
+      press('ArrowDown');
+      expect(document.activeElement).toBe(at(1)[1]);
+      press('ArrowRight');
+      expect(names(2)).toEqual(['Name', 'City']);
+      expect(document.activeElement).toBe(at(2)[0]);
+
+      press('Escape');
+      expect(at(2)).toEqual([]);
+      expect(document.activeElement).toBe(at(1)[1]);
+      press('ArrowLeft');
+      expect(at(1)).toEqual([]);
+      expect(document.activeElement).toBe(at(0)[0]);
+      press('Escape');
+      expect(place.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('names each submenu on top and marks the way to it', () => {
+      press('ArrowRight');
+      press('ArrowDown');
+      press('ArrowRight');
+      const titles = [...place.querySelectorAll('.menu__title')].map((each) => each.textContent);
+      expect(titles).toEqual(['Lines', 'Line 1']);
+      const marked = [...place.querySelectorAll('[data-opened] .menu__label')];
+      expect(marked.map((each) => each.textContent)).toEqual(['Lines', 'Line 1']);
+      press('ArrowLeft');
+      expect(place.querySelectorAll('[data-opened]')).toHaveLength(1);
+    });
+
+    it('chooses an entry in it and closes all', () => {
+      press('ArrowRight');
+      press('ArrowDown');
+      press('Enter');
+      press('ArrowDown');
+      press('Enter');
+      expect(picked).toEqual(['city']);
+      expect(place.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('opens another under the pointer, and closes it on an entry beside it alone', () => {
+      rest(at(0)[0]);
+      rest(at(1)[1]);
+      expect(names(2)).toEqual(['Name', 'City']);
+      rest(at(1)[0]);
+      expect(at(2)).toEqual([]);
+      expect(names(1)).toEqual(['Another', 'Line 1']);
+      rest(at(1)[1]);
+      rest(at(0)[1]);
+      expect([at(1), at(2)]).toEqual([[], []]);
+    });
+
+    it('goes back to the list around one whose entry went', () => {
+      press('ArrowRight');
+      press('ArrowDown');
+      press('ArrowRight');
+      const [lines] = DEEP;
+      shown = lines?.kind === 'submenu' ? [{ ...lines, items: lines.items.slice(0, 1) }] : [];
+      flushSync();
+      expect(at(2)).toEqual([]);
+      expect(document.activeElement).toBe(at(1)[0]);
+    });
   });
 
   it('does not open a submenu with nothing to choose', () => {

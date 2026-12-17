@@ -30,9 +30,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type RibbonMenus,
     ribbonMenuOfKey,
     tabOfMenu,
+    undoWayOfKey,
   } from '#lib/app/actions.ts';
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
-  import type { MenuEntry } from '#lib/components/base/menu.ts';
+  import { keepsUndo } from '#lib/components/base/fields.ts';
+  import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
+  import type { MenuEntry, MenuSearch } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
@@ -42,6 +45,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Menu from './base/Menu.svelte';
   import Ribbon from './base/Ribbon.svelte';
 
+  /** The lists while no draft is seen. */
+  const NO_HISTORY: HistoryLists = { undo: [], redo: [] };
+
   const {
     states,
     onaction,
@@ -49,6 +55,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onrecent,
     menus,
     onmenu,
+    history = NO_HISTORY,
+    onhistory,
     documents = [],
     ondocument,
     onclosedocument,
@@ -67,6 +75,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     menus: RibbonMenus;
     onmenu: (choice: RibbonChoice) => void;
+    /** The changes of the draft seen that can be undone and done again, the next one first. */
+    history?: HistoryLists | undefined;
+    /** A change was chosen in one of those lists: it alone goes, with those it takes along. */
+    onhistory?: ((way: HistoryWay, step: number) => void) | undefined;
     /**
      * The documents open, in the order of their tabs, each by its key, its
      * name, whether it is seen, and whether it has changes that are not
@@ -185,9 +197,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return values === undefined ? undefined : [say(RIBBON_MENUS[menu].button.label), ...values];
   }
 
+  // The field that searches a menu of the ribbon, where it can be searched.
+  function searchOf(menu: RibbonMenu): MenuSearch<RibbonChoice> | undefined {
+    const { find } = menus[menu];
+    return find === undefined
+      ? undefined
+      : {
+          label: say('app.addSearch'),
+          placeholder: say('app.addSearchShort'),
+          find,
+          found: (count, more) =>
+            more
+              ? say('app.addFoundMore', { count })
+              : count === 0
+                ? say('draft.outline.foundNone')
+                : say('draft.outline.found', { count }),
+          say,
+        };
+  }
+
   // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
-    return menus[menu].entries.length > 0;
+    const { entries } = menus[menu];
+    return typeof entries === 'function' || entries.length > 0;
   }
 
   // Opens a menu of the ribbon by its key: its tab is chosen first, since a
@@ -200,6 +232,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function onkeydown(event: KeyboardEvent): void {
     const dialogOpen = document.querySelector('dialog[open]') !== null;
+    // Undoing: the field typed in takes back its typing itself, a dialog
+    // keeps its keys, and else the window has the key, also where nothing is
+    // left to undo.
+    const way = undoWayOfKey(event);
+    if (way !== undefined && !dialogOpen) {
+      if (keepsUndo(event.target, way)) {
+        return;
+      }
+      event.preventDefault();
+    }
     const action = appActionOfKey(event, states, dialogOpen);
     if (action !== undefined) {
       event.preventDefault();
@@ -228,6 +270,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     hint={filled(menu) ? hintOf(RIBBON_MENUS[menu], say, MAC_OS) : say(RIBBON_MENUS[menu].empty)}
     disabled={!filled(menu)}
     entries={menus[menu].entries}
+    search={searchOf(menu)}
     on={menus[menu].on ?? false}
     labels={roomFor(menu)}
     name={valueName(menu)}
@@ -236,9 +279,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
   />
 {/snippet}
 
+<!-- The button always opens the list, also of one change alone: what is undone
+     is seen before it is chosen. The key undoes the last at once, as the hint
+     says. With nothing to undo it is the same button, disabled: it keeps the
+     focus when the last change was chosen from its list. -->
+{#snippet historyControl(way: HistoryWay)}
+  {@const steps = history[way]}
+  {@const [next] = steps}
+  <Menu
+    label={labelOf(way)}
+    icon={APP_ACTIONS[way].button?.icon}
+    layout="stacked"
+    hint={next === undefined
+      ? hintOf(APP_ACTIONS[way], say, MAC_OS)
+      : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', {
+          keys: keysOf(APP_ACTIONS[way], say, MAC_OS) ?? '',
+          step: next.name,
+        })}
+    disabled={next === undefined || !canStart(states[way])}
+    entries={next === undefined ? [] : historyEntries(way, steps, say)}
+    onchoose={(step: number) => onhistory?.(way, step)}
+  />
+{/snippet}
+
 {#snippet item(entry: AppAction | RibbonMenu)}
   {#if isRibbonMenu(entry)}
     {@render menuControl(entry)}
+  {:else if entry === 'undo' || entry === 'redo'}
+    {@render historyControl(entry)}
   {:else}
     {@render control(entry)}
   {/if}

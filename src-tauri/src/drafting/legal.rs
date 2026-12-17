@@ -615,6 +615,7 @@ pub fn law_check(choice: TaxLawChoice, detected: &Detected) -> LawCheck {
 #[must_use]
 pub fn demanded_by_law_once_cleared(
     entries: &[Entry],
+    added: &[&Slot],
     choice: TaxLawChoice,
 ) -> BTreeMap<Slot, Vec<&'static LegalDuty>> {
     let named: BTreeSet<u16> = TAX_LAWS
@@ -625,12 +626,19 @@ pub fn demanded_by_law_once_cleared(
             Subject::Group(_) => None,
         })
         .collect();
-    given_places(entries)
-        .into_iter()
+    let given = given_places(entries);
+    let empty: Vec<&Slot> = added
+        .iter()
+        .copied()
+        .filter(|slot| !given.contains(slot))
+        .collect();
+    given
+        .iter()
         .filter(|place| named.contains(&place.term))
+        .cloned()
         .filter_map(|place| {
             let rest = without(entries, &place);
-            legal_places(&rest, law_check(choice, &detected(&rest)))
+            legal_places(&rest, &empty, law_check(choice, &detected(&rest)))
                 .into_iter()
                 .find(|legal| legal.slot == place)
                 .map(|legal| (place, legal.demands))
@@ -651,8 +659,10 @@ pub fn demanded_by_law_once_cleared(
 /// | Germany, the tax number set empty                  | the VAT identifier still       |
 /// | Germany, a period of the invoice, or of any line   | not the delivery date          |
 /// | Germany, a relief holds ([`holds`])                | not the places it frees        |
+/// | Germany, the tax number added and still empty      | the tax number, in place of the VAT identifier: the user means to fill that |
+/// | Germany, the start of a period added, still empty  | that, in place of the delivery date |
 #[must_use]
-pub fn legal_places(entries: &[Entry], check: LawCheck) -> Vec<LegalPlace> {
+pub fn legal_places(entries: &[Entry], added: &[&Slot], check: LawCheck) -> Vec<LegalPlace> {
     let LawCheck::Checked(law) = check else {
         return Vec::new();
     };
@@ -665,18 +675,43 @@ pub fn legal_places(entries: &[Entry], check: LawCheck) -> Vec<LegalPlace> {
         if relieved || met(duty, entries) {
             continue;
         }
-        places
-            .entry(Slot {
-                term,
-                within: Vec::new(),
-            })
-            .or_default()
-            .push(duty);
+        let place = added_for(duty, added).cloned().unwrap_or(Slot {
+            term,
+            within: Vec::new(),
+        });
+        places.entry(place).or_default().push(duty);
     }
     places
         .into_iter()
         .map(|(slot, demands)| LegalPlace { slot, demands })
         .collect()
+}
+
+/// The place the user added that would meet a provision, where there is one:
+/// the subject, a term that may stand instead, or a place in a group that
+/// may. It is the one to fill, as a rule of the profile marks it as well.
+fn added_for<'a>(duty: &LegalDuty, added: &[&'a Slot]) -> Option<&'a Slot> {
+    core::iter::once(&duty.subject)
+        .chain(duty.or)
+        .find_map(|subject| {
+            added
+                .iter()
+                .copied()
+                .find(|slot| stands_for(*subject, slot.term))
+        })
+}
+
+/// Whether a value of a term is one of a subject: the term itself, or one in
+/// the group.
+fn stands_for(subject: Subject, term: u16) -> bool {
+    match subject {
+        Subject::Term(named) => named == term,
+        Subject::Group(group) => term_by_number(term).is_some_and(|term| {
+            group_chain(term.group)
+                .iter()
+                .any(|each| each.number == group)
+        }),
+    }
 }
 
 /// Whether an entry gives a value: one that is empty or only spaces gives
@@ -692,16 +727,7 @@ fn met(duty: &LegalDuty, entries: &[Entry]) -> bool {
     let given: Vec<&Entry> = entries.iter().filter(|entry| gives(entry)).collect();
     core::iter::once(&duty.subject)
         .chain(duty.or)
-        .any(|subject| match *subject {
-            Subject::Term(term) => given.iter().any(|entry| entry.term == term),
-            Subject::Group(group) => given.iter().any(|entry| {
-                term_by_number(entry.term).is_some_and(|term| {
-                    group_chain(term.group)
-                        .iter()
-                        .any(|each| each.number == group)
-                })
-            }),
-        })
+        .any(|subject| given.iter().any(|entry| stands_for(*subject, entry.term)))
 }
 
 /// A code as the rules compare it: without the space around it, in
@@ -853,6 +879,7 @@ mod tests {
         country_code, detected, holds, law_check, legal_places, listed_countries, offered_places,
         says, says_by, seller_country, vat_countries, vat_says,
     };
+    use crate::drafting::edit::Slot;
 
     fn value(term: u16, text: &str) -> Entry {
         Entry::new(term, text, Origin::User)
@@ -869,6 +896,7 @@ mod tests {
     fn automatic(entries: &[Entry]) -> Vec<LegalPlace> {
         legal_places(
             entries,
+            &[],
             law_check(TaxLawChoice::Automatic, &detected(entries)),
         )
     }
@@ -1503,18 +1531,58 @@ mod tests {
         );
     }
 
+    /// The place the user added is the one to fill, where it would meet the
+    /// provision; another one changes nothing.
+    #[test]
+    fn a_place_added_takes_the_place_of_the_one_the_law_names() {
+        let draft = german(vec![]);
+        let check = law_check(TaxLawChoice::Automatic, &detected(&draft));
+        let places = |added: &[&Slot]| -> Vec<u16> {
+            legal_places(&draft, added, check)
+                .iter()
+                .map(|place| place.slot.term)
+                .collect()
+        };
+        let slot = |term: u16| Slot {
+            term,
+            within: Vec::new(),
+        };
+        let plain = places(&[]);
+        for (added, instead) in [
+            (
+                bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+                bt::SELLER_VAT_IDENTIFIER,
+            ),
+            (bt::INVOICING_PERIOD_START_DATE, bt::ACTUAL_DELIVERY_DATE),
+        ] {
+            assert!(plain.contains(&instead));
+            let now = places(&[&slot(added)]);
+            assert!(now.contains(&added) && !now.contains(&instead), "{added}");
+            assert_eq!(now.len(), plain.len());
+        }
+        assert_eq!(places(&[&slot(bt::BUYER_REFERENCE)]), plain);
+    }
+
     #[test]
     fn a_law_chosen_or_switched_off_decides_the_places() {
         let austrian = vec![value(bt::SELLER_COUNTRY_CODE, "AT")];
         let found = detected(&austrian);
-        assert!(legal_places(&austrian, law_check(TaxLawChoice::Automatic, &found)).is_empty());
         assert!(
-            !legal_places(&austrian, law_check(TaxLawChoice::Country("DE"), &found)).is_empty()
+            legal_places(&austrian, &[], law_check(TaxLawChoice::Automatic, &found)).is_empty()
+        );
+        assert!(
+            !legal_places(
+                &austrian,
+                &[],
+                law_check(TaxLawChoice::Country("DE"), &found)
+            )
+            .is_empty()
         );
         let german = german(vec![]);
         assert!(
             legal_places(
                 &german,
+                &[],
                 law_check(TaxLawChoice::Unchecked, &detected(&german))
             )
             .is_empty()

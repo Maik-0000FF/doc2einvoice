@@ -31,6 +31,7 @@
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
+ * | `slider`  | none             | the ring of base.css      | –                           | half opaque      |
  * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
  * |           |                  | of base.css               | ink of the text             |                  |
  *
@@ -106,10 +107,25 @@
   background: var(--color-rail-hover);
 }
 
+/* A row that goes with the one at hand, as a change that rests on the one to
+   be undone (Menu.svelte): the ground of hover, without the line of the row
+   the keys are on. */
+[data-control='item'][data-taken] {
+  background: var(--color-hover);
+}
+
+/* The entry whose submenu is open (Menu.svelte): the ground of what is
+   chosen, so that the way to the submenu is seen while the keys or the
+   pointer are in it. */
+[data-control='item'][data-opened] {
+  background: var(--color-accent-soft);
+}
+
 /* Focus of the keyboard: a ring on a surface (base.css); on a row of a list
    or of the rail, the ground of hover and a line inside, so that it is told
-   apart from the row under the pointer and from the row chosen. */
-[data-control='item']:is(:focus-visible, :has(:focus-visible)),
+   apart from the row under the pointer and from the row chosen. A row at hand
+   while a field above keeps the focus (Menu.svelte) is drawn the same. */
+[data-control='item']:is(:focus-visible, :has(:focus-visible), [data-at-hand]),
 [data-control='page']:focus-visible,
 :where(:root[data-keyboard]) [data-control='item']:is(:focus, :has(:focus)),
 :where(:root[data-keyboard]) [data-control='page']:focus {
@@ -227,6 +243,11 @@
 [data-control='gutter']:is(:hover, :focus-visible, [data-dragging]),
 :where(:root[data-keyboard]) [data-control='gutter']:focus {
   background: var(--color-accent-soft);
+}
+
+/* A slider is dragged along its track. */
+[data-control='slider'] {
+  cursor: ew-resize;
 }
 
 /* Disabled: half opaque, as the model draws it; the pointer says why. */

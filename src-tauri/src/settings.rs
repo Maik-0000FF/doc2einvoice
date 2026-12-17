@@ -32,6 +32,12 @@ pub const SHARE_WHOLE: u16 = 1000;
 /// label beside its control.
 pub const SETTINGS_LEAST_WIDTH: u16 = 880;
 
+/// The least seconds a notification stands that goes by itself.
+pub const NOTIFICATION_LEAST_SECONDS: u16 = 3;
+
+/// The most seconds such a notification stands.
+pub const NOTIFICATION_MOST_SECONDS: u16 = 30;
+
 /// The height the settings window starts at, in CSS pixels, and the least it
 /// takes when it is made lower: high enough for most pages without scrolling.
 pub const SETTINGS_LEAST_HEIGHT: u16 = 576;
@@ -134,6 +140,33 @@ pub enum EnterKey {
     MoveOn,
 }
 
+/// Where a notification stands in the window: one of nine places, three on
+/// each of three lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NotificationPlace {
+    /// At the top on the left.
+    TopLeft,
+    /// At the top in the middle.
+    Top,
+    /// At the top on the right.
+    TopRight,
+    /// Halfway down on the left.
+    Left,
+    /// In the middle of the window.
+    Centre,
+    /// Halfway down on the right.
+    Right,
+    /// At the bottom on the left.
+    BottomLeft,
+    /// At the bottom in the middle.
+    Bottom,
+    /// At the bottom on the right, out of the way of what is worked on.
+    #[default]
+    BottomRight,
+}
+
 /// The settings of the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -175,9 +208,24 @@ pub struct Settings {
     /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
     /// the window allows.
     pub outline_share: u16,
+    /// Whether the origin of values read and entered is marked at their
+    /// fields and counted. Values calculated or suggested are marked and
+    /// counted whatever is chosen here, as they do not stand in the PDF.
+    pub origins_shown: bool,
+    /// Whether amounts that differ from what their parts make are pointed
+    /// out at their fields and counted.
+    pub differences_shown: bool,
     /// What Enter does in a field of the form: by default it takes the
     /// value and leaves the focus where it is.
     pub enter_key: EnterKey,
+    /// Whether notifications are shown, such as of a change just undone.
+    pub notifications_shown: bool,
+    /// Where they stand.
+    pub notification_place: NotificationPlace,
+    /// How many seconds one stands, between [`NOTIFICATION_LEAST_SECONDS`]
+    /// and [`NOTIFICATION_MOST_SECONDS`]; none where it stays until it is
+    /// closed.
+    pub notification_seconds: Option<u16>,
     /// Whether a draft with changes that are not saved is backed up by
     /// itself, to be recovered after the program ended without asking.
     pub auto_backup: bool,
@@ -210,7 +258,14 @@ impl Default for Settings {
             // 18 %: wide enough for the names of most terms, and narrow
             // beside the page and the form.
             outline_share: 180,
+            // Both on: what is hidden, the user chose to hide.
+            origins_shown: true,
+            differences_shown: true,
             enter_key: EnterKey::default(),
+            notifications_shown: true,
+            notification_place: NotificationPlace::default(),
+            // Long enough to read it and to reach its button.
+            notification_seconds: Some(6),
             // On: a crash should cost no more than the last minutes of work.
             auto_backup: true,
             settings_width: SETTINGS_LEAST_WIDTH,
@@ -229,6 +284,12 @@ impl Settings {
             && self.outline_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
+            && match self.notification_seconds {
+                Some(seconds) => {
+                    seconds >= NOTIFICATION_LEAST_SECONDS && seconds <= NOTIFICATION_MOST_SECONDS
+                }
+                None => true,
+            }
     }
 
     /// The settings a file holds, read leniently.
@@ -363,7 +424,12 @@ mod tests {
             outline_shown: false,
             outline_side: Side::Right,
             outline_share: 250,
+            origins_shown: false,
+            differences_shown: false,
             enter_key: EnterKey::MoveOn,
+            notifications_shown: false,
+            notification_place: NotificationPlace::TopLeft,
+            notification_seconds: None,
             auto_backup: false,
             settings_width: 1200,
             settings_height: 800,
@@ -386,6 +452,8 @@ mod tests {
             "shareWhole": SHARE_WHOLE,
             "settingsLeastWidth": SETTINGS_LEAST_WIDTH,
             "settingsLeastHeight": SETTINGS_LEAST_HEIGHT,
+            "notificationLeastSeconds": NOTIFICATION_LEAST_SECONDS,
+            "notificationMostSeconds": NOTIFICATION_MOST_SECONDS,
         });
         let text = serde_json::to_string_pretty(&ranges).map_err(io::Error::other)?;
         crate::file::write_beside_bindings(RANGES_FILE, &format!("{text}\n"))
@@ -403,7 +471,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"enterKey":"take","autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -463,6 +531,16 @@ mod tests {
                 ..Settings::default()
             }
         );
+        for out_of_range in [0, 2, 31] {
+            assert_eq!(
+                read(&format!(r#"{{"notificationSeconds":{out_of_range}}}"#)),
+                Settings::default()
+            );
+        }
+        assert_eq!(
+            read(r#"{"notificationSeconds":null}"#).notification_seconds,
+            None
+        );
         for broken in ["", "not json", "[1]", "7", "null", r#"{"language":5}"#] {
             assert_eq!(read(broken), Settings::default(), "{broken}");
         }
@@ -486,7 +564,12 @@ mod tests {
             outline_shown: false,
             outline_side: Side::Right,
             outline_share: 300,
+            origins_shown: false,
+            differences_shown: false,
             enter_key: EnterKey::MoveOn,
+            notifications_shown: false,
+            notification_place: NotificationPlace::TopLeft,
+            notification_seconds: None,
             auto_backup: false,
             settings_width: 1000,
             settings_height: 700,

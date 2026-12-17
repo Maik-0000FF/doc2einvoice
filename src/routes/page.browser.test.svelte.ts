@@ -24,6 +24,8 @@
 // | the same, Cancel                              | the window stays open             |
 // | Ctrl+Tab, Ctrl+Shift+Tab                      | the next tab, the one before,     |
 // |                                               | round                             |
+// | a notification over a draft, another tab      | the notification gone, also back  |
+// | or the start page shown                       | on the draft                      |
 // | a tab scrolled, another shown and this one    | it stands where it was scrolled   |
 // | again                                         | to                                |
 
@@ -45,6 +47,7 @@ import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus, SUBMENU_DELAY_TOKEN } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
 import { ANNOUNCER_CLASS, announced } from '#lib/components/base/announce.ts';
+import { toast } from '#lib/components/base/toast.svelte.ts';
 import { SAVED_ALL_NOTICE_MS, SAVED_ALL_SEPARATOR } from '#lib/draft/summary.ts';
 import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { APP_INFO_COMMAND } from '#lib/ipc/app-info.ts';
@@ -52,6 +55,7 @@ import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
@@ -65,6 +69,7 @@ import {
   RELEASE_DOCUMENTS_COMMAND,
   SAVE_DRAFT_COMMAND,
 } from '#lib/ipc/draft-invoice.ts';
+import { ADD_DRAFT_PLACES_COMMAND } from '#lib/ipc/edit-draft.ts';
 import { RECENT_FILES_COMMAND } from '#lib/ipc/recent-files.ts';
 
 import Page from './+page.svelte';
@@ -144,6 +149,8 @@ function draftOf(
     pages: [],
     pagesDrawable: true,
     unsaved,
+    undo: [],
+    redo: [],
     savedName,
     readOnly: false,
     taxLaw: {
@@ -222,6 +229,13 @@ function core(command: string, payload?: InvokeArgs): unknown {
           : { kind: 'saved', draft: { ...draft, unsaved: false } };
       return outcome;
     }
+    case ADD_DRAFT_PLACES_COMMAND: {
+      done.push(`add ${JSON.stringify(args?.['places'])}`);
+      const draft = drafts[Number(args?.['draft'])];
+      const outcome: EditOutcome =
+        draft === undefined ? { kind: 'closed' } : { kind: 'changed', draft };
+      return outcome;
+    }
     case CLOSE_DRAFT_COMMAND:
       done.push(`let go ${String(args?.['draft'])}`);
       return null;
@@ -253,6 +267,15 @@ function tabNames(): string[] {
       const name = each.querySelector('.document-tab__name')?.textContent ?? '';
       return each.getAttribute('aria-selected') === 'true' ? `*${name}` : name;
     });
+}
+
+/** The element a selector finds, which has to be there. */
+function found(selector: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (element === null) {
+    throw new Error(`no ${selector}`);
+  }
+  return element;
 }
 
 function tabNamed(name: string): HTMLElement {
@@ -370,6 +393,32 @@ describe('the window and its tabs', () => {
     await userEvent.keyboard('{Control>}{Shift>}{Tab}{/Shift}{/Control}');
     await settled();
     expect(tabNames()).toEqual(['first.pdf', '*second.pdf']);
+  });
+
+  it('takes a notification away with the draft it lies over', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'a.pdf', false) });
+    toOpen.push({ kind: 'drafted', draft: draftOf(2, 'b.pdf', false) });
+    await openDraft();
+    await openDraft();
+    const card = (): Element | null => document.querySelector('.toast');
+    const tell = async (): Promise<void> => {
+      toast.tell({ text: 'Undone', action: { label: 'Redo', run: () => undefined } });
+      await settled();
+      expect(card()).not.toBeNull();
+    };
+    await tell();
+    await userEvent.click(tabNamed('a.pdf'));
+    await settled();
+    expect(card()).toBeNull();
+
+    await tell();
+    await userEvent.click(page.getByRole('button', { name: i18n.t('app.startPage') }).first());
+    await settled();
+    expect(document.querySelector('.shell--hidden')).not.toBeNull();
+    expect(card()).toBeNull();
+    await userEvent.click(tabNamed('a.pdf'));
+    await settled();
+    expect(card()).toBeNull();
   });
 });
 
@@ -606,6 +655,272 @@ describe('the legend of the asterisk of a required field', () => {
   });
 });
 
+describe('the menu "Add" of the ribbon', () => {
+  it('leads under the pointer through the lines to a field of one of them', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot => ({
+      ...SLOT,
+      number: 131,
+      term: { identifier: 'BT-131', dataType: 'amount' },
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+    });
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT, line(0), line(1)] },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    const named = (level: number, text: string): HTMLElement => {
+      const entry = [
+        ...document.querySelectorAll<HTMLElement>(`[data-menu-level="${String(level)}"]`),
+      ].find((each) => each.querySelector('.menu__label')?.textContent === text);
+      if (entry === undefined) {
+        throw new Error(`no entry ${text}`);
+      }
+      return entry;
+    };
+    const lines = i18n.groupName('BG-25');
+    const second = i18n.t('draft.section.counted', { group: lines, number: 2 });
+    const open = async (entry: HTMLElement): Promise<void> => {
+      await userEvent.hover(entry);
+      await vi.waitFor(() => {
+        expect(entry.getAttribute('aria-expanded')).toBe('true');
+      });
+      await settled();
+    };
+    await open(named(0, lines));
+    await open(named(1, second));
+
+    // The menu and both submenus stand side by side, also with the long names
+    // of the standard, each beside the entry it belongs to.
+    const lists = [...document.querySelectorAll<HTMLElement>('.overlay--beside')].map((each) =>
+      each.getBoundingClientRect(),
+    );
+    const anchors = [named(0, lines), named(1, second)].map((each) => each.getBoundingClientRect());
+    expect(lists.map((list) => Math.round(list.left))).toEqual(
+      anchors.map((anchor) => Math.round(anchor.right)),
+    );
+    expect(lapping()).toBe(false);
+    for (const list of lists) {
+      expect(list.right).toBeLessThanOrEqual(WINDOW_WIDTH);
+      expect(list.bottom).toBeLessThanOrEqual(WINDOW_HEIGHT + SUBPIXEL);
+    }
+
+    // The name of the line stays in view while its fields scroll.
+    const title = [...document.querySelectorAll<HTMLElement>('.menu__title')].at(-1);
+    expect(title?.textContent).toBe(second);
+    const list = title?.parentElement;
+    list?.scrollTo(0, list.scrollHeight);
+    expect(
+      (title?.getBoundingClientRect().top ?? 0) - (list?.getBoundingClientRect().top ?? 0),
+    ).toBeLessThanOrEqual(SUBPIXEL);
+    list?.scrollTo(0, 0);
+
+    await userEvent.click(named(2, i18n.termName('BT-127')));
+    await settled();
+    const place = { number: 127, within: [{ group: 25, index: 1 }] };
+    expect(done).toContain(`add ${JSON.stringify([place])}`);
+    expect(document.querySelector('[data-menu-level]')).toBeNull();
+  });
+});
+
+/** Whether one list of an open menu lies over another, beyond the lane of its scroll bar. */
+function lapping(): boolean {
+  const LANE = 16;
+  const boxes = [...document.querySelectorAll<HTMLElement>('.menu--search .overlay--menu')]
+    .map((each) => each.getBoundingClientRect())
+    .filter((each) => each.height > 0)
+    .sort((one, other) => one.left - other.left);
+  return boxes.some((box, at) => {
+    const next = boxes[at + 1];
+    return next !== undefined && next.left < box.right - LANE;
+  });
+}
+
+describe('the search of the menu "Add"', () => {
+  it.each([1280, 1600, 1920, 2560])(
+    'opens its submenus beside each other in a window of %i pixels, none over another',
+    async (width) => {
+      await page.viewport(width, WINDOW_HEIGHT);
+      const line = (index: number): DraftSlot => ({
+        ...SLOT,
+        number: 131,
+        term: { identifier: 'BT-131', dataType: 'amount' },
+        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+        path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      });
+      toOpen.push({
+        kind: 'drafted',
+        draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT, line(0), line(1)] },
+      });
+      await openDraft();
+      await userEvent.keyboard('{Insert}');
+      await settled();
+      // Onto the last area, the lines, and the last of these.
+      await userEvent.keyboard('{ArrowUp}{ArrowRight}');
+      await settled();
+      await userEvent.keyboard('{End}{ArrowRight}');
+      await settled();
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('[data-menu-level="2"]').length).toBeGreaterThan(0);
+        expect(lapping()).toBe(false);
+      });
+    },
+  );
+
+  it('finds a field by its identifier and adds it by the keys', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
+    const width = found('.overlay--menu').getBoundingClientRect().width;
+    // Letter by letter, as it is typed: each narrows what is found.
+    for (const letter of 'bt-10') {
+      await userEvent.keyboard(letter);
+      await settled();
+    }
+    expect(found('[data-at-hand] .menu__label').textContent).toContain(i18n.termName('BT-10'));
+    // What is found changes the entries, not the width of the list.
+    const now = found('.overlay--menu').getBoundingClientRect().width;
+    expect(Math.abs(now - width)).toBeLessThanOrEqual(SUBPIXEL);
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(done).toContain(`add ${JSON.stringify([{ number: 10, within: [] }])}`);
+  });
+
+  it('adds nothing by the keys of the menu of its field, nor by a space after a hit was pointed at', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot => ({
+      ...SLOT,
+      number: 131,
+      term: { identifier: 'BT-131', dataType: 'amount' },
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+    });
+    toOpen.push({
+      kind: 'drafted',
+      draft: {
+        ...draftOf(1, 'first.pdf', false),
+        slots: [SLOT, ...Array.from({ length: 5 }, (_, index) => line(index))],
+      },
+    });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    await userEvent.keyboard('bt-127');
+    await settled();
+    const field = found('[data-menu-search] input');
+    const added = (): string[] => done.filter((each) => each.startsWith('add '));
+
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    expect(document.activeElement).not.toBe(field);
+    // Its menu is as wide as its own names need, not as the one around it.
+    const inner = found('[data-menu-search] .overlay--menu').getBoundingClientRect().width;
+    const outer = field.closest('.overlay--menu')?.getBoundingClientRect().width ?? 0;
+    expect(inner).toBeLessThan(outer * 0.8);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(field);
+    await userEvent.click(field, { button: 'right' });
+    await settled();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(added()).toEqual([]);
+    expect(document.querySelector('[data-menu-search]')).not.toBeNull();
+    // "Cut" cannot be chosen without a selection: its menu stands until it
+    // is left.
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.activeElement).toBe(field);
+
+    // Over an entry of the submenu of the other lines, then back to typing.
+    const others = document.querySelector<HTMLElement>(
+      '[data-menu-level="0"][aria-haspopup="menu"]',
+    );
+    if (others === null) {
+      throw new Error('no submenu of the other lines');
+    }
+    await userEvent.hover(others);
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-menu-level="1"]')).not.toBeNull();
+    });
+    await settled();
+    await userEvent.hover(found('[data-menu-level="1"]'));
+    await settled();
+    await userEvent.click(field);
+    await settled();
+    await userEvent.keyboard(' ');
+    await settled();
+    expect(added()).toEqual([]);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('keeps the entry at hand clear of the field, whichever way the keys go', async () => {
+    const LOW_WINDOW = 480;
+    await page.viewport(WINDOW_WIDTH, LOW_WINDOW);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Insert}');
+    await settled();
+    await userEvent.keyboard('bt-1');
+    await settled();
+    const count = document.querySelectorAll('[data-menu-level="0"]').length;
+    expect(count).toBeGreaterThan(10);
+    const list = found('.overlay--menu [role="menu"]').getBoundingClientRect();
+    for (const key of ['{ArrowDown}', '{ArrowUp}']) {
+      for (let step = 0; step < count; step += 1) {
+        await userEvent.keyboard(key);
+        const entry = found('[data-at-hand]').getBoundingClientRect();
+        const top = found('[data-menu-search]').getBoundingClientRect().bottom;
+        expect(entry.top).toBeGreaterThanOrEqual(top - SUBPIXEL);
+        expect(entry.bottom).toBeLessThanOrEqual(list.bottom + SUBPIXEL);
+      }
+    }
+  });
+});
+
+describe('the row above the form', () => {
+  it('keeps its buttons and its height where the form is narrow, its texts giving way', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    const required: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+    });
+    await openDraft();
+    const problems = `button[aria-label="${i18n.t('draft.filter.problems')}"]`;
+    await userEvent.click(page.elementLocator(found(problems)));
+    await settled();
+    const row = found('.draft__filters');
+    const tools = found('.draft__tools');
+    const legend = found('.draft__legend');
+    const shown = found('.draft__shown');
+    const cut = (text: HTMLElement): boolean => text.scrollWidth > text.clientWidth;
+    const height = row.getBoundingClientRect().height;
+    const width = tools.getBoundingClientRect().width;
+    const seen = (): boolean => {
+      const text = found('.draft__legend > *').getBoundingClientRect();
+      return text.top < legend.getBoundingClientRect().bottom - SUBPIXEL;
+    };
+    expect([cut(shown), seen()]).toEqual([false, true]);
+
+    // Without the room for the legend, it goes whole; the number of the
+    // fields is cut only after that, and the buttons stay.
+    const spare = legend.clientWidth;
+    row.style.width = `${String(row.getBoundingClientRect().width - spare + 1)}px`;
+    expect([cut(shown), seen()]).toEqual([false, false]);
+    row.style.width = `${String(width * 2)}px`;
+    expect(cut(shown)).toBe(true);
+    expect(Math.abs(tools.getBoundingClientRect().width - width)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(Math.abs(row.getBoundingClientRect().height - height)).toBeLessThanOrEqual(SUBPIXEL);
+  });
+});
+
 describe('the heads of the columns of a draft', () => {
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
@@ -727,7 +1042,7 @@ describe('the menu of an origin in the status bar', () => {
     document.documentElement.style.setProperty(SUBMENU_DELAY_TOKEN, '0ms');
     await userEvent.hover(section);
     await settled();
-    const field = document.querySelector<HTMLElement>('[data-submenu-item]');
+    const field = document.querySelector<HTMLElement>('[data-menu-level="1"]');
     if (field === null) {
       throw new Error('no submenu under the pointer');
     }
@@ -788,6 +1103,12 @@ describe('a field whose value is missing or wrong', () => {
     return color;
   }
 
+  /** The colour of the asterisk after the name of a field. */
+  function asteriskColor(field: HTMLInputElement): string {
+    const mark = field.closest('.field')?.querySelector('.field__required');
+    return mark === null || mark === undefined ? '' : getComputedStyle(mark).color;
+  }
+
   /** Opens a draft of one place and gives its field and the notes below it. */
   async function drawn(slot: DraftSlot): Promise<{ field: HTMLInputElement; notes: string }> {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -809,8 +1130,32 @@ describe('a field whose value is missing or wrong', () => {
     });
 
     expect(notes).toBe(i18n.t('draft.problemKind.missing'));
+    // The word is read aloud alone, in the room every field keeps for a note.
+    const below = field.closest('.field')?.querySelector<HTMLElement>('.field__notes');
+    const word = below?.querySelector('p');
+    expect(word?.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+    const room = below?.getBoundingClientRect().height ?? 0;
+    expect(room).toBeGreaterThan(0);
+    word?.remove();
+    expect(below?.getBoundingClientRect().height).toBe(room);
+    expect(asteriskColor(field)).toBe(colorOf('--color-warning'));
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+  });
+
+  it('draws the asterisk as the name once the value demanded is there', async () => {
+    const given = {
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text: 'x',
+      scheme: null,
+      origin: 'user' as const,
+      location: null,
+    };
+    const { field } = await drawn({ ...SLOT, entries: [given], requirement: 'required' });
+
+    expect(asteriskColor(field)).toBe(colorOf('--color-text'));
   });
 
   it('frames a wrong value in the colour of danger', async () => {

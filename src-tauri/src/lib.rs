@@ -123,7 +123,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::answer_preview,
         )
         .invoke_handler(tauri::generate_handler![
-            commands::add_draft_place,
+            commands::add_draft_places,
             commands::answer_open_elsewhere,
             commands::app_info,
             commands::check_invoice,
@@ -135,6 +135,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_asked_heard,
             commands::backups_left,
             commands::recover_backup,
+            commands::redo_draft_change,
             commands::release_documents,
             commands::discard_backup,
             commands::clipboard_text,
@@ -143,7 +144,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::close_draft,
             commands::page_text,
             commands::set_window_title,
-            commands::discard_draft_occurrence,
+            commands::discard_draft_group,
             commands::draft_invoice,
             commands::save_draft,
             commands::draft_recent,
@@ -159,6 +160,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::set_draft_profile,
             commands::set_draft_tax_law,
             commands::set_draft_value,
+            commands::undo_draft_change,
         ])
         .setup(move |app| {
             // The list of the files opened last is kept in the data folder of

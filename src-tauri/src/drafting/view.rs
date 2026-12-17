@@ -11,6 +11,7 @@
 //! which is known here, and the interface only draws.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use doc2einvoice_model::{
     Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, GROUPS, Location,
@@ -23,8 +24,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::conversion::{Converted, Judged};
-use super::demands::{demanded_once_cleared, demanded_while_its_group_stands, given_places};
-use super::edit::{EditError, Slot, discardable};
+use super::demands::{
+    asked_by_the_conversion_once_cleared, demanded_once_cleared, demanded_while_its_group_stands,
+    given_places,
+};
+use super::edit::{EditError, GroupAt, Slot, Standing};
+use super::history::{Did, Listed, Step, redoable, undoable};
 use super::legal::{
     Detected, FoundIn, LawCheck, TaxLawChoice, country_code, demanded_by_law_once_cleared,
     law_check, listed_countries, offered_places, seller_country,
@@ -224,15 +229,15 @@ pub struct InvoiceDraft {
     pub conversion: ConversionKind,
     /// The places, in the order they are shown in.
     pub slots: Vec<DraftSlot>,
-    /// The occurrences of repeatable groups that can be discarded whole,
-    /// each named by the occurrences around it and itself last: the last
-    /// one of its group, with nothing read in it.
-    pub discardable: Vec<Vec<GroupOccurrence>>,
+    /// The groups that can be discarded whole: those the invoice does not
+    /// need, and of one that repeats the last occurrence, unless it is the
+    /// only one of a group every invoice needs.
+    pub discardable: Vec<GroupPlace>,
     /// The places that are not shown and still hold what was read there: the
     /// user removed them. Added again, such a place brings back what was
     /// read, so the interface names it where it offers the place. A place
     /// its term cannot stand at is not among them: it is never added again.
-    pub kept: Vec<KeptPlace>,
+    pub kept: Vec<PlaceAt>,
     /// What stands in the way and concerns a group, not one place: a group
     /// the invoice lacks, or a gap in the count of its occurrences.
     pub group_problems: Vec<GroupProblem>,
@@ -242,6 +247,12 @@ pub struct InvoiceDraft {
     pub pages_drawable: bool,
     /// Whether the draft has changes that are not saved.
     pub unsaved: bool,
+    /// The changes that can be undone, the newest first: the first is undone
+    /// next. No more than the list of the interface names
+    /// ([`STEPS_LISTED`]); older ones follow as these are undone.
+    pub undo: Vec<StepView>,
+    /// The changes that can be done again, the one undone last first.
+    pub redo: Vec<StepView>,
     /// The name of the draft file it was saved to or opened from last,
     /// without its directory; none while it was never saved.
     pub saved_name: Option<String>,
@@ -273,12 +284,12 @@ struct Asked {
 ///
 /// A place stays where it is a field of an address, or where the profile
 /// ([`demanded_once_cleared`]) or the tax law
-/// ([`demanded_by_law_once_cleared`]) would then demand it; the last value
-/// of a group goes with its group. A place is required where the profile
-/// demands it while its group stands ([`demanded_while_its_group_stands`]),
-/// or the tax law demands it. A place only the conversion asks for (a
-/// problem of its own) is not foreseen: that would convert the draft once
-/// for each place; it then shows as deleted and comes back, as before.
+/// ([`demanded_by_law_once_cleared`]) would then demand it, or the conversion
+/// alone ask for it ([`asked_by_the_conversion_once_cleared`]); the last
+/// value of a group goes with its group. A place is required where the
+/// profile demands it while its group stands
+/// ([`demanded_while_its_group_stands`]), the tax law demands it, or the
+/// conversion alone would ask for it.
 ///
 /// | Place holding a value                           | Stays empty | Required        |
 /// |-------------------------------------------------|-------------|-----------------|
@@ -291,11 +302,15 @@ struct Asked {
 /// | the same, the tax number and the seller's       | no          | no              |
 /// | identifier given                                |             |                 |
 /// | the buyer reference under EN 16931              | no          | no              |
+/// | the text of a note that has a subject           | yes         | yes             |
+/// | the text of a note that has none                | no: the     | no              |
+/// |                                                 | note goes   |                 |
 #[derive(Debug, Default)]
 struct ValuedDemands {
     /// The places that would stay, empty, once their values are removed.
     staying: BTreeSet<Slot>,
-    /// The places the profile or the tax law demands.
+    /// The places the profile or the tax law demands, or the conversion alone
+    /// would ask for.
     required: BTreeSet<Slot>,
     /// The places the tax law demands, each with its provisions.
     by_law: BTreeMap<Slot, Vec<&'static LegalDuty>>,
@@ -304,16 +319,20 @@ struct ValuedDemands {
 impl ValuedDemands {
     fn of(held: &Held, offered: &[Slot]) -> Self {
         let entries = &held.draft.entries;
-        let by_law = demanded_by_law_once_cleared(entries, held.tax_law);
-        let mut staying = demanded_once_cleared(entries, held.profile);
+        let added: Vec<&Slot> = held.added.iter().collect();
+        let by_law = demanded_by_law_once_cleared(entries, &added, held.tax_law);
+        let mut staying = demanded_once_cleared(entries, &added, held.profile);
         staying.extend(by_law.keys().cloned());
+        let by_conversion = asked_by_the_conversion_once_cleared(entries, &added);
+        staying.extend(by_conversion.iter().cloned());
         staying.extend(
             given_places(entries)
                 .into_iter()
                 .filter(|place| offered.contains(place)),
         );
-        let mut required = demanded_while_its_group_stands(entries, held.profile);
+        let mut required = demanded_while_its_group_stands(entries, &added, held.profile);
         required.extend(by_law.keys().cloned());
+        required.extend(by_conversion);
         Self {
             staying,
             required,
@@ -412,6 +431,10 @@ impl Asked {
                 .retain(|kind| *kind != ProblemKindView::Missing);
             lacking(slot, ProblemKindView::MissingByLaw);
         }
+        // Added where another value would do, a place goes again as it came.
+        for place in judged.replaceable() {
+            slot_at(slots, place.term, &place.within).removal = RemovalKind::Deletes;
+        }
     }
 }
 
@@ -468,6 +491,12 @@ impl InvoiceDraft {
                     match problem.subject {
                         Subject::Term(term) => {
                             let slot = slot_at(&mut slots, term, &problem.within);
+                            // It is shown for what it lacks: deleted, it
+                            // would come back at once.
+                            if problem.kind == ProblemKind::Missing {
+                                slot.removal = RemovalKind::Stays;
+                                slot.requirement = RequirementKind::Required;
+                            }
                             if !slot.problems.contains(&kind) {
                                 slot.problems.push(kind);
                             }
@@ -481,6 +510,7 @@ impl InvoiceDraft {
             Converted::Failed => {}
         }
         asked.mark(judged, &mut slots);
+        group_problems.retain(|problem: &GroupProblem| !said_at_its_places(problem, &slots));
         let conversion = judged.kind();
         // What is set aside for a place alone does not show it.
         slots.retain(|_, slot| slot.is_shown());
@@ -494,15 +524,7 @@ impl InvoiceDraft {
                     && !slots.contains_key(slot)
                     && stands_at(slot.term, &slot.within).is_ok()
             })
-            .map(|(slot, _)| KeptPlace {
-                number: slot.term,
-                within: slot
-                    .within
-                    .iter()
-                    .copied()
-                    .map(GroupOccurrence::from)
-                    .collect(),
-            })
+            .map(|(slot, _)| PlaceAt::of(slot))
             .collect();
         let mut slots: Vec<(Slot, DraftSlot)> = slots.into_iter().collect();
         slots.sort_by_cached_key(|(slot, _)| place_of(slot.term, &slot.within));
@@ -519,6 +541,8 @@ impl InvoiceDraft {
             pages: held.pages.clone(),
             pages_drawable: held.original.is_some(),
             unsaved: held.unsaved(),
+            undo: listed(&undoable(held, STEPS_LISTED)),
+            redo: listed(&redoable(held, STEPS_LISTED)),
             saved_name: held
                 .saved_as
                 .as_ref()
@@ -530,20 +554,182 @@ impl InvoiceDraft {
     }
 }
 
-/// The occurrences of the draft that can be discarded, in the order of their
-/// groups and counts. Whether one can, the change itself decides
-/// ([`discardable`]): the interface offers what the core would do.
-fn discardable_in(held: &Held) -> Vec<Vec<GroupOccurrence>> {
-    let entries = held.draft.entries.iter().map(|entry| &entry.within);
-    let kept = held.read.keys().chain(&held.added).map(|slot| &slot.within);
-    let named: BTreeSet<&[Occurrence]> = entries
-        .chain(kept)
-        .flat_map(|within| (1..=within.len()).map(|length| &within[..length]))
+/// How many changes the interface lists to be undone or done again: more
+/// than one looks through in a list.
+const STEPS_LISTED: usize = 100;
+
+/// The steps of a list as the interface is told of them.
+fn listed(steps: &[Listed<'_>]) -> Vec<StepView> {
+    steps.iter().map(StepView::of).collect()
+}
+
+/// A change of a draft, as the interface names it and leads to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StepView {
+    /// What names the change when it is undone or done again by choice.
+    #[ts(type = "number")]
+    pub id: u64,
+    /// The other changes of the list that go with it, as they rest on each
+    /// other or would leave a gap in the count of a group: chosen, it takes
+    /// them along.
+    #[ts(type = "number[]")]
+    pub with: Vec<u64>,
+    /// What was done.
+    pub kind: StepKind,
+    /// The place it was done at: the one changed, the first of those added
+    /// together; none for an occurrence discarded, and for a change of the
+    /// whole draft.
+    pub place: Option<PlaceAt>,
+    /// The groups the change concerns, outermost first: those the place
+    /// stands in, or the occurrence discarded; empty for a term of the
+    /// invoice itself and for the whole draft.
+    pub path: Vec<GroupStep>,
+    /// The term at the place, where the change concerns that field alone;
+    /// none where several were added together, as a group.
+    pub term: Option<KnownTerm>,
+    /// The value set, as a draft writes it: it tells two changes of one field
+    /// apart. None for a change of another kind.
+    pub value: Option<String>,
+}
+
+/// What a change of a draft did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StepKind {
+    /// A value was set.
+    Set,
+    /// A field was emptied.
+    Emptied,
+    /// A field was deleted.
+    Removed,
+    /// The value read was brought back.
+    Restored,
+    /// A field, or a group with its first fields, was added.
+    Added,
+    /// An occurrence of a group was deleted.
+    Discarded,
+    /// Another invoice standard was chosen.
+    Standard,
+    /// Another tax law was chosen.
+    TaxLaw,
+}
+
+impl StepView {
+    /// A step of the history as the interface is told of it.
+    ///
+    /// | Step                          | Place          | Path                 | Term     |
+    /// |-------------------------------|----------------|----------------------|----------|
+    /// | set, emptied, removed,        | its place      | its groups           | its term |
+    /// | restored                      |                |                      |          |
+    /// | one place added               | that one       | its groups           | its term |
+    /// | several added together        | the first      | the groups all of    | none     |
+    /// |                               |                | them stand in        |          |
+    /// | a group discarded             | none           | it and those around  | none     |
+    /// | the standard, the tax law     | none           | none                 | none     |
+    fn of(listed: &Listed<'_>) -> Self {
+        let at = |kind: StepKind, slot: &Slot, alone: bool| Self {
+            id: listed.step.id,
+            with: listed.with.clone(),
+            kind,
+            place: Some(PlaceAt::of(slot)),
+            path: path_of(slot.term, &slot.within),
+            term: alone.then(|| KnownTerm::of(slot.term)).flatten(),
+            value: listed.step.value().map(str::to_owned),
+        };
+        let whole = |kind: StepKind, path: Vec<GroupStep>| Self {
+            id: listed.step.id,
+            with: listed.with.clone(),
+            kind,
+            place: None,
+            path,
+            term: None,
+            value: None,
+        };
+        match &listed.step.did {
+            Did::Set(slot) => at(StepKind::Set, slot, true),
+            Did::Emptied(slot) => at(StepKind::Emptied, slot, true),
+            Did::Removed(slot) => at(StepKind::Removed, slot, true),
+            Did::Restored(slot) => at(StepKind::Restored, slot, true),
+            Did::Added(slots) => match slots.as_slice() {
+                [] => whole(StepKind::Added, Vec::new()),
+                [only] => at(StepKind::Added, only, true),
+                [first, ..] => Self {
+                    path: common_path(slots),
+                    ..at(StepKind::Added, first, false)
+                },
+            },
+            Did::Discarded(GroupAt { group, within }) => {
+                whole(StepKind::Discarded, steps_to(Some(*group), within))
+            }
+            Did::Standard => whole(StepKind::Standard, Vec::new()),
+            Did::TaxLaw => whole(StepKind::TaxLaw, Vec::new()),
+        }
+    }
+}
+
+/// Whether the lack of a group is said already at the places of one that is
+/// there and still empty: the conversion sees only what holds a value, and
+/// names a group as missing that the user has just added. It is left out
+/// only where a place in it names a problem, so that no draft is locked
+/// without a reason shown.
+///
+/// | Problem of the conversion                        | Places of the draft           | Said |
+/// |--------------------------------------------------|-------------------------------|------|
+/// | no invoice line                                  | a line added, its fields      | yes  |
+/// |                                                  | missing                       |      |
+/// | no invoice line                                  | none in a line, or none that  | no   |
+/// |                                                  | names a problem               |      |
+/// | the second line is missing before the third      | the second line added, its    | yes  |
+/// |                                                  | fields missing                |      |
+/// | the same                                         | a problem in the third alone  | no   |
+fn said_at_its_places(problem: &GroupProblem, slots: &BTreeMap<Slot, DraftSlot>) -> bool {
+    let within: Vec<Occurrence> = problem
+        .within
+        .iter()
+        .map(|place| place.occurrence.into())
         .collect();
-    named
+    slots.iter().any(|(slot, shown)| {
+        !shown.problems.is_empty()
+            && slot.within.starts_with(&within)
+            && shown
+                .path
+                .iter()
+                .any(|step| step.group_identifier == problem.group_identifier)
+    })
+}
+
+/// The groups of the draft that can be discarded, in their order. Whether one
+/// can, the change itself decides ([`Standing::discardable`]): the interface
+/// offers what the core would do.
+fn discardable_in(held: &Held) -> Vec<GroupPlace> {
+    let standing = Standing::of(held);
+    let groups: BTreeSet<GroupAt> = standing
+        .places()
+        .flat_map(|(term, within)| groups_around(term, within))
+        .collect();
+    groups
         .into_iter()
-        .filter(|within| discardable(held, within).is_ok())
-        .map(|within| within.iter().copied().map(GroupOccurrence::from).collect())
+        .filter(|group| standing.discardable(group).is_ok())
+        .map(GroupPlace::from)
+        .collect()
+}
+
+/// The groups a place stands in, each with the occurrences up to it; for a
+/// term that cannot stand where it is named, the occurrences named.
+fn groups_around(term: u16, within: &[Occurrence]) -> Vec<GroupAt> {
+    let mut repeated = 0;
+    path_of(term, within)
+        .into_iter()
+        .map(|step| {
+            repeated += usize::from(step.index.is_some());
+            GroupAt {
+                group: step.group,
+                within: within[..repeated.min(within.len())].to_vec(),
+            }
+        })
         .collect()
 }
 
@@ -630,8 +816,8 @@ pub struct DraftSlot {
     /// where the place would still be shown without them, leaves it standing,
     /// empty. Set by the core alone.
     pub removal: RemovalKind,
-    /// Whether the profile or the tax law demands a value here, a value given
-    /// or not. Set by the core alone.
+    /// Whether the profile, the tax law or the conversion alone demands a
+    /// value here, a value given or not. Set by the core alone.
     pub requirement: RequirementKind,
     /// The provisions of the tax law checked that demand a value here, a
     /// value given or not, each with what may stand instead: what the help
@@ -647,8 +833,8 @@ pub struct DraftSlot {
 pub enum RemovalKind {
     /// The place goes from the form.
     Deletes,
-    /// The place stays, empty: what the profile or the tax law demands, or a
-    /// field of an address.
+    /// The place stays, empty: what the profile or the tax law demands, what
+    /// the conversion asks for, or a field of an address.
     Stays,
 }
 
@@ -659,7 +845,8 @@ pub enum RemovalKind {
 #[ts(export)]
 pub enum RequirementKind {
     /// The profile or the tax law demands a value, as long as the groups the
-    /// place stands in are there.
+    /// place stands in are there, or the conversion asks for one beside the
+    /// other values of its group.
     Required,
     /// Nothing demands one.
     Optional,
@@ -739,7 +926,38 @@ fn path_of(term: u16, within: &[Occurrence]) -> Vec<GroupStep> {
             })
             .collect();
     };
-    group_chain(known.group)
+    steps_to(known.group, within)
+}
+
+/// The groups all places stand in: what is added where places are added
+/// together.
+///
+/// | Places                                              | Path             |
+/// |-----------------------------------------------------|------------------|
+/// | BT-146, BT-149 in BG-25 #1                          | BG-25 #1, BG-29  |
+/// | BT-153, BT-126 in BG-25 #1: a field of a group in a | BG-25 #1         |
+/// | line that comes with it                             |                  |
+/// | BT-27 and BT-44                                     | none             |
+/// | none                                                | none             |
+fn common_path(slots: &[Slot]) -> Vec<GroupStep> {
+    slots
+        .iter()
+        .map(|slot| path_of(slot.term, &slot.within))
+        .reduce(|common, path| {
+            common
+                .into_iter()
+                .zip(path)
+                .take_while(|(one, other)| one == other)
+                .map(|(one, _)| one)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The groups on the way to one, itself last, each with the occurrence
+/// `within` names where it repeats.
+fn steps_to(group: Option<u16>, within: &[Occurrence]) -> Vec<GroupStep> {
+    group_chain(group)
         .into_iter()
         .map(|group| GroupStep {
             group: group.number,
@@ -1076,6 +1294,35 @@ pub enum SaveFailure {
     Internal,
 }
 
+/// A change that was undone or done again, with those that went along.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MovedView {
+    /// The change asked for, by name; `with` names those that went along.
+    pub step: StepView,
+    /// Every place they changed, each once: what is typed there and not taken
+    /// stands for a value that is another one now.
+    pub places: Vec<PlaceAt>,
+}
+
+impl MovedView {
+    /// The steps that were undone or done again, the one asked for last, as
+    /// the interface is told of them; nothing where there were none.
+    #[must_use]
+    pub fn of(steps: &[Arc<Step>]) -> Option<Self> {
+        let (step, along) = steps.split_last()?;
+        let places: BTreeSet<&Slot> = steps.iter().flat_map(|step| step.places()).collect();
+        Some(Self {
+            step: StepView::of(&Listed {
+                step,
+                with: along.iter().map(|step| step.id).collect(),
+            }),
+            places: places.into_iter().map(PlaceAt::of).collect(),
+        })
+    }
+}
+
 /// How a change of a draft ended.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -1086,6 +1333,12 @@ pub enum EditOutcome {
     Changed {
         /// The draft after the change.
         draft: Box<InvoiceDraft>,
+        /// The change undone or done again, where that was asked and there
+        /// was one. The interface asks while earlier changes may still be on
+        /// their way, so that only the core knows which it was.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        moved: Option<MovedView>,
     },
     /// The change was not made.
     Refused {
@@ -1119,8 +1372,9 @@ pub enum EditRefusal {
     /// A later occurrence of the group holds something: only the last one
     /// is discarded.
     NotLast,
-    /// Something was read in the occurrence: it is not discarded whole.
-    ReadThere,
+    /// The invoice would still demand a value in the group: it is not
+    /// discarded whole.
+    StillDemanded,
     /// The value is not one the conversion takes; the draft keeps what stood
     /// there. The field says why, as it says it for a value read.
     Invalid {
@@ -1146,7 +1400,7 @@ impl From<EditError> for EditRefusal {
             EditError::NothingThere => Self::NothingThere,
             EditError::NothingToRestore => Self::NothingToRestore,
             EditError::NotLast => Self::NotLast,
-            EditError::ReadThere => Self::ReadThere,
+            EditError::StillDemanded => Self::StillDemanded,
             EditError::Invalid(problem) => Self::Invalid {
                 problem: problem.into(),
             },
@@ -1670,17 +1924,41 @@ pub struct PlacedTerm {
     pub group: Option<u16>,
 }
 
-/// A place that is not shown and holds what was read there, by the number of
-/// its term and the occurrences of its groups, as a change names a place.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+/// A place of a draft, by the number of its term and the occurrences of its
+/// groups, as a change names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct KeptPlace {
+pub struct PlaceAt {
     /// The number of the business term, 27 for BT-27.
     pub number: u16,
     /// The occurrences of the repeatable groups the place lies in, outermost
     /// first.
     pub within: Vec<GroupOccurrence>,
+}
+
+impl PlaceAt {
+    /// The place as the interface is given it.
+    fn of(slot: &Slot) -> Self {
+        Self {
+            number: slot.term,
+            within: slot
+                .within
+                .iter()
+                .copied()
+                .map(GroupOccurrence::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<PlaceAt> for Slot {
+    fn from(place: PlaceAt) -> Self {
+        Self {
+            term: place.number,
+            within: place.within.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// One occurrence of a repeated business group, such as the second invoice
@@ -1711,6 +1989,37 @@ impl From<GroupOccurrence> for Occurrence {
         Self {
             group: occurrence.group,
             index: occurrence.index,
+        }
+    }
+}
+
+/// A group of a draft, as the interface is given it and names it back to
+/// discard it whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GroupPlace {
+    /// The number of the business group, 25 for BG-25.
+    pub group: u16,
+    /// The occurrences of the repeatable groups it stands in, outermost
+    /// first, itself last where it repeats.
+    pub within: Vec<GroupOccurrence>,
+}
+
+impl From<GroupAt> for GroupPlace {
+    fn from(GroupAt { group, within }: GroupAt) -> Self {
+        Self {
+            group,
+            within: within.into_iter().map(GroupOccurrence::from).collect(),
+        }
+    }
+}
+
+impl From<GroupPlace> for GroupAt {
+    fn from(GroupPlace { group, within }: GroupPlace) -> Self {
+        Self {
+            group,
+            within: within.into_iter().map(Occurrence::from).collect(),
         }
     }
 }
@@ -1927,6 +2236,7 @@ impl PageNotes {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::io;
 
     use doc2einvoice_model::{
@@ -1937,7 +2247,7 @@ mod tests {
         ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence, Origin,
         PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS, UNIT_CODES,
         VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt, code_list,
-        example_of, scheme_of,
+        example_of, repeatable_groups, scheme_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -1945,14 +2255,15 @@ mod tests {
     use super::{
         AdjustmentReasonKind, AdjustmentView, Asked, CalculationView, ConversionKind, DataTypeKind,
         DetectedView, DraftRefusal, DraftSlot, DutyView, EditRefusal, EntryPlace, EntryScheme,
-        FoundInView, GroupOccurrence, GroupProblem, GroupStep, HintView, InvoiceDraft, KeptPlace,
-        KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, ProblemKindView,
-        RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes, path_of,
+        FoundInView, GroupOccurrence, GroupPlace, GroupProblem, GroupStep, HintView, InvoiceDraft,
+        KnownTerm, LawCheckView, LegalDemandView, OriginKind, PageLocation, PlaceAt,
+        ProblemKindView, RemovalKind, RequirementKind, StructureView, TaxLawChoiceView, bytes,
+        common_path, path_of,
     };
     use crate::checking::outcome::ProfileKind;
     use crate::documents::DocumentId;
     use crate::drafting::conversion::{self, Converted, Judged};
-    use crate::drafting::edit::{EditError, Slot};
+    use crate::drafting::edit::{Change, EditError, GroupAt, Slot, apply, discard};
     use crate::drafting::legal::{Detected, OFFERED, TaxLawChoice, law_check, legal_places};
     use crate::drafting::session::{FIRST_REVISION, Held};
     use crate::file::FileRefusal;
@@ -2168,6 +2479,35 @@ mod tests {
         assert_eq!(place(&without_country, bt::ACTUAL_DELIVERY_DATE), None);
     }
 
+    // The table of common_path, row by row.
+    #[test]
+    fn places_added_together_are_named_by_the_groups_all_stand_in() {
+        let line = vec![Occurrence {
+            group: bg::LINE,
+            index: 1,
+        }];
+        let named = |places: &[(u16, &[Occurrence])]| -> Vec<(u16, Option<usize>)> {
+            let slots: Vec<Slot> = places
+                .iter()
+                .map(|(term, within)| Slot {
+                    term: *term,
+                    within: within.to_vec(),
+                })
+                .collect();
+            common_path(&slots)
+                .iter()
+                .map(|step| (step.group, step.index))
+                .collect()
+        };
+        assert_eq!(
+            named(&[(146, &line), (149, &line)]),
+            [(25, Some(1)), (29, None)]
+        );
+        assert_eq!(named(&[(153, &line), (126, &line)]), [(25, Some(1))]);
+        assert_eq!(named(&[(27, &[]), (44, &[])]), []);
+        assert_eq!(named(&[]), []);
+    }
+
     // The table of `ValuedDemands`, row by row: what is required, and the
     // provisions of the law named at a field that holds a value.
     #[test]
@@ -2210,6 +2550,14 @@ mod tests {
             shown(vec![entry(bt::ITEM_NAME, &line, "Item")], bt::ITEM_NAME),
             Some((required, 0))
         );
+        let note = [at(bg::NOTE, 0)];
+        let text = entry(bt::INVOICE_NOTE, &note, "Text");
+        let subject = entry(bt::INVOICE_NOTE_SUBJECT_CODE, &note, "AAI");
+        assert_eq!(
+            shown(vec![text.clone(), subject], bt::INVOICE_NOTE),
+            Some((required, 0))
+        );
+        assert_eq!(shown(vec![text], bt::INVOICE_NOTE), Some((optional, 0)));
     }
 
     // The table of `ValuedDemands`, row by row: what stays.
@@ -2282,6 +2630,30 @@ mod tests {
             .find(|slot| slot.number == bt::BUYER_REFERENCE)
             .map(|slot| slot.removal);
         assert_eq!(reference, Some(RemovalKind::Deletes));
+        // What the conversion alone asks for: the text of a note that has a
+        // subject, with a value or added and empty; alone, the note goes.
+        let note = [at(bg::NOTE, 0)];
+        let text = entry(bt::INVOICE_NOTE, &note, "Text");
+        let subject = entry(bt::INVOICE_NOTE_SUBJECT_CODE, &note, "AAI");
+        assert_eq!(
+            stays(vec![text.clone(), subject.clone()], bt::INVOICE_NOTE),
+            Some(true)
+        );
+        assert_eq!(stays(vec![text], bt::INVOICE_NOTE), Some(false));
+        let mut lacking = held(vec![subject]);
+        lacking.added.insert(Slot {
+            term: bt::INVOICE_NOTE,
+            within: note.to_vec(),
+        });
+        let empty = InvoiceDraft::of(ID, &lacking, &conversion::judge(&lacking))
+            .slots
+            .into_iter()
+            .find(|slot| slot.number == bt::INVOICE_NOTE)
+            .map(|slot| (slot.entries.is_empty(), slot.removal, slot.requirement));
+        assert_eq!(
+            empty,
+            Some((true, RemovalKind::Stays, RequirementKind::Required))
+        );
     }
 
     /// A place the law asks for that holds spaces alone has a reason at it
@@ -2297,6 +2669,7 @@ mod tests {
         let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], "DE")];
         let lacking: Vec<u16> = legal_places(
             &entries,
+            &[],
             law_check(TaxLawChoice::Country("DE"), &Detected::Nothing),
         )
         .iter()
@@ -2646,7 +3019,7 @@ mod tests {
         assert_eq!(hidden.slots, []);
         assert_eq!(
             hidden.kept,
-            [KeptPlace {
+            [PlaceAt {
                 number: bt::INVOICE_NUMBER,
                 within: Vec::new(),
             }]
@@ -2865,7 +3238,7 @@ mod tests {
             (EditError::NothingThere, EditRefusal::NothingThere),
             (EditError::NothingToRestore, EditRefusal::NothingToRestore),
             (EditError::NotLast, EditRefusal::NotLast),
-            (EditError::ReadThere, EditRefusal::ReadThere),
+            (EditError::StillDemanded, EditRefusal::StillDemanded),
         ];
         for (error, refusal) in refusals {
             assert_eq!(EditRefusal::from(error), refusal);
@@ -3270,27 +3643,306 @@ mod tests {
         assert_eq!(marks(&added), [(bt::INVOICE_NUMBER, false, 1)]);
     }
 
+    // The table of said_at_its_places, row by row, and what the places say.
     #[test]
-    fn the_occurrences_that_can_be_discarded_are_named() {
+    fn the_lack_of_a_line_is_said_at_the_empty_line_where_there_is_one() {
+        let line = |index: usize| at(bg::LINE, index);
+        let lines = |view: &InvoiceDraft| {
+            view.group_problems
+                .iter()
+                .filter(|problem| problem.group_identifier == "BG-25")
+                .count()
+        };
+        let missing = |view: &InvoiceDraft, index: usize| -> Vec<u16> {
+            view.slots
+                .iter()
+                .filter(|slot| {
+                    slot.problems.contains(&ProblemKindView::Missing)
+                        && slot
+                            .within
+                            .iter()
+                            .any(|place| place.occurrence.index == index)
+                })
+                .map(|slot| slot.number)
+                .collect()
+        };
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+
+        // No line at all, then one added.
+        let mut first = held(Vec::new());
+        assert_eq!(lines(&judged(&first)), 1);
+        first.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(0)],
+        });
+        let view = judged(&first);
+        assert_eq!(lines(&view), 0);
+        assert!(missing(&view, 0).contains(&bt::ITEM_NAME));
+        // What the line demands stays with it: the line goes as a whole.
+        assert!(
+            view.slots
+                .iter()
+                .filter(|slot| missing(&view, 0).contains(&slot.number) && !slot.within.is_empty())
+                .all(|slot| slot.removal == RemovalKind::Stays)
+        );
+        let group = GroupPlace::from(GroupAt {
+            group: bg::LINE,
+            within: vec![line(0)],
+        });
+        // The only line stays; beside another it goes whole.
+        assert!(!view.discardable.contains(&group));
+        let mut second = held(vec![entry(bt::ITEM_NAME, &[line(0)], "First")]);
+        second.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(1)],
+        });
+        let group = GroupPlace::from(GroupAt {
+            group: bg::LINE,
+            within: vec![line(1)],
+        });
+        assert!(judged(&second).discardable.contains(&group));
+
+        // A gap between two lines, then the second one added.
+        let mut gap = held(vec![
+            entry(bt::ITEM_NAME, &[line(0)], "First"),
+            entry(bt::ITEM_NAME, &[line(2)], "Third"),
+        ]);
+        assert_eq!(lines(&judged(&gap)), 1);
+        gap.added.insert(Slot {
+            term: bt::ITEM_NAME,
+            within: vec![line(1)],
+        });
+        let view = judged(&gap);
+        assert_eq!(lines(&view), 0);
+        assert!(missing(&view, 1).contains(&bt::ITEM_NAME));
+    }
+
+    /// Where a rule takes one of several values, the field the user added is
+    /// the one that lacks, by the profile and the tax law alike; and it can be
+    /// deleted again, the field shown before coming back.
+    #[test]
+    fn a_field_added_where_another_would_do_lacks_alone_and_goes_again() {
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let numbers = [
+            bt::SELLER_IDENTIFIER,
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+            bt::SELLER_VAT_IDENTIFIER,
+            bt::SELLER_TAX_REGISTRATION_IDENTIFIER,
+        ];
+        let lacking = |view: &InvoiceDraft| -> Vec<(u16, RemovalKind)> {
+            view.slots
+                .iter()
+                .filter(|slot| numbers.contains(&slot.number) && !slot.problems.is_empty())
+                .map(|slot| (slot.number, slot.removal))
+                .collect()
+        };
+        let add = |held: &mut Held, term: u16| {
+            held.added.insert(Slot {
+                term,
+                within: Vec::new(),
+            });
+        };
+        let vat = (bt::SELLER_VAT_IDENTIFIER, RemovalKind::Stays);
+
+        // Nothing of the seller given: any of its numbers would do.
+        for term in [
+            bt::SELLER_IDENTIFIER,
+            bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+        ] {
+            let mut none = held(vec![entry(bt::SELLER_NAME, &[], "Seller")]);
+            assert_eq!(lacking(&judged(&none)), [vat]);
+            add(&mut none, term);
+            assert_eq!(lacking(&judged(&none)), [(term, RemovalKind::Deletes)]);
+            none.added.clear();
+            assert_eq!(lacking(&judged(&none)), [vat]);
+        }
+
+        // German law takes the VAT identifier or the tax number.
+        let mut german = held(vec![
+            entry(bt::SELLER_COUNTRY_CODE, &[], "DE"),
+            entry(bt::SELLER_IDENTIFIER, &[], "4711"),
+            entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S"),
+        ]);
+        assert_eq!(lacking(&judged(&german)), [vat]);
+        let tax = bt::SELLER_TAX_REGISTRATION_IDENTIFIER;
+        add(&mut german, tax);
+        assert_eq!(lacking(&judged(&german)), [(tax, RemovalKind::Deletes)]);
+
+        // So it is where another rule asks for the VAT identifier already:
+        // the one added goes again, and that stays.
+        let rated = entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S");
+        for (country, rated) in [("DE", None), ("DE", Some(&rated)), ("FR", Some(&rated))] {
+            for term in [
+                bt::SELLER_IDENTIFIER,
+                bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER,
+                tax,
+            ] {
+                let mut entries = vec![entry(bt::SELLER_COUNTRY_CODE, &[], country)];
+                entries.extend(rated.cloned());
+                let mut seller = held(entries);
+                add(&mut seller, term);
+                let found = lacking(&judged(&seller));
+                assert!(
+                    found.contains(&(term, RemovalKind::Deletes)),
+                    "{term} in {country}: {found:?}"
+                );
+                seller.added.clear();
+                assert_eq!(lacking(&judged(&seller)), [vat]);
+            }
+        }
+
+        // The end of a period alone in it: without it the period goes, so it
+        // is deleted as a group.
+        let mut period = held(Vec::new());
+        add(&mut period, bt::INVOICING_PERIOD_END_DATE);
+        let end = judged(&period)
+            .slots
+            .into_iter()
+            .find(|slot| slot.number == bt::INVOICING_PERIOD_END_DATE);
+        assert_eq!(end.map(|slot| slot.removal), Some(RemovalKind::Stays));
+
+        // A field of a line added stays: no other takes its place.
+        let mut line = held(vec![entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "First")]);
+        for term in [bt::ITEM_NAME, bt::INVOICED_QUANTITY] {
+            line.added.insert(Slot {
+                term,
+                within: vec![at(bg::LINE, 1)],
+            });
+        }
+        assert!(
+            judged(&line)
+                .slots
+                .iter()
+                .filter(|slot| slot.added)
+                .all(|slot| slot.removal == RemovalKind::Stays)
+        );
+    }
+
+    /// Every field of the standard added by mistake can go again, by itself or
+    /// with a group it stands in, whatever the draft lacks; but for those of
+    /// the only line and the only row of the VAT breakdown, which every
+    /// invoice needs, and those the form shows anyway.
+    #[test]
+    fn whatever_is_added_can_be_deleted_again() {
+        let country = |code: &str| entry(bt::SELLER_COUNTRY_CODE, &[], code);
+        let rated = entry(bt::INVOICED_ITEM_VAT_CATEGORY_CODE, &[at(bg::LINE, 0)], "S");
+        let drafts = [
+            vec![],
+            vec![country("DE")],
+            vec![country("DE"), rated.clone()],
+            vec![country("FR"), rated],
+        ];
+        for profile in [Profile::En16931, Profile::XRechnung] {
+            for entries in &drafts {
+                let mut draft = held(entries.clone());
+                draft.profile = profile;
+                let judged = |held: &Held| {
+                    InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held))
+                };
+                let before = judged(&draft);
+                for term in TERMS {
+                    let within: Vec<Occurrence> = repeatable_groups(term.group)
+                        .into_iter()
+                        .map(|group| at(group, 0))
+                        .collect();
+                    let needed = within.first().is_some_and(|first| {
+                        first.group == bg::LINE || first.group == bg::VAT_BREAKDOWN
+                    });
+                    let shown = before.slots.iter().any(|slot| {
+                        slot.number == term.number && slot.within.len() == within.len()
+                    });
+                    if needed || shown {
+                        continue;
+                    }
+                    draft.added = BTreeSet::from([Slot {
+                        term: term.number,
+                        within: within.clone(),
+                    }]);
+                    let view = judged(&draft);
+                    let alone = view.slots.iter().any(|slot| {
+                        slot.number == term.number && slot.removal == RemovalKind::Deletes
+                    });
+                    let with_group = view
+                        .discardable
+                        .iter()
+                        .any(|group| GroupAt::from(group.clone()).holds(term.number, &within));
+                    assert!(
+                        alone || with_group,
+                        "{} under {profile:?} beside {entries:?}",
+                        term.number
+                    );
+                }
+            }
+        }
+    }
+
+    /// A group read and emptied by the user still stands, and goes whole.
+    #[test]
+    fn a_group_read_and_emptied_lacks_what_it_demands_and_can_be_discarded() {
+        let mut emptied = held(vec![entry(bt::PAYEE_NAME, &[], "Read")]);
+        let name = Slot {
+            term: bt::PAYEE_NAME,
+            within: Vec::new(),
+        };
+        let cleared = Change::Set {
+            text: String::new(),
+            scheme: None,
+        };
+        assert_eq!(apply(&mut emptied, &name, cleared), Ok(()));
+        let payee = GroupAt {
+            group: bg::PAYEE,
+            within: Vec::new(),
+        };
+        let judged =
+            |held: &Held| InvoiceDraft::of(ID, held, &crate::drafting::conversion::judge(held));
+        let lacks = |view: &InvoiceDraft| {
+            view.slots
+                .iter()
+                .any(|slot| slot.number == bt::PAYEE_NAME && !slot.problems.is_empty())
+        };
+        let view = judged(&emptied);
+        assert!(lacks(&view));
+        assert!(view.discardable.contains(&GroupPlace::from(payee.clone())));
+
+        assert_eq!(discard(&mut emptied, &payee), Ok(()));
+        let view = judged(&emptied);
+        assert!(!lacks(&view));
+        assert!(view.kept.iter().any(|place| place.number == bt::PAYEE_NAME));
+    }
+
+    #[test]
+    fn the_groups_that_can_be_discarded_are_named() {
         let typed = |term: u16, within: &[Occurrence]| {
             Entry::new(term, "x", Origin::User).in_occurrences(within.to_vec())
         };
         let allowance = [at(bg::LINE, 1), at(bg::LINE_ALLOWANCE, 0)];
         let view = shown(&held(vec![
+            entry(bt::SELLER_NAME, &[], "read"),
+            entry(bt::PAYEE_NAME, &[], "read"),
             entry(bt::ITEM_NAME, &[at(bg::LINE, 0)], "read"),
             typed(bt::ITEM_NAME, &[at(bg::LINE, 1)]),
             typed(bt::INVOICE_LINE_ALLOWANCE_AMOUNT, &allowance),
             entry(bt::INVOICE_NOTE, &[at(bg::NOTE, 0)], "read"),
         ]));
 
-        // The line read and the note read are not; the line typed is, and so
-        // is the allowance within it.
-        let named: Vec<Vec<Occurrence>> = view
-            .discardable
-            .into_iter()
-            .map(|within| within.into_iter().map(Occurrence::from).collect())
-            .collect();
-        assert_eq!(named, [vec![at(bg::LINE, 1)], allowance.to_vec()]);
+        // The seller is needed, the first line is not the last, and an item
+        // is demanded in the second; whatever else stands can go, read or not.
+        let named: Vec<GroupAt> = view.discardable.into_iter().map(GroupAt::from).collect();
+        let group = |group: u16, within: &[Occurrence]| GroupAt {
+            group,
+            within: within.to_vec(),
+        };
+        assert_eq!(
+            named,
+            [
+                group(bg::NOTE, &[at(bg::NOTE, 0)]),
+                group(bg::PAYEE, &[]),
+                group(bg::LINE, &[at(bg::LINE, 1)]),
+                group(bg::LINE_ALLOWANCE, &allowance),
+            ]
+        );
     }
 
     #[test]

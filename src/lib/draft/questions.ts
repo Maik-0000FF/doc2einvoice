@@ -35,6 +35,14 @@ export interface RemovalNote {
 }
 
 /**
+ * Whether what was read at a place is kept when the place is deleted: a
+ * value that stands there as it was read, or one set aside since.
+ */
+export function keepsRead(slot: DraftSlot): boolean {
+  return slot.entries.some((entry) => entry.origin !== 'user') || wasRead(slot);
+}
+
+/**
  * What is said before a field is deleted, in the order it is said.
  *
  * | The field                                 | Said                              |
@@ -43,15 +51,16 @@ export interface RemovalNote {
  * | holds a value read, or one was read there | that it is kept: the field can be |
  * |                                           | added again and the value brought |
  * |                                           | back                              |
- * | the same, where its term cannot stand     | that it goes for good, as a       |
- * |                                           | warning: such a field is never    |
- * |                                           | added again                       |
- * | holds a value the user typed              | that the entry is lost            |
+ * | the same, where its term cannot stand     | that undoing alone restores it,   |
+ * |                                           | as a warning: such a field is     |
+ * |                                           | never added again                 |
+ * | holds a value the user typed              | that the entry goes with it, and  |
+ * |                                           | undoing restores it               |
  * | holds nothing and nothing was read        | that it is empty                  |
  */
 export function removalNotes(slot: DraftSlot, demanded: boolean): RemovalNote[] {
   const typed = slot.entries.some((entry) => entry.origin === 'user');
-  const read = slot.entries.some((entry) => entry.origin !== 'user') || wasRead(slot);
+  const read = keepsRead(slot);
   return [
     ...(demanded ? [{ key: 'draft.remove.required', warns: true } as const] : []),
     ...(read && slot.settable ? [{ key: 'draft.remove.kept', warns: false } as const] : []),
