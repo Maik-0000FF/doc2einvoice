@@ -33,6 +33,9 @@
 // | a list opened by its key, the button the  | after Escape the focus on the     |
 // | focus came from giving way meanwhile      | button of that list               |
 // | a name in a list wider than the list      | wraps                             |
+// | the pointer along the buttons             | each shows its card at once after |
+// |                                           | the first, in the window, none    |
+// |                                           | narrower than a card is           |
 // | the arrow keys                            | go over shown controls alone      |
 
 import '#lib/styles/tokens.css';
@@ -357,6 +360,41 @@ describe('the ribbon in a narrow window', () => {
     flushSync();
     const name = all('.menu__label')[0];
     expect(name === undefined ? undefined : getComputedStyle(name).whiteSpace).toBe('normal');
+  });
+
+  it('shows a card at each button, at once after the first', async () => {
+    const cardWidth = 280;
+    const pause = 300;
+    const shownCards = (): HTMLElement[] => all('.overlay--tooltip.overlay--shown');
+    for (const width of [WIDE ?? HEIGHT, NARROW]) {
+      await widen(width);
+      const buttons = all('[data-ribbon-part] button').filter(seen);
+      for (const [at, button] of buttons.entries()) {
+        // Told to the hint itself: a disabled button lets the pointer through
+        // to it, which a move of the browser takes for something in its way.
+        button.closest('.tooltip')?.dispatchEvent(new PointerEvent('pointerenter'));
+        const asked = performance.now();
+        await expect.poll(() => shownCards().length, { interval: 10 }).toBe(1);
+        if (at > 0) {
+          expect(performance.now() - asked).toBeLessThan(pause);
+        }
+        const box = shownCards()[0]?.getBoundingClientRect();
+        expect(box?.left).toBeGreaterThanOrEqual(0);
+        expect(box?.right).toBeLessThanOrEqual(width + SUBPIXEL);
+        if (shownCards()[0]?.querySelector('.hint-card') !== null) {
+          expect(box?.width).toBeGreaterThanOrEqual(cardWidth - SUBPIXEL);
+          const of = (selector: string) =>
+            shownCards()[0]?.querySelector(selector)?.getBoundingClientRect();
+          expect(of('.hint-card__text')?.top).toBeGreaterThanOrEqual(
+            (of('.hint-card__row')?.bottom ?? Infinity) - SUBPIXEL,
+          );
+        }
+        button.closest('.tooltip')?.dispatchEvent(new PointerEvent('pointerleave'));
+        flushSync();
+      }
+      // The pointer far from any button, and the hint seen last forgotten.
+      await new Promise((resolve) => setTimeout(resolve, 2 * pause));
+    }
   });
 
   it('goes over the shown controls alone with the arrow keys', async () => {

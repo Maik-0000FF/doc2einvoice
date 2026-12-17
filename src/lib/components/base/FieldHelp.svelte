@@ -33,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
   import { backInPlace, type Closing } from './overlay.ts';
+  import type { Hint } from './hint.ts';
   import Tooltip from './Tooltip.svelte';
 
   const {
@@ -47,7 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The name of the mark, such as "Help on Invoice number". */
     label: string;
     /** What the mark does, with its keys. */
-    hint: string;
+    hint: Hint;
     /** The name of what the field is for, the heading of the help. */
     title: string;
     /** The identifier of what the field is for, such as `BT-1`. */

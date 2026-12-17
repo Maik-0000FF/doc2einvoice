@@ -32,7 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabOfMenu,
     undoWayOfKey,
   } from '#lib/app/actions.ts';
-  import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
+  import { type ActionDefinition, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
+  import type { HintParts } from '#lib/components/base/hint.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
   import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
   import type { MenuEntry, MenuItem, MenuSearch } from '#lib/components/base/menu.ts';
@@ -267,6 +268,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
         };
   }
 
+  // The hint of a button of the ribbon, as a card: its icon, its name, its
+  // keys, and what it does, or what else is to be said of it (`instead`).
+  //
+  // | The button                              | Says                          |
+  // | --------------------------------------- | ----------------------------- |
+  // | can be used                             | what it does                  |
+  // | cannot be used                          | why                           |
+  // | is on, its effect not seen for want of  | why that is not seen          |
+  // | room                                    |                               |
+  // | undoes or does again                    | which change its key takes    |
+  function cardOf(definition: ActionDefinition, instead?: string): HintParts {
+    const { button } = definition;
+    return {
+      name: button === undefined ? undefined : say(button.label),
+      icon: button?.icon,
+      keys: keysOf(definition, say, MAC_OS),
+      text: instead ?? (button === undefined ? '' : say(button.hint)),
+    };
+  }
+
+  // What is said of an action in place of what it does.
+  function insteadOf(action: AppAction): string | undefined {
+    const { available, reason, note } = states[action];
+    const said = available ? note : reason;
+    return said === undefined ? undefined : say(said);
+  }
+
   // Whether a menu of the ribbon has anything to list.
   function filled(menu: RibbonMenu): boolean {
     const { entries } = menus[menu];
@@ -318,7 +346,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label={menus[menu].label ?? say(RIBBON_MENUS[menu].button.label)}
     icon={RIBBON_MENUS[menu].button.icon}
     layout="stacked"
-    hint={filled(menu) ? hintOf(RIBBON_MENUS[menu], say, MAC_OS) : say(RIBBON_MENUS[menu].empty)}
+    hint={cardOf(
+      RIBBON_MENUS[menu],
+      filled(menu) ? undefined : say(menus[menu].reason ?? RIBBON_MENUS[menu].empty),
+    )}
     disabled={!filled(menu)}
     entries={menus[menu].entries}
     search={searchOf(menu)}
@@ -343,12 +374,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label={labelOf(way)}
     icon={APP_ACTIONS[way].button?.icon}
     layout="stacked"
-    hint={next === undefined
-      ? hintOf(APP_ACTIONS[way], say, MAC_OS)
-      : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', {
-          keys: keysOf(APP_ACTIONS[way], say, MAC_OS) ?? '',
-          step: next.name,
-        })}
+    hint={cardOf(
+      APP_ACTIONS[way],
+      next === undefined
+        ? insteadOf(way)
+        : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', { step: next.name }),
+    )}
     disabled={!usable(way)}
     entries={next === undefined ? [] : historyEntries(way, steps, say)}
     {standIn}
@@ -368,13 +399,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 {#snippet control(action: AppAction)}
   {@const state = states[action]}
-  {@const hint = hintOf(APP_ACTIONS[action], say, MAC_OS)}
   <Button
     layout="stacked"
     icon={APP_ACTIONS[action].button?.icon}
-    hint={state.note === undefined
-      ? hint
-      : say('action.hintWithNote', { hint, note: say(state.note) })}
+    hint={cardOf(APP_ACTIONS[action], insteadOf(action))}
     disabled={!state.available}
     busy={state.running}
     pressed={state.pressed}

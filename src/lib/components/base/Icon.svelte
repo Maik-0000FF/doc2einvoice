@@ -56,6 +56,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--icon-size-md);
   }
 
+  :global(.app-icon--card) {
+    width: var(--icon-size-card);
+    height: var(--icon-size-card);
+  }
+
   :global(.app-icon--lg) {
     width: var(--icon-size-lg);
     height: var(--icon-size-lg);

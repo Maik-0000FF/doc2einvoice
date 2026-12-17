@@ -378,14 +378,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .overlay--tooltip {
     z-index: var(--layer-tooltip);
     width: max-content;
-    max-width: var(--tooltip-width);
+    max-width: min(var(--tooltip-width), 100vw);
     margin-top: var(--space-xs);
     box-shadow: var(--tooltip-shadow);
   }
 
+  /* It fades in, and goes at once; where the system asks for less motion it
+     is there at once as well. */
+  @media (prefers-reduced-motion: no-preference) {
+    .overlay--tooltip.overlay--shown {
+      transition: opacity var(--tooltip-fade);
+    }
+  }
+
   .overlay__content--tooltip {
-    padding: var(--space-xs) var(--space-sm);
-    font-size: var(--font-size-sm);
+    padding: var(--tooltip-padding);
+    font-size: var(--tooltip-font-size);
+    line-height: var(--tooltip-line-height);
     font-weight: var(--font-weight-regular);
     text-align: left;
     /* A line break in the text starts a new line: a title above its text. */

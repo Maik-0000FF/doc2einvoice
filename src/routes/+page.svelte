@@ -443,24 +443,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
   };
 
+  // What an action needs a draft shown for says so while there is none, or
+  // the start page covers it.
+  const NO_DRAFT = 'app.unavailable.noDraft';
+
   function viewSwitchState(action: ViewSwitch): AppActionState {
     return {
       available: draftShowing,
+      reason: NO_DRAFT,
       running: false,
       pressed: viewSwitchOn(action, settings.shown),
     };
   }
 
+  /** Why nothing can be undone or done again in a draft that is seen. */
+  const NOTHING_LEFT = {
+    undo: 'app.unavailable.nothingToUndo',
+    redo: 'app.unavailable.nothingToRedo',
+  } as const;
+
   /** The button that undoes or does again: usable while there is a change to. */
   function historyState(way: HistoryWay): AppActionState {
     const steps = activeDraft?.status?.history[way] ?? [];
-    return { available: draftShowing && !startShown && steps.length > 0, running: false };
+    const seen = draftShowing && !startShown;
+    return {
+      available: seen && steps.length > 0,
+      running: false,
+      reason: seen ? NOTHING_LEFT[way] : NO_DRAFT,
+    };
   }
 
   /** The button of a standard: on where the draft shown is written to it. */
   function standardState(profile: ProfileKind): AppActionState {
     return {
       available: draftShowing && !startShown,
+      reason: NO_DRAFT,
       running: false,
       pressed: draftShowing && activeDraft?.standard === profile,
     };
@@ -476,19 +493,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     nextTab: { available: tabs.list.length > 1 && !startShown, running: false },
     previousTab: { available: tabs.list.length > 1 && !startShown, running: false },
     // A draft is saved where it is seen; a check holds nothing to save.
-    save: { available: draftShowing && !startShown, running: false },
-    saveAs: { available: draftShowing && !startShown, running: false },
+    save: { available: draftShowing && !startShown, running: false, reason: NO_DRAFT },
+    saveAs: { available: draftShowing && !startShown, running: false, reason: NO_DRAFT },
     undo: historyState('undo'),
     redo: historyState('redo'),
     // Every draft open is saved, whichever tab is shown, the start page too.
     saveAll: {
       available: tabs.list.some((tab) => tab.kind === 'draft'),
+      reason: 'app.unavailable.noneOpen',
       running: savingAll,
     },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
       available: draftShowing && !startShown,
+      reason: NO_DRAFT,
       running: false,
       pressed: activeDraft?.pdfShown === true,
     },

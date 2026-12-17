@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import Tooltip from './Tooltip.svelte';
 
+  import type { Hint } from './hint.ts';
   import type { IconDrawing } from './icon.ts';
   import type { ColorToken } from '#lib/styles/theme.ts';
 
@@ -71,7 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     label?: string | undefined;
     /** What pressing the button does, shown as a hint where its text does not say it. */
-    hint?: string | undefined;
+    hint?: Hint | undefined;
     /**
      * How icon and text stand: side by side, or the icon large above the
      * text, as on a ribbon.

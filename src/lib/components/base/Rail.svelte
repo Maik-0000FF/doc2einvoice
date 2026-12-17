@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
   import Icon from './Icon.svelte';
+  import Key from './Key.svelte';
   import Tooltip from './Tooltip.svelte';
   import type { RailEntry } from './rail.ts';
 
@@ -59,7 +60,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <span class="rail__label one-line">
             {back.before}<strong class="rail__name">{back.name}</strong>{back.after}
           </span>
-          <kbd class="rail__key">{back.keys}</kbd>
+          <Key keys={back.keys} />
         </button>
       {/snippet}
     </Tooltip>
@@ -120,6 +121,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .rail__back {
+    --key-ground: transparent;
+    --key-border: currentcolor;
+
     height: var(--rail-back-height);
     margin-bottom: var(--space-sm);
   }
@@ -135,19 +139,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-weight: var(--font-weight-bold);
   }
 
-  .rail__keys,
-  .rail__key {
+  .rail__keys {
     flex: none;
     font-family: var(--font-family-mono);
     font-size: var(--font-size-xxs);
-  }
-
-  /* The key of the row back stands in a small frame, as a key does. */
-  .rail__key {
-    padding: 0 var(--space-xs);
-    border: var(--border-width) solid currentcolor;
-    border-radius: var(--radius-sm);
-    opacity: var(--rail-key-opacity);
   }
 
   .rail__separator {

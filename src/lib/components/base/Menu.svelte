@@ -101,6 +101,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
+  import type { Hint } from './hint.ts';
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -171,7 +172,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * button that shows its icon only, what its hint says in place of its
      * name, such as the name with the keys that open it.
      */
-    hint?: string | undefined;
+    hint?: Hint | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
     /**
