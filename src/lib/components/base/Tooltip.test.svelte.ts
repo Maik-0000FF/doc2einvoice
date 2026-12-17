@@ -158,6 +158,31 @@ describe('Tooltip', () => {
     expect(shown(drawn)).toBe(false);
   });
 
+  it('is gone at a click without a press, until the pointer has left', () => {
+    const drawn = button();
+
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
+    drawn.control.click();
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(false);
+
+    pointer(drawn.wrapper, 'pointerleave');
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
+  });
+
+  it('is shown to the pointer after a click while nothing wanted it', () => {
+    const drawn = button();
+
+    drawn.control.click();
+    pointer(drawn.wrapper, 'pointerenter');
+    wait(HOVER_PAUSE);
+    expect(shown(drawn)).toBe(true);
+  });
+
   it('is shown once the pause for hovering is over, and gone when the pointer leaves', () => {
     const drawn = button();
 
