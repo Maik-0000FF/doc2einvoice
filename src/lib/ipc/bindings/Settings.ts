@@ -24,6 +24,16 @@ notation: Notation,
  */
 appearance: Appearance, 
 /**
+ * The size of the whole interface in percent, one of [`ZOOM_STEPS`];
+ * it adds to the scaling of the system.
+ */
+zoom: number, 
+/**
+ * Whether the text in fields is set in letters of one width, so that
+ * digits and long numbers line up.
+ */
+fixedWidth: boolean, 
+/**
  * Whether the values of the row pointed at are highlighted.
  */
 markFillShown: boolean, 

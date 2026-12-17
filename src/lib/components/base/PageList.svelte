@@ -76,6 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--page-list-gap);
     box-sizing: border-box;
     width: var(--page-list-width);
+    min-width: var(--page-list-least-width);
     padding: var(--page-list-padding);
     border-right: var(--page-list-border-right);
     background: var(--color-ground);

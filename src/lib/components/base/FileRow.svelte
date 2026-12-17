@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { breakablePath, joinParts } from '#lib/i18n/format.ts';
 
   import Icon from './Icon.svelte';
-  import { whenDensityChanges } from './screen.ts';
+  import { pixelDensity, whenDensityChanges } from './screen.ts';
   import Tooltip from './Tooltip.svelte';
 
   import type { IconDrawing } from './icon.ts';
@@ -64,9 +64,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let slotWidth = $state(0);
   let picture = $state<'loading' | 'shown' | 'failed'>('loading');
   // The picture is asked for as sharp as the screen the window is on.
-  let density = $state(window.devicePixelRatio);
+  let density = $state(pixelDensity());
   $effect(() =>
-    whenDensityChanges(density, (now: number) => {
+    whenDensityChanges((now: number) => {
       density = now;
     }),
   );

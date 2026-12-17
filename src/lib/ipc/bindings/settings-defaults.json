@@ -2,6 +2,8 @@
   "language": "system",
   "notation": "automatic",
   "appearance": "system",
+  "zoom": 100,
+  "fixedWidth": false,
   "markFillShown": true,
   "markFill": "yellow",
   "markFrameShown": true,

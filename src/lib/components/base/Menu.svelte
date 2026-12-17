@@ -106,6 +106,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
+  import RoomText from './RoomText.svelte';
   import SearchField from './SearchField.svelte';
   import type { ColorToken } from '#lib/styles/theme.ts';
   import { KEY } from './keys.ts';
@@ -190,9 +191,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     name?: string | undefined;
     /**
-     * Every text the button may show, where it shows a value: it keeps the
-     * width of the widest, so that nothing beside it moves when the value
-     * changes.
+     * Texts the button keeps the room of (RoomText.svelte): every one it may
+     * show, where it shows a value, so that nothing beside it moves when the
+     * value changes; or those of the buttons beside it, to be alike in width.
      */
     labels?: readonly string[] | undefined;
     /**
@@ -875,15 +876,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {:else if labels === undefined}
         {label}
       {:else}
-        <!-- Every text the button may show stands in one cell, the others
-             hidden from sight and from assistive technology: the button
-             keeps the width of the widest. -->
-        <span class="menu__value">
-          <span>{label}</span>
-          {#each labels as other, index (index)}
-            <span class="menu__value-room" aria-hidden="true">{other}</span>
-          {/each}
-        </span>
+        <RoomText text={label} rooms={labels} />
       {/if}
     </Button>
   {/if}
@@ -984,21 +977,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: none;
     align-items: center;
     height: var(--menu-caret-height);
-  }
-
-  /* The texts a button may show, one over the other: the widest sets the
-     width, only the one shown is seen. */
-  .menu__value {
-    display: inline-grid;
-    justify-items: center;
-  }
-
-  .menu__value > * {
-    grid-area: 1 / 1;
-  }
-
-  .menu__value-room {
-    visibility: hidden;
   }
 
   .menu--deep {

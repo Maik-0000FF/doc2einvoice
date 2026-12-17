@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     SETTINGS_LEAST,
     settings,
   } from '#lib/app/settings.svelte.ts';
+  import { zoomChoices } from '#lib/app/interface-zoom.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
@@ -90,7 +91,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.appearance',
       hint: 'settings.appearanceHint',
       icon: Palette,
-      settings: ['appearance', 'markFillShown', 'markFill', 'markFrameShown', 'markFrame'],
+      settings: [
+        'appearance',
+        'zoom',
+        'fixedWidth',
+        'markFillShown',
+        'markFill',
+        'markFrameShown',
+        'markFrame',
+      ],
     },
     {
       id: 'workspace',
@@ -398,6 +407,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {/snippet}
         </SettingsRow>
       </Section>
+      <Section key="display" title={i18n.t('settings.displaySection')}>
+        <SettingsRow label={i18n.t('settings.zoom')} hint={i18n.t('settings.zoomHint')}>
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={String(settings.shown.zoom)}
+              options={zoomChoices(settings.shown.zoom).map((percent) => ({
+                value: String(percent),
+                label: i18n.t('app.zoomPercent', { percent }),
+              }))}
+              onchange={(zoom: string) => {
+                settings.show({ zoom: Number(zoom) });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('settings.fieldFont')}
+          hint={i18n.t('settings.fieldFontHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.fieldFontFixed')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.fixedWidth,
+                (fixedWidth: boolean) => {
+                  settings.show({ fixedWidth });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
       <Section key="marks" title={i18n.t('settings.marksSection')}>
         <SettingsRow
           label={i18n.t('settings.markFill')}
@@ -622,8 +666,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </Dialog>
 
 <style>
+  /* The list of pages beside it gives way before the page does. */
   .settings__page {
-    flex: 1;
+    flex: 1 0 min(var(--settings-page-least), 100% - var(--page-list-least-width));
+    box-sizing: border-box;
     min-width: 0;
     padding: var(--settings-page-padding);
   }

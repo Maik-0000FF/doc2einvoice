@@ -35,14 +35,16 @@ menu shows it in its folder or removes it from the list.
 At the top stand the **File** menu and the open documents, and below them a
 ribbon with two tabs:
 
-| Tab     | Group   | What it holds                                             |
-| ------- | ------- | --------------------------------------------------------- |
-| Invoice | File    | the start page, **Open PDF**, **Check XML**               |
-| Invoice | Changes | undo and redo the changes of the draft                    |
-| Invoice | Draft   | **Add**: a field or a group for the draft                 |
-| View    | PDF     | show or hide the PDF, and show it on the right instead    |
-| View    | Marks   | the highlighter and the frame that mark values on the PDF |
-| View    | Form    | show or hide the outline, the origins and the differences |
+| Tab     | Group      | What it holds                                                       |
+| ------- | ---------- | ------------------------------------------------------------------- |
+| Invoice | File       | the start page, **Open PDF**, **Check XML**                         |
+| Invoice | Changes    | undo and redo the changes of the draft                              |
+| Invoice | Draft      | **Add**: a field or a group for the draft                           |
+| View    | PDF        | show or hide the PDF, and show it on the right instead              |
+| View    | Marks      | the highlighter and the frame that mark values on the PDF           |
+| View    | Form       | show or hide the outline, the origins and the differences           |
+| View    | Display    | the size of the whole program, and a fixed-width font in the fields |
+| View    | Appearance | switch between light and dark                                       |
 
 The name of a group with several buttons opens a list of all it holds. In a
 narrow window the buttons that no longer fit are found there: the group with the
@@ -185,23 +187,23 @@ field being edited. Both can be switched off, and their colours chosen.
 
 Ctrl stands for Command on macOS.
 
-| Key                | Does                                                |
-| ------------------ | --------------------------------------------------- |
-| Ctrl+O             | read an invoice from a PDF                          |
-| Ctrl+Shift+O       | check an e-invoice in XML                           |
-| Ctrl+B             | show or hide the PDF                                |
-| Insert             | open **Add**                                        |
-| Ctrl+Shift+L       | open the filters of the form                        |
-| Ctrl+,             | open the settings                                   |
-| Ctrl+Z             | undo the last change of the draft                   |
-| Ctrl+Y             | redo it; Ctrl+Shift+Z as well                       |
-| Ctrl+Q             | quit (on macOS, Command+Q of the system)            |
-| Enter, Escape      | in a field: take what was typed, or give it up      |
-| F1                 | in a field: open its help (on macOS also Command+?) |
-| Ctrl+Plus, Ctrl+-  | in the PDF: larger, smaller                         |
-| Ctrl+0             | in the PDF: the width of the page                   |
-| Page Up, Page Down | in the PDF: the previous, the next page             |
-| Home, End          | in the PDF: the first, the last page                |
+| Key                | Does                                                        |
+| ------------------ | ----------------------------------------------------------- |
+| Ctrl+O             | read an invoice from a PDF                                  |
+| Ctrl+Shift+O       | check an e-invoice in XML                                   |
+| Ctrl+B             | show or hide the PDF                                        |
+| Insert             | open **Add**                                                |
+| Ctrl+Shift+L       | open the filters of the form                                |
+| Ctrl+,             | open the settings                                           |
+| Ctrl+Z             | undo the last change of the draft                           |
+| Ctrl+Y             | redo it; Ctrl+Shift+Z as well                               |
+| Ctrl+Q             | quit (on macOS, Command+Q of the system)                    |
+| Enter, Escape      | in a field: take what was typed, or give it up              |
+| F1                 | in a field: open its help (on macOS also Command+?)         |
+| Ctrl+Plus, Ctrl+-  | the whole program, or in the PDF its pages: larger, smaller |
+| Ctrl+0             | the program at 100 %, or in the PDF the width of the page   |
+| Page Up, Page Down | in the PDF: the previous, the next page                     |
+| Home, End          | in the PDF: the first, the last page                        |
 
 The hint of a button names its key. In the ribbon the hint is a card with the name,
 the key and what the button does, or why it cannot be used just then.
@@ -211,7 +213,7 @@ the key and what the button does, or why it cannot be used just then.
 | Page       | Sets                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
-| Appearance | a light or a dark theme, or that of the system, and the marks on the PDF                                                                                     |
+| Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                        |
 | Workspace  | where the PDF and the outline stand beside the form, and what the form shows                                                                                 |
 
 ## What is checked

@@ -3,11 +3,23 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { scrolledBy, thumbOn } from './scroll-bar.ts';
+import { overflows, scrolledBy, thumbOn } from './scroll-bar.ts';
+
+describe('overflows', () => {
+  it.each([
+    [100, 100, false],
+    [100, 101, false],
+    [100, 102, true],
+    [100, 99, false],
+  ])('view %d, content %d: %s', (view, content, scrolls) => {
+    expect(overflows(content, view)).toBe(scrolls);
+  });
+});
 
 describe('thumbOn', () => {
   it.each<[number, number, number, number, number, [number, number] | undefined]>([
     [100, 100, 0, 100, 20, undefined],
+    [100, 101, 0, 100, 20, undefined],
     [100, 400, 0, 100, 20, [0, 25]],
     [100, 400, 300, 100, 20, [75, 25]],
     [100, 400, 150, 100, 20, [37.5, 25]],

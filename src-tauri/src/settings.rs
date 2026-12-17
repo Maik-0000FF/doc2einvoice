@@ -32,6 +32,15 @@ pub const SHARE_WHOLE: u16 = 1000;
 /// label beside its control.
 pub const SETTINGS_LEAST_WIDTH: u16 = 880;
 
+/// The size of the interface that makes nothing larger or smaller, in percent.
+pub const ZOOM_WHOLE: u16 = 100;
+
+/// The sizes the interface can have, in percent, from the smallest to the
+/// largest: steps of 10 up to 200, then of 20.
+pub const ZOOM_STEPS: [u16; 18] = [
+    50, 60, 70, 80, 90, ZOOM_WHOLE, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 220, 240,
+];
+
 /// The least seconds a notification stands that goes by itself.
 pub const NOTIFICATION_LEAST_SECONDS: u16 = 3;
 
@@ -182,6 +191,12 @@ pub struct Settings {
     pub notation: Notation,
     /// Light, dark or as the system is.
     pub appearance: Appearance,
+    /// The size of the whole interface in percent, one of [`ZOOM_STEPS`];
+    /// it adds to the scaling of the system.
+    pub zoom: u16,
+    /// Whether the text in fields is set in letters of one width, so that
+    /// digits and long numbers line up.
+    pub fixed_width: bool,
     /// Whether the values of the row pointed at are highlighted.
     pub mark_fill_shown: bool,
     /// The colour of the highlighter over the values pointed at.
@@ -244,6 +259,8 @@ impl Default for Settings {
             language: Language::default(),
             notation: Notation::default(),
             appearance: Appearance::default(),
+            zoom: ZOOM_WHOLE,
+            fixed_width: false,
             // Both marks shown; the highlighter yellow, as a highlighter is,
             // the frame orange, to stand apart.
             mark_fill_shown: true,
@@ -276,17 +293,19 @@ impl Default for Settings {
 
 impl Settings {
     /// Whether every setting stands within its range: the types hold the
-    /// others, only a share can be larger than the whole and the settings
-    /// window smaller than its least size.
+    /// others, only a share can be larger than the whole, the settings window
+    /// smaller than its least size, and the interface of a size that is no
+    /// step.
     #[must_use]
-    pub const fn in_range(&self) -> bool {
-        self.pdf_share <= SHARE_WHOLE
+    pub fn in_range(&self) -> bool {
+        ZOOM_STEPS.contains(&self.zoom)
+            && self.pdf_share <= SHARE_WHOLE
             && self.outline_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
             && match self.notification_seconds {
                 Some(seconds) => {
-                    seconds >= NOTIFICATION_LEAST_SECONDS && seconds <= NOTIFICATION_MOST_SECONDS
+                    (NOTIFICATION_LEAST_SECONDS..=NOTIFICATION_MOST_SECONDS).contains(&seconds)
                 }
                 None => true,
             }
@@ -300,7 +319,8 @@ impl Settings {
     /// | some settings                                 | those, the others by default |
     /// | a setting of an unknown value                 | that one by default          |
     /// | a setting outside its range (a share > 1000,  | that one by default          |
-    /// | the settings window below its least size)     |                              |
+    /// | the settings window below its least size, a   |                              |
+    /// | size of the interface that is no step)        |                              |
     /// | a key this program does not know              | passed over                  |
     /// | no object (a list, a number, broken JSON)     | all by default               |
     #[must_use]
@@ -415,6 +435,8 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            zoom: 150,
+            fixed_width: true,
             mark_fill_shown: false,
             mark_fill: MarkColor::Pink,
             mark_frame_shown: true,
@@ -438,6 +460,22 @@ mod tests {
         assert_eq!(Settings::from_json(&json), settings);
     }
 
+    #[test]
+    fn a_size_of_the_interface_that_is_no_step_is_the_whole() {
+        for (text, zoom) in [
+            (r#"{"zoom":50}"#, 50),
+            (r#"{"zoom":240}"#, 240),
+            (r#"{"zoom":0}"#, ZOOM_WHOLE),
+            (r#"{"zoom":105}"#, ZOOM_WHOLE),
+            (r#"{"zoom":260}"#, ZOOM_WHOLE),
+            (r#"{"zoom":-50}"#, ZOOM_WHOLE),
+            (r#"{"zoom":1.5}"#, ZOOM_WHOLE),
+            (r#"{"zoom":"150"}"#, ZOOM_WHOLE),
+        ] {
+            assert_eq!(Settings::from_json(text.as_bytes()).zoom, zoom, "{text}");
+        }
+    }
+
     /// The file the defaults are written to, next to the bindings: the
     /// interface takes them from there, so that a default is set once.
     const DEFAULTS_FILE: &str = "settings-defaults.json";
@@ -450,6 +488,8 @@ mod tests {
     fn the_ranges_are_written_for_the_interface() -> io::Result<()> {
         let ranges = serde_json::json!({
             "shareWhole": SHARE_WHOLE,
+            "zoomWhole": ZOOM_WHOLE,
+            "zoomSteps": ZOOM_STEPS,
             "settingsLeastWidth": SETTINGS_LEAST_WIDTH,
             "settingsLeastHeight": SETTINGS_LEAST_HEIGHT,
             "notificationLeastSeconds": NOTIFICATION_LEAST_SECONDS,
@@ -471,7 +511,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -555,6 +595,8 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            zoom: 150,
+            fixed_width: true,
             mark_fill_shown: false,
             mark_fill: MarkColor::Green,
             mark_frame_shown: false,

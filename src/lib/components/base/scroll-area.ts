@@ -29,7 +29,7 @@ import type { Attachment } from 'svelte/attachments';
 
 import { millisecondsOf } from '#lib/styles/time.ts';
 
-import { scrolledBy, thumbOn } from './scroll-bar.ts';
+import { overflows, scrolledBy, thumbOn } from './scroll-bar.ts';
 import { MAIN_BUTTON } from './pointer.ts';
 
 /** The ways an area scrolls: down, across, or both. */
@@ -158,8 +158,8 @@ export function scrollArea(
     function keepRoom(): void {
       const always = room === 'always';
       const wanted = {
-        down: down && (always || area.scrollHeight > area.clientHeight),
-        across: across && (always || area.scrollWidth > area.clientWidth),
+        down: down && (always || overflows(area.scrollHeight, area.clientHeight)),
+        across: across && (always || overflows(area.scrollWidth, area.clientWidth)),
       };
       if (wanted.down !== roomKept.down) {
         roomKept.down = wanted.down;
