@@ -2224,13 +2224,21 @@ mod tests {
         Ok(())
     }
 
+    /// The longest the work of a test hangs, and the longest it is waited
+    /// for: a test that fails before it lets the work go ends all the same,
+    /// as its threads come back. No slow machine reaches it.
+    const HANG_LONGEST: Duration = Duration::from_secs(20);
+
     /// The files of the locks on the disk, except that the work on one draft
-    /// file hangs until it is let go, as on a share that hangs.
+    /// file hangs until it is let go, as on a share that hangs, or until
+    /// [`HANG_LONGEST`] is over.
     struct Hanging {
         at: PathBuf,
         /// Whether it hangs just before the work is marked, not in it.
         marking: bool,
         reached: AtomicBool,
+        /// Whether it went on by itself, as it was never let go.
+        gave_up: AtomicBool,
         open: Mutex<bool>,
         opened: Condvar,
     }
@@ -2241,6 +2249,7 @@ mod tests {
                 at: path.to_path_buf(),
                 marking: false,
                 reached: AtomicBool::new(false),
+                gave_up: AtomicBool::new(false),
                 open: Mutex::new(false),
                 opened: Condvar::new(),
             }
@@ -2254,24 +2263,33 @@ mod tests {
             }
         }
 
-        /// Hangs where `path` is the draft file it hangs at, until let go.
+        /// Hangs where `path` is the draft file it hangs at, until let go,
+        /// for [`HANG_LONGEST`] at most.
         fn hang(&self, path: &Path) {
             if path != self.at {
                 return;
             }
             self.reached.store(true, Ordering::SeqCst);
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-            while !*open {
-                open = self
-                    .opened
-                    .wait(open)
-                    .unwrap_or_else(PoisonError::into_inner);
-            }
+            let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+            let (_open, waited) = self
+                .opened
+                .wait_timeout_while(open, HANG_LONGEST, |open| !*open)
+                .unwrap_or_else(PoisonError::into_inner);
+            self.gave_up.store(waited.timed_out(), Ordering::SeqCst);
         }
 
-        /// Waits until the work on its draft file hangs.
+        /// Whether the work, not let go yet, still hangs: what returned
+        /// meanwhile did not wait for it, however slow the machine is.
+        fn still_hangs(&self) -> bool {
+            !self.gave_up.load(Ordering::SeqCst)
+        }
+
+        /// Waits until the work on its draft file hangs; fails where it does
+        /// not within [`HANG_LONGEST`].
         fn reached(&self) {
+            let until = Instant::now() + HANG_LONGEST;
             while !self.reached.load(Ordering::SeqCst) {
+                assert!(Instant::now() < until, "the work was never begun");
                 std::thread::sleep(LET_GO_POLL);
             }
         }
@@ -2337,15 +2355,14 @@ mod tests {
                 locks.keep_by(&BTreeSet::from([share.clone(), local.clone()]), now, &files);
             });
             files.reached();
-            // The local one is planned after the one that hangs.
-            let began = Instant::now();
+            // The local one is planned after the one that hangs. Its lock
+            // written as this returns shows that it was not waited for: past
+            // the wait it is only looked at.
             assert_eq!(locks.take(&local, now), Took::Taken);
-            assert!(began.elapsed() < TAKE_WAIT, "{:?}", began.elapsed());
             assert!(locked(&local));
             // Saving it is settled at once as well.
-            let began = Instant::now();
             locks.settle(&local);
-            assert!(began.elapsed() < TAKE_WAIT);
+            assert!(files.still_hangs());
             files.let_go();
             let _kept = keeping.join();
         });
@@ -2450,9 +2467,8 @@ mod tests {
         std::thread::scope(|scope| {
             let taking = scope.spawn(|| locks.take_by(&taken, now, &files));
             files.reached();
-            let began = Instant::now();
             locks.keep(&BTreeSet::from([taken.clone(), other.clone()]), now);
-            assert!(began.elapsed() < TAKE_WAIT, "{:?}", began.elapsed());
+            assert!(files.still_hangs());
             assert!(locked(&other));
             files.let_go();
             assert_eq!(taking.join().ok(), Some(Took::Taken));
@@ -2520,9 +2536,8 @@ mod tests {
             let keeping =
                 scope.spawn(|| locks.keep_by(&BTreeSet::from([draft.clone()]), now, &files));
             files.reached();
-            let began = Instant::now();
             locks.let_go_all(Instant::now() + TAKE_WAIT);
-            assert!(began.elapsed() < LET_GO_WAIT);
+            assert!(files.still_hangs());
             files.let_go();
             let _kept = keeping.join();
         });
@@ -2554,8 +2569,8 @@ mod tests {
         let locks = Locks::default();
         locks.wake();
         let began = Instant::now();
-        locks.wait(LET_GO_WAIT);
-        assert!(began.elapsed() < TAKE_WAIT);
+        locks.wait(HANG_LONGEST);
+        assert!(began.elapsed() < HANG_LONGEST);
         // Woken once, it waits again the next time.
         let began = Instant::now();
         locks.wait(TAKE_WAIT);

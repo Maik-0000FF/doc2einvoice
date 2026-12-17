@@ -22,6 +22,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the pointer is pressed on the control or the hint | gone, as in common programs, until    |
   // |                                                  | pointer and focus have both left: no  |
   // |                                                  | hint lies over the list or menu it opens |
+  // | the control is clicked without a press before, as | the same                              |
+  // | by assistive technology                          |                                        |
   // | a click puts the focus into the control          | not shown for the focus               |
   // | a click brings no focus, the keyboard focuses later | shown after the pause for focus     |
   // | pressed inside, let go outside, the keyboard focuses later | shown after the pause for focus |
@@ -183,6 +185,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     focused = false;
     leave();
+  }}
+  onclickcapture={() => {
+    // A click of assistive technology comes without a press. Clicked while
+    // nothing wants the hint, nothing is closed: no leaving would follow
+    // that lets the hint show again.
+    if (wanted) {
+      dismissed = true;
+    }
   }}
   onkeydowncapture={(event) => {
     if (!wanted) {

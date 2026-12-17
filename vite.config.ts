@@ -67,6 +67,9 @@ const BROWSER_ENGINES = browserEngines(
 // real browser and only then.
 const BROWSER_SETUP = 'tools/browser-setup.ts';
 
+// Lets go of the mouse before each of them.
+const BROWSER_POINTER = 'tools/browser-pointer.ts';
+
 // Where the build writes down the packages in the bundle of the window. The
 // manifest states the place once, for this build and for the generator of the
 // list of libraries, which reads the file.
@@ -132,6 +135,7 @@ export default defineConfig({
           name: 'browser',
           include: [BROWSER_TESTS],
           globalSetup: [BROWSER_SETUP],
+          setupFiles: [BROWSER_POINTER],
           browser: {
             enabled: true,
             provider: playwright(),
