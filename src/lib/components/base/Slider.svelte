@@ -137,7 +137,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: center;
     gap: var(--slider-gap);
-    height: var(--settings-row-height);
+    height: var(--slider-height);
   }
 
   /* As high as a row, so that it is easily met; the track is as much

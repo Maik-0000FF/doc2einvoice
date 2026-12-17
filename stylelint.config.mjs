@@ -10,7 +10,8 @@
 //
 // The other values of the look (`--look-…`) are taken by the roles alone
 // (roles.css), which say what each is used for: a block that took one past
-// its role could not be changed without the others.
+// its role could not be changed without the others. Nor does a block state a
+// measure (`5px`): that is a role as well.
 //
 // Layers too: a z-index is only ever a layer token (`--layer-…`), whose
 // order stands in the roles once, so that what lies above what is decided
@@ -45,8 +46,14 @@ const COLOUR_FUNCTIONS = [
 /** Tokens no style but the look and the roles may set. */
 const TOKENS_SET_ELSEWHERE = [/^--color-/u, /^--look-/u, /^--layer-/u];
 
-/** A value of the look, which only a role takes. */
-const VALUE_OF_THE_LOOK = { '/.*/': ['/--look-/'] };
+/** A measure with its unit, as `5px` or `0.5rem`; shares and the size of the window are none. */
+const MEASURE = /(?<![\w.-])-?(?:\d*\.)?\d+(?:px|rem|em|ch|ms|s)\b/u;
+
+/**
+ * What only a role takes or states: a value of the look, and a measure. A
+ * block that stated one itself would have a second source beside its roles.
+ */
+const ROLES_ALONE = { '/.*/': ['/--look-/', MEASURE] };
 
 /** The states states.css alone draws. */
 const STATE_PSEUDO_CLASSES = [
@@ -139,7 +146,7 @@ export default {
       customSyntax: 'postcss-html',
       rules: {
         'declaration-property-value-disallowed-list': {
-          ...VALUE_OF_THE_LOOK,
+          ...ROLES_ALONE,
           '/^overflow(-x|-y|-block|-inline)?$/': ['/auto/', '/scroll/'],
         },
       },
@@ -171,7 +178,7 @@ export default {
     'color-named': 'never',
     'function-disallowed-list': COLOUR_FUNCTIONS,
     'property-disallowed-list': TOKENS_SET_ELSEWHERE,
-    'declaration-property-value-disallowed-list': VALUE_OF_THE_LOOK,
+    'declaration-property-value-disallowed-list': ROLES_ALONE,
     'declaration-property-value-allowed-list': { 'z-index': [/^var\(--layer-[a-z-]+\)$/u] },
   },
 };

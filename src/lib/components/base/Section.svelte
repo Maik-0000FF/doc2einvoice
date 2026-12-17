@@ -424,7 +424,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .section__content {
     display: flex;
     flex-direction: column;
-    gap: var(--settings-row-gap);
+    gap: var(--section-parts-gap);
     margin-top: var(--section-content-margin-top);
   }
 

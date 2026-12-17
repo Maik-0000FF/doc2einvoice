@@ -111,8 +111,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .note--heard {
     position: absolute;
     overflow: hidden;
-    width: 1px;
-    height: 1px;
+    width: var(--unseen-size);
+    height: var(--unseen-size);
     clip-path: inset(50%);
     white-space: nowrap;
   }

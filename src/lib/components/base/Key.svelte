@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-radius: var(--key-radius);
     background: var(--key-ground, var(--color-ground));
     font-family: var(--key-font-family);
-    font-size: var(--tooltip-font-size);
+    font-size: var(--key-font-size);
     white-space: nowrap;
   }
 </style>

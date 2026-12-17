@@ -73,7 +73,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --control-ground: var(--color-control-fill);
     --control-border: var(--color-control-border);
 
-    height: var(--settings-row-height);
+    height: var(--segment-height);
     padding: var(--segment-padding);
     border-width: var(--segment-border-width);
     border-style: solid;

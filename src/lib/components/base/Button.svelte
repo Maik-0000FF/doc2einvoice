@@ -203,15 +203,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: absolute;
     top: var(--button-badge-top);
     right: var(--button-badge-right);
-    min-width: var(--badge-size);
-    height: var(--badge-size);
+    min-width: var(--button-badge-size);
+    height: var(--button-badge-size);
     padding: var(--button-badge-padding);
     box-sizing: border-box;
-    border-radius: calc(var(--badge-size) / 2);
+    border-radius: calc(var(--button-badge-size) / 2);
     background: var(--color-accent);
     color: var(--color-on-accent);
     font-size: var(--button-badge-font-size);
-    line-height: var(--badge-size);
+    line-height: var(--button-badge-size);
     text-align: center;
   }
 
@@ -278,7 +278,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     flex-direction: column;
     gap: var(--button-stacked-gap);
-    min-width: var(--ribbon-button-min-width);
+    min-width: var(--button-stacked-min-width);
     padding: var(--button-stacked-padding);
     font-size: var(--button-stacked-font-size);
   }

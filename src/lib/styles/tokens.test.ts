@@ -8,7 +8,8 @@
 // and the focus ring, 1.4.11).
 //
 // And the roles in roles.css, between the look and the blocks: each takes
-// what is set, each is used, and no block takes a value that has no role.
+// what is set, each is used, no block takes a value that has no role, and
+// none takes a role of another.
 
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -406,6 +407,9 @@ const TAKEN = /var\((--[\w-]+)/gu;
 /** A value set where it is used: in a style, or on an element by the markup or a program. */
 const SET = /(?:^|[\s;{]|style:|setProperty\(\s*['"])(--[\w-]+)['"]?\s*[:=,]/gmu;
 
+/** The part of roles.css whose roles several blocks take on purpose. */
+const SHARED = 'Taken by several blocks';
+
 /** The names a pattern finds in a text. */
 const namesIn = (text: string, pattern: RegExp): string[] =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? '');
@@ -435,8 +439,32 @@ describe('the roles', () => {
     const rest = [roles, ...sources.map(({ text }) => text)].join('\n');
     const used = (name: string): boolean =>
       new RegExp(`(?:var\\(|['"\`])${name}(?![\\w-])`, 'u').test(rest);
-    // The size of an icon is chosen by its name (Icon.svelte, TextField.svelte).
     expect(names.filter((name) => !used(name))).toEqual([]);
+  });
+
+  it('are taken by the blocks they belong to, or stand with the shared ones', () => {
+    const owners = new Map<string, string>();
+    const css = readFileSync(new URL('./roles.css', import.meta.url), 'utf8');
+    for (const part of css.split(/(?=\/\* ---- )/u).slice(1)) {
+      const owner = /^\/\* ---- (.+) ---- \*\//u.exec(part)?.[1] ?? '';
+      for (const name of namesIn(part.replace(/\/\*[\s\S]*?\*\//gu, ''), SET)) {
+        owners.set(name, owner);
+      }
+    }
+    expect(owners.size).toBe(names.length);
+    // The global styles draw the states of every block (states.css).
+    const foreign = sources
+      .filter(({ file }) => file.endsWith('.svelte'))
+      .flatMap(({ file, text }) =>
+        namesIn(text, TAKEN)
+          .filter((name) => {
+            const owner = owners.get(name);
+            const block = file.split('/').at(-1) ?? '';
+            return owner !== undefined && owner !== SHARED && !owner.includes(block);
+          })
+          .map((name) => `${file} takes ${name} of ${owners.get(name) ?? ''}`),
+      );
+    expect(foreign).toEqual([]);
   });
 
   it('cover all the blocks take, beside what a block sets itself', () => {

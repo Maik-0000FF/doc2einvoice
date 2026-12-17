@@ -98,7 +98,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     gap: var(--rail-gap);
     box-sizing: border-box;
-    width: var(--start-rail-width);
+    width: var(--rail-width);
     padding: var(--rail-padding-block) var(--rail-padding-inline);
     background: var(--color-rail);
     color: var(--color-on-rail);

@@ -75,7 +75,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     gap: var(--page-list-gap);
     box-sizing: border-box;
-    width: var(--settings-nav-width);
+    width: var(--page-list-width);
     padding: var(--page-list-padding);
     border-right: var(--page-list-border-right);
     background: var(--color-ground);
@@ -85,7 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: center;
     gap: var(--page-tab-gap);
-    height: var(--settings-nav-row-height);
+    height: var(--page-tab-height);
     padding: var(--page-tab-padding);
     border-style: none;
     border-radius: var(--page-tab-radius);

@@ -167,9 +167,9 @@ textarea {
    but not seen, and taking no room. */
 .announcer {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
+  width: var(--unseen-size);
+  height: var(--unseen-size);
+  margin: calc(-1 * var(--unseen-size));
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);

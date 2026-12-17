@@ -207,7 +207,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     max-width: var(--file-row-page-share);
     max-height: var(--file-row-page-share);
     background: var(--color-paper);
-    box-shadow: var(--pdf-page-shadow);
+    box-shadow: var(--file-row-page-shadow);
     opacity: 0;
     /* Rises a little while the row is lit (`--control-lit` is 0 or 1). */
     transform: translateY(calc(var(--control-lit) * var(--file-row-lift)))

@@ -89,6 +89,8 @@
   --look-font-family-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
   --look-font-size-xxs: 0.6875rem;
   --look-font-size-xs: 0.78125rem;
+  /* Hints, and the keys named in them and elsewhere. */
+  --look-font-size-hint: 12px;
   --look-font-size-sm: 0.875rem;
   --look-font-size-md: 1rem;
   --look-font-size-lg: 1.25rem;
@@ -104,6 +106,9 @@
   --look-space-sm: 0.5rem;
   --look-space-md: 1rem;
   --look-space-lg: 2rem;
+  /* Between the rows of a form, and how high a control in one is. */
+  --look-form-row-gap: 0.875rem;
+  --look-control-height: 1.75rem;
 
   --look-border-width: 1px;
   /* The corners, as the model rounds them: controls 6, a ring around a
