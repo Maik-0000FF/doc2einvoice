@@ -71,6 +71,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | on "Paste"                           |                                   |
   // | closed and opened again              | the field empty                   |
   //
+  // A menu whose button is not shown for want of room (`standIn` given)
+  // opens at the element that stands in for it, the button that opens the
+  // list its own is found in; the focus goes back to that one.
+  //
   // A context menu (`opensAt` given) has no button: its owner opens it from
   // outside, at an element of its own, as a tree at the row a right click
   // or a key asked at. It follows the table above, the button aside:
@@ -89,6 +93,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | the window lands there            |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -133,6 +138,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     on = false,
     name,
     labels,
+    caret,
+    standIn,
     opensAt,
     entries: source,
     search,
@@ -186,6 +193,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * changes.
      */
     labels?: readonly string[] | undefined;
+    /**
+     * A small arrow that says a list opens: after the text of the button, or
+     * in its place, the text then being the name of the button alone.
+     */
+    caret?: 'after' | 'only' | undefined;
+    /** What stands in for the button while that is not shown: the list opens there. */
+    standIn?: HTMLElement | undefined;
     /**
      * The element of the owner a context menu opens at, in place of a
      * button of its own; its name is then the name of its list.
@@ -446,6 +460,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function giveBack(origin: HTMLElement | undefined, still: boolean): void {
     if (origin?.isConnected === true) {
       origin.focus({ preventScroll: still });
+    } else if (standIn !== undefined) {
+      standIn.querySelector('button')?.focus({ preventScroll: still });
     } else if (opensAt === undefined) {
       button?.focus({ preventScroll: still });
     } else if (opensAt.isConnected) {
@@ -843,11 +859,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {hint}
       {disabled}
       {on}
-      label={name}
+      label={name ?? (caret === 'only' ? label : undefined)}
       menu={{ id: menuId, open }}
       onclick={toggle}
     >
-      {#if labels === undefined}
+      {#if caret !== undefined}
+        {#if caret === 'after'}<span class="one-line">{label}</span>{/if}
+        <span class="menu__caret"><Icon drawing={ChevronDown} size="xs" /></span>
+      {:else if labels === undefined}
         {label}
       {:else}
         <!-- Every text the button may show stands in one cell, the others
@@ -866,7 +885,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     kind="menu"
     tag="ul"
     {open}
-    anchor={opensAt ?? root}
+    anchor={opensAt ?? standIn ?? root}
     align={opens}
     around={root}
     escape={false}
@@ -951,6 +970,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --menu-title-height: initial;
 
     display: inline-flex;
+  }
+
+  /* As high as a line of text, also where it stands in place of one. */
+  .menu__caret {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: calc(1em * var(--line-height-base));
   }
 
   /* The texts a button may show, one over the other: the widest sets the

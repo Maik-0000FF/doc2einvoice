@@ -1,0 +1,267 @@
+// SPDX-FileCopyrightText: Maik-0000FF
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The ribbon of the window in a real browser, where it is laid out, from a
+// wide window to one of 300 pixels (RibbonRow.svelte, ribbon-fit.ts):
+//
+// | What happens                              | Expected                          |
+// | ----------------------------------------- | --------------------------------- |
+// | at every width, on both tabs              | one height, nothing past the row, |
+// |                                           | every item in reach: as a button, |
+// |                                           | in the list of its group, or in   |
+// |                                           | the menu at the end               |
+// | narrowed                                  | the buttons keep their width, the |
+// |                                           | group with the most gives way     |
+// |                                           | first                             |
+// | widened again                             | as before                         |
+// | an item not shown, chosen in its list     | reported; a menu opens at the     |
+// |                                           | name of its group                 |
+// | Insert, "Add" in the menu at the end      | its list opens, seen, with the    |
+// |                                           | focus in it, above the content    |
+// | the button with the focus gives way       | the focus on the name of its      |
+// |                                           | group                             |
+// | the arrow keys                            | go over shown controls alone      |
+
+import '#lib/styles/tokens.css';
+import '#lib/styles/base.css';
+import '#lib/styles/states.css';
+
+import { flushSync, mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
+
+import {
+  APP_ACTIONS,
+  type AppAction,
+  type AppActionStates,
+  RIBBON,
+  type RibbonChoice,
+} from '#lib/app/actions.ts';
+import { settings } from '#lib/app/settings.svelte.ts';
+
+import AppBar from './AppBar.svelte';
+import { SUBPIXEL } from './base/layout-testing.ts';
+
+/** Widths from wide to narrower than any window of the program. */
+const WIDTHS = [1600, 1400, 1200, 1100, 1000, 900, 800, 700, 600, 500, 400, 300];
+const [WIDE] = WIDTHS;
+const NARROW = 300;
+const HEIGHT = 700;
+
+const READY = { available: true, running: false };
+const STATES = Object.fromEntries(
+  Object.keys(APP_ACTIONS).map((action) => [action, READY]),
+) as AppActionStates;
+
+let target: HTMLElement;
+let component: ReturnType<typeof mount> | undefined;
+let reported: AppAction[];
+
+/** Lets the row be measured at a width of the window, and drawn after it. */
+async function widen(width: number): Promise<void> {
+  await page.viewport(width, HEIGHT);
+  for (let frame = 0; frame < 3; frame += 1) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  await tick();
+}
+
+function all(selector: string): HTMLElement[] {
+  return [...target.querySelectorAll<HTMLElement>(selector)];
+}
+
+const seen = (element: Element): boolean => getComputedStyle(element).visibility === 'visible';
+const row = (): HTMLElement | undefined => all('.ribbon-row')[0];
+const textOf = (element: Element): string => element.textContent.trim();
+
+/** The buttons of each group that are shown. */
+function shownButtons(): HTMLElement[][] {
+  return all('[data-ribbon-group]').map((group) =>
+    [...group.querySelectorAll<HTMLElement>('[data-ribbon-part] button')].filter(
+      (button) => seen(button) && button.closest('.ribbon-row__opener') === null,
+    ),
+  );
+}
+
+/** Opens a list by its button, gives its rows, and closes it again. */
+function rowsOf(button: HTMLElement): number {
+  button.click();
+  flushSync();
+  const count = all('[role="menu"] [data-menu-level="0"]').length;
+  button.click();
+  flushSync();
+  return count;
+}
+
+function press(key: string): void {
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  );
+  flushSync();
+}
+
+beforeEach(async () => {
+  reported = [];
+  settings.show({ language: 'german' });
+  target = document.createElement('div');
+  document.body.append(target);
+  const menu = { kind: 'item', label: 'Verkäufer', disabled: false } as const;
+  component = mount(AppBar, {
+    target,
+    props: {
+      states: STATES,
+      onaction: (action: AppAction) => {
+        reported.push(action);
+      },
+      recent: [],
+      onrecent: () => undefined,
+      menus: {
+        add: { entries: [{ ...menu, id: { menu: 'add', places: [] } satisfies RibbonChoice }] },
+        taxLaw: {
+          entries: [
+            {
+              ...menu,
+              id: { menu: 'taxLaw', choice: { kind: 'automatic' } } satisfies RibbonChoice,
+            },
+          ],
+        },
+      },
+      onmenu: () => undefined,
+      history: { undo: [{ id: 1, name: 'Name', value: undefined, takes: [] }], redo: [] },
+    },
+  });
+  flushSync();
+  await widen(WIDE ?? HEIGHT);
+});
+
+afterEach(() => {
+  if (component !== undefined) {
+    void unmount(component);
+    component = undefined;
+  }
+  target.remove();
+  settings.cancel();
+});
+
+describe('the ribbon in a narrow window', () => {
+  it.each(RIBBON.map((tab, at) => [tab.label, at] as const))(
+    'keeps its height and loses nothing on %s',
+    async (_, at) => {
+      all('[role="tab"]')[at]?.click();
+      await widen(WIDE ?? HEIGHT);
+      const height = target.getBoundingClientRect().height;
+      const groups = RIBBON[at]?.groups ?? [];
+      const full = shownButtons();
+      expect(full.map((group) => group.length)).toEqual(groups.map((group) => group.items.length));
+      const widths = full.map((group) => group.map((each) => each.getBoundingClientRect().width));
+
+      for (const width of WIDTHS) {
+        await widen(width);
+        const where = `at ${String(width)}`;
+        expect(target.getBoundingClientRect().height, where).toBeCloseTo(height, 0);
+        expect(row()?.scrollWidth, where).toBeLessThanOrEqual(row()?.clientWidth ?? 0);
+        const edge = row()?.getBoundingClientRect().right ?? 0;
+        for (const button of all('.ribbon-row button').filter(seen)) {
+          expect(button.getBoundingClientRect().right, where).toBeLessThanOrEqual(edge + SUBPIXEL);
+        }
+
+        // Each group: its buttons as wide as ever, and all it holds in a list.
+        let inMenu = 0;
+        for (const [index, buttons] of shownButtons().entries()) {
+          expect(
+            buttons.map((each) => each.getBoundingClientRect().width),
+            where,
+          ).toEqual(widths[index]?.slice(0, buttons.length));
+          const count = groups[index]?.items.length ?? 0;
+          const group = all('[data-ribbon-group]')[index];
+          const opener = [
+            ...(group?.querySelectorAll<HTMLElement>('.ribbon-row__opener button') ?? []),
+          ].filter(seen);
+          if (opener[0] === undefined) {
+            inMenu += buttons.length === count ? 0 : 1;
+          } else {
+            expect(opener, where).toHaveLength(1);
+            expect(rowsOf(opener[0]), where).toBe(count);
+          }
+        }
+        const end = all('.ribbon-row > .ribbon-row__part button').filter(seen);
+        expect(end, where).toHaveLength(inMenu === 0 ? 0 : 1);
+        if (end[0] !== undefined) {
+          expect(rowsOf(end[0]), where).toBe(inMenu);
+        }
+      }
+
+      await widen(WIDE ?? HEIGHT);
+      expect(shownButtons().map((group) => group.length)).toEqual(full.map((each) => each.length));
+    },
+  );
+
+  it('takes the last button of the fullest group first', async () => {
+    let width = WIDE ?? HEIGHT;
+    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+      width -= 20;
+      await widen(width);
+    }
+    expect(shownButtons().map((group) => group.length)).toEqual([5, 2, 2, 1, 1]);
+
+    const name = all('.ribbon-row__name button')[0];
+    name?.click();
+    flushSync();
+    all('[role="menuitem"]').at(-1)?.click();
+    flushSync();
+    expect(reported).toEqual(['check']);
+  });
+
+  it('opens a list that its group holds where the group stands', () => {
+    const name = all('.ribbon-row__name button')[1];
+    name?.click();
+    flushSync();
+    all('[role="menuitem"]')[0]?.click();
+    flushSync();
+    const entries = all('[role="menuitem"]');
+    expect(entries.map(textOf)).toEqual(['Name']);
+    expect(document.activeElement).toBe(entries[0]);
+    press('Escape');
+    expect(document.activeElement).toBe(name);
+  });
+
+  it('opens "Add" by its key while its button is not shown', async () => {
+    await widen(NARROW);
+    const end = all('.ribbon-row > .ribbon-row__part button')[0];
+    expect(end === undefined ? undefined : seen(end)).toBe(true);
+    press('Insert');
+    await widen(NARROW);
+    const [entry] = all('[role="menuitem"]');
+    expect(entry === undefined ? undefined : seen(entry)).toBe(true);
+    expect(document.activeElement).toBe(entry);
+    const list = entry?.getBoundingClientRect();
+    const opener = end?.getBoundingClientRect();
+    expect(list?.top).toBeGreaterThanOrEqual(opener?.bottom ?? Infinity);
+    press('Escape');
+    expect(document.activeElement).toBe(end);
+  });
+
+  it('hands the focus of a button that gives way to the name of its group', async () => {
+    shownButtons()[0]?.at(-1)?.focus();
+    let width = WIDE ?? HEIGHT;
+    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+      width -= 20;
+      await widen(width);
+    }
+    expect(document.activeElement).toBe(all('.ribbon-row__name button')[0]);
+  });
+
+  it('goes over the shown controls alone with the arrow keys', async () => {
+    await widen(700);
+    const shown = all('.ribbon-row button').filter(
+      (button) => seen(button) && !button.matches(':disabled'),
+    );
+    shown[0]?.focus();
+    const passed = [document.activeElement];
+    for (let step = 1; step < shown.length; step += 1) {
+      press('ArrowRight');
+      passed.push(document.activeElement);
+    }
+    expect(passed).toEqual(shown);
+  });
+});

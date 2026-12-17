@@ -100,5 +100,11 @@ export function caretOf(field: HTMLInputElement): Caret {
   return { atStart: selectionStart === 0, atEnd: selectionEnd === value.length };
 }
 
+/**
+ * What a part of a toolbar carries while it is not shown for want of room:
+ * its controls are none the keys go to.
+ */
+export const AWAY_ATTRIBUTE = 'data-away';
+
 /** The controls of a toolbar, in their order, disabled or not. */
 export const TOOLBAR_CONTROLS = 'button, select, input';

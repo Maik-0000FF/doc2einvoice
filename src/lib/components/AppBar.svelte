@@ -35,7 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { hintOf, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
   import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
-  import type { MenuEntry, MenuSearch } from '#lib/components/base/menu.ts';
+  import type { MenuEntry, MenuItem, MenuSearch } from '#lib/components/base/menu.ts';
   import type { TabChoice } from '#lib/app/documents.ts';
   import { say } from '#lib/i18n/i18n.svelte.ts';
   import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
@@ -168,7 +168,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: say(tab.label),
       groups: tab.groups.map((group) => ({
         label: say(group.label),
+        icon: group.icon,
         items: group.items,
+        stays: group.stays,
       })),
     })),
   );
@@ -177,8 +179,57 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // `showModal`).
   // The ribbon, to choose the tab of a menu a key opens.
   let ribbon = $state<{ chooseTab: (position: number) => void }>();
-  // The menus of the ribbon that are drawn, by their names.
-  const ribbonMenus: Partial<Record<RibbonMenu, { openMenu: () => void }>> = $state({});
+  // The menus of the ribbon that are drawn, by their names; undoing and
+  // doing again open a list as well.
+  const ribbonMenus: Partial<Record<RibbonMenu | HistoryWay, { openMenu: () => void }>> = $state(
+    {},
+  );
+
+  function isHistoryWay(entry: AppAction | RibbonMenu): entry is HistoryWay {
+    return entry === 'undo' || entry === 'redo';
+  }
+
+  /** Whether the button of an action can be used: a list of changes needs one to list. */
+  function usable(action: AppAction): boolean {
+    return canStart(states[action]) && (!isHistoryWay(action) || history[action].length > 0);
+  }
+
+  // An item of the ribbon in the list of its group, in a narrow window as in
+  // a wide one: a switch is ticked while it is on, a menu names its value.
+  function entryOf(entry: AppAction | RibbonMenu): MenuItem<AppAction | RibbonMenu> {
+    if (isRibbonMenu(entry)) {
+      return {
+        kind: 'item',
+        id: entry,
+        label: valueName(entry) ?? say(RIBBON_MENUS[entry].button.label),
+        icon: RIBBON_MENUS[entry].button.icon,
+        keys: keysOf(RIBBON_MENUS[entry], say, MAC_OS),
+        disabled: !filled(entry),
+      };
+    }
+    const { pressed } = states[entry];
+    return {
+      kind: 'item',
+      id: entry,
+      label: labelOf(entry),
+      // The tick stands in the place of the icon.
+      ...(pressed === undefined
+        ? { icon: APP_ACTIONS[entry].button?.icon }
+        : { check: 'box', checked: pressed }),
+      keys: keysOf(APP_ACTIONS[entry], say, MAC_OS),
+      disabled: !usable(entry),
+    };
+  }
+
+  // An item chosen in such a list does what its button does: one that opens
+  // a list opens it, where its group stands.
+  function pick(entry: AppAction | RibbonMenu): void {
+    if (isRibbonMenu(entry) || isHistoryWay(entry)) {
+      ribbonMenus[entry]?.openMenu();
+    } else {
+      onaction(entry);
+    }
+  }
 
   // The name of a menu that shows a value on its button, as assistive
   // technology says it: what the menu is for, then the value; none where
@@ -258,7 +309,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <svelte:window {onkeydown} />
 
-{#snippet menuControl(menu: RibbonMenu)}
+{#snippet menuControl(menu: RibbonMenu, standIn: HTMLElement | undefined)}
   <!-- A menu with nothing to list stays where it is, and says why. A menu
        that names what is chosen shows it on its button. Each choice closes
        the menu, a ticked one as well: a menu of the ribbon is one choice. -->
@@ -275,6 +326,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     labels={roomFor(menu)}
     name={valueName(menu)}
     single
+    {standIn}
     onchoose={onmenu}
   />
 {/snippet}
@@ -283,10 +335,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      is seen before it is chosen. The key undoes the last at once, as the hint
      says. With nothing to undo it is the same button, disabled: it keeps the
      focus when the last change was chosen from its list. -->
-{#snippet historyControl(way: HistoryWay)}
+{#snippet historyControl(way: HistoryWay, standIn: HTMLElement | undefined)}
   {@const steps = history[way]}
   {@const [next] = steps}
   <Menu
+    bind:this={ribbonMenus[way]}
     label={labelOf(way)}
     icon={APP_ACTIONS[way].button?.icon}
     layout="stacked"
@@ -296,17 +349,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
           keys: keysOf(APP_ACTIONS[way], say, MAC_OS) ?? '',
           step: next.name,
         })}
-    disabled={next === undefined || !canStart(states[way])}
+    disabled={!usable(way)}
     entries={next === undefined ? [] : historyEntries(way, steps, say)}
+    {standIn}
     onchoose={(step: number) => onhistory?.(way, step)}
   />
 {/snippet}
 
-{#snippet item(entry: AppAction | RibbonMenu)}
+{#snippet item(entry: AppAction | RibbonMenu, standIn: HTMLElement | undefined)}
   {#if isRibbonMenu(entry)}
-    {@render menuControl(entry)}
-  {:else if entry === 'undo' || entry === 'redo'}
-    {@render historyControl(entry)}
+    {@render menuControl(entry, standIn)}
+  {:else if isHistoryWay(entry)}
+    {@render historyControl(entry, standIn)}
   {:else}
     {@render control(entry)}
   {/if}
@@ -372,6 +426,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     label={say('app.ribbon')}
     {tabs}
     {item}
+    {entryOf}
+    onpick={pick}
+    texts={{
+      listHint: (group: string) => say('app.ribbonList', { group }),
+      menu: say('app.ribbonMore'),
+      menuHint: say('app.ribbonMoreHint'),
+    }}
     lead={fileMenu}
     trail={documentTab}
   />

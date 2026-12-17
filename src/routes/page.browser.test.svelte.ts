@@ -699,9 +699,14 @@ describe('the menu "Add" of the ribbon', () => {
       each.getBoundingClientRect(),
     );
     const anchors = [named(0, lines), named(1, second)].map((each) => each.getBoundingClientRect());
-    expect(lists.map((list) => Math.round(list.left))).toEqual(
-      anchors.map((anchor) => Math.round(anchor.right)),
-    );
+    // On the side of the entry with more room, so on either.
+    for (const [at, list] of lists.entries()) {
+      const anchor = anchors[at];
+      expect([
+        Math.round((anchor?.right ?? 0) - list.left),
+        Math.round((anchor?.left ?? 0) - list.right),
+      ]).toContain(0);
+    }
     expect(lapping()).toBe(false);
     for (const list of lists) {
       expect(list.right).toBeLessThanOrEqual(WINDOW_WIDTH);
