@@ -34,9 +34,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .facts {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: var(--space-xs) var(--space-md);
-    margin: var(--space-md) 0;
-    font-size: var(--font-size-sm);
+    gap: var(--facts-gap);
+    margin: var(--facts-margin);
+    font-size: var(--facts-font-size);
   }
 
   .facts dt {

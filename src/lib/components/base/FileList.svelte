@@ -124,13 +124,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: 0;
     overflow: hidden;
     list-style: none;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-xl);
+    border: var(--file-list-border);
+    border-radius: var(--file-list-radius);
     background: var(--color-surface);
   }
 
   .file-list__item + .file-list__item {
-    border-top: var(--border-width) solid var(--color-border);
+    border-top: var(--file-list-item-next-border-top);
   }
 
   .file-list__empty {

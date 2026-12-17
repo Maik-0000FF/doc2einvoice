@@ -11,9 +11,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .heading {
-    margin-top: var(--space-lg);
-    margin-bottom: var(--space-sm);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-bold);
+    margin-top: var(--section-heading-margin-top);
+    margin-bottom: var(--section-heading-margin-bottom);
+    font-size: var(--section-heading-font-size);
+    font-weight: var(--section-heading-font-weight);
   }
 </style>

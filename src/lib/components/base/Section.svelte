@@ -320,11 +320,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
      same way, with the other states (states.css); both are rounded alike. */
   .section {
     margin-top: var(--section-gap);
-    border-radius: var(--radius-md);
+    border-radius: var(--section-radius);
   }
 
   .section--current {
-    outline: var(--border-width) solid var(--color-section-frame);
+    outline: var(--section-current-outline);
     outline-offset: var(--section-current-reach);
   }
 
@@ -365,14 +365,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-section-toggle {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--section-toggle-gap);
     width: 100%;
     min-width: 0;
     height: var(--section-height);
-    padding: 0 var(--space-xs);
+    padding: var(--section-toggle-padding);
     overflow: hidden;
     border-style: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--section-toggle-radius);
     text-align: start;
   }
 
@@ -385,14 +385,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 0;
     overflow: hidden;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--section-title-font-size);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .section__title {
     flex: none;
-    font-weight: var(--font-weight-bold);
+    font-weight: var(--section-title-font-weight);
     letter-spacing: var(--section-tracking);
     text-transform: uppercase;
   }
@@ -415,7 +415,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .section__rule {
     flex: 1;
-    border-top: var(--border-width) solid var(--color-border);
+    border-top: var(--section-rule-border-top);
   }
 
   /* The room between the heading and the content belongs to the content: a
@@ -425,7 +425,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     gap: var(--settings-row-gap);
-    margin-top: var(--space-sm);
+    margin-top: var(--section-content-margin-top);
   }
 
   .section__content[hidden] {
@@ -447,7 +447,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: absolute;
     inset-block: 0;
     left: 0;
-    border-left: var(--border-width) solid var(--color-border);
+    border-left: var(--section-nested-line-border-left);
     content: '';
   }
 </style>

@@ -132,15 +132,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .toast {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--toast-gap);
     max-width: 100%;
-    padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-md);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
+    padding: var(--toast-padding);
+    border: var(--toast-border);
+    border-radius: var(--toast-radius);
     background: var(--color-surface);
     box-shadow: var(--toast-shadow);
     color: var(--color-text);
-    font-size: var(--font-size-sm);
+    font-size: var(--toast-font-size);
   }
 
   .toast__text {

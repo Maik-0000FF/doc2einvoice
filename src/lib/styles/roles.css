@@ -1,0 +1,734 @@
+/*
+ * SPDX-FileCopyrightText: Maik-0000FF
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * What each value is used for, by the block that uses it: the room in a
+ * button, the corners of a menu, the letters of a hint. A block takes its own
+ * roles, so that it can be changed here without the others. A role takes
+ * letters, corners, borders, shadows and steps of room from the look
+ * (look.css), and states only the measures that belong to it alone, as the
+ * width of a column or the pause before a hint; no colour is stated here.
+ */
+
+:root {
+  /* ---- Every control (base.css, states.css) ---- */
+
+  /* How faint a disabled control is (states.css), as the model draws it. */
+  --disabled-opacity: 0.5;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  /* How far a focus ring reaches beyond its control: the room an area that
+     scrolls keeps at its edges, so that the ring of a control there is not
+     cut. */
+  --focus-ring-reach: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  --window-font-family: var(--look-font-family-base);
+  --window-font-size: var(--look-font-size-md);
+  --window-font-weight: var(--look-font-weight-regular);
+  --window-line-height: var(--look-line-height-base);
+  --field-box-padding: var(--look-space-xs) var(--look-space-sm);
+  --field-box-border-width: var(--look-border-width);
+  --field-box-radius: var(--look-radius-md);
+  --page-tab-chosen-font-weight: var(--look-font-weight-bold);
+  --checkbox-focus-outline: var(--look-border-width) solid var(--color-accent);
+  --rail-row-chosen-font-weight: var(--look-font-weight-bold);
+
+  /* ---- Icon.svelte ---- */
+
+  /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
+     whole multiples their lines lie on whole pixels; smaller sizes are for
+     beside text. The stroke keeps one width at every size. */
+  /* The arrow that opens and closes a section, as small as the model draws it. */
+  --icon-size-xs: 11px;
+  /* The mark that opens the help of a field (FieldHelp.svelte), 13 pixels
+     with a line of 1, as the model draws it. */
+  --icon-size-mark: 13px;
+  --icon-stroke-width-mark: 1px;
+  --icon-size-sm: 16px;
+  --icon-size-md: 24px;
+  /* The icon of a hint that is a card (HintCard.svelte). */
+  --icon-size-card: 32px;
+  --icon-size-lg: 48px;
+  --icon-stroke-width: 2px;
+
+  /* ---- Button.svelte ---- */
+
+  /* A button that is only an icon (Button.svelte): how wide and high it is,
+     as wide as an icon of a toolbar with its padding and border, and how
+     large its drawing stands in it: smaller than its square, and of a size
+     that leaves whole pixels around it, so that it stands sharp. What keeps
+     the place of such a button is as wide. */
+  --icon-button-size: calc(
+    var(--icon-size-md) + 2 * var(--look-space-xs) + 2 * var(--look-border-width)
+  );
+  /* The room between buttons side by side, the same wherever they stand: a
+     small one between buttons of an icon, alone or above their name (the
+     toolbars, the ribbon, the buttons beside a field, the head of the
+     outline), and a wider one between buttons with text, as below a dialog. */
+  --icon-button-gap: var(--look-space-xs);
+  --button-gap: var(--look-space-sm);
+  --icon-button-drawing: 20px;
+  /* A small button of an icon alone, in the bar of the window beside the
+     tabs, at the measures of the model: 22 px square, its drawing 16 px. */
+  --icon-button-small-size: 22px;
+  --icon-button-small-drawing: var(--icon-size-sm);
+  --button-small-height: calc(var(--status-bar-height) - 2 * var(--status-bar-inset));
+  --button-small-inset: 6px;
+  --button-parts-gap: var(--look-space-xs);
+  --button-border-width: var(--look-border-width);
+  --button-radius: var(--look-radius-md);
+  --button-badge-top: calc(-1 * var(--look-space-xs));
+  --button-badge-right: calc(-1 * var(--look-space-xs));
+  --button-badge-padding: 0 var(--look-space-xxs);
+  --button-badge-font-size: var(--look-font-size-xxs);
+  --button-primary-padding: var(--look-space-sm) var(--look-space-lg);
+  --button-primary-font-weight: var(--look-font-weight-bold);
+  --button-secondary-padding: var(--look-space-xs) var(--look-space-md);
+  --button-icon-padding: calc(
+    (var(--icon-button-size) - var(--icon-button-drawing)) / 2 - var(--look-border-width)
+  );
+  --button-small-radius: var(--look-radius-sm);
+  --button-small-icon-padding: calc(
+    (var(--icon-button-small-size) - var(--icon-button-small-drawing)) / 2 -
+      var(--look-border-width)
+  );
+  --button-stacked-gap: var(--look-space-xxs);
+  --button-stacked-padding: var(--look-space-xs) var(--look-space-sm);
+  --button-stacked-font-size: var(--look-font-size-sm);
+
+  /* ---- The heads of the columns of a draft ---- */
+
+  /* The head of each column of a draft (the outline, the PDF, the form):
+     one height for all, so that their buttons stand on one line. */
+  --pane-head-height: calc(var(--icon-button-size) + 2 * var(--look-space-xs));
+
+  /* ---- StatusBar.svelte ---- */
+
+  /* A small button with text, in the status bar: the bar keeps 3 px above
+     and below it, and it keeps 6 px of room beside its text. */
+  --status-bar-inset: 3px;
+  /* The status bar at the bottom of the window (StatusBar.svelte): a little
+     higher than the model draws it, so that its larger letters stand out. */
+  --status-bar-height: 28px;
+  --status-bar-padding: 0 var(--look-space-sm);
+  --status-bar-border-top-width: var(--look-border-width);
+  --status-bar-font-size: var(--look-font-size-sm);
+  --status-bar-items-gap: var(--look-space-sm);
+  --status-bar-item-padding-left: var(--look-space-sm);
+  --status-bar-item-border-left-width: var(--look-border-width);
+
+  /* ---- Layers ---- */
+
+  /* What lies over the content, from bottom to top: each layer lies above
+     the one before, so the order stands here once and nowhere else. Only
+     these tokens give a z-index (stylelint.config.mjs), and tokens.test.ts
+     checks that each is the one before plus one. A dialog needs none: it
+     opens in the top layer of the browser (showModal), above all of these. */
+  /* The bar of an area that scrolls lies over its content, below all else. */
+  --layer-scroll-bar: 1;
+  /* The edges of a dialog that is dragged, over the bars inside it. */
+  --layer-grip: calc(var(--layer-scroll-bar) + 1);
+  --layer-menu: calc(var(--layer-grip) + 1);
+  --layer-popover: calc(var(--layer-menu) + 1);
+  --layer-tooltip: calc(var(--layer-popover) + 1);
+  /* What is told for a moment (Toast.svelte) lies over everything else: it
+     goes by itself, and what it offers with it. */
+  --layer-toast: calc(var(--layer-tooltip) + 1);
+
+  /* ---- Dialog.svelte ---- */
+
+  /* The shadow of what lies over the content: hints and menus. */
+  --dialog-width: 40rem;
+  /* A dialog of text that shows tables (the about dialog): as wide as its
+     widest table without wrapping, with the padding of the dialog. Measured
+     with the content of 2026-12-15: the publications under German headings,
+     804 px in Chromium and WebKit, 870 px with the padding, rounded up to a
+     whole rem. */
+  --dialog-width-wide: 55rem;
+  /* The edges of a dialog that is dragged larger: how far in from the border
+     the pointer finds an edge, and how long a corner is along each side. */
+  --dialog-grip-reach: var(--look-space-xs);
+  --dialog-grip-corner: var(--look-space-md);
+  --dialog-box-width: min(var(--dialog-width), calc(100vw - 2 * var(--look-space-lg)));
+  --dialog-box-max-height: calc(100vh - 2 * var(--look-space-lg));
+  --dialog-border: var(--look-border-width) solid var(--color-border);
+  --dialog-radius: var(--look-radius-xl);
+  --dialog-box-wide-width: min(var(--dialog-width-wide), calc(100vw - 2 * var(--look-space-lg)));
+  --dialog-plain-header-margin-bottom: calc(var(--look-space-md) - var(--focus-ring-reach));
+  --dialog-plain-header-padding: var(--look-space-lg) var(--look-space-lg) 0;
+  --dialog-body-padding: var(--focus-ring-reach) var(--look-space-lg);
+  --dialog-plain-actions-padding: calc(var(--look-space-lg) - var(--focus-ring-reach))
+    var(--look-space-lg) var(--look-space-lg);
+  --dialog-header-gap: var(--look-space-md);
+  --dialog-header-margin-bottom: var(--look-space-md);
+  --dialog-panes-edge-inline: var(--look-space-lg);
+  --dialog-panes-edge-block: var(--look-space-lg);
+  --dialog-panes-header-padding: var(--look-space-sm) var(--look-space-sm) var(--look-space-sm)
+    var(--look-space-md);
+  --dialog-header-border-bottom: var(--look-border-width) solid var(--color-border);
+  --dialog-panes-actions-padding: var(--look-space-sm) var(--look-space-md);
+  --dialog-actions-border-top: var(--look-border-width) solid var(--color-border);
+  --dialog-title-font-size: var(--look-font-size-lg);
+  --dialog-title-font-weight: var(--look-font-weight-bold);
+  --dialog-actions-margin-top: var(--look-space-lg);
+
+  /* ---- Note.svelte ---- */
+
+  /* The longest line of running text that still reads well: 45 to 75
+     characters, after the common rule of typography. Text in a wide dialog
+     keeps to it, while its tables take the whole width. */
+  --text-measure: 75ch;
+  --note-small-font-size: var(--look-font-size-sm);
+  --note-large-font-size: var(--look-font-size-lg);
+  --note-strong-font-weight: var(--look-font-weight-bold);
+  --note-spaced-margin-bottom: var(--look-space-sm);
+
+  /* ---- DocumentTab.svelte ---- */
+
+  /* The tab of the open document in the bar (DocumentTab.svelte), at the
+     measures of the model: 26 px high, its name 10 px in and cut at 160 px,
+     at least 72 px wide; its × a square of 16 px whose middle stands 13 px
+     from the end. */
+  --document-tab-height: 26px;
+  --document-tab-inset: 10px;
+  --document-tab-name-most: 160px;
+  --document-tab-least: 72px;
+  --document-tab-close: 16px;
+  --document-tab-close-inset: 5px;
+  --document-tab-gap: var(--look-space-xs);
+  --document-tab-radius: var(--look-radius-md);
+  --document-tab-font-size: var(--look-font-size-sm);
+  --document-tab-mark-padding-left: var(--look-space-xs);
+  --document-close-radius: var(--look-radius-sm);
+
+  /* ---- SettingsDialog.svelte ---- */
+
+  /* The settings (SettingsDialog.svelte), at the measures of the model: a
+     window of 880 px (its size is a setting, settings.rs), a column of
+     pages of 188 px with rows of 32 px, rows of a setting of 28 px, 14 px
+     apart, their names in a column of 150 px; titles of sections in small
+     capitals, spaced a little. */
+  --settings-nav-width: 11.75rem;
+  --settings-nav-row-height: 2rem;
+  --settings-row-height: 1.75rem;
+  --settings-row-gap: 0.875rem;
+  --settings-label-width: 9.375rem;
+  --settings-page-padding: var(--look-space-md) var(--look-space-lg) var(--look-space-lg);
+
+  /* ---- Section.svelte ---- */
+
+  --section-gap: 1.5rem;
+  --section-tracking: 0.04em;
+  /* How far a section within a section stands in from the line down its
+     side: one step of a list within a list, as the model indents. */
+  --section-indent: var(--look-space-md);
+  /* The section worked in (Section.svelte): how far its frame, and the ground
+     of a section under the pointer, stand beyond its edge. */
+  --section-current-reach: var(--look-space-xs);
+  --section-height: calc(var(--settings-row-height) + var(--look-space-xxs));
+  --section-radius: var(--look-radius-md);
+  --section-current-outline: var(--look-border-width) solid var(--color-section-frame);
+  --section-toggle-gap: var(--look-space-sm);
+  --section-toggle-padding: 0 var(--look-space-xs);
+  --section-toggle-radius: var(--look-radius-sm);
+  --section-title-font-size: var(--look-font-size-xs);
+  --section-title-font-weight: var(--look-font-weight-bold);
+  --section-rule-border-top: var(--look-border-width) solid var(--color-border);
+  --section-content-margin-top: var(--look-space-sm);
+  --section-nested-line-border-left: var(--look-border-width) solid var(--color-border);
+
+  /* ---- Tree.svelte ---- */
+
+  /* A tree (Tree.svelte), as the model sets one: the height of a row, how far
+     the first row stands in and each depth further, and the bars down the
+     side of the row the user is at and of the rows that lead to it. */
+  --tree-row-height: 1.625rem;
+  --tree-inset: var(--look-space-xxs);
+  --tree-indent: 0.875rem;
+  --tree-bar-here: 3px;
+  --tree-bar-branch: 2px;
+  --tree-bar-branch-opacity: 0.4;
+  --tree-row-gap: var(--look-space-xs);
+  --tree-row-padding-end: var(--look-space-sm);
+  --tree-row-radius: var(--look-radius-sm);
+  --tree-row-font-size: var(--look-font-size-sm);
+  --tree-row-selected-font-weight: var(--look-font-weight-bold);
+  --tree-bar-inset-block: var(--look-space-xxs);
+  --tree-bar-radius: var(--look-radius-xs);
+  --tree-aside-font-size: var(--look-font-size-xs);
+
+  /* ---- Swatches.svelte ---- */
+
+  /* A colour field (Swatches.svelte): 34 px, the colour inset by 2, the one
+     chosen ringed by 2 in the accent, as the model draws it. */
+  --swatch-size: 2.125rem;
+  --swatch-inset: 2px;
+  --swatch-ring-width: 2px;
+  --swatches-gap: var(--look-space-xxs);
+  --swatch-radius: var(--look-radius-lg);
+  --swatches-colour-border: var(--look-border-width) solid var(--color-border);
+  --swatches-colour-radius: var(--look-radius-md);
+
+  /* ---- Checkbox.svelte ---- */
+
+  /* A checkbox (Checkbox.svelte): a box of 14 pixels, its label 6 pixels
+     beside it, as the model draws it. */
+  --checkbox-size: 0.875rem;
+  --checkbox-gap: 0.375rem;
+  --checkbox-border-width: var(--look-border-width);
+  --checkbox-radius: var(--look-radius-sm);
+  --checkbox-label-font-size: var(--look-font-size-sm);
+
+  /* ---- Ribbon.svelte, RibbonRow.svelte ---- */
+
+  /* The bar at the top of the window (AppBar.svelte): its menu and ribbon.
+     A button of the ribbon is at least this wide, so that short names do not
+     make narrow targets. */
+  --ribbon-button-min-width: 4.5rem;
+  /* The room on each side of the line between two groups of the ribbon. */
+  --ribbon-group-gap: var(--look-space-md);
+  --ribbon-padding-top: var(--look-space-xs);
+  --ribbon-border-bottom: var(--look-border-width) solid var(--color-border);
+  --ribbon-head-gap: var(--look-space-sm);
+  --ribbon-head-padding: 0 var(--look-space-sm);
+  --ribbon-head-border-bottom: var(--look-border-width) solid var(--color-border);
+  --ribbon-trail-padding-left: var(--look-space-lg);
+  --ribbon-tabs-gap: var(--look-space-xs);
+  --ribbon-tab-padding: var(--look-space-xs) var(--look-space-md);
+  --ribbon-panel-padding: var(--look-space-xs) var(--look-space-sm);
+  --ribbon-row-group-gap: var(--look-space-xxs);
+  --ribbon-row-group-border-right: var(--look-border-width) solid var(--color-border);
+  --ribbon-row-name-font-size: var(--look-font-size-sm);
+
+  /* ---- Menu.svelte ---- */
+
+  --menu-min-width: 14rem;
+  /* The most a list of a menu with submenus in its submenus takes, longer
+     names wrapping: it grows with the window, so that three lists stand side
+     by side and as few names as can be wrap; no wider than the longest names
+     of the standard need. */
+  --menu-deep-width: clamp(22rem, 28vw, 36rem);
+  /* The room around the text of an entry of a menu or an option of a list. */
+  --menu-item-padding: var(--look-space-xs) var(--look-space-md);
+  /* The count at the corner of a button (the filters set). */
+  --badge-size: 1rem;
+  --menu-shadow: var(--look-shadow-raised);
+  /* Deeper than that of a menu, as a submenu lies over one. */
+  --submenu-shadow: var(--look-shadow-deep);
+  /* A submenu (Menu.svelte) opens, and another takes its place, after the
+     pointer has rested on its entry this long, so that a pointer passing
+     over the entries on its way into an open submenu does not switch it.
+     Between the defaults of the desktops: 400 ms on Windows (MenuShowDelay),
+     225 ms in GTK 2 (gtk-menu-popup-delay, ignored since GTK 3.10). */
+  --menu-submenu-delay: 300ms;
+  --menu-caret-height: calc(1em * var(--look-line-height-base));
+  --menu-search-top: calc(-1 * var(--look-space-xs));
+  --menu-search-margin-top: calc(-1 * var(--look-space-xs));
+  --menu-search-padding: var(--look-space-xs) var(--look-space-sm);
+  --menu-item-gap: var(--look-space-sm);
+  --menu-keys-font-size: var(--look-font-size-sm);
+  --menu-heading-padding: var(--look-space-xs) var(--look-space-md) var(--look-space-xxs);
+  --menu-heading-font-size: var(--look-font-size-xs);
+  --menu-heading-font-weight: var(--look-font-weight-bold);
+  --menu-title-top: calc(-1 * var(--look-space-xs));
+  --menu-title-margin-top: calc(-1 * var(--look-space-xs));
+  --menu-title-border-bottom: var(--look-border-width) solid var(--color-control-border);
+  --menu-title-font-weight: var(--look-font-weight-bold);
+  --menu-separator-margin: var(--look-space-xs) 0;
+  --menu-separator-border-top: var(--look-border-width) solid var(--color-border);
+
+  /* ---- Scroll bars (scroll-area.ts, base.css) ---- */
+
+  /* A scroll bar takes its own room beside what scrolls (base.css): this
+     wide, its thumb inset from the edges. */
+  --scrollbar-size: 10px;
+  --scrollbar-inset: 2px;
+  /* How long a scroll bar stays after its area stopped scrolling, how it
+     fades, and the least length of its thumb. */
+  --scrollbar-linger: 800ms;
+  --scrollbar-fade: 150ms;
+  --scrollbar-thumb-least: 24px;
+
+  /* ---- Field.svelte, TextField.svelte ---- */
+
+  /* A row of the suggestions of a field (TextField.svelte), as high as a
+     control of the model. */
+  --suggestion-row-height: 1.75rem;
+  /* A field that sends a value shows so at its end (FieldMark.svelte): a
+     turning circle while it waits, a tick once its owner took the value,
+     for as long as a glance needs. */
+  --field-sending-turn: 800ms;
+  /* The room kept below a field for one line said of its value: as high as a
+     small note and as a small button of an icon beside it, so that a line
+     that comes or goes moves nothing below the field. */
+  --field-note-height: max(
+    calc(var(--look-font-size-sm) * var(--look-line-height-base)),
+    var(--icon-button-small-size)
+  );
+  --field-taken-time: 1500ms;
+  /* The width of the choice of a scheme before a value: its code, such as
+     "0204", and the arrow of the list; the names show in the open list. */
+  --scheme-choice-width: 6.5rem;
+  --field-gap: var(--look-space-xxs);
+  --field-head-gap: var(--look-space-sm);
+  --field-name-font-size: var(--look-font-size-sm);
+  --field-required-margin-left: var(--look-space-xxs);
+  --field-identifier-font-size: var(--look-font-size-xs);
+  --field-meta-gap: var(--look-space-xs);
+  --field-row-gap: var(--look-space-xs);
+  --field-notes-gap: var(--look-space-xxs);
+  --suggestion-gap: var(--look-space-md);
+  --suggestion-padding: 0 var(--look-space-md);
+  --text-field-code-font-family: var(--look-font-family-mono);
+  --text-field-more-padding: var(--look-space-xs) var(--look-space-md);
+  --text-field-more-font-size: var(--look-font-size-sm);
+  --text-field-mark-inset: var(--look-space-sm);
+  --text-field-mark-room: var(--look-space-xs);
+
+  /* ---- Toast.svelte ---- */
+
+  /* The notice over the content (Toast.svelte): its ring in units of its own
+     drawing, 24 across, and its distance from the edge it stands at. */
+  --toast-shadow: var(--look-shadow-raised);
+  --toast-ring-width: 1.5;
+  --toast-inset: 1rem;
+  --toast-gap: var(--look-space-sm);
+  --toast-padding: var(--look-space-xs) var(--look-space-sm) var(--look-space-xs)
+    var(--look-space-md);
+  --toast-border: var(--look-border-width) solid var(--color-border);
+  --toast-radius: var(--look-radius-lg);
+  --toast-font-size: var(--look-font-size-sm);
+
+  /* ---- Slider.svelte ---- */
+
+  /* A slider (Slider.svelte), as the model draws it: a track of 4 px, a
+     thumb of 16 px with an edge of 2. */
+  --slider-width: 14rem;
+  --slider-track: 0.25rem;
+  --slider-thumb: 1rem;
+  --slider-thumb-edge: 2px;
+  --slider-gap: var(--look-space-md);
+  --slider-radius: var(--look-radius-md);
+  --slider-value-font-size: var(--look-font-size-sm);
+
+  /* ---- StartPage.svelte, Tile.svelte ---- */
+
+  /* The start page (StartPage.svelte): a rail on the left, a title, and
+     sections below it. Tiles stand in a grid from the left, as many to a row
+     as fit at their least width; each is as high as an icon, a title and two
+     lines of text need. The files opened last stand in rows of one height in
+     a framed list. */
+  --start-rail-width: 15.5rem;
+  --start-section-gap: 1.75rem;
+  --start-grid-gap: 0.875rem;
+  --tile-min-width: 15rem;
+  --tile-height: 5.25rem;
+  --start-content-padding: var(--look-space-lg);
+  --start-section-head-gap: var(--look-space-md);
+  --tile-gap: var(--look-space-md);
+  --tile-padding: var(--look-space-md);
+  --tile-border-width: var(--look-border-width);
+  --tile-radius: var(--look-radius-xl);
+  --tile-words-gap: var(--look-space-xxs);
+  --tile-title-font-size: var(--look-font-size-sm);
+  --tile-title-font-weight: var(--look-font-weight-bold);
+  --tile-text-font-size: var(--look-font-size-xs);
+
+  /* ---- Rail.svelte ---- */
+
+  /* The lines between groups of the rail, drawn faint in its ink. */
+  --rail-padding-block: 0.875rem;
+  --rail-padding-inline: 0.625rem;
+  --rail-row-height: 2.375rem;
+  --rail-back-height: 2.5rem;
+  --rail-row-padding: 0.75rem;
+  --rail-row-radius: 0.5rem;
+  --rail-separator-opacity: 0.25;
+  --rail-gap: var(--look-space-xxs);
+  --rail-row-gap: var(--look-space-sm);
+  --rail-row-font-size: var(--look-font-size-sm);
+  --rail-back-margin-bottom: var(--look-space-sm);
+  --rail-name-font-weight: var(--look-font-weight-bold);
+  --rail-keys-font-family: var(--look-font-family-mono);
+  --rail-keys-font-size: var(--look-font-size-xxs);
+  --rail-separator-margin: var(--look-space-sm) 0;
+  --rail-separator-border-top: var(--look-border-width) solid var(--color-on-rail);
+
+  /* ---- FileRow.svelte ---- */
+
+  --file-row-height: 3.25rem;
+  --file-row-preview-width: 3rem;
+  /* The page in the slot of a row, the share of the slot it fills at most,
+     and how it rises while the pointer is on the row. */
+  --file-row-page-share: 80%;
+  --file-row-lift: -0.125rem;
+  --file-row-lift-growth: 0.06;
+  --file-row-lift-time: 120ms;
+  /* The icon of a file no picture could be made of. */
+  --file-row-faint-opacity: 0.4;
+  --file-row-gap: var(--look-space-xs);
+  --file-row-padding-right: var(--look-space-sm);
+  --file-row-open-gap: var(--look-space-md);
+  --file-row-open-padding: var(--look-space-sm) var(--look-space-md);
+  --file-row-preview-radius: var(--look-radius-md);
+  --file-row-name-font-weight: var(--look-font-weight-bold);
+  --file-row-folder-font-family: var(--look-font-family-mono);
+  --file-row-folder-font-size: var(--look-font-size-sm);
+  --file-row-when-font-size: var(--look-font-size-xs);
+  --file-row-kind-mark-width: var(--look-space-sm);
+  --file-row-kind-mark-height: var(--look-space-sm);
+  --file-row-kind-mark-gap: var(--look-space-xs);
+
+  /* ---- FoldedText.svelte ---- */
+
+  /* How much of a folded text is shown at once; the rest scrolls. */
+  --folded-text-height: 16rem;
+  --folded-margin-bottom: var(--look-space-md);
+  --folded-font-size: var(--look-font-size-sm);
+  --folded-text-margin: var(--look-space-sm) 0 0;
+  --folded-text-padding: var(--look-space-sm);
+  --folded-text-border: var(--look-border-width) solid var(--color-border);
+  --folded-text-radius: var(--look-radius-md);
+
+  /* ---- InvoiceDraft.svelte, Splitter.svelte ---- */
+
+  --content-width: 60rem;
+  /* The form of a draft is kept 24 px off the edges of its column, so that
+     its fields do not run into the gutter or the edge of the window. */
+  --form-inset: 1.5rem;
+  /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
+     gutter of the model, taking the pointer a little beyond its edges, and
+     the least widths of the PDF and of the form, which the share of the
+     gutter never goes below. They must stand in px: the gutter reads them as
+     pixels. */
+  --split-gutter: 0.75rem;
+  --split-reach: 2px;
+  --form-pane-min-width: 360px;
+  /* The least width of the outline beside them: wide enough for a short name
+     at the third depth. */
+  --outline-pane-min-width: 160px;
+  /* The least width of the search field above the outline; where the outline
+     is narrower, the buttons beside it go below it. */
+  --outline-search-least: 8rem;
+  /* The least height of a draft, so that its PDF and form stay usable where
+     something stands above it; below that, the content scrolls as a whole. */
+  --draft-min-height: 30rem;
+  --draft-gap: var(--look-space-md);
+  --draft-schemed-gap: var(--look-space-xs);
+  --draft-panes-gap: var(--look-space-md);
+  --draft-form-column-gap: var(--look-space-xs);
+  --draft-form-gap: var(--look-space-md);
+  --draft-filters-gap: var(--look-space-sm);
+  --draft-hidden-gap: var(--look-space-sm);
+  --splitter-radius: var(--look-radius-xs);
+
+  /* ---- Tooltip.svelte, HintCard.svelte ---- */
+
+  /* A hint (Tooltip.svelte) appears once the pointer has rested on its control
+     this long, the next one at once while one was seen no longer ago than the
+     grace: going along the buttons of a row, only the first is waited for.
+     The focus waits longer, as desktop systems do, which keeps tabbing
+     through a form from flashing a hint at every field. */
+  --tooltip-delay-hover: 300ms;
+  --tooltip-delay-focus: 500ms;
+  --tooltip-grace: 300ms;
+  --tooltip-fade: 100ms;
+  --tooltip-width: 22rem;
+  /* A hint at the measures of the model: 6 px around it, letters of 12 px. */
+  --tooltip-padding: 6px;
+  --tooltip-font-size: 12px;
+  --tooltip-line-height: 1.25;
+  /* A hint that is a card, as of the ribbon (HintCard.svelte), at the
+     measures of the model as well: an icon of 32 px, 10 px beside it the name
+     in letters of 14 px, and 4 px below both the text. It is 280 px wide, or
+     as wide as its first row needs, whatever the length of the text, so that
+     going from one card to the next stays calm. */
+  --tooltip-card-width: 280px;
+  --tooltip-card-name-size: 14px;
+  --tooltip-card-gap-inline: 10px;
+  --tooltip-card-gap-block: 4px;
+  --tooltip-shadow: var(--look-shadow-raised);
+  --hint-card-keys-margin-inline-start: calc(var(--look-space-md) - var(--tooltip-card-gap-inline));
+
+  /* ---- Key.svelte ---- */
+
+  /* A key (Key.svelte): a cap on a ground of its own. */
+  --key-padding: 1px 5px;
+  --key-radius: 3px;
+  --key-border-width: var(--look-border-width);
+  --key-font-family: var(--look-font-family-mono);
+
+  /* ---- Overlay.svelte ---- */
+
+  /* A help that opens beside a field (Overlay.svelte, kind `popover`): wider
+     than a hint, since it holds a whole explanation. */
+  --popover-width: 28rem;
+  --popover-shadow: var(--look-shadow-raised);
+  --overlay-border: var(--look-border-width) solid var(--color-border);
+  --overlay-radius: var(--look-radius-md);
+  --overlay-menu-margin-top: var(--look-space-xxs);
+  --overlay-content-menu-padding: var(--look-space-xs) 0;
+  --overlay-list-margin-top: var(--look-space-xxs);
+  --overlay-popover-margin-top: var(--look-space-xs);
+  --overlay-content-popover-padding: var(--look-space-sm) var(--look-space-md);
+  --overlay-tooltip-margin-top: var(--look-space-xs);
+  --overlay-content-tooltip-font-weight: var(--look-font-weight-regular);
+  --tooltip-bridge-height: var(--look-space-xs);
+
+  /* ---- PdfView.svelte ---- */
+
+  /* What the view of a PDF says about a page number that names no page: it
+     lies over the top of the pages, raised as a hint is. */
+  --pdf-note-shadow: var(--look-shadow-raised);
+  /* The view of the pages of a PDF (PdfView.svelte): paper (below, the same
+     in both appearances) on a muted ground, and the pause after a change of
+     size before the pages are drawn anew, so that resizing does not draw
+     every step. */
+  --pdf-page-shadow: var(--look-shadow-page);
+  --pdf-redraw-pause: 150ms;
+  --pdf-pane-min-width: 240px;
+  --pdf-page-field-width: 4em;
+  /* The width of the frame around the values of the row being edited. */
+  --pdf-mark-frame-width: 2px;
+  --pdf-view-gap: var(--look-space-xs);
+  --pdf-view-note-top: var(--look-space-sm);
+  --pdf-view-note-max-width: calc(100% - 2 * var(--look-space-sm));
+  --pdf-view-note-padding: var(--look-space-xs) var(--look-space-sm);
+  --pdf-view-note-border: var(--look-border-width) solid var(--color-border);
+  --pdf-view-note-radius: var(--look-radius-sm);
+  --pdf-view-scroller-padding: var(--look-space-sm);
+  --pdf-view-pages-gap: var(--look-space-sm);
+  --pdf-view-failed-padding: var(--look-space-md);
+  --pdf-view-failed-font-size: var(--look-font-size-sm);
+
+  /* ---- CheckResult.svelte ---- */
+
+  --result-rule-set-margin-top: var(--look-space-md);
+
+  /* ---- CloseQuestion.svelte ---- */
+
+  --close-question-rows-gap: var(--look-space-xs);
+  --close-question-row-gap: var(--look-space-md);
+  --close-question-row-actions-gap: var(--look-space-xs);
+
+  /* ---- InvoiceCheck.svelte ---- */
+
+  --invoice-check-gap: var(--look-space-md);
+
+  /* ---- OutlineHead.svelte ---- */
+
+  --outline-head-padding: var(--look-space-xs);
+
+  /* ---- FactList.svelte ---- */
+
+  --facts-gap: var(--look-space-xs) var(--look-space-md);
+  --facts-margin: var(--look-space-md) 0;
+  --facts-font-size: var(--look-font-size-sm);
+
+  /* ---- FieldArea.svelte ---- */
+
+  --field-area-gap: var(--look-space-md);
+
+  /* ---- FieldHelp.svelte ---- */
+
+  --field-help-head-gap: var(--look-space-sm);
+  --field-help-head-margin: 0 0 var(--look-space-xs);
+  --field-help-title-font-size: var(--look-font-size-sm);
+  --field-help-title-font-weight: var(--look-font-weight-bold);
+  --field-help-identifier-font-size: var(--look-font-size-xs);
+  --field-help-text-margin: var(--look-space-xs) 0 0;
+  --field-help-text-font-size: var(--look-font-size-sm);
+  --field-help-codes-gap: var(--look-space-xxs) var(--look-space-sm);
+  --field-help-codes-margin: var(--look-space-sm) 0 0;
+  --field-help-codes-font-size: var(--look-font-size-sm);
+  --field-help-code-font-family: var(--look-font-family-mono);
+
+  /* ---- FieldMark.svelte ---- */
+
+  --field-mark-inset-inline-end: var(--look-space-sm);
+
+  /* ---- FileList.svelte ---- */
+
+  --file-list-border: var(--look-border-width) solid var(--color-border);
+  --file-list-radius: var(--look-radius-xl);
+  --file-list-item-next-border-top: var(--look-border-width) solid var(--color-border);
+
+  /* ---- OriginMark.svelte ---- */
+
+  --origin-mark-gap: var(--look-space-xs);
+
+  /* ---- PageList.svelte ---- */
+
+  --page-list-gap: var(--look-space-xxs);
+  --page-list-padding: var(--look-space-sm);
+  --page-list-border-right: var(--look-border-width) solid var(--color-border);
+  --page-tab-gap: var(--look-space-sm);
+  --page-tab-padding: 0 var(--look-space-sm);
+  --page-tab-radius: var(--look-radius-md);
+  --page-tab-font-size: var(--look-font-size-sm);
+
+  /* ---- PageTitle.svelte ---- */
+
+  --page-title-gap: var(--look-space-xs);
+  --page-title-text-font-size: var(--look-font-size-title);
+  --page-title-text-font-weight: var(--look-font-weight-bold);
+
+  /* ---- SearchField.svelte ---- */
+
+  --search-field-gap: var(--look-space-xs);
+  --search-field-icon-left: var(--look-space-sm);
+  --search-field-padding-inline-start: calc(
+    var(--look-space-sm) + var(--icon-size-sm) + var(--look-space-xs)
+  );
+  --search-field-aside-font-size: var(--look-font-size-xs);
+
+  /* ---- SectionHeading.svelte ---- */
+
+  --section-heading-margin-top: var(--look-space-lg);
+  --section-heading-margin-bottom: var(--look-space-sm);
+  --section-heading-font-size: var(--look-font-size-md);
+  --section-heading-font-weight: var(--look-font-weight-bold);
+
+  /* ---- Segments.svelte ---- */
+
+  --segment-padding: 0 var(--look-space-sm);
+  --segment-border-width: var(--look-border-width);
+  --segment-font-size: var(--look-font-size-sm);
+  --segment-next-margin-left: calc(-1 * var(--look-border-width));
+  --segment-first-radius: var(--look-radius-md) 0 0 var(--look-radius-md);
+  --segment-last-radius: 0 var(--look-radius-md) var(--look-radius-md) 0;
+
+  /* ---- Select.svelte ---- */
+
+  --select-gap: var(--look-space-xs);
+  --select-padding: var(--look-space-xs) var(--look-space-sm);
+  --select-border-width: var(--look-border-width);
+  --select-radius: var(--look-radius-md);
+
+  /* ---- SettingsRow.svelte ---- */
+
+  --settings-row-columns-gap: var(--look-space-md);
+  --settings-row-label-font-size: var(--look-font-size-sm);
+  --settings-row-control-gap: var(--look-space-xxs);
+  --settings-row-hint-font-size: var(--look-font-size-xs);
+
+  /* ---- SubHeading.svelte ---- */
+
+  --sub-heading-font-size: var(--look-font-size-sm);
+  --sub-heading-font-weight: var(--look-font-weight-bold);
+
+  /* ---- Table.svelte ---- */
+
+  --table-font-size: var(--look-font-size-sm);
+  --table-cell-padding: var(--look-space-xs) var(--look-space-sm) var(--look-space-xs) 0;
+  --table-cell-border-bottom: var(--look-border-width) solid var(--color-border);
+  --table-cell-font-weight: var(--look-font-weight-regular);
+
+  /* ---- Toolbar.svelte ---- */
+
+  --toolbar-gap: var(--look-space-xs) var(--look-space-lg);
+
+  /* ---- The window (+page.svelte) ---- */
+
+  --shell-gap: var(--look-space-sm);
+  --shell-padding: var(--look-space-lg);
+}

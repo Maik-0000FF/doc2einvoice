@@ -176,7 +176,7 @@
 /* A page chosen in a list of pages: the quiet ground of the model, its
    letters in the ink of the choice and bold. */
 [data-control='page'][aria-selected='true'] {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--page-tab-chosen-font-weight);
   background: var(--color-selected);
   color: var(--color-selected-ink);
 }
@@ -207,7 +207,7 @@
    the model draws it, rather than the wide ring of base.css. */
 [data-control='check']:focus-visible,
 :where(:root[data-keyboard]) [data-control='check']:focus {
-  outline: var(--border-width) solid var(--color-accent);
+  outline: var(--checkbox-focus-outline);
 }
 
 /* A colour chosen: a ring inside the field, around the colour, as the model
@@ -217,7 +217,7 @@
 }
 
 [data-control='on-rail'][aria-current='page'] {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--rail-row-chosen-font-weight);
   background: var(--color-rail-hover);
 }
 

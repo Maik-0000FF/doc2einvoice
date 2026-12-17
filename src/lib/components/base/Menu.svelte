@@ -983,7 +983,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: inline-flex;
     flex: none;
     align-items: center;
-    height: calc(1em * var(--line-height-base));
+    height: var(--menu-caret-height);
   }
 
   /* The texts a button may show, one over the other: the widest sets the
@@ -1020,9 +1020,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      the edge of the list as the name of a submenu is. */
   .menu__search {
     position: sticky;
-    top: calc(-1 * var(--space-xs));
-    margin-top: calc(-1 * var(--space-xs));
-    padding: var(--space-xs) var(--space-sm);
+    top: var(--menu-search-top);
+    margin-top: var(--menu-search-margin-top);
+    padding: var(--menu-search-padding);
     background: var(--color-surface);
   }
 
@@ -1037,7 +1037,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-menu-item {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--menu-item-gap);
     padding: var(--menu-item-padding);
   }
 
@@ -1054,26 +1054,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .menu__keys {
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--menu-keys-font-size);
   }
 
   .menu__heading {
-    padding: var(--space-xs) var(--space-md) var(--space-xxs);
+    padding: var(--menu-heading-padding);
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--menu-heading-font-size);
+    font-weight: var(--menu-heading-font-weight);
   }
 
   /* Flush with the edge of the list, over the room it leaves above its first
      entry (Overlay.svelte): nothing scrolls through above it. */
   .menu__title {
     position: sticky;
-    top: calc(-1 * var(--space-xs));
-    margin-top: calc(-1 * var(--space-xs));
+    top: var(--menu-title-top);
+    margin-top: var(--menu-title-margin-top);
     padding: var(--menu-item-padding);
-    border-bottom: var(--border-width) solid var(--color-control-border);
+    border-bottom: var(--menu-title-border-bottom);
     background: var(--color-surface);
-    font-weight: var(--font-weight-bold);
+    font-weight: var(--menu-title-font-weight);
     overflow-wrap: anywhere;
   }
 
@@ -1088,7 +1088,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .menu__separator {
-    margin: var(--space-xs) 0;
-    border-top: var(--border-width) solid var(--color-border);
+    margin: var(--menu-separator-margin);
+    border-top: var(--menu-separator-border-top);
   }
 </style>

@@ -585,15 +585,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--tree-row-gap);
     height: var(--tree-row-height);
-    padding-inline: calc(var(--tree-inset) + var(--tree-depth) * var(--tree-indent)) var(--space-sm);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
+    padding-inline: calc(var(--tree-inset) + var(--tree-depth) * var(--tree-indent))
+      var(--tree-row-padding-end);
+    border-radius: var(--tree-row-radius);
+    font-size: var(--tree-row-font-size);
   }
 
   .tree__row--selected {
-    font-weight: var(--font-weight-bold);
+    font-weight: var(--tree-row-selected-font-weight);
   }
 
   /* The bar down the side of the row the user is at, and the fainter and
@@ -601,9 +602,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .tree__row--here::before,
   .tree__row--branch::before {
     position: absolute;
-    inset-block: var(--space-xxs);
+    inset-block: var(--tree-bar-inset-block);
     left: 0;
-    border-radius: var(--radius-xs);
+    border-radius: var(--tree-bar-radius);
     background: var(--color-accent);
     content: '';
   }
@@ -653,7 +654,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .tree__aside {
     flex: none;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--tree-aside-font-size);
   }
 
   .tree__aside--warns {

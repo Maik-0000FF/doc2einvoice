@@ -30,7 +30,8 @@
 // | again                                         | to                                |
 
 import '#lib/styles/fonts.css';
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 

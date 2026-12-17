@@ -20,16 +20,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .folded {
-    margin-bottom: var(--space-md);
-    font-size: var(--font-size-sm);
+    margin-bottom: var(--folded-margin-bottom);
+    font-size: var(--folded-font-size);
   }
 
   .folded__text {
     max-height: var(--folded-text-height);
-    margin: var(--space-sm) 0 0;
-    padding: var(--space-sm);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+    margin: var(--folded-text-margin);
+    padding: var(--folded-text-padding);
+    border: var(--folded-text-border);
+    border-radius: var(--folded-text-radius);
     font-family: inherit;
     white-space: pre-wrap;
   }

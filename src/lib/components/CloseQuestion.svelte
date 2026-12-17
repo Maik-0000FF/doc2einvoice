@@ -193,19 +193,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .close-question__rows {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xs);
+    gap: var(--close-question-rows-gap);
   }
 
   .close-question__row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-md);
+    gap: var(--close-question-row-gap);
   }
 
   .close-question__row-actions {
     display: flex;
     flex: none;
-    gap: var(--space-xs);
+    gap: var(--close-question-row-actions-gap);
   }
 </style>

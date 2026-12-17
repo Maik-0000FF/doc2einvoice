@@ -245,7 +245,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-splitter {
     position: relative;
     width: var(--split-gutter);
-    border-radius: var(--radius-xs);
+    border-radius: var(--splitter-radius);
     touch-action: none;
   }
 

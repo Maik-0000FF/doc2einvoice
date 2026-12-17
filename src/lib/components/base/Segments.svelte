@@ -74,21 +74,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --control-border: var(--color-control-border);
 
     height: var(--settings-row-height);
-    padding: 0 var(--space-sm);
-    border-width: var(--border-width);
+    padding: var(--segment-padding);
+    border-width: var(--segment-border-width);
     border-style: solid;
-    font-size: var(--font-size-sm);
+    font-size: var(--segment-font-size);
   }
 
   .control-segment + .control-segment {
-    margin-left: calc(-1 * var(--border-width));
+    margin-left: var(--segment-next-margin-left);
   }
 
   .control-segment:first-child {
-    border-radius: var(--radius-md) 0 0 var(--radius-md);
+    border-radius: var(--segment-first-radius);
   }
 
   .control-segment:last-child {
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    border-radius: var(--segment-last-radius);
   }
 </style>

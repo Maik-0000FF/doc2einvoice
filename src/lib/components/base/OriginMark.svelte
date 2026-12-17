@@ -38,6 +38,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .origin-mark {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--origin-mark-gap);
   }
 </style>

@@ -42,7 +42,8 @@
 // | used                                      |                                   |
 // | the arrow keys                            | go over shown controls alone      |
 
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 

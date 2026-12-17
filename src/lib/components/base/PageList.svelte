@@ -73,23 +73,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .page-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--page-list-gap);
     box-sizing: border-box;
     width: var(--settings-nav-width);
-    padding: var(--space-sm);
-    border-right: var(--border-width) solid var(--color-border);
+    padding: var(--page-list-padding);
+    border-right: var(--page-list-border-right);
     background: var(--color-ground);
   }
 
   .control-page-tab {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--page-tab-gap);
     height: var(--settings-nav-row-height);
-    padding: 0 var(--space-sm);
+    padding: var(--page-tab-padding);
     border-style: none;
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
+    border-radius: var(--page-tab-radius);
+    font-size: var(--page-tab-font-size);
     text-align: start;
   }
 

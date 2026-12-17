@@ -76,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .swatches {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-xxs);
+    gap: var(--swatches-gap);
   }
 
   /* A field of 34 pixels, the colour inset by 2, as the model draws it. */
@@ -86,7 +86,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--swatch-size);
     padding: var(--swatch-inset);
     border-style: none;
-    border-radius: var(--radius-lg);
+    border-radius: var(--swatch-radius);
   }
 
   .swatches__colour {
@@ -94,8 +94,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
     height: 100%;
     box-sizing: border-box;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+    border: var(--swatches-colour-border);
+    border-radius: var(--swatches-colour-radius);
     background: linear-gradient(var(--swatch-colour), var(--swatch-colour)), var(--color-paper);
   }
 </style>

@@ -160,25 +160,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--field-gap);
   }
 
   .field__head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-sm);
+    gap: var(--field-head-gap);
     min-width: 0;
   }
 
   .field__name {
     color: var(--color-text);
-    font-size: var(--font-size-sm);
+    font-size: var(--field-name-font-size);
     overflow-wrap: anywhere;
   }
 
   /* The asterisk after the name of a field that demands a value. */
   .field__required {
-    margin-left: var(--space-xxs);
+    margin-left: var(--field-required-margin-left);
   }
 
   .field__required--lacking {
@@ -189,20 +189,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field__meta {
     flex: none;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--field-identifier-font-size);
   }
 
   .field__meta {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--field-meta-gap);
     margin-left: auto;
   }
 
   .field__row {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-xs);
+    gap: var(--field-row-gap);
   }
 
   .field__control {
@@ -224,6 +224,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-block-size: var(--field-note-height);
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--field-notes-gap);
   }
 </style>

@@ -143,7 +143,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-xs) var(--space-lg);
+    gap: var(--toolbar-gap);
   }
 
   .toolbar__group {

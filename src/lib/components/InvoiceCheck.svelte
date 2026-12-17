@@ -117,7 +117,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--invoice-check-gap);
     width: min(var(--content-width), 100%);
   }
 </style>

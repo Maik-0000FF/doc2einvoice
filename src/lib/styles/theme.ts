@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Which appearance the window has. The colours of both stand in tokens.css:
+// Which appearance the window has. The colours of both stand in look.css:
 // the light ones on :root, the dark ones on [data-theme='dark']. The
 // application always sets the attribute itself, also when it follows the
 // system, so that no colour has to stand twice.

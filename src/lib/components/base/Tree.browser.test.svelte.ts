@@ -65,7 +65,8 @@
 // browser has no window of its own to lose it. The event of the window is
 // sent in the tests of the components (Tree.test.svelte.ts).
 
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 

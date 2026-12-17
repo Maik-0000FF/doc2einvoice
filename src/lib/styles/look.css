@@ -1,0 +1,214 @@
+/*
+ * SPDX-FileCopyrightText: Maik-0000FF
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The values of one look, and the only place where colours, letters, steps of
+ * room, corners, borders and shadows are stated: another look is another file
+ * like this one. What each value is used for stands in roles.css; a block
+ * takes none of the values named `--look-…` itself, which the lint refuses.
+ *
+ * Colours are named by their role, not by how they look, so a block takes
+ * them as they are. The light appearance is set on :root, the dark one below
+ * on [data-theme='dark'], which the application always sets itself
+ * (theme.ts), also when it follows the system: so each colour stands once per
+ * appearance and nowhere else. A colour that is the same in both stands once
+ * in a block set for both. Every other colour of the light appearance is set
+ * again in the dark block; tokens.test.ts checks that, and the contrast of
+ * every text and control against the grounds it stands on.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* The ground of the window, and the raised surfaces on it: dialogs and
+     hints. */
+  --color-ground: #eef1f5;
+  --color-surface: #ffffff;
+  /* The thumb of a scroll bar (base.css), standing out from every ground. */
+  --color-scrollbar: #7d8797;
+  /* Fields and buttons, with a border of at least 3:1 against them and the
+     grounds around them (WCAG 1.4.11). */
+  --color-control-fill: #ffffff;
+  --color-control-border: #7b8796;
+  /* The main action: text on it at least 4.5:1. */
+  --color-accent: #236ead;
+  --color-on-accent: #ffffff;
+  /* A soft ground of the accent: the tab chosen, a switch that is on, the
+     entry of a menu the keyboard is on. Text on it at least 4.5:1. */
+  --color-accent-soft: #d6e6f5;
+  /* The page chosen in a list of pages, as the model marks it: a quiet
+     ground and letters in the accent. */
+  --color-selected: #e8f1fa;
+  --color-selected-ink: #236ead;
+  /* The ground of a row or a tile the pointer or the keyboard is on. */
+  --color-hover: #e2eaf6;
+  /* The rail of the start page, the row of it the pointer is on, and the text
+     on both: at least 4.5:1. */
+  --color-rail: #236ead;
+  --color-rail-hover: #2b76b4;
+  --color-on-rail: #ffffff;
+  --color-text: #1f2733;
+  --color-text-muted: #556070;
+  --color-danger: #b3261e;
+  /* The asterisk of a field whose demanded value is missing: the colour of
+     the frame of the field. The asterisk itself says that a value is
+     demanded, the colour only adds to it. */
+  --color-required-mark: var(--color-warning);
+  --color-warning: #8a5a00;
+  --color-success: #1b6e3c;
+  /* A hint that never stands in the way, such as an amount the recalculation
+     finds otherwise: its own petrol, apart from the accent, which marks what
+     is chosen and can be used, and from warning and danger. */
+  --color-notice: #0e6670;
+  /* Where a value came from (OriginMark.svelte): read from a page, calculated,
+     suggested, entered by the user. Each its own hue, apart from one another
+     and from the accent, danger, warning, success and notice, which a test
+     measures. */
+  --color-origin-read: #525867;
+  --color-origin-derived: #6b3fa0;
+  --color-origin-model: #4f5d1a;
+  --color-origin-user: #a0207a;
+  /* Lines that part content, not controls. */
+  --color-border: #cfd6df;
+  /* A section of the form (Section.svelte): the grey ground of the one the
+     pointer is in, a step darker than the ground of the window, and the grey
+     frame of the one worked in, as strong as the border of a control. */
+  --color-section-hover: #e3e6eb;
+  --color-section-frame: var(--color-control-border);
+  --color-backdrop: rgb(0 0 0 / 40%);
+  /* Marks the control the keyboard is on; at least 3:1 against every ground. */
+  --color-focus: #1d5fd1;
+  /* The ground the pages of a PDF lie on (PdfView.svelte). */
+  --color-pdf-ground: #e4e7ec;
+
+  /* The bundled typeface (fonts.css) first; the rest only if it fails to load. */
+  --look-font-family-base:
+    'InterVariable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  /* Paths of folders, whose characters line up; the fixed-width face of the
+     system, none is bundled. */
+  --look-font-family-mono: ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
+  --look-font-size-xxs: 0.6875rem;
+  --look-font-size-xs: 0.78125rem;
+  --look-font-size-sm: 0.875rem;
+  --look-font-size-md: 1rem;
+  --look-font-size-lg: 1.25rem;
+  /* The heading of a page (PageTitle.svelte). */
+  --look-font-size-title: 1.75rem;
+  --look-font-weight-regular: 400;
+  --look-font-weight-bold: 650;
+  --look-line-height-base: 1.5;
+
+  /* The steps of room. */
+  --look-space-xxs: 0.125rem;
+  --look-space-xs: 0.25rem;
+  --look-space-sm: 0.5rem;
+  --look-space-md: 1rem;
+  --look-space-lg: 2rem;
+
+  --look-border-width: 1px;
+  /* The corners, as the model rounds them: controls 6, a ring around a
+     control 8, dialogs, tiles and framed lists 10. */
+  --look-radius-xs: 2px;
+  --look-radius-sm: 0.25rem;
+  --look-radius-md: 0.375rem;
+  --look-radius-lg: 0.5rem;
+  --look-radius-xl: 0.625rem;
+
+  /* The shadow of what lies over the content: hints and menus. */
+  --look-shadow-raised: 0 0.25rem 0.75rem rgb(0 0 0 / 20%);
+  /* The shadow of what lies over something raised already. */
+  --look-shadow-deep: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
+  /* The shadow of a sheet of paper. */
+  --look-shadow-page: 0 0.125rem 0.5rem rgb(0 0 0 / 25%);
+}
+
+/* Colours that are the same in both appearances, set once for both. */
+:root,
+:root[data-theme='dark'] {
+  /* The grounds of the tones, as the status bar takes them: their ink, faint
+     on the ground of the toolbars, in either theme. */
+  --tone-ground-share: 14%;
+  --color-danger-ground: color-mix(
+    in srgb,
+    var(--color-danger) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-warning-ground: color-mix(
+    in srgb,
+    var(--color-warning) var(--tone-ground-share),
+    var(--color-ground)
+  );
+  --color-success-ground: color-mix(
+    in srgb,
+    var(--color-success) var(--tone-ground-share),
+    var(--color-ground)
+  );
+
+  /* A page of a PDF is paper, white in the dark appearance as well. */
+  --color-paper: #ffffff;
+  /* The colours a mark on a page of the PDF can take (settings): each as a
+     highlighter, seen through, and as a frame, strong enough to stand out
+     from the paper. They lie on the paper, so they do not change with the
+     appearance either. */
+  --color-mark-yellow-fill: rgb(255 212 0 / 45%);
+  --color-mark-yellow-frame: #a07800;
+  --color-mark-green-fill: rgb(64 192 87 / 40%);
+  --color-mark-green-frame: #2b8a3e;
+  --color-mark-blue-fill: rgb(77 171 247 / 40%);
+  --color-mark-blue-frame: #1971c2;
+  --color-mark-pink-fill: rgb(240 101 149 / 35%);
+  --color-mark-pink-frame: #c2255c;
+  --color-mark-orange-fill: rgb(255 146 43 / 40%);
+  --color-mark-orange-frame: #e8590c;
+
+  /* The marks themselves: a highlighter over the values of the row pointed
+     at, a frame around those of the row being edited, in the colours the
+     settings chose (marks.ts sets them on the root). */
+  --color-pdf-mark-fill: var(--color-mark-yellow-fill);
+  --color-pdf-mark-frame: var(--color-mark-orange-frame);
+
+  /* What a search found in a list, as on a page: the yellow of the highlighter. */
+  --color-search-found: var(--color-mark-yellow-fill);
+
+  /* Text selected on a page of the PDF, as in common PDF viewers: the blue of
+     the highlighter, seen through, on the paper whatever the appearance. */
+  --color-pdf-selection: var(--color-mark-blue-fill);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-ground: #2e3440;
+  --color-surface: #272b34;
+  --color-scrollbar: #8a93a3;
+  --color-control-fill: #21252c;
+  --color-control-border: #788396;
+  --color-accent: #2369a8;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #2a466e;
+  /* The accent itself would stand too faint on this ground; the model has a
+     lighter ink for what is chosen. */
+  --color-selected: #2a466e;
+  --color-selected-ink: #9cc7f5;
+  --color-hover: #363d4a;
+  --color-rail: #1e5080;
+  --color-rail-hover: #2e6395;
+  --color-on-rail: #ffffff;
+  --color-text: #e6eaf0;
+  --color-text-muted: #aab1bd;
+  --color-danger: #f2b8b5;
+  --color-required-mark: var(--color-warning);
+  --color-warning: #f2cf8a;
+  --color-success: #8fd3a8;
+  --color-notice: #8fd6d8;
+  --color-origin-read: #b8bfcc;
+  --color-origin-derived: #cdb4f0;
+  --color-origin-model: #c9d58a;
+  --color-origin-user: #f0a6d8;
+  --color-border: #3a3f4a;
+  --color-section-hover: #383e4a;
+  --color-section-frame: var(--color-control-border);
+  --color-backdrop: rgb(0 0 0 / 60%);
+  --color-focus: #8ab4f8;
+  --color-pdf-ground: #1c1f26;
+}

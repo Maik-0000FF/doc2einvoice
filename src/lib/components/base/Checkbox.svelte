@@ -67,12 +67,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: var(--checkbox-size);
     height: var(--checkbox-size);
     padding: 0;
-    border-width: var(--border-width);
+    border-width: var(--checkbox-border-width);
     border-style: solid;
-    border-radius: var(--radius-sm);
+    border-radius: var(--checkbox-radius);
   }
 
   .checkbox__label {
-    font-size: var(--font-size-sm);
+    font-size: var(--checkbox-label-font-size);
   }
 </style>

@@ -12,5 +12,5 @@ export const FIELD_MARK_SIZE: IconSize = 'sm';
 /** The attribute that says which mark is shown: `sending` or `taken`. */
 export const FIELD_MARK_ATTRIBUTE = 'data-field-mark';
 
-/** The token that says how long the tick of a value taken stays (tokens.css). */
+/** The token that says how long the tick of a value taken stays (roles.css). */
 export const TAKEN_TIME_TOKEN = '--field-taken-time';

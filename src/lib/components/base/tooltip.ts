@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The pauses of the one hint of the interface (Tooltip.svelte). They are
-// tokens of the style (tokens.css); the hint reads them from there, so that
+// tokens of the style (roles.css); the hint reads them from there, so that
 // the style stays their one source.
 
 /** The token of the pause before a hint shown on hover appears. */

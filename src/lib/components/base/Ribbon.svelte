@@ -140,18 +140,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .ribbon {
     display: flex;
     flex-direction: column;
-    padding-top: var(--space-xs);
+    padding-top: var(--ribbon-padding-top);
     background: var(--color-surface);
-    border-bottom: var(--border-width) solid var(--color-border);
+    border-bottom: var(--ribbon-border-bottom);
   }
 
   /* The row of the tabs, led by what the owner puts before them. */
   .ribbon__head {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
-    padding: 0 var(--space-sm);
-    border-bottom: var(--border-width) solid var(--color-border);
+    gap: var(--ribbon-head-gap);
+    padding: var(--ribbon-head-padding);
+    border-bottom: var(--ribbon-head-border-bottom);
   }
 
   /* What stands after the tabs takes the room they leave, apart from them. */
@@ -159,24 +159,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: 1;
     min-width: 0;
-    padding-left: var(--space-lg);
+    padding-left: var(--ribbon-trail-padding-left);
   }
 
   .ribbon__tabs {
     display: flex;
-    gap: var(--space-xs);
+    gap: var(--ribbon-tabs-gap);
   }
 
   /* A tab at rest: a line below that the tab chosen colours in the accent
      (states.css, kind `surface`). */
   .control-tab {
-    padding: var(--space-xs) var(--space-md);
+    padding: var(--ribbon-tab-padding);
     border-style: none none solid;
     border-width: 0 0 var(--focus-ring-width);
     --control-ink: var(--color-text);
   }
 
   .ribbon__panel {
-    padding: var(--space-xs) var(--space-sm);
+    padding: var(--ribbon-panel-padding);
   }
 </style>

@@ -15,10 +15,10 @@ body {
   margin: 0;
   background: var(--color-ground);
   color: var(--color-text);
-  font-family: var(--font-family-base);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--line-height-base);
+  font-family: var(--window-font-family);
+  font-size: var(--window-font-size);
+  font-weight: var(--window-font-weight);
+  line-height: var(--window-line-height);
 
   /* Only the shapes the typeface contains: no slanted or emboldened stand-ins,
      which every platform would draw differently. */
@@ -146,10 +146,10 @@ textarea {
 
   box-sizing: border-box;
   width: 100%;
-  padding: var(--space-xs) var(--space-sm);
-  border-width: var(--border-width);
+  padding: var(--field-box-padding);
+  border-width: var(--field-box-border-width);
   border-style: solid;
-  border-radius: var(--radius-md);
+  border-radius: var(--field-box-radius);
   font: inherit;
 }
 

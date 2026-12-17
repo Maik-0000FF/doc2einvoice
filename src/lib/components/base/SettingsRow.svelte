@@ -51,7 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: grid;
     grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
     align-items: start;
-    gap: var(--space-md);
+    gap: var(--settings-row-columns-gap);
   }
 
   .settings-row__label {
@@ -59,18 +59,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     min-height: var(--settings-row-height);
     color: var(--color-text);
-    font-size: var(--font-size-sm);
+    font-size: var(--settings-row-label-font-size);
   }
 
   .settings-row__control {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--settings-row-control-gap);
     min-width: 0;
   }
 
   .settings-row__hint {
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--settings-row-hint-font-size);
   }
 </style>

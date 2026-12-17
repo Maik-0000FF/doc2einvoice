@@ -192,25 +192,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-xs);
-    border-width: var(--border-width);
+    gap: var(--button-parts-gap);
+    border-width: var(--button-border-width);
     border-style: solid;
-    border-radius: var(--radius-md);
+    border-radius: var(--button-radius);
   }
 
   /* The count at the corner: the accent, small letters, round. */
   .button__badge {
     position: absolute;
-    top: calc(-1 * var(--space-xs));
-    right: calc(-1 * var(--space-xs));
+    top: var(--button-badge-top);
+    right: var(--button-badge-right);
     min-width: var(--badge-size);
     height: var(--badge-size);
-    padding: 0 var(--space-xxs);
+    padding: var(--button-badge-padding);
     box-sizing: border-box;
     border-radius: calc(var(--badge-size) / 2);
     background: var(--color-accent);
     color: var(--color-on-accent);
-    font-size: var(--font-size-xxs);
+    font-size: var(--button-badge-font-size);
     line-height: var(--badge-size);
     text-align: center;
   }
@@ -223,18 +223,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     --control-ink: var(--color-on-accent);
 
-    padding: var(--space-sm) var(--space-lg);
-    font-weight: var(--font-weight-bold);
+    padding: var(--button-primary-padding);
+    font-weight: var(--button-primary-font-weight);
   }
 
   .control-button--secondary {
-    padding: var(--space-xs) var(--space-md);
+    padding: var(--button-secondary-padding);
   }
 
   /* A button that is only an icon is as high as one with text, and square.
      Its drawing is smaller than its square, the room around it even. */
   .control-button--icon {
-    padding: calc((var(--icon-button-size) - var(--icon-button-drawing)) / 2 - var(--border-width));
+    padding: var(--button-icon-padding);
   }
 
   .control-button--icon :global(.app-icon) {
@@ -250,7 +250,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     height: var(--button-small-height);
     padding: 0 var(--button-small-inset);
-    border-radius: var(--radius-sm);
+    border-radius: var(--button-small-radius);
     font: inherit;
   }
 
@@ -262,9 +262,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* Of an icon alone: a square of 22 px with a drawing of 16 px. */
   .control-button--small-icon {
     height: auto;
-    padding: calc(
-      (var(--icon-button-small-size) - var(--icon-button-small-drawing)) / 2 - var(--border-width)
-    );
+    padding: var(--button-small-icon-padding);
   }
 
   .control-button--small-icon :global(.app-icon) {
@@ -279,9 +277,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --control-border: transparent;
 
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--button-stacked-gap);
     min-width: var(--ribbon-button-min-width);
-    padding: var(--space-xs) var(--space-sm);
-    font-size: var(--font-size-sm);
+    padding: var(--button-stacked-padding);
+    font-size: var(--button-stacked-font-size);
   }
 </style>
