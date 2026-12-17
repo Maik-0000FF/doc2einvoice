@@ -138,7 +138,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   class:row-section--current={current}
   aria-labelledby="{id}-title"
   aria-current={current ? 'true' : undefined}
-  data-section="enterable"
+  data-section
   data-section-key={key}
   style:--depth={depth}
   bind:this={root}
@@ -170,7 +170,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onclick={(event) => {
           // Some web views give a button pressed by the pointer no focus; the
           // arrow keys go on from the row pressed there as well.
-          event.currentTarget.focus();
+          if (document.activeElement !== event.currentTarget) {
+            event.currentTarget.focus({ focusVisible: false });
+          }
           ontoggle(!open);
         }}
       >

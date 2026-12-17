@@ -16,6 +16,8 @@
 :root {
   /* ---- Taken by several blocks ---- */
 
+  /* The frame of a field that is typed in or has a problem. */
+  --field-frame-width: 1.5px;
   /* The ring around the control the keyboard is on. */
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
@@ -312,8 +314,6 @@
   --row-section-missing-radius: var(--look-space-8);
   --row-section-missing-font-size: var(--look-font-size-small);
   --row-section-missing-line-height: 16px;
-  /* How far the ground of a section under the pointer stands beyond its edge. */
-  --row-section-reach: var(--look-space-4);
   --row-section-fields-gap: var(--look-form-row-gap);
   --row-section-fields-inset: 22px;
   --row-section-fields-end: var(--look-space-12);

@@ -1660,6 +1660,19 @@ describe('a field whose value is missing or wrong', () => {
     expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-missing-edge'));
   });
 
+  it('frames the field typed in by the accent on its border, with no ring around it', async () => {
+    const { field } = await drawn({ ...SLOT, problems: ['missing'], requirement: 'required' });
+    const before = field.getBoundingClientRect();
+    await userEvent.click(page.elementLocator(field));
+    const style = getComputedStyle(field);
+    expect([style.borderTopColor, style.outlineColor]).toEqual([
+      colorOf('--color-accent'),
+      colorOf('--color-accent'),
+    ]);
+    expect(Number.parseFloat(style.outlineOffset)).toBeLessThan(0);
+    expect(field.getBoundingClientRect().height).toBe(before.height);
+  });
+
   it('draws the asterisk as the name once the value demanded is there', async () => {
     const given = {
       number: SLOT.number,

@@ -979,6 +979,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Opens or closes a row as the user does, by the pointer or by a key: the
+  // rows within it go with it, so that a group opened shows all it holds.
+  // Each of them still opens and closes by itself.
+  function turnRow(key: string, open: boolean): void {
+    const row = everySection(sections ?? []).find((each) => sectionKey(each) === key);
+    for (const section of row === undefined ? [] : everySection([row])) {
+      setRowOpen(sectionKey(section), open);
+    }
+  }
+
   // Opens the rows at the end of a path and around it, to lead there: a
   // search gives way, as what is led to may be no hit of it, and the rows
   // stay open after a filter. They are drawn with the next change.
@@ -2630,7 +2640,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     current={section.key === addsToKey}
     open={rowOpen(section)}
     ontoggle={(open: boolean) => {
-      setRowOpen(sectionKey(section), open);
+      turnRow(sectionKey(section), open);
     }}
     found={findIn(sectionTitle(section), query)}
     menu={menuOf(section)}
@@ -2813,7 +2823,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           class="draft__form"
           bind:this={formPane}
           {@attach scrollArea('y')}
-          {@attach rowKeys({ setOpen: setRowOpen, ondelete: discardByKey })}
+          {@attach rowKeys({ setOpen: turnRow, ondelete: discardByKey })}
         >
           {#if wholeProblem !== undefined}
             <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>

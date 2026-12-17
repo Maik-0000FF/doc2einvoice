@@ -29,13 +29,6 @@ export function setSectionOpen(key: string, open: boolean): void {
   opened.set(key, open);
 }
 
-/** Opens the sections with the keys named: what is shown in them is then seen. */
-export function openSections(keys: readonly string[]): void {
-  for (const key of keys) {
-    setSectionOpen(key, true);
-  }
-}
-
 /** What finds the sections within an element, and the heading that opens one. */
 const SECTION = '[data-section-key]';
 const SECTION_HEADING = '[aria-expanded]';

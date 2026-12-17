@@ -14,7 +14,6 @@ import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import Section from './Section.svelte';
-import { openSections } from './sections.svelte.ts';
 
 const ROWS = createRawSnippet(() => ({ render: () => '<p>rows</p>' }));
 
@@ -69,24 +68,5 @@ describe('Section', () => {
 
     draw('second');
     expect(heading()?.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('opens from outside, drawn or not', () => {
-    draw('third');
-    heading()?.click();
-    flushSync();
-    expect(rows()?.hidden).toBe(true);
-
-    openSections(['third']);
-    flushSync();
-    expect(heading()?.getAttribute('aria-expanded')).toBe('true');
-    expect(rows()?.hidden).toBe(false);
-
-    heading()?.click();
-    flushSync();
-    remove();
-    openSections(['third']);
-    draw('third');
-    expect(heading()?.getAttribute('aria-expanded')).toBe('true');
   });
 });

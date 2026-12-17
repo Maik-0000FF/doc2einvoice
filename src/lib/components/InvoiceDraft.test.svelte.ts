@@ -1408,6 +1408,39 @@ describe('InvoiceDraft and its sections', () => {
     expect(open()).toEqual(['true', 'false']);
   });
 
+  it('opens and closes the rows within a row with it, each of them by itself as well', async () => {
+    const at = (number: number, groups: number[]): DraftSlot => ({
+      ...READ_NUMBER,
+      number,
+      term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+      path: groups.map((group) => ({
+        group,
+        groupIdentifier: `BG-${String(group)}`,
+        index: null,
+        id: null,
+      })),
+    });
+    answers.push(drafted(562, 1, [at(27, [4]), at(37, [4, 5]), at(41, [4, 6]), at(44, [7])]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const open = (): (string | null)[] =>
+      [...target.querySelectorAll('[data-row]')].map((each) => each.getAttribute('aria-expanded'));
+    const seller = rowNamed('Seller');
+    // The invoice, the seller, its address and its contact, the buyer.
+    seller.click();
+    flushSync();
+    expect(open()).toEqual(['false', 'true', 'true', 'true', 'false']);
+    rowNamed('Seller postal address').click();
+    flushSync();
+    expect(open()).toEqual(['false', 'true', 'false', 'true', 'false']);
+    seller.click();
+    flushSync();
+    expect(open()).toEqual(['false', 'false', 'false']);
+    pressOn(seller, 'ArrowRight');
+    expect(open()).toEqual(['false', 'true', 'true', 'true', 'false']);
+  });
+
   // While a search or a filter narrows the rows, opening and closing holds
   // for that long alone, and leading to a field is stronger than the search.
   describe('while the rows are narrowed', () => {
