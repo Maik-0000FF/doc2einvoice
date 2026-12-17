@@ -928,6 +928,30 @@ describe('the row above the form', () => {
 });
 
 describe('the heads of the columns of a draft', () => {
+  it('lie on the desk, as far from its edges as from each other', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const desk = document.querySelector('.desk')?.getBoundingClientRect();
+    const panes = [...document.querySelectorAll('.pane')].map((pane) =>
+      pane.getBoundingClientRect(),
+    );
+    const gutter = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--split-gutter'),
+    );
+    expect(panes).toHaveLength(3);
+    const edges = [
+      (panes[0]?.left ?? 0) - (desk?.left ?? 0),
+      ...panes.slice(1).map((pane, at) => pane.left - (panes[at]?.right ?? 0)),
+      (desk?.right ?? 0) - (panes.at(-1)?.right ?? 0),
+      ...panes.map((pane) => pane.top - (desk?.top ?? 0)),
+      ...panes.map((pane) => (desk?.bottom ?? 0) - pane.bottom),
+    ];
+    for (const room of edges) {
+      expect(Math.abs(room - gutter)).toBeLessThanOrEqual(SUBPIXEL);
+    }
+  });
+
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);

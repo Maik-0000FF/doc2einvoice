@@ -47,7 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 </script>
 
-<div class="outline-head">
+<div class="outline-head pane-head">
   <div class="outline-head__search">
     <SearchField
       {say}

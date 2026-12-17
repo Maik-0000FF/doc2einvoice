@@ -22,12 +22,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     label,
     shown,
+    toEdge = false,
     children,
   }: {
     /** What names the panel for assistive technology: the name of its tab. */
     label: string;
     /** Whether its tab is on. */
     shown: boolean;
+    /** Its content reaches to its edge, so that no room is kept for a bar (scroll-area.ts). */
+    toEdge?: boolean;
     children: Snippet;
   } = $props();
 </script>
@@ -38,7 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   role="tabpanel"
   aria-label={label}
   inert={!shown}
-  {@attach scrollArea('y')}
+  {@attach scrollArea('y', { room: !toEdge })}
 >
   {@render children()}
 </div>

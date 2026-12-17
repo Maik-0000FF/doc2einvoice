@@ -40,6 +40,8 @@
   /* A soft ground of the accent: the tab chosen, a switch that is on, the
      entry of a menu the keyboard is on. Text on it at least 4.5:1. */
   --color-accent-soft: #d6e6fa;
+  /* Letters on that ground where they name what is chosen, as on a tab. */
+  --color-accent-soft-ink: #1a507f;
   /* The page chosen in a list of pages, as the model marks it: a quiet
      ground and letters in the accent. */
   --color-selected: #e8f1fa;
@@ -58,6 +60,16 @@
   --color-main-tile: #e3f0fb;
   --color-main-tile-ink: #1a507f;
   --color-main-tile-border: #328bd3;
+  /* The dark row at the top of the window, the ink on it, and the ground of
+     what the pointer is on and of what is chosen or open in it. */
+  --color-bar: #343840;
+  --color-on-bar: #e6eaf2;
+  --color-bar-hover: rgb(255 255 255 / 11%);
+  --color-bar-chosen: rgb(255 255 255 / 16%);
+  /* What the panes of a draft lie on, and the heads of those panes. */
+  --color-desk: linear-gradient(#f0f3f7, #cbd2dd);
+  --color-pane: #fafbfc;
+  --color-pane-head: #eceef2;
   --color-text: #262a32;
   --color-text-muted: #4a5868;
   --color-danger: #a1342c;
@@ -105,6 +117,7 @@
     'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace;
   /* The sizes of the letters, each named by what it is for. */
   --look-font-size-small: 11px;
+  --look-font-size-caption: 11.5px;
   --look-font-size-body: 12px;
   --look-font-size-label: 12.5px;
   --look-font-size-name: 13px;
@@ -121,6 +134,7 @@
 
   /* The steps of room, named by their pixels. */
   --look-space-2: 2px;
+  --look-space-3: 3px;
   --look-space-4: 4px;
   --look-space-6: 6px;
   --look-space-8: 8px;
@@ -153,6 +167,9 @@
   /* The grounds of the tones, as the status bar takes them: their ink, faint
      on the ground of the toolbars, in either theme. */
   --tone-ground-share: 14%;
+  /* A line half as strong as those that part content, as below the tabs of
+     the ribbon. */
+  --color-faint-line: color-mix(in srgb, var(--color-border) 50%, transparent);
   --color-danger-ground: color-mix(
     in srgb,
     var(--color-danger) var(--tone-ground-share),
@@ -212,6 +229,7 @@
   --color-accent: #3a88ee;
   --color-on-accent: #000000;
   --color-accent-soft: #2a466e;
+  --color-accent-soft-ink: #9cc7f5;
   /* The accent itself would stand too faint on this ground; the model has a
      lighter ink for what is chosen. */
   --color-selected: #2a466e;
@@ -225,6 +243,13 @@
   --color-main-tile: #1b3048;
   --color-main-tile-ink: #9cc7f5;
   --color-main-tile-border: #3a88ee;
+  --color-bar: #1c1f26;
+  --color-on-bar: #e6eaf2;
+  --color-bar-hover: rgb(255 255 255 / 11%);
+  --color-bar-chosen: rgb(255 255 255 / 16%);
+  --color-desk: #2e3440;
+  --color-pane: #272b34;
+  --color-pane-head: #2f343e;
   --color-text: #dee2e8;
   --color-text-muted: #b4bbc8;
   --color-danger: #f59a97;

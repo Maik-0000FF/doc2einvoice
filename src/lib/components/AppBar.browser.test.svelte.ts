@@ -68,6 +68,8 @@ import { SUBPIXEL } from './base/layout-testing.ts';
 const WIDTHS = [1600, 1400, 1200, 1100, 1000, 900, 800, 700, 600, 500, 400, 300];
 const [WIDE] = WIDTHS;
 const NARROW = 300;
+/** Narrower than any window: where also a group of several buttons goes into the menu. */
+const LEAST = 100;
 const HEIGHT = 700;
 
 const READY = { available: true, running: false };
@@ -114,6 +116,33 @@ function rowsOf(button: HTMLElement): number {
   flushSync();
   return count;
 }
+
+/** The one button of a group that gave way, and the menu at the end of the row. */
+const ONE_BUTTON = '[data-ribbon-buttons] .ribbon-row__opener button';
+const MENU_AT_END = '.ribbon-row > .ribbon-row__part button';
+
+/**
+ * The widest window, in steps of 20 pixels, in which a group has given way so
+ * far that `gone` holds for it, and the place of the first such group. The
+ * width depends on the letters of the engine and the measures of the buttons.
+ */
+async function widthWhere(gone: (group: HTMLElement) => boolean): Promise<[number, number]> {
+  for (let width = WIDE ?? HEIGHT; width >= LEAST; width -= 20) {
+    await widen(width);
+    const at = all('[data-ribbon-group]').findIndex(gone);
+    if (at >= 0) {
+      return [width, at];
+    }
+  }
+  throw new Error('no group gives way so far');
+}
+
+const isOneButton = (group: HTMLElement): boolean =>
+  [...group.querySelectorAll<HTMLElement>(ONE_BUTTON)].some(seen);
+/** A group of several buttons, whose name opens their list, gone into the menu. */
+const isInMenu = (group: HTMLElement): boolean =>
+  group.classList.contains('ribbon-row__group--away') &&
+  group.querySelectorAll('[data-ribbon-part]').length > 1;
 
 function press(key: string): void {
   (document.activeElement ?? document.body).dispatchEvent(
@@ -274,13 +303,16 @@ describe('the ribbon in a narrow window', () => {
   });
 
   it.each([
-    ['its one button', 600, 0, '[data-ribbon-buttons] .ribbon-row__opener button'],
-    ['the menu at the end', NARROW, 2, '.ribbon-row > .ribbon-row__part button'],
-  ] as const)('hands the focus of the name of a group to %s', async (_, width, at, selector) => {
+    ['its one button', isOneButton, ONE_BUTTON],
+    ['the menu at the end', isInMenu, MENU_AT_END],
+  ] as const)('hands the focus of the name of a group to %s', async (_, gone, selector) => {
+    const [width, at] = await widthWhere(gone);
     const opener = (): HTMLElement | undefined => all(selector).find(seen);
     for (const open of [false, true]) {
       await widen(WIDE ?? HEIGHT);
-      const name = all('.ribbon-row__name button')[at];
+      const name = all('[data-ribbon-group]')[at]?.querySelector<HTMLElement>(
+        '.ribbon-row__name button',
+      );
       name?.focus();
       if (open) {
         name?.click();
@@ -305,10 +337,10 @@ describe('the ribbon in a narrow window', () => {
   });
 
   it.each([
-    ['the one button of a group', 600, '[data-ribbon-buttons] .ribbon-row__opener button'],
-    ['the menu at the end', NARROW, '.ribbon-row > .ribbon-row__part button'],
-  ] as const)('closes the list open at %s as that goes', async (_, width, selector) => {
-    await widen(width);
+    ['the one button of a group', isOneButton, ONE_BUTTON],
+    ['the menu at the end', isInMenu, MENU_AT_END],
+  ] as const)('closes the list open at %s as that goes', async (_, gone, selector) => {
+    await widthWhere(gone);
     const opener = all(selector).find(seen);
     const group =
       opener?.closest('[data-ribbon-group]') ?? all('.ribbon-row__group--away')[0] ?? null;
@@ -427,14 +459,14 @@ describe('the ribbon in a narrow window', () => {
   });
 
   it('keeps the arrow of a group that became one button small, below its icon', async () => {
-    await widen(600);
-    const opener = all('.ribbon-row__opener button').find(seen);
+    await widthWhere(isOneButton);
+    const opener = all(ONE_BUTTON).find(seen);
     const icons = [...(opener?.querySelectorAll('.app-icon') ?? [])].map(
       (icon) => icon.getBoundingClientRect().width,
     );
     const sizeOf = (role: string): number =>
       Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(role));
-    expect(icons).toEqual([sizeOf('--icon-size-md'), sizeOf('--icon-size-xs')]);
+    expect(icons).toEqual([sizeOf('--button-stacked-icon-size'), sizeOf('--icon-size-xs')]);
   });
 
   it('keeps the pointer an arrow on a button that cannot be used, and on its card', async () => {

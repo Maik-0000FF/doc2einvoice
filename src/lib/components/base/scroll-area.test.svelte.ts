@@ -10,6 +10,8 @@
 // | the area scrolls                    | the bar marked as scrolling, the    |
 // |                                     | thumb follows; unmarked once the    |
 // |                                     | time ends                           |
+// | attached to an area that keeps room | room as wide as the bar beside the  |
+// | for its bar, or none                | content, or none                    |
 // | detached                            | the bar gone, the area as before    |
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,6 +79,14 @@ describe('scrollArea', () => {
     expect(bar()?.hasAttribute(SCROLLING_ATTRIBUTE)).toBe(true);
     vi.advanceTimersByTime(LINGER);
     expect(bar()?.hasAttribute(SCROLLING_ATTRIBUTE)).toBe(false);
+  });
+
+  it('keeps room for its bar, unless its content reaches to the edge', () => {
+    expect(area.style.paddingInlineEnd).toBe('10px');
+    detach?.();
+    detach = scrollArea('y', { room: false })(area) ?? undefined;
+    expect(bar()).not.toBeNull();
+    expect(area.style.paddingInlineEnd).toBe('');
   });
 
   it('leaves the area as it was once detached', () => {

@@ -103,6 +103,18 @@
   background: var(--control-hover-ground, var(--color-hover));
 }
 
+/* A tab of the ribbon: lit under the pointer, and chosen a soft ground with
+   bold letters, as the model draws it. */
+[data-control='tab']:hover:not([aria-selected='true']) {
+  background: var(--color-hover);
+}
+
+[data-control='tab'][aria-selected='true'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-ink);
+  font-weight: var(--ribbon-tab-chosen-font-weight);
+}
+
 [data-control='on-rail']:hover:not(:disabled, [aria-disabled='true'], [aria-current='page']) {
   background: var(--color-rail-hover);
 }
@@ -219,6 +231,36 @@
 [data-control='on-rail'][aria-current='page'] {
   font-weight: var(--rail-row-chosen-font-weight);
   background: var(--color-rail-hover);
+}
+
+/* What stands in the dark row at the top of the window (Ribbon.svelte) takes
+   its ink and its grounds, whatever kind of control it is; not what opens
+   over the content from there, as a menu (`.overlay`). */
+[data-bar] [data-control]:not(.overlay *),
+[data-bar] [data-control]:not(.overlay *) .app-icon {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-on-bar);
+}
+
+[data-bar] [data-control]:hover:not(:disabled, [aria-disabled='true'], .overlay *) {
+  background: var(--color-bar-hover);
+}
+
+[data-bar]
+  [data-control]:is([aria-selected='true'], [aria-expanded='true'], [data-on='true'], :active):not(
+    :disabled,
+    [aria-disabled='true'],
+    .overlay *
+  ) {
+  background: var(--color-bar-chosen);
+}
+
+[data-bar] [data-control]:focus-visible:not(.overlay *),
+:where(:root[data-keyboard]) [data-bar] [data-control]:focus:not(.overlay *) {
+  outline: var(--focus-ring-width) solid var(--color-on-bar);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+  box-shadow: none;
 }
 
 /* A button inside a control, such as the one that opens a row, points as

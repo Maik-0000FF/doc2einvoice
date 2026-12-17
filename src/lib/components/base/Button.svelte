@@ -284,6 +284,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --control-border: transparent;
 
     flex-direction: column;
+    justify-content: flex-start;
+    height: var(--button-stacked-height);
+    border-radius: var(--button-stacked-radius);
     gap: var(--button-stacked-gap);
     min-width: var(--button-stacked-min-width);
     padding: var(--button-stacked-padding);

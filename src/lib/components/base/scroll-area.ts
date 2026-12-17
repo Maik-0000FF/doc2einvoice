@@ -112,8 +112,13 @@ export function scrollIntoArea(element: HTMLElement): void {
   }
 }
 
-/** Makes an element an area that scrolls along the given axes, with bars of its own. */
-export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
+/**
+ * Makes an element an area that scrolls along the given axes, with bars of
+ * its own. It keeps room for them beside its content, unless `room` is
+ * false: for an area whose content fits it but in a very low window, as the
+ * panes of a draft, which reach to its edge; the bar then lies over them.
+ */
+export function scrollArea(axes: ScrollAxes, { room = true } = {}): Attachment<HTMLElement> {
   return (area) => {
     const frame = area.parentElement;
     if (frame === null) {
@@ -139,10 +144,10 @@ export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
     // Room for the bars, beside whatever padding the area has.
     const down = axes !== 'x';
     const across = axes !== 'y';
-    if (down) {
+    if (down && room) {
       area.style.paddingInlineEnd = px(pixels(style, 'padding-inline-end') + size);
     }
-    if (across) {
+    if (across && room) {
       area.style.paddingBlockEnd = px(pixels(style, 'padding-block-end') + size);
     }
 

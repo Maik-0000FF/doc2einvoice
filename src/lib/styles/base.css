@@ -189,3 +189,23 @@ p {
 .start-ground {
   background: var(--color-start-ground);
 }
+
+/* What the panes of a draft lie on (InvoiceDraft.svelte), and a pane: a card
+   with round corners, a fine border and a soft shadow, its head on a ground
+   of its own. */
+.desk {
+  background: var(--color-desk);
+}
+
+.pane {
+  overflow: clip;
+  border: var(--pane-border);
+  border-radius: var(--pane-radius);
+  background: var(--color-pane);
+  box-shadow: var(--pane-shadow);
+}
+
+.pane-head {
+  border-bottom: var(--pane-head-border);
+  background: var(--color-pane-head);
+}
