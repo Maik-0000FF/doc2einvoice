@@ -317,7 +317,7 @@
    system for what is chosen. */
 @media (forced-colors: active) {
   [data-control='gutter']:is(:hover, [data-dragging]),
-  :where(:root[data-keyboard]) [data-control='gutter']:focus {
+  :where(:root[data-keyboard]) [data-control='gutter']:focus:not([data-dragging]) {
     forced-color-adjust: none;
     background: Highlight;
   }

@@ -1260,13 +1260,12 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
         expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
         gutter.focus();
         await Promise.all(gutter.getAnimations().map((each) => each.finished));
-        // The ground the system gives whatever states none of its own.
-        const plain = document.createElement('div');
-        plain.style.background = 'Canvas';
-        document.body.append(plain);
-        const canvas = ground(plain);
-        plain.remove();
-        expect([canvas, 'rgba(0, 0, 0, 0)']).not.toContain(ground(gutter));
+        const chosen = document.createElement('div');
+        chosen.style.cssText = 'forced-color-adjust: none; background: Highlight';
+        document.body.append(chosen);
+        const highlight = ground(chosen);
+        chosen.remove();
+        expect(ground(gutter)).toBe(highlight);
       } finally {
         await forced('none');
       }
