@@ -289,8 +289,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     box-sizing: border-box;
     margin: 0;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+    border: var(--overlay-border);
+    border-radius: var(--overlay-radius);
     background: var(--color-surface);
     color: var(--color-text);
     /* Its text wraps, also where what it belongs to keeps to one line. */
@@ -331,7 +331,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /* Both set by a menu that is searched or has several levels
        (Menu.svelte), none else. */
     max-width: var(--menu-list-width, none);
-    margin-top: var(--space-xxs);
+    margin-top: var(--overlay-menu-margin-top);
     box-shadow: var(--menu-shadow);
   }
 
@@ -346,7 +346,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .overlay__content--menu,
   .overlay__content--list {
-    padding: var(--space-xs) 0;
+    padding: var(--overlay-content-menu-padding);
   }
 
   /* Set by a menu whose submenus have their name on top (Menu.svelte): what
@@ -359,7 +359,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      least, which is set where the box is placed. */
   .overlay--list {
     z-index: var(--layer-menu);
-    margin-top: var(--space-xxs);
+    margin-top: var(--overlay-list-margin-top);
     box-shadow: var(--menu-shadow);
   }
 
@@ -367,19 +367,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     z-index: var(--layer-popover);
     width: max-content;
     max-width: var(--popover-width);
-    margin-top: var(--space-xs);
+    margin-top: var(--overlay-popover-margin-top);
     box-shadow: var(--popover-shadow);
   }
 
   .overlay__content--popover {
-    padding: var(--space-sm) var(--space-md);
+    padding: var(--overlay-content-popover-padding);
   }
 
   .overlay--tooltip {
     z-index: var(--layer-tooltip);
     width: max-content;
     max-width: min(var(--tooltip-width), 100vw);
-    margin-top: var(--space-xs);
+    margin-top: var(--overlay-tooltip-margin-top);
     box-shadow: var(--tooltip-shadow);
   }
 
@@ -395,7 +395,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: var(--tooltip-padding);
     font-size: var(--tooltip-font-size);
     line-height: var(--tooltip-line-height);
-    font-weight: var(--font-weight-regular);
+    font-weight: var(--overlay-content-tooltip-font-weight);
     text-align: left;
     /* A line break in the text starts a new line: a title above its text. */
     white-space: pre-line;
@@ -408,7 +408,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     right: 0;
     bottom: 100%;
     left: 0;
-    height: var(--space-xs);
+    height: var(--tooltip-bridge-height);
     content: '';
   }
 

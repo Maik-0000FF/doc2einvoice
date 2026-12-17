@@ -51,11 +51,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     box-sizing: border-box;
     height: var(--status-bar-height);
-    padding: 0 var(--space-sm);
-    border-top: var(--border-width) solid var(--status-bar-line);
+    padding: var(--status-bar-padding);
+    border-top: var(--status-bar-border-top-width) solid var(--status-bar-line);
     background: var(--status-bar-ground);
     color: var(--status-bar-ink);
-    font-size: var(--font-size-sm);
+    font-size: var(--status-bar-font-size);
   }
 
   .status-bar--neutral {
@@ -85,7 +85,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .status-bar__items {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--status-bar-items-gap);
     min-width: 0;
   }
 
@@ -114,7 +114,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /* A short upright line before every item but the first. */
   .status-bar__items > :global(* + *) {
-    padding-left: var(--space-sm);
-    border-left: var(--border-width) solid var(--status-bar-line);
+    padding-left: var(--status-bar-item-padding-left);
+    border-left: var(--status-bar-item-border-left-width) solid var(--status-bar-line);
   }
 </style>

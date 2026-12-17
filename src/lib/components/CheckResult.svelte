@@ -124,6 +124,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .result__rule-set {
-    margin-top: var(--space-md);
+    margin-top: var(--result-rule-set-margin-top);
   }
 </style>

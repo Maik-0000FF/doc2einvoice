@@ -105,7 +105,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--search-field-gap);
     min-width: 0;
   }
 
@@ -113,7 +113,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      a press on it reaches the field. */
   .search-field__icon {
     position: absolute;
-    left: var(--space-sm);
+    left: var(--search-field-icon-left);
     display: flex;
     color: var(--color-text-muted);
     pointer-events: none;
@@ -122,13 +122,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-search-field {
     flex: 1;
     min-width: 0;
-    padding-inline-start: calc(var(--space-sm) + var(--icon-size-sm) + var(--space-xs));
+    padding-inline-start: var(--search-field-padding-inline-start);
   }
 
   .search-field__aside {
     flex: none;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--search-field-aside-font-size);
     white-space: nowrap;
   }
 </style>

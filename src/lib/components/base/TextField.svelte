@@ -614,13 +614,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-suggestion {
     display: flex;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--suggestion-gap);
     min-height: var(--suggestion-row-height);
-    padding: 0 var(--space-md);
+    padding: var(--suggestion-padding);
   }
 
   .text-field__code {
-    font-family: var(--font-family-mono);
+    font-family: var(--text-field-code-font-family);
   }
 
   .text-field__name {
@@ -634,15 +634,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .text-field__more {
-    padding: var(--space-xs) var(--space-md);
+    padding: var(--text-field-more-padding);
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--text-field-more-font-size);
   }
 
   /* A field at rest is a box of base.css (`field-box`); focus and disabled
      come from states.css (kind `field`). With a mark, the text keeps clear
      of it. */
   .control-text-field--marked {
-    padding-inline-end: calc(var(--space-sm) + var(--field-mark-size) + var(--space-xs));
+    padding-inline-end: calc(
+      var(--text-field-mark-inset) + var(--field-mark-size) + var(--text-field-mark-room)
+    );
   }
 </style>

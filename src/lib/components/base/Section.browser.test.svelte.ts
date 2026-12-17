@@ -25,7 +25,8 @@
 // | its hint shown, the line scrolled out of  | the hint is gone                  |
 // | the area                                  |                                   |
 
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 

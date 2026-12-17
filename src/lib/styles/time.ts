@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The times of the style: pauses and durations stand as tokens (tokens.css),
+// The times of the style: pauses and durations stand as tokens (roles.css),
 // and whatever waits on one reads it from there through this, so that the
 // style stays their one source.
 

@@ -176,7 +176,7 @@
 /* A page chosen in a list of pages: the quiet ground of the model, its
    letters in the ink of the choice and bold. */
 [data-control='page'][aria-selected='true'] {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--page-tab-chosen-font-weight);
   background: var(--color-selected);
   color: var(--color-selected-ink);
 }
@@ -207,7 +207,7 @@
    the model draws it, rather than the wide ring of base.css. */
 [data-control='check']:focus-visible,
 :where(:root[data-keyboard]) [data-control='check']:focus {
-  outline: var(--border-width) solid var(--color-accent);
+  outline: var(--checkbox-focus-outline);
 }
 
 /* A colour chosen: a ring inside the field, around the colour, as the model
@@ -217,19 +217,19 @@
 }
 
 [data-control='on-rail'][aria-current='page'] {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--rail-row-chosen-font-weight);
   background: var(--color-rail-hover);
 }
 
 /* A button inside a control, such as the one that opens a row, points as
-   the control does; one that cannot be used, such as the row of a file that
-   is gone, says so. */
+   the control does; over one that cannot be used, such as the row of a file
+   that is gone, the pointer stays an arrow. */
 [data-control] button {
   cursor: inherit;
 }
 
 [data-control] :disabled {
-  cursor: not-allowed;
+  cursor: default;
 }
 
 /* A gutter between two sides: the pointer says it moves the line; under the
@@ -250,9 +250,11 @@
   cursor: ew-resize;
 }
 
-/* Disabled: half opaque, as the model draws it; the pointer says why. */
+/* Disabled: half opaque, as the model draws it, and the pointer stays an
+   arrow. The hint says why; a sign of something forbidden, on the hint as
+   well, would look like a fault of the program. */
 [data-control]:is(:disabled, [aria-disabled='true']) {
-  cursor: not-allowed;
+  cursor: default;
   opacity: var(--disabled-opacity);
 }
 
@@ -277,8 +279,10 @@
   pointer-events: none;
 }
 
-.tooltip:has(:disabled) {
-  cursor: not-allowed;
+/* An arrow on its hint as well, whose text is read and not selected. */
+.tooltip:has(:disabled),
+[role='tooltip'] {
+  cursor: default;
 }
 
 /* A dialog takes the focus when it opens so that the keys reach it, and the

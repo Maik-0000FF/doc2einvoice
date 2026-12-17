@@ -1161,8 +1161,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-sm);
-    padding: var(--space-lg);
+    gap: var(--shell-gap);
+    padding: var(--shell-padding);
   }
 
   /* Between the ribbon and the status bar: the start page, the work, and what

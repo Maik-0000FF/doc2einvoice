@@ -69,7 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .hint-card__keys {
     display: inline-flex;
     grid-area: 1 / 3;
-    margin-inline-start: calc(var(--space-md) - var(--tooltip-card-gap-inline));
+    margin-inline-start: var(--hint-card-keys-margin-inline-start);
     font-size: var(--tooltip-card-name-size);
     color: var(--color-text-muted);
   }

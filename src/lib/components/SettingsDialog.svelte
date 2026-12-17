@@ -625,6 +625,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .settings__page {
     flex: 1;
     min-width: 0;
-    padding: var(--space-md) var(--space-lg) var(--space-lg);
+    padding: var(--settings-page-padding);
   }
 </style>

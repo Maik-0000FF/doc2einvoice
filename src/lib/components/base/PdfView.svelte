@@ -879,7 +879,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .pdf-view {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xs);
+    gap: var(--pdf-view-gap);
     height: 100%;
   }
 
@@ -921,13 +921,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
      the pages below. */
   .pdf-view__note {
     position: absolute;
-    top: var(--space-sm);
+    top: var(--pdf-view-note-top);
     left: 50%;
     box-sizing: border-box;
-    max-width: calc(100% - 2 * var(--space-sm));
-    padding: var(--space-xs) var(--space-sm);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
+    max-width: var(--pdf-view-note-max-width);
+    padding: var(--pdf-view-note-padding);
+    border: var(--pdf-view-note-border);
+    border-radius: var(--pdf-view-note-radius);
     background: var(--color-surface);
     box-shadow: var(--pdf-note-shadow);
     transform: translateX(-50%);
@@ -940,7 +940,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
-    padding: var(--space-sm);
+    padding: var(--pdf-view-scroller-padding);
     background: var(--color-pdf-ground);
   }
 
@@ -950,7 +950,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--pdf-view-pages-gap);
     width: max-content;
     min-width: 100%;
   }
@@ -1002,9 +1002,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     inset: 0;
     display: grid;
     place-items: center;
-    padding: var(--space-md);
+    padding: var(--pdf-view-failed-padding);
     color: var(--color-danger);
-    font-size: var(--font-size-sm);
+    font-size: var(--pdf-view-failed-font-size);
     text-align: center;
   }
 

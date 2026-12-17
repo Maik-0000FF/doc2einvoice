@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The colours of both appearances in tokens.css: each one the light
+// The colours of both appearances in look.css: each one the light
 // appearance sets is set again for the dark one, unless it stands in the block
 // set for both, and every text and control stands out enough from the grounds it is
 // drawn on (WCAG 2.2: 4.5:1 for text, 1.4.3; 3:1 for the borders of controls
 // and the focus ring, 1.4.11).
+//
+// And the roles in roles.css, between the look and the blocks: each takes
+// what is set, each is used, no block takes a value that has no role, and
+// none takes a role of another.
 
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
@@ -111,7 +117,7 @@ function colours(): {
   both: Map<string, string>;
   elsewhere: string[];
 } {
-  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./look.css', import.meta.url), 'utf8');
   const found = {
     light: new Map<string, string>(),
     dark: new Map<string, string>(),
@@ -258,9 +264,9 @@ function mixed(one: string, share: number, other: string): string {
   return `#${parts.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** The share of its colour a tinted ground takes, from 0 to 1, as tokens.css sets it once. */
+/** The share of its colour a tinted ground takes, from 0 to 1, as look.css sets it once. */
 function toneShare(): number {
-  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./look.css', import.meta.url), 'utf8');
   const shares: string[] = [];
   postcss.parse(css).walkDecls(TONE_SHARE, (declaration) => {
     shares.push(declaration.value);
@@ -296,7 +302,7 @@ describe('the contrast formula', () => {
   });
 });
 
-describe('tokens.css', () => {
+describe('look.css', () => {
   it('sets every colour of the light appearance again for the dark one', () => {
     expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
   });
@@ -368,7 +374,7 @@ describe('tokens.css', () => {
 
 /** The layer tokens, in the order they are set, with their values. */
 function layers(): [string, string][] {
-  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./roles.css', import.meta.url), 'utf8');
   const found: [string, string][] = [];
   postcss.parse(css).walkDecls(/^--layer-/u, (declaration) => {
     found.push([declaration.prop, declaration.value]);
@@ -394,5 +400,98 @@ describe('the layers', () => {
   it('are set once', () => {
     const names = found.map(([name]) => name);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+/** A value taken, as `var(--menu-gap)` or `var(--key-border, …)`. */
+const TAKEN = /var\((--[\w-]+)/gu;
+/** A value set where it is used: in a style, or on an element by the markup or a program. */
+const SET = /(?:^|[\s;{]|style:|setProperty\(\s*['"])(--[\w-]+)['"]?\s*[:=,]/gmu;
+
+/** The part of roles.css whose roles several blocks take on purpose. */
+const SHARED = 'Taken by several blocks';
+
+/**
+ * The files a part of roles.css belongs to, each by its whole name.
+ *
+ * | Heading                               | Files                            |
+ * | ------------------------------------- | -------------------------------- |
+ * | Menu.svelte                           | Menu.svelte                      |
+ * | Toast.svelte, ToastHost.svelte        | both                             |
+ * | The window (+page.svelte)             | +page.svelte                     |
+ * | SearchField.svelte                    | SearchField.svelte, not          |
+ * |                                       | Field.svelte                     |
+ * | Taken by several blocks               | none                             |
+ */
+const namesOfFiles = (heading: string): string[] => heading.match(/[+\w-]+\.\w+/gu) ?? [];
+
+/** The names a pattern finds in a text. */
+const namesIn = (text: string, pattern: RegExp): string[] =>
+  [...text.matchAll(pattern)].map((match) => match[1] ?? '');
+
+describe('the roles', () => {
+  const read = (file: string): string =>
+    readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
+  const look = read('./look.css');
+  const roles = read('./roles.css');
+  const names = namesIn(roles, SET);
+  const set = new Set([...namesIn(look, SET), ...names]);
+  const folder = fileURLToPath(new URL('../../', import.meta.url));
+  const sources = globSync('**/*.{svelte,css,ts}', { cwd: folder })
+    .filter((file) => !/(?:look|roles)\.css$|\.test\./u.test(file))
+    .map((file) => ({ file, text: readFileSync(`${folder}${file}`, 'utf8') }));
+
+  it('are found, each set once', () => {
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);
+  });
+
+  it('take only what is set', () => {
+    expect(namesIn(roles, TAKEN).filter((name) => !set.has(name))).toEqual([]);
+  });
+
+  it('are each used', () => {
+    const rest = [roles, ...sources.map(({ text }) => text)].join('\n');
+    const used = (name: string): boolean =>
+      new RegExp(`(?:var\\(|['"\`])${name}(?![\\w-])`, 'u').test(rest);
+    expect(names.filter((name) => !used(name))).toEqual([]);
+  });
+
+  it('are taken by the blocks they belong to, or stand with the shared ones', () => {
+    const owners = new Map<string, string>();
+    const css = readFileSync(new URL('./roles.css', import.meta.url), 'utf8');
+    for (const part of css.split(/(?=\/\* ---- )/u).slice(1)) {
+      const owner = /^\/\* ---- (.+) ---- \*\//u.exec(part)?.[1] ?? '';
+      for (const name of namesIn(part.replace(/\/\*[\s\S]*?\*\//gu, ''), SET)) {
+        owners.set(name, owner);
+      }
+    }
+    expect(owners.size).toBe(names.length);
+    // The global styles draw the states of every block (states.css).
+    const foreign = sources
+      .filter(({ file }) => file.endsWith('.svelte'))
+      .flatMap(({ file, text }) =>
+        namesIn(text, TAKEN)
+          .filter((name) => {
+            const owner = owners.get(name);
+            return (
+              owner !== undefined &&
+              owner !== SHARED &&
+              !namesOfFiles(owner).includes(basename(file))
+            );
+          })
+          .map((name) => `${file} takes ${name} of ${owners.get(name) ?? ''}`),
+      );
+    expect(foreign).toEqual([]);
+  });
+
+  it('cover all the blocks take, beside what a block sets itself', () => {
+    const own = new Set(sources.flatMap(({ text }) => namesIn(text, SET)));
+    const unknown = sources.flatMap(({ file, text }) =>
+      namesIn(text, TAKEN)
+        .filter((name) => !set.has(name) && !own.has(name) && !name.endsWith('-'))
+        .map((name) => `${file}: ${name}`),
+    );
+    expect(unknown).toEqual([]);
   });
 });

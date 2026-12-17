@@ -91,19 +91,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .note--small {
-    font-size: var(--font-size-sm);
+    font-size: var(--note-small-font-size);
   }
 
   .note--large {
-    font-size: var(--font-size-lg);
+    font-size: var(--note-large-font-size);
   }
 
   .note--strong {
-    font-weight: var(--font-weight-bold);
+    font-weight: var(--note-strong-font-weight);
   }
 
   .note--spaced {
-    margin-bottom: var(--space-sm);
+    margin-bottom: var(--note-spaced-margin-bottom);
   }
 
   /* Out of sight, yet read aloud: one clipped pixel outside the flow, as an
@@ -111,8 +111,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .note--heard {
     position: absolute;
     overflow: hidden;
-    width: 1px;
-    height: 1px;
+    width: var(--unseen-size);
+    height: var(--unseen-size);
     clip-path: inset(50%);
     white-space: nowrap;
   }

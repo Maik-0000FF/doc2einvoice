@@ -284,14 +284,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-direction: column;
     gap: var(--start-section-gap);
     min-width: 0;
-    padding: var(--space-lg);
+    padding: var(--start-content-padding);
   }
 
   .start__section-head {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-md);
+    gap: var(--start-section-head-gap);
   }
 
   /* Tiles from the left, as many to a row as fit at their least width. */

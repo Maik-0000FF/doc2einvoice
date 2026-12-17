@@ -19,14 +19,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .page-title {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xs);
+    gap: var(--page-title-gap);
     margin: 0;
   }
 
   .page-title__text {
     margin: 0;
-    font-size: var(--font-size-title);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--page-title-text-font-size);
+    font-weight: var(--page-title-text-font-weight);
   }
 
   .page-title__hint {

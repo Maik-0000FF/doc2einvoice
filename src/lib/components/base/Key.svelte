@@ -17,11 +17,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex: none;
     display: inline-block;
     padding: var(--key-padding);
-    border: var(--border-width) solid var(--key-border, var(--color-border));
+    border: var(--key-border-width) solid var(--key-border, var(--color-border));
     border-radius: var(--key-radius);
     background: var(--key-ground, var(--color-ground));
-    font-family: var(--font-family-mono);
-    font-size: var(--tooltip-font-size);
+    font-family: var(--key-font-family);
+    font-size: var(--key-font-size);
     white-space: nowrap;
   }
 </style>

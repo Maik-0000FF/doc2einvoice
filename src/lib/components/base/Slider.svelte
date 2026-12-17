@@ -136,8 +136,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .slider {
     display: flex;
     align-items: center;
-    gap: var(--space-md);
-    height: var(--settings-row-height);
+    gap: var(--slider-gap);
+    height: var(--slider-height);
   }
 
   /* As high as a row, so that it is easily met; the track is as much
@@ -149,7 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     min-width: 0;
     padding-inline: calc(var(--slider-thumb) / 2);
-    border-radius: var(--radius-md);
+    border-radius: var(--slider-radius);
     touch-action: none;
   }
 
@@ -186,7 +186,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: inline-grid;
     flex: none;
     color: var(--color-text);
-    font-size: var(--font-size-sm);
+    font-size: var(--slider-value-font-size);
     white-space: nowrap;
   }
 

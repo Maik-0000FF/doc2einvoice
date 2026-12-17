@@ -49,7 +49,7 @@ const DRAGGING_ATTRIBUTE = 'data-dragging';
 export const BAR_CLASS = 'scroll-bar';
 const THUMB_CLASS = 'scroll-bar__thumb';
 
-/** The tokens the bars are measured by (tokens.css). */
+/** The tokens the bars are measured by (roles.css). */
 const SIZE_TOKEN = '--scrollbar-size';
 const INSET_TOKEN = '--scrollbar-inset';
 const LEAST_TOKEN = '--scrollbar-thumb-least';

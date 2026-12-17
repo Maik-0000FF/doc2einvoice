@@ -327,9 +327,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--ribbon-row-group-gap);
     padding-right: var(--ribbon-group-gap);
-    border-right: var(--border-width) solid var(--color-border);
+    border-right: var(--ribbon-row-group-border-right);
   }
 
   .ribbon-row__group--last {
@@ -379,6 +379,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 100%;
     height: var(--button-small-height);
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--ribbon-row-name-font-size);
   }
 </style>

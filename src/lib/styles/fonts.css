@@ -6,8 +6,8 @@
  * text has the same shapes and the same widths on every operating system and
  * nothing is loaded from a network.
  *
- * The family name stated here is the one the token --font-family-base begins
- * with (tokens.css); a font-face rule cannot read a custom property.
+ * The family name stated here is the one the token --look-font-family-base begins
+ * with (look.css); a font-face rule cannot read a custom property.
  */
 
 @font-face {
