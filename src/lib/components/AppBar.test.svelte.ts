@@ -144,8 +144,12 @@ function draw(
   flushSync();
 }
 
+/** The buttons of the items, without those that open the lists of the groups. */
 function ribbonButtons(): HTMLButtonElement[] {
-  return [...target.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button')];
+  return [...target.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button')].filter(
+    (button) =>
+      button.closest('.ribbon-row__opener') === null && button.closest('[data-away]') === null,
+  );
 }
 
 /** The button of the ribbon named so. */

@@ -4,10 +4,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" generics="Item">
   // The one ribbon of the interface: a row of tabs, after the ARIA pattern
-  // "tabs", and below it the toolbar of the tab chosen, its groups named.
+  // "tabs", and below it the toolbar of the tab chosen, its groups named
+  // (RibbonRow.svelte, where they also give way in a narrow window).
   // What stands on which tab its owner says with `tabs`; how each item is
-  // drawn, with `item`. The keys of the tabs are in tabs.ts, those of the
-  // toolbar in toolbar.ts.
+  // drawn, with `item`, and as an entry of a list, with `entryOf`. The keys
+  // of the tabs are in tabs.ts, those of the toolbar in toolbar.ts.
   //
   // | What happens                      | The ribbon                            |
   // | --------------------------------- | ------------------------------------- |
@@ -19,25 +20,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Snippet } from 'svelte';
 
   import { tabKey } from './tabs.ts';
-  import Toolbar from './Toolbar.svelte';
-
-  /** A tab: its name, and its groups with their names and items. */
-  interface RibbonTab {
-    readonly label: string;
-    readonly groups: readonly { readonly label: string; readonly items: readonly Item[] }[];
-  }
+  import type { MenuItem } from './menu.ts';
+  import type { RibbonTab, RibbonTexts } from './ribbon.ts';
+  import RibbonRow from './RibbonRow.svelte';
 
   const {
     label,
     tabs,
     item,
+    entryOf,
+    onpick,
+    texts,
     lead,
     trail,
   }: {
     /** The name of the ribbon for assistive technology. */
     label: string;
-    tabs: readonly RibbonTab[];
-    item: Snippet<[Item]>;
+    tabs: readonly RibbonTab<Item>[];
+    /**
+     * Draws the button of an item; while that is not shown, it is given the
+     * element that stands in for it, where a menu of it opens instead.
+     */
+    item: Snippet<[Item, HTMLElement | undefined]>;
+    /** An item as an entry of the list of its group. */
+    entryOf: (item: Item) => MenuItem<Item>;
+    /** An item was chosen in such a list. */
+    onpick: (item: Item) => void;
+    texts: RibbonTexts;
     /**
      * What stands before the tabs, in their row, such as the file menu; the
      * toolbar below then reaches from the left edge as the tabs' row does.
@@ -121,12 +130,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#if tab !== undefined}
     <div class="ribbon__panel" role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{chosen}">
       {#key chosen}
-        <Toolbar
-          label={tab.label}
-          groups={tab.groups.map((group) => group.items)}
-          names={tab.groups.map((group) => group.label)}
-          {item}
-        />
+        <RibbonRow label={tab.label} groups={tab.groups} {item} {entryOf} {onpick} {texts} />
       {/key}
     </div>
   {/if}

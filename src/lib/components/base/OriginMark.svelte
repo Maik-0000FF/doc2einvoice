@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     origin,
     text,
-    size = 'xs',
+    size = 'mark',
   }: {
     /** Where the value came from. */
     origin: OriginKind;

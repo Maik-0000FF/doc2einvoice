@@ -43,6 +43,11 @@ At the top stand the **File** menu and a ribbon with two tabs:
 | View    | Marks   | the highlighter and the frame that mark values on the PDF |
 | View    | Form    | show or hide the outline, the origins and the differences |
 
+The name of a group with several buttons opens a list of all it holds. In a
+narrow window the buttons that no longer fit are found there: the group with the
+most buttons gives way first, until each group is a single button that opens its
+list. The last groups then go into a menu at the end of the ribbon.
+
 The **File** menu also opens the settings and the dialog about the program,
 which names its version, its licence and the libraries it contains.
 

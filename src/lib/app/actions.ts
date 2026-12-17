@@ -39,6 +39,7 @@ import {
   MAC_OS,
 } from '#lib/components/base/actions.ts';
 import type { UndoWay } from '#lib/components/base/fields.ts';
+import type { IconDrawing } from '#lib/components/base/icon.ts';
 import type { MenuFound, MenuSource } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
@@ -414,13 +415,17 @@ export function isRibbonMenu(item: AppAction | RibbonMenu): item is RibbonMenu {
 
 /**
  * A tab of the ribbon: its name, and its groups with their names and their
- * items, actions and menus in the order they stand in.
+ * items, actions and menus in the order they stand in. In a narrow window a
+ * group becomes a button with its icon; among groups that show as many
+ * buttons, the one that `stays` higher gives way later (ribbon-fit.ts).
  */
 export interface RibbonTabDefinition {
   readonly label: MessageKey;
   readonly groups: readonly {
     readonly label: MessageKey;
+    readonly icon: IconDrawing;
     readonly items: readonly (AppAction | RibbonMenu)[];
+    readonly stays?: number;
   }[];
 }
 
@@ -430,26 +435,41 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     label: 'app.tabInvoice',
     groups: [
       // A file is opened, then saved; checking an XML is a work of its own.
-      { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'] },
+      {
+        label: 'app.groupFile',
+        icon: FileText,
+        items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'],
+        stays: 1,
+      },
       // Undoing far to the left, where common office programs have it: it is
-      // wanted at any time, whatever is worked on.
-      { label: 'app.groupChanges', items: ['undo', 'redo'] },
+      // wanted at any time, whatever is worked on; so it also stays longest.
+      { label: 'app.groupChanges', icon: Undo, items: ['undo', 'redo'], stays: 2 },
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
-      { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
+      {
+        label: 'app.groupStandard',
+        icon: Landmark,
+        items: ['standardEn16931', 'standardXRechnung'],
+      },
       // The tax law after the standard: both decide which details are
       // mandatory, so both stand before what adds them.
-      { label: TAX_LAW_NAME, items: ['taxLaw'] },
-      { label: 'app.groupDraft', items: ['add'] },
+      { label: TAX_LAW_NAME, icon: Scale, items: ['taxLaw'] },
+      { label: 'app.groupDraft', icon: Plus, items: ['add'] },
     ],
   },
   {
     label: 'app.tabView',
     groups: [
-      { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
-      { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
-      // The outline orders the whole form, the others concern its fields.
-      { label: 'app.groupForm', items: ['outline', 'origins', 'differences'] },
+      { label: 'app.groupPdf', icon: PanelLeft, items: ['togglePdf', 'pdfRight'], stays: 1 },
+      { label: 'app.groupMarks', icon: Highlighter, items: ['markFill', 'markFrame'] },
+      // The outline orders the whole form, the others concern its fields;
+      // they are switched while working, so the group stays longest.
+      {
+        label: 'app.groupForm',
+        icon: ListTree,
+        items: ['outline', 'origins', 'differences'],
+        stays: 2,
+      },
     ],
   },
 ];

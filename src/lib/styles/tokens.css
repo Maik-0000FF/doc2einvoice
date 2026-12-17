@@ -247,6 +247,8 @@
      A button of the ribbon is at least this wide, so that short names do not
      make narrow targets. */
   --ribbon-button-min-width: 4.5rem;
+  /* The room on each side of the line between two groups of the ribbon. */
+  --ribbon-group-gap: var(--space-md);
   --menu-min-width: 14rem;
   /* The most a list of a menu with submenus in its submenus takes, longer
      names wrapping: it grows with the window, so that three lists stand side
