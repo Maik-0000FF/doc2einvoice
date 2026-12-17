@@ -160,6 +160,12 @@ textarea {
   font: inherit;
 }
 
+/* The text in the fields of a form in letters of one width, where the user
+   chose so (theme.ts): digits and long numbers line up. */
+:root[data-fixed-width] .control-text-field {
+  font-family: var(--text-field-fixed-font-family);
+}
+
 .field-box::placeholder {
   color: var(--color-text-muted);
 }

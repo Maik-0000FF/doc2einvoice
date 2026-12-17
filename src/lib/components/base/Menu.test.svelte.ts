@@ -351,9 +351,13 @@ describe('Menu that shows a value', () => {
     });
     flushSync();
     const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
-    const rooms = [...(button?.querySelectorAll('[aria-hidden="true"]') ?? [])];
-    expect(rooms.map((each) => each.textContent)).toEqual(['Tax law', 'Not detected', 'Germany']);
-    expect(button?.textContent).toContain('Germany');
+    const rooms = [...(button?.querySelectorAll<HTMLElement>('[data-room]') ?? [])];
+    expect(rooms.map((each) => each.dataset['room'])).toEqual([
+      'Tax law',
+      'Not detected',
+      'Germany',
+    ]);
+    expect(button?.textContent.trim()).toBe('Germany');
     void unmount(shown);
     host.remove();
   });

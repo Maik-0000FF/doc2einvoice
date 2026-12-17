@@ -298,7 +298,8 @@ describe('SettingsDialog', () => {
   it('locks the colours of a mark while it is not shown, and keeps it only on Apply', () => {
     tab(i18n.t('settings.appearance'))?.click();
     flushSync();
-    const [fillShown] = [...target.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+    // The first is the one of the font in fields.
+    const [, fillShown] = [...target.querySelectorAll<HTMLElement>('[role="checkbox"]')];
     expect(fillShown?.getAttribute('aria-checked')).toBe('true');
     fillShown?.click();
     flushSync();
@@ -312,7 +313,7 @@ describe('SettingsDialog', () => {
     expect(firstFill?.disabled).toBe(true);
   });
 
-  it('names each checkbox of a mark by its row as well', () => {
+  it('names each checkbox by its row as well', () => {
     tab(i18n.t('settings.appearance'))?.click();
     flushSync();
     const names = [...target.querySelectorAll('[role="checkbox"]')].map((box) =>
@@ -322,9 +323,26 @@ describe('SettingsDialog', () => {
         .join(' '),
     );
     expect(names).toEqual([
+      `${i18n.t('settings.fieldFont')} ${i18n.t('settings.fieldFontFixed')}`,
       `${i18n.t('settings.markFill')} ${i18n.t('settings.show')}`,
       `${i18n.t('settings.markFrame')} ${i18n.t('settings.show')}`,
     ]);
+  });
+
+  it('shows the interface in the size chosen, and keeps it only on Apply', () => {
+    tab(i18n.t('settings.appearance'))?.click();
+    flushSync();
+    const list = [...target.querySelectorAll<HTMLElement>('[role="combobox"]')].find((each) =>
+      each.textContent.includes('100'),
+    );
+    list?.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent.trim() === i18n.t('app.zoomPercent', { percent: 150 }))
+      ?.click();
+    flushSync();
+    expect(settings.shown.zoom).toBe(150);
+    expect(keepSettings).not.toHaveBeenCalled();
   });
 
   it('is dragged larger at an edge, and keeps the size alone at once', async () => {

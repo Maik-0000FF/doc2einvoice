@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { onDestroy, tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
 
   import {
     type AppAction,
@@ -12,10 +13,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type AppActionStates,
     NO_RIBBON_MENUS,
     type RibbonChoice,
+    type RibbonMenuContent,
     type RibbonMenus,
     type ViewSwitch,
     APP_ACTIONS,
     UNSAVED_MARK,
+    OTHER_APPEARANCE,
     viewSwitchChange,
     viewSwitchOn,
   } from '#lib/app/actions.ts';
@@ -31,7 +34,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabChoices,
     type TabChoice,
   } from '#lib/app/documents.ts';
+  import { nextZoom, ZOOM_WHOLE, ZOOM_STEPS, zoomChoices } from '#lib/app/interface-zoom.ts';
   import { settings } from '#lib/app/settings.svelte.ts';
+  import { SYSTEM_DARK, themeOf } from '#lib/styles/theme.ts';
   import { keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { refusalMessage } from '#lib/check/summary.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
@@ -460,6 +465,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   }
 
+  // Whether the system is dark, for the button that leads to the other
+  // appearance while the system decides.
+  const systemDark = new MediaQuery(SYSTEM_DARK);
+  const otherAppearance = $derived(
+    OTHER_APPEARANCE[themeOf(settings.shown.appearance, systemDark.current)],
+  );
+
   /** Why nothing can be undone or done again in a draft that is seen. */
   const NOTHING_LEFT = {
     undo: 'app.unavailable.nothingToUndo',
@@ -535,6 +547,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
     origins: viewSwitchState('origins'),
     differences: viewSwitchState('differences'),
+    // How the whole program is shown can be changed without a draft.
+    zoomOut: { available: nextZoom(settings.shown.zoom, false) !== undefined, running: false },
+    zoomReset: { available: true, running: false },
+    zoomIn: { available: nextZoom(settings.shown.zoom, true) !== undefined, running: false },
+    fixedWidth: {
+      available: true,
+      running: false,
+      pressed: viewSwitchOn('fixedWidth', settings.shown),
+    },
+    otherAppearance: { available: true, running: false, button: otherAppearance.button },
     // The standard is chosen for the draft shown.
     standardEn16931: standardState('en16931'),
     standardXRechnung: standardState('xrechnung'),
@@ -818,10 +840,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What the menus of the ribbon list: those of the draft shown, nothing
   // while none is, or while the start page stands over it.
+  const zoomText = (percent: number): string => i18n.t('app.zoomPercent', { percent });
+
+  // The sizes of the interface, the one now ticked: there without a draft as
+  // well.
+  const zoomMenu: RibbonMenuContent = $derived({
+    label: zoomText(settings.shown.zoom),
+    labels: ZOOM_STEPS.map(zoomText),
+    entries: zoomChoices(settings.shown.zoom).map((zoom) => ({
+      kind: 'item',
+      id: { menu: 'zoom', zoom },
+      label: zoomText(zoom),
+      check: 'radio',
+      checked: zoom === settings.shown.zoom,
+      disabled: false,
+    })),
+  });
+
   const ribbonMenus: RibbonMenus = $derived.by(() => {
     const shown = startShown ? undefined : activeDraft;
     if (shown === undefined) {
-      return NO_RIBBON_MENUS;
+      return { ...NO_RIBBON_MENUS, zoom: zoomMenu };
     }
     const { additions } = shown;
     return {
@@ -844,10 +883,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           choice,
         })),
       },
+      zoom: zoomMenu,
     };
   });
 
-  // Does what was chosen in a menu of the ribbon, to the draft shown.
+  // Does what was chosen in a menu of the ribbon, to the draft shown or to
+  // the interface.
   function chooseInRibbon(choice: RibbonChoice): void {
     switch (choice.menu) {
       case 'add':
@@ -855,6 +896,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'taxLaw':
         shownDraft()?.chooseTaxLaw(choice.choice);
+        return;
+      case 'zoom':
+        keepSetting({ zoom: choice.zoom });
         return;
     }
   }
@@ -921,7 +965,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'outline':
       case 'origins':
       case 'differences':
+      case 'fixedWidth':
         keepSetting(viewSwitchChange(action, settings.shown));
+        return;
+      case 'zoomOut':
+      case 'zoomIn': {
+        const zoom = nextZoom(settings.shown.zoom, action === 'zoomIn');
+        if (zoom !== undefined) {
+          keepSetting({ zoom });
+        }
+        return;
+      }
+      case 'zoomReset':
+        keepSetting({ zoom: ZOOM_WHOLE });
+        return;
+      case 'otherAppearance':
+        keepSetting({ appearance: otherAppearance.leadsTo });
         return;
       case 'settings':
         settingsOpen = true;

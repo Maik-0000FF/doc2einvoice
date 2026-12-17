@@ -32,7 +32,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabOfMenu,
     undoWayOfKey,
   } from '#lib/app/actions.ts';
-  import { type ActionDefinition, keysOf, MAC_OS } from '#lib/components/base/actions.ts';
+  import {
+    type ActionButton,
+    type ActionDefinition,
+    keysOf,
+    MAC_OS,
+  } from '#lib/components/base/actions.ts';
   import type { HintParts } from '#lib/components/base/hint.ts';
   import { keepsUndo } from '#lib/components/base/fields.ts';
   import { historyEntries, type HistoryLists, type HistoryWay } from '#lib/draft/steps.ts';
@@ -45,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import DocumentTab from './base/DocumentTab.svelte';
   import Menu from './base/Menu.svelte';
   import Ribbon from './base/Ribbon.svelte';
+  import RoomText from './base/RoomText.svelte';
 
   /** The lists while no draft is seen. */
   const NO_HISTORY: HistoryLists = { undo: [], redo: [] };
@@ -109,8 +115,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** What an entry of the menu does: an action, or opening a file again. */
   type Choice = AppAction | RecentEntry;
 
+  /** The button of an action: as things stand now, or that of the table. */
+  function buttonOf(action: AppAction): ActionButton | undefined {
+    return states[action].button ?? APP_ACTIONS[action].button;
+  }
+
   function labelOf(action: AppAction): string {
-    const button = APP_ACTIONS[action].button;
+    const button = buttonOf(action);
     return button === undefined ? action : say(button.label);
   }
 
@@ -215,7 +226,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: labelOf(entry),
       // The tick stands in the place of the icon.
       ...(pressed === undefined
-        ? { icon: APP_ACTIONS[entry].button?.icon }
+        ? { icon: buttonOf(entry)?.icon }
         : { check: 'box', checked: pressed }),
       keys: keysOf(APP_ACTIONS[entry], say, MAC_OS),
       disabled: !usable(entry),
@@ -244,9 +255,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The texts the button of a menu may show where it shows a value: its own
   // name, shown while there is no value, and every value.
-  function roomFor(menu: RibbonMenu): readonly string[] | undefined {
-    const values = menus[menu].labels;
-    return values === undefined ? undefined : [say(RIBBON_MENUS[menu].button.label), ...values];
+  function roomFor(menu: RibbonMenu): readonly string[] {
+    return [say(RIBBON_MENUS[menu].button.label), ...(menus[menu].labels ?? [])];
+  }
+
+  // The texts the buttons of a group may show: each button keeps the room of
+  // them all, so that those of a group are alike in width, however many of
+  // them are seen.
+  function roomBeside(item: AppAction | RibbonMenu): readonly string[] {
+    const group = RIBBON.flatMap((tab) => tab.groups).find((each) => each.items.includes(item));
+    return (group?.items ?? []).flatMap((each) =>
+      isRibbonMenu(each) ? roomFor(each) : [labelOf(each)],
+    );
   }
 
   // The field that searches a menu of the ribbon, where it can be searched.
@@ -278,8 +298,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | is on, its effect not seen for want of  | why that is not seen          |
   // | room                                    |                               |
   // | undoes or does again                    | which change its key takes    |
-  function cardOf(definition: ActionDefinition, instead?: string): HintParts {
-    const { button } = definition;
+  function cardOf(
+    definition: ActionDefinition,
+    instead?: string,
+    button: ActionButton | undefined = definition.button,
+  ): HintParts {
     return {
       name: button === undefined ? undefined : say(button.label),
       icon: button?.icon,
@@ -310,6 +333,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function onkeydown(event: KeyboardEvent): void {
+    // A part of the window that took the key for itself keeps it, as the PDF
+    // takes those of the zoom.
+    if (event.defaultPrevented) {
+      return;
+    }
     const dialogOpen = document.querySelector('dialog[open]') !== null;
     // Undoing: the field typed in takes back its typing itself, a dialog
     // keeps its keys, and else the window has the key, also where nothing is
@@ -354,7 +382,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     entries={menus[menu].entries}
     search={searchOf(menu)}
     on={menus[menu].on ?? false}
-    labels={roomFor(menu)}
+    labels={roomBeside(menu)}
     name={valueName(menu)}
     single
     {standIn}
@@ -381,6 +409,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : say(way === 'undo' ? 'app.undoChoose' : 'app.redoChoose', { step: next.name }),
     )}
     disabled={!usable(way)}
+    labels={roomBeside(way)}
     entries={next === undefined ? [] : historyEntries(way, steps, say)}
     {standIn}
     onchoose={(step: number) => onhistory?.(way, step)}
@@ -401,8 +430,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {@const state = states[action]}
   <Button
     layout="stacked"
-    icon={APP_ACTIONS[action].button?.icon}
-    hint={cardOf(APP_ACTIONS[action], insteadOf(action))}
+    icon={buttonOf(action)?.icon}
+    hint={cardOf(APP_ACTIONS[action], insteadOf(action), buttonOf(action))}
     disabled={!state.available}
     busy={state.running}
     pressed={state.pressed}
@@ -410,7 +439,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       onaction(action);
     }}
   >
-    {labelOf(action)}
+    <RoomText text={labelOf(action)} rooms={roomBeside(action)} />
   </Button>
 {/snippet}
 

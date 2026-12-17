@@ -58,6 +58,11 @@ const STATES: AppActionStates = {
   outline: { available: false, running: false, pressed: true },
   origins: { available: false, running: false, pressed: true },
   differences: { available: false, running: false, pressed: true },
+  zoomOut: READY,
+  zoomReset: READY,
+  zoomIn: READY,
+  fixedWidth: { available: true, running: false, pressed: false },
+  otherAppearance: READY,
   close: { available: false, running: false },
   nextTab: { available: false, running: false },
   previousTab: { available: false, running: false },
@@ -128,11 +133,12 @@ function draw(
             choice,
           })),
         },
+        zoom: { label: '110 %', entries: [] },
       },
       onmenu: (choice: RibbonChoice) => {
         if (choice.menu === 'add') {
           added.push(choice.places);
-        } else {
+        } else if (choice.menu === 'taxLaw') {
           taxLawsChosen.push(choice.choice);
         }
       },
@@ -418,7 +424,7 @@ describe('AppBar', () => {
     });
     tab('View')?.click();
     flushSync();
-    const switches = ribbonButtons();
+    const switches = ribbonButtons().filter((button) => button.hasAttribute('aria-pressed'));
     expect(switches.map((button) => button.textContent.trim())).toEqual([
       'PDF',
       'PDF on the right',
@@ -427,6 +433,7 @@ describe('AppBar', () => {
       'Outline',
       'Origins',
       'Differences',
+      'Fixed width',
     ]);
     expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
       'true',
@@ -436,6 +443,7 @@ describe('AppBar', () => {
       'true',
       'false',
       'true',
+      'false',
     ]);
     for (const button of switches.slice(1)) {
       button.click();
@@ -447,6 +455,7 @@ describe('AppBar', () => {
       'outline',
       'origins',
       'differences',
+      'fixedWidth',
     ]);
   });
 

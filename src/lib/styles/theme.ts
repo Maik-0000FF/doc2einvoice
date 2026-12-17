@@ -18,8 +18,11 @@ export type ColorToken = `var(--color-${string})`;
 /** The attribute of the document the tokens of the dark appearance hang on. */
 export const THEME_ATTRIBUTE = 'data-theme';
 
+/** The attribute of the document while fields are set in letters of one width (base.css). */
+export const FIXED_WIDTH_ATTRIBUTE = 'data-fixed-width';
+
 /** Asks the system whether it is dark. */
-const SYSTEM_DARK = '(prefers-color-scheme: dark)';
+export const SYSTEM_DARK = '(prefers-color-scheme: dark)';
 
 /**
  * The appearance for a choice, with the system dark or not.

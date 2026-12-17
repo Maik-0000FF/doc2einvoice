@@ -296,5 +296,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-button--stacked > :global(.app-icon) {
     width: var(--button-stacked-icon-size);
     height: var(--button-stacked-icon-size);
+    color: var(--button-stacked-icon-color);
   }
 </style>

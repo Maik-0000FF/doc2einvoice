@@ -141,6 +141,7 @@
      ribbon, where it stands above the text, it is larger. */
   --button-icon-size: var(--icon-size-sm);
   --button-stacked-icon-size: 28px;
+  --button-stacked-icon-color: var(--color-accent);
   --button-parts-gap: var(--look-space-6);
   --button-border-width: var(--look-border-width);
   --button-radius: var(--look-radius-md);
@@ -404,6 +405,7 @@
   --suggestion-gap: var(--look-space-12);
   --suggestion-padding: 0 var(--look-space-12);
   --text-field-code-font-family: var(--look-font-family-mono);
+  --text-field-fixed-font-family: var(--look-font-family-mono);
   --text-field-more-padding: var(--look-space-4) var(--look-space-12);
   --text-field-more-font-size: var(--look-font-size-label);
   --text-field-mark-inset: var(--look-space-8);
@@ -540,7 +542,7 @@
   --outline-pane-min-width: 160px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
-  --draft-min-height: 30rem;
+  --draft-min-height: 15rem;
   --draft-gap: var(--look-space-12);
   --draft-schemed-gap: var(--look-space-4);
   --draft-panes-gap: var(--look-space-12);
@@ -773,6 +775,13 @@
 
   /* Around the panes of a draft: as wide as the gutter between them. */
   --tab-panel-edge: var(--split-gutter);
+
+  /* ---- RoomText.svelte ---- */
+
+  /* With the room beside it, the button is 76 px wide at most, unless one
+     word is longer; two lines fit below its icon. */
+  --room-text-max-width: 66px;
+  --room-text-line-height: 1.1;
 
   /* ---- Toolbar.svelte ---- */
 

@@ -176,6 +176,10 @@ beforeEach(async () => {
             },
           ],
         },
+        zoom: {
+          label: '100 %',
+          entries: [{ ...menu, id: { menu: 'zoom', zoom: 100 } satisfies RibbonChoice }],
+        },
       },
       onmenu: () => undefined,
       history: { undo: [{ id: 1, name: 'Name', value: undefined, takes: [] }], redo: [] },
@@ -244,6 +248,32 @@ describe('the ribbon in a narrow window', () => {
 
       await widen(WIDE ?? HEIGHT);
       expect(shownButtons().map((group) => group.length)).toEqual(full.map((each) => each.length));
+    },
+  );
+
+  it.each(RIBBON.map((tab, at) => [tab.label, at] as const))(
+    'draws the buttons of a group alike in width, their names within them, on %s',
+    async (_, at) => {
+      for (const language of ['german', 'english'] as const) {
+        settings.show({ language });
+        flushSync();
+        all('[role="tab"]')[at]?.click();
+        await widen(WIDE ?? HEIGHT);
+        for (const buttons of shownButtons()) {
+          const boxes = buttons.map((button) => button.getBoundingClientRect());
+          for (const [index, box] of boxes.entries()) {
+            const button = buttons[index];
+            const name = button === undefined ? '' : textOf(button);
+            expect(Math.abs(box.width - (boxes[0]?.width ?? 0)), name).toBeLessThanOrEqual(
+              SUBPIXEL,
+            );
+            const text = button?.querySelector('.room-text > *')?.getBoundingClientRect();
+            expect(text?.bottom, name).toBeLessThanOrEqual(box.bottom);
+            expect(text?.left, name).toBeGreaterThanOrEqual(box.left);
+            expect(text?.right, name).toBeLessThanOrEqual(box.right);
+          }
+        }
+      }
     },
   );
 

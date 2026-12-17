@@ -86,7 +86,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Menu from './Menu.svelte';
   import Note from './Note.svelte';
-  import { whenDensityChanges } from './screen.ts';
+  import { pixelDensity, whenDensityChanges } from './screen.ts';
   import {
     anchorAt,
     draggedPieces,
@@ -183,7 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The padding across and down, both sides together: the scroll area adds
   // room for its bars on the right and at the bottom, so the sides differ.
   let padding = $state({ across: 0, down: 0 });
-  let density = $state(window.devicePixelRatio);
+  let density = $state(pixelDensity());
   let zoom = $state<Zoom>(FIRST_ZOOM);
   let current = $state(0);
   // The page field was given a number that names no page.
@@ -586,9 +586,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
-  // Follows a move of the window to a screen of another pixel density.
+  // Follows the window to a screen of another pixel density, and the size of
+  // the interface.
   $effect(() =>
-    whenDensityChanges(density, (now: number) => {
+    whenDensityChanges((now: number) => {
       density = now;
     }),
   );

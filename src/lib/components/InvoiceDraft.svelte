@@ -3156,6 +3156,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: var(--draft-min-height);
   }
 
+  /* With nothing above it, the draft is never higher than the window, how
+     low that is: the form alone scrolls. */
+  .draft--open:has(> .draft__frame:first-child) {
+    min-height: 0;
+  }
+
   /* The outline at an edge of the window, the gutter, and the PDF with the
      form: the side on the left takes its share of the width, the one on the
      right the rest, and neither goes below its least width. The rest needs
