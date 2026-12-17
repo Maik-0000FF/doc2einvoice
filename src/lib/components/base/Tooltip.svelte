@@ -226,11 +226,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     keep
     anchor={around}
     align={atPointer && hovered && pointerLeft !== undefined ? { at: pointerLeft } : 'start'}
-    {id}
+    id={parts.name === undefined ? id : undefined}
     role="tooltip"
   >
     {#if parts.name !== undefined}
-      <HintCard {...parts} />
+      <HintCard {...parts} {id} />
     {:else}
       <!-- One line, as a break in a text starts a new line here. -->
       <!-- prettier-ignore -->

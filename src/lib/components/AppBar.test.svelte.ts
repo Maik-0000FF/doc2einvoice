@@ -331,10 +331,6 @@ describe('AppBar', () => {
     expect(cardOf('Save as')?.text).toBe(say('app.unavailable.noDraft'));
     expect(cardOf('Redo')?.text).toBe(say('app.unavailable.nothingToRedo'));
     expect(cardOf('Tax law')?.text).toBe(say('app.unavailable.noDraft'));
-    // Assistive technology has the name from the button: the card, which
-    // describes it, does not say it again.
-    const name = target.querySelector('[role="tooltip"] .hint-card strong');
-    expect(name?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('opens nothing by that key while nothing can be added', async () => {

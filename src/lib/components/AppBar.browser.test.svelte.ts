@@ -36,6 +36,8 @@
 // | the pointer along the buttons             | each shows its card at once after |
 // |                                           | the first, in the window, none    |
 // |                                           | narrower than a card is           |
+// | a button described, its card unseen or    | by the text and the keys, without |
+// | shown                                     | its name                          |
 // | the arrow keys                            | go over shown controls alone      |
 
 import '#lib/styles/tokens.css';
@@ -386,7 +388,7 @@ describe('the ribbon in a narrow window', () => {
           const of = (selector: string) =>
             shownCards()[0]?.querySelector(selector)?.getBoundingClientRect();
           expect(of('.hint-card__text')?.top).toBeGreaterThanOrEqual(
-            (of('.hint-card__row')?.bottom ?? Infinity) - SUBPIXEL,
+            (of('.hint-card__name')?.bottom ?? Infinity) - SUBPIXEL,
           );
         }
         button.closest('.tooltip')?.dispatchEvent(new PointerEvent('pointerleave'));
@@ -395,6 +397,29 @@ describe('the ribbon in a narrow window', () => {
       // The pointer far from any button, and the hint seen last forgotten.
       await new Promise((resolve) => setTimeout(resolve, 2 * pause));
     }
+  });
+
+  it('describes a button without its name, the card unseen or shown', async () => {
+    await widen(WIDE ?? HEIGHT);
+    const button = all('[data-ribbon-part] button').find(
+      (each) => (each.closest('.tooltip')?.querySelector('.hint-card kbd') ?? null) !== null,
+    );
+    const card = button?.closest('.tooltip')?.querySelector('.hint-card');
+    const [name, text, keys] = ['strong', '.hint-card__text', 'kbd'].map(
+      (part) => card?.querySelector(part)?.textContent ?? '',
+    );
+    if (button === undefined) {
+      throw new Error('no button with a card');
+    }
+    expect(name).not.toBe('');
+    expect(keys).not.toBe('');
+    // Computed by the rules of the browsers: of a card unseen, as it is when
+    // the focus comes, parts marked as hidden count as well.
+    const described = expect.element(page.elementLocator(button));
+    await described.toHaveAccessibleDescription(`${text ?? ''} ${keys ?? ''}`);
+    button.closest('.tooltip')?.dispatchEvent(new PointerEvent('pointerenter'));
+    await expect.poll(() => all('.overlay--tooltip.overlay--shown').length).toBe(1);
+    await described.toHaveAccessibleDescription(`${text ?? ''} ${keys ?? ''}`);
   });
 
   it('goes over the shown controls alone with the arrow keys', async () => {

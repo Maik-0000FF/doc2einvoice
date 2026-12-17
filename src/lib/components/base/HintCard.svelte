@@ -8,21 +8,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the whole width.
   // The name is for the eye alone: assistive technology has it from the
   // control the hint describes, and hears the text and then the keys, in the
-  // order they stand here.
+  // order they stand here. The control is described by these two and not by
+  // the card: of an element unseen that describes another, as the card is
+  // when the focus comes, parts marked as hidden are read as well.
   import type { HintParts } from './hint.ts';
   import Icon from './Icon.svelte';
   import Key from './Key.svelte';
 
-  const { name, icon, keys, text }: HintParts = $props();
+  const {
+    name,
+    icon,
+    keys,
+    text,
+    id,
+  }: HintParts & {
+    /** The identifier of what describes the control: the text and the keys. */
+    id: string;
+  } = $props();
 </script>
 
-<span class="hint-card">
+<span class="hint-card" class:hint-card--keyed={keys !== undefined}>
   {#if icon !== undefined}
     <Icon drawing={icon} size="card" />
   {/if}
-  <span class="hint-card__text">{text}</span>
-  <span class="hint-card__row">
-    <strong aria-hidden="true">{name}</strong>
+  <strong class="hint-card__name" aria-hidden="true">{name}</strong>
+  <span class="hint-card__description" {id}>
+    <span class="hint-card__text">{text}</span>
     {#if keys !== undefined}
       <span class="hint-card__keys"><Key {keys} /></span>
     {/if}
@@ -39,19 +50,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
     white-space: normal;
   }
 
-  .hint-card__row {
-    display: flex;
+  /* The keys take a column of their own, where there are any. */
+  .hint-card--keyed {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .hint-card__name {
     grid-area: 1 / 2;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-md);
     font-size: var(--tooltip-card-name-size);
     white-space: nowrap;
   }
 
+  /* Only for what it says: its parts stand in the grid of the card. */
+  .hint-card__description {
+    display: contents;
+  }
+
   .hint-card__keys {
     display: inline-flex;
-    flex: none;
+    grid-area: 1 / 3;
+    margin-inline-start: calc(var(--space-md) - var(--tooltip-card-gap-inline));
+    font-size: var(--tooltip-card-name-size);
     color: var(--color-text-muted);
   }
 
