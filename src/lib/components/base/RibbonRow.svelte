@@ -23,7 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // is found in is given to it as the place that stands in for it, so that
   // a menu opened by its key opens there.
   import ChevronsRight from '@lucide/svelte/icons/chevrons-right';
-  import { type Snippet, tick } from 'svelte';
+  import { type Snippet, tick, untrack } from 'svelte';
 
   import Menu from './Menu.svelte';
   import type { MenuEntry, MenuItem } from './menu.ts';
@@ -104,7 +104,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     const [first] = boxes;
     const inner = first === undefined ? undefined : getComputedStyle(first);
     const buttonRow = first?.querySelector('[data-ribbon-buttons]') ?? undefined;
-    fits = fitGroups(
+    const next = fitGroups(
       groups.map((group, at) => {
         const parts = [...(boxes[at]?.querySelectorAll(PART) ?? [])];
         return {
@@ -122,6 +122,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         menu: widthOf(menu),
       },
     );
+    // Read for the focus alone: how the groups stand does not ask for
+    // another measuring.
+    untrack(() => {
+      show(next);
+    });
   }
 
   // Measured again whenever the row or a button of it changes its width, as
@@ -142,35 +147,83 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
-  // A button with the focus that gives way hands it to what opens its list.
-  $effect(() => {
-    if (fits.length === 0) {
-      return;
-    }
+  // Where the focus is as the groups change: in which group, or in the menu
+  // at the end, which stands for the first group in it. Afterwards it is
+  // where that group is now, unless it is still seen where it was.
+  //
+  // | The focus on                   | The group then         | The focus goes to     |
+  // | ------------------------------ | ---------------------- | --------------------- |
+  // | a button still shown           | any                    | nowhere: it stays     |
+  // | a list still open              | any                    | nowhere: it stays     |
+  // | a button that gives way        | shows others           | its name              |
+  // | a button, its name             | is one button          | that button           |
+  // | any of these                   | is in the menu         | the menu at the end   |
+  // | its one button                 | shows several          | its name              |
+  // | the menu at the end, now gone  | shows its buttons      | its name, or its only |
+  // |                                |                        | button                |
+  // | a place that takes no focus    | its only button cannot | the first control     |
+  // |                                | be used                |                       |
+  function heldGroup(): number | undefined {
     const focused = document.activeElement;
-    // A list that is open is seen, also that of a button that is not.
-    if (focused === null || getComputedStyle(focused).visibility !== 'hidden') {
+    if (row === undefined || focused === null || !row.contains(focused)) {
+      return undefined;
+    }
+    const at = [...row.querySelectorAll('[data-ribbon-group]')].indexOf(
+      focused.closest('[data-ribbon-group]') ?? row,
+    );
+    return at >= 0 ? at : fits.findIndex((fit) => fit.kind === 'menu');
+  }
+
+  function handOn(at: number): void {
+    const held = document.activeElement;
+    const lost =
+      held === null || held === document.body || (row?.contains(held) === true && !isSeen(held));
+    if (!lost || row === undefined) {
       return;
     }
-    const part = focused.closest<HTMLElement>(`[${AWAY_ATTRIBUTE}]`);
-    if (part === null || row?.contains(part) !== true) {
-      return;
+    const group = row.querySelectorAll('[data-ribbon-group]')[at];
+    const opener = { buttons: names[at], list: lists[at], menu }[fitOf(at).kind];
+    const places = [
+      opener?.querySelector('button'),
+      ...(group?.querySelectorAll('button') ?? []),
+      ...row.querySelectorAll('button'),
+    ];
+    for (const place of places) {
+      place?.focus();
+      if (place !== undefined && place === document.activeElement) {
+        return;
+      }
     }
-    const [at, position] = [Number(part.dataset['group']), Number(part.dataset['position'])];
-    void tick().then(() => {
-      standIn(at, position)?.querySelector('button')?.focus();
-    });
-  });
+  }
+
+  function isSeen(element: Element): boolean {
+    return getComputedStyle(element).visibility !== 'hidden';
+  }
+
+  function show(next: readonly GroupFit[]): void {
+    const held = heldGroup();
+    // The name of a group goes from the page as it gives way. The list open
+    // at it is left first, so that it closes as ever, not as it is taken down.
+    const focused = document.activeElement;
+    if (
+      held !== undefined &&
+      next[held]?.kind !== 'buttons' &&
+      focused instanceof HTMLElement &&
+      names[held]?.contains(focused) === true
+    ) {
+      focused.blur();
+    }
+    fits = next;
+    if (held !== undefined) {
+      void tick().then(() => {
+        handOn(held);
+      });
+    }
+  }
 </script>
 
-{#snippet part(at: number, position: number, shown: boolean, content: Snippet)}
-  <div
-    class="ribbon-row__part"
-    data-ribbon-part
-    data-group={at}
-    data-position={position}
-    {...{ [AWAY_ATTRIBUTE]: shown ? undefined : '' }}
-  >
+{#snippet part(shown: boolean, content: Snippet)}
+  <div class="ribbon-row__part" data-ribbon-part {...{ [AWAY_ATTRIBUTE]: shown ? undefined : '' }}>
     {@render content()}
   </div>
 {/snippet}
@@ -191,7 +244,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <div class="ribbon-row__buttons" data-ribbon-buttons>
           {#each group.items as entry, position (position)}
             {#snippet button()}{@render item(entry, standIn(at, position))}{/snippet}
-            {@render part(at, position, shows(at, position), button)}
+            {@render part(shows(at, position), button)}
           {/each}
           {#if several}
             {#snippet list()}
@@ -208,7 +261,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 />
               </span>
             {/snippet}
-            {@render part(at, group.items.length, fit.kind === 'list', list)}
+            {@render part(fit.kind === 'list', list)}
           {/if}
         </div>
         {#if fit.kind !== 'menu'}

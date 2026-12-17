@@ -28,7 +28,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | disabled or has no entry          |
   // | opened from outside, then Escape or  | closes, the focus back where it   |
   // | an entry chosen                      | stood before, if that is still    |
-  // |                                      | there, else on the button         |
+  // |                                      | there and shown, else on the      |
+  // |                                      | button                            |
   // | opened from outside, a click beside  | closes, the focus stays where it  |
   // | it                                   | went                              |
   // | opened from outside while no element | Escape gives the focus to the     |
@@ -456,11 +457,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The focus back where it stood before, else on the button, or for a
-  // context menu on its element, while that is still there.
+  // context menu on its element, while that is still there. What went from
+  // the page or is not shown any more, as a button of a window made
+  // narrower, does not take it.
   function giveBack(origin: HTMLElement | undefined, still: boolean): void {
-    if (origin?.isConnected === true) {
-      origin.focus({ preventScroll: still });
-    } else if (standIn !== undefined) {
+    origin?.focus({ preventScroll: still });
+    if (origin !== undefined && document.activeElement === origin) {
+      return;
+    }
+    if (standIn !== undefined) {
       standIn.querySelector('button')?.focus({ preventScroll: still });
     } else if (opensAt === undefined) {
       button?.focus({ preventScroll: still });

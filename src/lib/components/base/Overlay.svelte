@@ -293,6 +293,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     border-radius: var(--radius-md);
     background: var(--color-surface);
     color: var(--color-text);
+    /* Its text wraps, also where what it belongs to keeps to one line. */
+    white-space: normal;
     visibility: hidden;
   }
 

@@ -20,6 +20,16 @@
 // |                                           | focus in it, above the content    |
 // | the button with the focus gives way       | the focus on the name of its      |
 // |                                           | group                             |
+// | the name of a group with the focus, the   | the focus on the one button of    |
+// | group becoming one button, or going into  | the group, or on the menu at the  |
+// | the menu at the end                       | end                               |
+// | the same with the list at the name open   | likewise                          |
+// | the menu at the end with the focus, the   | the focus on the first group that |
+// | window widened                            | came back                         |
+// | the same, the language changed            | the focus stays                   |
+// | a list opened by its key, the button the  | after Escape the focus on the     |
+// | focus came from giving way meanwhile      | button of that list               |
+// | a name in a list wider than the list      | wraps                             |
 // | the arrow keys                            | go over shown controls alone      |
 
 import '#lib/styles/tokens.css';
@@ -249,6 +259,81 @@ describe('the ribbon in a narrow window', () => {
       await widen(width);
     }
     expect(document.activeElement).toBe(all('.ribbon-row__name button')[0]);
+  });
+
+  it.each([
+    ['its one button', 600, 0, '[data-ribbon-buttons] .ribbon-row__opener button'],
+    ['the menu at the end', NARROW, 2, '.ribbon-row > .ribbon-row__part button'],
+  ] as const)('hands the focus of the name of a group to %s', async (_, width, at, selector) => {
+    const opener = (): HTMLElement | undefined => all(selector).find(seen);
+    for (const open of [false, true]) {
+      await widen(WIDE ?? HEIGHT);
+      const name = all('.ribbon-row__name button')[at];
+      name?.focus();
+      if (open) {
+        name?.click();
+        flushSync();
+        expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
+      }
+      await widen(width);
+      expect(opener()).toBeDefined();
+      expect(document.activeElement).toBe(opener());
+    }
+  });
+
+  it('hands the focus of the menu at the end to the first group that comes back', async () => {
+    await widen(NARROW);
+    const gone = all('.ribbon-row__group--away')[0]?.getAttribute('aria-label');
+    all('.ribbon-row > .ribbon-row__part button')[0]?.focus();
+    await widen(WIDE ?? HEIGHT);
+    const focused = document.activeElement;
+    expect(gone).toBeDefined();
+    expect(focused?.closest('[data-ribbon-group]')?.getAttribute('aria-label')).toBe(gone);
+    expect(focused === null ? undefined : seen(focused)).toBe(true);
+  });
+
+  it('keeps the focus on the menu at the end as the language changes', async () => {
+    await widen(NARROW);
+    const end = all('.ribbon-row > .ribbon-row__part button')[0];
+    end?.focus();
+    for (const language of ['english', 'german'] as const) {
+      settings.show({ language });
+      flushSync();
+      await widen(NARROW);
+      expect(document.activeElement).toBe(end);
+    }
+  });
+
+  it('gives the focus to the button of a list where it came from one not shown', async () => {
+    const from = shownButtons()[0]?.at(-1);
+    let width = WIDE ?? HEIGHT;
+    from?.focus();
+    press('Insert');
+    await tick();
+    flushSync();
+    while (shownButtons()[0]?.length === 6 && width > NARROW) {
+      width -= 10;
+      await widen(width);
+      // Until the row gives way, its end may leave the window and close the
+      // list: it is opened again, the focus still coming from that button.
+      if (all('[role="menuitem"]').length === 0 && from !== undefined && seen(from)) {
+        from.focus();
+        press('Insert');
+        await tick();
+        flushSync();
+      }
+    }
+    expect(from === undefined ? undefined : seen(from)).toBe(false);
+    expect(all('[role="menuitem"]')).toHaveLength(1);
+    press('Escape');
+    expect(document.activeElement).toBe(shownButtons().at(-1)?.[0]);
+  });
+
+  it('wraps the names in a list that stands in the row', () => {
+    shownButtons().at(-1)?.[0]?.click();
+    flushSync();
+    const name = all('.menu__label')[0];
+    expect(name === undefined ? undefined : getComputedStyle(name).whiteSpace).toBe('normal');
   });
 
   it('goes over the shown controls alone with the arrow keys', async () => {
