@@ -7,7 +7,7 @@
 
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 
-import type { FormSection } from './sections.ts';
+import { type FormSection, placesOf } from './sections.ts';
 import { isMissingValue } from './summary.ts';
 
 /**
@@ -81,15 +81,14 @@ export interface Brief {
   readonly values: readonly BriefValue[];
   /** The places whose required value is missing, in the order of the form. */
   readonly missing: readonly DraftSlot[];
-}
-
-/** Every place of a section, those of the sections within it after its own. */
-function placesOf(section: FormSection): DraftSlot[] {
-  return [...section.slots, ...section.sections.flatMap(placesOf)];
+  /** The places with any other problem: a value that is wrong or was refused. */
+  readonly wrong: readonly DraftSlot[];
 }
 
 /**
- * What the closed row of a section says.
+ * What the row of a section says. Which places have a problem the caller
+ * tells, as the form also counts what a field refused. A place counts once:
+ * as missing, or else as wrong.
  *
  * | The section                              | Values           | Missing             |
  * | ---------------------------------------- | ---------------- | ------------------- |
@@ -101,10 +100,11 @@ function placesOf(section: FormSection): DraftSlot[] {
  * |                                          | × between them   |                     |
  * | two lines of one name in it              | the first of it  | each missing one    |
  * | a group without main values              | none             | those in it         |
- * | a problem that is no missing value       | the value as any | none                |
+ * | a problem that is no missing value       | the value as any | none; it is wrong   |
  */
-export function briefOf(section: FormSection): Brief {
+export function briefOf(section: FormSection, hasProblem: (slot: DraftSlot) => boolean): Brief {
   const places = placesOf(section);
+  const lacks = (slot: DraftSlot): boolean => slot.problems.some(isMissingValue);
   const held = (identifier: string): DraftSlot | undefined =>
     places.find(
       (slot) =>
@@ -122,7 +122,8 @@ export function briefOf(section: FormSection): Brief {
         joinedBy: JOINED_BY[terms[0] ?? ''] ?? SPACE,
       }))
       .filter((value) => value.slots.length > 0),
-    missing: places.filter((slot) => slot.problems.some(isMissingValue)),
+    missing: places.filter(lacks),
+    wrong: places.filter((slot) => hasProblem(slot) && !lacks(slot)),
   };
 }
 

@@ -19,16 +19,22 @@
 // | Delete                     | reported, to delete what  | the field's own     |
 // |                            | it stands for             |                     |
 // | Escape                     | nothing                   | gives up what is    |
-// |                            |                           | typed or closes its |
-// |                            |                           | list; with neither, |
-// |                            |                           | back to the row     |
+// |                            |                           | typed or was        |
+// |                            |                           | refused, or closes  |
+// |                            |                           | its list; with none |
+// |                            |                           | of them, back to    |
+// |                            |                           | the row             |
 
 import { tick } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 
-import { FIELD_VALUE_ATTRIBUTE, focusFieldAt, TYPING_ATTRIBUTE } from './fields.ts';
+import {
+  FIELD_VALUE_ATTRIBUTE,
+  focusFieldAt,
+  REFUSED_ATTRIBUTE,
+  TYPING_ATTRIBUTE,
+} from './fields.ts';
 import { KEY } from './keys.ts';
-import { openSections, setSectionOpen } from './sections.svelte.ts';
 import { treeKey, type TreeRowInfo } from './tree.ts';
 
 /**
@@ -61,34 +67,53 @@ function infoOf(row: HTMLElement): TreeRowInfo {
 const keyOf = (row: HTMLElement | undefined): string | undefined =>
   row?.getAttribute(ROW_ATTRIBUTE) ?? undefined;
 
-/** Gives the first row of an area the focus, as the arrow down in its search does. */
-export function focusFirstRow(area: Element | undefined): void {
-  area?.querySelector<HTMLElement>(ROW)?.focus();
+const rowsIn = (area: Element | undefined): HTMLElement[] => [
+  ...(area?.querySelectorAll<HTMLElement>(ROW) ?? []),
+];
+
+/** The position of the row with a key among those drawn, counted from zero; -1 for none. */
+export function rowPosition(area: Element | undefined, key: string): number {
+  return rowsIn(area).findIndex((row) => keyOf(row) === key);
 }
 
 /**
- * Follows the keys in an area of rows; `ondelete` is told the key of the row
- * Delete was pressed on.
+ * Gives the row at a position the focus, or the last one where there are
+ * fewer: the row that took the place of one that went. Returns whether a
+ * row took it; none for a negative position, or without rows.
  */
-export function rowKeys(ondelete?: (key: string) => void): Attachment<HTMLElement> {
-  return (area) => {
-    const rows = (): HTMLElement[] => [...area.querySelectorAll<HTMLElement>(ROW)];
+export function focusRowAt(area: Element | undefined, position: number): boolean {
+  const rows = rowsIn(area);
+  const row = position < 0 ? undefined : (rows[position] ?? rows.at(-1));
+  row?.focus();
+  return row !== undefined;
+}
 
+/** What the keys do but move the focus, by the key of the row: the owner of the rows does it. */
+export interface RowActions {
+  /** Opens or closes a row. */
+  readonly setOpen: (key: string, open: boolean) => void;
+  /** Delete was pressed on a row. */
+  readonly ondelete: (key: string) => void;
+}
+
+/** Follows the keys in an area of rows. */
+export function rowKeys({ setOpen, ondelete }: RowActions): Attachment<HTMLElement> {
+  return (area) => {
     async function enter(row: HTMLElement): Promise<void> {
       const key = keyOf(row);
       if (key === undefined) {
         return;
       }
-      setSectionOpen(key, true);
+      setOpen(key, true);
       await tick();
       focusFieldAt(row.closest(SECTION) ?? undefined, 0);
     }
 
     function onRow(event: KeyboardEvent, row: HTMLElement): void {
-      const all = rows();
+      const all = rowsIn(area);
       const at = all.indexOf(row);
       const key = keyOf(row);
-      if (event.key === KEY.Delete && key !== undefined && ondelete !== undefined) {
+      if (event.key === KEY.Delete && key !== undefined) {
         event.preventDefault();
         ondelete(key);
         return;
@@ -107,7 +132,7 @@ export function rowKeys(ondelete?: (key: string) => void): Attachment<HTMLElemen
           all[outcome.at]?.focus();
           break;
         case 'toggle':
-          setSectionOpen(key ?? '', outcome.open);
+          setOpen(key ?? '', outcome.open);
           break;
         case 'choose':
           void enter(row);
@@ -123,9 +148,9 @@ export function rowKeys(ondelete?: (key: string) => void): Attachment<HTMLElemen
           break;
         }
         case 'open':
-          openSections(
-            outcome.at.map((each) => keyOf(all[each])).filter((each) => each !== undefined),
-          );
+          for (const each of outcome.at) {
+            setOpen(keyOf(all[each]) ?? '', true);
+          }
           break;
       }
       event.preventDefault();
@@ -147,6 +172,7 @@ export function rowKeys(ondelete?: (key: string) => void): Attachment<HTMLElemen
         !(field instanceof HTMLElement) ||
         !field.hasAttribute(FIELD_VALUE_ATTRIBUTE) ||
         field.hasAttribute(TYPING_ATTRIBUTE) ||
+        field.hasAttribute(REFUSED_ATTRIBUTE) ||
         field.getAttribute('aria-expanded') === 'true'
       ) {
         return;

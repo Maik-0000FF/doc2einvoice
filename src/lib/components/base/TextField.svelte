@@ -119,6 +119,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     FIELD_VALUE_ATTRIBUTE,
     NO_SYSTEM_TEXT_HELP,
+    REFUSED_ATTRIBUTE,
     RETYPING_ATTRIBUTE,
     TYPING_ATTRIBUTE,
   } from './fields.ts';
@@ -147,6 +148,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     suggestions,
     taken,
     nextField,
+    refused = false,
   }: {
     value: string;
     /**
@@ -214,6 +216,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * and what it returns moves the focus there (`nextFieldOf`, fields.ts).
      */
     nextField?: (() => () => boolean) | undefined;
+    /** Its owner says why a text of it was refused: Escape takes that back first. */
+    refused?: boolean;
   } & (
     | {
         /** Lets a visible label name the field (`<label for>`). */
@@ -465,6 +469,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       [FIELD_VALUE_ATTRIBUTE]: '',
       [TYPING_ATTRIBUTE]: holdsTyping ? '' : undefined,
       [RETYPING_ATTRIBUTE]: retyping ? '' : undefined,
+      [REFUSED_ATTRIBUTE]: refused ? '' : undefined,
     }}
     type="text"
     {id}

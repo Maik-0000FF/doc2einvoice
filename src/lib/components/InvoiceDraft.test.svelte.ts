@@ -92,6 +92,7 @@ import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { fieldForm } from '#lib/draft/fields.ts';
+import { placeKey } from '#lib/draft/slots.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
@@ -101,6 +102,7 @@ import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { joinParts } from '#lib/i18n/format.ts';
 
 import { itemsOf } from '#lib/components/base/menu.ts';
+import { setSectionOpen } from '#lib/components/base/sections.svelte.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
 import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
 import type { Addition, Additions } from '#lib/draft/additions.ts';
@@ -365,7 +367,7 @@ beforeEach(() => {
   };
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
-  // Nor does it bring an element into view; the outline does so with a row.
+  // Nor does it bring an element into view; the form does so with a field.
   HTMLElement.prototype.scrollIntoView = (): void => undefined;
   target = document.createElement('div');
   outside = document.createElement('button');
@@ -432,7 +434,8 @@ function unfold(): void {
     if (closed === null) {
       return;
     }
-    closed.click();
+    // From outside, so that no row counts as the one worked in.
+    setSectionOpen(closed.getAttribute('data-row') ?? '', true);
     flushSync();
   }
 }
@@ -1405,6 +1408,161 @@ describe('InvoiceDraft and its sections', () => {
     expect(open()).toEqual(['true', 'false']);
   });
 
+  // While a search or a filter narrows the rows, opening and closing holds
+  // for that long alone, and leading to a field is stronger than the search.
+  describe('while the rows are narrowed', () => {
+    const SELLER: DraftSlot = {
+      ...READ_NUMBER,
+      number: 27,
+      term: { identifier: 'BT-27', dataType: 'text' },
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null, id: null }],
+      problems: ['blank'],
+    };
+    const open = (): (string | null)[] =>
+      [...target.querySelectorAll('[data-row]')].map((each) => each.getAttribute('aria-expanded'));
+
+    async function searchFor(text: string): Promise<void> {
+      if (target.querySelector('.draft__search') === null) {
+        target
+          .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.search.label')}"]`)
+          ?.click();
+        await vi.runAllTimersAsync();
+        flushSync();
+      }
+      const search = target.querySelector<HTMLInputElement>('.draft__search input');
+      if (search !== null) {
+        search.value = text;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      flushSync();
+    }
+
+    async function drawn(id: number): Promise<void> {
+      answers.push(drafted(id, 1, [READ_NUMBER, SELLER]));
+      prepare({ target });
+      flushSync();
+      await readNext(false);
+    }
+
+    it('turns a row at once, and forgets it once the search is gone', async () => {
+      await drawn(56);
+      await searchFor('BT-27');
+      expect(open()).toEqual(['false', 'true']);
+      invoiceHeading()?.click();
+      flushSync();
+      expect(open()).toEqual(['true', 'true']);
+      await searchFor('');
+      expect(open()).toEqual(['false', 'false']);
+    });
+
+    it('turns a row at once while a filter is in force, and forgets it after', async () => {
+      await drawn(57);
+      const count = (): void => {
+        target.querySelector<HTMLButtonElement>('.control-pane-count')?.click();
+        flushSync();
+      };
+      count();
+      expect(open().at(-1)).toBe('true');
+      rowNamed('Seller').click();
+      flushSync();
+      expect(open().at(-1)).toBe('false');
+      count();
+      expect(open()).toEqual(['false', 'false']);
+    });
+
+    it('leads to a field that is no hit, the search giving way', async () => {
+      await drawn(58);
+      await searchFor('BT-1');
+      expect(fieldOf('BT-27')).toBeNull();
+      await (
+        component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+      ).showProblem({ kind: 'field', key: placeKey(27, []) });
+      flushSync();
+      expect(fieldOf('BT-27')).not.toBeNull();
+      expect(document.activeElement).toBe(fieldOf('BT-27'));
+      expect(target.querySelector<HTMLInputElement>('.draft__search input')?.value).toBe('');
+    });
+  });
+
+  it('counts a value that is wrong at its row, closed or open, apart from what is missing', async () => {
+    const at = (number: number, part: Partial<DraftSlot>): DraftSlot => ({
+      ...READ_NUMBER,
+      number,
+      term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null, id: null }],
+      ...part,
+    });
+    answers.push(
+      drafted(59, 1, [
+        at(27, { problems: ['blank'] }),
+        at(31, { entries: [], problems: ['missing'], requirement: 'required' }),
+      ]),
+    );
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const counts = (): (string | undefined)[] =>
+      [...rowNamed('Seller').querySelectorAll('.row-section__count')].map((each) =>
+        each.querySelector('.announcer')?.textContent.trim(),
+      );
+    const both = [
+      i18n.t('draft.row.missingOne', { count: 1 }),
+      i18n.t('app.problemsWrongOne', { count: 1 }),
+    ];
+    expect(counts()).toEqual(both);
+    rowNamed('Seller').click();
+    flushSync();
+    expect(counts()).toEqual(both);
+  });
+
+  it('counts a group that is missing whole beside the title, with no field to show for it', async () => {
+    const read = drafted(60, 1, [READ_NUMBER]);
+    if (read.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...read.draft,
+        groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'gap' }],
+      },
+    });
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const count = target.querySelector<HTMLButtonElement>('.control-pane-count');
+    expect(count?.textContent.trim()).toBe(i18n.t('draft.form.open', { count: 1 }));
+    expect(count?.disabled).toBe(true);
+  });
+
+  it('gives up a refused text by Escape first, and goes back to the row by the next', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    changed = { kind: 'refused', refusal: { reason: 'invalid', problem: 'blank' } };
+    const field = fieldOf('BT-1');
+    field?.focus();
+    if (field !== null) {
+      field.value = 'RE-9';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    pressOn(field, 'Enter');
+    await vi.runAllTimersAsync();
+    flushSync();
+    const open = (): string | undefined =>
+      target.querySelector('.control-pane-count')?.textContent.trim();
+    expect(open()).toBe(i18n.t('draft.form.open', { count: 1 }));
+    // The field shows the value of the core again: nothing typed is left.
+    expect(field?.hasAttribute('data-typing')).toBe(false);
+
+    pressOn(field, 'Escape');
+    expect(document.activeElement).toBe(field);
+    expect(open()).toBe(i18n.t('draft.form.complete'));
+    pressOn(field, 'Escape');
+    expect(document.activeElement).toBe(rowNamed('General'));
+  });
+
   it('describes a group in its help, though the group demands nothing', async () => {
     settings.start(DEFAULT_SETTINGS);
     const processType: DraftSlot = {
@@ -2213,22 +2371,16 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
       [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
         each.getAttribute('aria-expanded'),
       );
-    const choose = (name: string): void => {
-      target
-        .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.form.more')}"]`)
-        ?.click();
-      flushSync();
-      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        .find((each) => each.textContent.trim() === name)
-        ?.click();
+    const press = (name: string): void => {
+      target.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click();
       flushSync();
     };
 
-    choose(i18n.t('draft.sections.closeAll'));
+    press(i18n.t('draft.sections.closeAll'));
     expect(headings().length).toBeGreaterThan(1);
     expect(headings().every((open) => open === 'false')).toBe(true);
 
-    choose(i18n.t('draft.sections.openAll'));
+    press(i18n.t('draft.sections.openAll'));
     expect(headings().every((open) => open === 'true')).toBe(true);
   });
 
@@ -2340,6 +2492,38 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(next).not.toBeNull();
     expect(document.activeElement).toBe(next);
     settings.show({ enterKey: 'take' });
+  });
+
+  it('opens the closed row of the next field after Enter', async () => {
+    settings.show({ enterKey: 'moveOn' });
+    await drawWith(91, [READ_NUMBER, itemName(0, 'First')]);
+    const line = rowNamed('Invoice line 1');
+    line.click();
+    flushSync();
+    expect(fieldOf('BT-153')).toBeNull();
+    const number = fieldOf('BT-1');
+    number?.focus();
+    pressOn(number, 'Enter');
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(line.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
+    settings.show({ enterKey: 'take' });
+  });
+
+  it('hands the focus to the row that takes the place of the section deleted', async () => {
+    await drawWith(92, [itemName(0, 'First'), itemName(1)]);
+    const after = withSecondLine(92, [itemName(0, 'First')]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+    askForSecond();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    flushSync();
+    // The last line went: the row before it is the last one now.
+    const rows = [...target.querySelectorAll('[data-row]')];
+    expect(document.activeElement).toBe(rows.at(-1));
   });
 
   it('hands the focus to the field that takes the place of the one deleted', async () => {

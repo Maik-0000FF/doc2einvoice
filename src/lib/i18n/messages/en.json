@@ -550,7 +550,6 @@
   "settings.notificationSeconds": "{count} seconds",
   "settings.notificationStays": "Until closed",
   "draft.form.title": "Invoice",
-  "draft.form.more": "More actions",
   "draft.form.open": "{count} open",
   "draft.form.complete": "Complete",
   "draft.section.invoice": "General",

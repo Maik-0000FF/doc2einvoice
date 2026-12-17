@@ -57,14 +57,14 @@
   --icon-button-small-drawing: 14px;
   /* The room between buttons side by side, the same wherever they stand: a
      small one between buttons of an icon, alone or above their name (the
-     toolbars, the ribbon, the buttons beside a field, the head of the
-     outline), and a wider one between buttons with text, as below a dialog. */
+     toolbars, the ribbon, the buttons beside a field, the title row
+     of the form), and a wider one between buttons with text, as below a dialog. */
   --icon-button-gap: var(--look-space-4);
   --button-gap: var(--look-space-6);
   /* A small button with text, in the status bar: the bar keeps this much room
      above and below it. */
   --button-small-height: calc(var(--status-bar-height) - 2 * var(--status-bar-inset));
-  /* The head of each column of a draft (the outline, the PDF, the form):
+  /* The head of each column of a draft (the PDF, the form):
      one height for all, so that their buttons stand on one line. */
   --pane-head-height: calc(
     var(--icon-button-size) + 2 * var(--look-space-2) + var(--look-border-width)
@@ -72,7 +72,7 @@
   /* The least width of the list of pages of the settings (PageList.svelte),
      the icons of its pages: the page beside it takes the rest. */
   --page-list-least-width: 3rem;
-  /* The room around the buttons of the head of the outline and of the PDF. */
+  /* The room around the buttons of the head of the PDF. */
   --pane-head-padding: var(--look-space-2) var(--look-space-4);
   /* The status bar at the bottom of the window (StatusBar.svelte), as high as
      the model draws it. */
@@ -269,15 +269,7 @@
   /* A title of a section stands in small capitals, spaced a little. */
   --section-gap: 1.5rem;
   --section-tracking: 0.04em;
-  /* How far a section within a section stands in from the line down its
-     side: one step of a list within a list, as the model indents. */
-  --section-indent: var(--look-space-12);
-  /* The section worked in (Section.svelte): how far its frame, and the ground
-     of a section under the pointer, stand beyond its edge. */
-  --section-current-reach: var(--look-space-4);
   --section-height: 24px;
-  --section-radius: var(--look-radius-md);
-  --section-current-outline: var(--look-border-width) solid var(--color-section-frame);
   --section-toggle-gap: var(--look-space-6);
   --section-toggle-padding: 0 var(--look-space-4);
   --section-toggle-radius: var(--look-radius-sm);
@@ -285,8 +277,7 @@
   --section-title-font-weight: var(--look-font-weight-bold);
   --section-rule-border-top: var(--look-border-width) solid var(--color-border);
   --section-content-margin-top: var(--look-space-8);
-  --section-nested-line-border-left: var(--look-border-width) solid var(--color-border);
-  /* Between the parts of a section: the rows of a form. */
+  /* Between the rows of a section. */
   --section-parts-gap: var(--look-form-row-gap);
 
   /* ---- PaneHead.svelte ---- */
@@ -321,6 +312,8 @@
   --row-section-missing-radius: var(--look-space-8);
   --row-section-missing-font-size: var(--look-font-size-small);
   --row-section-missing-line-height: 16px;
+  /* How far the ground of a section under the pointer stands beyond its edge. */
+  --row-section-reach: var(--look-space-4);
   --row-section-fields-gap: var(--look-form-row-gap);
   --row-section-fields-inset: 22px;
   --row-section-fields-end: var(--look-space-12);

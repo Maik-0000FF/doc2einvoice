@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                 | most as many as it is given, then how many are       |
   // |                 | missing                                              |
   // | open            | how many are missing                                 |
+  // | either          | how many values are wrong, in the colour of errors   |
   // | in little room  | the values are cut short first, then the names       |
   //
   // The button for the menu of the row stands at its end at all times, in a
@@ -43,11 +44,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     ROW_DEPTH_ATTRIBUTE,
     ROW_MENU_ATTRIBUTE,
     ROW_NAME_ATTRIBUTE,
-    ROWS_START_OPEN,
   } from './rows.ts';
   import type { IconDrawing } from './icon.ts';
   import type { MenuEntry } from './menu.ts';
-  import { sectionOpen, setSectionOpen } from './sections.svelte.ts';
 
   const {
     key,
@@ -61,9 +60,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     lacking = 0,
     lackingSaid,
     missingSaid,
+    wrong = 0,
+    wrongSaid,
     help,
     current = false,
-    opened,
+    open,
+    ontoggle,
     found,
     menu,
     onenter,
@@ -90,6 +92,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     lackingSaid?: string | undefined;
     /** What says of a name that its value is missing. */
     missingSaid?: ((name: string) => string) | undefined;
+    /** How many values are wrong, its sections included. */
+    wrong?: number;
+    /** The same in words. */
+    wrongSaid?: string | undefined;
     help?:
       | {
           readonly label: string;
@@ -100,8 +106,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
       | undefined;
     /** The section is the one worked in: it is added to. */
     current?: boolean;
-    /** Whether it is open while a search says so, whatever the user left it at. */
-    opened?: boolean | undefined;
+    /** Whether it is open; its owner keeps that, as the keys open it as well. */
+    open: boolean;
+    ontoggle: (open: boolean) => void;
     /** Where a search found its query in the title. */
     found?: { readonly start: number; readonly end: number } | undefined;
     menu?:
@@ -122,7 +129,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const id = $props.id();
   let root = $state<HTMLElement>();
   let head = $state<HTMLElement>();
-  const open = $derived(opened ?? sectionOpen(key, ROWS_START_OPEN));
   const heading = $derived(`h${String(Math.min(LEVEL_DEEPEST, Math.max(LEVEL_TOP, level)))}`);
 </script>
 
@@ -161,8 +167,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
           [ROW_NAME_ATTRIBUTE]: typedAs ?? title,
         }}
         onfocus={onenter}
-        onclick={() => {
-          setSectionOpen(key, !open);
+        onclick={(event) => {
+          // Some web views give a button pressed by the pointer no focus; the
+          // arrow keys go on from the row pressed there as well.
+          event.currentTarget.focus();
+          ontoggle(!open);
         }}
       >
         <span class="row-section__arrow" class:row-section__arrow--open={open}>
@@ -191,6 +200,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <span class="announcer">{lackingSaid}</span>
           </span>
         {/if}
+        {#if wrong > 0}
+          <span class="row-section__count row-section__count--wrong">
+            <span aria-hidden="true">{wrong}</span>
+            <span class="announcer">{wrongSaid}</span>
+          </span>
+        {/if}
       </button>
     </svelte:element>
     {#if help !== undefined}
@@ -209,6 +224,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           label={menu.label}
           icon={Ellipsis}
           compact
+          size="small"
           entries={menu.entries}
           onchoose={menu.onchoose}
         />
@@ -335,15 +351,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font-variant-numeric: tabular-nums;
   }
 
-  .row-section__brief + .row-section__count {
+  .row-section__brief + .row-section__count,
+  .row-section__count + .row-section__count {
     margin-left: 0;
+  }
+
+  .row-section__count--wrong {
+    background: var(--color-danger-ground);
+    color: var(--color-danger);
   }
 
   .row-section__menu {
     display: flex;
     flex: none;
     justify-content: center;
-    width: var(--icon-button-size);
+    width: var(--icon-button-small-size);
   }
 
   .row-section__content {

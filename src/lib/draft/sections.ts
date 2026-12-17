@@ -32,6 +32,11 @@ export interface FormSection {
   readonly problems: number;
 }
 
+/** Every place of a section in the order of the form: its own, then those of the sections in it. */
+export function placesOf(section: FormSection): DraftSlot[] {
+  return [...section.slots, ...section.sections.flatMap(placesOf)];
+}
+
 /** The key of the root, the invoice itself. */
 const ROOT_KEY = 'invoice';
 /** What stands between the steps of a key. */

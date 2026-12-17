@@ -24,6 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
           readonly hint: string;
           /** Whether it stands for something still to do: in the colour of what is missing. */
           readonly open: boolean;
+          /** Whether pressing it has anything to show. */
+          readonly usable: boolean;
           /** Whether the pane shows only what it counts. */
           readonly pressed: boolean;
           readonly onclick: () => void;
@@ -37,7 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div class="pane-title pane-head">
   <h2 class="pane-title__name one-line">{title}</h2>
   {#if count !== undefined}
-    {@const { text, hint, open, pressed, onclick } = count}
+    {@const { text, hint, open, usable, pressed, onclick } = count}
     <Tooltip text={hint}>
       {#snippet children(describedBy: string)}
         <button
@@ -45,7 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           class:control-pane-count--open={open}
           data-control="surface"
           type="button"
-          disabled={!open && !pressed}
+          disabled={!usable && !pressed}
           aria-pressed={pressed}
           aria-describedby={describedBy}
           {onclick}

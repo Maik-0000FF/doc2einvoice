@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and `pdfShown` to show where these stand.
   import { SvelteMap } from 'svelte/reactivity';
   import { scrollArea } from './base/scroll-area.ts';
-  import { type ComponentProps, tick, untrack } from 'svelte';
+  import { type ComponentProps, flushSync, tick, untrack } from 'svelte';
 
   import { APP_ACTIONS, FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
   import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
@@ -70,6 +70,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     sectionsHolding,
     pathKey,
     sectionsAlong,
+    placesOf,
   } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
@@ -206,7 +207,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Check from '@lucide/svelte/icons/check';
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Funnel from '@lucide/svelte/icons/funnel';
   import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
   import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
@@ -244,14 +244,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { itemsOf, type MenuEntry, type MenuItem } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
   import RowSection from './base/RowSection.svelte';
-  import { focusFirstRow, rowKeys, ROWS_START_OPEN } from './base/rows.ts';
+  import { focusRowAt, rowKeys, rowPosition, ROWS_START_OPEN } from './base/rows.ts';
   import SearchField from './base/SearchField.svelte';
-  import {
-    focusSection,
-    openSections,
-    sectionOpen,
-    setSectionOpen,
-  } from './base/sections.svelte.ts';
+  import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
   import { paneFits, pixelsOf } from './base/split.ts';
   import PaneHead from './base/PaneHead.svelte';
   import TextField from './base/TextField.svelte';
@@ -950,8 +945,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // While a filter is in force and nothing is searched for, every row is
   // open: what the filter leaves is what is looked for.
+  // What the user opens and closes while the rows are narrowed, by a search
+  // or a filter, holds until what narrows them changes, and is not kept.
   let query = $state('');
   const searched = $derived(query.trim() !== '');
+  const narrowed = $derived(searched || filtersInForce(acting) > 0);
+  const narrowing = $derived(JSON.stringify([draftId, query.trim(), acting]));
+  const turnedMeanwhile = new SvelteMap<string, boolean>();
+  let narrowedBy = untrack(() => narrowing);
+  $effect.pre(() => {
+    if (narrowing === narrowedBy) {
+      return;
+    }
+    narrowedBy = narrowing;
+    untrack(() => {
+      turnedMeanwhile.clear();
+    });
+  });
+
+  function rowOpen(section: FormSection): boolean {
+    const key = sectionKey(section);
+    if (!narrowed) {
+      return sectionOpen(key, ROWS_START_OPEN);
+    }
+    return turnedMeanwhile.get(key) ?? (searched ? hitsIn(section) > 0 : true);
+  }
+
+  function setRowOpen(key: string, open: boolean): void {
+    if (narrowed) {
+      turnedMeanwhile.set(key, open);
+    } else {
+      setSectionOpen(key, open);
+    }
+  }
+
+  // Opens the rows at the end of a path and around it, to lead there: a
+  // search gives way, as what is led to may be no hit of it, and the rows
+  // stay open after a filter. They are drawn with the next change.
+  function openAlong(path: readonly GroupStep[]): void {
+    query = '';
+    for (const key of sectionsAlong(path).map(keyAt)) {
+      setSectionOpen(key, true);
+      if (narrowed) {
+        turnedMeanwhile.set(key, true);
+      }
+    }
+  }
   // Whether the field of the search is there: its button and its key bring
   // it, its button takes it away with the query.
   let searching = $state(false);
@@ -976,14 +1015,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     await openSearch();
   }
 
-  // How many fields have a problem, beside the title of the form: pressed,
-  // it shows them alone, as the filter for problems does.
+  // How much is open, beside the title of the form: the fields with a
+  // problem, and what concerns a group, as one that is missing whole.
+  // Pressed, it shows those fields alone, as the filter for problems does.
   const openCount = $derived.by(() => {
-    const count = (draft?.slots ?? []).filter((slot) => filterContext.hasProblem(slot)).length;
+    const fields = (draft?.slots ?? []).filter(filterContext.hasProblem).length;
+    const count = fields + (draft?.groupProblems.length ?? 0);
     return {
       text: i18n.t(count === 0 ? 'draft.form.complete' : 'draft.form.open', { count }),
       hint: i18n.t('draft.filter.problemsHint'),
       open: count > 0,
+      usable: fields > 0,
       pressed: filter.problems,
       onclick: () => {
         chooseFilter('problems');
@@ -1011,19 +1053,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     searched ? (sections ?? []).reduce((sum, section) => sum + hitsIn(section), 0) : undefined,
   );
 
-  // Whether a section shown is open, and whether every one is.
-  const opens = $derived(
-    everySection(sections ?? []).map((section) =>
-      sectionOpen(sectionKey(section), ROWS_START_OPEN),
-    ),
-  );
-  const anySectionOpen = $derived(opens.includes(true));
-  const everySectionOpen = $derived(!opens.includes(false));
+  // Whether a row is open that is seen: one within a closed row is not.
+  const anyRowOpen = $derived((sections ?? []).some(rowOpen));
 
   /** Opens or closes every section of the form. */
   function setEverySectionOpen(open: boolean): void {
     for (const section of everySection(sections ?? [])) {
-      setSectionOpen(sectionKey(section), open);
+      setRowOpen(sectionKey(section), open);
     }
   }
 
@@ -1071,9 +1107,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   // What adding offers in the group at the end of a path, the invoice itself
-  // for none: the menu at the heading of its section, the menu of a row of
-  // the outline for its section. It stands under the heading given, as the
-  // group is named already, by its heading or its row.
+  // for none: the menu of the row of its section. It stands under the heading
+  // given, as the group is named already, by its row.
   function additionsAt(path: readonly GroupStep[], heading: string): MenuEntry<Addition>[] {
     if (addable === undefined) {
       return [];
@@ -1140,8 +1175,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
-  // that go, the change that deletes it, and whether it was asked from the
-  // outline.
+  // that go, and the change that deletes it.
   let asked = $state<Question>();
 
   // The menu of the row of a section: what can be added there, as "Add"
@@ -1252,6 +1286,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       ],
       facts,
       key: WHOLE_DRAFT,
+      row: sectionKey(section),
       send: () => discardDraftGroup(sentFor, group),
     };
   }
@@ -1320,13 +1355,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | question that is closed                     |                                |
   // | nowhere, a field was deleted                | the field now at its place, or |
   // |                                             | the one before the end         |
-  // | nowhere, no field is left or an occurrence  | the part of the window that    |
-  // | was deleted                                 | takes it then                  |
+  // | nowhere, an occurrence was deleted          | the row now at its place, or   |
+  // |                                             | the last one                   |
+  // | nowhere, no field or row is left            | the part of the window that    |
+  // |                                             | takes it then                  |
   async function deleteAsked(confirmed: Question): Promise<void> {
     if (shown?.draft.id !== confirmed.draft) {
       return;
     }
     const place = fieldPosition(formPane, confirmed.key);
+    const row = confirmed.row === undefined ? -1 : rowPosition(formPane, confirmed.row);
     await change(confirmed.key, confirmed.send);
     await tick();
     const active = document.activeElement;
@@ -1338,7 +1376,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!nowhere) {
       return;
     }
-    if (!focusFieldAt(formPane, place)) {
+    if (!focusRowAt(formPane, row) && !focusFieldAt(formPane, place)) {
       focusWindowPart(formPane);
     }
   }
@@ -1352,13 +1390,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a term of the invoice itself              | the section of the invoice opened |
   // | stands in groups                          | each group on the way opened, not |
   // |                                           | the invoice beside them           |
+  // | in a row a search keeps closed            | the search emptied, then as above |
   // | no field of the draft                     | nothing: false                    |
   async function reveal(key: string): Promise<boolean> {
     const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
     if (path === undefined) {
       return false;
     }
-    openSections(sectionsAlong(path).map(keyAt));
+    openAlong(path);
     await tick();
     return focusMarkedField(formPane, key);
   }
@@ -1589,7 +1628,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         };
   }
 
-  // What a section holds, said beside its heading: its values and problems.
   $effect.pre(() => {
     status =
       draft === undefined
@@ -1724,7 +1762,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // heading the focus. Returns whether it is drawn: a filter may hide it.
   async function showSection(section: FormSection): Promise<boolean> {
     worksIn = section.path;
-    openSections(sectionsAlong(section.path).map(keyAt));
+    openAlong(section.path);
     await tick();
     return focusSection(formPane, keyAt(section.key));
   }
@@ -2356,6 +2394,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     });
   });
 
+  // The keys of the fields shown, in the order of the form, those in closed
+  // rows as well: the next field is found among them.
+  function fieldsInOrder(): string[] {
+    return (sections ?? []).flatMap(placesOf).map(keyOf);
+  }
+
+  // Opens the rows a field stands in, where it can take the focus, and draws
+  // it at once. A search stays: the user goes on typing and leads nowhere.
+  function drawField(key: string): void {
+    const slot = shownSlots.find((each) => keyOf(each) === key);
+    if (slot?.settable !== true) {
+      return;
+    }
+    for (const around of sectionsAlong(slot.path).map(keyAt)) {
+      setRowOpen(around, true);
+    }
+    flushSync();
+  }
+
   // Takes back what the field said of a text the user gave up: Escape, or
   // the old value typed again.
   function forgetRefusal(slot: DraftSlot): void {
@@ -2457,10 +2514,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
       problem={valueTone(slot)}
+      refused={shown?.problems.has(keyOf(slot)) === true}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
-        ? () => nextFieldOf(formPane, keyOf(slot))
+        ? () => nextFieldOf(formPane, fieldsInOrder(), keyOf(slot), drawField)
         : undefined}
     />
   {/key}
@@ -2551,8 +2609,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </Field>
 {/snippet}
 {#snippet rowOf(section: FormSection, depth: number)}
-  {@const brief = briefOf(section)}
+  {@const brief = briefOf(section, filterContext.hasProblem)}
   {@const count = brief.missing.length}
+  {@const wrong = brief.wrong.length}
   <RowSection
     key={sectionKey(section)}
     level={SECTION_LEVEL + depth}
@@ -2565,9 +2624,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     lacking={count}
     lackingSaid={i18n.t(count === 1 ? 'draft.row.missingOne' : 'draft.row.missing', { count })}
     missingSaid={(name: string) => i18n.t('draft.row.missingNamed', { name })}
+    {wrong}
+    wrongSaid={i18n.t(wrong === 1 ? 'app.problemsWrongOne' : 'app.problemsWrong', { count: wrong })}
     help={groupHelpOf(section)}
     current={section.key === addsToKey}
-    opened={searched ? hitsIn(section) > 0 : filtersInForce(acting) > 0 ? true : undefined}
+    open={rowOpen(section)}
+    ontoggle={(open: boolean) => {
+      setRowOpen(sectionKey(section), open);
+    }}
     found={findIn(sectionTitle(section), query)}
     menu={menuOf(section)}
     onenter={() => {
@@ -2689,6 +2753,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   void toggleSearch();
                 }}
               />
+              <Button
+                icon={anyRowOpen ? ListChevronsDownUp : ListChevronsUpDown}
+                label={i18n.t(anyRowOpen ? 'draft.sections.closeAll' : 'draft.sections.openAll')}
+                hint={i18n.t(anyRowOpen ? 'draft.sections.closeAll' : 'draft.sections.openAll')}
+                onclick={() => {
+                  setEverySectionOpen(!anyRowOpen);
+                }}
+              />
               <Menu
                 bind:this={filterMenu}
                 label={i18n.t('draft.filter.button')}
@@ -2698,28 +2770,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 badge={filtersInForce(acting)}
                 entries={filterEntries}
                 onchoose={chooseFilter}
-              />
-              <Menu
-                label={i18n.t('draft.form.more')}
-                icon={Ellipsis}
-                compact
-                entries={[
-                  {
-                    kind: 'item',
-                    id: true,
-                    label: i18n.t('draft.sections.openAll'),
-                    icon: ListChevronsUpDown,
-                    disabled: everySectionOpen,
-                  },
-                  {
-                    kind: 'item',
-                    id: false,
-                    label: i18n.t('draft.sections.closeAll'),
-                    icon: ListChevronsDownUp,
-                    disabled: !anySectionOpen,
-                  },
-                ]}
-                onchoose={setEverySectionOpen}
               />
             {/snippet}
             {#snippet below()}
@@ -2739,7 +2789,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                     onkeydown={(event: KeyboardEvent) => {
                       if (event.key === KEY.ArrowDown) {
                         event.preventDefault();
-                        focusFirstRow(formPane);
+                        focusRowAt(formPane, 0);
                       }
                     }}
                   />
@@ -2763,7 +2813,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           class="draft__form"
           bind:this={formPane}
           {@attach scrollArea('y')}
-          {@attach rowKeys(discardByKey)}
+          {@attach rowKeys({ setOpen: setRowOpen, ondelete: discardByKey })}
         >
           {#if wholeProblem !== undefined}
             <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>

@@ -12,11 +12,10 @@
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
 // | the tab "View"                             | the PDF and its side, the           |
-// |                                            | highlighter and the frame, then the |
-// |                                            | outline                             |
+// |                                            | highlighter and the frame           |
 // | a switch of the view, as its setting is    | pressed where the setting is on     |
 // | click on a switch of the view              | its action reported                 |
-// | a switch with a note, as the outline       | usable, pressed as its setting is,  |
+// | a switch with a note, as the PDF           | usable, pressed as its setting is,  |
 // | without room                               | its hint led by the note            |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |

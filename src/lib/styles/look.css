@@ -103,7 +103,6 @@
      pointer is in, a step darker than the ground of the window, and the grey
      frame of the one worked in, stronger than the border of a control. */
   --color-section-hover: #eceef2;
-  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 40%);
   /* What a raised surface throws on the ground: the colour of the top row in
      the light appearance; darker than every ground in the dark one, where
@@ -274,7 +273,6 @@
   --color-origin-user: #f0a6d8;
   --color-border: #3f4552;
   --color-section-hover: #2f343e;
-  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 60%);
   --color-shadow: rgb(0 0 0 / 50%);
   --color-focus: #8ab4f8;

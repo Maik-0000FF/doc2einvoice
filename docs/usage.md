@@ -110,8 +110,8 @@ filters hide, and how many of them have a problem.
 The form is made of rows, one for each section. A row opens and closes with a
 click; closed, it shows its main values and names what is missing. The three dots
 at its end add to the section or delete it. Above the rows stand the number of
-open fields, which shows them alone when pressed, the search, the filters, and a
-menu that opens or closes all rows. The search opens the rows that hold a hit.
+open fields, which shows them alone when pressed, the search, a button that opens
+or closes all rows, and the filters. The search opens the rows that hold a hit.
 
 ## Changing, adding and deleting
 

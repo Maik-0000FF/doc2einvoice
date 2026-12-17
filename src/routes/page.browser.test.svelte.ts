@@ -684,6 +684,50 @@ describe('the rows of the form', () => {
     }
   });
 
+  it('keep the button at their end within their height', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot =>
+      place(153, [{ ...step(25), index, id: index }], `Item ${String(index)}`);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [line(0), line(1)] },
+    });
+    await openDraft(false);
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-row-menu] button')];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      const row = button.closest('.control-row-head')?.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      expect(box.top).toBeGreaterThan(row?.top ?? 0);
+      expect(box.bottom).toBeLessThan(row?.bottom ?? 0);
+    }
+  });
+
+  // Only the protocol of Chromium lets a test force the colours.
+  it.runIf(server.browser === 'chromium')(
+    'show the focus of the keyboard where the system sets the colours',
+    async () => {
+      const forced = (value: string): Promise<unknown> =>
+        cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value }] });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+      await openDraft(false);
+      try {
+        await forced('active');
+        expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
+        rows()[0]?.focus();
+        await userEvent.keyboard('{ArrowDown}');
+        const line = (at: number): string => {
+          const head = rows()[at]?.closest('.control-row-head');
+          return head === null || head === undefined ? '' : getComputedStyle(head).outlineStyle;
+        };
+        expect([line(0), line(1)]).toEqual(['none', 'solid']);
+      } finally {
+        await forced('none');
+      }
+    },
+  );
+
   it('are gone through by the keys, into a field and back to its row', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });

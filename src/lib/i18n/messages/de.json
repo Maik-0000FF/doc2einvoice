@@ -550,7 +550,6 @@
   "settings.notificationSeconds": "{count} Sekunden",
   "settings.notificationStays": "Bis zum Schließen",
   "draft.form.title": "Rechnung",
-  "draft.form.more": "Weitere Aktionen",
   "draft.form.open": "{count} offen",
   "draft.form.complete": "Vollständig",
   "draft.section.invoice": "Allgemeines",

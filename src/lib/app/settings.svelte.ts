@@ -21,8 +21,7 @@ export const DEFAULT_SETTINGS = defaults as Settings;
 
 /**
  * The whole of a width in the thousandths a share of it is kept in, as the
- * core counts it: the share of the PDF beside the form, and that of the
- * outline in the draft.
+ * core counts it: the share of the PDF beside the form.
  */
 export const SHARE_WHOLE: number = ranges.shareWhole;
 

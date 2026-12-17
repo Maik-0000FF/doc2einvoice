@@ -850,6 +850,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint={hint ?? name ?? label}
       {badge}
       {color}
+      {size}
       {on}
       {disabled}
       menu={{ id: menuId, open }}

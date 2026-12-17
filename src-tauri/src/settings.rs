@@ -123,8 +123,7 @@ pub enum MarkColor {
     Orange,
 }
 
-/// The side a pane of the draft stands at: the PDF beside the form, the
-/// outline at an edge of the window.
+/// The side the PDF stands at beside the form.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

@@ -597,7 +597,7 @@ function furtherName(group: FurtherOffer, names: AdditionNames): string {
 /**
  * The entries of the menu that adds to a section, under a heading: the name
  * of the section, or what the entries do where the section is named
- * already, as by its row in the outline.
+ * already, as by its row in the form.
  *
  * | Offer                              | Entries                                         |
  * | ---------------------------------- | ----------------------------------------------- |

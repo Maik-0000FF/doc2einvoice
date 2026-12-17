@@ -349,6 +349,22 @@
   }
 }
 
+/* The line of the focus inside a row is a shadow, which the system takes away
+   with the colours: there it is an outline, inside as well. */
+@media (forced-colors: active) {
+  [data-control='item']:is(:focus-visible, :has(:focus-visible), [data-at-hand]),
+  [data-control='page']:focus-visible,
+  [data-control='on-rail']:focus-visible,
+  [data-control='row']:has([data-control='bare']:focus-visible),
+  :where(:root[data-keyboard]) [data-control='item']:is(:focus, :has(:focus)),
+  :where(:root[data-keyboard]) [data-control='page']:focus,
+  :where(:root[data-keyboard]) [data-control='on-rail']:focus,
+  :where(:root[data-keyboard]) [data-control='row']:has([data-control='bare']:focus) {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+}
+
 /* A slider is dragged along its track. */
 [data-control='slider'] {
   cursor: ew-resize;
@@ -362,13 +378,13 @@
   opacity: var(--disabled-opacity);
 }
 
-/* A section the user can work in (Section.svelte, `data-section="enterable"`)
+/* A section the user can work in (RowSection.svelte, `data-section="enterable"`)
    is no control, but shows under the pointer that it can be chosen: on a
    quiet grey ground, the innermost such section alone. The ground reaches
    beyond its edge as a shadow of the same colour, so that nothing moves. */
 [data-section='enterable']:hover:not(:has([data-section='enterable']:hover)) {
   background: var(--color-section-hover);
-  box-shadow: 0 0 0 var(--section-current-reach) var(--color-section-hover);
+  box-shadow: 0 0 0 var(--row-section-reach) var(--color-section-hover);
 }
 
 /* Running goes before disabled: the control stays as it is, busy. */
