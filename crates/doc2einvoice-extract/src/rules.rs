@@ -1019,7 +1019,11 @@ fn entry(rule: &Rule, span: &Span, read: &Read) -> Option<Entry> {
                     .into_iter()
                     .collect(),
             )
-            .found_at(Some(span.location(read.skipped, read.used)?)),
+            .found_at(Some(span.location_without(
+                read.skipped,
+                read.used,
+                read.left_out,
+            )?)),
     )
 }
 
@@ -1089,11 +1093,19 @@ mod tests {
         let mut words = Vec::new();
         let mut at = left;
         for text in texts {
-            let right = text.chars().fold(at, |end, _| end + CHARACTER);
+            let ends: Vec<f64> = text
+                .chars()
+                .scan(at, |end, _| {
+                    *end += CHARACTER;
+                    Some(*end)
+                })
+                .collect();
+            let right = ends.last().copied().unwrap_or(at);
             words.push(Word {
                 text: (*text).to_owned(),
                 left: at,
                 right,
+                ends,
                 baseline,
                 font_size: FONT,
                 extent: None,
@@ -1964,6 +1976,29 @@ mod tests {
         };
         assert!(place(bt::SELLER_COUNTRY_CODE).is_some());
         assert_eq!(place(bt::SELLER_COUNTRY_CODE), place(bt::SELLER_POST_CODE));
+    }
+
+    #[test]
+    fn the_place_of_a_value_ends_where_the_value_does() {
+        let width = |text: &str| text.chars().fold(0.0, |end, _| end + CHARACTER);
+        for (printed, value) in [
+            ("29.10.2015", "29.10.2015"),
+            ("29.10.2015.", "29.10.2015"),
+            ("29.10.2015,", "29.10.2015"),
+        ] {
+            let sentence = ["Bitte", "überweisen", "Sie", "bis", "zum", printed];
+            let found = draft(&[page(vec![block(50.0, 100.0, &sentence)])]);
+            let entry = found.values_of(bt::PAYMENT_DUE_DATE).next();
+            assert_eq!(
+                entry.map(|entry| entry.text.as_str()),
+                Some("2015-10-29"),
+                "{printed}"
+            );
+            let marked = entry
+                .and_then(|entry| entry.location)
+                .map(|at| at.right - at.left);
+            assert_eq!(marked, Some(width(value)), "{printed}");
+        }
     }
 
     #[test]

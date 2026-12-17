@@ -165,6 +165,7 @@ mod tests {
             text: text.to_owned(),
             left,
             right,
+            ends: Vec::new(),
             baseline,
             font_size: SIZE,
             extent: None,

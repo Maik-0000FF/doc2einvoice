@@ -56,6 +56,8 @@ pub struct Figure {
     /// Its first word in the row, and how many it spans.
     pub first: usize,
     pub count: usize,
+    /// The characters at the end of its last word that do not belong to it.
+    pub left_out: usize,
     /// Whether it carries the sign of a rate.
     pub marked: bool,
     /// Whether it can be a monetary amount.
@@ -124,6 +126,7 @@ fn figures_read(words: &[&Word], open: Option<Reading>) -> Vec<Figure> {
                 text: read.text,
                 first: at,
                 count,
+                left_out: read.left_out,
                 marked,
                 monetary: !marked && monetary.is_some(),
             });
@@ -135,6 +138,7 @@ fn figures_read(words: &[&Word], open: Option<Reading>) -> Vec<Figure> {
                 text,
                 first: at,
                 count,
+                left_out: values::trailing(texts[at]),
                 marked: false,
             });
         }
@@ -149,7 +153,7 @@ pub fn part(row: &Row, figure: &Figure) -> Part {
         text: figure.text.clone(),
         location: row
             .span(figure.first, figure.count)
-            .and_then(|span| span.location(0, figure.count)),
+            .and_then(|span| span.location_without(0, figure.count, figure.left_out)),
         value: figure.value,
         origin: Origin::Rule,
     }
@@ -309,6 +313,7 @@ pub mod printed {
                     text: (*text).to_owned(),
                     left: at,
                     right,
+                    ends: Vec::new(),
                     baseline,
                     font_size: FONT,
                     extent: None,

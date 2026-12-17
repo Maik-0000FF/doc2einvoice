@@ -1418,6 +1418,21 @@ describe('the menu of an origin in the status bar', () => {
     return origin;
   }
 
+  it('shows the icon of an origin as thin and as large as the one beside the field', async () => {
+    const button = await openOrigin();
+    const drawn = (icon: Element | null | undefined): unknown[] => {
+      const line = icon?.firstElementChild;
+      if (icon === null || icon === undefined || line === null || line === undefined) {
+        throw new Error('no icon');
+      }
+      const { width, height } = icon.getBoundingClientRect();
+      return [width, height, getComputedStyle(line).strokeWidth, getComputedStyle(icon).color];
+    };
+    expect(drawn(button.querySelector('.app-icon'))).toEqual(
+      drawn(document.querySelector('.draft__form .origin-mark .app-icon')),
+    );
+  });
+
   /** The value of the field that holds the focus, where a field does. */
   const focusedValue = (): string | undefined => {
     const field = document.activeElement;
