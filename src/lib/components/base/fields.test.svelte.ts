@@ -107,6 +107,17 @@ describe('focusFieldAt', () => {
   });
 });
 
+/** Where the focus goes on to from a field, the fields drawn being all there are. */
+function nextOf(mark: string, within: Element | undefined): () => boolean {
+  const marks = [...(within?.querySelectorAll<HTMLElement>('[data-field]') ?? [])];
+  return nextFieldOf(
+    within,
+    marks.map((each) => each.dataset['field'] ?? ''),
+    mark,
+    () => undefined,
+  );
+}
+
 // The table of nextFieldOf (fields.ts), row by row.
 describe('nextFieldOf', () => {
   const remove = (mark: string): void => {
@@ -114,12 +125,12 @@ describe('nextFieldOf', () => {
   };
 
   it('moves to the field after the one named', () => {
-    expect(nextFieldOf(pane, '1')()).toBe(true);
+    expect(nextOf('1', pane)()).toBe(true);
     expect(focused()).toBe('27 4.0');
   });
 
   it('passes over a field named after it that went or is disabled', () => {
-    const moveOn = nextFieldOf(pane, '1');
+    const moveOn = nextOf('1', pane);
     remove('27 4.0');
     expect(moveOn()).toBe(true);
     expect(focused()).toBe('153 25.1');
@@ -130,20 +141,33 @@ describe('nextFieldOf', () => {
       disabled.disabled = true;
     }
     field('10');
-    expect(nextFieldOf(pane, '153 25.1')()).toBe(true);
+    expect(nextOf('153 25.1', pane)()).toBe(true);
     expect(focused()).toBe('10');
   });
 
+  it('has a field drawn that is not, and passes over one that stays undrawn', () => {
+    const asked: string[] = [];
+    const moveOn = nextFieldOf(pane, ['1', 'gone', 'closed', '153 25.1'], '1', (mark) => {
+      asked.push(mark);
+      if (mark === 'closed') {
+        field(mark);
+      }
+    });
+    expect(moveOn()).toBe(true);
+    expect(focused()).toBe('closed');
+    expect(asked).toEqual(['gone', 'closed']);
+  });
+
   it('moves nowhere from the last field, nor where none named is left', () => {
-    expect(nextFieldOf(pane, '153 25.1')()).toBe(false);
-    const moveOn = nextFieldOf(pane, '27 4.0');
+    expect(nextOf('153 25.1', pane)()).toBe(false);
+    const moveOn = nextOf('27 4.0', pane);
     remove('153 25.1');
     expect(moveOn()).toBe(false);
   });
 
   it('moves nowhere from a field not in the form', () => {
-    expect(nextFieldOf(pane, '9')()).toBe(false);
-    expect(nextFieldOf(undefined, '1')()).toBe(false);
+    expect(nextOf('9', pane)()).toBe(false);
+    expect(nextOf('1', undefined)()).toBe(false);
   });
 });
 
@@ -200,12 +224,12 @@ describe('a field with a control before its value', () => {
   it('is moved to by its value, and passed over where its value is disabled', () => {
     const { choice, value } = schemed('49');
     field('50');
-    expect(nextFieldOf(pane, '153 25.1')()).toBe(true);
+    expect(nextOf('153 25.1', pane)()).toBe(true);
     expect(document.activeElement).toBe(value);
 
     value.disabled = true;
     choice.disabled = false;
-    expect(nextFieldOf(pane, '153 25.1')()).toBe(true);
+    expect(nextOf('153 25.1', pane)()).toBe(true);
     expect(focused()).toBe('50');
   });
 });

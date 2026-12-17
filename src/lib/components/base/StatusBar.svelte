@@ -16,7 +16,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | --------- | -------------------------------------------------- |
   // | neutral   | on the ground of the toolbars                      |
   // | success   | a green ground, its line and letters green         |
-  // | warning   | a yellow ground, its line and letters in that ink  |
+  // | warning   | the yellow ground and line of a missing value, as  |
+  // |           | at its row and its field, letters in that ink      |
   // | danger    | a red ground, its line and letters red             |
   import type { Snippet } from 'svelte';
 
@@ -71,8 +72,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .status-bar--warning {
-    --status-bar-ground: var(--color-warning-ground);
-    --status-bar-line: var(--color-warning);
+    --status-bar-ground: var(--color-missing-ground);
+    --status-bar-line: var(--color-missing-edge);
     --status-bar-ink: var(--color-warning);
   }
 

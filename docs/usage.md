@@ -42,7 +42,7 @@ ribbon with two tabs:
 | Invoice | Draft      | **Add**: a field or a group for the draft                           |
 | View    | PDF        | show or hide the PDF, and show it on the right instead              |
 | View    | Marks      | the highlighter and the frame that mark values on the PDF           |
-| View    | Form       | show or hide the outline, the origins and the differences           |
+| View    | Form       | show or hide the origins and the differences                        |
 | View    | Display    | the size of the whole program, and a fixed-width font in the fields |
 | View    | Appearance | switch between light and dark                                       |
 
@@ -105,9 +105,14 @@ does not become an invoice.
 
 The fields can be filtered: by the page their value stands on, to those with a
 problem, and to those that were changed. The form says how many fields the
-filters hide, and how many of them have a problem. The filter for problems has a
-button of its own, beside the one that closes and opens all sections. Both
-stand above the form and above the outline, and act in both.
+filters hide, and how many of them have a problem.
+
+The form is made of rows, one for each section. A row opens and closes with a
+click, and the rows within it with it; closed, it shows its main values and names
+what is missing. The three dots at its end add to the section or delete it. Above
+the rows stand the number of open fields, which shows them alone when pressed,
+the search, a button that opens or closes all rows, and the filters. The search
+opens the rows that hold a hit.
 
 ## Changing, adding and deleting
 
@@ -194,6 +199,8 @@ Ctrl stands for Command on macOS.
 | Ctrl+B             | show or hide the PDF                                        |
 | Insert             | open **Add**                                                |
 | Ctrl+Shift+L       | open the filters of the form                                |
+| Ctrl+F             | search the form                                             |
+| Arrows, Enter      | in the rows of the form: from row to row, into the fields   |
 | Ctrl+,             | open the settings                                           |
 | Ctrl+Z             | undo the last change of the draft                           |
 | Ctrl+Y             | redo it; Ctrl+Shift+Z as well                               |
@@ -214,7 +221,7 @@ the key and what the button does, or why it cannot be used just then.
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
 | Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                        |
-| Workspace  | where the PDF and the outline stand beside the form, and what the form shows                                                                                 |
+| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                |
 
 ## What is checked
 

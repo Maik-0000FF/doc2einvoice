@@ -49,7 +49,6 @@ const ALL_READY: AppActionStates = {
   pdfRight: READY,
   markFill: READY,
   markFrame: READY,
-  outline: READY,
   origins: READY,
   differences: READY,
   zoomOut: READY,
@@ -179,8 +178,6 @@ describe('the switches of the view', () => {
   const right = { ...DEFAULT_SETTINGS, pdfSide: 'right' } as const;
   const marked = { ...DEFAULT_SETTINGS, markFillShown: true, markFrameShown: false };
   const framed = { ...DEFAULT_SETTINGS, markFillShown: false, markFrameShown: true };
-  const outlined = { ...DEFAULT_SETTINGS, outlineShown: true };
-  const plain = { ...DEFAULT_SETTINGS, outlineShown: false };
   const told = { ...DEFAULT_SETTINGS, originsShown: true, differencesShown: true };
   const fixed = { ...DEFAULT_SETTINGS, fixedWidth: true };
   const quiet = { ...DEFAULT_SETTINGS, originsShown: false, differencesShown: false };
@@ -192,8 +189,6 @@ describe('the switches of the view', () => {
     ['markFill', framed, false, { markFillShown: true }],
     ['markFrame', framed, true, { markFrameShown: false }],
     ['markFrame', marked, false, { markFrameShown: true }],
-    ['outline', outlined, true, { outlineShown: false }],
-    ['outline', plain, false, { outlineShown: true }],
     ['origins', told, true, { originsShown: false }],
     ['origins', quiet, false, { originsShown: true }],
     ['differences', told, true, { differencesShown: false }],
@@ -210,13 +205,12 @@ describe('the switches of the view', () => {
       'pdfRight',
       'markFill',
       'markFrame',
-      'outline',
       'origins',
       'differences',
       'fixedWidth',
     ];
     for (const action of switches) {
-      for (const shown of [left, right, marked, framed, outlined, plain, told, quiet, fixed]) {
+      for (const shown of [left, right, marked, framed, told, quiet, fixed]) {
         const pressed = { ...shown, ...viewSwitchChange(action, shown) };
         expect(viewSwitchOn(action, pressed), action).toBe(!viewSwitchOn(action, shown));
         for (const other of switches.filter((each) => each !== action)) {

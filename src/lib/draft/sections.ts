@@ -32,6 +32,11 @@ export interface FormSection {
   readonly problems: number;
 }
 
+/** Every place of a section in the order of the form: its own, then those of the sections in it. */
+export function placesOf(section: FormSection): DraftSlot[] {
+  return [...section.slots, ...section.sections.flatMap(placesOf)];
+}
+
 /** The key of the root, the invoice itself. */
 const ROOT_KEY = 'invoice';
 /** What stands between the steps of a key. */
@@ -75,22 +80,6 @@ export function sectionPlace(
     .slice(0, -1)
     .flatMap((step, at) => (step.index === null ? [] : [section(path.slice(0, at + 1))]));
   return [section(path), ...around.reverse()].join(PLACE_SEPARATOR);
-}
-
-/**
- * Whether the section with one key stands within the section with another,
- * at any depth. The invoice itself holds no section: its groups stand beside
- * it.
- *
- * | Inner                | Outer             | Stands within |
- * | -------------------- | ----------------- | ------------- |
- * | `invoice/BG-4/BG-5`  | `invoice/BG-4`    | yes           |
- * | `invoice/BG-25#1`    | `invoice/BG-25#1` | no: itself    |
- * | `invoice/BG-25#10`   | `invoice/BG-25#1` | no: another   |
- * | `invoice/BG-4`       | `invoice`         | no            |
- */
-export function standsWithin(inner: string, outer: string): boolean {
-  return outer !== ROOT_KEY && inner.startsWith(`${outer}${STEP_SEPARATOR}`);
 }
 
 /**

@@ -49,7 +49,6 @@ const STATES: AppActionStates = {
   pdfRight: { available: false, running: false },
   markFill: { available: false, running: false },
   markFrame: { available: false, running: false },
-  outline: { available: false, running: false },
   origins: { available: false, running: false },
   differences: { available: false, running: false },
   zoomOut: READY,

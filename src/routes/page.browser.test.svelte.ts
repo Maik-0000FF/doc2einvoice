@@ -57,6 +57,7 @@ import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -310,9 +311,20 @@ async function press(text: string): Promise<void> {
 }
 
 /** Opens the next draft the core holds ready, as Ctrl+O does. */
-async function openDraft(): Promise<void> {
+async function openDraft(unfolded = true): Promise<void> {
   await userEvent.keyboard('{Control>}o{/Control}');
   await settled();
+  // The rows of the form start closed; most tests look at the fields.
+  while (unfolded) {
+    const closed = document.querySelector<HTMLElement>(
+      '[role="tabpanel"]:not([inert]) [data-row][aria-expanded="false"]',
+    );
+    if (closed === null) {
+      return;
+    }
+    closed.click();
+    await settled();
+  }
 }
 
 /** Opens the next check the core holds ready, as Ctrl+Shift+O does. */
@@ -634,29 +646,137 @@ describe('the window as it starts', () => {
   });
 });
 
-describe('the legend of the asterisk of a required field', () => {
-  it('stands at the end of the row above the form, on one line, the row as high as the others', async () => {
-    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
-    const required: DraftSlot = { ...SLOT, requirement: 'required' };
+describe('the rows of the form', () => {
+  const step = (group: number): GroupStep => ({
+    group,
+    groupIdentifier: `BG-${String(group)}`,
+    index: null,
+    id: null,
+  });
+  const place = (number: number, path: GroupStep[], text: string): DraftSlot => ({
+    ...SLOT,
+    number,
+    term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+    path,
+    entries:
+      text === ''
+        ? []
+        : [{ number, term: null, within: [], text, scheme: null, origin: 'rule', location: null }],
+    ...(text === '' ? { problems: ['missing' as const], requirement: 'required' as const } : {}),
+  });
+  const SLOTS = [
+    place(1, [], 'RE-1'),
+    place(27, [step(4)], 'Muster GmbH'),
+    place(37, [step(4), step(5)], 'Berlin'),
+    place(44, [step(7)], ''),
+  ];
+  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-row]')];
+
+  it('close up to each other, as high as each other, each within the one before it', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+    await openDraft(false);
+    const boxes = rows().map((row) => row.getBoundingClientRect());
+    expect(boxes).toHaveLength(3);
+    for (const [at, box] of boxes.slice(1).entries()) {
+      expect(Math.abs(box.top - (boxes[at]?.bottom ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+      expect(Math.abs(box.height - (boxes[0]?.height ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+    }
+  });
+
+  it('keep the button at their end within their height', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot =>
+      place(153, [{ ...step(25), index, id: index }], `Item ${String(index)}`);
     toOpen.push({
       kind: 'drafted',
-      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [line(0), line(1)] },
     });
-    await openDraft();
-    const row = document.querySelector<HTMLElement>('.draft__filters');
-    const legend = row?.querySelector<HTMLElement>('.draft__legend');
-    const outline = document.querySelector<HTMLElement>('.outline-head');
-    if (row === null || legend === undefined || legend === null || outline === null) {
-      throw new Error('no legend in the row of the filters');
+    await openDraft(false);
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-row-menu] button')];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      const row = button.closest('.control-row-head')?.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      expect(box.top).toBeGreaterThan(row?.top ?? 0);
+      expect(box.bottom).toBeLessThan(row?.bottom ?? 0);
     }
+  });
 
-    const inset = parseFloat(getComputedStyle(row).paddingRight);
-    const end = row.getBoundingClientRect().right - inset;
-    expect(Math.abs(legend.getBoundingClientRect().right - end)).toBeLessThanOrEqual(SUBPIXEL);
-    expect(legend.scrollHeight).toBeLessThanOrEqual(legend.clientHeight + SUBPIXEL);
-    expect(
-      Math.abs(row.getBoundingClientRect().height - outline.getBoundingClientRect().height),
-    ).toBeLessThanOrEqual(SUBPIXEL);
+  // Only the protocol of Chromium lets a test force the colours.
+  it.runIf(server.browser === 'chromium')(
+    'show the focus of the keyboard where the system sets the colours',
+    async () => {
+      const forced = (value: string): Promise<unknown> =>
+        cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value }] });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+      await openDraft(false);
+      try {
+        await forced('active');
+        expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
+        rows()[0]?.focus();
+        await userEvent.keyboard('{ArrowDown}');
+        const line = (at: number): string => {
+          const head = rows()[at]?.closest('.control-row-head');
+          return head === null || head === undefined ? '' : getComputedStyle(head).outlineStyle;
+        };
+        expect([line(0), line(1)]).toEqual(['none', 'solid']);
+      } finally {
+        await forced('none');
+      }
+    },
+  );
+
+  it('are gone through by the keys, into a field and back to its row', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+    await openDraft(false);
+    const [invoice, seller] = rows();
+    invoice?.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(seller);
+    await userEvent.keyboard('{ArrowRight}');
+    await settled();
+    expect(seller?.getAttribute('aria-expanded')).toBe('true');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.activeElement instanceof HTMLInputElement).toBe(true);
+    await userEvent.keyboard('X{Escape}');
+    // What was typed is given up first; the focus stays in the field.
+    expect(document.activeElement instanceof HTMLInputElement).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(seller);
+    await userEvent.keyboard('{ArrowLeft}');
+    await settled();
+    expect(seller?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('name a missing value, and cut the values short before it in little room', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: {
+        ...draftOf(1, 'first.pdf', false),
+        slots: [
+          place(27, [step(4)], 'A name that goes on and on '.repeat(9)),
+          place(31, [step(4)], ''),
+        ],
+      },
+    });
+    await openDraft(false);
+    const values = found('.row-section__values');
+    const missing = found('.row-section__missing');
+    const row = missing.closest('.control-row')?.getBoundingClientRect();
+    expect(values.scrollWidth).toBeGreaterThan(values.clientWidth);
+    expect(missing.getBoundingClientRect().right).toBeLessThanOrEqual(row?.right ?? 0);
+    expect(missing.getBoundingClientRect().width).toBeGreaterThan(40);
+    // A heading is bold by itself: what the row says beside its name is not.
+    const regular = getComputedStyle(document.body).fontWeight;
+    expect([values, missing].map((each) => getComputedStyle(each).fontWeight)).toEqual([
+      regular,
+      regular,
+    ]);
   });
 });
 
@@ -894,40 +1014,33 @@ describe('the search of the menu "Add"', () => {
   });
 });
 
-describe('the row above the form', () => {
-  it('keeps its buttons and its height where the form is narrow, its texts giving way', async () => {
-    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
-    const required: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+describe('the title row of the form', () => {
+  it('shows what is open alone as its count is pressed, and says how many that are', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const missing: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
     toOpen.push({
       kind: 'drafted',
-      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [missing, { ...SLOT, number: 2 }] },
     });
     await openDraft();
-    const problems = `button[aria-label="${i18n.t('draft.filter.problems')}"]`;
-    await userEvent.click(page.elementLocator(found(problems)));
+    const fields = (): number => document.querySelectorAll('.draft__form .field').length;
+    expect(fields()).toBe(2);
+    await userEvent.click(page.elementLocator(found('.control-pane-count')));
     await settled();
-    const row = found('.draft__filters');
-    const tools = found('.draft__tools');
-    const legend = found('.draft__legend');
-    const shown = found('.draft__shown');
-    const cut = (text: HTMLElement): boolean => text.scrollWidth > text.clientWidth;
-    const height = row.getBoundingClientRect().height;
-    const width = tools.getBoundingClientRect().width;
-    const seen = (): boolean => {
-      const text = found('.draft__legend > *').getBoundingClientRect();
-      return text.top < legend.getBoundingClientRect().bottom - SUBPIXEL;
-    };
-    expect([cut(shown), seen()]).toEqual([false, true]);
+    expect(fields()).toBe(1);
+    expect(found('.draft__shown').textContent).toContain(
+      i18n.t('draft.filter.shown', { shown: 1, all: 2 }),
+    );
+  });
 
-    // Without the room for the legend, it goes whole; the number of the
-    // fields is cut only after that, and the buttons stay.
-    const spare = legend.clientWidth;
-    row.style.width = `${String(row.getBoundingClientRect().width - spare + 1)}px`;
-    expect([cut(shown), seen()]).toEqual([false, false]);
-    row.style.width = `${String(width * 2)}px`;
-    expect(cut(shown)).toBe(true);
-    expect(Math.abs(tools.getBoundingClientRect().width - width)).toBeLessThanOrEqual(SUBPIXEL);
-    expect(Math.abs(row.getBoundingClientRect().height - height)).toBeLessThanOrEqual(SUBPIXEL);
+  it('brings the search by its key, the focus in it, and the arrow down leads to the rows', async () => {
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    expect(document.activeElement?.closest('.draft__search')).not.toBeNull();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement?.hasAttribute('data-row')).toBe(true);
   });
 });
 
@@ -1310,7 +1423,7 @@ describe('the heads of the columns of a draft', () => {
     const gutter = Number.parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue('--split-gutter'),
     );
-    expect(panes).toHaveLength(3);
+    expect(panes).toHaveLength(2);
     const edges = [
       (panes[0]?.left ?? 0) - (desk?.left ?? 0),
       ...panes.slice(1).map((pane, at) => pane.left - (panes[at]?.right ?? 0)),
@@ -1328,7 +1441,7 @@ describe('the heads of the columns of a draft', () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
-    const heads = ['.outline-head', '.pdf-view__head', '.draft__filters'].map((selector) => {
+    const heads = ['.pdf-view__head', '.pane-title'].map((selector) => {
       const head = document.querySelector<HTMLElement>(selector);
       if (head === null) {
         throw new Error(`no ${selector}`);
@@ -1340,52 +1453,6 @@ describe('the heads of the columns of a draft', () => {
       expect(Math.abs(each.height - (first?.height ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
       expect(Math.abs(each.top - (first?.top ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
     }
-  });
-});
-
-describe('the width of the outline', () => {
-  /** The width a column of the draft is drawn at. */
-  const widthOf = (selector: string): number =>
-    document.querySelector(selector)?.getBoundingClientRect().width ?? Number.NaN;
-  /**
-   * Moves the line of the outline by keys, one step each. It is found by its
-   * place, the one line in the frame of the draft, as its name follows the
-   * language of the browser.
-   */
-  async function widen(steps: number): Promise<void> {
-    const line = document.querySelector<HTMLElement>('.draft__frame > [role="separator"]');
-    if (line === null) {
-      throw new Error('no line of the outline');
-    }
-    line.focus();
-    for (let step = 0; step < steps; step += 1) {
-      await userEvent.keyboard('{ArrowRight}');
-    }
-    await settled();
-  }
-  /** Steps enough to bring the PDF down to its least width. */
-  const MANY_STEPS = 12;
-
-  it('takes the width from the PDF, and the form keeps its own', async () => {
-    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
-    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
-    await openDraft();
-    const form = widthOf('.draft__form-column');
-    const pdf = widthOf('.draft__pdf');
-
-    await widen(1);
-    expect(Math.abs(widthOf('.draft__form-column') - form)).toBeLessThanOrEqual(SUBPIXEL);
-    expect(widthOf('.draft__pdf')).toBeLessThan(pdf);
-  });
-
-  it('takes it from the form once the PDF is at its least width', async () => {
-    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
-    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
-    await openDraft();
-    const form = widthOf('.draft__form-column');
-
-    await widen(MANY_STEPS);
-    expect(widthOf('.draft__form-column')).toBeLessThan(form);
   });
 });
 
@@ -1590,7 +1657,20 @@ describe('a field whose value is missing or wrong', () => {
     expect(below?.getBoundingClientRect().height).toBe(room);
     expect(asteriskColor(field)).toBe(colorOf('--color-warning'));
     expect(field.getAttribute('aria-invalid')).toBe('true');
-    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-missing-edge'));
+  });
+
+  it('frames the field typed in by the accent on its border, with no ring around it', async () => {
+    const { field } = await drawn({ ...SLOT, problems: ['missing'], requirement: 'required' });
+    const before = field.getBoundingClientRect();
+    await userEvent.click(page.elementLocator(field));
+    const style = getComputedStyle(field);
+    expect([style.borderTopColor, style.outlineColor]).toEqual([
+      colorOf('--color-accent'),
+      colorOf('--color-accent'),
+    ]);
+    expect([style.outlineWidth, style.outlineOffset]).toEqual(['2px', '-2px']);
+    expect(field.getBoundingClientRect().height).toBe(before.height);
   });
 
   it('draws the asterisk as the name once the value demanded is there', async () => {

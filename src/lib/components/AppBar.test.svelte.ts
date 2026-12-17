@@ -12,11 +12,10 @@
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
 // | the tab "View"                             | the PDF and its side, the           |
-// |                                            | highlighter and the frame, then the |
-// |                                            | outline                             |
+// |                                            | highlighter and the frame           |
 // | a switch of the view, as its setting is    | pressed where the setting is on     |
 // | click on a switch of the view              | its action reported                 |
-// | a switch with a note, as the outline       | usable, pressed as its setting is,  |
+// | a switch with a note, as the PDF           | usable, pressed as its setting is,  |
 // | without room                               | its hint led by the note            |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
@@ -55,7 +54,6 @@ const STATES: AppActionStates = {
   pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
   markFrame: { available: false, running: false, pressed: true },
-  outline: { available: false, running: false, pressed: true },
   origins: { available: false, running: false, pressed: true },
   differences: { available: false, running: false, pressed: true },
   zoomOut: READY,
@@ -399,14 +397,14 @@ describe('AppBar', () => {
   it('keeps a switch with a note usable, and leads its hint with the note', () => {
     draw({
       ...STATES,
-      outline: { available: true, running: false, pressed: true, note: 'app.outlineNoRoom' },
+      togglePdf: { available: true, running: false, pressed: true, note: 'app.pdfNoRoom' },
     });
     tab('View')?.click();
     flushSync();
-    const outline = ribbonButtons().find((button) => button.textContent.trim() === 'Outline');
-    expect(outline?.disabled).toBe(false);
-    expect(outline?.getAttribute('aria-pressed')).toBe('true');
-    expect(cardOf('Outline')?.text).toBe(say('app.outlineNoRoom'));
+    const pdf = ribbonButtons().find((button) => button.textContent.trim() === 'PDF');
+    expect(pdf?.disabled).toBe(false);
+    expect(pdf?.getAttribute('aria-pressed')).toBe('true');
+    expect(cardOf('PDF')?.text).toBe(say('app.pdfNoRoom'));
   });
 
   it('shows the switches of the view as their settings are, and reports them', () => {
@@ -418,7 +416,6 @@ describe('AppBar', () => {
       pdfRight: off,
       markFill: on,
       markFrame: off,
-      outline: on,
       origins: off,
       differences: on,
     });
@@ -430,7 +427,6 @@ describe('AppBar', () => {
       'PDF on the right',
       'Highlighter',
       'Frame',
-      'Outline',
       'Origins',
       'Differences',
       'Fixed width',
@@ -440,7 +436,6 @@ describe('AppBar', () => {
       'false',
       'true',
       'false',
-      'true',
       'false',
       'true',
       'false',
@@ -452,7 +447,6 @@ describe('AppBar', () => {
       'pdfRight',
       'markFill',
       'markFrame',
-      'outline',
       'origins',
       'differences',
       'fixedWidth',

@@ -45,8 +45,8 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
 
 /**
  * The colours of where a value came from (OriginMark.svelte). They stand as
- * text and icon on every ground a field and the status bar have, the ground
- * of a section the pointer is in and of a row chosen among them.
+ * text and icon on every ground a field and the status bar have, those of a
+ * row under the pointer, of one chosen and of a missing value among them.
  */
 const ORIGINS = [
   '--color-origin-read',
@@ -56,17 +56,17 @@ const ORIGINS = [
 ];
 const ORIGIN_GROUNDS = [
   ...GROUNDS,
-  '--color-section-hover',
   '--color-hover',
   '--color-accent-soft',
+  '--color-missing-ground',
 ];
 
 /**
- * The tones the status bar takes, whose ground is a share of their colour
+ * The tones of the status bar whose ground is a share of their colour
  * over the ground of the window (`--tone-ground-share`): the counts of the
  * origins stand on it.
  */
-const STATUS_TONES = ['--color-danger', '--color-warning', '--color-success'];
+const STATUS_TONES = ['--color-danger', '--color-success'];
 
 /** The token that sets how much of its colour a tinted ground takes. */
 const TONE_SHARE = '--tone-ground-share';
@@ -101,6 +101,8 @@ const TONES = ['--color-danger', '--color-warning', '--color-success'];
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
   ['--color-text', '--color-accent-soft', TEXT],
+  ['--color-warning', '--color-missing-ground', TEXT],
+  ['--color-text-quiet', '--color-pane', TEXT],
   ['--color-text', '--color-hover', TEXT],
   ['--color-text-muted', '--color-hover', TEXT],
   ['--color-focus', '--color-hover', NON_TEXT],

@@ -90,7 +90,7 @@ describe('Field', () => {
   it('labels its control with its name, the identifier and origin beside it', () => {
     const label = target.querySelector('label');
     // The name; the asterisk after it is hidden from assistive technology.
-    expect(label?.firstChild?.textContent).toBe('One');
+    expect(label?.textContent.replace('*', '')).toBe('One');
     expect(document.getElementById(label?.htmlFor ?? '')).toBe(inputs()[0]);
     expect(target.querySelector('[role="group"]')?.textContent).toContain('ID-One');
     expect(target.querySelector('[role="group"]')?.textContent).toContain('read · page 1');

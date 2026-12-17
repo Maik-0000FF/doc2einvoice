@@ -22,8 +22,8 @@
  * |           |                  | inside in the accent      | in its ink, bold            |                  |
  * | `on-rail` | ground of the    | as hover, a line inside   | as hover, bold letters      | half opaque      |
  * |           | rail lit         | in the ink of the rail    |                             |                  |
- * | `field`   | none             | the ring of base.css      | none                        | half opaque      |
- * |           |                  |                           | invalid (`aria-invalid`):   |                  |
+ * | `field`   | none             | its frame in the accent,  | none                        | half opaque      |
+ * |           |                  | also by the pointer       | invalid (`aria-invalid`):   |                  |
  * |           |                  |                           | the frame in the colour of  |                  |
  * |           |                  |                           | its tone (`data-problem`)   |                  |
  * | `check`   | ground `hover`,  | a thin ring in the accent | the accent, a white tick    | half opaque      |
@@ -32,6 +32,10 @@
  * | `gutter`  | soft accent      | the accent, no ring       | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
  * | `slider`  | none             | the ring of base.css      | –                           | half opaque      |
+ * | `row`     | ground `hover`   | of the row in it: a line  | the section worked in:      | –                |
+ * |           |                  | inside in the accent      | soft accent                 |                  |
+ * | `bare`    | none: the row    | none: the row around it   | –                           | –                |
+ * |           | around it shows  | shows it                  |                             |                  |
  * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
  * |           |                  | of base.css               | ink of the text             |                  |
  *
@@ -58,13 +62,30 @@
 /* A field whose value is wrong or missing, as it says below it: its frame
    in the colour of the tone of its note, a value missing in the colour of
    warning, a wrong one in that of danger, as problemTone tells them apart.
-   The note says it in words, so that the colour never stands alone. */
-[data-control='field'][aria-invalid='true'][data-problem='warning'] {
-  border-color: var(--color-warning);
+   The note says it in words, so that the colour never stands alone. The
+   frame is a line on the border, so that the text does not move. It is a
+   little stronger than the border where the screen has the pixels for it;
+   at one pixel to a unit the engines round it to the width of the border. */
+[data-control='field'][aria-invalid='true'][data-problem='warning']:not(:focus) {
+  --field-frame: var(--color-missing-edge);
 }
 
-[data-control='field'][aria-invalid='true'][data-problem='danger'] {
-  border-color: var(--color-danger);
+[data-control='field'][aria-invalid='true'][data-problem='danger']:not(:focus) {
+  --field-frame: var(--color-danger);
+}
+
+/* The field typed in: its frame in the accent, in place of the ring around
+   other controls and as wide as it, so that it is found at once with Tab;
+   also after a press of the pointer, as the model draws it. */
+[data-control='field']:focus {
+  --field-frame: var(--color-accent);
+  --field-frame-line: var(--focus-ring-width);
+}
+
+[data-control='field']:is(:focus, [aria-invalid='true'][data-problem]) {
+  border-color: var(--field-frame);
+  outline: var(--field-frame-line, var(--field-frame-width)) solid var(--field-frame);
+  outline-offset: calc(-1 * var(--field-frame-line, var(--field-frame-width)));
 }
 
 /* Text is typed into a field: the pointer says so. */
@@ -159,6 +180,27 @@
 :where(:root[data-keyboard]) [data-control='on-rail']:focus {
   background: var(--color-rail-hover);
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-on-rail);
+}
+
+/* A row of the panel of the form (RowSection.svelte): lit as a whole, also
+   over its menu; what opens and closes it shows its focus through it, its
+   menu and its help keep their own. */
+[data-control='row']:hover {
+  background: var(--color-hover);
+}
+
+[data-control='row'][data-on='true'] {
+  background: var(--color-accent-soft);
+}
+
+[data-control='row']:has([data-control='bare']:focus-visible),
+:where(:root[data-keyboard]) [data-control='row']:has([data-control='bare']:focus) {
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+[data-control='bare']:focus-visible,
+:where(:root[data-keyboard]) [data-control='bare']:focus {
+  outline: none;
 }
 
 /* On: chosen, pressed down, a setting in effect, the place shown. */
@@ -324,6 +366,25 @@
   }
 }
 
+/* The line of the focus inside a row is a shadow, which the system takes away
+   with the colours: there it is an outline, inside as well. The frame of a
+   field tells the focus from a problem by its colour alone: there by that of
+   the system for what is chosen. */
+@media (forced-colors: active) {
+  [data-control='item']:is(:focus-visible, :has(:focus-visible), [data-at-hand]),
+  [data-control='page']:focus-visible,
+  [data-control='on-rail']:focus-visible,
+  [data-control='row']:has([data-control='bare']:focus-visible),
+  [data-control='field']:focus,
+  :where(:root[data-keyboard]) [data-control='item']:is(:focus, :has(:focus)),
+  :where(:root[data-keyboard]) [data-control='page']:focus,
+  :where(:root[data-keyboard]) [data-control='on-rail']:focus,
+  :where(:root[data-keyboard]) [data-control='row']:has([data-control='bare']:focus) {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+}
+
 /* A slider is dragged along its track. */
 [data-control='slider'] {
   cursor: ew-resize;
@@ -335,15 +396,6 @@
 [data-control]:is(:disabled, [aria-disabled='true']) {
   cursor: default;
   opacity: var(--disabled-opacity);
-}
-
-/* A section the user can work in (Section.svelte, `data-section="enterable"`)
-   is no control, but shows under the pointer that it can be chosen: on a
-   quiet grey ground, the innermost such section alone. The ground reaches
-   beyond its edge as a shadow of the same colour, so that nothing moves. */
-[data-section='enterable']:hover:not(:has([data-section='enterable']:hover)) {
-  background: var(--color-section-hover);
-  box-shadow: 0 0 0 var(--section-current-reach) var(--color-section-hover);
 }
 
 /* Running goes before disabled: the control stays as it is, busy. */

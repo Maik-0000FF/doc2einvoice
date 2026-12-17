@@ -150,7 +150,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     readonly initial: DraftData;
     pdfShown: boolean;
     pdfRoom: boolean;
-    outlineRoom: boolean;
     showing: boolean;
     openName: string | undefined;
     unsaved: boolean;
@@ -346,7 +345,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           initial: outcome.draft,
           pdfShown: true,
           pdfRoom: true,
-          outlineRoom: true,
           showing: true,
           openName: undefined,
           unsaved: false,
@@ -536,19 +534,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pdfRight: viewSwitchState('pdfRight'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
-    // Where the window has no room for the outline, it is not shown whatever
-    // the setting says. The switch still says and sets the setting, as the
-    // settings do, and while it is on, its hint says why the outline cannot
-    // be seen.
-    outline: {
-      ...viewSwitchState('outline'),
-      note:
-        activeDraft === undefined ||
-        activeDraft.outlineRoom ||
-        !viewSwitchOn('outline', settings.shown)
-          ? undefined
-          : 'app.outlineNoRoom',
-    },
     origins: viewSwitchState('origins'),
     differences: viewSwitchState('differences'),
     // How the whole program is shown can be changed without a draft.
@@ -974,7 +959,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'pdfRight':
       case 'markFill':
       case 'markFrame':
-      case 'outline':
       case 'origins':
       case 'differences':
       case 'fixedWidth':
@@ -1093,7 +1077,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
                   initial={tab.initial}
                   bind:pdfShown={tab.pdfShown}
                   bind:pdfRoom={tab.pdfRoom}
-                  bind:outlineRoom={tab.outlineRoom}
                   bind:showing={tab.showing}
                   bind:openName={tab.openName}
                   bind:unsaved={tab.unsaved}

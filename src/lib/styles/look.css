@@ -78,6 +78,12 @@
      demanded, the colour only adds to it. */
   --color-required-mark: var(--color-warning);
   --color-warning: #7a4a05;
+  /* A required value still missing: the ground its name stands on in a row
+     and the status bar takes, and the frame of its field. */
+  --color-missing-ground: #fff6e5;
+  --color-missing-edge: #de961e;
+  /* Text that steps back behind a name beside it, as the values in a row. */
+  --color-text-quiet: #6e7480;
   --color-success: #276b2c;
   /* A hint that never stands in the way, such as an amount the recalculation
      finds otherwise: its own petrol, apart from the accent, which marks what
@@ -93,11 +99,6 @@
   --color-origin-user: #a0207a;
   /* Lines that part content, not controls. */
   --color-border: #d0d4dc;
-  /* A section of the form (Section.svelte): the grey ground of the one the
-     pointer is in, a step darker than the ground of the window, and the grey
-     frame of the one worked in, stronger than the border of a control. */
-  --color-section-hover: #eceef2;
-  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 40%);
   /* What a raised surface throws on the ground: the colour of the top row in
      the light appearance; darker than every ground in the dark one, where
@@ -173,11 +174,6 @@
   --color-danger-ground: color-mix(
     in srgb,
     var(--color-danger) var(--tone-ground-share),
-    var(--color-ground)
-  );
-  --color-warning-ground: color-mix(
-    in srgb,
-    var(--color-warning) var(--tone-ground-share),
     var(--color-ground)
   );
   --color-success-ground: color-mix(
@@ -257,6 +253,9 @@
   --color-danger: #f59a97;
   --color-required-mark: var(--color-warning);
   --color-warning: #f5cc89;
+  --color-missing-ground: #43331c;
+  --color-missing-edge: #ecaa46;
+  --color-text-quiet: #949ba8;
   --color-success: #8fdb9a;
   --color-notice: #8fd6d8;
   --color-origin-read: #b8bfcc;
@@ -264,8 +263,6 @@
   --color-origin-model: #c9d58a;
   --color-origin-user: #f0a6d8;
   --color-border: #3f4552;
-  --color-section-hover: #2f343e;
-  --color-section-frame: var(--color-strong-border);
   --color-backdrop: rgb(0 0 0 / 60%);
   --color-shadow: rgb(0 0 0 / 50%);
   --color-focus: #8ab4f8;
