@@ -25,6 +25,7 @@ import {
   originCounts,
   originNamed,
   pagesOf,
+  placeKey,
   removable,
   schemeOf,
   type Shown,
@@ -51,7 +52,7 @@ const ROUTING: EntryScheme = { identifier: '0088', version: null };
 const OTHER_ROUTING: EntryScheme = { identifier: '0204', version: null };
 
 function line(index: number): EntryPlace {
-  return { occurrence: { group: LINE, index }, groupIdentifier: 'BG-25' };
+  return { occurrence: { group: LINE, index, id: index }, groupIdentifier: 'BG-25' };
 }
 
 function entry(part: Partial<DraftEntry>): DraftEntry {
@@ -124,6 +125,16 @@ function draft(part: Partial<InvoiceDraft>): InvoiceDraft {
   };
 }
 
+describe('placeKey', () => {
+  it('names an occurrence by its identifier, whatever its count is', () => {
+    const at = (index: number, id: number | null) => [{ group: LINE, index, id }];
+    expect(placeKey(153, at(3, 2))).toBe(placeKey(153, at(1, 2)));
+    expect(placeKey(153, at(1, 2))).not.toBe(placeKey(153, at(1, 1)));
+    // One to be added is none the draft has, though it has the same number.
+    expect(placeKey(153, at(2, null))).not.toBe(placeKey(153, at(2, 2)));
+  });
+});
+
 // The table of takes (slots.ts), row by row.
 describe('takes', () => {
   const shown = shownOf(draft({ revision: 2 }));
@@ -160,7 +171,7 @@ describe('keyOf and occurrencesOf', () => {
 
     expect(new Set(places.map(keyOf)).size).toBe(places.length);
     expect(places.map(keyOf)).not.toContain(WHOLE_DRAFT);
-    expect(occurrencesOf(places[1] ?? slot({}))).toEqual([{ group: LINE, index: 0 }]);
+    expect(occurrencesOf(places[1] ?? slot({}))).toEqual([{ group: LINE, index: 0, id: 0 }]);
   });
 });
 

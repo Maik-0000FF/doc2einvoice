@@ -32,7 +32,7 @@ const LINE_IDENTIFIER = 126;
 const ITEM_NAME = 153;
 
 function step(group: number, index: number | null = null): GroupStep {
-  return { group, groupIdentifier: `BG-${String(group)}`, index };
+  return { group, groupIdentifier: `BG-${String(group)}`, index, id: index };
 }
 
 const SELLER = step(4);
@@ -88,7 +88,12 @@ function group(offer: Offer, identifier: string): GroupOffer {
 const demanded = (offer: GroupOffer): number[] => offer.demanded.map((place) => place.term);
 
 function at(groupNumber: number, index: number): GroupOccurrence {
-  return { group: groupNumber, index };
+  return { group: groupNumber, index, id: index };
+}
+
+/** An occurrence the draft does not have yet. */
+function next(groupNumber: number, index: number): GroupOccurrence {
+  return { ...at(groupNumber, index), id: null };
 }
 
 // The table of offerOf (additions.ts), row by row.
@@ -142,7 +147,7 @@ describe('offerOf', () => {
 
     expect(demanded(lines)).toEqual([126, 129, 130, 131, 146, 151, 153]);
     expect(lines.demanded.every((place) => place.within.length === 1)).toBe(true);
-    expect(lines.demanded[0]?.within).toEqual([at(25, 0)]);
+    expect(lines.demanded[0]?.within).toEqual([next(25, 0)]);
   });
 
   it('does not offer a further line where the invoice has one', () => {
@@ -223,9 +228,9 @@ describe('a further occurrence', () => {
   it('is offered after the last one that holds a value', () => {
     const slots = [slot(ITEM_NAME, [LINE_0, ITEM], value), slot(ITEM_NAME, [LINE_1, ITEM], value)];
 
-    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [at(25, 2)]]]);
+    expect(further(offerOf([], slots, 'en16931'))).toEqual([['BG-25', [next(25, 2)]]]);
     // A line offers a further one of its own group as well.
-    expect(further(offerOf([LINE_0], slots, 'en16931'))).toEqual([['BG-25', [at(25, 2)]]]);
+    expect(further(offerOf([LINE_0], slots, 'en16931'))).toEqual([['BG-25', [next(25, 2)]]]);
   });
 
   it('is the last one again while that holds no value', () => {
@@ -238,14 +243,14 @@ describe('a further occurrence', () => {
     const lines = (...counts: number[]): DraftSlot[] =>
       counts.map((count) => slot(ITEM_NAME, [step(25, count), ITEM], value));
 
-    expect(further(offerOf([], lines(0, 2), 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
-    expect(further(offerOf([], lines(1, 3), 'en16931'))).toEqual([['BG-25', [at(25, 0)]]]);
+    expect(further(offerOf([], lines(0, 2), 'en16931'))).toEqual([['BG-25', [next(25, 1)]]]);
+    expect(further(offerOf([], lines(1, 3), 'en16931'))).toEqual([['BG-25', [next(25, 0)]]]);
     // It is named as the one that fills the gap; one behind the last is not.
     expect(fills(offerOf([], lines(0, 2), 'en16931'))).toEqual([1]);
     expect(fills(offerOf([], lines(0, 1), 'en16931'))).toEqual([undefined]);
     // The gap goes before a last occurrence that is still empty.
     const emptyLast = [...lines(0), slot(ITEM_NAME, [step(25, 2), ITEM])];
-    expect(further(offerOf([], emptyLast, 'en16931'))).toEqual([['BG-25', [at(25, 1)]]]);
+    expect(further(offerOf([], emptyLast, 'en16931'))).toEqual([['BG-25', [next(25, 1)]]]);
   });
 
   it('is none of a group without a place: that is offered among the groups', () => {
@@ -261,8 +266,8 @@ describe('a further occurrence', () => {
     const slots = [allowance(LINE_0, 0), allowance(LINE_1, 0), allowance(LINE_1, 1)];
 
     expect(further(offerOf([LINE_0], slots, 'en16931'))).toEqual([
-      ['BG-25', [at(25, 2)]],
-      ['BG-27', [at(25, 0), at(27, 1)]],
+      ['BG-25', [next(25, 2)]],
+      ['BG-27', [at(25, 0), next(27, 1)]],
     ]);
   });
 });
@@ -336,6 +341,12 @@ describe('targetOf', () => {
     ['the invoice itself', [], []],
   ] as const)('%s', (_name, worksIn, target) => {
     expect(targetOf(worksIn, slots)).toEqual(target);
+  });
+
+  it('names an occurrence that moved up by the count it has now', () => {
+    const third = step(25, 2);
+    const moved = { ...third, index: 1 };
+    expect(targetOf([third, ITEM], [slot(ITEM_NAME, [moved, ITEM])])).toEqual([moved, ITEM]);
   });
 
   it('is the invoice in a draft without a place', () => {

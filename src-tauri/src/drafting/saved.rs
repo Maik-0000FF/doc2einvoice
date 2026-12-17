@@ -40,6 +40,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::edit::Slot;
 use super::legal::{TaxLawChoice, country_code};
+use super::numbering::can_be_counted;
 use crate::checking::outcome::ProfileKind;
 
 /// The extension of a draft file.
@@ -413,8 +414,9 @@ pub fn read(bytes: &[u8], largest_pdf: u64) -> Result<Saved, OpenRefusal> {
 }
 
 /// Whether every value and every place of a draft read from a file stands
-/// where the standard lets it: the file comes from outside, and nothing the
-/// reader of the program would not have made is taken in.
+/// where the standard lets it, in occurrences that can be counted
+/// ([`can_be_counted`]): the file comes from outside, and nothing the reader
+/// of the program would not have made is taken in.
 fn is_sound(saved: &Saved) -> bool {
     let placed = |term: u16, within: &[Occurrence]| stands_at(term, within).is_ok();
     let entry_placed = |entry: &Entry| placed(entry.term, &entry.within);
@@ -429,6 +431,12 @@ fn is_sound(saved: &Saved) -> bool {
                     .iter()
                     .all(|entry| entry.term == slot.term && entry.within == slot.within)
         })
+        && can_be_counted(
+            (saved.draft.entries.iter().map(|entry| &entry.within))
+                .chain(saved.added.iter().map(|slot| &slot.within))
+                .chain(saved.read.keys().map(|slot| &slot.within))
+                .map(Vec::as_slice),
+        )
 }
 
 impl SavedOrigin {
@@ -777,6 +785,32 @@ mod tests {
             read(&write(&added)?, LARGEST_PDF),
             Err(OpenRefusal::Damaged)
         );
+        Ok(())
+    }
+
+    /// An occurrence named so far behind that no memory would hold the count.
+    #[test]
+    fn a_draft_with_occurrences_that_cannot_be_counted_is_refused_as_damaged() -> std::io::Result<()>
+    {
+        for index in [20_000_000, usize::MAX] {
+            let far = Slot {
+                term: bt::ITEM_NAME,
+                within: vec![Occurrence {
+                    group: bg::LINE,
+                    index,
+                }],
+            };
+            let mut added = sample();
+            added.added.insert(far.clone());
+            let mut aside = sample();
+            aside.read.insert(far, Vec::new());
+            for saved in [added, aside] {
+                assert_eq!(
+                    read(&write(&saved)?, LARGEST_PDF),
+                    Err(OpenRefusal::Damaged)
+                );
+            }
+        }
         Ok(())
     }
 

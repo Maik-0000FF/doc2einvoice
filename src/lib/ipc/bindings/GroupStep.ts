@@ -18,4 +18,9 @@ groupIdentifier: string,
  * The place of its occurrence, counted from zero, where the group
  * repeats; none where it stands once.
  */
-index: number | null, };
+index: number | null, 
+/**
+ * What tells its occurrence from the others, whatever its place is now
+ * ([`GroupOccurrence::id`]); none where the group stands once.
+ */
+id: number | null, };

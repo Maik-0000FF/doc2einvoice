@@ -162,8 +162,8 @@ export function editRefusalMessage(refusal: EditRefusal): Message {
       return { name: 'draft.edit.refusal.nothingThere' };
     case 'nothingToRestore':
       return { name: 'draft.edit.refusal.nothingToRestore' };
-    case 'notLast':
-      return { name: 'draft.edit.refusal.notLast' };
+    case 'gone':
+      return { name: 'draft.edit.refusal.gone' };
     case 'stillDemanded':
       return { name: 'draft.edit.refusal.stillDemanded' };
     case 'invalid':

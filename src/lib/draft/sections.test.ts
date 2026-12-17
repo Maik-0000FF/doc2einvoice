@@ -17,7 +17,7 @@ import {
 } from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
-  return { group, groupIdentifier: `BG-${String(group)}`, index };
+  return { group, groupIdentifier: `BG-${String(group)}`, index, id: index };
 }
 
 function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}): DraftSlot {
@@ -150,8 +150,8 @@ describe('standsWithin', () => {
 
 // The table of sectionsAlong (sections.ts), row by row.
 describe('sectionsAlong', () => {
-  const seller = { group: 4, groupIdentifier: 'BG-4', index: null };
-  const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+  const seller = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const address = { group: 5, groupIdentifier: 'BG-5', index: null, id: null };
 
   it('opens the invoice for its own places', () => {
     expect(sectionsAlong([])).toEqual(['invoice']);

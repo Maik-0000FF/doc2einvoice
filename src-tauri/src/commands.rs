@@ -37,7 +37,7 @@ use crate::documents::{DocumentId, normalized};
 use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
-use crate::drafting::edit::{Change, Slot};
+use crate::drafting::edit::{Change, NamedPlace};
 use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
@@ -868,13 +868,13 @@ pub async fn restore_draft_value(
 /// or those a group begins with, as one change.
 #[tauri::command]
 pub async fn add_draft_places(app: AppHandle, draft: u64, places: Vec<PlaceAt>) -> EditOutcome {
-    let slots: Vec<Slot> = places.into_iter().map(Into::into).collect();
+    let places: Vec<NamedPlace> = places.into_iter().map(Into::into).collect();
     off_the_event_loop(
         move || {
             drafting::add_places(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &slots,
+                &places,
             )
         },
         EDIT_LOST,
@@ -980,7 +980,7 @@ async fn change_draft(
     within: Vec<GroupOccurrence>,
     change: Change,
 ) -> EditOutcome {
-    let slot = Slot {
+    let place = NamedPlace {
         term,
         within: within.into_iter().map(Into::into).collect(),
     };
@@ -989,7 +989,7 @@ async fn change_draft(
             drafting::change_value(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &slot,
+                &place,
                 change,
             )
         },

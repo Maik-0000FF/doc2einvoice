@@ -24,7 +24,7 @@ import {
 import { type FormSection, formSections } from './sections.ts';
 
 function step(group: number, index: number | null = null): GroupStep {
-  return { group, groupIdentifier: `BG-${String(group)}`, index };
+  return { group, groupIdentifier: `BG-${String(group)}`, index, id: index };
 }
 
 function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}): DraftSlot {
@@ -36,7 +36,7 @@ function slot(number: number, path: GroupStep[], part: Partial<DraftSlot> = {}):
         ? []
         : [
             {
-              occurrence: { group: each.group, index: each.index },
+              occurrence: { group: each.group, index: each.index, id: each.id },
               groupIdentifier: each.groupIdentifier,
             },
           ],

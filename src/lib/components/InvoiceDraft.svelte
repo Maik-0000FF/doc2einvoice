@@ -182,6 +182,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+  import type { PlaceAt } from '#lib/ipc/bindings/PlaceAt.ts';
   import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
   import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -1405,10 +1406,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | Section                                        | Button at its heading |
   // | ---------------------------------------------- | --------------------- |
-  // | the invoice, or a group that stands once       | none                  |
-  // | an occurrence that is not the last of its group | none                 |
-  // | an occurrence something was read in            | none                  |
-  // | the last occurrence, nothing read in it        | deletes it, asking first |
+  // | the invoice                                    | none                  |
+  // | a group the invoice needs, as the only line    | none                  |
+  // | any other, whichever occurrence of its group   | deletes it, asking first |
   function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
     if (!canDiscard(section)) {
       return undefined;
@@ -1459,7 +1459,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | fields with values, also in groups in it | each value, the name of a        |
   // |                                          | demanded one marked              |
   // | values read from the PDF, also one       | that these are kept, and where   |
-  // | replaced or emptied since                | they are found                   |
+  // | replaced or emptied since                | they are found; of an occurrence |
+  // |                                          | also that they come back as the  |
+  // |                                          | last one                         |
+  // | all that an occurrence around it holds   | that this one goes with it       |
   function askToDiscard(section: FormSection, title: string, inOutline = false): void {
     const group = groupPlaceOf(section);
     if (draft === undefined || group === undefined) {
@@ -1478,16 +1481,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
       notes: [
-        ...(inside.some((slot) => slot.settable && keepsRead(slot))
-          ? ['draft.discard.kept' as const]
-          : []),
-        facts.length === 0 ? ('draft.discard.empty' as const) : ('draft.discard.text' as const),
-      ].map((key) => ({ text: i18n.t(key), warns: false })),
+        ...emptiedNotes(section.path.slice(0, -1), inside),
+        ...[
+          ...(inside.some((slot) => slot.settable && keepsRead(slot))
+            ? [
+                section.path.some((step) => step.index !== null)
+                  ? ('draft.discard.keptLast' as const)
+                  : ('draft.discard.kept' as const),
+              ]
+            : []),
+          facts.length === 0 ? ('draft.discard.empty' as const) : ('draft.discard.text' as const),
+        ].map((key) => ({ text: i18n.t(key), warns: false })),
+      ],
       facts,
       key: WHOLE_DRAFT,
       send: () => discardDraftGroup(sentFor, group),
       inOutline,
     };
+  }
+
+  // Says which occurrence goes as well once the places given are deleted, as it
+  // holds nothing else: the outermost on the way.
+  //
+  // | Deleted                                  | Said                             |
+  // | ---------------------------------------- | -------------------------------- |
+  // | the allowance of a line with other       | nothing                          |
+  // | fields                                   |                                  |
+  // | all a line holds, a field or a group     | that the line goes               |
+  // | all an allowance holds, its line has     | that the allowance goes          |
+  // | other fields                             |                                  |
+  function emptiedNotes(path: readonly GroupStep[], gone: readonly DraftSlot[]): Question['notes'] {
+    const left = (draft?.slots ?? []).filter(
+      (slot) => (slot.entries.length > 0 || slot.added) && !gone.includes(slot),
+    );
+    const emptied = path.findIndex((step, at) => {
+      const key = pathKey(path.slice(0, at + 1));
+      return (
+        step.index !== null && !left.some((slot) => pathKey(slot.path.slice(0, at + 1)) === key)
+      );
+    });
+    const section = path[emptied];
+    return section === undefined
+      ? []
+      : [{ text: i18n.t('draft.discard.around', { section: titleOf(section) }), warns: true }];
   }
 
   // Asks whether a field is to be deleted, and says what that means
@@ -1504,10 +1540,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
-      notes: removalNotes(slot, demanded(slot)).map((note) => ({
-        text: i18n.t(note.key, { profile }),
-        warns: note.warns,
-      })),
+      notes: [
+        ...emptiedNotes(slot.path, [slot]),
+        ...removalNotes(slot, demanded(slot)).map((note) => ({
+          text: i18n.t(note.key, { profile }),
+          warns: note.warns,
+        })),
+      ],
       facts: slot.entries.length === 0 ? [] : [factOf(slot, name)],
       key: keyOf(slot),
       send: () =>
@@ -1593,14 +1632,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       await showField(key);
       return;
     }
-    await change(key, (draftId) =>
-      addDraftPlaces(
+    let added: PlaceAt | null | undefined;
+    await change(key, async (draftId) => {
+      const outcome = await addDraftPlaces(
         draftId,
         places.map((place) => ({ number: place.term, within: [...place.within] })),
-      ),
-    );
+      );
+      // Where it stands only the core knows: a new occurrence has an
+      // identifier from then on, and one deleted meanwhile moved it up.
+      const newest = outcome.kind === 'changed' ? outcome.draft.undo[0] : undefined;
+      added = newest?.kind === 'added' ? newest.place : undefined;
+      return outcome;
+    });
     if (shown?.draft.id === addedTo) {
-      await reveal(key);
+      await reveal(added?.number === first.term ? placeKey(added.number, added.within) : key);
     }
   }
 
@@ -1905,7 +1950,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | none of those                             | the invoice itself           |
   function sectionOfProblem(problem: GroupProblem): FormSection | undefined {
     const all = everySection(formSections(draft?.slots ?? []));
-    const named = problem.within.map((place) => place.occurrence);
+    const named = problem.within.map(({ occurrence: { group, index } }) => ({ group, index }));
     const occurrences = (section: FormSection) =>
       section.path.flatMap((step) =>
         step.index === null ? [] : [{ group: step.group, index: step.index }],
@@ -2720,12 +2765,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 {#snippet readValues(slot: DraftSlot)}
-  <!-- The values read keep their order; the same value may be read twice. -->
+  <!-- The values read keep their order; the same value may be read twice.
+       Each is a line of the height a field keeps free below it. -->
   {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
-      <span>{candidateText(slot, candidate)}</span>
+      <Note tone="text" inline>{candidateText(slot, candidate)}</Note>
       {#if takeOverOf(slot, candidate) !== 'none'}
         <Button
+          size="small"
           icon={Check}
           disabled={!slot.settable || takeOverOf(slot, candidate) === 'taken'}
           hint={i18n.t('draft.hint.takeOver')}
@@ -3312,5 +3359,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--icon-button-gap);
+  }
+
+  .draft__candidate {
+    align-items: center;
+    min-height: var(--field-note-height);
   }
 </style>

@@ -14,8 +14,7 @@ export type StepView = {
 id: number, 
 /**
  * The other changes of the list that go with it, as they rest on each
- * other or would leave a gap in the count of a group: chosen, it takes
- * them along.
+ * other: chosen, it takes them along.
  */
 with: number[], 
 /**
@@ -31,7 +30,8 @@ place: PlaceAt | null,
 /**
  * The groups the change concerns, outermost first: those the place
  * stands in, or the occurrence discarded; empty for a term of the
- * invoice itself and for the whole draft.
+ * invoice itself and for the whole draft. An occurrence is named by the
+ * index it has now, one that is gone by the one it would come back to.
  */
 path: Array<GroupStep>, 
 /**

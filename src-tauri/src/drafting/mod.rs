@@ -8,6 +8,7 @@
 //! - [`document`]: reads the chosen PDF into memory, within limits.
 //! - [`session`]: the drafts the window is working on, one for each tab.
 //! - [`edit`]: changes the user makes to it, place by place.
+//! - [`numbering`]: how the occurrences of its groups are counted meanwhile.
 //! - [`history`]: the changes made while it is open, undone and done again.
 //! - [`conversion`]: what the draft makes as an invoice, after every change.
 //! - [`pages`]: the pages of the file, drawn for the view beside the draft.
@@ -28,6 +29,7 @@ pub mod history;
 pub mod legal;
 pub mod lock;
 pub mod machine;
+pub mod numbering;
 pub mod pages;
 pub mod saved;
 pub mod session;
@@ -41,8 +43,8 @@ use std::sync::Arc;
 use doc2einvoice_pdf::PageLayout;
 use doc2einvoice_validation::Profile;
 
-use self::edit::{Change, EditError, GroupAt, Slot};
-use self::history::{Did, Step, StepId, recorded};
+use self::edit::{Change, EditError, NamedGroup, NamedPlace};
+use self::history::{Did, Step, StepId, recorded_as};
 use self::legal::TaxLawChoice;
 use self::pages::Original;
 use self::saved::{OpenRefusal, Saved};
@@ -117,26 +119,27 @@ fn held_as(
 pub fn change_value(
     session: &DraftSession,
     id: DocumentId,
-    slot: &Slot,
+    place: &NamedPlace,
     change: Change,
 ) -> EditOutcome {
-    let place = slot.clone();
     let did = match &change {
-        Change::Set { text, .. } if text.is_empty() => Did::Emptied(place),
-        Change::Set { .. } => Did::Set(place),
-        Change::Remove => Did::Removed(place),
-        Change::Restore => Did::Restored(place),
-        Change::Add => Did::Added(vec![place]),
+        Change::Set { text, .. } if text.is_empty() => Did::Emptied,
+        Change::Set { .. } => Did::Set,
+        Change::Remove => Did::Removed,
+        Change::Restore => Did::Restored,
+        Change::Add => |slot| Did::Added(vec![slot]),
     };
-    step(session, id, did, |held| edit::apply(held, slot, change))
+    step(session, id, |held| {
+        edit::apply_at(held, place, change).map(did)
+    })
 }
 
 /// Adds places to the draft named together, if that draft is held: those a
 /// group begins with are one change, undone as one.
 #[must_use]
-pub fn add_places(session: &DraftSession, id: DocumentId, slots: &[Slot]) -> EditOutcome {
-    step(session, id, Did::Added(slots.to_vec()), |held| {
-        edit::add_all(held, slots)
+pub fn add_places(session: &DraftSession, id: DocumentId, places: &[NamedPlace]) -> EditOutcome {
+    step(session, id, |held| {
+        edit::add_all_at(held, places).map(Did::Added)
     })
 }
 
@@ -168,7 +171,7 @@ fn moved(
     });
     changed.map_or(EditOutcome::Closed, |(steps, held)| EditOutcome::Changed {
         draft: Box::new(described(id, &held)),
-        moved: MovedView::of(&steps),
+        moved: MovedView::of(&steps, &held.numbering),
     })
 }
 
@@ -177,12 +180,9 @@ fn moved(
 fn step(
     session: &DraftSession,
     id: DocumentId,
-    did: Did,
-    change: impl FnOnce(&mut Held) -> Result<(), EditError>,
+    change: impl FnOnce(&mut Held) -> Result<Did, EditError>,
 ) -> EditOutcome {
-    let changed = session.change(id, |held| {
-        recorded(held, did, change).map(|()| held.clone())
-    });
+    let changed = session.change(id, |held| recorded_as(held, change).map(|()| held.clone()));
     answered(id, changed)
 }
 
@@ -190,9 +190,9 @@ fn step(
 /// describes the whole draft afterwards. The answers are those of a change
 /// at a place.
 #[must_use]
-pub fn discard_group(session: &DraftSession, id: DocumentId, group: &GroupAt) -> EditOutcome {
-    step(session, id, Did::Discarded(group.clone()), |held| {
-        edit::discard(held, group)
+pub fn discard_group(session: &DraftSession, id: DocumentId, group: &NamedGroup) -> EditOutcome {
+    step(session, id, |held| {
+        edit::discard_at(held, group).map(Did::Discarded)
     })
 }
 
@@ -216,9 +216,9 @@ fn answered(id: DocumentId, changed: Option<Result<Held, EditError>>) -> EditOut
 /// nothing and is not counted.
 #[must_use]
 pub fn change_profile(session: &DraftSession, id: DocumentId, profile: Profile) -> EditOutcome {
-    step(session, id, Did::Standard, |held| {
+    step(session, id, |held| {
         held.write_for(profile);
-        Ok(())
+        Ok(Did::Standard)
     })
 }
 
@@ -247,9 +247,9 @@ pub fn change_tax_law(
             };
         }
     };
-    step(session, id, Did::TaxLaw, |held| {
+    step(session, id, |held| {
         held.check_by(tax_law);
-        Ok(())
+        Ok(Did::TaxLaw)
     })
 }
 
@@ -540,12 +540,13 @@ mod tests {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use doc2einvoice_model::{Occurrence, bg, bt};
+    use doc2einvoice_model::{bg, bt};
     use doc2einvoice_validation::Profile;
     use tempfile::TempDir;
 
-    use super::edit::{Change, Slot};
+    use super::edit::{Change, NamedPlace};
     use super::legal::TaxLawChoice;
+    use super::numbering::Named;
     use super::session::{DraftSession, Reserved};
     use super::test_files::{PAGE_WITHOUT_TEXT, invoice_page, pdf_of};
     use super::view::{
@@ -615,8 +616,8 @@ mod tests {
     }
 
     /// The place of the invoice number.
-    fn number() -> Slot {
-        Slot {
+    fn number() -> NamedPlace {
+        NamedPlace {
             term: bt::INVOICE_NUMBER,
             within: Vec::new(),
         }
@@ -762,7 +763,7 @@ mod tests {
         let refused = change_value(
             &session,
             id,
-            &Slot {
+            &NamedPlace {
                 term: 4,
                 within: Vec::new(),
             },
@@ -1022,11 +1023,12 @@ mod tests {
         let pdf = invoice(&directory, "invoice.pdf", "RE-1")?;
         let session = DraftSession::default();
         let id = drafted_id(&session, &pdf);
-        let within = vec![Occurrence {
+        let within = vec![Named {
             group: bg::CHARGE,
             index: 0,
+            id: None,
         }];
-        let place = |term: u16| Slot {
+        let place = |term: u16| NamedPlace {
             term,
             within: within.clone(),
         };
@@ -1091,11 +1093,12 @@ mod tests {
 
         // One chosen that takes another along: it is named itself, with the
         // other, and the places of both.
-        let within = vec![Occurrence {
+        let within = vec![Named {
             group: bg::NOTE,
             index: 0,
+            id: None,
         }];
-        let place = |term: u16| Slot {
+        let place = |term: u16| NamedPlace {
             term,
             within: within.clone(),
         };

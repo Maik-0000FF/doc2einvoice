@@ -331,6 +331,13 @@
      turning circle while it waits, a tick once its owner took the value,
      for as long as a glance needs. */
   --field-sending-turn: 800ms;
+  /* The room kept below a field for one line said of its value: as high as a
+     small note and as a small button of an icon beside it, so that a line
+     that comes or goes moves nothing below the field. */
+  --field-note-height: max(
+    calc(var(--font-size-sm) * var(--line-height-base)),
+    var(--icon-button-small-size)
+  );
   --field-taken-time: 1500ms;
 
   /* A hint shown on hover or focus (Tooltip.svelte) appears after half a

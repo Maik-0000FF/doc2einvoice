@@ -1338,7 +1338,7 @@ describe('InvoiceDraft and its sections', () => {
       ...READ_NUMBER,
       number: 27,
       term: { identifier: 'BT-27', dataType: 'text' },
-      path: [{ group: 4, groupIdentifier: 'BG-4', index: null }],
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null, id: null }],
     };
     answers.push(drafted(54, 1, [READ_NUMBER, sellerName]));
     prepare({ target });
@@ -1365,7 +1365,7 @@ describe('InvoiceDraft and its sections', () => {
       ...READ_NUMBER,
       number: 23,
       term: { identifier: 'BT-23', dataType: 'text' },
-      path: [{ group: 2, groupIdentifier: 'BG-2', index: null }],
+      path: [{ group: 2, groupIdentifier: 'BG-2', index: null, id: null }],
     };
     answers.push(drafted(55, 1, [READ_NUMBER, processType]));
     prepare({ target });
@@ -1385,7 +1385,7 @@ describe('InvoiceDraft and its sections', () => {
 });
 
 describe('InvoiceDraft and the scheme of a value', () => {
-  const BUYER = { group: 7, groupIdentifier: 'BG-7', index: null };
+  const BUYER = { group: 7, groupIdentifier: 'BG-7', index: null, id: null };
   /** The buyer's electronic address, which names a scheme from the EAS list. */
   const ADDRESS: DraftSlot = {
     ...READ_NUMBER,
@@ -1588,7 +1588,7 @@ describe('InvoiceDraft and the scheme of a value', () => {
 });
 
 describe('InvoiceDraft and what can be added to it', () => {
-  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
   /** The name of the seller, in its group. */
   const SELLER_NAME: DraftSlot = {
     ...READ_NUMBER,
@@ -1662,7 +1662,7 @@ describe('InvoiceDraft and what can be added to it', () => {
   });
 
   it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
-    const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+    const address = { group: 5, groupIdentifier: 'BG-5', index: null, id: null };
     const country: DraftSlot = {
       ...SELLER_NAME,
       number: 40,
@@ -1825,19 +1825,24 @@ describe('InvoiceDraft and what can be added to it', () => {
 });
 
 describe('InvoiceDraft and the occurrence that is discarded', () => {
-  const line = (index: number) => ({ group: 25, groupIdentifier: 'BG-25', index });
-  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null };
-  const within = (index: number) => [
-    { occurrence: { group: 25, index }, groupIdentifier: 'BG-25' },
+  const line = (index: number, id = index) => ({
+    group: 25,
+    groupIdentifier: 'BG-25',
+    index,
+    id,
+  });
+  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null, id: null };
+  const within = (index: number, id = index) => [
+    { occurrence: { group: 25, index, id }, groupIdentifier: 'BG-25' },
   ];
   /** The name of the item of a line, typed or still empty. */
-  function itemName(index: number, text?: string): DraftSlot {
+  function itemName(index: number, text?: string, id = index): DraftSlot {
     return {
       ...READ_NUMBER,
       number: 153,
       term: { identifier: 'BT-153', dataType: 'text' },
-      within: within(index),
-      path: [line(index), ITEM],
+      within: within(index, id),
+      path: [line(index, id), ITEM],
       entries:
         text === undefined
           ? []
@@ -1861,7 +1866,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
     const outcome = drafted(id, 1, slots);
     if (outcome.kind === 'drafted') {
-      outcome.draft.discardable = [{ group: 25, within: [{ group: 25, index: 1 }] }];
+      outcome.draft.discardable = [{ group: 25, within: [{ group: 25, index: 1, id: 1 }] }];
     }
     return outcome;
   }
@@ -1950,12 +1955,89 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(discarded).toEqual([]);
   });
 
+  it('keeps what is typed in a later line as that moves up', async () => {
+    const before = withSecondLine(130, [itemName(0, 'A'), itemName(1, 'B'), itemName(2, 'C')]);
+    answers.push(before);
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const fields = (): HTMLInputElement[] =>
+      [...target.querySelectorAll<HTMLInputElement>('.draft__form input[type="text"]')].filter(
+        (each) => each.labels?.[0]?.textContent.includes('Item name') === true,
+      );
+    const third = fields()[2];
+    if (third === undefined) {
+      throw new Error('no third line');
+    }
+    third.value = 'not sent yet';
+    third.dispatchEvent(new InputEvent('input', { bubbles: true }));
+
+    // The second line goes: the third is the second now, and the same one.
+    if (before.kind === 'drafted') {
+      const slots = [itemName(0, 'A'), itemName(1, 'C', 2)];
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, slots } };
+    }
+    discardButtons()[0]?.click();
+    flushSync();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(fields().map((each) => each.value)).toEqual(['A', 'not sent yet']);
+    expect(fields()[1]).toBe(third);
+  });
+
+  it('says that a line goes with all it holds, and where what was read comes back', async () => {
+    const allowance = { group: 27, groupIdentifier: 'BG-27', index: 0, id: 0 };
+    const reason = (added: boolean): DraftSlot => ({
+      ...itemName(1, 'Discount'),
+      number: 139,
+      term: { identifier: 'BT-139', dataType: 'text' },
+      within: [
+        ...within(1),
+        { occurrence: { group: 27, index: 0, id: 0 }, groupIdentifier: 'BG-27' },
+      ],
+      path: [line(1), allowance],
+      read: READ_NUMBER.entries,
+      added,
+    });
+    const around = i18n.t('draft.discard.around', { section: 'Invoice line 2' });
+    for (const [id, slots, goes] of [
+      [131, [itemName(0, 'A'), reason(true)], true],
+      [132, [itemName(0, 'A'), itemName(1, 'B'), reason(true)], false],
+    ] as const) {
+      const outcome = drafted(id, 1, [...slots]);
+      if (outcome.kind === 'drafted') {
+        const { path } = reason(true);
+        outcome.draft.discardable = [
+          {
+            group: 27,
+            within: path.map(({ group, index, id: at }) => ({ group, index: index ?? 0, id: at })),
+          },
+        ];
+      }
+      answers.push(outcome);
+      prepare({ target });
+      flushSync();
+      await readNext();
+      [...target.querySelectorAll<HTMLButtonElement>('button')]
+        .find((each) => each.getAttribute('aria-label')?.startsWith('Delete Invoice line') === true)
+        ?.click();
+      flushSync();
+      const text = dialog()?.textContent ?? '';
+      expect(text.includes(around), String(id)).toBe(goes);
+      expect(text).toContain(i18n.t('draft.discard.keptLast'));
+      press('Cancel');
+    }
+  });
+
   it('offers it at a group that stands once, and says that what was read is kept', async () => {
     const name: DraftSlot = {
       ...READ_NUMBER,
       number: 59,
       term: { identifier: 'BT-59', dataType: 'text' },
-      path: [{ group: 10, groupIdentifier: 'BG-10', index: null }],
+      path: [{ group: 10, groupIdentifier: 'BG-10', index: null, id: null }],
     };
     const outcome = drafted(117, 1, [READ_NUMBER, name]);
     if (outcome.kind === 'drafted') {
@@ -2249,8 +2331,8 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
           {
             groupIdentifier: 'BG-27',
             within: [
-              { occurrence: { group: 25, index: 2 }, groupIdentifier: 'BG-25' },
-              { occurrence: { group: 27, index: 1 }, groupIdentifier: 'BG-27' },
+              { occurrence: { group: 25, index: 2, id: 2 }, groupIdentifier: 'BG-25' },
+              { occurrence: { group: 27, index: 1, id: 1 }, groupIdentifier: 'BG-27' },
             ],
             kind: 'gap',
           },
@@ -2663,8 +2745,8 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
 });
 
 describe('InvoiceDraft and what the tax law asks for', () => {
-  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
-  const ADDRESS = { group: 5, groupIdentifier: 'BG-5', index: null };
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const ADDRESS = { group: 5, groupIdentifier: 'BG-5', index: null, id: null };
   /** A provision of tax law, as the core cites it. */
   const PROVISION = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
   /** The seller's city, offered with the address, holding nothing. */
@@ -2780,13 +2862,13 @@ describe('InvoiceDraft and what the tax law asks for', () => {
 // |                                          | gone, the value of the core shown  |
 // | of another field than the one typed in   | what is typed stays                |
 describe('InvoiceDraft and undoing', () => {
-  const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1 };
+  const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1, id: 1 };
   const item = (index: number): DraftSlot => ({
     ...READ_NUMBER,
     number: 153,
     term: { identifier: 'BT-153', dataType: 'text' },
-    within: [{ occurrence: { group: 25, index }, groupIdentifier: 'BG-25' }],
-    path: [{ ...LINE, index }],
+    within: [{ occurrence: { group: 25, index, id: index }, groupIdentifier: 'BG-25' }],
+    path: [{ ...LINE, index, id: index }],
     read: null,
   });
   const total: DraftSlot = { ...TOTAL, path: [], entries: READ_NUMBER.entries };

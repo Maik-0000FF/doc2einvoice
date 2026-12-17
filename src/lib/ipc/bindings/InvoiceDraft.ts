@@ -47,8 +47,8 @@ conversion: ConversionKind,
 slots: Array<DraftSlot>, 
 /**
  * The groups that can be discarded whole: those the invoice does not
- * need, and of one that repeats the last occurrence, unless it is the
- * only one of a group every invoice needs.
+ * need, and of one that repeats each occurrence, but for the only one of
+ * a group every invoice needs.
  */
 discardable: Array<GroupPlace>, 
 /**

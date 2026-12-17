@@ -42,8 +42,10 @@ export const WHOLE_DRAFT = '';
 
 /** What stands between the parts of the key of a place. */
 const KEY_SEPARATOR = ' ';
-/** What stands between a group and the index of its occurrence in a key. */
-const INDEX_SEPARATOR = '.';
+/** What stands between a group and what tells its occurrence in a key. */
+const OCCURRENCE_SEPARATOR = '.';
+/** What marks the count of an occurrence the draft does not have yet. */
+const NEW_MARK = '+';
 /** What stands between two pages of a row. */
 const PAGE_SEPARATOR = ', ';
 
@@ -55,8 +57,18 @@ export function placeKey(term: number, within: readonly GroupOccurrence[]): stri
   return [String(term), ...within.map(occurrenceKey)].join(KEY_SEPARATOR);
 }
 
+/**
+ * What tells an occurrence from the others of its group: its identifier, so
+ * that what is known of a place by its key, as what is typed there, stays
+ * with the occurrence when one before it is deleted and its count changes.
+ * One to be added has none yet, only its count.
+ */
+export function occurrenceMark({ id, index }: Pick<GroupOccurrence, 'id' | 'index'>): string {
+  return id === null ? `${NEW_MARK}${String(index)}` : String(id);
+}
+
 function occurrenceKey(occurrence: GroupOccurrence): string {
-  return `${String(occurrence.group)}${INDEX_SEPARATOR}${String(occurrence.index)}`;
+  return `${String(occurrence.group)}${OCCURRENCE_SEPARATOR}${occurrenceMark(occurrence)}`;
 }
 
 /**

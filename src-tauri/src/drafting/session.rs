@@ -18,6 +18,7 @@ use super::conversion::DEFAULT_PROFILE;
 use super::edit::Slot;
 use super::history::{Content, History};
 use super::legal::TaxLawChoice;
+use super::numbering::Numbering;
 use super::pages::Original;
 use super::text::PageText;
 use super::view::DraftPage;
@@ -76,6 +77,8 @@ pub struct Held {
     /// The changes made of the draft while it is open, to be undone and done
     /// again.
     pub history: History,
+    /// How the occurrences of its groups are counted while it is open.
+    pub numbering: Numbering,
     /// What the draft file was like when the draft was opened from it or
     /// saved to it last; none where that is not known, as for a draft taken
     /// up from its backup.
@@ -113,6 +116,7 @@ impl Held {
             saved_revision: FIRST_REVISION,
             saved_content: None,
             history: History::default(),
+            numbering: Numbering::default(),
             saved_stamp: None,
             read_only: false,
         };

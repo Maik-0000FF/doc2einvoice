@@ -13,4 +13,10 @@ group: number,
  * The place of the occurrence among those of the group, counted from
  * zero.
  */
-index: number, };
+index: number, 
+/**
+ * What tells the occurrence from the others of its group as long as the
+ * draft is open: its place changes as one before it is deleted, this
+ * never does. None for one the draft does not have yet.
+ */
+id: number | null, };
