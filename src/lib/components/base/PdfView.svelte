@@ -178,6 +178,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /** The kinds of marks, each drawn with its own look. */
   const MARK_KINDS = ['pointed', 'focused'] as const;
 
+  /**
+   * Tells the marks of one place from those of the next, so that a mark is
+   * drawn anew, and fills, as the pointer goes from row to row. Two values
+   * may stand at one place: their order tells them apart.
+   */
+  function markKey({ left, top, right, bottom }: PageMark, position: number): string {
+    return [position, left, top, right, bottom].join(' ');
+  }
+
   /** The token of the pause before pages are drawn anew. */
   const REDRAW_PAUSE_TOKEN = '--pdf-redraw-pause';
   /** How far beyond the view a page is still drawn: one view above and below. */
@@ -832,7 +841,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {/if}
             {#each MARK_KINDS as kind (kind)}
               <!-- The marks of a row never change order. -->
-              {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
+              {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (markKey(mark, position))}
                 {@const box = markBox(mark, scale, { left: 0, top: 0 })}
                 <div
                   class="pdf-view__mark pdf-view__mark--{kind}"
@@ -1015,12 +1024,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .pdf-view__mark {
     position: absolute;
     box-sizing: border-box;
+    border-radius: var(--pdf-mark-radius);
     pointer-events: none;
   }
 
+  /* As ink on the paper: the print under it stays as dark. Its rim stands at
+     once and leads the eye, then it fills. */
   .pdf-view__mark--pointed {
     background: var(--color-pdf-mark-fill);
+    box-shadow: inset 0 0 0 var(--pdf-mark-rim) var(--color-pdf-mark-fill);
     mix-blend-mode: multiply;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pdf-view__mark--pointed {
+      animation: pdf-view-mark-fill var(--pdf-mark-fill-time) ease-out;
+    }
+  }
+
+  @keyframes pdf-view-mark-fill {
+    from {
+      background: transparent;
+    }
   }
 
   .pdf-view__mark--focused {

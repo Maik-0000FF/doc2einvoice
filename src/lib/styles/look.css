@@ -189,18 +189,19 @@
   /* A page of a PDF is paper, white in the dark appearance as well. */
   --color-paper: #ffffff;
   /* The colours a mark on a page of the PDF can take (settings): each as a
-     highlighter, seen through, and as a frame, strong enough to stand out
-     from the paper. They lie on the paper, so they do not change with the
+     highlighter, light enough to read black print in, which is drawn into
+     the paper as ink is, and as a frame, strong enough to stand out from
+     the paper. They lie on the paper, so they do not change with the
      appearance either. */
-  --color-mark-yellow-fill: rgb(255 212 0 / 45%);
+  --color-mark-yellow-fill: #ffe58a;
   --color-mark-yellow-frame: #a07800;
-  --color-mark-green-fill: rgb(64 192 87 / 40%);
+  --color-mark-green-fill: #b5e8bd;
   --color-mark-green-frame: #2b8a3e;
-  --color-mark-blue-fill: rgb(77 171 247 / 40%);
+  --color-mark-blue-fill: #b3dafc;
   --color-mark-blue-frame: #1971c2;
-  --color-mark-pink-fill: rgb(240 101 149 / 35%);
+  --color-mark-pink-fill: #fac7d9;
   --color-mark-pink-frame: #c2255c;
-  --color-mark-orange-fill: rgb(255 146 43 / 40%);
+  --color-mark-orange-fill: #ffcfa3;
   --color-mark-orange-frame: #e8590c;
 
   /* The marks themselves: a highlighter over the values of the row pointed
@@ -209,12 +210,13 @@
   --color-pdf-mark-fill: var(--color-mark-yellow-fill);
   --color-pdf-mark-frame: var(--color-mark-orange-frame);
 
-  /* What a search found in a list, as on a page: the yellow of the highlighter. */
-  --color-search-found: var(--color-mark-yellow-fill);
+  /* What a search found in a list: a yellow seen through, as it lies on the
+     ground of either appearance. */
+  --color-search-found: rgb(255 212 0 / 45%);
 
-  /* Text selected on a page of the PDF, as in common PDF viewers: the blue of
-     the highlighter, seen through, on the paper whatever the appearance. */
-  --color-pdf-selection: var(--color-mark-blue-fill);
+  /* Text selected on a page of the PDF, as in common PDF viewers: a blue seen
+     through, on the paper whatever the appearance. */
+  --color-pdf-selection: rgb(77 171 247 / 40%);
 }
 
 :root[data-theme='dark'] {

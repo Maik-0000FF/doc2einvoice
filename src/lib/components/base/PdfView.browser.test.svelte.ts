@@ -63,6 +63,7 @@ import { COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
 import { FIELD_MARK_ATTRIBUTE } from './field-mark.ts';
 import { KEYBOARD_ATTRIBUTE } from './focus.ts';
 import { refuseDroppedFiles } from './file-drop.ts';
+import type { PageMark } from './pdf-view.ts';
 import PdfView from './PdfView.svelte';
 import TextField from './TextField.svelte';
 
@@ -201,6 +202,95 @@ afterEach(async () => {
   target.remove();
   window.getSelection()?.removeAllRanges();
   clearMocks();
+});
+
+describe('the marks on a page of the view', () => {
+  const FIRST: PageMark = { page: 0, left: 20, top: 20, right: 80, bottom: 32 };
+  const SECOND: PageMark = { page: 0, left: 90, top: 20, right: 120, bottom: 32 };
+  const CLEAR = 'rgba(0, 0, 0, 0)';
+
+  const marked = (kind: 'pointed' | 'focused'): HTMLElement => {
+    const mark = document.querySelector<HTMLElement>(`.pdf-view__mark--${kind}`);
+    if (mark === null) {
+      throw new Error(`nothing ${kind}`);
+    }
+    return mark;
+  };
+
+  /** The colour a token of the style gives, as an element drawn in it has it. */
+  function drawn(token: string): string {
+    const probe = document.createElement('div');
+    probe.style.background = `var(${token})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  }
+
+  it('stand with their rim, then fill, anew for each place pointed at', () => {
+    const marks = $state<{ pointed: PageMark[]; focused: PageMark[] }>({
+      pointed: [FIRST],
+      focused: [SECOND],
+    });
+    target = document.createElement('div');
+    target.style.width = '500px';
+    target.style.height = '400px';
+    document.body.append(target);
+    component = mount(PdfView, {
+      target,
+      props: {
+        pages: [PAGE],
+        source: () => BLANK,
+        say: (key: string) => key,
+        get pointed() {
+          return marks.pointed;
+        },
+        get focused() {
+          return marks.focused;
+        },
+      },
+    });
+    flushSync();
+    const fill = drawn('--color-pdf-mark-fill');
+    let before: HTMLElement | undefined;
+    for (const place of [FIRST, SECOND]) {
+      marks.pointed = [place];
+      flushSync();
+      const mark = marked('pointed');
+      expect(mark).not.toBe(before);
+      const [filling] = mark.getAnimations();
+      if (filling === undefined) {
+        throw new Error('nothing fills');
+      }
+      filling.pause();
+      filling.currentTime = 0;
+      expect(getComputedStyle(mark).backgroundColor).toBe(CLEAR);
+      expect(getComputedStyle(mark).boxShadow).toContain(fill);
+      filling.finish();
+      expect(getComputedStyle(mark).backgroundColor).toBe(fill);
+      before = mark;
+    }
+    const round = getComputedStyle(document.documentElement).getPropertyValue('--pdf-mark-radius');
+    expect(getComputedStyle(marked('pointed')).borderRadius).toBe(round);
+    expect(getComputedStyle(marked('focused')).borderRadius).toBe(round);
+  });
+
+  it('keep two values that stand at one place apart', async () => {
+    target = document.createElement('div');
+    document.body.append(target);
+    component = mount(PdfView, {
+      target,
+      props: {
+        pages: [PAGE],
+        source: () => BLANK,
+        say: (key: string) => key,
+        pointed: [FIRST, FIRST],
+      },
+    });
+    flushSync();
+    await tick();
+    expect(document.querySelectorAll('.pdf-view__mark--pointed')).toHaveLength(2);
+  });
 });
 
 describe('the text of the pages of the view', () => {
