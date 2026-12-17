@@ -66,7 +66,10 @@ export function focusFirstRow(area: Element | undefined): void {
   area?.querySelector<HTMLElement>(ROW)?.focus();
 }
 
-/** Follows the keys in an area of rows; `ondelete` is told the key of the row Delete was pressed on. */
+/**
+ * Follows the keys in an area of rows; `ondelete` is told the key of the row
+ * Delete was pressed on.
+ */
 export function rowKeys(ondelete?: (key: string) => void): Attachment<HTMLElement> {
   return (area) => {
     const rows = (): HTMLElement[] => [...area.querySelectorAll<HTMLElement>(ROW)];

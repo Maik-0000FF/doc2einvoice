@@ -14,8 +14,8 @@ import { isMissingValue } from './summary.ts';
  * The main values of each group, by the identifiers of their terms: what
  * tells one seller, line or payment from another at a glance. Values in one
  * list belong together and are said as one, as a post code and its city, with
- * a space between them or what `JOINED_BY` says. They are looked for in the groups within as well. A group not named here
- * shows no values.
+ * a space between them or what `JOINED_BY` says. They are looked for in the
+ * groups within as well. A group not named here shows no values.
  */
 const MAIN_VALUES: Readonly<Record<string, readonly (readonly string[])[]>> = {
   // Who: the name, and where.
