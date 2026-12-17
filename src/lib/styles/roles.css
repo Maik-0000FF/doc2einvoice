@@ -642,6 +642,11 @@
   --pdf-page-field-width: 4em;
   /* The width of the frame around the values of the row being edited. */
   --pdf-mark-frame-width: 2px;
+  /* A mark has round corners. A highlighter stands with its rim at once, then
+     fills. */
+  --pdf-mark-radius: 2px;
+  --pdf-mark-rim: 2px;
+  --pdf-mark-fill-time: 120ms;
   --pdf-view-note-top: var(--look-space-8);
   --pdf-view-note-max-width: calc(100% - 2 * var(--look-space-8));
   --pdf-view-note-padding: var(--look-space-4) var(--look-space-8);
