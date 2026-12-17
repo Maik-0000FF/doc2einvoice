@@ -1020,8 +1020,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pointer-events: none;
   }
 
-  /* Marks lie over the page and let every pointer through to it. */
+  /* Marks lie over the page and let every pointer through to it. They keep
+     their colours where the system sets its own, as the page does: its
+     ground would cover the value, or not be seen on the paper. */
   .pdf-view__mark {
+    forced-color-adjust: none;
     position: absolute;
     box-sizing: border-box;
     border-radius: var(--pdf-mark-radius);

@@ -55,7 +55,7 @@ import '#lib/styles/states.css';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { commands, userEvent } from 'vitest/browser';
+import { cdp, commands, server, userEvent } from 'vitest/browser';
 
 import type { PageText } from '#lib/ipc/bindings/PageText.ts';
 import { COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
@@ -274,6 +274,47 @@ describe('the marks on a page of the view', () => {
     expect(getComputedStyle(marked('pointed')).borderRadius).toBe(round);
     expect(getComputedStyle(marked('focused')).borderRadius).toBe(round);
   });
+
+  it.runIf(server.browser === 'chromium')(
+    'keep their colours on the paper where the system sets its own',
+    async () => {
+      const media = (features: { name: string; value: string }[]): Promise<unknown> =>
+        cdp().send('Emulation.setEmulatedMedia', { features });
+      target = document.createElement('div');
+      document.body.append(target);
+      component = mount(PdfView, {
+        target,
+        props: {
+          pages: [PAGE],
+          source: () => BLANK,
+          say: (key: string) => key,
+          pointed: [FIRST],
+          focused: [SECOND],
+        },
+      });
+      flushSync();
+      const colors = (): string[] => {
+        for (const filling of marked('pointed').getAnimations()) {
+          filling.finish();
+        }
+        const { backgroundColor, boxShadow } = getComputedStyle(marked('pointed'));
+        return [backgroundColor, boxShadow, getComputedStyle(marked('focused')).borderTopColor];
+      };
+      const own = colors();
+      try {
+        for (const scheme of ['dark', 'light']) {
+          await media([
+            { name: 'forced-colors', value: 'active' },
+            { name: 'prefers-color-scheme', value: scheme },
+          ]);
+          expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
+          expect(colors(), scheme).toEqual(own);
+        }
+      } finally {
+        await media([]);
+      }
+    },
+  );
 
   it('keep two values that stand at one place apart', async () => {
     target = document.createElement('div');
