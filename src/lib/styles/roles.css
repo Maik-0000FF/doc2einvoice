@@ -7,10 +7,10 @@
  * roles, so that it can be changed here without the others. What several take
  * on purpose, as the size of an icon or the room between two buttons, stands
  * in a part of its own, the first; tokens.test.ts checks that a block takes
- * nothing from another. A role takes
- * letters, corners, borders, shadows and steps of room from the look
- * (look.css), and states only the measures that belong to it alone, as the
- * width of a column or the pause before a hint; no colour is stated here.
+ * nothing from another. A role takes letters, corners, borders, shadows and
+ * steps of room from the look (look.css), and states only the measures that
+ * belong to it alone, as the width of a column or the pause before a hint; no
+ * colour is stated here.
  */
 
 :root {

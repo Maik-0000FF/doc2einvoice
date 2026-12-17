@@ -12,6 +12,7 @@
 // none takes a role of another.
 
 import { globSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import postcss from 'postcss';
@@ -410,6 +411,20 @@ const SET = /(?:^|[\s;{]|style:|setProperty\(\s*['"])(--[\w-]+)['"]?\s*[:=,]/gmu
 /** The part of roles.css whose roles several blocks take on purpose. */
 const SHARED = 'Taken by several blocks';
 
+/**
+ * The files a part of roles.css belongs to, each by its whole name.
+ *
+ * | Heading                               | Files                            |
+ * | ------------------------------------- | -------------------------------- |
+ * | Menu.svelte                           | Menu.svelte                      |
+ * | Toast.svelte, ToastHost.svelte        | both                             |
+ * | The window (+page.svelte)             | +page.svelte                     |
+ * | SearchField.svelte                    | SearchField.svelte, not          |
+ * |                                       | Field.svelte                     |
+ * | Taken by several blocks               | none                             |
+ */
+const namesOfFiles = (heading: string): string[] => heading.match(/[+\w-]+\.\w+/gu) ?? [];
+
 /** The names a pattern finds in a text. */
 const namesIn = (text: string, pattern: RegExp): string[] =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? '');
@@ -459,8 +474,11 @@ describe('the roles', () => {
         namesIn(text, TAKEN)
           .filter((name) => {
             const owner = owners.get(name);
-            const block = file.split('/').at(-1) ?? '';
-            return owner !== undefined && owner !== SHARED && !owner.includes(block);
+            return (
+              owner !== undefined &&
+              owner !== SHARED &&
+              !namesOfFiles(owner).includes(basename(file))
+            );
           })
           .map((name) => `${file} takes ${name} of ${owners.get(name) ?? ''}`),
       );
