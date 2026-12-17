@@ -620,8 +620,10 @@ fn line_of<'a>(
         })
     });
     let line = Line {
+        // Taken as printed, with what follows the number: so is its place.
         identifier: identifier.map(|head| Part {
             text: row.words[head.first].text.clone(),
+            location: row.span(head.first, 1).and_then(|span| span.location(0, 1)),
             ..part(row, head)
         }),
         name: (!name.is_empty()).then(|| Stated {
@@ -1019,7 +1021,7 @@ mod tests {
         line, line_without_price, names_total, price_base, read, runs_on,
     };
     use crate::page::{self, Row};
-    use crate::table::printed::{LEFT, PITCH, TOP, row, stacked, words};
+    use crate::table::printed::{CHARACTER, LEFT, PITCH, TOP, row, stacked, words};
     use crate::table::{Part, Stated, figures, part};
 
     /// The line a row is, however it is borne out.
@@ -1141,6 +1143,27 @@ mod tests {
 
     fn expected(values: [Option<&str>; 7]) -> Values {
         values.map(|value| value.map(str::to_owned))
+    }
+
+    #[test]
+    fn the_place_of_a_number_holds_all_its_text_and_that_of_an_amount_its_value() {
+        let table = heads(&["Pos", "Produkt", "Menge", "Preis", "Netto"]).map(|table| Table {
+            name_from: None,
+            name_until: None,
+            ..table
+        });
+        let printed = words(LEFT, TOP, &["2,", "Server", "1", "0,84", "0,84,"]);
+        let row = row(&printed);
+        let found = table
+            .and_then(|table| any_line(&row, &table))
+            .map(|found| found.line);
+        let width = |part: &Part| part.location.map(|at| at.right - at.left);
+        let number = found.as_ref().and_then(|line| line.identifier.as_ref());
+        assert_eq!(number.map(|part| part.text.as_str()), Some("2,"));
+        assert_eq!(number.and_then(width), Some(2.0 * CHARACTER));
+        let net = found.as_ref().map(|line| &line.net);
+        assert_eq!(net.map(|part| part.text.as_str()), Some("0.84"));
+        assert_eq!(net.and_then(width), Some(4.0 * CHARACTER));
     }
 
     #[test]

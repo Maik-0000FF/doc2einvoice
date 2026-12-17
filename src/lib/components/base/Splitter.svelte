@@ -246,6 +246,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: relative;
     width: var(--split-gutter);
     border-radius: var(--splitter-radius);
+    transition: background var(--splitter-fade);
     touch-action: none;
   }
 

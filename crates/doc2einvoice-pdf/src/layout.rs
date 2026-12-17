@@ -73,6 +73,8 @@ pub struct Word {
     pub left: f64,
     /// Where the last character ends.
     pub right: f64,
+    /// Where each character of the text ends, in their order.
+    pub ends: Vec<f64>,
     /// Vertical place of the baseline.
     pub baseline: f64,
     /// Size of the largest font in the word.
@@ -80,6 +82,30 @@ pub struct Word {
     /// How far the fonts of its characters reach above and below the
     /// baseline, all of them together; none where no font says.
     pub extent: Option<Extent>,
+}
+
+impl Word {
+    /// Where the word ends without its last `left_out` characters, as
+    /// without the full stop that follows it.
+    ///
+    /// | Word (each character 5 wide, from 0) | Left out | Ends at |
+    /// |--------------------------------------|----------|---------|
+    /// | `2015.`                              | 0        | 25      |
+    /// | `2015.`                              | 1        | 20      |
+    /// | `2015.`                              | 5, 6     | 25: nothing would be left |
+    /// | `2015.`, its ends not known          | any      | 25      |
+    #[must_use]
+    pub fn right_without(&self, left_out: usize) -> f64 {
+        if left_out == 0 {
+            return self.right;
+        }
+        self.ends
+            .len()
+            .checked_sub(left_out + 1)
+            .and_then(|last| self.ends.get(last))
+            .copied()
+            .unwrap_or(self.right)
+    }
 }
 
 /// Words on one baseline that no column gap separates. Never empty.
@@ -337,16 +363,19 @@ fn lines(glyphs: Vec<&Glyph>) -> (Vec<Line>, usize) {
                 text: String::new(),
                 left: glyph.x,
                 right: glyph.x,
+                ends: Vec::new(),
                 baseline: glyph.y,
                 font_size: glyph.font_size,
                 extent: None,
             });
             word.text.push_str(&visible);
+            let end = glyph.x + width_of(glyph);
+            word.ends.extend(visible.chars().map(|_| end));
             word.extent = match (word.extent, glyph.extent) {
                 (Some(word), Some(glyph)) => Some(word.union(glyph)),
                 (word, glyph) => word.or(glyph),
             };
-            word.right = word.right.max(glyph.x + width_of(glyph));
+            word.right = word.right.max(end);
             word.font_size = word.font_size.max(glyph.font_size);
             line.right = line.right.max(word.right);
             line.last_origin = glyph.x;
@@ -401,4 +430,29 @@ fn blocks(lines: Vec<Line>) -> Vec<Block> {
         blocks[block_index].lines.push(line);
     }
     blocks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Word;
+
+    #[test]
+    fn a_word_ends_before_what_is_left_out() {
+        let word = |ends: Vec<f64>| Word {
+            text: "2015.".to_owned(),
+            left: 0.0,
+            right: 25.0,
+            ends,
+            baseline: 0.0,
+            font_size: 10.0,
+            extent: None,
+        };
+        let known = word(vec![5.0, 10.0, 15.0, 20.0, 25.0]);
+        let right: Vec<f64> = [0, 1, 5, 6]
+            .map(|left_out| known.right_without(left_out))
+            .to_vec();
+        assert_eq!(right, [25.0, 20.0, 25.0, 25.0]);
+        let unknown = word(Vec::new());
+        assert!((unknown.right_without(1) - unknown.right).abs() < f64::EPSILON);
+    }
 }

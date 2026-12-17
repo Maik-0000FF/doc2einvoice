@@ -29,7 +29,7 @@
  * | `check`   | ground `hover`,  | a thin ring in the accent | the accent, a white tick    | half opaque      |
  * |           | accent border    |                           |                             |                  |
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
- * | `gutter`  | soft accent      | soft accent and the ring  | dragged (`data-dragging`): | –                |
+ * | `gutter`  | soft accent      | the accent, no ring       | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
  * | `slider`  | none             | the ring of base.css      | –                           | half opaque      |
  * | `mark`    | ink of the text  | ink of the text, the ring | open (`aria-expanded`):     | half opaque      |
@@ -291,6 +291,37 @@
 [data-control='gutter']:is(:hover, :focus-visible, [data-dragging]),
 :where(:root[data-keyboard]) [data-control='gutter']:focus {
   background: var(--color-accent-soft);
+}
+
+/* With the focus of the keyboard it takes the full accent instead of a ring,
+   which would change its form. */
+[data-control='gutter']:focus-visible:not([data-dragging]),
+:where(:root[data-keyboard]) [data-control='gutter']:focus:not([data-dragging]) {
+  outline: none;
+  background: var(--color-accent);
+}
+
+/* After it was moved with the pointer it holds the focus, but shows none. */
+:where(:root:not([data-keyboard])) [data-control='gutter']:focus-visible:not([data-dragging]) {
+  background: transparent;
+}
+
+:where(:root:not([data-keyboard]))
+  [data-control='gutter']:focus-visible:is(:hover, [data-dragging]) {
+  outline: none;
+  background: var(--color-accent-soft);
+}
+
+/* Where the system sets the colours, it would take the ground away, and with
+   it all that tells the gutter is lit: there it takes the colour of the
+   system for what is chosen. */
+@media (forced-colors: active) {
+  [data-control='gutter']:is(:hover, [data-dragging]),
+  [data-control='gutter']:focus-visible:is(:hover, [data-dragging]),
+  :where(:root[data-keyboard]) [data-control='gutter']:focus:not([data-dragging]) {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }
 
 /* A slider is dragged along its track. */

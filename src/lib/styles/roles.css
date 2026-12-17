@@ -25,11 +25,12 @@
   --focus-ring-reach: calc(var(--focus-ring-width) + var(--focus-ring-offset));
   /* Icons (Icon.svelte) are drawn on a grid of 24 units: at 24 pixels and
      whole multiples their lines lie on whole pixels; smaller sizes are for
-     beside text. The stroke keeps one width at every size. */
+     beside text. */
   /* The arrow that opens and closes a section, as small as the model draws it. */
   --icon-size-xs: 11px;
-  /* The mark that opens the help of a field (FieldHelp.svelte), 13 pixels, as
-     the model draws it. */
+  /* A mark beside a name or a small text, 13 pixels, as the model draws it:
+     the one that opens the help of a field, the origin of a value, what the
+     status bar counts. */
   --icon-size-mark: 13px;
   --icon-size-sm: 16px;
   --icon-size-md: 24px;
@@ -131,9 +132,12 @@
 
   /* ---- Icon.svelte ---- */
 
-  /* The line of the mark that opens the help of a field, and of every other
-     icon: one width at every size. */
+  /* How wide the line of an icon is drawn, by its size: a mark beside a name
+     or a small text, an icon beside text or alone on a button, one of the
+     ribbon, and those of cards and tiles. */
   --icon-stroke-width-mark: 1px;
+  --icon-stroke-width-small: 1.35px;
+  --icon-stroke-width-medium: 1.6px;
   --icon-stroke-width: 2px;
 
   /* ---- Button.svelte ---- */
@@ -164,7 +168,7 @@
       var(--look-border-width)
   );
   --button-stacked-gap: var(--look-space-2);
-  --button-stacked-padding: var(--look-space-2) 5px;
+  --button-stacked-padding: var(--look-space-2) var(--look-space-8);
   --button-stacked-height: 60px;
   --button-stacked-radius: var(--look-radius-sm);
   --button-stacked-font-size: var(--look-font-size-body);
@@ -558,7 +562,9 @@
   --draft-form-gap: var(--look-space-12);
   --draft-filters-gap: var(--look-space-6);
   --draft-hidden-gap: var(--look-space-6);
-  --splitter-radius: var(--look-radius-xs);
+  /* The gutter lit: round at its ends, coming and going softly. */
+  --splitter-radius: 3px;
+  --splitter-fade: 120ms;
   /* The width of the choice of a scheme before a value: its code, such as
      "0204", and the arrow of the list; the names show in the open list. */
   --scheme-choice-width: 6.5rem;
@@ -786,7 +792,7 @@
 
   /* ---- RoomText.svelte ---- */
 
-  /* With the room beside it, the button is 76 px wide at most, unless one
+  /* With the room beside it, the button is 82 px wide at most, unless one
      word is longer; two lines fit below its icon. */
   --room-text-max-width: 66px;
   --room-text-line-height: 1.1;

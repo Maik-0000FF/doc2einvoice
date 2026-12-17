@@ -55,6 +55,17 @@ impl Span<'_> {
 
     /// The place of the words from `first` on, `count` of them.
     pub fn location(&self, first: usize, count: usize) -> Option<Location> {
+        self.location_without(first, count, 0)
+    }
+
+    /// The same, but for the last `left_out` characters of the last word,
+    /// which follow the value without belonging to it.
+    pub fn location_without(
+        &self,
+        first: usize,
+        count: usize,
+        left_out: usize,
+    ) -> Option<Location> {
         let words = self.words.get(first..first + count)?;
         let (head, tail) = (words.first()?, words.last()?);
         let height = words.iter().map(|word| word.font_size).fold(0.0, f64::max);
@@ -66,7 +77,7 @@ impl Span<'_> {
             page: self.page,
             left: head.left,
             top: baseline - height,
-            right: tail.right,
+            right: tail.right_without(left_out),
             bottom: baseline,
         })
     }
@@ -408,6 +419,7 @@ mod tests {
                 text: text.to_owned(),
                 left,
                 right: left + FONT,
+                ends: Vec::new(),
                 baseline,
                 font_size: FONT,
                 extent: None,

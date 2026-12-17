@@ -738,6 +738,7 @@ mod tests {
                     text: word.to_owned(),
                     left,
                     right: left,
+                    ends: Vec::new(),
                     baseline: 0.0,
                     font_size: 1.0,
                     extent: None,

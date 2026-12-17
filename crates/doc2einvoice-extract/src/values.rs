@@ -29,6 +29,10 @@ pub struct Read {
     pub skipped: usize,
     /// The words the value was read from, after the skipped ones.
     pub used: usize,
+    /// The characters at the end of the last of these words that follow the
+    /// value without belonging to it, as a comma or the full stop of a
+    /// sentence: its place ends before them.
+    pub left_out: usize,
     /// Whether a part of the value does not stand on the page and was worked
     /// out: the century of a year printed with two digits.
     pub worked_out: bool,
@@ -36,6 +40,27 @@ pub struct Read {
 
 /// Punctuation that may follow a value without belonging to it.
 const TRAILING: &[char] = &[',', ';', ':'];
+
+/// How many characters of such punctuation `word` ends with.
+///
+/// | Word                     | Characters |
+/// |--------------------------|------------|
+/// | `100,00`, `19%`, `12€`   | 0          |
+/// | `100,00,`, `19%;`        | 1          |
+/// | `4711,:`                 | 2          |
+/// | `100,00-`                | 0 (the sign belongs to the value) |
+/// | `29.10.2015.`            | 0 (the full stop, only [`date`] knows) |
+pub fn trailing(word: &str) -> usize {
+    word.chars()
+        .rev()
+        .take_while(|character| TRAILING.contains(character))
+        .count()
+}
+
+/// The same of the last of `words`, which a value was read from.
+fn trailing_last(words: &[&str]) -> usize {
+    words.last().map_or(0, |word| trailing(word))
+}
 
 /// How a date is printed: the character between its parts, whether the
 /// year comes first, and whether the year may have two digits.
@@ -164,6 +189,7 @@ pub fn identifier(words: &[&str]) -> Option<Read> {
             text,
             skipped: 0,
             used: 1,
+            left_out: trailing_last(&words[..1]),
             worked_out: false,
         });
     }
@@ -173,6 +199,7 @@ pub fn identifier(words: &[&str]) -> Option<Read> {
         text,
         skipped,
         used: 1,
+        left_out: trailing_last(&words[..=skipped]),
         worked_out: false,
     })
 }
@@ -239,11 +266,18 @@ fn identifier_word(word: &str) -> Option<String> {
 pub fn date(words: &[&str]) -> Option<Read> {
     let word = words.first()?.trim_end_matches(TRAILING);
     let read = |word: &str| DATE_FORMS.iter().find_map(|form| dated(word, form));
-    let (parsed, worked_out) = read(word).or_else(|| read(word.strip_suffix(SENTENCE_END)?))?;
+    let (parsed, worked_out, ended) =
+        read(word)
+            .map(|(day, century)| (day, century, 0))
+            .or_else(|| {
+                let (day, century) = read(word.strip_suffix(SENTENCE_END)?)?;
+                Some((day, century, 1))
+            })?;
     Some(Read {
         text: parsed.format(DATE_FORMAT).to_string(),
         skipped: 0,
         used: 1,
+        left_out: trailing_last(&words[..1]) + ended,
         worked_out,
     })
 }
@@ -315,6 +349,7 @@ pub fn amount(words: &[&str]) -> Option<Read> {
         text: value.normalize().to_string(),
         skipped,
         used: 1,
+        left_out: trailing_last(&words[..=skipped]),
         worked_out: false,
     })
 }
@@ -336,6 +371,7 @@ pub fn monetary(words: &[&str]) -> Option<Read> {
         text: amount.value().to_string(),
         skipped,
         used: 1,
+        left_out: trailing_last(&words[..=skipped]),
         worked_out: false,
     })
 }
@@ -454,6 +490,7 @@ pub fn rate(words: &[&str]) -> Option<Read> {
         text: value.normalize().to_string(),
         skipped: 0,
         used,
+        left_out: trailing_last(&words[..used]),
         worked_out: false,
     })
 }
@@ -682,6 +719,7 @@ pub fn vat_identifier(words: &[&str]) -> Option<Read> {
                 text,
                 skipped: 0,
                 used,
+                left_out: trailing_last(&words[..used]),
                 worked_out: false,
             });
         }
@@ -729,6 +767,7 @@ pub fn iban(words: &[&str]) -> Option<Read> {
             text: parsed.electronic_str().to_owned(),
             skipped: 0,
             used,
+            left_out: trailing_last(&words[..used]),
             worked_out: false,
         })
     })
@@ -767,6 +806,7 @@ pub fn bic(words: &[&str]) -> Option<Read> {
         text: word.to_owned(),
         skipped: 0,
         used: 1,
+        left_out: trailing_last(&words[..1]),
         worked_out: false,
     })
 }
@@ -804,6 +844,7 @@ pub fn tax_number(words: &[&str]) -> Option<Read> {
         text: word.to_owned(),
         skipped: 0,
         used: 1,
+        left_out: trailing_last(&words[..1]),
         worked_out: false,
     })
 }
@@ -825,6 +866,7 @@ pub fn text(words: &[&str]) -> Option<Read> {
         text: words.join(" "),
         skipped: 0,
         used: words.len(),
+        left_out: 0,
         worked_out: false,
     })
 }
@@ -864,6 +906,7 @@ pub fn currency(words: &[&str]) -> Option<Read> {
         text: code,
         skipped: 0,
         used: 1,
+        left_out: trailing_last(&words[..1]),
         worked_out: false,
     })
 }
@@ -873,9 +916,9 @@ mod tests {
     use rust_decimal::Decimal;
 
     use super::{
-        account_name, amount, bic, currency, currency_mark, date, has_decimals, iban, identifier,
-        is_further_group, joined_symbol, may_be_rate, monetary, open_number, rate, tax_number,
-        text as text_of, total, vat_identifier,
+        Read, account_name, amount, bic, currency, currency_mark, date, has_decimals, iban,
+        identifier, is_further_group, joined_symbol, may_be_rate, monetary, open_number, rate,
+        tax_number, text as text_of, total, vat_identifier,
     };
 
     fn text(read: Option<super::Read>) -> Option<String> {
@@ -919,6 +962,45 @@ mod tests {
             let read = identifier(words).map(|read| (read.text, read.skipped));
             let expected = expected.map(|(text, skipped)| (text.to_owned(), skipped));
             assert_eq!(read, expected, "{words:?}");
+        }
+    }
+
+    /// What reads one kind of value.
+    type Reader = fn(&[&str]) -> Option<Read>;
+
+    #[test]
+    fn what_follows_a_value_is_told_from_it() {
+        // The reader, the words, and the characters at their end that do not
+        // belong to the value.
+        let rows: [(Reader, &[&str], usize); 21] = [
+            (date, &["29.10.2015"], 0),
+            (date, &["29.10.2015."], 1),
+            (date, &["29.10.2015,"], 1),
+            (date, &["29.10.2015.,"], 2),
+            (date, &["2015-10-29."], 1),
+            (monetary, &["100,00"], 0),
+            (monetary, &["100,00,"], 1),
+            (monetary, &["100,00€;"], 1),
+            (monetary, &["100,00-"], 0),
+            (amount, &["EUR", "1.234,50:"], 1),
+            (total, &["571,04,", "zahlbar"], 1),
+            (rate, &["19%,"], 1),
+            (rate, &["19", "%"], 0),
+            (rate, &["19", "%;"], 1),
+            (identifier, &["471102,", "vom"], 1),
+            (identifier, &["Bau", "(877)", "Nr.", "210113,"], 1),
+            (vat_identifier, &["DE123456789,"], 1),
+            (iban, &["DE02", "1203", "0000", "0000", "2020", "51,"], 1),
+            (bic, &["COBADEFFXXX;"], 1),
+            (tax_number, &["12/345/67890,"], 1),
+            (text_of, &["Kunden", "AG,"], 0),
+        ];
+        for (reader, words, left_out) in rows {
+            assert_eq!(
+                reader(words).map(|read| read.left_out),
+                Some(left_out),
+                "{words:?}"
+            );
         }
     }
 

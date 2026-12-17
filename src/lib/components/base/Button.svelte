@@ -32,7 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Tooltip from './Tooltip.svelte';
 
   import type { Hint } from './hint.ts';
-  import type { IconDrawing } from './icon.ts';
+  import type { IconDrawing, IconSize } from './icon.ts';
   import type { ColorToken } from '#lib/styles/theme.ts';
 
   const {
@@ -118,6 +118,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Whether the button holds the focus.
   let focused = $state(false);
   const unavailable = $derived(disabled || busy);
+  // How its icon is drawn: large on a ribbon, a thin mark beside a small
+  // text, as beside text elsewhere. The style sets its exact measure.
+  const iconSize: IconSize = $derived(
+    layout === 'stacked' ? 'md' : size === 'small' && children !== undefined ? 'mark' : 'sm',
+  );
 
   /** Puts the focus on the button, as a menu does when it closes. */
   export function focus(options?: FocusOptions): void {
@@ -164,7 +169,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
   >
     {#if icon !== undefined}
-      <Icon drawing={icon} />
+      <Icon drawing={icon} size={iconSize} />
     {/if}
     {@render children?.()}
     {#if badge !== undefined && badge > 0}
@@ -261,9 +266,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     font: inherit;
   }
 
-  .control-button--small :global(.app-icon) {
-    width: var(--icon-size-xs);
-    height: var(--icon-size-xs);
+  /* Beside its text a mark, as thin and as large as those beside the names
+     of the form (OriginMark.svelte). */
+  .control-button--small > :global(.app-icon) {
+    width: var(--icon-size-mark);
+    height: var(--icon-size-mark);
   }
 
   /* Of an icon alone: a square of 22 px with a drawing of 14 px. */

@@ -1019,7 +1019,11 @@ fn entry(rule: &Rule, span: &Span, read: &Read) -> Option<Entry> {
                     .into_iter()
                     .collect(),
             )
-            .found_at(Some(span.location(read.skipped, read.used)?)),
+            .found_at(Some(span.location_without(
+                read.skipped,
+                read.used,
+                read.left_out,
+            )?)),
     )
 }
 
@@ -1059,12 +1063,13 @@ fn marked_currency(lines: &[Line]) -> Option<Entry> {
         }
     }
     let (code, span) = seen.first()?;
+    let left_out = values::trailing(&span.words.first()?.text);
     if seen.iter().any(|(other, _)| other != code) {
         return None;
     }
     Some(
         Entry::new(bt::INVOICE_CURRENCY_CODE, code.clone(), Origin::Rule)
-            .found_at(span.location(0, 1)),
+            .found_at(span.location_without(0, 1, left_out)),
     )
 }
 
@@ -1089,11 +1094,19 @@ mod tests {
         let mut words = Vec::new();
         let mut at = left;
         for text in texts {
-            let right = text.chars().fold(at, |end, _| end + CHARACTER);
+            let ends: Vec<f64> = text
+                .chars()
+                .scan(at, |end, _| {
+                    *end += CHARACTER;
+                    Some(*end)
+                })
+                .collect();
+            let right = ends.last().copied().unwrap_or(at);
             words.push(Word {
                 text: (*text).to_owned(),
                 left: at,
                 right,
+                ends,
                 baseline,
                 font_size: FONT,
                 extent: None,
@@ -1967,6 +1980,29 @@ mod tests {
     }
 
     #[test]
+    fn the_place_of_a_value_ends_where_the_value_does() {
+        let width = |text: &str| text.chars().fold(0.0, |end, _| end + CHARACTER);
+        for (printed, value) in [
+            ("29.10.2015", "29.10.2015"),
+            ("29.10.2015.", "29.10.2015"),
+            ("29.10.2015,", "29.10.2015"),
+        ] {
+            let sentence = ["Bitte", "überweisen", "Sie", "bis", "zum", printed];
+            let found = draft(&[page(vec![block(50.0, 100.0, &sentence)])]);
+            let entry = found.values_of(bt::PAYMENT_DUE_DATE).next();
+            assert_eq!(
+                entry.map(|entry| entry.text.as_str()),
+                Some("2015-10-29"),
+                "{printed}"
+            );
+            let marked = entry
+                .and_then(|entry| entry.location)
+                .map(|at| at.right - at.left);
+            assert_eq!(marked, Some(width(value)), "{printed}");
+        }
+    }
+
+    #[test]
     fn the_country_before_a_postal_code_is_read_and_an_older_mark_of_it_worked_out() {
         let read = |text: &str| vec![(text.to_owned(), Origin::Rule)];
         let worked_out = |text: &str| vec![(text.to_owned(), Origin::Derived)];
@@ -2824,6 +2860,13 @@ mod tests {
             value(&euro, bt::INVOICE_CURRENCY_CODE).as_deref(),
             Some("EUR")
         );
+        let joined = [page(vec![block(50.0, 100.0, &["Summe", "€571,04,"])])];
+        let width = draft(&joined)
+            .values_of(bt::INVOICE_CURRENCY_CODE)
+            .next()
+            .and_then(|entry| entry.location)
+            .map(|at| at.right - at.left);
+        assert_eq!(width, Some(7.0 * CHARACTER), "without the comma");
         let mixed = [page(vec![
             block(50.0, 100.0, &["571,04", "€"]),
             block(50.0, 120.0, &["CHF", "12,00"]),

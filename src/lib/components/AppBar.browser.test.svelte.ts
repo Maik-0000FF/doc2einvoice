@@ -59,10 +59,12 @@ import {
   RIBBON,
   type RibbonChoice,
 } from '#lib/app/actions.ts';
+import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { settings } from '#lib/app/settings.svelte.ts';
 
 import AppBar from './AppBar.svelte';
 import { SUBPIXEL } from './base/layout-testing.ts';
+import { noteZoom } from './base/screen.ts';
 
 /** Widths from wide to narrower than any window of the program. */
 const WIDTHS = [1600, 1400, 1200, 1100, 1000, 900, 800, 700, 600, 500, 400, 300];
@@ -276,6 +278,60 @@ describe('the ribbon in a narrow window', () => {
       }
     },
   );
+
+  it.each(RIBBON.map((tab, at) => [tab.label, at] as const))(
+    'draws every gap between the buttons of a group alike at every size, on %s',
+    async (_, at) => {
+      all('[role="tab"]')[at]?.click();
+      await widen(WIDE ?? HEIGHT);
+      try {
+        for (const step of ZOOM_STEPS) {
+          // As an engine draws it at that size: every edge on a whole pixel.
+          const zoom = step / ZOOM_WHOLE;
+          noteZoom({ scale: window.devicePixelRatio, zoom });
+          flushSync();
+          await tick();
+          flushSync();
+          const drawn = (edge: number): number => Math.round(edge * zoom * window.devicePixelRatio);
+          for (const buttons of shownButtons()) {
+            const boxes = buttons.map((button) => button.getBoundingClientRect());
+            const gaps = boxes
+              .slice(1)
+              .map((box, index) => drawn(box.left) - drawn(boxes[index]?.right ?? 0));
+            expect(new Set(gaps).size, `${String(step)}: ${gaps.join(', ')}`).toBeLessThanOrEqual(
+              1,
+            );
+          }
+        }
+      } finally {
+        noteZoom({ scale: window.devicePixelRatio, zoom: 1 });
+        flushSync();
+      }
+    },
+  );
+
+  it('moves each group as far when it is told of a size twice in a row as once', async () => {
+    await widen(WIDE ?? HEIGHT);
+    const movedAt = async (step: number, times: number): Promise<string[]> => {
+      for (let told = 0; told < times; told += 1) {
+        noteZoom({ scale: window.devicePixelRatio, zoom: step / ZOOM_WHOLE });
+      }
+      flushSync();
+      await tick();
+      flushSync();
+      return all('[data-ribbon-buttons]').map((buttons) => getComputedStyle(buttons).marginLeft);
+    };
+    try {
+      for (const step of ZOOM_STEPS) {
+        await movedAt(ZOOM_WHOLE, 1);
+        const once = await movedAt(step, 1);
+        await movedAt(ZOOM_WHOLE, 1);
+        expect(await movedAt(step, 2), String(step)).toEqual(once);
+      }
+    } finally {
+      await movedAt(ZOOM_WHOLE, 1);
+    }
+  });
 
   it('takes the last button of the fullest group first', async () => {
     let width = WIDE ?? HEIGHT;
