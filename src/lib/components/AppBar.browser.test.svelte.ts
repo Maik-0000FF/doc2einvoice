@@ -310,6 +310,29 @@ describe('the ribbon in a narrow window', () => {
     },
   );
 
+  it('moves each group as far when it is told of a size twice in a row as once', async () => {
+    await widen(WIDE ?? HEIGHT);
+    const movedAt = async (step: number, times: number): Promise<string[]> => {
+      for (let told = 0; told < times; told += 1) {
+        noteZoom({ scale: window.devicePixelRatio, zoom: step / ZOOM_WHOLE });
+      }
+      flushSync();
+      await tick();
+      flushSync();
+      return all('[data-ribbon-buttons]').map((buttons) => getComputedStyle(buttons).marginLeft);
+    };
+    try {
+      for (const step of ZOOM_STEPS) {
+        await movedAt(ZOOM_WHOLE, 1);
+        const once = await movedAt(step, 1);
+        await movedAt(ZOOM_WHOLE, 1);
+        expect(await movedAt(step, 2), String(step)).toEqual(once);
+      }
+    } finally {
+      await movedAt(ZOOM_WHOLE, 1);
+    }
+  });
+
   it('takes the last button of the fullest group first', async () => {
     let width = WIDE ?? HEIGHT;
     while (shownButtons()[0]?.length === 6 && width > NARROW) {

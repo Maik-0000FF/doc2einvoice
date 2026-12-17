@@ -148,11 +148,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Once the groups stand where their gaps put them: moved by less than a
   // pixel of the screen, which takes no room and moves nothing beside them.
+  // How far a group is moved already is read from where it stands: two
+  // measurings may follow each other before the first one is drawn.
   function settle(): void {
     const density = pixelDensity();
-    moves = [...(row?.querySelectorAll('[data-ribbon-buttons]') ?? [])].map((buttons, at) => {
+    moves = [...(row?.querySelectorAll('[data-ribbon-buttons]') ?? [])].map((buttons) => {
       const box = buttons.querySelector(PART)?.getBoundingClientRect();
-      return box === undefined ? 0 : offTheTurn(box.left - (moves[at] ?? 0), box.width, density);
+      const moved = Number.parseFloat(getComputedStyle(buttons).marginLeft) || 0;
+      return box === undefined ? 0 : offTheTurn(box.left - moved, box.width, density);
     });
   }
 
