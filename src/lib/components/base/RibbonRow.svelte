@@ -202,16 +202,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function show(next: readonly GroupFit[]): void {
     const held = heldGroup();
-    // The name of a group goes from the page as it gives way. The list open
-    // at it is left first, so that it closes as ever, not as it is taken down.
+    // A list open at what goes, the name of a group, its one button or the
+    // menu at the end, is left first, so that it closes as ever: it would
+    // else be taken down while open, or stay without a button to go back to.
     const focused = document.activeElement;
-    if (
-      held !== undefined &&
-      next[held]?.kind !== 'buttons' &&
-      focused instanceof HTMLElement &&
-      names[held]?.contains(focused) === true
-    ) {
-      focused.blur();
+    if (held !== undefined && focused instanceof HTMLElement) {
+      const kind = next[held]?.kind;
+      const going = [
+        kind === 'buttons' ? undefined : names[held],
+        kind === 'list' ? undefined : lists[held],
+        next.some((fit) => fit.kind === 'menu') ? undefined : menu,
+      ];
+      if (going.some((opener) => opener?.contains(focused) === true)) {
+        focused.blur();
+      }
     }
     fits = next;
     if (held !== undefined) {

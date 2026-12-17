@@ -26,6 +26,9 @@
 // | the same with the list at the name open   | likewise                          |
 // | the menu at the end with the focus, the   | the focus on the first group that |
 // | window widened                            | came back                         |
+// | the list open at the one button of a      | it closes, the focus on the name  |
+// | group, or at the menu at the end, the     | of the group, or of the first     |
+// | window widened                            | that came back                    |
 // | the same, the language changed            | the focus stays                   |
 // | a list opened by its key, the button the  | after Escape the focus on the     |
 // | focus came from giving way meanwhile      | button of that list               |
@@ -290,6 +293,26 @@ describe('the ribbon in a narrow window', () => {
     expect(gone).toBeDefined();
     expect(focused?.closest('[data-ribbon-group]')?.getAttribute('aria-label')).toBe(gone);
     expect(focused === null ? undefined : seen(focused)).toBe(true);
+  });
+
+  it.each([
+    ['the one button of a group', 600, '[data-ribbon-buttons] .ribbon-row__opener button'],
+    ['the menu at the end', NARROW, '.ribbon-row > .ribbon-row__part button'],
+  ] as const)('closes the list open at %s as that goes', async (_, width, selector) => {
+    await widen(width);
+    const opener = all(selector).find(seen);
+    const group =
+      opener?.closest('[data-ribbon-group]') ?? all('.ribbon-row__group--away')[0] ?? null;
+    opener?.click();
+    flushSync();
+    expect(document.activeElement?.getAttribute('data-menu-level')).toBe('0');
+    await widen(WIDE ?? HEIGHT);
+    expect(all('[data-menu-level]')).toHaveLength(0);
+    const focused = document.activeElement;
+    expect(focused?.closest('[data-ribbon-group]')).toBe(group);
+    expect(focused === null ? undefined : seen(focused)).toBe(true);
+    press('Escape');
+    expect(document.activeElement).toBe(focused);
   });
 
   it('keeps the focus on the menu at the end as the language changes', async () => {
