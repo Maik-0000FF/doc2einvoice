@@ -66,12 +66,11 @@ pub struct Material {
     pub changes: Option<String>,
 }
 
-/// The typeface of the interface, contained unchanged.
-const TYPEFACE_TITLE: &str = "Inter";
-const TYPEFACE_COPYRIGHT: &str =
-    "Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)";
+/// The typefaces of the interface, contained unchanged.
+const TYPEFACE_TITLE: &str = "IBM Plex Sans, IBM Plex Mono";
+const TYPEFACE_COPYRIGHT: &str = "Copyright (c) 2017 IBM Corp. with Reserved Font Name \"Plex\"";
 const TYPEFACE_LICENSE: &str = "OFL-1.1";
-const TYPEFACE_SOURCE: &str = "https://rsms.me/inter/";
+const TYPEFACE_SOURCE: &str = "https://github.com/IBM/plex";
 
 /// The German labels of the XRechnung visualisation, which the German names
 /// of the business terms and groups the interface shows are based on.
@@ -265,7 +264,10 @@ mod tests {
     /// entry is told from the others.
     const ENTRY_MARK: &str = "[[annotations]]";
     const MATERIAL_FILES: [&[&str]; 3] = [
-        &["src/lib/assets/fonts/inter/"],
+        &[
+            "src/lib/assets/fonts/ibm-plex-sans/",
+            "src/lib/assets/fonts/ibm-plex-mono/",
+        ],
         &["src/lib/i18n/terms/de.json", "src/lib/i18n/groups/de.json"],
         &["crates/doc2einvoice-extract/data/postcodes.tsv"],
     ];
@@ -353,7 +355,9 @@ mod tests {
             let holder = material
                 .copyright
                 .strip_prefix(COPYRIGHT_MARK)
-                .unwrap_or(&material.copyright);
+                .unwrap_or(&material.copyright)
+                // As a text in quotation marks holds them (TOML).
+                .replace('"', "\\\"");
             assert!(
                 entry.contains(&format!("\"{holder}\"")),
                 "{}",

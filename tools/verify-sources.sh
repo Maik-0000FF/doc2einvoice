@@ -32,15 +32,17 @@ fetch "$EN16931_ARCHIVE_URL" "$EN16931_ARCHIVE_SHA256" "$work/en16931.tar.gz"
 fetch "$XRECHNUNG_RULES_URL" "$XRECHNUNG_RULES_SHA256" "$work/xrechnung-rules.zip"
 fetch "$XRECHNUNG_TESTSUITE_URL" "$XRECHNUNG_TESTSUITE_SHA256" "$work/xrechnung-testsuite.zip"
 fetch "$XML_SCHEMAS_URL" "$XML_SCHEMAS_SHA256" "$work/xml-schemas.zip"
-fetch "$INTER_URL" "$INTER_SHA256" "$work/inter.zip"
+fetch "$PLEX_SANS_URL" "$PLEX_SANS_SHA256" "$work/plex-sans.zip"
+fetch "$PLEX_MONO_URL" "$PLEX_MONO_SHA256" "$work/plex-mono.zip"
 
 mkdir -p "$work/en16931" "$work/xrechnung-rules" "$work/xrechnung-testsuite" "$work/xml-schemas" \
-  "$work/inter"
+  "$work/plex-sans" "$work/plex-mono"
 tar --extract --gzip --file "$work/en16931.tar.gz" --directory "$work/en16931" --strip-components=1
 unzip -q "$work/xrechnung-rules.zip" -d "$work/xrechnung-rules"
 unzip -q "$work/xrechnung-testsuite.zip" -d "$work/xrechnung-testsuite"
 unzip -q "$work/xml-schemas.zip" -d "$work/xml-schemas"
-unzip -q "$work/inter.zip" -d "$work/inter"
+unzip -q "$work/plex-sans.zip" -d "$work/plex-sans"
+unzip -q "$work/plex-mono.zip" -d "$work/plex-mono"
 
 # The two rule files of EN 16931 lie in different directories of the archive.
 mkdir -p "$work/en16931-rules"
@@ -62,7 +64,8 @@ declare -rA published=(
   ["$corpus/en16931/examples-ubl"]="$work/en16931/ubl/examples"
   ["$corpus/en16931/examples-cii"]="$work/en16931/cii/examples"
   ["$corpus/xrechnung/instances"]="$work/xrechnung-testsuite/instances"
-  ["$fonts/inter"]="$work/inter/web"
+  ["$fonts/ibm-plex-sans"]="$work/plex-sans/fonts/complete/woff2"
+  ["$fonts/ibm-plex-mono"]="$work/plex-mono/ibm-plex-mono/fonts/complete/woff2"
 )
 
 # Compares every file below a directory of this repository with the file of
