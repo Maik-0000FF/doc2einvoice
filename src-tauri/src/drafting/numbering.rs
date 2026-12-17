@@ -258,7 +258,7 @@ pub fn empty_ones(held: &Held, standing: &BTreeSet<Vec<Occurrence>>) -> BTreeSet
 /// The most occurrences a draft file may count, all groups together. An
 /// invoice has far fewer; a damaged file could name one so far behind the
 /// last that counting up to it would take all memory.
-const OCCURRENCES_LIMIT: usize = 1_000_000;
+const OCCURRENCES_LIMIT: usize = 100_000;
 
 /// Whether the occurrences named in a draft file can be counted.
 ///
@@ -362,8 +362,8 @@ pub enum Meant {
 /// # Errors
 ///
 /// Returns [`EditError::Gone`] where the table says refused, and
-/// [`EditError::NothingThere`] where it says so. What was made
-/// ready for a change that is then refused, the caller takes back.
+/// [`EditError::NothingThere`] where it says so. What was made ready for a
+/// change that is then refused, the caller takes back.
 pub fn placed(
     held: &mut Held,
     named: &[Named],
