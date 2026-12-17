@@ -65,7 +65,11 @@
   --button-small-height: calc(var(--status-bar-height) - 2 * var(--status-bar-inset));
   /* The head of each column of a draft (the outline, the PDF, the form):
      one height for all, so that their buttons stand on one line. */
-  --pane-head-height: calc(var(--icon-button-size) + 2 * var(--look-space-2));
+  --pane-head-height: calc(
+    var(--icon-button-size) + 2 * var(--look-space-2) + var(--look-border-width)
+  );
+  /* The room around the buttons of the head of the outline and of the PDF. */
+  --pane-head-padding: var(--look-space-2) var(--look-space-4);
   /* The status bar at the bottom of the window (StatusBar.svelte), as high as
      the model draws it. */
   --status-bar-height: 24px;
@@ -116,6 +120,12 @@
   --checkbox-focus-outline: var(--look-border-width) solid var(--color-accent);
   --rail-row-chosen-font-weight: var(--look-font-weight-bold);
 
+  /* A pane of a draft: a card that lies on the desk (base.css). */
+  --pane-border: var(--look-border-width) solid var(--color-border);
+  --pane-radius: var(--look-radius-lg);
+  --pane-shadow: var(--look-shadow-page);
+  --pane-head-border: var(--look-border-width) solid var(--color-border);
+
   /* ---- Icon.svelte ---- */
 
   /* The line of the mark that opens the help of a field, and of every other
@@ -130,7 +140,7 @@
   /* The icon beside the text of a button, no higher than its line; on a
      ribbon, where it stands above the text, it is larger. */
   --button-icon-size: var(--icon-size-sm);
-  --button-stacked-icon-size: var(--icon-size-md);
+  --button-stacked-icon-size: 28px;
   --button-parts-gap: var(--look-space-6);
   --button-border-width: var(--look-border-width);
   --button-radius: var(--look-radius-md);
@@ -150,13 +160,15 @@
       var(--look-border-width)
   );
   --button-stacked-gap: var(--look-space-2);
-  --button-stacked-padding: var(--look-space-4) var(--look-space-8);
-  --button-stacked-font-size: var(--look-font-size-label);
+  --button-stacked-padding: var(--look-space-2) 5px;
+  --button-stacked-height: 60px;
+  --button-stacked-radius: var(--look-radius-sm);
+  --button-stacked-font-size: var(--look-font-size-body);
   /* The count at the corner of a button (the filters set). */
   --button-badge-size: 1rem;
   /* A button with its name below its icon, as in the ribbon, is at least this
      wide, so that short names do not make narrow targets. */
-  --button-stacked-min-width: 4.5rem;
+  --button-stacked-min-width: 54px;
 
   /* ---- StatusBar.svelte ---- */
 
@@ -311,18 +323,27 @@
 
   /* The room on each side of the line between two groups of the ribbon. */
   --ribbon-group-gap: var(--look-space-12);
-  --ribbon-padding-top: var(--look-space-4);
   --ribbon-border-bottom: var(--look-border-width) solid var(--color-border);
-  --ribbon-head-gap: var(--look-space-6);
-  --ribbon-head-padding: 0 var(--look-space-8);
-  --ribbon-head-border-bottom: var(--look-border-width) solid var(--color-border);
-  --ribbon-trail-padding-left: var(--look-space-16);
-  --ribbon-tabs-gap: var(--look-space-4);
-  --ribbon-tab-padding: var(--look-space-4) var(--look-space-12);
-  --ribbon-panel-padding: var(--look-space-4) var(--look-space-8);
-  --ribbon-row-group-gap: var(--look-space-2);
+  /* The dark row above the tabs, with the menu and the open documents. */
+  --ribbon-bar-height: 34px;
+  --ribbon-bar-gap: var(--look-space-8);
+  --ribbon-bar-padding: 0 var(--look-space-8);
+  --ribbon-head-gap: var(--look-space-4);
+  --ribbon-head-height: 30px;
+  --ribbon-head-padding: 0 var(--look-space-4);
+  --ribbon-head-border-bottom: var(--look-border-width) solid var(--color-faint-line);
+  --ribbon-tabs-gap: var(--look-space-2);
+  --ribbon-tab-padding: 0 var(--look-space-12);
+  --ribbon-tab-height: 22px;
+  --ribbon-tab-radius: 5px;
+  --ribbon-tab-font-size: var(--look-font-size-name);
+  --ribbon-tab-chosen-font-weight: var(--look-font-weight-bold);
+  --ribbon-panel-padding: var(--look-space-4) var(--look-space-8) 0;
   --ribbon-row-group-border-right: var(--look-border-width) solid var(--color-border);
-  --ribbon-row-name-font-size: var(--look-font-size-label);
+  --ribbon-row-name-font-size: var(--look-font-size-caption);
+  --ribbon-row-name-height: 20px;
+  /* Between the buttons of a group. */
+  --ribbon-row-buttons-gap: var(--look-space-3);
 
   /* ---- Menu.svelte ---- */
 
@@ -503,12 +524,12 @@
 
   /* ---- InvoiceDraft.svelte, Splitter.svelte ---- */
 
-  /* The form of a draft is kept 24 px off the edges of its column, so that
-     its fields do not run into the gutter or the edge of the window. */
-  --form-inset: 1.5rem;
+  /* The form of a draft is kept off the edges of its column, so that its
+     fields do not run into the gutter or the edge of the window. */
+  --form-inset: var(--look-space-14);
   /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
      gutter of the model, taking the pointer a little beyond its edges. */
-  --split-gutter: 0.75rem;
+  --split-gutter: 7px;
   --split-reach: 2px;
   /* The least widths of the form and of the PDF, which the share of the gutter
      never goes below. They must stand in px: the gutter reads them as pixels. */
@@ -605,7 +626,6 @@
   --pdf-page-field-width: 4em;
   /* The width of the frame around the values of the row being edited. */
   --pdf-mark-frame-width: 2px;
-  --pdf-view-gap: var(--look-space-4);
   --pdf-view-note-top: var(--look-space-8);
   --pdf-view-note-max-width: calc(100% - 2 * var(--look-space-8));
   --pdf-view-note-padding: var(--look-space-4) var(--look-space-8);
@@ -632,7 +652,6 @@
 
   /* ---- OutlineHead.svelte ---- */
 
-  --outline-head-padding: var(--look-space-2) var(--look-space-4);
   /* The least width of the search field above the outline; where the outline
      is narrower, the buttons beside it go below it. */
   --outline-search-least: 8rem;
@@ -750,6 +769,11 @@
   --table-cell-border-bottom: var(--look-border-width) solid var(--color-border);
   --table-cell-font-weight: var(--look-font-weight-regular);
 
+  /* ---- TabPanel.svelte ---- */
+
+  /* Around the panes of a draft: as wide as the gutter between them. */
+  --tab-panel-edge: var(--split-gutter);
+
   /* ---- Toolbar.svelte ---- */
 
   --toolbar-gap: var(--look-space-4) var(--look-space-16);
@@ -758,4 +782,6 @@
 
   --shell-gap: var(--look-space-6);
   --shell-padding: var(--look-space-16);
+  /* What is said above the panes of a draft: as far from the edges as they. */
+  --shell-draft-notes-padding: var(--tab-panel-edge) var(--tab-panel-edge) 0;
 }

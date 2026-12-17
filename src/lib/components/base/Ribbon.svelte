@@ -3,9 +3,11 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" generics="Item">
-  // The one ribbon of the interface: a row of tabs, after the ARIA pattern
-  // "tabs", and below it the toolbar of the tab chosen, its groups named
-  // (RibbonRow.svelte, where they also give way in a narrow window).
+  // The one ribbon of the interface: the dark row at the top of the window,
+  // for what its owner puts there (`lead`, `trail`), a row of tabs, after the
+  // ARIA pattern "tabs", and below it the toolbar of the tab chosen, its
+  // groups named (RibbonRow.svelte, where they also give way in a narrow
+  // window).
   // What stands on which tab its owner says with `tabs`; how each item is
   // drawn, with `item`, and as an entry of a list, with `entryOf`. The keys
   // of the tabs are in tabs.ts, those of the toolbar in toolbar.ts.
@@ -48,13 +50,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     onpick: (item: Item) => void;
     texts: RibbonTexts;
     /**
-     * What stands before the tabs, in their row, such as the file menu; the
-     * toolbar below then reaches from the left edge as the tabs' row does.
+     * What leads the dark row above the tabs, such as the file menu.
      */
     lead?: Snippet;
     /**
-     * What stands after the tabs, in their row, in the room they leave, such
-     * as the tab of the open document.
+     * What stands after it in that row, in the room it leaves, such as the
+     * tabs of the open documents.
      */
     trail?: Snippet;
   } = $props();
@@ -93,10 +94,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </script>
 
 <div class="ribbon">
+  {#if lead !== undefined || trail !== undefined}
+    <div class="ribbon__bar" data-bar>
+      {@render lead?.()}
+      {#if trail !== undefined}
+        <div class="ribbon__trail">{@render trail()}</div>
+      {/if}
+    </div>
+  {/if}
   <div class="ribbon__head">
-    {#if lead !== undefined}
-      <div class="ribbon__lead">{@render lead()}</div>
-    {/if}
     <div
       class="ribbon__tabs"
       role="tablist"
@@ -108,7 +114,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {#each tabs as entry, position (position)}
         <button
           class="control-tab"
-          data-control="surface"
+          data-control="tab"
+          data-label={entry.label}
           type="button"
           role="tab"
           id="{id}-tab-{position}"
@@ -123,9 +130,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </button>
       {/each}
     </div>
-    {#if trail !== undefined}
-      <div class="ribbon__trail">{@render trail()}</div>
-    {/if}
   </div>
   {#if tab !== undefined}
     <div class="ribbon__panel" role="tabpanel" id="{id}-panel" aria-labelledby="{id}-tab-{chosen}">
@@ -140,26 +144,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .ribbon {
     display: flex;
     flex-direction: column;
-    padding-top: var(--ribbon-padding-top);
-    background: var(--color-surface);
+    background: var(--color-ground);
     border-bottom: var(--ribbon-border-bottom);
   }
 
-  /* The row of the tabs, led by what the owner puts before them. */
+  /* The dark row at the top: what stands in it takes its colours (states.css,
+     `data-bar`). */
+  .ribbon__bar {
+    display: flex;
+    align-items: center;
+    gap: var(--ribbon-bar-gap);
+    height: var(--ribbon-bar-height);
+    padding: var(--ribbon-bar-padding);
+    background: var(--color-bar);
+    color: var(--color-on-bar);
+  }
+
   .ribbon__head {
     display: flex;
     align-items: center;
     gap: var(--ribbon-head-gap);
+    height: var(--ribbon-head-height);
     padding: var(--ribbon-head-padding);
     border-bottom: var(--ribbon-head-border-bottom);
   }
 
-  /* What stands after the tabs takes the room they leave, apart from them. */
+  /* What stands last takes the room that is left. */
   .ribbon__trail {
     display: flex;
     flex: 1;
     min-width: 0;
-    padding-left: var(--ribbon-trail-padding-left);
   }
 
   .ribbon__tabs {
@@ -167,13 +181,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
     gap: var(--ribbon-tabs-gap);
   }
 
-  /* A tab at rest: a line below that the tab chosen colours in the accent
-     (states.css, kind `surface`). */
+  /* A tab at rest; under the pointer and chosen, states.css draws it (kind
+     `tab`). Its name stands there a second time in bold, unseen, so that a
+     tab keeps its width as it is chosen. */
   .control-tab {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: var(--ribbon-tab-height);
     padding: var(--ribbon-tab-padding);
-    border-style: none none solid;
-    border-width: 0 0 var(--focus-ring-width);
+    border-style: none;
+    border-radius: var(--ribbon-tab-radius);
+    font-size: var(--ribbon-tab-font-size);
     --control-ink: var(--color-text);
+  }
+
+  .control-tab::after {
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    content: attr(data-label) / '';
+    font-weight: var(--ribbon-tab-chosen-font-weight);
   }
 
   .ribbon__panel {

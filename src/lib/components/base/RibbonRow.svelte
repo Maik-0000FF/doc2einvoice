@@ -327,7 +327,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: var(--ribbon-row-group-gap);
     padding-right: var(--ribbon-group-gap);
     border-right: var(--ribbon-row-group-border-right);
   }
@@ -340,7 +339,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .ribbon-row__buttons {
     display: flex;
     align-items: center;
-    gap: var(--icon-button-gap);
+    gap: var(--ribbon-row-buttons-gap);
   }
 
   /* In the menu at the end: no box of it is left in the row, which would
@@ -377,7 +376,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     justify-content: center;
     width: 0;
     min-width: 100%;
-    height: var(--button-small-height);
+    height: var(--ribbon-row-name-height);
     color: var(--color-text-muted);
     font-size: var(--ribbon-row-name-font-size);
   }

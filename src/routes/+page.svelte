@@ -210,6 +210,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                    | row back      |
   // | back, or Escape                                    | no            |
   const startShown = $derived(!starting && (!workspaceOpen || startAsked));
+  // The tab shown is a draft: its panes lie on the desk.
+  const draftSeen = $derived(
+    tabs.list.some((tab) => tab.id === tabs.active && tab.kind === 'draft'),
+  );
   // What the row back and the title name: the document shown.
   const openName = $derived(active?.openName);
   // Only a draft can be saved, so only a draft has changes that are not.
@@ -984,24 +988,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
            is open, only the notes stand below. -->
       <main
         class="shell"
-        {@attach scrollArea('y')}
+        {@attach scrollArea('y', { room: 'needed' })}
+        class:shell--draft={draftSeen}
+        class:desk={draftSeen}
         class:shell--notes={startShown}
         class:shell--hidden={startShown && workspaceOpen}
         tabindex="-1"
         data-focus-target
         bind:this={workspace}
       >
-        {#if closeFailure !== undefined}
-          <Note tone="danger" size="body" role="alert">
-            {i18n.t('app.quitFailed', { detail: closeFailure })}
-          </Note>
-        {/if}
-        {#if openError !== undefined && !startShown}
-          <Note tone="danger" size="body" long role="alert">{openError}</Note>
+        {#if closeFailure !== undefined || (openError !== undefined && !startShown)}
+          <div class="shell__notes">
+            {#if closeFailure !== undefined}
+              <Note tone="danger" size="body" role="alert">
+                {i18n.t('app.quitFailed', { detail: closeFailure })}
+              </Note>
+            {/if}
+            {#if openError !== undefined && !startShown}
+              <Note tone="danger" size="body" long role="alert">{openError}</Note>
+            {/if}
+          </div>
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
-            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+            <TabPanel
+              label={tab.openName ?? ''}
+              shown={tab.id === tabs.active}
+              toEdge={tab.kind === 'draft'}
+            >
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}
@@ -1163,6 +1177,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--shell-gap);
     padding: var(--shell-padding);
+  }
+
+  .shell__notes {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--shell-gap);
+    width: 100%;
+  }
+
+  /* The panes of a draft keep their edge themselves (TabPanel.svelte); what
+     is said above them keeps one of its own. */
+  .shell--draft {
+    gap: 0;
+    padding: 0;
+  }
+
+  .shell--draft > .shell__notes {
+    box-sizing: border-box;
+    padding: var(--shell-draft-notes-padding);
   }
 
   /* Between the ribbon and the status bar: the start page, the work, and what

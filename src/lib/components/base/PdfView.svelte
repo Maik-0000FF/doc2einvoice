@@ -746,7 +746,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <div class="pdf-view">
-  <div class="pdf-view__head">
+  <div class="pdf-view__head pane-head">
     <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
   </div>
   <div class="pdf-view__body">
@@ -879,7 +879,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .pdf-view {
     display: flex;
     flex-direction: column;
-    gap: var(--pdf-view-gap);
     height: 100%;
   }
 
@@ -888,7 +887,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: none;
     align-items: center;
+    box-sizing: border-box;
     min-height: var(--pane-head-height);
+    padding: var(--pane-head-padding);
   }
 
   /* The pages and what is said over them. */

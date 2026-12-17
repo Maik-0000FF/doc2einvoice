@@ -2894,11 +2894,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   {#if draft !== undefined}
     {#snippet pdfColumn()}
-      <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
+      <div class="draft__pdf pane" bind:this={pdfPane} onfocusout={leavePdf}>
         <!-- A new draft gets a view of its own: nothing of the pages of the
              draft before is kept. -->
         {#if !draft.pagesDrawable}
-          <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+          <div class="draft__undrawable">
+            <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+          </div>
         {:else}
           {#key draftId}
             <PdfView
@@ -2934,9 +2936,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
            problems by itself as the one used most, then what the filters
            leave. The first two stand above the outline as well, and here
            for while it is hidden. -->
-      <div class="draft__form-column">
+      <div class="draft__form-column pane">
         {#if draft.slots.length > 0}
-          <div class="draft__filters">
+          <div class="draft__filters pane-head">
             <div class="draft__tools">
               {@render sectionTools()}
               <Menu
@@ -3044,7 +3046,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </div>
     {/snippet}
     {#snippet outlineColumn()}
-      <nav class="draft__outline" aria-label={i18n.t('draft.outline')} bind:this={outlineNav}>
+      <nav class="draft__outline pane" aria-label={i18n.t('draft.outline')} bind:this={outlineNav}>
         <OutlineHead
           bind:query={outlineQuery}
           found={outlineSearched
@@ -3298,6 +3300,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     scroll-padding-block: var(--form-inset);
     min-width: 0;
     min-height: 0;
+  }
+
+  /* Without the row of the filters above it, the form keeps off the upper
+     edge of its column as well. */
+  .draft__form:first-child {
+    padding-block-start: var(--form-inset);
+  }
+
+  .draft__undrawable {
+    padding: var(--form-inset);
   }
 
   /* The rows above the fields take the whole width of the form, so that a

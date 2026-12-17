@@ -14,6 +14,8 @@
 // | What happens                          | The bar                           |
 // | ------------------------------------- | --------------------------------- |
 // | the content fits                      | none                              |
+// | the area cannot be reached (`inert`), | none (base.css)                   |
+// | as that of a tab not shown            |                                   |
 // | the area scrolls, by any means        | shown, the thumb follows          |
 // | the scrolling stopped, the time over  | hidden                            |
 // | the pointer on the bar                | shown                             |
@@ -32,6 +34,9 @@ import { MAIN_BUTTON } from './pointer.ts';
 
 /** The ways an area scrolls: down, across, or both. */
 export type ScrollAxes = 'y' | 'x' | 'both';
+
+/** When an area keeps room for its bars beside its content. */
+export type ScrollRoom = 'always' | 'needed';
 
 /** The attribute that makes an element an area that scrolls (base.css). */
 export const SCROLL_AREA_ATTRIBUTE = 'data-scroll-area';
@@ -112,8 +117,17 @@ export function scrollIntoArea(element: HTMLElement): void {
   }
 }
 
-/** Makes an element an area that scrolls along the given axes, with bars of its own. */
-export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
+/**
+ * Makes an element an area that scrolls along the given axes, with bars of
+ * its own. It keeps room for them beside its content: always, so that
+ * nothing moves as the content grows, or only while there is something to
+ * scroll, for an area whose content reaches to its edge and fits it but in a
+ * very low window, as the panes of a draft.
+ */
+export function scrollArea(
+  axes: ScrollAxes,
+  { room = 'always' }: { room?: ScrollRoom } = {},
+): Attachment<HTMLElement> {
   return (area) => {
     const frame = area.parentElement;
     if (frame === null) {
@@ -136,14 +150,31 @@ export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
     if (getComputedStyle(frame).position === 'static') {
       frame.style.position = 'relative';
     }
-    // Room for the bars, beside whatever padding the area has.
     const down = axes !== 'x';
     const across = axes !== 'y';
-    if (down) {
-      area.style.paddingInlineEnd = px(pixels(style, 'padding-inline-end') + size);
-    }
-    if (across) {
-      area.style.paddingBlockEnd = px(pixels(style, 'padding-block-end') + size);
+    const roomKept = { down: false, across: false };
+
+    /** Keeps room for the bars, beside whatever padding the area has, or gives it back. */
+    function keepRoom(): void {
+      const always = room === 'always';
+      const wanted = {
+        down: down && (always || area.scrollHeight > area.clientHeight),
+        across: across && (always || area.scrollWidth > area.clientWidth),
+      };
+      if (wanted.down !== roomKept.down) {
+        roomKept.down = wanted.down;
+        area.style.paddingInlineEnd = before.paddingInlineEnd;
+        if (wanted.down) {
+          area.style.paddingInlineEnd = px(pixels(style, 'padding-inline-end') + size);
+        }
+      }
+      if (wanted.across !== roomKept.across) {
+        roomKept.across = wanted.across;
+        area.style.paddingBlockEnd = before.paddingBlockEnd;
+        if (wanted.across) {
+          area.style.paddingBlockEnd = px(pixels(style, 'padding-block-end') + size);
+        }
+      }
     }
 
     const axesOfBars: ('y' | 'x')[] = [];
@@ -215,6 +246,7 @@ export function scrollArea(axes: ScrollAxes): Attachment<HTMLElement> {
     }
 
     function placeAll(): void {
+      keepRoom();
       frameBars();
       placeThumbs();
     }

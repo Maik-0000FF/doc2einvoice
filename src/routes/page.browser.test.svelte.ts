@@ -927,7 +927,125 @@ describe('the row above the form', () => {
   });
 });
 
+describe('the panes of a draft, which reach to the edge of the window', () => {
+  /** The least height of the window (tauri.conf.json). */
+  const LEAST_WINDOW_HEIGHT = 600;
+  const LONG_FORM: DraftSlot[] = Array.from({ length: 40 }, (_, at) => ({
+    ...SLOT,
+    number: at + 1,
+  }));
+
+  /** Expects the pointer to meet the bar of the form over its whole width, at its upper end. */
+  function expectBarOfFormFree(): void {
+    const bar = found('.draft__form + .scroll-bar');
+    const box = bar.getBoundingClientRect();
+    expect(box.height).toBeGreaterThan(0);
+    for (let x = box.left + SUBPIXEL; x < box.right; x += 1) {
+      const met = document.elementFromPoint(x, box.top + box.width);
+      expect(met?.closest('.scroll-bar')).toBe(bar);
+    }
+  }
+
+  /** The room between an element and the edges its pane cuts off at: left, top, right. */
+  function roomInPane(element: HTMLElement): number[] {
+    const pane = element.closest<HTMLElement>('.pane');
+    const box = pane?.getBoundingClientRect();
+    if (pane === null || box === undefined) {
+      throw new Error('in no pane');
+    }
+    const own = element.getBoundingClientRect();
+    const left = box.left + pane.clientLeft;
+    return [
+      own.left - left,
+      own.top - box.top - pane.clientTop,
+      left + pane.clientWidth - own.right,
+    ];
+  }
+
+  /** How far the ring of the focus reaches beyond the element. */
+  function ringReach(element: HTMLElement): number {
+    const style = getComputedStyle(element);
+    return Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+  }
+
+  it('leave the bar of the form to the form, whatever another tab holds', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    toOpen.push({ kind: 'checked', id: 2, check: checkOf('long.xml', 200) });
+    await openCheck();
+    await userEvent.click(tabNamed('first.pdf'));
+    await settled();
+    expectBarOfFormFree();
+  });
+
+  it('keep room for a bar of their own in a low window, beside that of the form', async () => {
+    await page.viewport(WINDOW_WIDTH, LEAST_WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    const panel = found('main [role="tabpanel"]');
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+    expectBarOfFormFree();
+    const outer = [...document.querySelectorAll<HTMLElement>('.tabs > .scroll-bar')].find(
+      (bar) => !bar.hidden,
+    );
+    const last = [...document.querySelectorAll('.pane')].at(-1)?.getBoundingClientRect();
+    expect(outer?.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      (last?.right ?? Infinity) - SUBPIXEL,
+    );
+  });
+
+  it('show the whole ring of the focus, around the pages and in their heads', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Shift}');
+    const pages = found('.pdf-view__scroller');
+    const inHeads = [...document.querySelectorAll<HTMLElement>('.pane-head button:enabled')];
+    expect(inHeads.length).toBeGreaterThan(0);
+    for (const control of [pages, ...inHeads.filter((button) => button.tabIndex >= 0)]) {
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      expect(drawnFocused(control)).toBe(true);
+      const name = control.getAttribute('aria-label') ?? control.className;
+      for (const room of roomInPane(control)) {
+        expect(room + SUBPIXEL, name).toBeGreaterThanOrEqual(ringReach(control));
+      }
+    }
+  });
+});
+
 describe('the heads of the columns of a draft', () => {
+  it('lie on the desk, as far from its edges as from each other', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const desk = document.querySelector('.desk')?.getBoundingClientRect();
+    const panes = [...document.querySelectorAll('.pane')].map((pane) =>
+      pane.getBoundingClientRect(),
+    );
+    const gutter = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--split-gutter'),
+    );
+    expect(panes).toHaveLength(3);
+    const edges = [
+      (panes[0]?.left ?? 0) - (desk?.left ?? 0),
+      ...panes.slice(1).map((pane, at) => pane.left - (panes[at]?.right ?? 0)),
+      (desk?.right ?? 0) - (panes.at(-1)?.right ?? 0),
+      ...panes.map((pane) => pane.top - (desk?.top ?? 0)),
+      ...panes.map((pane) => (desk?.bottom ?? 0) - pane.bottom),
+    ];
+    for (const room of edges) {
+      expect(Math.abs(room - gutter)).toBeLessThanOrEqual(SUBPIXEL);
+    }
+  });
+
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);

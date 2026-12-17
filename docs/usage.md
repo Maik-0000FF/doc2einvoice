@@ -32,7 +32,8 @@ PDF, **Check XML** checks an e-invoice, and the files opened recently are
 listed below, up to ten. A file of the list is opened again by a click; its
 menu shows it in its folder or removes it from the list.
 
-At the top stand the **File** menu and a ribbon with two tabs:
+At the top stand the **File** menu and the open documents, and below them a
+ribbon with two tabs:
 
 | Tab     | Group   | What it holds                                             |
 | ------- | ------- | --------------------------------------------------------- |

@@ -47,7 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 </script>
 
-<div class="outline-head">
+<div class="outline-head pane-head">
   <div class="outline-head__search">
     <SearchField
       {say}
@@ -76,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     gap: var(--icon-button-gap);
     min-height: var(--pane-head-height);
-    padding: var(--outline-head-padding);
+    padding: var(--pane-head-padding);
   }
 
   .outline-head__search {
