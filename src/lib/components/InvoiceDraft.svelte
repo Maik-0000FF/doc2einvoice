@@ -70,7 +70,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/steps.ts';
   import {
     type FormSection,
+    GATHERED_GROUPS,
     formSections,
+    gathered,
     originSections,
     sectionsHolding,
     pathKey,
@@ -701,11 +703,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const acting: FormFilter = $derived(
     filter.page.kind === 'visible' && !pdfSeen ? { ...filter, page: ALL_PAGES } : filter,
   );
-  // Whether a field shown demands a value: only then the legend of its
-  // asterisk stands in the row above the form.
-  const anyRequired = $derived(shownSlots.some((slot) => slot.requirement === 'required'));
+  // Whether a field of the draft demands a value: only then the legend of
+  // its asterisk stands at the lower edge of the form, whatever a filter or
+  // a search shows.
+  const anyRequired = $derived(
+    draft?.slots.some((slot) => slot.requirement === 'required') === true,
+  );
   const sections = $derived(
-    draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
+    draft === undefined
+      ? undefined
+      : gathered(formSections(shownSlots, filtersInForce(acting) > 0)),
   );
   // The field being edited is shown whatever the filters say: it is not
   // hidden, so its problem is not counted as hidden either.
@@ -866,6 +873,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
+  // The term a line is named by in its row: the name of its item.
+  const LINE_NAMED_BY = 'BT-153';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
   /** What finds a dialog that is open: it has the keys to itself. */
@@ -908,8 +917,56 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The heading of a section: the name of its group, with the number of its
   // occurrence where it repeats, counted as everywhere else.
+  //
+  // | Section                              | Heading                         |
+  // | ------------------------------------ | ------------------------------- |
+  // | the invoice                          | its name                        |
+  // | a group, once                        | the name of the group           |
+  // | an occurrence                        | the name with its number        |
+  // | the row of the lines (`gathered`)    | the name of the lines           |
+  // | a line with a name of its item       | its number and that name        |
+  // | a line without                       | its number, saying it has none  |
   function sectionTitle(section: FormSection): string {
-    return titleOf(section.step);
+    const step = section.step;
+    if (section.gathers === true) {
+      return i18n.t('draft.section.lines');
+    }
+    if (step?.index == null || !GATHERED_GROUPS.includes(step.groupIdentifier)) {
+      return titleOf(step);
+    }
+    const item = itemOf(section);
+    const number = occurrenceNumber(step.index);
+    return item === undefined
+      ? i18n.t('draft.section.lineUnnamed', { number })
+      : i18n.t('draft.section.line', { number, item });
+  }
+
+  // The name of the item of a line, as its row is named by it; none where
+  // it has none. It is looked for among all places of the draft, not those
+  // a filter leaves the row: the line keeps its name under any filter.
+  function itemOf(section: FormSection): string | undefined {
+    const [line] = section.path;
+    const item = draft?.slots.find(
+      (slot) =>
+        slot.term?.identifier === LINE_NAMED_BY &&
+        slot.entries[0]?.text.trim() &&
+        slot.path[0]?.group === line?.group &&
+        slot.path[0]?.index === line?.index &&
+        slot.path[0]?.id === line?.id,
+    );
+    return item === undefined ? undefined : shownText(item);
+  }
+
+  // The name a row is found by from its first letter, where its title begins
+  // with a number: the item of a line, else the name of its group.
+  function typedAsOf(section: FormSection): string | undefined {
+    if (section.step === undefined || section.gathers === true) {
+      return undefined;
+    }
+    return (
+      (GATHERED_GROUPS.includes(section.step.groupIdentifier) ? itemOf(section) : undefined) ??
+      i18n.groupName(section.step.groupIdentifier)
+    );
   }
 
   function titleOf(step: GroupStep | undefined): string {
@@ -992,9 +1049,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Opens or closes a row as the user does, by the pointer or by a key: the
   // rows within it go with it, so that a group opened shows all it holds.
   // Each of them still opens and closes by itself.
+  // The row of the lines (`gathered`) turns alone: opened, it shows the
+  // lines closed, not every field of every line.
   function turnRow(key: string, open: boolean): void {
     const row = everySection(sections ?? []).find((each) => sectionKey(each) === key);
-    for (const section of row === undefined ? [] : everySection([row])) {
+    const turned = row?.gathers === true ? [row] : everySection(row === undefined ? [] : [row]);
+    for (const section of turned) {
       setRowOpen(sectionKey(section), open);
     }
   }
@@ -1111,7 +1171,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // stands under the name of what its entries do.
   function entriesOf(section: FormSection): MenuEntry<RowChoice>[] {
     return rowEntries(section, {
-      additions: (at: FormSection) => additionsAt(at.path, i18n.t(RIBBON_MENUS.add.button.label)),
+      additions: (at: FormSection) =>
+        at.gathers === true
+          ? linesAdditions(at, i18n.t(RIBBON_MENUS.add.button.label))
+          : additionsAt(at.path, i18n.t(RIBBON_MENUS.add.button.label)),
       discardable: canDiscard,
       discard: i18n.t('draft.row.discard'),
     });
@@ -1120,11 +1183,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function chooseInRow(section: FormSection, choice: RowChoice): void {
     switch (choice.kind) {
       case 'add':
-        worksIn = section.path;
+        // The row of the lines is no place to add to, as on entering it.
+        if (section.gathers !== true) {
+          worksIn = section.path;
+        }
         void add(choice.places);
         return;
       case 'discard':
-        askToDiscard(section, sectionTitle(section));
+        askToDiscard(section, titleOf(section.step));
     }
   }
 
@@ -1143,6 +1209,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return [];
     }
     return additionEntries(addable.offerAt(path), heading, additionNames);
+  }
+
+  // What the row of the lines offers: a further line, as the invoice offers
+  // it, and nothing else of the invoice.
+  function linesAdditions(row: FormSection, heading: string): MenuEntry<Addition>[] {
+    if (addable === undefined || row.step === undefined) {
+      return [];
+    }
+    const identifier = row.step.groupIdentifier;
+    const offer = addable.offerAt([]);
+    return additionEntries(
+      {
+        terms: [],
+        groups: offer.groups.filter((group) => group.identifier === identifier),
+        further: offer.further.filter((group) => group.identifier === identifier),
+      },
+      heading,
+      additionNames,
+    );
   }
 
   // How the menus that add name what they offer, in the language shown.
@@ -1198,6 +1283,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Whether a section is a group the core says can be discarded whole.
   function canDiscard(section: FormSection): boolean {
+    // The row of the lines is no occurrence: each line goes by its own row.
+    if (section.gathers === true) {
+      return false;
+    }
     const group = groupPlaceOf(section);
     return group !== undefined && discardable.has(groupKey(group));
   }
@@ -1234,7 +1323,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function discardByKey(key: string): void {
     const section = everySection(sections ?? []).find((each) => sectionKey(each) === key);
     if (section !== undefined && canDiscard(section)) {
-      askToDiscard(section, sectionTitle(section));
+      askToDiscard(section, titleOf(section.step));
     }
   }
 
@@ -2655,7 +2744,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {depth}
     title={sectionTitle(section)}
     icon={iconOf(section)}
-    typedAs={section.step === undefined ? undefined : i18n.groupName(section.step.groupIdentifier)}
+    typedAs={typedAsOf(section)}
     values={brief.values.map(({ slots, joinedBy }) => slots.map(shownText).join(joinedBy))}
     missing={brief.missing.slice(0, MISSING_NAMED).map(nameOf)}
     lacking={count}
@@ -2672,15 +2761,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     found={findIn(sectionTitle(section), query)}
     menu={menuOf(section)}
     onenter={() => {
-      worksIn = section.path;
+      // The row of the lines is no place to add to: the line entered is.
+      if (section.gathers !== true) {
+        worksIn = section.path;
+      }
     }}
   >
-    <!-- The places keep the order the core gave them. -->
-    {#each section.slots as slot (keyOf(slot))}
-      {@render fieldOf(slot)}
-    {/each}
-    {#each section.sections as inner (sectionKey(inner))}
-      {@render rowOf(inner, depth + 1)}
+    <!-- The places and the rows within keep the order the core gave the
+         places: a row stands where its first place came. -->
+    {#each section.parts as part (part.kind === 'slot' ? keyOf(part.slot) : sectionKey(part.section))}
+      {#if part.kind === 'slot'}
+        {@render fieldOf(part.slot)}
+      {:else}
+        {@render rowOf(part.section, depth + 1)}
+      {/if}
     {/each}
   </RowSection>
 {/snippet}
@@ -2954,15 +3048,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 {@render rowOf(section, 0)}
               {/each}
             </FieldArea>
-            <!-- What the asterisk after the name of a field says, once, below
-                 the rows. -->
-            {#if anyRequired}
-              <div class="draft__legend">
-                <Note inline>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
-              </div>
-            {/if}
           {/if}
         </div>
+        <!-- What the asterisk after the name of a field says, once, in a quiet
+             line at the lower right of the form that stays while the fields
+             scroll. -->
+        {#if anyRequired}
+          <div class="draft__legend">
+            <Note inline>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+          </div>
+        {/if}
       </div>
     {/snippet}
     <!-- The form and, where it is shown, the PDF beside it at the edge the
@@ -3100,7 +3195,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .draft__legend {
-    align-self: stretch;
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
     padding: var(--draft-legend-padding);
   }
 

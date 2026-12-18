@@ -870,6 +870,8 @@ function lapping(): boolean {
 }
 
 describe('the search of the menu "Add"', () => {
+  /** More steps than the menu "Add" has entries: a walk through it ends. */
+  const MENU_STEPS_MOST = 40;
   it.each([1280, 1600, 1920, 2560])(
     'opens its submenus beside each other in a window of %i pixels, none over another',
     async (width) => {
@@ -888,8 +890,15 @@ describe('the search of the menu "Add"', () => {
       await openDraft();
       await userEvent.keyboard('{Insert}');
       await settled();
-      // Onto the last area, the lines, and the last of these.
-      await userEvent.keyboard('{ArrowUp}{ArrowRight}');
+      // Up onto the area of the lines, then into the last of these.
+      const lines = i18n.groupName('BG-25');
+      const label = (): string | undefined =>
+        document.activeElement?.querySelector('.menu__label')?.textContent;
+      for (let step = 0; step < MENU_STEPS_MOST && label() !== lines; step += 1) {
+        await userEvent.keyboard('{ArrowUp}');
+        await settled();
+      }
+      await userEvent.keyboard('{ArrowRight}');
       await settled();
       await userEvent.keyboard('{End}{ArrowRight}');
       await settled();
@@ -1233,6 +1242,34 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
       await settled();
     }
   }
+
+  it('keep the legend of the asterisk at the lower edge of the form while its rows scroll', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const required = LONG_FORM.map((slot) => ({ ...slot, requirement: 'required' as const }));
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: required } });
+    await openDraft();
+    const form = found('.draft__form');
+    found('.draft__form-column [aria-expanded="false"]').click();
+    await settled();
+    const legend = found('.draft__legend');
+    const column = found('.draft__form-column');
+    for (const top of [0, form.scrollHeight]) {
+      form.scrollTop = top;
+      await settled();
+      // At the inner edge of the frame of the pane.
+      const box = legend.getBoundingClientRect();
+      const edge =
+        column.getBoundingClientRect().bottom -
+        Number.parseFloat(getComputedStyle(column).borderBlockEndWidth);
+      expect(Math.abs(box.bottom - edge)).toBeLessThanOrEqual(SUBPIXEL);
+      expect(box.top).toBeGreaterThanOrEqual(form.getBoundingClientRect().bottom - SUBPIXEL);
+      // Its text at the right, not in the middle.
+      const text = legend.firstElementChild?.getBoundingClientRect();
+      expect((text?.right ?? 0) - box.left).toBeGreaterThan(box.width / 2);
+      expect(text?.left ?? 0).toBeGreaterThan(box.left + box.width / 2);
+    }
+    expect(form.contains(legend)).toBe(false);
+  });
 
   it('move a pane to another edge, keeping the order of the keys as seen and where the form was', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);

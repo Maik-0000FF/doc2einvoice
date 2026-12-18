@@ -591,9 +591,10 @@
   --draft-gap: var(--look-space-12);
   --draft-schemed-gap: var(--look-space-4);
   /* What stands below the title row of the form: the search, how many fields
-     the filters leave; and the legend below the rows. */
+     the filters leave; and the legend at its lower edge, which stays while the
+     rows scroll. */
   --draft-below-head-padding: var(--look-space-6) var(--look-space-8);
-  --draft-legend-padding: var(--look-space-8) var(--look-space-12);
+  --draft-legend-padding: var(--look-space-6) var(--look-space-12);
   --draft-form-column-gap: var(--look-space-4);
   --draft-form-gap: var(--look-space-12);
   --draft-hidden-gap: var(--look-space-6);

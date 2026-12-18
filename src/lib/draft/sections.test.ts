@@ -10,8 +10,10 @@ import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import {
   type FormSection,
   formSections,
+  gathered,
   originSections,
   pathKey,
+  placesOf,
   sectionsAlong,
 } from './sections.ts';
 
@@ -120,6 +122,23 @@ describe('formSections', () => {
     expect(sections[1]?.sections[0]?.depth).toBe(2);
   });
 
+  it('keeps the places and the sections within in the order the places came', () => {
+    const [, seller] = formSections([
+      slot(27, [SELLER]),
+      slot(35, [SELLER, step(5)]),
+      slot(31, [SELLER]),
+      slot(41, [SELLER, step(6)]),
+      slot(34, [SELLER]),
+    ]);
+    const parts = seller?.parts.map((part) =>
+      part.kind === 'slot' ? part.slot.number : part.section.key,
+    );
+    expect(parts).toEqual([27, 'invoice/BG-4/BG-5', 31, 'invoice/BG-4/BG-6', 34]);
+    expect(seller === undefined ? [] : placesOf(seller).map((each) => each.number)).toEqual([
+      27, 35, 31, 41, 34,
+    ]);
+  });
+
   it('counts the values and problems of a section and of its sections', () => {
     const [invoice, seller] = formSections([
       slot(1, [], { entries: [VALUE], problems: ['missing'] }),
@@ -145,6 +164,76 @@ describe('sectionsAlong', () => {
   it('opens each group on the way, not the invoice beside them', () => {
     expect(sectionsAlong([seller])).toEqual(['invoice/BG-4']);
     expect(sectionsAlong([seller, address])).toEqual(['invoice/BG-4', 'invoice/BG-4/BG-5']);
+  });
+
+  it('opens the row of the lines before a line and what is within it', () => {
+    expect(sectionsAlong([step(25, 0), ITEM])).toEqual([
+      'invoice/BG-25*',
+      'invoice/BG-25#0',
+      'invoice/BG-25#0/BG-31',
+    ]);
+  });
+});
+
+// The table of gathered (sections.ts), row by row.
+describe('gathered', () => {
+  const rows = (slots: DraftSlot[]): FormSection[] => gathered(formSections(slots));
+
+  it('leaves the sections as they are without a line', () => {
+    const slots = [slot(1, []), slot(27, [SELLER])];
+    expect(rows(slots)).toEqual(formSections(slots));
+  });
+
+  it('puts the lines under one row where the first stood, before what follows', () => {
+    const sections = rows([
+      slot(1, []),
+      slot(153, [step(25, 0), ITEM]),
+      slot(153, [step(25, 1), ITEM]),
+      slot(112, [step(22)]),
+    ]);
+    expect(sections.map(shape)).toEqual([
+      { key: 'invoice', slots: [1] },
+      {
+        key: 'invoice/BG-25*',
+        slots: [],
+        sections: [
+          {
+            key: 'invoice/BG-25#0',
+            slots: [],
+            sections: [{ key: 'invoice/BG-25#0/BG-31', slots: [153] }],
+          },
+          {
+            key: 'invoice/BG-25#1',
+            slots: [],
+            sections: [{ key: 'invoice/BG-25#1/BG-31', slots: [153] }],
+          },
+        ],
+      },
+      { key: 'invoice/BG-22', slots: [112] },
+    ]);
+    expect(sections[1]?.gathers).toBe(true);
+  });
+
+  it('puts each line and what is within it one step deeper', () => {
+    const [, lines] = rows([slot(1, []), slot(153, [step(25, 0), ITEM])]);
+    const [line] = lines?.sections ?? [];
+    expect([lines?.depth, line?.depth, line?.sections[0]?.depth]).toEqual([1, 2, 3]);
+  });
+
+  it('keys the row apart from a line that names no occurrence', () => {
+    const sections = rows([slot(131, [step(25)]), slot(131, [step(25, 0)])]);
+    const keys = sections.flatMap((each) => [each.key, ...each.sections.map((line) => line.key)]);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toContain('invoice/BG-25');
+  });
+
+  it('counts what its lines count', () => {
+    const [, lines] = rows([
+      slot(1, []),
+      slot(131, [step(25, 0)], { entries: [{ ...VALUE, number: 131 }], problems: ['missing'] }),
+      slot(131, [step(25, 1)], { entries: [{ ...VALUE, number: 131 }] }),
+    ]);
+    expect([lines?.values, lines?.problems]).toEqual([2, 1]);
   });
 });
 

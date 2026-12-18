@@ -442,13 +442,23 @@ function unfold(): void {
 
 /** The row of a section by its title. */
 function rowNamed(title: string): HTMLElement {
-  const row = [...target.querySelectorAll<HTMLElement>('[data-row]')].find(
-    (each) => each.querySelector('.row-section__title')?.textContent === title,
+  return rowTitled((each) => each === title, title);
+}
+
+/** The row whose title meets a test; `said` names it where there is none. */
+function rowTitled(meets: (title: string) => boolean, said: string): HTMLElement {
+  const row = [...target.querySelectorAll<HTMLElement>('[data-row]')].find((each) =>
+    meets(each.querySelector('.row-section__title')?.textContent ?? ''),
   );
   if (row === undefined) {
-    throw new Error(`no row ${title}`);
+    throw new Error(`no row ${said}`);
   }
   return row;
+}
+
+/** The row of a line by its number, whatever its item is named. */
+function lineRow(number: number): HTMLElement {
+  return rowTitled((title) => title.startsWith(`${String(number)} `), `line ${String(number)}`);
 }
 
 /** What the menu of a row offers, opened; none where the row has no menu. */
@@ -2268,7 +2278,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
 
   /** Asks to delete the second line, by the key on its row. */
   const askForSecond = (): void => {
-    pressOn(rowNamed('Invoice line 2'), 'Delete');
+    pressOn(lineRow(2), 'Delete');
   };
   const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
   function press(name: string): void {
@@ -2286,32 +2296,85 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
       pressOn(document.activeElement, 'Escape');
       return offered;
     };
-    expect(['General', 'Invoice line 1', 'Invoice line 2'].map(deletes)).toEqual([
-      false,
-      false,
-      true,
-    ]);
-    pressOn(rowNamed('Invoice line 1'), 'Delete');
+    expect(['General', '1 First', '2 (no item name)'].map(deletes)).toEqual([false, false, true]);
+    pressOn(lineRow(1), 'Delete');
     expect(dialog()).toBeNull();
   });
 
-  it('puts the number of an occurrence before its name in German', async () => {
+  it('names a line by its item, its number before it, under the row of the lines in German', async () => {
     i18n.locale = 'de';
     await drawWith(102, [itemName(0, 'First'), itemName(1)]);
 
     expect(
       [...target.querySelectorAll('.row-section__title')].map((each) => each.textContent.trim()),
-    ).toEqual(expect.arrayContaining(['1. Rechnungsposition', '2. Rechnungsposition']));
+    ).toEqual(expect.arrayContaining(['Rechnungspositionen', '1. First', '2. (ohne Artikelname)']));
+  });
+
+  it('opens the row of the lines with each line still closed', async () => {
+    // Drawn as a draft is read, every row closed.
+    answers.push(withSecondLine(140, [READ_NUMBER, itemName(0, 'First'), itemName(1)]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const lines = rowNamed('Invoice lines');
+    expect(lines.getAttribute('aria-expanded')).toBe('false');
+
+    lines.click();
+    flushSync();
+    expect(lines.getAttribute('aria-expanded')).toBe('true');
+    expect([lineRow(1), lineRow(2)].map((each) => each.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'false',
+    ]);
+    expect(fieldOf('BT-153')).toBeNull();
+  });
+
+  it('offers a further line at the row of the lines, and nothing else of the invoice', async () => {
+    await drawWith(141, [itemName(0, 'First')]);
+    const offered = menuOfRow('Invoice lines').map((each) => each.textContent.trim());
+    pressOn(document.activeElement, 'Escape');
+
+    expect(offered.some((each) => each.includes(i18n.groupName('BG-25')))).toBe(true);
+    expect(offered.some((each) => each.includes(i18n.groupName('BG-4')))).toBe(false);
+    expect(offered.some((each) => each.includes('Delete'))).toBe(false);
+  });
+
+  it('keeps the name of a line under a filter that hides its item', async () => {
+    const quantity: DraftSlot = {
+      ...itemName(0, 'x'),
+      number: 129,
+      term: { identifier: 'BT-129', dataType: 'quantity' },
+      path: [line(0)],
+      problems: ['missing'],
+    };
+    await drawWith(144, [itemName(0, 'Server'), quantity]);
+    chooseInFilters(i18n.t('draft.filter.problems'));
+
+    expect(fieldOf('BT-153')).toBeNull();
+    expect(lineRow(1).querySelector('.row-section__title')?.textContent).toBe('1 Server');
+  });
+
+  it('marks no section as worked in where a line is added from the row of the lines', async () => {
+    await drawWith(143, [READ_NUMBER, itemName(0, 'First')]);
+    const further = menuOfRow('Invoice lines').find((each) =>
+      each.textContent.includes(i18n.groupName('BG-25')),
+    );
+    further?.click();
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    expect(addedTerms.length).toBeGreaterThan(0);
+    expect(target.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
   });
 
   it('finds a numbered row by the letter of its name in German', async () => {
     i18n.locale = 'de';
-    await drawWith(103, [itemName(0, 'First'), itemName(1)]);
-    rowNamed('1. Rechnungsposition').focus();
-    pressOn(rowNamed('1. Rechnungsposition'), 'r');
+    await drawWith(103, [itemName(0, 'First'), itemName(1, 'Second')]);
+    rowNamed('1. First').focus();
+    pressOn(rowNamed('1. First'), 's');
     await vi.runAllTimersAsync();
     flushSync();
-    expect(document.activeElement).toBe(rowNamed('2. Rechnungsposition'));
+    expect(document.activeElement).toBe(rowNamed('2. Second'));
   });
 
   it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
@@ -2685,10 +2748,29 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     settings.show({ enterKey: 'take' });
   });
 
+  it('moves on in a line from its number to its item, as the line is read', async () => {
+    settings.show({ enterKey: 'moveOn' });
+    const own = (number: number, identifier: string): DraftSlot => ({
+      ...itemName(0, 'x'),
+      number,
+      term: { identifier, dataType: 'text' },
+      path: [line(0)],
+    });
+    // In the order the core gives them: number, item, quantity.
+    await drawWith(142, [own(126, 'BT-126'), itemName(0, 'First'), own(129, 'BT-129')]);
+    const number = fieldOf('BT-126');
+    number?.focus();
+    pressOn(number, 'Enter');
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
+    settings.show({ enterKey: 'take' });
+  });
+
   it('opens the closed row of the next field after Enter', async () => {
     settings.show({ enterKey: 'moveOn' });
     await drawWith(91, [READ_NUMBER, itemName(0, 'First')]);
-    const line = rowNamed('Invoice line 1');
+    const line = lineRow(1);
     line.click();
     flushSync();
     expect(fieldOf('BT-153')).toBeNull();
@@ -3092,7 +3174,7 @@ describe('InvoiceDraft and undoing', () => {
     const undone = step({ kind: 'discarded', path: [LINE] });
     await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0), item(1)], undone);
     expect(document.activeElement?.closest('.row-section')?.textContent).toContain(
-      'Invoice line 2',
+      `2 ${READ_NUMBER.entries[0]?.text ?? ''}`,
     );
   });
 

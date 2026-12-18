@@ -12,11 +12,11 @@ import type { PlacedTerm } from "./PlacedTerm";
  */
 export type StructureView = { 
 /**
- * Every business group, by number.
+ * Every business group, in the order of the form (`FORM_ORDER`).
  */
 groups: Array<PlacedGroup>, 
 /**
- * Every business term, by number: the order the form shows the terms of
- * a group in.
+ * Every business term, in the order of the form: the order the form
+ * shows the terms of a group in.
  */
 terms: Array<PlacedTerm>, };

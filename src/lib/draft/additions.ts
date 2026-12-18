@@ -689,7 +689,7 @@ function pathOf(place: PlaceAt): GroupStep[] | undefined {
 
 /**
  * The entries of the menu that adds to the whole invoice: what is looked for
- * most on top, then every area in the order of the standard.
+ * most on top, then every area in the order of the form.
  *
  * | Entry                                  | Its submenu                             |
  * | -------------------------------------- | --------------------------------------- |
