@@ -46,8 +46,8 @@ const MAIN_VALUES: Readonly<Record<string, readonly (readonly string[])[]>> = {
   'BG-23': [['BT-119'], ['BT-117']],
   'BG-27': [['BT-139'], ['BT-136']],
   'BG-28': [['BT-144'], ['BT-141']],
-  // What was sold.
-  'BG-25': [['BT-153'], ['BT-129', 'BT-146']],
+  // What was sold: the row of a line is named by its item already.
+  'BG-25': [['BT-129', 'BT-146'], ['BT-131']],
   'BG-29': [['BT-146']],
   'BG-30': [['BT-152']],
   'BG-31': [['BT-153']],
@@ -96,8 +96,10 @@ export interface Brief {
  * | a seller, its city in the address within | name; city       | none                |
  * | a post code without a city               | the post code    | the city, if asked  |
  * | a main value that is missing or emptied  | the others       | it, if asked for    |
- * | a line with quantity and price           | name; both with  | none                |
- * |                                          | × between them   |                     |
+ * | a line with quantity and price           | both with ×      | none                |
+ * |                                          | between them;    |                     |
+ * |                                          | the net amount   |                     |
+ * | the row of the lines                     | none             | each missing one    |
  * | two lines of one name in it              | the first of it  | each missing one    |
  * | a group without main values              | none             | those in it         |
  * | a problem that is no missing value       | the value as any | none; it is wrong   |
@@ -111,10 +113,14 @@ export function briefOf(section: FormSection, hasProblem: (slot: DraftSlot) => b
         slot.term?.identifier === identifier &&
         slot.entries.some((entry) => entry.text.trim() !== ''),
     );
+  // The row of the lines (`gathered`) says what is missing in them, not
+  // the values of one.
   const main =
-    section.step === undefined
-      ? MAIN_OF_INVOICE
-      : (MAIN_VALUES[section.step.groupIdentifier] ?? []);
+    section.gathers === true
+      ? []
+      : section.step === undefined
+        ? MAIN_OF_INVOICE
+        : (MAIN_VALUES[section.step.groupIdentifier] ?? []);
   return {
     values: main
       .map((terms) => ({

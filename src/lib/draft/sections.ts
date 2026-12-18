@@ -30,12 +30,20 @@ export interface FormSection {
   readonly values: number;
   /** The places within it, its sections included, that have a problem. */
   readonly problems: number;
+  /**
+   * Whether it is the row that holds every occurrence of its group
+   * (`gathered`), not an occurrence itself.
+   */
+  readonly gathers?: boolean;
 }
 
 /** Every place of a section in the order of the form: its own, then those of the sections in it. */
 export function placesOf(section: FormSection): DraftSlot[] {
   return [...section.slots, ...section.sections.flatMap(placesOf)];
 }
+
+/** The groups whose occurrences stand together under one row: the lines. */
+export const GATHERED_GROUPS: readonly string[] = ['BG-25'];
 
 /** The key of the root, the invoice itself. */
 const ROOT_KEY = 'invoice';
@@ -82,21 +90,34 @@ export function sectionPlace(
   return [section(path), ...around.reverse()].join(PLACE_SEPARATOR);
 }
 
+/** The step of the row that holds every occurrence of a group (`gathered`). */
+function gatheringStep(step: GroupStep): GroupStep {
+  return { ...step, index: null, id: null };
+}
+
 /**
  * The keys of the sections to open so that the section at a path is seen:
- * each group on the way, itself last. The invoice itself holds no group, so
- * it is opened only for its own places.
+ * the row that gathers it (`gathered`), then each group on the way, itself
+ * last. The invoice itself holds no group, so it is opened only for its own
+ * places.
  *
  * | Path                 | Opened                                      |
  * | -------------------- | ------------------------------------------- |
  * | none                 | `invoice`                                   |
  * | `BG-4`               | `invoice/BG-4`                              |
  * | `BG-4`, `BG-5`       | `invoice/BG-4`, `invoice/BG-4/BG-5`         |
+ * | `BG-25 #0`, `BG-31`  | `invoice/BG-25`, `invoice/BG-25#…`,         |
+ * |                      | `invoice/BG-25#…/BG-31`                     |
  */
 export function sectionsAlong(path: readonly GroupStep[]): string[] {
-  return path.length === 0
-    ? [pathKey(path)]
-    : path.map((_step, index) => pathKey(path.slice(0, index + 1)));
+  const [first] = path;
+  if (first === undefined) {
+    return [pathKey(path)];
+  }
+  const gathering = GATHERED_GROUPS.includes(first.groupIdentifier)
+    ? [pathKey([gatheringStep(first)])]
+    : [];
+  return [...gathering, ...path.map((_step, index) => pathKey(path.slice(0, index + 1)))];
 }
 
 interface Building {
@@ -231,4 +252,57 @@ export function sectionsHolding(
  */
 export function originSections(slots: readonly DraftSlot[], origin: OriginKind): SectionPlaces[] {
   return sectionsHolding(slots, (slot) => valueOriginOf(slot) === origin);
+}
+
+/** A section and those within it one step deeper, as they stand in a row around them. */
+function deeper(section: FormSection): FormSection {
+  return { ...section, depth: section.depth + 1, sections: section.sections.map(deeper) };
+}
+
+/**
+ * The sections with the occurrences of each group of `GATHERED_GROUPS` under
+ * one row of their own, where the first of them stood. The row is keyed as
+ * the group without an occurrence, counts what its occurrences count, and
+ * holds no field of its own.
+ *
+ * | Sections                                | Rows                                  |
+ * | --------------------------------------- | ------------------------------------- |
+ * | invoice, BG-4                           | invoice, BG-4: no line, no row        |
+ * | invoice, BG-25 #0, BG-25 #1, BG-22      | invoice, lines (BG-25 #0, BG-25 #1),  |
+ * |                                         | BG-22                                 |
+ * | BG-25 #0 with BG-31 within              | lines (BG-25 #0 (BG-31)), each one    |
+ * |                                         | step deeper                           |
+ * | BG-25 #0 with 2 values, BG-25 #1 with 1 | lines with 3 values                   |
+ */
+export function gathered(sections: readonly FormSection[]): FormSection[] {
+  const rows: FormSection[] = [];
+  for (const section of sections) {
+    const own = section.step;
+    if (own === undefined || !GATHERED_GROUPS.includes(own.groupIdentifier)) {
+      rows.push(section);
+      continue;
+    }
+    const step = gatheringStep(own);
+    const key = pathKey([step]);
+    const at = rows.findIndex((row) => row.key === key);
+    const row = rows[at];
+    const lines = [...(row?.sections ?? []), deeper(section)];
+    const gathering: FormSection = {
+      key,
+      step,
+      path: [step],
+      depth: section.depth,
+      slots: [],
+      sections: lines,
+      values: lines.reduce((sum, line) => sum + line.values, 0),
+      problems: lines.reduce((sum, line) => sum + line.problems, 0),
+      gathers: true,
+    };
+    if (row === undefined) {
+      rows.push(gathering);
+    } else {
+      rows[at] = gathering;
+    }
+  }
+  return rows;
 }

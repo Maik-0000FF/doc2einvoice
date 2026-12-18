@@ -99,13 +99,14 @@ describe('briefOf', () => {
       [27],
     ],
     [
-      'a line',
+      'a line, named by its item in its title',
       [
         slot(153, [...LINE, step(31)], 'Server'),
         slot(129, LINE, '2'),
         slot(146, [...LINE, step(29)], '10'),
+        slot(131, LINE, '20'),
       ],
-      ['Server', '2 × 10'],
+      ['2 × 10', '20'],
       [],
     ],
     ['a line without a price', [slot(129, LINE, '2')], ['2'], []],

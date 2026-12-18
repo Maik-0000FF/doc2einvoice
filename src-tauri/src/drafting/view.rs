@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use doc2einvoice_model::{
-    Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, GROUPS, Location,
-    Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, group_by_number, group_chain,
-    group_id, stands_at, term_by_number,
+    Adjustment, AdjustmentReason, Calculation, DataType, Difference, Entry, FormPart, GROUPS,
+    Group, Location, Occurrence, Origin, ProblemKind, Scheme, Subject, TERMS, Term, form_rank,
+    group_by_number, group_chain, group_id, stands_at, term_by_number,
 };
 use doc2einvoice_pdf::{Page, PageLayout, PdfError};
 use doc2einvoice_validation::{Duty, LegalDuty, Need, Subject as RuleSubject, category_of};
@@ -1506,36 +1506,38 @@ impl From<EditError> for EditRefusal {
 }
 
 /// Where a place stands among the places of a draft: whether its term is
-/// unknown, the groups it stands in from the outermost on, each with the
-/// occurrence the place names, and the number of its term.
-type Place = (bool, Vec<(u16, usize)>, u16);
+/// unknown, then from the outermost group on where each group it stands in
+/// comes in the form (`form_rank`) with the occurrence the place names, and
+/// last where its term comes.
+type Place = (bool, Vec<(usize, usize)>);
 
-/// Where a place stands among the places shown.
+/// Where a place stands among the places shown: in the order of the form
+/// (`FORM_ORDER`), not by the numbers of the standard.
 ///
 /// | Place                                              | Stands                                   |
 /// |----------------------------------------------------|------------------------------------------|
-/// | a term of the invoice itself                       | first, by its number                     |
-/// | a term of a group                                  | after the terms of the group around it; the groups by their number |
+/// | a term of the invoice itself                       | where the form puts it among the parts of the invoice |
+/// | a term of a group                                  | where the form puts it among the terms and groups of that group |
 /// | a term of a repeated group                         | with its occurrence; the occurrences in their count |
-/// | a term of a group within a repeated group          | with the occurrence of that group, after its own terms |
 /// | names no occurrence of a repeated group it stands in | as its first occurrence: where it belongs is settled when an invoice is made |
 /// | a number that is no business term                  | last, by its number                      |
 fn place_of(term: u16, within: &[Occurrence]) -> Place {
+    let rank = |part| form_rank(part).unwrap_or(usize::MAX);
     let Some(known) = term_by_number(term) else {
-        return (true, Vec::new(), term);
+        return (true, vec![(usize::from(term), 0)]);
     };
-    let mut groups = Vec::new();
-    let mut current = known.group.and_then(group_by_number);
-    while let Some(group) = current {
-        let occurrence = within
-            .iter()
-            .find(|occurrence| occurrence.group == group.number)
-            .map_or(0, |occurrence| occurrence.index);
-        groups.push((group.number, occurrence));
-        current = group.parent.and_then(group_by_number);
-    }
-    groups.reverse();
-    (false, groups, term)
+    let mut place: Vec<(usize, usize)> = group_chain(known.group)
+        .into_iter()
+        .map(|group| {
+            let occurrence = within
+                .iter()
+                .find(|occurrence| occurrence.group == group.number)
+                .map_or(0, |occurrence| occurrence.index);
+            (rank(FormPart::Group(group.number)), occurrence)
+        })
+        .collect();
+    place.push((rank(FormPart::Term(term)), 0));
+    (false, place)
 }
 
 /// One value of a draft.
@@ -1958,10 +1960,10 @@ impl KnownTerm {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct StructureView {
-    /// Every business group, by number.
+    /// Every business group, in the order of the form (`FORM_ORDER`).
     pub groups: Vec<PlacedGroup>,
-    /// Every business term, by number: the order the form shows the terms of
-    /// a group in.
+    /// Every business term, in the order of the form: the order the form
+    /// shows the terms of a group in.
     pub terms: Vec<PlacedTerm>,
 }
 
@@ -1969,9 +1971,13 @@ impl StructureView {
     /// The structure after the tables of the model.
     #[must_use]
     pub fn of_the_standard() -> Self {
+        let mut groups: Vec<&Group> = GROUPS.iter().collect();
+        groups.sort_by_key(|group| form_rank(FormPart::Group(group.number)));
+        let mut terms: Vec<&Term> = TERMS.iter().collect();
+        terms.sort_by_key(|term| form_rank(FormPart::Term(term.number)));
         Self {
-            groups: GROUPS
-                .iter()
+            groups: groups
+                .into_iter()
                 .map(|group| PlacedGroup {
                     number: group.number,
                     identifier: group.id(),
@@ -1979,8 +1985,8 @@ impl StructureView {
                     repeatable: group.repeatable,
                 })
                 .collect(),
-            terms: TERMS
-                .iter()
+            terms: terms
+                .into_iter()
                 .map(|term| PlacedTerm {
                     number: term.number,
                     identifier: term.id(),
@@ -2360,11 +2366,11 @@ mod tests {
         ALLOWANCE_REASON_CODES, Adjustment, AdjustmentReason, CHARGE_REASON_CODES,
         COMMON_CHARGE_REASON_CODES, COMMON_CURRENCY_CODES, COMMON_NOTE_SUBJECT_CODES,
         COMMON_PAYMENT_MEANS_CODES, COMMON_UNIT_CODES, COMMON_VAT_EXEMPTION_REASON_CODES,
-        COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry, GROUPS,
-        ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence, Origin,
-        PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS, UNIT_CODES,
-        VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt, code_list,
-        example_of, repeatable_groups, scheme_of,
+        COUNTRY_CODES, CURRENCY_CODES, CodeList, Draft, EAS_CODES, EU_COUNTRY_CODES, Entry,
+        FormPart, GROUPS, ICD_CODES, INVOICE_TYPE_CODES, Location, NOTE_SUBJECT_CODES, Occurrence,
+        Origin, PAYMENT_MEANS_CODES, Problem, ProblemKind, Scheme, SchemeList, Subject, TERMS,
+        UNIT_CODES, VAT_EXEMPTION_REASON_CODES, VAT_POINT_DATE_CODES, VatCategory, bg, bt,
+        code_list, example_of, form_rank, repeatable_groups, scheme_of,
     };
     use doc2einvoice_pdf::PdfError;
     use doc2einvoice_validation::{DUTIES, Profile, XRECHNUNG_INVOICE_TYPE_CODES};
@@ -2986,7 +2992,7 @@ mod tests {
     }
 
     #[test]
-    fn the_places_are_shown_in_the_order_of_their_table() {
+    fn the_places_are_shown_in_the_order_of_the_form() {
         /// A number the standard assigns no term.
         const UNKNOWN: u16 = 999;
         let second_line = [at(bg::LINE, 1)];
@@ -3019,15 +3025,15 @@ mod tests {
                 vec!["number"],
                 vec!["date"],
                 vec!["seller"],
-                vec!["first identifier", "second identifier"],
                 vec!["seller city"],
+                vec!["first identifier", "second identifier"],
                 vec!["buyer"],
-                vec!["loose quantity"],
-                vec!["first amount"],
-                vec!["first price"],
                 vec!["first item"],
-                vec!["second amount"],
+                vec!["loose quantity"],
+                vec!["first price"],
+                vec!["first amount"],
                 vec!["second item"],
+                vec!["second amount"],
                 vec!["unknown"],
             ]
         );
@@ -3266,15 +3272,15 @@ mod tests {
             Some((1, vec![ProblemKindView::Missing]))
         );
         // The number of the invoice stands first, the missing quantity of
-        // the line with the line, before its name.
+        // the line with the line, after its item; the totals after the lines.
         let numbers: Vec<u16> = view.slots.iter().map(|slot| slot.number).collect();
         assert_eq!(
             numbers,
             [
                 bt::INVOICE_NUMBER,
-                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
-                bt::INVOICED_QUANTITY,
                 bt::ITEM_NAME,
+                bt::INVOICED_QUANTITY,
+                bt::INVOICE_TOTAL_AMOUNT_WITH_VAT,
             ]
         );
         assert_eq!(
@@ -3712,18 +3718,20 @@ mod tests {
         };
         assert!(structure.terms.iter().all(|term| named(&term.group)));
         assert!(structure.groups.iter().all(|group| named(&group.parent)));
-        // Both come by number, each once: the order the form shows them in.
+        // Both come in the order of the form, each once.
+        let term_rank = |number| form_rank(FormPart::Term(number));
+        let group_rank = |number| form_rank(FormPart::Group(number));
         assert!(
             structure
                 .terms
                 .windows(2)
-                .all(|pair| pair[0].number < pair[1].number)
+                .all(|pair| term_rank(pair[0].number) < term_rank(pair[1].number))
         );
         assert!(
             structure
                 .groups
                 .windows(2)
-                .all(|pair| pair[0].number < pair[1].number)
+                .all(|pair| group_rank(pair[0].number) < group_rank(pair[1].number))
         );
 
         crate::file::write_beside_bindings(

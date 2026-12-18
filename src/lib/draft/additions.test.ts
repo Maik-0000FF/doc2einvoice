@@ -145,7 +145,7 @@ describe('offerOf', () => {
   it('offers the first line with what every line needs', () => {
     const lines = group(offerOf([], [], 'en16931'), 'BG-25');
 
-    expect(demanded(lines)).toEqual([126, 129, 130, 131, 146, 151, 153]);
+    expect(demanded(lines)).toEqual([126, 153, 129, 130, 146, 151, 131]);
     expect(lines.demanded.every((place) => place.within.length === 1)).toBe(true);
     expect(lines.demanded[0]?.within).toEqual([next(25, 0)]);
   });
@@ -179,7 +179,7 @@ describe('what a profile demands with a group', () => {
     // In every invoice, and in a group within that must be there (BG-5).
     ['en16931', 'BG-4', [27, 40]],
     // XRechnung demands the contact (BG-6) and more of the address.
-    ['xrechnung', 'BG-4', [27, 34, 37, 38, 40, 41, 42, 43]],
+    ['xrechnung', 'BG-4', [27, 38, 37, 40, 41, 42, 43, 34]],
     // In every one of the group added.
     ['en16931', 'BG-16', [81]],
     // Nothing is demanded.
@@ -573,7 +573,7 @@ describe('areaEntries', () => {
   it('offers a group without a place whole where its rules demand more than one field', () => {
     const [whole] = within(entriesFor([]), 'BG-25');
     expect(whole).toMatchObject({ kind: 'item', label: 'whole BG-25' });
-    expect(read(entriesFor([]), 'BG-13')[0]).toBe('BT-70');
+    expect(read(entriesFor([]), 'BG-13')[0]).toBe('BT-72');
   });
 
   it('offers a group whole only where it demands a field of its own', () => {
