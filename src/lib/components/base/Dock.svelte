@@ -170,7 +170,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let folding = $state<FoldState>({ kept: untrack(() => initial), forced: 'none' });
   function step(event: FoldEvent): void {
     const next = foldStep(folding, event, fits, asideShown);
-    if (next.kept !== folding.kept) {
+    // Only what the user does is told: the owner taking the pane beside away,
+    // or the room coming back, says nothing of how the next draft starts.
+    if (next.kept !== folding.kept && (event.kind === 'fold' || event.kind === 'open')) {
       onkeep(next.kept);
     }
     folding = next;
@@ -215,6 +217,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         frozen[now] = { width, height };
       }
     });
+  });
+  // A draft that starts folded has no size of the pane to keep: it is given
+  // the one the pane would have open, from its share of the place, so that
+  // it is not drawn anew at another size once it opens.
+  $effect(() => {
+    const now = fold;
+    if (now === 'none' || frozen[now] !== undefined || root === undefined) {
+      return;
+    }
+    const whole = boxOf(root);
+    const gutter = lengthOf(GUTTER);
+    const asideShare = shares[axis];
+    const own = now === 'aside' ? asideShare : 1 - asideShare;
+    frozen[now] =
+      axis === 'across'
+        ? { width: Math.max(0, whole.width - gutter) * own, height: whole.height }
+        : { width: whole.width, height: Math.max(0, whole.height - gutter) * own };
   });
   // The panes as the document holds them: the main one alone where the other
   // is not shown.

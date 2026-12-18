@@ -1382,8 +1382,34 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     await measured();
     await userEvent.keyboard('{Control>}b{/Control}');
     await measured();
-    expect(settings.shown.paneFolded).toBe('none');
+    // This draft opened its form; how the next starts is left as it was.
+    expect(settings.shown.paneFolded).toBe('form');
     expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('keep the size a PDF would have open where the draft starts with it folded', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    const kept = found('.dock__pane--folded').getBoundingClientRect().width;
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    const open = [...found('.dock').children]
+      .find((child) => child.querySelector('.draft__pdf') !== null)
+      ?.getBoundingClientRect().width;
+    expect(Math.abs((open ?? 0) - kept)).toBeLessThanOrEqual(1);
+  });
+
+  it('start the next draft as the user folded, not as a hidden PDF left it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('form');
   });
 
   it('keep a folded pane within the place as the window gets smaller', async () => {
