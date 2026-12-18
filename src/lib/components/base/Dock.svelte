@@ -151,10 +151,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
   const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
   let gutter = $state<{ hasFocus: () => boolean }>();
+  /** The size of a pane in pixels. */
+  interface PaneSize {
+    readonly width: number;
+    readonly height: number;
+  }
   // The size a pane had as it was folded, which it keeps unseen.
-  const frozen: Partial<
-    Record<DockPane, { readonly width: number; readonly height: number } | undefined>
-  > = $state({});
+  const frozen: Partial<Record<DockPane, PaneSize | undefined>> = $state({});
+  // The size each pane last had open with room for both: a pane the room
+  // folds is already squeezed once the change is seen, so it keeps this one.
+  const roomy: Partial<Record<DockPane, PaneSize>> = {};
 
   const axis = $derived(axisOf(place));
   const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
@@ -199,9 +205,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   $effect(() => {
     asideOpen = asideShown && fold !== 'aside';
   });
-  // A pane that folds keeps the size it had, however it came to fold: noted
-  // before the page changes, while it still stands open; forgotten once it
-  // opens.
+  // A pane that folds keeps the size it had, however it came to fold:
+  // forgotten once it opens.
+  //
+  // | How it folds    | Size it keeps                                   |
+  // | --------------- | ----------------------------------------------- |
+  // | with room       | as it stands, before the page changes           |
+  // | without room    | the last one with room, else the whole dock     |
   let foldBefore: DockFold = 'none';
   $effect.pre(() => {
     const now = fold;
@@ -215,8 +225,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
       const goes = now === 'none' || now === before ? null : panes[now];
       if (now !== 'none' && goes !== undefined && goes !== null) {
-        const { width, height } = goes.getBoundingClientRect();
-        frozen[now] = { width, height };
+        frozen[now] = fits ? sizeOf(goes) : (roomy[now] ?? (root && sizeOf(root)));
       }
     });
   });
@@ -360,6 +369,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     return { left, top, width, height };
   }
 
+  function sizeOf(element: HTMLElement): PaneSize {
+    const { width, height } = element.getBoundingClientRect();
+    return { width, height };
+  }
+
   function lengthOf(token: string): number {
     if (root === undefined) {
       return Number.NaN;
@@ -379,6 +393,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
     const length = axis === 'across' ? root.clientWidth : root.clientHeight;
     fits = paneFits(length, lengthOf(ASIDE_LEAST), lengthOf(GUTTER), lengthOf(MAIN_LEAST));
+    if (fits) {
+      for (const pane of ORDERS.mainFirst) {
+        const element = panes[pane];
+        if (element !== undefined && fold !== pane) {
+          roomy[pane] = sizeOf(element);
+        }
+      }
+    }
   }
 
   $effect(() => {
@@ -388,6 +410,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(root);
+    // A pane changes its size by the gutter too, with the dock as it was.
+    for (const pane of shown) {
+      const element = panes[pane];
+      if (element !== undefined) {
+        watch.observe(element);
+      }
+    }
     return () => {
       watch.disconnect();
     };

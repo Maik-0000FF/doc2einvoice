@@ -1398,6 +1398,54 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(settings.shown.paneFolded).toBe('form');
   });
 
+  it('show a PDF above at the same place after folding it at its end and opening it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, pdfPlace: 'top' });
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight;
+    await settled();
+    await settled();
+    const before = view.scrollTop;
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    expect(found('.pdf-view__scroller').scrollTop).toBe(before);
+  });
+
+  it('show the PDF at the same place after the window is too narrow for a moment', async () => {
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight / 2;
+    await settled();
+    await settled();
+    const shown = (): string => (found('.pdf-view__tools input') as HTMLInputElement).value;
+    await expect.poll(shown).toBe('2');
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__pane--folded .draft__pdf')).not.toBeNull();
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__pane--folded')).toBeNull();
+    // Folded, it is as wide as the dock at most, so the page it shows is kept,
+    // not the pixel.
+    expect(shown()).toBe('2');
+  });
+
   it('keep a folded pane within the place as the window gets smaller', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
