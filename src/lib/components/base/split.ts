@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Where the line between two sides stands (Splitter.svelte): the share of the
-// first side, the one on the left, in the width both sides take, without the
-// gutter between them. Everything here counts from the left as the screen
-// shows it, so ← and → move the line the way their arrows point. An owner
-// whose side stands on the right turns its share into this one:
+// first side in the length both sides take, without the gutter between them.
+// The sides stand side by side (`across`), the first on the left, or one
+// above the other (`down`), the first on top. Everything here counts from the
+// left or the top as the screen shows it, so the arrows move the line the way
+// they point. An owner whose side stands second turns its share into this
+// one:
 //
-// | The side of the owner | Share here     | Least widths (first, second) |
-// | --------------------- | -------------- | ---------------------------- |
-// | left                  | its share      | its own, the other           |
-// | right                 | 1 − its share  | the other, its own           |
+// | The side of the owner | Share here     | Least lengths (first, second) |
+// | --------------------- | -------------- | ----------------------------- |
+// | first                 | its share      | its own, the other            |
+// | second                | 1 − its share  | the other, its own            |
 
 import type { KeyPress } from './actions.ts';
 import { KEY } from './keys.ts';
@@ -27,15 +29,18 @@ export const SPLIT_STEP = 0.05;
  */
 export const SPLIT_SETTLE_MS = 500;
 
-/** Where the sides stand, in pixels of the window. */
+/** The way the two sides stand: side by side, or one above the other. */
+export type SplitAxis = 'across' | 'down';
+
+/** Where the sides stand along their axis, in pixels of the window. */
 export interface SplitSpan {
-  /** The left edge of the first side. */
-  readonly left: number;
-  /** The width both sides take, the gutter not counted. */
-  readonly width: number;
-  /** The width of the gutter between them. */
+  /** The left or upper edge of the first side. */
+  readonly start: number;
+  /** The length both sides take, the gutter not counted. */
+  readonly length: number;
+  /** The length of the gutter between them. */
   readonly gutter: number;
-  /** The least widths of the first and of the second side. */
+  /** The least lengths of the first and of the second side. */
   readonly minFirst: number;
   readonly minSecond: number;
 }
@@ -44,22 +49,22 @@ export interface SplitSpan {
  * The least and the most share of the first side: the narrower of the limit
  * in share and the one in pixels holds.
  *
- * | Width | Least widths (px) | Least  | Most   |
- * | ----- | ----------------- | ------ | ------ |
- * | 1000  | 0, 0              | 15 %   | 85 %   |
- * | 1000  | 300, 400          | 30 %   | 60 %   |
- * | 1000  | 100, 100          | 15 %   | 85 %   |
- * | 600   | 400, 400          | 67 %   | 67 %: too narrow for both; the first |
- * |       |                   |        | keeps its least width, as the grid   |
- * |       |                   |        | of the page does (`clamp` in CSS)    |
- * | 0     | any               | 50 %   | 50 %   |
+ * | Length | Least lengths (px) | Least  | Most   |
+ * | ------ | ------------------ | ------ | ------ |
+ * | 1000   | 0, 0               | 15 %   | 85 %   |
+ * | 1000   | 300, 400           | 30 %   | 60 %   |
+ * | 1000   | 100, 100           | 15 %   | 85 %   |
+ * | 600    | 400, 400           | 67 %   | 67 %: too short for both; the first |
+ * |        |                    |        | keeps its least length, as the grid |
+ * |        |                    |        | of the page does (`clamp` in CSS)   |
+ * | 0      | any                | 50 %   | 50 %   |
  */
 export function shareBounds(span: SplitSpan): { least: number; most: number } {
-  if (!(span.width > 0)) {
+  if (!(span.length > 0)) {
     return { least: 0.5, most: 0.5 };
   }
-  const least = Math.max(SPLIT_MIN_SHARE, span.minFirst / span.width);
-  const most = Math.min(1 - SPLIT_MIN_SHARE, 1 - span.minSecond / span.width);
+  const least = Math.max(SPLIT_MIN_SHARE, span.minFirst / span.length);
+  const most = Math.min(1 - SPLIT_MIN_SHARE, 1 - span.minSecond / span.length);
   if (least > most) {
     return { least, most: least };
   }
@@ -84,43 +89,60 @@ export function heldShare(share: number, span: SplitSpan): number {
 }
 
 /**
- * The share where the pointer stands on the gutter: measured from the left
- * edge of the first side to the middle of the gutter, in the width both sides
- * take, so that the line does not jump when it is first taken.
+ * The share where the pointer stands on the gutter, `pointer` along the axis:
+ * measured from the start of the first side to the middle of the gutter, in
+ * the length both sides take, so that the line does not jump when it is first
+ * taken.
  *
- * | Pointer at (left 100, width 1000, gutter 12) | Share |
- * | -------------------------------------------- | ----- |
- * | 506 (the middle of a gutter after 400)       | 0.4   |
- * | 106                                          | 0.15: held |
- * | 1200                                         | 0.85: held |
+ * | Pointer at (start 100, length 1000, gutter 12) | Share |
+ * | ---------------------------------------------- | ----- |
+ * | 506 (the middle of a gutter after 400)         | 0.4   |
+ * | 106                                            | 0.15: held |
+ * | 1200                                           | 0.85: held |
  */
-export function shareAt(pointerX: number, span: SplitSpan): number {
-  const share = span.width > 0 ? (pointerX - span.left - span.gutter / 2) / span.width : Number.NaN;
+export function shareAt(pointer: number, span: SplitSpan): number {
+  const share =
+    span.length > 0 ? (pointer - span.start - span.gutter / 2) / span.length : Number.NaN;
   return heldShare(share, span);
 }
+
+/** The keys that move the line back and on, by the way the sides stand. */
+const STEP_KEYS: Readonly<Record<SplitAxis, { readonly back: string; readonly on: string }>> = {
+  across: { back: KEY.ArrowLeft, on: KEY.ArrowRight },
+  down: { back: KEY.ArrowUp, on: KEY.ArrowDown },
+};
 
 /**
  * The share a key moves the line to, or none: the key is left alone.
  *
- * | Key                   | Share 0.4 becomes |
- * | --------------------- | ----------------- |
- * | ArrowLeft             | 0.35              |
- * | ArrowRight            | 0.45              |
- * | Home                  | the least         |
- * | End                   | the most          |
- * | ArrowLeft at the least | the least        |
- * | ArrowUp, a letter     | none              |
- * | with Ctrl/Alt/Shift/Meta | none           |
+ * | Key                        | Axis    | Share 0.4 becomes |
+ * | -------------------------- | ------- | ----------------- |
+ * | ArrowLeft                  | across  | 0.35              |
+ * | ArrowRight                 | across  | 0.45              |
+ * | ArrowUp                    | down    | 0.35              |
+ * | ArrowDown                  | down    | 0.45              |
+ * | Home                       | any     | the least         |
+ * | End                        | any     | the most          |
+ * | ArrowLeft at the least     | across  | the least         |
+ * | ArrowUp, a letter          | across  | none              |
+ * | ArrowLeft                  | down    | none              |
+ * | with Ctrl/Alt/Shift/Meta   | any     | none              |
  */
-export function shareOfKey(pressed: KeyPress, share: number, span: SplitSpan): number | undefined {
+export function shareOfKey(
+  pressed: KeyPress,
+  share: number,
+  span: SplitSpan,
+  axis: SplitAxis = 'across',
+): number | undefined {
   if (pressed.ctrlKey || pressed.metaKey || pressed.altKey || pressed.shiftKey) {
     return undefined;
   }
   const { least, most } = shareBounds(span);
+  const keys = STEP_KEYS[axis];
   switch (pressed.key) {
-    case KEY.ArrowLeft:
+    case keys.back:
       return heldShare(share - SPLIT_STEP, span);
-    case KEY.ArrowRight:
+    case keys.on:
       return heldShare(share + SPLIT_STEP, span);
     case KEY.Home:
       return least;

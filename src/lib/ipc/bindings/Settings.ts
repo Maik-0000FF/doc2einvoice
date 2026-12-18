@@ -5,7 +5,8 @@ import type { Language } from "./Language";
 import type { MarkColor } from "./MarkColor";
 import type { Notation } from "./Notation";
 import type { NotificationPlace } from "./NotificationPlace";
-import type { Side } from "./Side";
+import type { PaneFolded } from "./PaneFolded";
+import type { PdfPlace } from "./PdfPlace";
 
 /**
  * The settings of the user.
@@ -50,17 +51,25 @@ markFrameShown: boolean,
  */
 markFrame: MarkColor, 
 /**
- * Where the PDF stands beside the form; on the left by default, so
- * that the page is read first, then written out.
+ * Where the PDF stands beside the form.
  */
-pdfSide: Side, 
+pdfPlace: PdfPlace, 
 /**
- * The share of the PDF in the width beside the form, in thousandths:
- * fine enough that the line does not move when it is kept; at most
- * [`SHARE_WHOLE`]. The interface holds it within the bounds the
- * window allows.
+ * The share of the PDF in the width, where it stands left or right of
+ * the form, in thousandths: fine enough that the line does not move
+ * when it is kept; at most [`SHARE_WHOLE`]. The interface holds it
+ * within the bounds the window allows.
  */
-pdfShare: number, 
+pdfWidthShare: number, 
+/**
+ * The same in the height, where it stands above or below the form:
+ * kept apart, as a window is seldom as high as it is wide.
+ */
+pdfHeightShare: number, 
+/**
+ * Which pane of a draft is folded to a strip.
+ */
+paneFolded: PaneFolded, 
 /**
  * Whether the origin of values read and entered is marked at their
  * fields and counted. Values calculated or suggested are marked and

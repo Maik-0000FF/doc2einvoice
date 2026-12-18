@@ -8,7 +8,9 @@
 
 import defaults from '#lib/ipc/bindings/settings-defaults.json';
 import ranges from '#lib/ipc/bindings/settings-ranges.json';
+import type { PdfPlace } from '#lib/ipc/bindings/PdfPlace.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import type { MessageKey } from '#lib/i18n/translate.ts';
 import { inTurn } from '#lib/ipc/in-turn.ts';
 import { keepSettings } from '#lib/ipc/settings.ts';
 
@@ -20,8 +22,9 @@ import { keepSettings } from '#lib/ipc/settings.ts';
 export const DEFAULT_SETTINGS = defaults as Settings;
 
 /**
- * The whole of a width in the thousandths a share of it is kept in, as the
- * core counts it: the share of the PDF beside the form.
+ * The whole of a length in the thousandths a share of it is kept in, as the
+ * core counts it: the share of the PDF beside the form, in its width or its
+ * height.
  */
 export const SHARE_WHOLE: number = ranges.shareWhole;
 
@@ -33,6 +36,17 @@ export const SETTINGS_LEAST = {
   width: ranges.settingsLeastWidth,
   height: ranges.settingsLeastHeight,
 } as const;
+
+/**
+ * The names of the places of the PDF, and of the edges a pane of a draft is
+ * moved to, in the menu of its title row and in the settings.
+ */
+export const PLACE_LABEL: Readonly<Record<PdfPlace, MessageKey>> = {
+  left: 'settings.placeLeft',
+  right: 'settings.placeRight',
+  top: 'settings.placeTop',
+  bottom: 'settings.placeBottom',
+};
 
 /** The least and the most seconds a notification stands that goes by itself. */
 export const NOTIFICATION_SECONDS = {

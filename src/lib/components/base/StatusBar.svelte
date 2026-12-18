@@ -102,7 +102,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: hidden;
   }
 
+  /* Each takes the height of the bar, so that one that wraps goes out of
+     sight, and holds what it shows in its middle. */
   .status-bar__items--start > :global(*) {
+    align-items: center;
     height: 100%;
   }
 

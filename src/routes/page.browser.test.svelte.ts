@@ -1234,31 +1234,299 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     }
   }
 
-  it('give the form its least width: the PDF gives way, and comes back with the room', async () => {
+  it('move a pane to another edge, keeping the order of the keys as seen and where the form was', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    const form = found('.draft__form');
+    form.scrollTop = form.scrollHeight / 2;
+    const scrolled = form.scrollTop;
+    const menu = found(`.draft__form-column button[aria-label="${i18n.t('draft.dock.place')}"]`);
+    menu.focus();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    const right = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((entry) =>
+      entry.textContent.includes(i18n.t('settings.placeRight')),
+    );
+    if (right === undefined) {
+      throw new Error('no entry for the right');
+    }
+    await userEvent.click(page.elementLocator(right));
+    await settled();
+    // The form on the right, the PDF on the left: first in the document as well.
+    const panes = [...found('.dock').children].filter((child) =>
+      child.classList.contains('dock__pane'),
+    );
+    expect(panes.map((pane) => pane.querySelector('.draft__pdf') !== null)).toEqual([true, false]);
+    expect(found('.draft__form')).toBe(form);
+    expect(form.scrollTop).toBe(scrolled);
+  });
+
+  it('open the PDF from its strip in a narrow window by folding the form', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    // Forced by the room, the fold of the form is not kept, and the PDF's
+    // fold from before is gone with its opening.
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+    expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('fold the form at the size it has in a narrow window as the PDF opens', async () => {
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    const before = found('.dock__pane:has(.draft__form-column)').getBoundingClientRect();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    // The room left the form as it stands: the size it had is the one it keeps.
+    const folded = found('.dock__pane--folded:has(.draft__form-column)').getBoundingClientRect();
+    expect(Math.abs(folded.width - before.width)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(Math.abs(folded.height - before.height)).toBeLessThanOrEqual(SUBPIXEL);
+  });
+
+  it('keep a strip back to the PDF when a search opens the folded form in a narrow window', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    // Opened by the search, not by the user: how the next draft starts stays.
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+  });
+
+  it('show the PDF open again with Ctrl+B where it was folded as it went', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    found('.dock__strip button').focus();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    // The strip had the focus as it went: the part around the panes has it.
+    expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('hide a list that stood open in a pane as it folds', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`button[aria-label="${i18n.t('draft.filter.button')}"]`)),
+    );
+    await settled();
+    expect(document.querySelector('.draft__form-column .overlay--open')).not.toBeNull();
+    // Folded as assistive technology would, without a press that closes it.
+    found(`.draft__form-column button[aria-label="${i18n.t('draft.dock.fold')}"]`).click();
+    await settled();
+    const seen = [...document.querySelectorAll('.dock .overlay--open')].filter((overlay) =>
+      overlay.checkVisibility({ visibilityProperty: true }),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('open a folded form with Ctrl+F in a narrow window while the PDF is hidden', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.draft__pdf')).toBeNull();
+    expect(found('.draft__form-column').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(document.activeElement?.closest('.draft__search')).not.toBeNull();
+  });
+
+  it('hold the folding of an open draft, whatever the settings write', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    settings.show({ paneFolded: 'none' });
+    await measured();
+    // The settings say how the next draft starts; this one keeps its own.
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+  });
+
+  it('show the PDF open with Ctrl+B in a narrow window, the form folded beside it', async () => {
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+    // With room again, both stand open: what the room forced is forgotten.
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('open the form worked in alone when the PDF comes back with Ctrl+B', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    // This draft opened its form; how the next starts is left as it was.
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('start the next draft as the user folded, not as a hidden PDF left it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('form');
+  });
+
+  it('show a PDF above at the same place after folding it at its end and opening it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, pdfPlace: 'top' });
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight;
+    await settled();
+    await settled();
+    const before = view.scrollTop;
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    expect(found('.pdf-view__scroller').scrollTop).toBe(before);
+  });
+
+  it('show the PDF at the same place after the window is too narrow for a moment', async () => {
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight / 2;
+    await settled();
+    await settled();
+    const shown = (): string => (found('.pdf-view__tools input') as HTMLInputElement).value;
+    await expect.poll(shown).toBe('2');
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__pane--folded .draft__pdf')).not.toBeNull();
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__pane--folded')).toBeNull();
+    // Folded, it is as wide as the dock at most, so the page it shows is kept,
+    // not the pixel.
+    expect(shown()).toBe('2');
+  });
+
+  it('keep a folded pane within the place as the window gets smaller', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(WINDOW_WIDTH, LEAST_WINDOW_HEIGHT);
+    await measured();
+    const dock = found('.dock').getBoundingClientRect();
+    const folded = found('.dock__pane--folded').getBoundingClientRect();
+    expect(folded.right).toBeLessThanOrEqual(dock.right + SUBPIXEL);
+    expect(folded.bottom).toBeLessThanOrEqual(dock.bottom + SUBPIXEL);
+  });
+
+  it('leave no hint of a pane standing once it is folded', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const fold = found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`);
+    await userEvent.hover(page.elementLocator(fold));
+    // Long enough for the hint to come, as the token of its delay says.
+    const delay = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--tooltip-delay-hover'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2 * delay));
+    expect(document.querySelector('.dock .overlay--open')).not.toBeNull();
+    await settled();
+    await userEvent.click(page.elementLocator(fold));
+    await settled();
+    const standing = [...document.querySelectorAll('.dock__pane--folded .overlay')].filter(
+      (overlay) => overlay.checkVisibility({ visibilityProperty: true }),
+    );
+    expect(standing).toEqual([]);
+  });
+
+  it('give the form the room: the PDF stands as a strip, and opens again with the room', async () => {
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
     await openDraft();
-    const least = Number.parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--form-pane-min-width'),
-    );
-    const pdf = (): Element | null => document.querySelector('.draft__pdf');
-    expect(pdf()).not.toBeNull();
+    const strip = (): Element | null => document.querySelector('.dock__strip');
+    expect(strip()).toBeNull();
     found('.pdf-view__scroller').focus();
     for (const width of NARROW_WINDOWS) {
       await page.viewport(width, WINDOW_HEIGHT);
       await measured();
-      const form = found('.draft__form-column').getBoundingClientRect();
-      expect(pdf(), String(width)).toBeNull();
-      // Narrower than the least width of the form, the form takes all there is.
-      expect(form.width + SUBPIXEL, String(width)).toBeGreaterThanOrEqual(
-        Math.min(least, found('.tab-panel--to-edge .draft').clientWidth),
+      expect(found('.dock__strip button').textContent.trim(), String(width)).toBe(
+        i18n.t('draft.pdf.title'),
       );
+      expect(
+        document.querySelector('.dock__pane--folded .draft__pdf'),
+        String(width),
+      ).not.toBeNull();
+      // The form takes all the strip leaves.
+      const form = found('.draft__form-column').getBoundingClientRect();
+      const taken = found('.dock__strip').getBoundingClientRect();
+      const dock = found('.dock').getBoundingClientRect();
+      expect(form.width + taken.width, String(width)).toBeLessThanOrEqual(dock.width + SUBPIXEL);
+      expect(form.width, String(width)).toBeGreaterThan(dock.width / 2);
     }
     // The focus was in the PDF: the part of the window that takes it has it now.
     expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
     await measured();
-    expect(pdf()).not.toBeNull();
+    expect(strip()).toBeNull();
+    expect(settings.shown.paneFolded).toBe('none');
   });
 
   it.each(['given way', 'hidden'] as const)(
@@ -1277,12 +1545,12 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
       await openDraft();
       await measured();
       const view = (): HTMLElement => found('.pdf-view__scroller');
-      const larger = found(`.pdf-view__head button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+      const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
       for (let step = 0; step < 3; step += 1) {
         larger.click();
         await settled();
       }
-      const zoom = (): string => found('.pdf-view__head [role="combobox"]').textContent;
+      const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
       view().scrollTop = view().scrollHeight / 2;
       await measured();
       const before = { zoom: zoom(), top: view().scrollTop };
@@ -1297,7 +1565,12 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
         await measured();
       };
       await away();
-      expect(document.querySelector('.pdf-view')).toBeNull();
+      // Hidden, the view is taken down; given way, it stands folded, unseen.
+      if (how === 'hidden') {
+        expect(document.querySelector('.pdf-view')).toBeNull();
+      } else {
+        expect(document.querySelector('.dock__pane--folded .pdf-view')).not.toBeNull();
+      }
       if (how === 'hidden') {
         await away();
       } else {
@@ -1366,7 +1639,7 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
       toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
       await openDraft();
       await userEvent.keyboard('{Shift}');
-      const gutter = found('.draft__panes > [role="separator"]');
+      const gutter = found('.dock > [role="separator"]');
       const ground = (element: Element): string => getComputedStyle(element).backgroundColor;
       try {
         await forced('active');
@@ -1436,12 +1709,93 @@ describe('the heads of the columns of a draft', () => {
     }
   });
 
+  it.each(['right', 'bottom'] as const)(
+    'fold to a strip whose name stands in its middle, the PDF %s',
+    async (pdfPlace) => {
+      settings.start({ ...DEFAULT_SETTINGS, pdfPlace });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+      await openDraft();
+      await userEvent.click(
+        page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+      );
+      await settled();
+      const card = found('.dock__strip');
+      const strip = card.getBoundingClientRect();
+      const button = found('.dock__strip button').getBoundingClientRect();
+      const name = found('.dock__strip-name').getBoundingClientRect();
+      // The whole strip within its border is the button.
+      expect([button.width, button.height]).toEqual([card.clientWidth, card.clientHeight]);
+      // Its name is turned where the pane stands beside the other.
+      // Its name is turned where the pane stands beside the other: as it
+      // is drawn, not only as its style says.
+      expect(name.height > name.width).toBe(pdfPlace === 'right');
+      expect(
+        Math.abs(name.left + name.width / 2 - (strip.left + strip.width / 2)),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(name.top + name.height / 2 - (strip.top + strip.height / 2)),
+      ).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it('keep the zoom and the place of the PDF while it is folded', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    await userEvent.click(page.elementLocator(larger));
+    await userEvent.click(page.elementLocator(larger));
+    await settled();
+    const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
+    const scroller = found('.pdf-view__scroller');
+    scroller.scrollTop = scroller.scrollHeight / 2;
+    await settled();
+    const before = [zoom(), scroller.scrollTop];
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    expect(
+      found('.dock__pane--folded .draft__pdf').checkVisibility({ visibilityProperty: true }),
+    ).toBe(false);
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await settled();
+    expect([zoom(), found('.pdf-view__scroller').scrollTop]).toEqual(before);
+  });
+
+  it('keep the page of a folded PDF shown as the window changes size meanwhile', async () => {
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight / 2;
+    await settled();
+    await settled();
+    const shown = (): string => (found('.pdf-view__tools input') as HTMLInputElement).value;
+    // Halfway down three pages, the second is at the top.
+    await expect.poll(shown).toBe('2');
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await settled();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await settled();
+    expect(shown()).toBe('2');
+  });
+
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
-    const heads = ['.pdf-view__head', '.pane-title'].map((selector) => {
+    const heads = ['.draft__pdf .pane-title', '.draft__form-column .pane-title'].map((selector) => {
       const head = document.querySelector<HTMLElement>(selector);
       if (head === null) {
         throw new Error(`no ${selector}`);
@@ -1534,6 +1888,25 @@ describe('the menu of an origin in the status bar', () => {
     );
   });
 
+  it('stands a count of an origin in the middle of the status bar, its text as well', async () => {
+    const button = await openOrigin();
+    const middle = (element: Element | null): number => {
+      if (element === null) {
+        throw new Error('nothing to measure');
+      }
+      const { top, height } = element.getBoundingClientRect();
+      return top + height / 2;
+    };
+    const bar = found('.status-bar');
+    const inner =
+      middle(bar) + (bar.clientTop - (bar.offsetHeight - bar.clientHeight - bar.clientTop)) / 2;
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    expect(Math.abs(middle(button) - inner)).toBeLessThanOrEqual(1);
+    const lines = [...text.getClientRects()].filter((each) => each.height > 0);
+    const textMiddle = Math.max(...lines.map((each) => each.top + each.height / 2));
+    expect(Math.abs(textMiddle - middle(button))).toBeLessThanOrEqual(1);
+  });
   /** The value of the field that holds the focus, where a field does. */
   const focusedValue = (): string | undefined => {
     const field = document.activeElement;
@@ -1777,8 +2150,8 @@ describe('the control the keys move to after a click', () => {
   it('leaves the keys of the zoom to the PDF, from its toolbar as well', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const larger = found(`.pdf-view__head button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
-    const zoom = (): string => found('.pdf-view__head [role="combobox"]').textContent;
+    const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
     await userEvent.click(page.elementLocator(larger));
     await settled();
     const before = zoom();
@@ -1791,7 +2164,7 @@ describe('the control the keys move to after a click', () => {
   it('is drawn as the focus of the keyboard in the toolbar of the PDF', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const first = document.querySelector<HTMLElement>('.pdf-view__head [role="toolbar"] button');
+    const first = document.querySelector<HTMLElement>('.pdf-view__tools [role="toolbar"] button');
     if (first === null) {
       throw new Error('no toolbar of the PDF');
     }
@@ -1810,7 +2183,7 @@ describe('the menu of a text field', () => {
   async function pageField(): Promise<HTMLInputElement> {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const field = document.querySelector<HTMLInputElement>('.pdf-view__head input');
+    const field = document.querySelector<HTMLInputElement>('.pdf-view__tools input');
     if (field === null) {
       throw new Error('no field of the page');
     }

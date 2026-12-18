@@ -76,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the picture of the page not there yet, or     | as the engine shows it         |
   // | nothing of the selection in view              |                                |
   import { scrollArea } from './scroll-area.ts';
-  import { flushSync, onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack, type Snippet } from 'svelte';
 
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
   import { millisecondsOf } from '#lib/styles/time.ts';
@@ -139,6 +139,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     text,
     stood,
     onstand,
+    head,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -167,6 +168,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     stood?: ViewStand | undefined;
     /** Reports how the view stands, each time that changes. */
     onstand?: ((stand: ViewStand) => void) | undefined;
+    /**
+     * The title row of the pane the view stands in, given the tools of the
+     * view to place in it; without it the tools stand in a head of their own.
+     */
+    head?: Snippet<[Snippet]> | undefined;
   } = $props();
 
   // Taken once, as the view is put up: afterwards it stands as it is used.
@@ -342,6 +348,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function followScroll(): void {
+    // As the view is taken down, its pages go before the area that scrolls,
+    // which may still report a last scroll: there is nothing to follow then.
+    // bind:this leaves null in place of a page taken down.
+    if ((pageElements as readonly (HTMLElement | null)[]).includes(null)) {
+      return;
+    }
     current = pageAtTop();
     held = topAnchor();
     reportStand();
@@ -723,6 +735,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
+{#snippet tools()}
+  <!-- What its controls leave of the keys passes through here. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="pdf-view__tools" onkeydown={onToolbarKey}>
+    <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
+  </div>
+{/snippet}
+
 {#snippet tool(entry: ToolbarItem)}
   {#if entry.kind === 'action'}
     {@const button = VIEW_ACTIONS[entry.action].button}
@@ -782,11 +802,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <div class="pdf-view">
-  <!-- What its controls leave of the keys passes through here. -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="pdf-view__head pane-head" onkeydown={onToolbarKey}>
-    <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
-  </div>
+  {#if head === undefined}
+    <div class="pdf-view__head pane-head">{@render tools()}</div>
+  {:else}
+    {@render head(tools)}
+  {/if}
   <div class="pdf-view__body">
     <!-- The pages take the keys of the view; the toolbar stands outside, so its
        fields keep their own. -->
@@ -928,6 +948,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-sizing: border-box;
     min-height: var(--pane-head-height);
     padding: var(--pane-head-padding);
+  }
+
+  /* The tools take the room the head leaves them: what finds none gives way
+     (Toolbar.svelte). */
+  .pdf-view__tools {
+    display: flex;
+    flex: 1;
+    min-width: 0;
   }
 
   /* The pages and what is said over them. */

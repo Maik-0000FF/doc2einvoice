@@ -84,9 +84,12 @@ describe('settings', () => {
   });
 
   it('keeps a change made outside the dialog at once', async () => {
-    await settings.keepNow({ pdfShare: 550 });
-    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, pdfShare: 550 });
-    expect(settings.kept.pdfShare).toBe(550);
+    await settings.keepNow({ pdfWidthShare: 550 });
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({
+      ...DEFAULT_SETTINGS,
+      pdfWidthShare: 550,
+    });
+    expect(settings.kept.pdfWidthShare).toBe(550);
     expect(settings.changed).toBe(false);
   });
 
@@ -98,23 +101,26 @@ describe('settings', () => {
           answers.push(resolve);
         }),
     );
-    const first = settings.keepNow({ pdfShare: 300 });
-    const second = settings.keepNow({ pdfShare: 500 });
+    const first = settings.keepNow({ pdfWidthShare: 300 });
+    const second = settings.keepNow({ pdfWidthShare: 500 });
     await Promise.resolve();
-    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_SETTINGS, pdfShare: 300 });
-    expect(settings.shown.pdfShare).toBe(500);
+    expect(keepSettings).toHaveBeenCalledExactlyOnceWith({
+      ...DEFAULT_SETTINGS,
+      pdfWidthShare: 300,
+    });
+    expect(settings.shown.pdfWidthShare).toBe(500);
 
-    answers[0]?.({ ...DEFAULT_SETTINGS, pdfShare: 300 });
+    answers[0]?.({ ...DEFAULT_SETTINGS, pdfWidthShare: 300 });
     await first;
-    expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfShare: 500 });
+    expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfWidthShare: 500 });
     expect(keepSettings).toHaveBeenCalledTimes(2);
-    expect(settings.kept.pdfShare).toBe(300);
-    expect(settings.shown.pdfShare).toBe(500);
+    expect(settings.kept.pdfWidthShare).toBe(300);
+    expect(settings.shown.pdfWidthShare).toBe(500);
 
-    answers[1]?.({ ...DEFAULT_SETTINGS, pdfShare: 500 });
+    answers[1]?.({ ...DEFAULT_SETTINGS, pdfWidthShare: 500 });
     await second;
-    expect(settings.kept.pdfShare).toBe(500);
-    expect(settings.shown.pdfShare).toBe(500);
+    expect(settings.kept.pdfWidthShare).toBe(500);
+    expect(settings.shown.pdfWidthShare).toBe(500);
     vi.mocked(keepSettings).mockImplementation((kept: Settings) => Promise.resolve(kept));
   });
 
@@ -122,12 +128,12 @@ describe('settings', () => {
     vi.mocked(keepSettings)
       .mockImplementationOnce((kept: Settings) => Promise.resolve(kept))
       .mockRejectedValueOnce(new Error('disk full'));
-    const first = settings.keepNow({ pdfShare: 300 });
-    const second = settings.keepNow({ pdfShare: 500 });
+    const first = settings.keepNow({ pdfWidthShare: 300 });
+    const second = settings.keepNow({ pdfWidthShare: 500 });
     await first;
     await expect(second).rejects.toThrow('disk full');
-    expect(settings.kept.pdfShare).toBe(300);
-    expect(settings.shown.pdfShare).toBe(500);
+    expect(settings.kept.pdfWidthShare).toBe(300);
+    expect(settings.shown.pdfWidthShare).toBe(500);
     expect(settings.changed).toBe(true);
   });
 
@@ -193,9 +199,9 @@ describe('settings', () => {
 
   it('asks the core again after a request it refused', async () => {
     vi.mocked(keepSettings).mockRejectedValueOnce(new Error('disk full'));
-    await expect(settings.keepNow({ pdfShare: 300 })).rejects.toThrow('disk full');
-    await settings.keepNow({ pdfShare: 500 });
-    expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfShare: 500 });
-    expect(settings.kept.pdfShare).toBe(500);
+    await expect(settings.keepNow({ pdfWidthShare: 300 })).rejects.toThrow('disk full');
+    await settings.keepNow({ pdfWidthShare: 500 });
+    expect(keepSettings).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, pdfWidthShare: 500 });
+    expect(settings.kept.pdfWidthShare).toBe(500);
   });
 });

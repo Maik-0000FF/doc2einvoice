@@ -46,7 +46,6 @@ const ALL_READY: AppActionStates = {
   saveAs: READY,
   saveAll: READY,
   togglePdf: READY,
-  pdfRight: READY,
   markFill: READY,
   markFrame: READY,
   origins: READY,
@@ -174,8 +173,6 @@ describe('the tables of the window', () => {
 
 // The tables of viewSwitchOn and viewSwitchChange (actions.ts), row by row.
 describe('the switches of the view', () => {
-  const left = { ...DEFAULT_SETTINGS, pdfSide: 'left' } as const;
-  const right = { ...DEFAULT_SETTINGS, pdfSide: 'right' } as const;
   const marked = { ...DEFAULT_SETTINGS, markFillShown: true, markFrameShown: false };
   const framed = { ...DEFAULT_SETTINGS, markFillShown: false, markFrameShown: true };
   const told = { ...DEFAULT_SETTINGS, originsShown: true, differencesShown: true };
@@ -183,8 +180,6 @@ describe('the switches of the view', () => {
   const quiet = { ...DEFAULT_SETTINGS, originsShown: false, differencesShown: false };
 
   it.each([
-    ['pdfRight', left, false, { pdfSide: 'right' }],
-    ['pdfRight', right, true, { pdfSide: 'left' }],
     ['markFill', marked, true, { markFillShown: false }],
     ['markFill', framed, false, { markFillShown: true }],
     ['markFrame', framed, true, { markFrameShown: false }],
@@ -202,7 +197,6 @@ describe('the switches of the view', () => {
 
   it('is off again after it was pressed, with every other setting as it was', () => {
     const switches: readonly ViewSwitch[] = [
-      'pdfRight',
       'markFill',
       'markFrame',
       'origins',
@@ -210,7 +204,7 @@ describe('the switches of the view', () => {
       'fixedWidth',
     ];
     for (const action of switches) {
-      for (const shown of [left, right, marked, framed, told, quiet, fixed]) {
+      for (const shown of [marked, framed, told, quiet, fixed]) {
         const pressed = { ...shown, ...viewSwitchChange(action, shown) };
         expect(viewSwitchOn(action, pressed), action).toBe(!viewSwitchOn(action, shown));
         for (const other of switches.filter((each) => each !== action)) {

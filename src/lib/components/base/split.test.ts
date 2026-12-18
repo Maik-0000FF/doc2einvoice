@@ -12,10 +12,11 @@ import {
   shareAt,
   shareBounds,
   shareOfKey,
+  type SplitAxis,
   type SplitSpan,
 } from './split.ts';
 
-const SPAN: SplitSpan = { left: 100, width: 1000, gutter: 12, minFirst: 0, minSecond: 0 };
+const SPAN: SplitSpan = { start: 100, length: 1000, gutter: 12, minFirst: 0, minSecond: 0 };
 
 const press = (key: string, modifier?: keyof Omit<KeyPress, 'key'>): KeyPress => {
   const pressed: KeyPress = {
@@ -31,10 +32,10 @@ const press = (key: string, modifier?: keyof Omit<KeyPress, 'key'>): KeyPress =>
 describe('shareBounds', () => {
   it.each<[string, SplitSpan, number, number]>([
     ['the shares alone', SPAN, 0.15, 0.85],
-    ['least widths narrower', { ...SPAN, minFirst: 300, minSecond: 400 }, 0.3, 0.6],
-    ['least widths below the shares', { ...SPAN, minFirst: 100, minSecond: 100 }, 0.15, 0.85],
-    ['too narrow for both', { ...SPAN, width: 600, minFirst: 400, minSecond: 400 }, 0.667, 0.667],
-    ['no width', { ...SPAN, width: 0 }, 0.5, 0.5],
+    ['least lengths shorter', { ...SPAN, minFirst: 300, minSecond: 400 }, 0.3, 0.6],
+    ['least lengths below the shares', { ...SPAN, minFirst: 100, minSecond: 100 }, 0.15, 0.85],
+    ['too narrow for both', { ...SPAN, length: 600, minFirst: 400, minSecond: 400 }, 0.667, 0.667],
+    ['no length', { ...SPAN, length: 0 }, 0.5, 0.5],
   ])('%s', (_name, span, least, most) => {
     const bounds = shareBounds(span);
     expect(bounds.least).toBeCloseTo(least);
@@ -66,18 +67,21 @@ describe('shareAt', () => {
 });
 
 describe('shareOfKey', () => {
-  it.each<[string, KeyPress, number, number | undefined]>([
-    ['left', press('ArrowLeft'), 0.4, 0.35],
-    ['right', press('ArrowRight'), 0.4, 0.45],
-    ['Home', press('Home'), 0.4, 0.15],
-    ['End', press('End'), 0.4, 0.85],
-    ['left at the least', press('ArrowLeft'), 0.15, 0.15],
-    ['up', press('ArrowUp'), 0.4, undefined],
-    ['a letter', press('a'), 0.4, undefined],
-    ['Ctrl and left', press('ArrowLeft', 'ctrlKey'), 0.4, undefined],
-    ['Shift and right', press('ArrowRight', 'shiftKey'), 0.4, undefined],
-  ])('%s', (_name, pressed, share, moved) => {
-    const result = shareOfKey(pressed, share, SPAN);
+  it.each<[string, KeyPress, SplitAxis, number, number | undefined]>([
+    ['left', press('ArrowLeft'), 'across', 0.4, 0.35],
+    ['right', press('ArrowRight'), 'across', 0.4, 0.45],
+    ['up, one above the other', press('ArrowUp'), 'down', 0.4, 0.35],
+    ['down, one above the other', press('ArrowDown'), 'down', 0.4, 0.45],
+    ['Home', press('Home'), 'across', 0.4, 0.15],
+    ['End', press('End'), 'down', 0.4, 0.85],
+    ['left at the least', press('ArrowLeft'), 'across', 0.15, 0.15],
+    ['up', press('ArrowUp'), 'across', 0.4, undefined],
+    ['left, one above the other', press('ArrowLeft'), 'down', 0.4, undefined],
+    ['a letter', press('a'), 'across', 0.4, undefined],
+    ['Ctrl and left', press('ArrowLeft', 'ctrlKey'), 'across', 0.4, undefined],
+    ['Shift and right', press('ArrowRight', 'shiftKey'), 'across', 0.4, undefined],
+  ])('%s', (_name, pressed, axis, share, moved) => {
+    const result = shareOfKey(pressed, share, SPAN, axis);
     if (moved === undefined) {
       expect(result).toBeUndefined();
     } else {

@@ -171,6 +171,9 @@
   /* A line half as strong as those that part content, as below the tabs of
      the ribbon. */
   --color-faint-line: color-mix(in srgb, var(--color-border) 50%, transparent);
+  /* Where a pane dragged would stand, as the model previews it: the accent
+     at 12 % over what lies below. */
+  --color-drop-ground: color-mix(in srgb, var(--color-accent) 12%, transparent);
   --color-danger-ground: color-mix(
     in srgb,
     var(--color-danger) var(--tone-ground-share),

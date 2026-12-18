@@ -531,7 +531,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
-    pdfRight: viewSwitchState('pdfRight'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
     origins: viewSwitchState('origins'),
@@ -956,7 +955,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'standardXRechnung':
         shownDraft()?.chooseStandard('xrechnung');
         return;
-      case 'pdfRight':
       case 'markFill':
       case 'markFrame':
       case 'origins':

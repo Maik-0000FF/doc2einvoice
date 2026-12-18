@@ -31,6 +31,8 @@
  * | `swatch`  | none             | the ring of base.css      | a ring inside in the accent | half opaque      |
  * | `gutter`  | soft accent      | the accent, no ring       | dragged (`data-dragging`): | –                |
  * |           |                  |                           | soft accent                 |                  |
+ * | `grip`    | soft accent      | none: the menu beside it  | dragged (`data-dragging`):  | –                |
+ * |           |                  | does the same by the keys | soft accent                 |                  |
  * | `slider`  | none             | the ring of base.css      | –                           | half opaque      |
  * | `row`     | ground `hover`   | of the row in it: a line  | the section worked in:      | –                |
  * |           |                  | inside in the accent      | soft accent                 |                  |
@@ -330,6 +332,11 @@
   cursor: col-resize;
 }
 
+/* Between sides one above the other, the line moves up and down. */
+[data-control='gutter'][aria-orientation='horizontal'] {
+  cursor: row-resize;
+}
+
 [data-control='gutter']:is(:hover, :focus-visible, [data-dragging]),
 :where(:root[data-keyboard]) [data-control='gutter']:focus {
   background: var(--color-accent-soft);
@@ -441,4 +448,20 @@ dialog:focus-visible,
 :where(:root[data-keyboard]) [data-control='mark']:focus,
 [data-control='mark'][aria-expanded='true'] {
   color: var(--color-text);
+}
+
+/* The handle of a title row, by which a pane is dragged to another edge
+   (PaneHead.svelte): under the pointer and while dragged it takes the soft
+   accent, as the model lights the head of a panel, and the pointer says it
+   can be taken. The keys do the same by the menu beside it. */
+[data-control='grip'] {
+  cursor: grab;
+}
+
+[data-control='grip']:is(:hover, [data-dragging]) {
+  background: var(--color-accent-soft);
+}
+
+[data-control='grip'][data-dragging] {
+  cursor: grabbing;
 }

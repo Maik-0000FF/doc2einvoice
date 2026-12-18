@@ -511,37 +511,126 @@ describe('InvoiceDraft and where the PDF stands', () => {
     settings.start(DEFAULT_SETTINGS);
   });
 
-  /** The columns of the panes, from left to right, by what they hold. */
-  function columns(): string[] {
-    const panes = target.querySelector('.draft__panes');
-    // The bar of a column that scrolls stands beside it, out of the grid.
-    return [...(panes?.children ?? [])]
-      .filter((child) => !child.classList.contains('scroll-bar'))
+  /**
+   * The tracks of the dock, from the first to the last, by what they hold:
+   * the document has them in the order they are seen.
+   */
+  function tracks(): string[] {
+    const dock = target.querySelector('.dock');
+    return [...(dock?.children ?? [])]
+      .filter((child) => !child.classList.contains('dock__pane--folded'))
       .map((child) =>
-        child.classList.contains('draft__pdf')
+        child.querySelector('.draft__pdf') !== null
           ? 'pdf'
           : child.getAttribute('role') === 'separator'
             ? 'line'
-            : 'form',
+            : child.classList.contains('dock__strip')
+              ? 'strip'
+              : 'form',
       );
   }
 
   it.each([
     ['left', ['pdf', 'line', 'form'], 0.4],
     ['right', ['form', 'line', 'pdf'], 0.6],
+    ['top', ['pdf', 'line', 'form'], 0.3],
+    ['bottom', ['form', 'line', 'pdf'], 0.7],
   ] as const)(
-    'stands the PDF %s of the form, the grid giving the left side its share',
-    async (side, order, share) => {
-      settings.start({ ...DEFAULT_SETTINGS, pdfSide: side });
+    'stands the PDF %s of the form, the grid giving the first its share',
+    async (pdfPlace, order, share) => {
+      settings.start({
+        ...DEFAULT_SETTINGS,
+        pdfPlace,
+        pdfWidthShare: 400,
+        pdfHeightShare: 300,
+      });
       answers.push(drafted(1, 1));
       prepare({ target });
       flushSync();
       await readNext();
-      expect(columns()).toEqual(order);
-      const panes = target.querySelector<HTMLElement>('.draft__panes');
-      expect(Number(panes?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
+      expect(tracks()).toEqual(order);
+      const dock = target.querySelector<HTMLElement>('.dock');
+      expect(Number(dock?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
     },
   );
+
+  it('moves the PDF to the edge chosen in the menu of its title row', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const menus = target.querySelectorAll<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.dock.place')}"]`,
+    );
+    const form = target.querySelector('.draft__form-column');
+    const pdf = target.querySelector('.draft__pdf');
+    // The form first, then the PDF on its right.
+    menus[1]?.click();
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(i18n.t('settings.placeTop')))
+      ?.click();
+    flushSync();
+    expect(settings.shown.pdfPlace).toBe('top');
+    expect(tracks()).toEqual(['pdf', 'line', 'form']);
+    // Both are the panes they were, so that each keeps what it shows.
+    expect(target.querySelector('.draft__form-column')).toBe(form);
+    expect(target.querySelector('.draft__pdf')).toBe(pdf);
+  });
+
+  it('offers neither moving nor folding where the form stands alone', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target, props: { pdfShown: false } });
+    flushSync();
+    await readNext();
+    for (const label of ['draft.dock.place', 'draft.dock.fold'] as const) {
+      expect(target.querySelector(`button[aria-label="${i18n.t(label)}"]`)).toBeNull();
+    }
+    expect(target.querySelector('[data-control="grip"]')).toBeNull();
+  });
+
+  it('counts no page of a folded PDF as the one seen', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    answers.push(drafted(1, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target
+      .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+      ?.click();
+    flushSync();
+    const visible = [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((entry) =>
+      entry.textContent.includes(i18n.t('draft.filter.visiblePage')),
+    );
+    expect(visible?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('folds one pane at a time to a strip, and opens it from there', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const fold = (): HTMLButtonElement[] => [
+      ...target.querySelectorAll<HTMLButtonElement>(
+        `button[aria-label="${i18n.t('draft.dock.fold')}"]`,
+      ),
+    ];
+    fold()[1]?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(tracks()).toEqual(['form', 'strip']);
+    // Folding the form opens the PDF.
+    fold()[0]?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(tracks()).toEqual(['strip', 'pdf']);
+    const strip = target.querySelector<HTMLButtonElement>('.dock__strip button');
+    expect(strip?.getAttribute('aria-expanded')).toBe('false');
+    strip?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(tracks()).toEqual(['form', 'line', 'pdf']);
+  });
 });
 
 describe('InvoiceDraft and its filters', () => {
@@ -587,7 +676,49 @@ describe('InvoiceDraft and its filters', () => {
     covered = false;
     flushSync();
     expect(keyed()).toBe(true);
+    await tick();
+    flushSync();
     expect(open()).toBe(true);
+  });
+
+  it('opens a folded form before its filters and its search', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    try {
+      answers.push(drafted(41, 1, [READ_NUMBER]));
+      prepare({ target });
+      flushSync();
+      await readNext();
+      const press = (key: string, shiftKey: boolean): void => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey, cancelable: true }),
+        );
+        flushSync();
+      };
+      press('L', true);
+      // Opened by the program: the form stands open, how the next draft
+      // starts is left as it was.
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+      expect(settings.shown.paneFolded).toBe('form');
+      await tick();
+      flushSync();
+      expect(
+        target
+          .querySelector(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+          ?.getAttribute('aria-expanded'),
+      ).toBe('true');
+      // The search as well, once the form was folded again.
+      target
+        .querySelectorAll<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.dock.fold')}"]`)[0]
+        ?.click();
+      await tick();
+      flushSync();
+      expect(settings.shown.paneFolded).toBe('form');
+      press('f', false);
+      expect(settings.shown.paneFolded).toBe('form');
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+    } finally {
+      settings.start(DEFAULT_SETTINGS);
+    }
   });
 
   it('shows only the fields with a problem, and says how many of all', async () => {
@@ -888,6 +1019,26 @@ describe('InvoiceDraft and its status', () => {
     ).showProblem(only.id);
     flushSync();
     expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('opens a folded form to lead to the field of a problem', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    try {
+      await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+      const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
+      if (only?.kind !== 'item') {
+        throw new Error('no problem listed');
+      }
+      await (
+        component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+      ).showProblem(only.id);
+      flushSync();
+      expect(settings.shown.paneFolded).toBe('form');
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+      expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+    } finally {
+      settings.start(DEFAULT_SETTINGS);
+    }
   });
 
   it('leads to the field of a problem also where a filter hides it', async () => {
