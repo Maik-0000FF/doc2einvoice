@@ -2339,6 +2339,21 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(offered.some((each) => each.includes('Delete'))).toBe(false);
   });
 
+  it('keeps the name of a line under a filter that hides its item', async () => {
+    const quantity: DraftSlot = {
+      ...itemName(0, 'x'),
+      number: 129,
+      term: { identifier: 'BT-129', dataType: 'quantity' },
+      path: [line(0)],
+      problems: ['missing'],
+    };
+    await drawWith(144, [itemName(0, 'Server'), quantity]);
+    chooseInFilters(i18n.t('draft.filter.problems'));
+
+    expect(fieldOf('BT-153')).toBeNull();
+    expect(lineRow(1).querySelector('.row-section__title')?.textContent).toBe('1 Server');
+  });
+
   it('marks no section as worked in where a line is added from the row of the lines', async () => {
     await drawWith(143, [READ_NUMBER, itemName(0, 'First')]);
     const further = menuOfRow('Invoice lines').find((each) =>

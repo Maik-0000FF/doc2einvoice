@@ -942,10 +942,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The name of the item of a line, as its row is named by it; none where
-  // it has none.
+  // it has none. It is looked for among all places of the draft, not those
+  // a filter leaves the row: the line keeps its name under any filter.
   function itemOf(section: FormSection): string | undefined {
-    const item = placesOf(section).find(
-      (slot) => slot.term?.identifier === LINE_NAMED_BY && slot.entries[0]?.text.trim(),
+    const [line] = section.path;
+    const item = draft?.slots.find(
+      (slot) =>
+        slot.term?.identifier === LINE_NAMED_BY &&
+        slot.entries[0]?.text.trim() &&
+        slot.path[0]?.group === line?.group &&
+        slot.path[0]?.index === line?.index &&
+        slot.path[0]?.id === line?.id,
     );
     return item === undefined ? undefined : shownText(item);
   }
