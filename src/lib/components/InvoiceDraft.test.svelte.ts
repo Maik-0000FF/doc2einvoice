@@ -511,11 +511,22 @@ describe('InvoiceDraft and where the PDF stands', () => {
     settings.start(DEFAULT_SETTINGS);
   });
 
-  /** The tracks of the dock, from the first to the last, by what they hold. */
+  /**
+   * The tracks of the dock, from the first to the last as they are seen, by
+   * what they hold: the grid places them by their class, whatever their
+   * order in the document.
+   */
   function tracks(): string[] {
     const dock = target.querySelector('.dock');
+    const seen = (child: Element): number =>
+      child.classList.contains('dock__part--first')
+        ? 1
+        : child.getAttribute('role') === 'separator'
+          ? 2
+          : 3;
     return [...(dock?.children ?? [])]
       .filter((child) => !child.classList.contains('dock__pane--folded'))
+      .sort((one, other) => seen(one) - seen(other))
       .map((child) =>
         child.querySelector('.draft__pdf') !== null
           ? 'pdf'
@@ -559,6 +570,8 @@ describe('InvoiceDraft and where the PDF stands', () => {
     const menus = target.querySelectorAll<HTMLButtonElement>(
       `button[aria-label="${i18n.t('draft.dock.place')}"]`,
     );
+    const form = target.querySelector('.draft__form-column');
+    const pdf = target.querySelector('.draft__pdf');
     // The form first, then the PDF on its right.
     menus[1]?.click();
     flushSync();
@@ -568,6 +581,36 @@ describe('InvoiceDraft and where the PDF stands', () => {
     flushSync();
     expect(settings.shown.pdfPlace).toBe('top');
     expect(tracks()).toEqual(['pdf', 'line', 'form']);
+    // Both are the panes they were, so that each keeps what it shows.
+    expect(target.querySelector('.draft__form-column')).toBe(form);
+    expect(target.querySelector('.draft__pdf')).toBe(pdf);
+  });
+
+  it('offers neither moving nor folding where the form stands alone', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target, props: { pdfShown: false } });
+    flushSync();
+    await readNext();
+    for (const label of ['draft.dock.place', 'draft.dock.fold'] as const) {
+      expect(target.querySelector(`button[aria-label="${i18n.t(label)}"]`)).toBeNull();
+    }
+    expect(target.querySelector('[data-control="grip"]')).toBeNull();
+  });
+
+  it('counts no page of a folded PDF as the one seen', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    answers.push(drafted(1, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target
+      .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+      ?.click();
+    flushSync();
+    const visible = [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((entry) =>
+      entry.textContent.includes(i18n.t('draft.filter.visiblePage')),
+    );
+    expect(visible?.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('folds one pane at a time to a strip, and opens it from there', async () => {
@@ -942,6 +985,26 @@ describe('InvoiceDraft and its status', () => {
     ).showProblem(only.id);
     flushSync();
     expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('opens a folded form to lead to the field of a problem', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    try {
+      await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+      const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
+      if (only?.kind !== 'item') {
+        throw new Error('no problem listed');
+      }
+      await (
+        component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+      ).showProblem(only.id);
+      flushSync();
+      expect(settings.shown.paneFolded).toBe('none');
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+      expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+    } finally {
+      settings.start(DEFAULT_SETTINGS);
+    }
   });
 
   it('leads to the field of a problem also where a filter hides it', async () => {

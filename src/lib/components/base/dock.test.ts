@@ -81,17 +81,24 @@ describe('dragStarted', () => {
 describe('edgeAt', () => {
   const place = box(0, 0, 1000, 600);
 
-  it.each<[number, number, ScreenBox, DockEdge | undefined]>([
-    [100, 300, place, 'left'],
-    [900, 300, place, 'right'],
-    [500, 50, place, 'top'],
-    [500, 560, place, 'bottom'],
-    [50, 30, place, 'left'],
-    [-20, 300, place, 'left'],
-    [500, 300, box(0, 0, 0, 0), undefined],
-    [Number.NaN, 300, place, undefined],
-  ])('%d, %d: %s', (x, y, within, edge) => {
-    expect(edgeAt(x, y, within)).toBe(edge);
+  const title = box(0, 0, 500, 33);
+
+  it.each<[number, number, ScreenBox, ScreenBox | undefined, DockEdge | undefined]>([
+    [100, 300, place, undefined, 'left'],
+    [900, 300, place, undefined, 'right'],
+    [500, 50, place, undefined, 'top'],
+    [500, 560, place, undefined, 'bottom'],
+    [50, 30, place, undefined, 'left'],
+    [250, 300, place, undefined, 'left'],
+    [300, 300, place, undefined, undefined],
+    [500, 300, place, undefined, undefined],
+    [-20, 300, place, undefined, 'left'],
+    [100, 20, place, title, undefined],
+    [600, 20, place, title, 'top'],
+    [500, 300, box(0, 0, 0, 0), undefined, undefined],
+    [Number.NaN, 300, place, undefined, undefined],
+  ])('%d, %d: %s', (x, y, within, start, edge) => {
+    expect(edgeAt(x, y, within, start)).toBe(edge);
   });
 
   it('counts from where the box stands', () => {

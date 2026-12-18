@@ -136,23 +136,49 @@ export function dragStarted(dx: number, dy: number): boolean {
 }
 
 /**
- * The edge of `box` the pointer at `x`, `y` is nearest to: where a pane
- * dragged there goes. Outside the box the edge it passed is nearest.
- *
- * | Pointer (box 0, 0, 1000 × 600)  | Edge                              |
- * | ------------------------------- | --------------------------------- |
- * | 100, 300                        | left                              |
- * | 900, 300                        | right                             |
- * | 500, 50                         | top                               |
- * | 500, 560                        | bottom                            |
- * | 50, 30: 5 % from left and top   | left: a tie goes to the first of  |
- * |                                 | `DOCK_EDGES`                      |
- * | -20, 300                        | left                              |
- * | 500, 300 in a box 0 × 0         | none: no place to drop to         |
- * | NaN, 300                        | none                              |
+ * How near an edge the pointer must be for a pane to go there, as a share of
+ * the side it runs along: the middle between is neutral, and a pane let go
+ * there stays where it was.
  */
-export function edgeAt(x: number, y: number, box: ScreenBox): DockEdge | undefined {
+export const DOCK_EDGE_REACH = 0.25;
+
+function within(x: number, y: number, box: ScreenBox): boolean {
+  return x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height;
+}
+
+/**
+ * The edge of `box` a pane dragged to `x`, `y` goes to: the nearest, where
+ * the pointer is within `DOCK_EDGE_REACH` of it. None in the middle, and none
+ * while the pointer is still over `start`, the title row it was taken by, so
+ * that a short pull moves nothing.
+ *
+ * | Pointer (box 0, 0, 1000 × 600)        | Edge                              |
+ * | ------------------------------------- | --------------------------------- |
+ * | 100, 300                              | left                              |
+ * | 900, 300                              | right                             |
+ * | 500, 50                               | top                               |
+ * | 500, 560                              | bottom                            |
+ * | 50, 30: 5 % from left and top         | left: a tie goes to the first of  |
+ * |                                       | `DOCK_EDGES`                      |
+ * | 250, 300: 25 % from the left          | left                              |
+ * | 300, 300: 30 % from the left          | none: the middle                  |
+ * | 500, 300                              | none: the middle                  |
+ * | -20, 300                              | left                              |
+ * | 100, 20, a title row 0, 0, 500 × 33   | none: still over the title row    |
+ * | 600, 20, the same title row           | top                               |
+ * | 500, 300 in a box 0 × 0               | none: no place to drop to         |
+ * | NaN, 300                              | none                              |
+ */
+export function edgeAt(
+  x: number,
+  y: number,
+  box: ScreenBox,
+  start?: ScreenBox,
+): DockEdge | undefined {
   if (!(box.width > 0 && box.height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) {
+    return undefined;
+  }
+  if (start !== undefined && within(x, y, start)) {
     return undefined;
   }
   // As a share of the side it runs along, so that a wide place does not
@@ -169,7 +195,7 @@ export function edgeAt(x: number, y: number, box: ScreenBox): DockEdge | undefin
       nearest = edge;
     }
   }
-  return nearest;
+  return distance[nearest] <= DOCK_EDGE_REACH ? nearest : undefined;
 }
 
 /**
@@ -209,6 +235,11 @@ export function dropBox(box: ScreenBox, edge: DockEdge, share: number, gutter: n
  * is dragged by, where it stands, and what moves and folds it.
  */
 export interface DockedPane {
+  /**
+   * Whether it can be moved and folded: only while the other pane stands
+   * beside it. Its title row offers neither otherwise.
+   */
+  readonly movable: boolean;
   /** What takes the pane along when its title row is dragged. */
   readonly grab: Attachment<HTMLElement>;
   /** Whether it is being dragged. */

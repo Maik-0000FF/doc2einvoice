@@ -1436,6 +1436,61 @@ describe('the heads of the columns of a draft', () => {
     }
   });
 
+  it.each(['right', 'bottom'] as const)(
+    'fold to a strip whose name stands in its middle, the PDF %s',
+    async (pdfPlace) => {
+      settings.start({ ...DEFAULT_SETTINGS, pdfPlace });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+      await openDraft();
+      await userEvent.click(
+        page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+      );
+      await settled();
+      const card = found('.dock__strip');
+      const strip = card.getBoundingClientRect();
+      const button = found('.dock__strip button').getBoundingClientRect();
+      const name = found('.dock__strip-name').getBoundingClientRect();
+      // The whole strip within its border is the button.
+      expect([button.width, button.height]).toEqual([card.clientWidth, card.clientHeight]);
+      // Its name is turned where the pane stands beside the other.
+      expect(getComputedStyle(found('.dock__strip button')).writingMode).toBe(
+        pdfPlace === 'right' ? 'vertical-rl' : 'horizontal-tb',
+      );
+      expect(
+        Math.abs(name.left + name.width / 2 - (strip.left + strip.width / 2)),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(name.top + name.height / 2 - (strip.top + strip.height / 2)),
+      ).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it('keep the zoom and the place of the PDF while it is folded', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    await userEvent.click(page.elementLocator(larger));
+    await userEvent.click(page.elementLocator(larger));
+    await settled();
+    const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
+    const scroller = found('.pdf-view__scroller');
+    scroller.scrollTop = scroller.scrollHeight / 2;
+    await settled();
+    const before = [zoom(), scroller.scrollTop];
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    expect(
+      found('.dock__pane--folded .draft__pdf').checkVisibility({ visibilityProperty: true }),
+    ).toBe(false);
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await settled();
+    expect([zoom(), found('.pdf-view__scroller').scrollTop]).toEqual(before);
+  });
+
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);

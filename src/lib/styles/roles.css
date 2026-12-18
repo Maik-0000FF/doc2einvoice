@@ -300,14 +300,15 @@
   --pane-grip-padding: 0 var(--look-space-8);
   --pane-grip-gap: var(--look-space-8);
   --pane-grip-radius: calc(var(--look-radius-lg) - var(--look-space-4));
-  /* The dots: two across, three down, 5 px apart, as the model sets them. */
-  --pane-grip-dots-width: var(--look-space-10);
-  --pane-grip-dots-height: calc(var(--look-space-16) + var(--look-space-2));
+  /* The dots: two across, three down, 5 px apart, as the model sets them.
+     The box holds exactly that many, so that no further row shows where
+     the interface is drawn smaller and the pixels round. */
+  --pane-grip-dots-width: calc(2 * var(--pane-grip-dot-step));
+  --pane-grip-dots-height: calc(3 * var(--pane-grip-dot-step));
   --pane-grip-dot-radius: 1.1px;
   /* The soft edge of a dot, so that it is drawn round at any scale. */
   --pane-grip-dot-edge: 0.4px;
   --pane-grip-dot-step: 5px;
-  --pane-grip-dot-shift: 1.5px;
 
   /* ---- RowSection.svelte ---- */
 
@@ -611,7 +612,9 @@
   /* A pane folded is a strip as thick as the head it folds to, its name
      turned along it where it stands beside the other. */
   --dock-strip-size: var(--pane-head-height);
-  --dock-strip-padding: var(--look-space-8);
+  /* One line as high as its letters, as the draft sets it, so that the name
+     fits the strip without room around it. */
+  --dock-strip-line-height: 1;
   --dock-strip-font-size: var(--look-font-size-name);
   --dock-strip-font-weight: var(--look-font-weight-bold);
   /* Where a pane dragged would stand, as the model previews it: the accent at

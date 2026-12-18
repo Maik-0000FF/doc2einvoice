@@ -376,14 +376,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The PDF gives way where there is no room for it beside the form, as in a
   // small window or where the interface is shown very large, unless one of
-  // the two is folded (Dock.svelte). It comes back once there is.
+  // the two is folded (Dock.svelte). It comes back once there is. Folded, it
+  // is a strip: no page of it is seen, so none is counted as the one shown.
   //
-  // | The PDF          | Room beside the form            | It is  |
+  // | The PDF          | Room beside the form            | Seen   |
   // | ---------------- | ------------------------------- | ------ |
-  // | hidden           | any                             | hidden |
-  // | shown            | for both, or one folded         | shown  |
-  // | shown            | too little                      | hidden |
-  const pdfSeen = $derived(pdfShown && pdfRoom);
+  // | hidden           | any                             | no     |
+  // | shown            | for both, or the form folded    | yes    |
+  // | shown, folded    | any                             | no     |
+  // | shown            | too little, nothing folded      | no     |
+  const pdfSeen = $derived(pdfShown && pdfRoom && settings.shown.paneFolded !== 'pdf');
   // How the PDF of the draft stood: hidden or given way, it comes back with
   // its zoom and at its place. Its view reads it only as it is put up.
   let pdfStood = $state.raw<{ readonly draft: number; readonly stand: ViewStand }>();
@@ -984,9 +986,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // Opens the rows at the end of a path and around it, to lead there: a
-  // search gives way, as what is led to may be no hit of it, and the rows
-  // stay open after a filter. They are drawn with the next change.
+  // folded form opens, a search gives way, as what is led to may be no hit
+  // of it, and the rows stay open after a filter. They are drawn with the
+  // next change.
   function openAlong(path: readonly GroupStep[]): void {
+    if (settings.shown.paneFolded === 'form') {
+      keepArrangement({ paneFolded: 'none' });
+    }
     query = '';
     for (const key of sectionsAlong(path).map(keyAt)) {
       setSectionOpen(key, true);
@@ -2740,12 +2746,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {#snippet pdfHead(dock: DockedPane, viewTools?: Snippet)}
       <PaneHead
         title={i18n.t('draft.pdf.title')}
-        grab={dock.grab}
+        grab={dock.movable ? dock.grab : undefined}
         dragging={dock.dragging}
         middle={viewTools}
       >
         {#snippet tools()}
-          {@render dockTools(dock)}
+          {#if dock.movable}{@render dockTools(dock)}{/if}
         {/snippet}
       </PaneHead>
     {/snippet}
@@ -2793,7 +2799,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <PaneHead
           title={i18n.t('draft.form.title')}
           count={draft.slots.length > 0 ? openCount : undefined}
-          grab={dock.grab}
+          grab={dock.movable ? dock.grab : undefined}
           dragging={dock.dragging}
         >
           {#snippet tools()}
@@ -2826,7 +2832,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 onchoose={chooseFilter}
               />
             {/if}
-            {@render dockTools(dock)}
+            {#if dock.movable}{@render dockTools(dock)}{/if}
           {/snippet}
           {#snippet below()}
             {#if draft.slots.length > 0}

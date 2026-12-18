@@ -13,11 +13,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   //
   // | What happens                                   | Afterwards                     |
   // | ---------------------------------------------- | ------------------------------ |
-  // | a title row pressed and moved 6 px             | the drag begins, the preview   |
-  // |                                                | at the nearest edge            |
-  // | let go                                         | the pane at that edge          |
+  // | a title row pressed and moved 6 px             | the drag begins; the preview   |
+  // |                                                | at the edge the pointer is     |
+  // |                                                | near (dock.ts `edgeAt`)        |
+  // | let go near an edge                            | the pane at that edge          |
   // |                                                | (`onplace`), unless it is      |
   // |                                                | there already                  |
+  // | let go over its title row or in the middle     | as before                      |
   // | Escape while dragged, the window loses the     | as before                      |
   // | focus, the pointer lost                        |                                |
   // | a press on a button in the title row           | the button's own, no drag      |
@@ -30,10 +32,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | too little room for both and nothing folded    | the pane beside gives way      |
   // |                                                | (`room` false); it comes back  |
   // |                                                | once there is                  |
-  // | no pane beside                                 | the main pane fills the place  |
+  // | no pane beside, or no room for it              | the main pane fills the place; |
+  // |                                                | it is not moved or folded      |
+  // |                                                | (`movable` false)              |
   //
-  // The panes keep their place in the document as they move, so that a pane
-  // keeps what it shows; the keys go through them as the screen shows them.
+  // The panes keep their place in the document, the main one first, wherever
+  // they stand: the grid sets them where they are seen, so that neither is
+  // taken down and put up again, and each keeps what it shows, where it is
+  // scrolled and the focus. A pane folded stays as well, unseen and as large
+  // as it was, so that a view that fits its pages to its width keeps them.
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
@@ -120,7 +127,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const FOCUSABLE = 'button:not(:disabled), input, select, textarea, [tabindex="0"]';
   /** What a press in a title row leaves to itself instead of dragging. */
   const INTERACTIVE = 'button, input, select, textarea, a';
-  /** The pane opened in this order: by the place first, then the other. */
+  /** The panes as they are seen: by the place first, then the other. */
   const ORDERS: Readonly<Record<'asideFirst' | 'mainFirst', readonly DockPane[]>> = {
     asideFirst: ['aside', 'main'],
     mainFirst: ['main', 'aside'],
@@ -129,6 +136,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let root = $state<HTMLElement>();
   const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
   const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
+  // The size a pane had as it was folded, which it keeps unseen.
+  const frozen: Partial<Record<DockPane, { readonly width: number; readonly height: number }>> =
+    $state({});
 
   const axis = $derived(axisOf(place));
   const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
@@ -143,9 +153,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // It is shown where the owner gives one and it finds room.
   const asideShown = $derived(aside !== undefined && roomy);
   const fold = $derived<DockFold>(asideShown ? folded : 'none');
-  // The panes in the order they stand; the main one alone where the other is
-  // not shown. The main pane stays the same element throughout.
-  const shown = $derived<readonly DockPane[]>(asideShown ? order : ['main']);
   // The pane beside going with the focus in it, for want of room or hidden by
   // its owner, leaves the focus to the part of the window around it, before
   // it is taken away.
@@ -170,7 +177,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The pane taken by the pointer, while it is: where it was pressed, and,
   // once it moved far enough, where the pointer is and the edge it goes to.
-  let press: { readonly pane: DockPane; readonly x: number; readonly y: number } | undefined;
+  // The title row the pane was taken by, around its handle, counts as where
+  // it was taken from.
+  let press:
+    | {
+        readonly pane: DockPane;
+        readonly x: number;
+        readonly y: number;
+        readonly row: ScreenBox | undefined;
+      }
+    | undefined;
   let dragged = $state<{
     readonly pane: DockPane;
     readonly x: number;
@@ -224,6 +240,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   async function setFolded(pane: DockPane, on: boolean): Promise<void> {
+    const element = panes[pane];
+    if (on && element !== undefined) {
+      const { width, height } = element.getBoundingClientRect();
+      frozen[pane] = { width, height };
+    }
     onfold(foldedAfter(folded, pane, on));
     await tick();
     if (on) {
@@ -247,7 +268,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
         ) {
           return;
         }
-        press = { pane, x: event.clientX, y: event.clientY };
+        const row = handle.parentElement;
+        press = {
+          pane,
+          x: event.clientX,
+          y: event.clientY,
+          row: row === null ? undefined : boxOf(row),
+        };
         handle.setPointerCapture(event.pointerId);
         // No selection of text begins with the press: the pointer would
         // select what lies under the preview as it is dragged.
@@ -267,7 +294,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           pane,
           x: event.clientX,
           y: event.clientY,
-          edge: edgeAt(event.clientX, event.clientY, boxOf(root)),
+          edge: edgeAt(event.clientX, event.clientY, boxOf(root), press.row),
         };
       };
       const up = (): void => {
@@ -297,6 +324,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   function dockedOf(pane: DockPane): DockedPane {
     return {
+      movable: asideShown,
       grab: grabs[pane],
       dragging: dragged?.pane === pane,
       edge: edgeOf(pane, place),
@@ -363,9 +391,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   style:--dock-main-least={least.main[axis]}
   style:--dock-aside-least={least.aside[axis]}
 >
-  {#each shown as pane, index (pane)}
+  {#snippet part(pane: DockPane, show: Snippet<[DockedPane]>)}
+    {@const seen = order[0] === pane ? 'first' : 'last'}
     {#if fold === pane}
-      <div class="dock__strip pane">
+      <div class="dock__strip dock__part--{seen} pane">
         <Tooltip text={unfold}>
           {#snippet children(describedBy: string)}
             <button
@@ -385,11 +414,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </Tooltip>
       </div>
     {/if}
-    <!-- A folded pane stays, unseen, so that it keeps what it shows. -->
-    <div class="dock__pane" class:dock__pane--folded={fold === pane} bind:this={panes[pane]}>
-      {@render (pane === 'aside' && aside !== undefined ? aside : main)(docked[pane])}
+    <!-- A folded pane stays, unseen and as large as it was. -->
+    <div
+      class="dock__pane dock__part--{seen}"
+      class:dock__pane--folded={fold === pane}
+      style:width={fold === pane && frozen[pane] !== undefined
+        ? `${String(frozen[pane].width)}px`
+        : null}
+      style:height={fold === pane && frozen[pane] !== undefined
+        ? `${String(frozen[pane].height)}px`
+        : null}
+      bind:this={panes[pane]}
+    >
+      {@render show(docked[pane])}
     </div>
-    {#if index === 0 && asideShown && fold === 'none'}
+  {/snippet}
+  {@render part('main', main)}
+  {#if asideShown && aside !== undefined}
+    {#if fold === 'none'}
       <Splitter
         bind:share={
           () => firstShare,
@@ -405,7 +447,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }}
       />
     {/if}
-  {/each}
+    {@render part('aside', aside)}
+  {/if}
   {#if dragged !== undefined}
     {#if drop !== undefined}
       <div
@@ -499,8 +542,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* Where they are seen, whatever their order in the document: the first,
+     the gutter, the last. */
+  .dock__part--first {
+    order: 1;
+  }
+
+  .dock > :global(.control-splitter) {
+    order: 2;
+  }
+
+  .dock__part--last {
+    order: 3;
+  }
+
+  /* A pane folded is laid out of the way, unseen and out of reach of the
+     pointer and the keys, at the size it had; folded before it was ever
+     open, at that of the place. */
   .dock__pane--folded {
-    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    visibility: hidden;
+    pointer-events: none;
   }
 
   .dock__strip {
@@ -509,24 +575,31 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
+  /* The hint around the button stretches it over the whole strip: a name
+     turned would otherwise take the height of the window. */
+  .dock__strip > :global(.tooltip) {
+    display: flex;
+  }
+
   /* The strip is the head of the pane, laid along its edge: its name turned
      where the pane stands beside the other. */
   .control-dock-strip {
     --control-ground: var(--color-pane-head);
 
     display: flex;
+    flex: 1;
     align-items: center;
     justify-content: center;
     min-width: 0;
     min-height: 0;
-    padding: var(--dock-strip-padding);
+    padding: 0;
     border-style: none;
     font-size: var(--dock-strip-font-size);
     font-weight: var(--dock-strip-font-weight);
+    line-height: var(--dock-strip-line-height);
   }
 
   .dock:not(.dock--down) .control-dock-strip {
-    padding: var(--dock-strip-padding) 0;
     writing-mode: vertical-rl;
   }
 

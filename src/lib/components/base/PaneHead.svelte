@@ -145,7 +145,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       var(--color-text-muted) var(--pane-grip-dot-radius),
       transparent calc(var(--pane-grip-dot-radius) + var(--pane-grip-dot-edge))
     );
-    background-position: 0 var(--pane-grip-dot-shift);
     background-size: var(--pane-grip-dot-step) var(--pane-grip-dot-step);
   }
 
