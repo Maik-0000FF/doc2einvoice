@@ -375,18 +375,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     settings.keepNow(change).catch(() => undefined);
   }
 
-  // The PDF gives way where there is no room for it beside the form, as in a
-  // small window or where the interface is shown very large, unless one of
-  // the two is folded (Dock.svelte). It comes back once there is. Folded, it
-  // is a strip: no page of it is seen, so none is counted as the one shown.
+  // Whether the PDF stands open beside the form, as the dock reports it: it
+  // stands as a strip where it is folded, and where there is no room for both,
+  // as in a small window or where the interface is shown very large; it opens
+  // again once there is. A strip shows no page, so none counts as the one shown.
   //
-  // | The PDF          | Room beside the form            | Seen   |
-  // | ---------------- | ------------------------------- | ------ |
-  // | hidden           | any                             | no     |
-  // | shown            | for both, or the form folded    | yes    |
-  // | shown, folded    | any                             | no     |
-  // | shown            | too little, nothing folded      | no     |
-  const pdfSeen = $derived(pdfShown && pdfRoom && settings.shown.paneFolded !== 'pdf');
+  // | The PDF                                  | Seen   |
+  // | ---------------------------------------- | ------ |
+  // | hidden                                   | no     |
+  // | shown, open                              | yes    |
+  // | shown, folded or as a strip for want of  | no     |
+  // | room                                     |        |
+  let pdfOpen = $state(true);
+  const pdfSeen = $derived(pdfShown && pdfOpen);
   // How the PDF of the draft stood: hidden or given way, it comes back with
   // its zoom and at its place. Its view reads it only as it is put up.
   let pdfStood = $state.raw<{ readonly draft: number; readonly stand: ViewStand }>();
@@ -2979,6 +2980,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         unfold={i18n.t('draft.dock.unfold')}
         split={i18n.t('draft.pdf.split')}
         bind:room={pdfRoom}
+        bind:asideOpen={pdfOpen}
         onplace={(pdfPlace: DockEdge) => {
           keepArrangement({ pdfPlace });
         }}

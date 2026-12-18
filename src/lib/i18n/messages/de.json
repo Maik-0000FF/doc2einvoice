@@ -161,7 +161,7 @@
   "app.problemsHint": "Listet, was das Erstellen der Rechnung noch verhindert. Ein gewählter Eintrag führt zu seinem Feld oder Abschnitt.",
   "app.hintsHint": "Listet die Beträge, die beim Nachrechnen abweichen. Sie verhindern das Erstellen der Rechnung nicht. Ein gewählter Eintrag führt zu seinem Feld.",
   "app.originsHint": "Listet die Felder mit Werten dieser Herkunft, nach Abschnitten gegliedert. Ein gewählter Eintrag führt zu seinem Feld.",
-  "app.pdfNoRoom": "Das Fenster ist zu schmal, um die PDF neben dem Formular zu zeigen; sie erscheint, sobald das Fenster breit genug ist.",
+  "app.pdfNoRoom": "Das Fenster ist zu schmal für die PDF neben dem Formular; eine von beiden steht eingeklappt am Rand, bis das Fenster breit genug ist.",
   "app.origins": "Herkunft",
   "app.originsSwitchHint": "Zeigt an den Feldern, woher ihre Werte stammen. Berechnete und vorgeschlagene Werte sind immer gekennzeichnet.",
   "app.differences": "Abweichungen",

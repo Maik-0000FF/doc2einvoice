@@ -29,10 +29,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the strip pressed                              | the pane opens, the focus into |
   // |                                                | it                             |
   // | the gutter moved and set                       | the share kept (`onshare`)     |
-  // | too little room for both and nothing folded    | the pane beside gives way      |
-  // |                                                | (`room` false); it comes back  |
-  // |                                                | once there is                  |
-  // | no pane beside, or no room for it              | the main pane fills the place; |
+  // | too little room for both and nothing folded    | the pane beside stands as a    |
+  // |                                                | strip (`room` false); it opens |
+  // |                                                | again once there is room       |
+  // | one opened where both do not fit               | the other folds in its place   |
+  // | no pane beside                                 | the main pane fills the place; |
   // |                                                | it is not moved or folded      |
   // |                                                | (`movable` false)              |
   //
@@ -60,6 +61,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type DockPane,
     dragStarted,
     dropBox,
+    effectiveFold,
     edgeAt,
     edgeOf,
     foldedAfter,
@@ -80,6 +82,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     unfold,
     split,
     room = $bindable(true),
+    asideOpen = $bindable(true),
     onplace,
     onshare,
     onfold,
@@ -108,10 +111,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The name of the gutter for assistive technology. */
     split: string;
     /**
-     * Whether the pane beside finds room, with both open or one folded:
-     * reported, so that the owner may say why it gave way.
+     * Whether both panes find room open side by side: reported, so that the
+     * owner may say why the pane beside stands folded.
      */
     room?: boolean;
+    /** Whether the pane beside stands open, not as a strip: reported. */
+    asideOpen?: boolean;
     onplace: (place: DockEdge) => void;
     onshare: (axis: DockAxis, share: number) => void;
     onfold: (folded: DockFold) => void;
@@ -147,17 +152,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   const axis = $derived(axisOf(place));
   const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
-  // Whether both panes fit open, as last measured.
+  // Whether both panes fit open, as last measured; the owner is told.
   let fits = $state(true);
-  // The pane beside finds room where both fit, or where a pane is folded;
-  // the owner is told.
-  const roomy = $derived(fits || folded !== 'none');
   $effect(() => {
-    room = roomy;
+    room = fits;
   });
-  // It is shown where the owner gives one and it finds room.
-  const asideShown = $derived(aside !== undefined && roomy);
-  const fold = $derived<DockFold>(asideShown ? folded : 'none');
+  // The pane beside stands wherever the owner gives one, open or as a strip.
+  const asideShown = $derived(aside !== undefined);
+  // What stands folded, from what the owner keeps, minded against the room
+  // (`effectiveFold`): whoever wrote it, the dock shows what can stand.
+  const fold = $derived(effectiveFold(folded, asideShown, fits));
+  $effect(() => {
+    asideOpen = asideShown && fold !== 'aside';
+  });
   // The size of a pane folded is forgotten once it opens, however it does.
   $effect(() => {
     for (const pane of ORDERS.mainFirst) {
@@ -350,12 +357,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // always minded (`foldedAfter`): where both do not fit, opening one folds
   // the other. A pane that folds keeps the size it had.
   function foldTo(pane: DockPane, on: boolean): void {
-    const next = foldedAfter(folded, pane, on, fits);
-    if (next === folded) {
+    const next = foldedAfter(fold, pane, on, fits);
+    if (next === fold) {
       return;
     }
-    const goes = next === 'none' ? undefined : panes[next];
-    if (next !== 'none' && goes !== undefined) {
+    // bind:this leaves null behind where a pane is not there.
+    const goes = next === 'none' ? null : panes[next];
+    if (next !== 'none' && goes !== undefined && goes !== null) {
       const { width, height } = goes.getBoundingClientRect();
       frozen[next] = { width, height };
     }

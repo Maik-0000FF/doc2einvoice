@@ -11,6 +11,7 @@ import {
   type DockPane,
   dragStarted,
   dropBox,
+  effectiveFold,
   edgeAcross,
   edgeAt,
   edgeOf,
@@ -124,5 +125,19 @@ describe('dropBox', () => {
     [box(0, 0, 5, 600), 'right', 0.5, box(5, 0, 0, 600)],
   ])('%o at %s, share %d: %o', (within, edge, share, expected) => {
     expect(dropBox(within, edge, share, 7)).toEqual(expected);
+  });
+});
+
+// The table of effectiveFold, row by row.
+describe('effectiveFold', () => {
+  it.each<[DockFold, boolean, boolean, DockFold]>([
+    ['main', false, true, 'none'],
+    ['aside', false, false, 'none'],
+    ['none', true, true, 'none'],
+    ['none', true, false, 'aside'],
+    ['main', true, false, 'main'],
+    ['aside', true, true, 'aside'],
+  ])('kept %s, a pane beside %s, both fit %s: %s', (saved, given, fits, folded) => {
+    expect(effectiveFold(saved, given, fits)).toBe(folded);
   });
 });

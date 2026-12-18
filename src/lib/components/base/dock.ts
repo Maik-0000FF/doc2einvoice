@@ -102,7 +102,32 @@ export function asideFirst(place: DockEdge): boolean {
 }
 
 /**
- * Which pane is folded once `pane` is folded or opened, `fits` telling
+ * Which pane stands folded, from what is kept (`saved`), whether the owner
+ * gives a pane beside, and whether both find room open: whoever wrote what
+ * is kept, the dock shows what can stand.
+ *
+ * | Kept  | A pane beside | Both fit | Folded                              |
+ * | ----- | ------------- | -------- | ----------------------------------- |
+ * | any   | no            | any      | none: the main one stands alone     |
+ * | none  | yes           | yes      | none                                |
+ * | none  | yes           | no       | aside: it gives way to a strip, and |
+ * |       |               |          | opens again once there is room     |
+ * | main  | yes           | any      | main                                |
+ * | aside | yes           | any      | aside                               |
+ */
+export function effectiveFold(saved: DockFold, asideGiven: boolean, fits: boolean): DockFold {
+  if (!asideGiven) {
+    return 'none';
+  }
+  if (saved === 'none' && !fits) {
+    return 'aside';
+  }
+  return saved;
+}
+
+/**
+ * Which pane is folded once `pane` is folded or opened, from the one folded
+ * as it stands (`now`, `effectiveFold`), `fits` telling
  * whether both find room open side by side. Where they do not, opening one
  * folds the other, so that a strip always leads back to it.
  *

@@ -1327,6 +1327,43 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(seen).toEqual([]);
   });
 
+  it('open a folded form with Ctrl+F in a narrow window while the PDF is hidden', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.draft__pdf')).toBeNull();
+    expect(found('.draft__form-column').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(document.activeElement?.closest('.draft__search')).not.toBeNull();
+  });
+
+  it('keep a strip back to the PDF in a narrow window, whatever the settings write', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    settings.show({ paneFolded: 'none' });
+    await measured();
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+  });
+
+  it('show the PDF open with Ctrl+B in a narrow window, the form folded beside it', async () => {
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+  });
+
   it('keep a folded pane within the place as the window gets smaller', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
@@ -1364,31 +1401,36 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(standing).toEqual([]);
   });
 
-  it('give the form its least width: the PDF gives way, and comes back with the room', async () => {
+  it('give the form the room: the PDF stands as a strip, and opens again with the room', async () => {
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
     await openDraft();
-    const least = Number.parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--form-pane-min-width'),
-    );
-    const pdf = (): Element | null => document.querySelector('.draft__pdf');
-    expect(pdf()).not.toBeNull();
+    const strip = (): Element | null => document.querySelector('.dock__strip');
+    expect(strip()).toBeNull();
     found('.pdf-view__scroller').focus();
     for (const width of NARROW_WINDOWS) {
       await page.viewport(width, WINDOW_HEIGHT);
       await measured();
-      const form = found('.draft__form-column').getBoundingClientRect();
-      expect(pdf(), String(width)).toBeNull();
-      // Narrower than the least width of the form, the form takes all there is.
-      expect(form.width + SUBPIXEL, String(width)).toBeGreaterThanOrEqual(
-        Math.min(least, found('.tab-panel--to-edge .draft').clientWidth),
+      expect(found('.dock__strip button').textContent.trim(), String(width)).toBe(
+        i18n.t('draft.pdf.title'),
       );
+      expect(
+        document.querySelector('.dock__pane--folded .draft__pdf'),
+        String(width),
+      ).not.toBeNull();
+      // The form takes all the strip leaves.
+      const form = found('.draft__form-column').getBoundingClientRect();
+      const taken = found('.dock__strip').getBoundingClientRect();
+      const dock = found('.dock').getBoundingClientRect();
+      expect(form.width + taken.width, String(width)).toBeLessThanOrEqual(dock.width + SUBPIXEL);
+      expect(form.width, String(width)).toBeGreaterThan(dock.width / 2);
     }
     // The focus was in the PDF: the part of the window that takes it has it now.
     expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
     await measured();
-    expect(pdf()).not.toBeNull();
+    expect(strip()).toBeNull();
+    expect(settings.shown.paneFolded).toBe('none');
   });
 
   it.each(['given way', 'hidden'] as const)(
@@ -1427,7 +1469,12 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
         await measured();
       };
       await away();
-      expect(document.querySelector('.pdf-view')).toBeNull();
+      // Hidden, the view is taken down; given way, it stands folded, unseen.
+      if (how === 'hidden') {
+        expect(document.querySelector('.pdf-view')).toBeNull();
+      } else {
+        expect(document.querySelector('.dock__pane--folded .pdf-view')).not.toBeNull();
+      }
       if (how === 'hidden') {
         await away();
       } else {
