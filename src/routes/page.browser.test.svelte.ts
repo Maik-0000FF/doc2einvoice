@@ -1285,6 +1285,20 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it('fold the form at the size it has in a narrow window as the PDF opens', async () => {
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    const before = found('.dock__pane:has(.draft__form-column)').getBoundingClientRect();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    // The room left the form as it stands: the size it had is the one it keeps.
+    const folded = found('.dock__pane--folded:has(.draft__form-column)').getBoundingClientRect();
+    expect(Math.abs(folded.width - before.width)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(Math.abs(folded.height - before.height)).toBeLessThanOrEqual(SUBPIXEL);
+  });
+
   it('keep a strip back to the PDF when a search opens the folded form in a narrow window', async () => {
     settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
     await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
