@@ -139,6 +139,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let root = $state<HTMLElement>();
   const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
   const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
+  let gutter = $state<{ hasFocus: () => boolean }>();
   // The size a pane had as it was folded, which it keeps unseen.
   const frozen: Partial<
     Record<DockPane, { readonly width: number; readonly height: number } | undefined>
@@ -225,15 +226,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     });
   });
-  // The pane beside going with the focus in it, for want of room or hidden by
-  // its owner, leaves the focus to the part of the window around it, before
-  // it is taken away.
+  // Where what the dock shows changes, the focus is taken from what goes
+  // before it goes, so that nothing answers while the page changes and the
+  // focus never falls to nothing.
+  //
+  // | The focus, as the change comes          | Afterwards                     |
+  // | --------------------------------------- | ------------------------------ |
+  // | in a pane that stays open, on the strip | where it is                    |
+  // | that stays, on the gutter that stays    |                                |
+  // | in the pane beside as it goes, in a     | on the part of the window      |
+  // | pane as it folds, on a strip or the     | around the panes, at once      |
+  // | gutter as they go                       |                                |
+  // | on what goes from a pane that stays,    | on the part of the window      |
+  // | as its tools that move it               | around the panes, once it went |
+  // | outside the dock                        | where it is                    |
+  let layoutBefore: string | undefined;
   $effect.pre(() => {
-    const gone = !asideShown;
+    const layout = [String(asideShown), fold, ...shown].join(' ');
+    const changed = layoutBefore !== undefined && layoutBefore !== layout;
+    layoutBefore = layout;
+    if (!changed || root === undefined) {
+      return;
+    }
+    const within = root;
     untrack(() => {
-      if (gone && panes.aside?.contains(document.activeElement) === true) {
-        focusWindowPart(root);
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !within.contains(active)) {
+        return;
       }
+      const gutterStays = asideShown && fold === 'none';
+      const stays =
+        shown.some((pane) => fold !== pane && panes[pane]?.contains(active) === true) ||
+        (fold !== 'none' && strips[fold]?.contains(active) === true) ||
+        (gutterStays && gutter?.hasFocus() === true);
+      if (!stays) {
+        focusWindowPart(root);
+        return;
+      }
+      void tick().then(() => {
+        const now = document.activeElement;
+        if (!active.isConnected && (now === null || now === document.body)) {
+          focusWindowPart(root);
+        }
+      });
     });
   });
   // While the gutter is moved, the share follows it here, and is kept once
@@ -311,25 +346,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Folds or opens a pane, and gives the focus to what stands for it then.
-  //
-  // | Done                                    | Afterwards, the focus           |
-  // | --------------------------------------- | ------------------------------- |
-  // | a pane folded                           | on its strip                    |
-  // | a pane opened, both fit                 | into it                         |
-  // | the pane beside opened, both do not fit | into it; the main one folds in  |
-  // |                                         | its place (`foldedAfter`)       |
-  // | the main one opened, both do not fit    | into it; the pane beside gives  |
-  // |                                         | way                             |
-  // | what it was to go to is gone            | around the panes                |
-  async function setFolded(pane: DockPane, on: boolean): Promise<void> {
+  // Every change of what is folded comes through here, so that the room is
+  // always minded (`foldedAfter`): where both do not fit, opening one folds
+  // the other. A pane that folds keeps the size it had.
+  function foldTo(pane: DockPane, on: boolean): void {
     const next = foldedAfter(folded, pane, on, fits);
+    if (next === folded) {
+      return;
+    }
     const goes = next === 'none' ? undefined : panes[next];
     if (next !== 'none' && goes !== undefined) {
       const { width, height } = goes.getBoundingClientRect();
       frozen[next] = { width, height };
     }
     onfold(next);
+  }
+
+  /**
+   * Opens a pane where it is folded, for what leads into it, as a search or
+   * a field shown; the focus is left to the caller.
+   */
+  export function open(pane: DockPane): void {
+    foldTo(pane, false);
+  }
+
+  // Folds or opens a pane from its title row or its strip, and gives the
+  // focus to what stands for it then.
+  //
+  // | Done                                    | Afterwards, the focus           |
+  // | --------------------------------------- | ------------------------------- |
+  // | a pane folded                           | on its strip                    |
+  // | a pane opened                           | into it; where both do not fit, |
+  // |                                         | the other folds in its place    |
+  // | what it was to go to is gone            | around the panes                |
+  async function setFolded(pane: DockPane, on: boolean): Promise<void> {
+    foldTo(pane, on);
     await tick();
     focusOn(on ? strips[pane] : panes[pane]?.querySelector<HTMLElement>(FOCUSABLE));
   }
@@ -509,6 +560,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </div>
     {#if index === 0 && asideShown && fold === 'none'}
       <Splitter
+        bind:this={gutter}
         bind:share={
           () => firstShare,
           (first: number) => {
@@ -632,6 +684,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     max-height: 100%;
     visibility: hidden;
     pointer-events: none;
+  }
+
+  /* A menu, a list or a hint that stood open in a pane as it folded goes
+     unseen with it: an open one would otherwise show over the rest. */
+  .dock__pane--folded :global(.overlay) {
+    visibility: hidden;
   }
 
   .dock__strip {

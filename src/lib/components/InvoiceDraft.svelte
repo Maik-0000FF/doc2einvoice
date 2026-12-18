@@ -261,6 +261,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type DockAxis,
     type DockedPane,
     type DockEdge,
+    type DockPane,
     type DockFold,
   } from './base/dock.ts';
   import PaneHead from './base/PaneHead.svelte';
@@ -417,6 +418,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // it, which stands outside the form, still knows it.
   let worksIn = $state<readonly GroupStep[]>();
   let formPane = $state<HTMLElement>();
+  // The place of the form and the PDF, which opens either where it is folded.
+  let dock = $state<{ open: (pane: DockPane) => void }>();
 
   function focusField(slot: DraftSlot): void {
     const key = keyOf(slot);
@@ -998,9 +1001,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Opens the form where it is folded: whatever leads into it, to a field,
   // a section or what an undo changed, shows it first.
   function showForm(): void {
-    if (settings.shown.paneFolded === 'form') {
-      keepArrangement({ paneFolded: 'none' });
-    }
+    dock?.open('main');
   }
 
   // Opens the rows at the end of a path and around it, to lead there: a
@@ -2020,6 +2021,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     pdfShown = !pdfShown;
+    // Shown again, it stands open, also where it was folded as it went
+    // (Dock.svelte, which minds the room).
+    if (pdfShown) {
+      dock?.open('aside');
+    }
     // A view hidden with the focus in it reports no leaving: its frame is
     // forgotten, so that showing it again does not scroll to it.
     if (!pdfShown && !placeFocused) {
@@ -2961,6 +2967,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
          folds to a strip. -->
     <div class="draft__frame">
       <Dock
+        bind:this={dock}
         main={formColumn}
         aside={pdfShown ? pdfColumn : undefined}
         place={settings.shown.pdfPlace}

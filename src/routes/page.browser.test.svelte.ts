@@ -1282,6 +1282,51 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it('keep a strip back to the PDF when a search opens the folded form in a narrow window', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+  });
+
+  it('show the PDF open again with Ctrl+B where it was folded as it went', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    found('.dock__strip button').focus();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    // The strip had the focus as it went: the part around the panes has it.
+    expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('hide a list that stood open in a pane as it folds', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`button[aria-label="${i18n.t('draft.filter.button')}"]`)),
+    );
+    await settled();
+    expect(document.querySelector('.draft__form-column .overlay--open')).not.toBeNull();
+    settings.show({ paneFolded: 'form' });
+    await settled();
+    const seen = [...document.querySelectorAll('.dock .overlay--open')].filter((overlay) =>
+      overlay.checkVisibility({ visibilityProperty: true }),
+    );
+    expect(seen).toEqual([]);
+  });
+
   it('keep a folded pane within the place as the window gets smaller', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
