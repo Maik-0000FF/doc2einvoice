@@ -2720,6 +2720,25 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     settings.show({ enterKey: 'take' });
   });
 
+  it('moves on in a line from its number to its item, as the line is read', async () => {
+    settings.show({ enterKey: 'moveOn' });
+    const own = (number: number, identifier: string): DraftSlot => ({
+      ...itemName(0, 'x'),
+      number,
+      term: { identifier, dataType: 'text' },
+      path: [line(0)],
+    });
+    // In the order the core gives them: number, item, quantity.
+    await drawWith(142, [own(126, 'BT-126'), itemName(0, 'First'), own(129, 'BT-129')]);
+    const number = fieldOf('BT-126');
+    number?.focus();
+    pressOn(number, 'Enter');
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
+    settings.show({ enterKey: 'take' });
+  });
+
   it('opens the closed row of the next field after Enter', async () => {
     settings.show({ enterKey: 'moveOn' });
     await drawWith(91, [READ_NUMBER, itemName(0, 'First')]);

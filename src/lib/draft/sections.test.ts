@@ -13,6 +13,7 @@ import {
   gathered,
   originSections,
   pathKey,
+  placesOf,
   sectionsAlong,
 } from './sections.ts';
 
@@ -121,6 +122,23 @@ describe('formSections', () => {
     expect(sections[1]?.sections[0]?.depth).toBe(2);
   });
 
+  it('keeps the places and the sections within in the order the places came', () => {
+    const [, seller] = formSections([
+      slot(27, [SELLER]),
+      slot(35, [SELLER, step(5)]),
+      slot(31, [SELLER]),
+      slot(41, [SELLER, step(6)]),
+      slot(34, [SELLER]),
+    ]);
+    const parts = seller?.parts.map((part) =>
+      part.kind === 'slot' ? part.slot.number : part.section.key,
+    );
+    expect(parts).toEqual([27, 'invoice/BG-4/BG-5', 31, 'invoice/BG-4/BG-6', 34]);
+    expect(seller === undefined ? [] : placesOf(seller).map((each) => each.number)).toEqual([
+      27, 35, 31, 41, 34,
+    ]);
+  });
+
   it('counts the values and problems of a section and of its sections', () => {
     const [invoice, seller] = formSections([
       slot(1, [], { entries: [VALUE], problems: ['missing'] }),
@@ -150,7 +168,7 @@ describe('sectionsAlong', () => {
 
   it('opens the row of the lines before a line and what is within it', () => {
     expect(sectionsAlong([step(25, 0), ITEM])).toEqual([
-      'invoice/BG-25',
+      'invoice/BG-25*',
       'invoice/BG-25#0',
       'invoice/BG-25#0/BG-31',
     ]);
@@ -176,7 +194,7 @@ describe('gathered', () => {
     expect(sections.map(shape)).toEqual([
       { key: 'invoice', slots: [1] },
       {
-        key: 'invoice/BG-25',
+        key: 'invoice/BG-25*',
         slots: [],
         sections: [
           {
@@ -200,6 +218,13 @@ describe('gathered', () => {
     const [, lines] = rows([slot(1, []), slot(153, [step(25, 0), ITEM])]);
     const [line] = lines?.sections ?? [];
     expect([lines?.depth, line?.depth, line?.sections[0]?.depth]).toEqual([1, 2, 3]);
+  });
+
+  it('keys the row apart from a line that names no occurrence', () => {
+    const sections = rows([slot(131, [step(25)]), slot(131, [step(25, 0)])]);
+    const keys = sections.flatMap((each) => [each.key, ...each.sections.map((line) => line.key)]);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toContain('invoice/BG-25');
   });
 
   it('counts what its lines count', () => {

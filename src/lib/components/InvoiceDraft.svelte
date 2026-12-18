@@ -1273,6 +1273,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Whether a section is a group the core says can be discarded whole.
   function canDiscard(section: FormSection): boolean {
+    // The row of the lines is no occurrence: each line goes by its own row.
+    if (section.gathers === true) {
+      return false;
+    }
     const group = groupPlaceOf(section);
     return group !== undefined && discardable.has(groupKey(group));
   }
@@ -2753,12 +2757,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
       }
     }}
   >
-    <!-- The places keep the order the core gave them. -->
-    {#each section.slots as slot (keyOf(slot))}
-      {@render fieldOf(slot)}
-    {/each}
-    {#each section.sections as inner (sectionKey(inner))}
-      {@render rowOf(inner, depth + 1)}
+    <!-- The places and the rows within keep the order the core gave the
+         places: a row stands where its first place came. -->
+    {#each section.parts as part (part.kind === 'slot' ? keyOf(part.slot) : sectionKey(part.section))}
+      {#if part.kind === 'slot'}
+        {@render fieldOf(part.slot)}
+      {:else}
+        {@render rowOf(part.section, depth + 1)}
+      {/if}
     {/each}
   </RowSection>
 {/snippet}
