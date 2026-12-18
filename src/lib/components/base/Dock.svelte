@@ -36,11 +36,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                | it is not moved or folded      |
   // |                                                | (`movable` false)              |
   //
-  // The panes keep their place in the document, the main one first, wherever
-  // they stand: the grid sets them where they are seen, so that neither is
-  // taken down and put up again, and each keeps what it shows, where it is
-  // scrolled and the focus. A pane folded stays as well, unseen and as large
-  // as it was, so that a view that fits its pages to its width keeps them.
+  // The panes stand in the document as they are seen, so that the keys and
+  // assistive technology go through them in that order. Where they change
+  // places, each is moved, not put up again, and gets back where it was
+  // scrolled and the focus, which moving takes. A pane folded stays, unseen
+  // and as large as it was, so that a view that fits its pages to its width
+  // keeps them.
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
@@ -132,13 +133,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asideFirst: ['aside', 'main'],
     mainFirst: ['main', 'aside'],
   };
+  /** The main pane alone, where the other is not shown. */
+  const MAIN_ALONE: readonly DockPane[] = ['main'];
 
   let root = $state<HTMLElement>();
   const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
   const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
   // The size a pane had as it was folded, which it keeps unseen.
-  const frozen: Partial<Record<DockPane, { readonly width: number; readonly height: number }>> =
-    $state({});
+  const frozen: Partial<
+    Record<DockPane, { readonly width: number; readonly height: number } | undefined>
+  > = $state({});
 
   const axis = $derived(axisOf(place));
   const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
@@ -153,6 +157,53 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // It is shown where the owner gives one and it finds room.
   const asideShown = $derived(aside !== undefined && roomy);
   const fold = $derived<DockFold>(asideShown ? folded : 'none');
+  // The size of a pane folded is forgotten once it opens, however it does.
+  $effect(() => {
+    for (const pane of ORDERS.mainFirst) {
+      if (fold !== pane && frozen[pane] !== undefined) {
+        frozen[pane] = undefined;
+      }
+    }
+  });
+  // Where the panes change places, each is moved in the document, which
+  // takes where its parts were scrolled and the focus: they are noted before
+  // and given back after.
+  //
+  // | Before the move                        | After it                        |
+  // | -------------------------------------- | ------------------------------- |
+  // | a part scrolled, across or down        | scrolled as far again           |
+  // | the focus in either pane               | given up before the move, which |
+  // |                                        | would take it, and there again  |
+  // |                                        | after, nothing scrolled to      |
+  // |                                        | bring it into view              |
+  // | the focus elsewhere                    | left where it is                |
+  // | the panes only shown or hidden         | nothing to give back: none moves |
+  let orderBefore: readonly DockPane[] | undefined;
+  $effect.pre(() => {
+    const now = order;
+    const moved = orderBefore !== undefined && orderBefore !== now;
+    orderBefore = now;
+    if (!moved || root === undefined) {
+      return;
+    }
+    const scrolled = [...root.querySelectorAll<HTMLElement>('*')]
+      .filter((part) => part.scrollTop !== 0 || part.scrollLeft !== 0)
+      .map((part) => ({ part, top: part.scrollTop, left: part.scrollLeft }));
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && root.contains(active) ? active : undefined;
+    // Given up here, before the move: an element losing the focus as it is
+    // moved would answer while the page is being changed.
+    focused?.blur();
+    void tick().then(() => {
+      for (const { part, top, left } of scrolled) {
+        part.scrollTop = top;
+        part.scrollLeft = left;
+      }
+      if (focused !== undefined && document.activeElement !== focused) {
+        focused.focus({ preventScroll: true });
+      }
+    });
+  });
   // The pane beside going with the focus in it, for want of room or hidden by
   // its owner, leaves the focus to the part of the window around it, before
   // it is taken away.
@@ -391,10 +442,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   style:--dock-main-least={least.main[axis]}
   style:--dock-aside-least={least.aside[axis]}
 >
-  {#snippet part(pane: DockPane, show: Snippet<[DockedPane]>)}
-    {@const seen = order[0] === pane ? 'first' : 'last'}
+  {#each asideShown && aside !== undefined ? order : MAIN_ALONE as pane, index (pane)}
     {#if fold === pane}
-      <div class="dock__strip dock__part--{seen} pane">
+      <div class="dock__strip pane">
         <Tooltip text={unfold}>
           {#snippet children(describedBy: string)}
             <button
@@ -408,7 +458,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 void setFolded(pane, false);
               }}
             >
-              <span class="dock__strip-name one-line">{names[pane]}</span>
+              <span class="dock__strip-name">{names[pane]}</span>
             </button>
           {/snippet}
         </Tooltip>
@@ -416,7 +466,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {/if}
     <!-- A folded pane stays, unseen and as large as it was. -->
     <div
-      class="dock__pane dock__part--{seen}"
+      class="dock__pane"
       class:dock__pane--folded={fold === pane}
       style:width={fold === pane && frozen[pane] !== undefined
         ? `${String(frozen[pane].width)}px`
@@ -426,12 +476,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         : null}
       bind:this={panes[pane]}
     >
-      {@render show(docked[pane])}
+      {@render (pane === 'aside' && aside !== undefined ? aside : main)(docked[pane])}
     </div>
-  {/snippet}
-  {@render part('main', main)}
-  {#if asideShown && aside !== undefined}
-    {#if fold === 'none'}
+    {#if index === 0 && asideShown && fold === 'none'}
       <Splitter
         bind:share={
           () => firstShare,
@@ -447,8 +494,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         }}
       />
     {/if}
-    {@render part('aside', aside)}
-  {/if}
+  {/each}
   {#if dragged !== undefined}
     {#if drop !== undefined}
       <div
@@ -542,30 +588,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* Where they are seen, whatever their order in the document: the first,
-     the gutter, the last. */
-  .dock__part--first {
-    order: 1;
-  }
-
-  .dock > :global(.control-splitter) {
-    order: 2;
-  }
-
-  .dock__part--last {
-    order: 3;
-  }
-
-  /* A pane folded is laid out of the way, unseen and out of reach of the
-     pointer and the keys, at the size it had; folded before it was ever
-     open, at that of the place. */
+  /* A pane folded is laid out of the way, at the size it had, never larger
+     than the place where the window was made smaller since; folded before
+     it was ever open, at that of the place. Nothing of it is drawn, also no
+     hint or menu that stood open in it, and neither the pointer nor the keys
+     reach it. */
   .dock__pane--folded {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
+    max-width: 100%;
     height: 100%;
+    max-height: 100%;
     visibility: hidden;
+    content-visibility: hidden;
     pointer-events: none;
   }
 
@@ -599,13 +636,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     line-height: var(--dock-strip-line-height);
   }
 
-  .dock:not(.dock--down) .control-dock-strip {
+  /* The name is turned, not the button: a web view that draws its buttons
+     as the system does may lay one out in one way only. */
+  .dock:not(.dock--down) .dock__strip-name {
     writing-mode: vertical-rl;
   }
 
+  /* The name on one line, not cut at the height of its line, as the tail
+     of a g reaches below it; the strip cuts what is longer than it. */
   .dock__strip-name {
-    min-width: 0;
-    min-height: 0;
+    white-space: nowrap;
   }
 
   /* Where the pane dragged would stand, over the panes. */

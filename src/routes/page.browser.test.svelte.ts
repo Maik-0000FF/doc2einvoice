@@ -1234,6 +1234,74 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     }
   }
 
+  it('move a pane to another edge, keeping the order of the keys as seen and where the form was', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    const form = found('.draft__form');
+    form.scrollTop = form.scrollHeight / 2;
+    const scrolled = form.scrollTop;
+    const menu = found(`.draft__form-column button[aria-label="${i18n.t('draft.dock.place')}"]`);
+    menu.focus();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    const right = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((entry) =>
+      entry.textContent.includes(i18n.t('settings.placeRight')),
+    );
+    if (right === undefined) {
+      throw new Error('no entry for the right');
+    }
+    await userEvent.click(page.elementLocator(right));
+    await settled();
+    // The form on the right, the PDF on the left: first in the document as well.
+    const panes = [...found('.dock').children].filter((child) =>
+      child.classList.contains('dock__pane'),
+    );
+    expect(panes.map((pane) => pane.querySelector('.draft__pdf') !== null)).toEqual([true, false]);
+    expect(found('.draft__form')).toBe(form);
+    expect(form.scrollTop).toBe(scrolled);
+  });
+
+  it('keep a folded pane within the place as the window gets smaller', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(WINDOW_WIDTH, LEAST_WINDOW_HEIGHT);
+    await measured();
+    const dock = found('.dock').getBoundingClientRect();
+    const folded = found('.dock__pane--folded').getBoundingClientRect();
+    expect(folded.right).toBeLessThanOrEqual(dock.right + SUBPIXEL);
+    expect(folded.bottom).toBeLessThanOrEqual(dock.bottom + SUBPIXEL);
+  });
+
+  it('leave no hint of a pane standing once it is folded', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const fold = found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`);
+    await userEvent.hover(page.elementLocator(fold));
+    // Long enough for the hint to come, as the token of its delay says.
+    const delay = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--tooltip-delay-hover'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2 * delay));
+    expect(document.querySelector('.dock .overlay--open')).not.toBeNull();
+    await settled();
+    await userEvent.click(page.elementLocator(fold));
+    await settled();
+    const standing = [...document.querySelectorAll('.dock__pane--folded .overlay')].filter(
+      (overlay) => overlay.checkVisibility({ visibilityProperty: true }),
+    );
+    expect(standing).toEqual([]);
+  });
+
   it('give the form its least width: the PDF gives way, and comes back with the room', async () => {
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -1454,9 +1522,9 @@ describe('the heads of the columns of a draft', () => {
       // The whole strip within its border is the button.
       expect([button.width, button.height]).toEqual([card.clientWidth, card.clientHeight]);
       // Its name is turned where the pane stands beside the other.
-      expect(getComputedStyle(found('.dock__strip button')).writingMode).toBe(
-        pdfPlace === 'right' ? 'vertical-rl' : 'horizontal-tb',
-      );
+      // Its name is turned where the pane stands beside the other: as it
+      // is drawn, not only as its style says.
+      expect(name.height > name.width).toBe(pdfPlace === 'right');
       expect(
         Math.abs(name.left + name.width / 2 - (strip.left + strip.width / 2)),
       ).toBeLessThanOrEqual(1);

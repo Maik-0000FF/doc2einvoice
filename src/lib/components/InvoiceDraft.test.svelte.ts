@@ -512,21 +512,13 @@ describe('InvoiceDraft and where the PDF stands', () => {
   });
 
   /**
-   * The tracks of the dock, from the first to the last as they are seen, by
-   * what they hold: the grid places them by their class, whatever their
-   * order in the document.
+   * The tracks of the dock, from the first to the last, by what they hold:
+   * the document has them in the order they are seen.
    */
   function tracks(): string[] {
     const dock = target.querySelector('.dock');
-    const seen = (child: Element): number =>
-      child.classList.contains('dock__part--first')
-        ? 1
-        : child.getAttribute('role') === 'separator'
-          ? 2
-          : 3;
     return [...(dock?.children ?? [])]
       .filter((child) => !child.classList.contains('dock__pane--folded'))
-      .sort((one, other) => seen(one) - seen(other))
       .map((child) =>
         child.querySelector('.draft__pdf') !== null
           ? 'pdf'

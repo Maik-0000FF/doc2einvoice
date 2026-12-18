@@ -985,14 +985,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // Opens the form where it is folded: whatever leads into it, to a field,
+  // a section or what an undo changed, shows it first.
+  function showForm(): void {
+    if (settings.shown.paneFolded === 'form') {
+      keepArrangement({ paneFolded: 'none' });
+    }
+  }
+
   // Opens the rows at the end of a path and around it, to lead there: a
   // folded form opens, a search gives way, as what is led to may be no hit
   // of it, and the rows stay open after a filter. They are drawn with the
   // next change.
   function openAlong(path: readonly GroupStep[]): void {
-    if (settings.shown.paneFolded === 'form') {
-      keepArrangement({ paneFolded: 'none' });
-    }
+    showForm();
     query = '';
     for (const key of sectionsAlong(path).map(keyAt)) {
       setSectionOpen(key, true);
@@ -1520,6 +1526,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const { step, places } = moved;
+    showForm();
     forgetTyping(places.map((place) => placeKey(place.number, place.within)));
     const position =
       step.place === null
@@ -2728,9 +2735,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
           kind: 'item' as const,
           id: edge,
           label: i18n.t(PLACE_LABEL[edge]),
-          disabled: false,
-          check: 'radio' as const,
-          checked: edge === dock.edge,
+          // The edge it stands at is no move; choosing another moves it and
+          // closes the menu, as the model moves a panel to the other side.
+          disabled: edge === dock.edge,
         }))}
         onchoose={(edge: DockEdge) => {
           dock.moveTo(edge);
