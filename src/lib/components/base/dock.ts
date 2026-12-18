@@ -140,34 +140,82 @@ export function effectiveFold(
 }
 
 /**
- * Which pane is folded once `pane` is folded or opened, from the one folded
- * as it stands (`now`, `effectiveFold`), `fits` telling
- * whether both find room open side by side. Where they do not, opening one
- * folds the other, so that a strip always leads back to it.
- *
- * | Folded now | Pane  | Folded | Both fit | Afterwards                         |
- * | ---------- | ----- | ------ | -------- | ---------------------------------- |
- * | none       | main  | yes    | any      | main                               |
- * | aside      | main  | yes    | any      | main: the aside opens              |
- * | main       | main  | no     | yes      | none                               |
- * | main       | main  | no     | no       | aside: it folds in its place       |
- * | aside      | aside | no     | yes      | none                               |
- * | aside      | aside | no     | no       | main: it folds in its place        |
- * | aside      | main  | no     | any      | aside: opening the open one leaves |
- * |            |       |        |          | the other as it is                 |
- * | none       | aside | no     | any      | none: the same                     |
+ * What a dock holds of the folding: what the user folded with room for both
+ * (`kept`, which is reported and starts the next draft), and what the user
+ * folded or opened without (`forced`, held only until there is room).
  */
-export function foldedAfter(now: DockFold, pane: DockPane, folded: boolean, fits = true): DockFold {
-  if (folded) {
-    return pane;
+export interface FoldState {
+  readonly kept: DockFold;
+  readonly forced: DockFold;
+}
+
+/** What changes the folding. */
+export type FoldEvent =
+  /** The user folds or opens a pane, by its title row, its strip or a key. */
+  | { readonly kind: 'fold' | 'open'; readonly pane: DockPane }
+  /** The owner takes the pane beside away, as Ctrl+B hides the PDF. */
+  | { readonly kind: 'hide' }
+  /** Both find room again, as the window is made larger. */
+  | { readonly kind: 'room' };
+
+const OTHER: Readonly<Record<DockPane, DockPane>> = { main: 'aside', aside: 'main' };
+
+/**
+ * The folding after `event`, `fits` telling whether both find room open and
+ * `asideGiven` whether the owner gives a pane beside. What stands folded
+ * follows from it (`effectiveFold`). Nothing that only the room forced is
+ * ever kept, and no fold kept from before comes back unasked.
+ *
+ * | Event          | Both fit | Before (kept, forced)  | After (kept, forced)     |
+ * | -------------- | -------- | ---------------------- | ------------------------ |
+ * | fold P         | yes      | any                    | P, none                  |
+ * | fold P         | no       | kept P                 | P, P                     |
+ * | fold P         | no       | kept none or the other | none, P: the other's     |
+ * |                |          |                        | fold would come back     |
+ * |                |          |                        | with the room            |
+ * | open P         | yes      | kept P                 | none, none               |
+ * | open P         | yes      | kept none or the other | as before, forced none   |
+ * | open P, shown  | no       | any                    | none, the other: it      |
+ * | folded         |          |                        | folds in P's place, for  |
+ * |                |          |                        | as long as room lacks    |
+ * | open P, shown  | no       | kept P (unseen, the    | none, as before          |
+ * | open           |          | other hidden)          |                          |
+ * | open P, shown  | no       | otherwise              | as before                |
+ * | open           |          |                        |                          |
+ * | hide           | any      | kept main              | none, none: the main one |
+ * |                |          |                        | alone stands open, and   |
+ * |                |          |                        | stays so as the other    |
+ * |                |          |                        | comes back               |
+ * | hide           | any      | otherwise              | as before, forced none   |
+ * | room           | yes      | any                    | as before, forced none   |
+ */
+export function foldStep(
+  state: FoldState,
+  event: FoldEvent,
+  fits: boolean,
+  asideGiven: boolean,
+): FoldState {
+  switch (event.kind) {
+    case 'hide':
+      return { kept: state.kept === 'main' ? 'none' : state.kept, forced: 'none' };
+    case 'room':
+      return { kept: state.kept, forced: 'none' };
+    case 'fold':
+      if (fits) {
+        return { kept: event.pane, forced: 'none' };
+      }
+      return { kept: state.kept === event.pane ? event.pane : 'none', forced: event.pane };
+    case 'open': {
+      if (fits) {
+        return { kept: state.kept === event.pane ? 'none' : state.kept, forced: 'none' };
+      }
+      const folded = effectiveFold(state.kept, asideGiven, fits, state.forced);
+      if (folded === event.pane) {
+        return { kept: 'none', forced: OTHER[event.pane] };
+      }
+      return state.kept === event.pane ? { kept: 'none', forced: state.forced } : state;
+    }
   }
-  if (now !== pane) {
-    return now;
-  }
-  if (fits) {
-    return 'none';
-  }
-  return pane === 'aside' ? 'main' : 'aside';
 }
 
 /**

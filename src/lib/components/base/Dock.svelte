@@ -8,8 +8,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // pane is dragged by its title row to an edge; while it is, the place it
   // would take is shown in the accent, and its name beside the pointer, as
   // the model previews a panel. Either pane folds to a strip at its edge. The
-  // owner keeps where they stand, their shares and what is folded, and is
-  // told of every change.
+  // owner keeps where they stand and their shares, and is told what the user
+  // folds with room; each dock holds its own folding (dock.ts `foldStep`).
   //
   // | What happens                                   | Afterwards                     |
   // | ---------------------------------------------- | ------------------------------ |
@@ -24,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | focus, the pointer lost                        |                                |
   // | a press on a button in the title row           | the button's own, no drag      |
   // | a pane folded (`fold`)                         | a strip; the other opens       |
-  // |                                                | (`onfold`); the focus on the   |
+  // |                                                | (`foldStep`); the focus on the |
   // |                                                | strip                          |
   // | the strip pressed                              | the pane opens, the focus into |
   // |                                                | it                             |
@@ -64,7 +64,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     effectiveFold,
     edgeAt,
     edgeOf,
-    foldedAfter,
+    type FoldEvent,
+    type FoldState,
+    foldStep,
     placeFor,
   } from './dock.ts';
   import type { ScreenBox } from './overlay.ts';
@@ -76,7 +78,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     place,
     shares,
     homes,
-    folded,
+    initial,
     least,
     names,
     unfold,
@@ -85,7 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asideOpen = $bindable(true),
     onplace,
     onshare,
-    onfold,
+    onkeep,
   }: {
     /** The main pane, given how it stands. */
     main: Snippet<[DockedPane]>;
@@ -97,8 +99,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     shares: Readonly<Record<DockAxis, number>>;
     /** The shares a double click on the gutter puts back. */
     homes: Readonly<Record<DockAxis, number>>;
-    /** Which pane is folded to a strip. */
-    folded: DockFold;
+    /**
+     * Which pane folded the dock starts with; afterwards each dock holds its
+     * own folding.
+     */
+    initial: DockFold;
     /**
      * The least width and height of each pane, as lengths of CSS in px,
      * such as a token: the gutter and the room for both are measured by them.
@@ -119,7 +124,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asideOpen?: boolean;
     onplace: (place: DockEdge) => void;
     onshare: (axis: DockAxis, share: number) => void;
-    onfold: (folded: DockFold) => void;
+    /** Told what the user folds with room for both, to start the next with. */
+    onkeep: (kept: DockFold) => void;
   } = $props();
 
   /** The token of the length of the gutter, read where the panes stand. */
@@ -159,28 +165,56 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
   // The pane beside stands wherever the owner gives one, open or as a strip.
   const asideShown = $derived(aside !== undefined);
-  // What the user folded or opened while both did not fit: held here only,
-  // and forgotten once there is room or no pane beside, so that what the
-  // room forced is never kept.
-  let forced = $state<DockFold>('none');
-  $effect(() => {
-    if (fits || !asideShown) {
-      forced = 'none';
+  // What this dock holds of the folding, changed only by `foldStep`: each
+  // dock, so each draft, holds its own. It starts from what the owner gives.
+  let folding = $state<FoldState>({ kept: untrack(() => initial), forced: 'none' });
+  function step(event: FoldEvent): void {
+    const next = foldStep(folding, event, fits, asideShown);
+    if (next.kept !== folding.kept) {
+      onkeep(next.kept);
+    }
+    folding = next;
+  }
+  // The pane beside taken away, and room for both again, change it as well.
+  $effect.pre(() => {
+    if (!asideShown) {
+      untrack(() => {
+        step({ kind: 'hide' });
+      });
     }
   });
-  // What stands folded, from what the owner keeps, minded against the room
-  // (`effectiveFold`): whoever wrote it, the dock shows what can stand.
-  const fold = $derived(effectiveFold(folded, asideShown, fits, forced));
+  $effect.pre(() => {
+    if (fits) {
+      untrack(() => {
+        step({ kind: 'room' });
+      });
+    }
+  });
+  // What stands folded (`effectiveFold`).
+  const fold = $derived(effectiveFold(folding.kept, asideShown, fits, folding.forced));
   $effect(() => {
     asideOpen = asideShown && fold !== 'aside';
   });
-  // The size of a pane folded is forgotten once it opens, however it does.
-  $effect(() => {
-    for (const pane of ORDERS.mainFirst) {
-      if (fold !== pane && frozen[pane] !== undefined) {
-        frozen[pane] = undefined;
+  // A pane that folds keeps the size it had, however it came to fold: noted
+  // before the page changes, while it still stands open; forgotten once it
+  // opens.
+  let foldBefore: DockFold = 'none';
+  $effect.pre(() => {
+    const now = fold;
+    const before = foldBefore;
+    foldBefore = now;
+    untrack(() => {
+      for (const pane of ORDERS.mainFirst) {
+        if (now !== pane) {
+          frozen[pane] = undefined;
+        }
       }
-    }
+      const goes = now === 'none' || now === before ? null : panes[now];
+      if (now !== 'none' && goes !== undefined && goes !== null) {
+        const { width, height } = goes.getBoundingClientRect();
+        frozen[now] = { width, height };
+      }
+    });
   });
   // The panes as the document holds them: the main one alone where the other
   // is not shown.
@@ -362,40 +396,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Every change of what is folded comes through here, so that the room is
-  // always minded (`foldedAfter`): where both do not fit, opening one folds
-  // the other. A pane that folds keeps the size it had. Only what is folded
-  // with room is kept (`onfold`); what the room forces is held here.
-  //
-  // | Done                                   | Kept                          |
-  // | -------------------------------------- | ----------------------------- |
-  // | folded or opened, both fit             | what follows                  |
-  // | folded or opened, both do not fit      | nothing: held as `forced`; an |
-  // |                                        | opened pane drops a fold of   |
-  // |                                        | it kept from before           |
-  // | a pane opened whose fold is kept but   | none: the fold, unseen as the |
-  // | does not show, the other pane hidden   | other is hidden, is undone    |
+  // Folds or opens a pane, through `foldStep` as every change of the folding.
   function foldTo(pane: DockPane, on: boolean): void {
-    const next = foldedAfter(fold, pane, on, fits);
-    // bind:this leaves null behind where a pane is not there.
-    const goes = next === 'none' ? null : panes[next];
-    if (next !== fold && next !== 'none' && goes !== undefined && goes !== null) {
-      const { width, height } = goes.getBoundingClientRect();
-      frozen[next] = { width, height };
-    }
-    if (!fits && asideShown) {
-      forced = next;
-      // Opened, a fold of it kept from before goes as well: it would close
-      // again once there is room.
-      if (!on && folded === pane) {
-        onfold('none');
-      }
-      return;
-    }
-    const kept = !on && folded === pane ? 'none' : next;
-    if (kept !== folded) {
-      onfold(kept);
-    }
+    step({ kind: on ? 'fold' : 'open', pane });
   }
 
   /**

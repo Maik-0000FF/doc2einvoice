@@ -704,10 +704,15 @@ describe('InvoiceDraft and its filters', () => {
           ?.getAttribute('aria-expanded'),
       ).toBe('true');
       // The search as well, once the form was folded again.
-      settings.show({ paneFolded: 'form' });
+      target
+        .querySelectorAll<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.dock.fold')}"]`)[0]
+        ?.click();
+      await tick();
       flushSync();
+      expect(settings.shown.paneFolded).toBe('form');
       press('f', false);
       expect(settings.shown.paneFolded).toBe('none');
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
     } finally {
       settings.start(DEFAULT_SETTINGS);
     }

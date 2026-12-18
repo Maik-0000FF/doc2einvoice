@@ -1322,7 +1322,8 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     );
     await settled();
     expect(document.querySelector('.draft__form-column .overlay--open')).not.toBeNull();
-    settings.show({ paneFolded: 'form' });
+    // Folded as assistive technology would, without a press that closes it.
+    found(`.draft__form-column button[aria-label="${i18n.t('draft.dock.fold')}"]`).click();
     await settled();
     const seen = [...document.querySelectorAll('.dock .overlay--open')].filter((overlay) =>
       overlay.checkVisibility({ visibilityProperty: true }),
@@ -1344,14 +1345,15 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(document.activeElement?.closest('.draft__search')).not.toBeNull();
   });
 
-  it('keep a strip back to the PDF in a narrow window, whatever the settings write', async () => {
+  it('hold the folding of an open draft, whatever the settings write', async () => {
     settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
     await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
     settings.show({ paneFolded: 'none' });
     await measured();
-    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+    // The settings say how the next draft starts; this one keeps its own.
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
   });
 
   it('show the PDF open with Ctrl+B in a narrow window, the form folded beside it', async () => {

@@ -15,7 +15,9 @@ import {
   edgeAcross,
   edgeAt,
   edgeOf,
-  foldedAfter,
+  type FoldEvent,
+  type FoldState,
+  foldStep,
   placeFor,
 } from './dock.ts';
 import type { ScreenBox } from './overlay.ts';
@@ -50,21 +52,132 @@ describe('the edges', () => {
   });
 });
 
-// The table of foldedAfter, row by row.
-describe('foldedAfter', () => {
-  it.each<[DockFold, DockPane, boolean, boolean, DockFold]>([
-    ['none', 'main', true, true, 'main'],
-    ['aside', 'main', true, false, 'main'],
-    ['main', 'main', false, true, 'none'],
-    ['main', 'main', false, false, 'aside'],
-    ['aside', 'main', false, true, 'aside'],
-    ['none', 'aside', false, false, 'none'],
-    ['none', 'aside', true, true, 'aside'],
-    ['main', 'aside', true, true, 'aside'],
-    ['aside', 'aside', false, true, 'none'],
-    ['aside', 'aside', false, false, 'main'],
-  ])('folded %s, %s folded %s, both fit %s: %s', (now, pane, folded, fits, after) => {
-    expect(foldedAfter(now, pane, folded, fits)).toBe(after);
+// The table of foldStep, row by row.
+describe('foldStep', () => {
+  const state = (kept: DockFold, forced: DockFold): FoldState => ({ kept, forced });
+
+  it.each<[string, FoldEvent, boolean, boolean, FoldState, FoldState]>([
+    [
+      'fold with room',
+      { kind: 'fold', pane: 'main' },
+      true,
+      true,
+      state('aside', 'aside'),
+      state('main', 'none'),
+    ],
+    [
+      'fold without room, kept the same',
+      { kind: 'fold', pane: 'aside' },
+      false,
+      true,
+      state('aside', 'none'),
+      state('aside', 'aside'),
+    ],
+    [
+      'fold without room, kept the other',
+      { kind: 'fold', pane: 'main' },
+      false,
+      true,
+      state('aside', 'none'),
+      state('none', 'main'),
+    ],
+    [
+      'fold without room, kept none',
+      { kind: 'fold', pane: 'aside' },
+      false,
+      true,
+      state('none', 'main'),
+      state('none', 'aside'),
+    ],
+    [
+      'open with room, kept it',
+      { kind: 'open', pane: 'main' },
+      true,
+      true,
+      state('main', 'none'),
+      state('none', 'none'),
+    ],
+    [
+      'open with room, kept the other',
+      { kind: 'open', pane: 'main' },
+      true,
+      true,
+      state('aside', 'main'),
+      state('aside', 'none'),
+    ],
+    [
+      'open with room, kept it, the other hidden',
+      { kind: 'open', pane: 'main' },
+      true,
+      false,
+      state('main', 'none'),
+      state('none', 'none'),
+    ],
+    [
+      'open the folded one without room',
+      { kind: 'open', pane: 'aside' },
+      false,
+      true,
+      state('none', 'none'),
+      state('none', 'main'),
+    ],
+    [
+      'open the one folded by force without room',
+      { kind: 'open', pane: 'main' },
+      false,
+      true,
+      state('none', 'main'),
+      state('none', 'aside'),
+    ],
+    [
+      'open the kept one without room',
+      { kind: 'open', pane: 'main' },
+      false,
+      true,
+      state('main', 'none'),
+      state('none', 'aside'),
+    ],
+    [
+      'open, kept it unseen, the other hidden',
+      { kind: 'open', pane: 'main' },
+      false,
+      false,
+      state('main', 'none'),
+      state('none', 'none'),
+    ],
+    [
+      'open the open one without room',
+      { kind: 'open', pane: 'main' },
+      false,
+      true,
+      state('none', 'none'),
+      state('none', 'none'),
+    ],
+    [
+      'hide, kept main',
+      { kind: 'hide' },
+      true,
+      false,
+      state('main', 'none'),
+      state('none', 'none'),
+    ],
+    [
+      'hide, kept aside',
+      { kind: 'hide' },
+      false,
+      false,
+      state('aside', 'main'),
+      state('aside', 'none'),
+    ],
+    ['room', { kind: 'room' }, true, true, state('aside', 'main'), state('aside', 'none')],
+  ])('%s', (_name, event, fits, given, before, after) => {
+    expect(foldStep(before, event, fits, given)).toEqual(after);
+  });
+
+  it('never keeps what only the room forced', () => {
+    const narrow = foldStep(state('none', 'none'), { kind: 'open', pane: 'aside' }, false, true);
+    const wide = foldStep(narrow, { kind: 'room' }, true, true);
+    expect(effectiveFold(wide.kept, true, true, wide.forced)).toBe('none');
   });
 });
 

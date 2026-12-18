@@ -2029,12 +2029,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
         dock?.open('aside');
       });
     }
-    // Hidden, the form stands alone and open: a fold of it kept from before
-    // is undone, so that showing the PDF again does not fold the form worked
-    // in meanwhile.
-    if (!pdfShown && settings.shown.paneFolded === 'form') {
-      keepArrangement({ paneFolded: 'none' });
-    }
     // A view hidden with the focus in it reports no leaving: its frame is
     // forgotten, so that showing it again does not scroll to it.
     if (!pdfShown && !placeFocused) {
@@ -2982,7 +2976,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         place={settings.shown.pdfPlace}
         shares={pdfShares}
         homes={PDF_HOMES}
-        folded={FOLD_OF_SETTING[settings.shown.paneFolded]}
+        initial={untrack(() => FOLD_OF_SETTING[settings.shown.paneFolded])}
         least={PANE_LEAST}
         names={{ main: i18n.t('draft.form.title'), aside: i18n.t('draft.pdf.title') }}
         unfold={i18n.t('draft.dock.unfold')}
@@ -2995,8 +2989,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         onshare={(axis: DockAxis, share: number) => {
           keepArrangement({ [SHARE_SETTING[axis]]: Math.round(share * SHARE_WHOLE) });
         }}
-        onfold={(fold: DockFold) => {
-          keepArrangement({ paneFolded: SETTING_OF_FOLD[fold] });
+        onkeep={(kept: DockFold) => {
+          keepArrangement({ paneFolded: SETTING_OF_FOLD[kept] });
         }}
       />
     </div>
