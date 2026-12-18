@@ -1277,7 +1277,10 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     await measured();
     await userEvent.click(page.elementLocator(found('.dock__strip button')));
     await measured();
-    expect(settings.shown.paneFolded).toBe('form');
+    // Forced by the room, the fold of the form is not kept, and the PDF's
+    // fold from before is gone with its opening.
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
     expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
     expect(document.activeElement).not.toBe(document.body);
   });
@@ -1290,7 +1293,7 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     await measured();
     await userEvent.keyboard('{Control>}f{/Control}');
     await measured();
-    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(settings.shown.paneFolded).toBe('none');
     expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
   });
 
@@ -1359,9 +1362,26 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     await measured();
     await userEvent.keyboard('{Control>}b{/Control}');
     await measured();
-    expect(settings.shown.paneFolded).toBe('form');
+    expect(settings.shown.paneFolded).toBe('none');
     expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
     expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+    // With room again, both stand open: what the room forced is forgotten.
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('open the form worked in alone when the PDF comes back with Ctrl+B', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(document.querySelector('.dock__strip')).toBeNull();
   });
 
   it('keep a folded pane within the place as the window gets smaller', async () => {

@@ -130,14 +130,21 @@ describe('dropBox', () => {
 
 // The table of effectiveFold, row by row.
 describe('effectiveFold', () => {
-  it.each<[DockFold, boolean, boolean, DockFold]>([
-    ['main', false, true, 'none'],
-    ['aside', false, false, 'none'],
-    ['none', true, true, 'none'],
-    ['none', true, false, 'aside'],
-    ['main', true, false, 'main'],
-    ['aside', true, true, 'aside'],
-  ])('kept %s, a pane beside %s, both fit %s: %s', (saved, given, fits, folded) => {
-    expect(effectiveFold(saved, given, fits)).toBe(folded);
-  });
+  it.each<[DockFold, boolean, boolean, DockFold, DockFold]>([
+    ['main', false, true, 'none', 'none'],
+    ['aside', false, false, 'main', 'none'],
+    ['none', true, true, 'main', 'none'],
+    ['main', true, true, 'none', 'main'],
+    ['aside', true, true, 'none', 'aside'],
+    ['none', true, false, 'main', 'main'],
+    ['main', true, false, 'aside', 'aside'],
+    ['none', true, false, 'none', 'aside'],
+    ['main', true, false, 'none', 'main'],
+    ['aside', true, false, 'none', 'aside'],
+  ])(
+    'kept %s, a pane beside %s, both fit %s, forced %s: %s',
+    (saved, given, fits, forced, folded) => {
+      expect(effectiveFold(saved, given, fits, forced)).toBe(folded);
+    },
+  );
 });

@@ -159,9 +159,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
   // The pane beside stands wherever the owner gives one, open or as a strip.
   const asideShown = $derived(aside !== undefined);
+  // What the user folded or opened while both did not fit: held here only,
+  // and forgotten once there is room or no pane beside, so that what the
+  // room forced is never kept.
+  let forced = $state<DockFold>('none');
+  $effect(() => {
+    if (fits || !asideShown) {
+      forced = 'none';
+    }
+  });
   // What stands folded, from what the owner keeps, minded against the room
   // (`effectiveFold`): whoever wrote it, the dock shows what can stand.
-  const fold = $derived(effectiveFold(folded, asideShown, fits));
+  const fold = $derived(effectiveFold(folded, asideShown, fits, forced));
   $effect(() => {
     asideOpen = asideShown && fold !== 'aside';
   });
@@ -355,19 +364,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Every change of what is folded comes through here, so that the room is
   // always minded (`foldedAfter`): where both do not fit, opening one folds
-  // the other. A pane that folds keeps the size it had.
+  // the other. A pane that folds keeps the size it had. Only what is folded
+  // with room is kept (`onfold`); what the room forces is held here.
+  //
+  // | Done                                   | Kept                          |
+  // | -------------------------------------- | ----------------------------- |
+  // | folded or opened, both fit             | what follows                  |
+  // | folded or opened, both do not fit      | nothing: held as `forced`; an |
+  // |                                        | opened pane drops a fold of   |
+  // |                                        | it kept from before           |
+  // | a pane opened whose fold is kept but   | none: the fold, unseen as the |
+  // | does not show, the other pane hidden   | other is hidden, is undone    |
   function foldTo(pane: DockPane, on: boolean): void {
     const next = foldedAfter(fold, pane, on, fits);
-    if (next === fold) {
-      return;
-    }
     // bind:this leaves null behind where a pane is not there.
     const goes = next === 'none' ? null : panes[next];
-    if (next !== 'none' && goes !== undefined && goes !== null) {
+    if (next !== fold && next !== 'none' && goes !== undefined && goes !== null) {
       const { width, height } = goes.getBoundingClientRect();
       frozen[next] = { width, height };
     }
-    onfold(next);
+    if (!fits && asideShown) {
+      forced = next;
+      // Opened, a fold of it kept from before goes as well: it would close
+      // again once there is room.
+      if (!on && folded === pane) {
+        onfold('none');
+      }
+      return;
+    }
+    const kept = !on && folded === pane ? 'none' : next;
+    if (kept !== folded) {
+      onfold(kept);
+    }
   }
 
   /**

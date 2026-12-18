@@ -103,26 +103,40 @@ export function asideFirst(place: DockEdge): boolean {
 
 /**
  * Which pane stands folded, from what is kept (`saved`), whether the owner
- * gives a pane beside, and whether both find room open: whoever wrote what
- * is kept, the dock shows what can stand.
+ * gives a pane beside, whether both find room open, and what the user
+ * folded or opened while they did not (`forced`, held for as long only):
+ * whoever wrote what is kept, the dock shows what can stand.
  *
- * | Kept  | A pane beside | Both fit | Folded                              |
- * | ----- | ------------- | -------- | ----------------------------------- |
- * | any   | no            | any      | none: the main one stands alone     |
- * | none  | yes           | yes      | none                                |
- * | none  | yes           | no       | aside: it gives way to a strip, and |
- * |       |               |          | opens again once there is room     |
- * | main  | yes           | any      | main                                |
- * | aside | yes           | any      | aside                               |
+ * | Kept  | A pane beside | Both fit | Forced | Folded                         |
+ * | ----- | ------------- | -------- | ------ | ------------------------------ |
+ * | any   | no            | any      | any    | none: the main one stands      |
+ * |       |               |          |        | alone                          |
+ * | none  | yes           | yes      | any    | none: with room, what is kept  |
+ * | main  | yes           | yes      | any    | main                           |
+ * | aside | yes           | yes      | any    | aside                          |
+ * | any   | yes           | no       | main   | main: as the user chose        |
+ * | any   | yes           | no       | aside  | aside                          |
+ * | none  | yes           | no       | none   | aside: it gives way to a strip |
+ * |       |               |          |        | and opens again with the room  |
+ * | main  | yes           | no       | none   | main                           |
+ * | aside | yes           | no       | none   | aside                          |
  */
-export function effectiveFold(saved: DockFold, asideGiven: boolean, fits: boolean): DockFold {
+export function effectiveFold(
+  saved: DockFold,
+  asideGiven: boolean,
+  fits: boolean,
+  forced: DockFold = 'none',
+): DockFold {
   if (!asideGiven) {
     return 'none';
   }
-  if (saved === 'none' && !fits) {
-    return 'aside';
+  if (fits) {
+    return saved;
   }
-  return saved;
+  if (forced !== 'none') {
+    return forced;
+  }
+  return saved === 'none' ? 'aside' : saved;
 }
 
 /**

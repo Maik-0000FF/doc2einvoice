@@ -2022,10 +2022,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     pdfShown = !pdfShown;
-    // Shown again, it stands open, also where it was folded as it went
-    // (Dock.svelte, which minds the room).
+    // Shown again, it stands open, also where it was folded as it went: once
+    // the dock has it beside the form, which minds the room (Dock.svelte).
     if (pdfShown) {
-      dock?.open('aside');
+      void tick().then(() => {
+        dock?.open('aside');
+      });
+    }
+    // Hidden, the form stands alone and open: a fold of it kept from before
+    // is undone, so that showing the PDF again does not fold the form worked
+    // in meanwhile.
+    if (!pdfShown && settings.shown.paneFolded === 'form') {
+      keepArrangement({ paneFolded: 'none' });
     }
     // A view hidden with the focus in it reports no leaving: its frame is
     // forgotten, so that showing it again does not scroll to it.
