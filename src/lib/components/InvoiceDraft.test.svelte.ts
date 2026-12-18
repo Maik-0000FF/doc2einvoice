@@ -2339,6 +2339,19 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(offered.some((each) => each.includes('Delete'))).toBe(false);
   });
 
+  it('marks no section as worked in where a line is added from the row of the lines', async () => {
+    await drawWith(143, [READ_NUMBER, itemName(0, 'First')]);
+    const further = menuOfRow('Invoice lines').find((each) =>
+      each.textContent.includes(i18n.groupName('BG-25')),
+    );
+    further?.click();
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    expect(addedTerms.length).toBeGreaterThan(0);
+    expect(target.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+  });
+
   it('finds a numbered row by the letter of its name in German', async () => {
     i18n.locale = 'de';
     await drawWith(103, [itemName(0, 'First'), itemName(1, 'Second')]);

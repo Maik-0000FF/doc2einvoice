@@ -1176,7 +1176,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   function chooseInRow(section: FormSection, choice: RowChoice): void {
     switch (choice.kind) {
       case 'add':
-        worksIn = section.path;
+        // The row of the lines is no place to add to, as on entering it.
+        if (section.gathers !== true) {
+          worksIn = section.path;
+        }
         void add(choice.places);
         return;
       case 'discard':
