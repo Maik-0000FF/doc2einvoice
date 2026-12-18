@@ -17,8 +17,6 @@ import Info from '@lucide/svelte/icons/info';
 import X from '@lucide/svelte/icons/x';
 import Landmark from '@lucide/svelte/icons/landmark';
 import LogOut from '@lucide/svelte/icons/log-out';
-import PanelLeft from '@lucide/svelte/icons/panel-left';
-import PanelRight from '@lucide/svelte/icons/panel-right';
 import Scale from '@lucide/svelte/icons/scale';
 import Scaling from '@lucide/svelte/icons/scaling';
 import Save from '@lucide/svelte/icons/save';
@@ -53,8 +51,8 @@ import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill`, `markFrame`,
- * `origins`, `differences` and `fixedWidth` are switches of settings of the
+ * What the window can do. `markFill`, `markFrame`, `origins`,
+ * `differences` and `fixedWidth` are switches of settings of the
  * view: each changes the same setting the settings dialog shows, and it is
  * kept at once, as the size of the interface (`zoomOut`, `zoomReset`,
  * `zoomIn`) and the other appearance are. `standardEn16931` and
@@ -73,7 +71,6 @@ export type AppAction =
   | 'undo'
   | 'redo'
   | 'togglePdf'
-  | 'pdfRight'
   | 'markFill'
   | 'markFrame'
   | 'origins'
@@ -92,7 +89,7 @@ export type AppAction =
 /** The actions that are switches of settings of the view. */
 export type ViewSwitch = Extract<
   AppAction,
-  'pdfRight' | 'markFill' | 'markFrame' | 'origins' | 'differences' | 'fixedWidth'
+  'markFill' | 'markFrame' | 'origins' | 'differences' | 'fixedWidth'
 >;
 
 /**
@@ -100,7 +97,6 @@ export type ViewSwitch = Extract<
  *
  * | Switch        | On while                              |
  * | ------------- | ------------------------------------- |
- * | `pdfRight`    | the PDF stands on the right           |
  * | `markFill`    | the highlighter is shown              |
  * | `markFrame`   | the frame is shown                    |
  * | `origins`     | the origins of all values are shown   |
@@ -109,8 +105,6 @@ export type ViewSwitch = Extract<
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
-    case 'pdfRight':
-      return shown.pdfSide === 'right';
     case 'markFill':
       return shown.markFillShown;
     case 'markFrame':
@@ -130,8 +124,6 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  *
  * | Switch        | Settings shown        | Change                    |
  * | ------------- | --------------------- | ------------------------- |
- * | `pdfRight`    | the PDF on the left   | `pdfSide: 'right'`        |
- * | `pdfRight`    | the PDF on the right  | `pdfSide: 'left'`         |
  * | `markFill`    | the highlighter shown | `markFillShown: false`    |
  * | `markFill`    | not shown             | `markFillShown: true`     |
  * | `markFrame`   | the frame shown       | `markFrameShown: false`   |
@@ -146,8 +138,6 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
   switch (action) {
-    case 'pdfRight':
-      return { pdfSide: on ? 'left' : 'right' };
     case 'markFill':
       return { markFillShown: !on };
     case 'markFrame':
@@ -274,13 +264,9 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     keys: [{ key: KEY.Tab, command: true, withShift: true }],
   },
   togglePdf: {
-    button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
+    button: { icon: FileText, label: 'app.pdf', hint: 'app.pdfHint' },
     // Ctrl and B, as the panel at the side is shown and hidden in editors.
     keys: commandLetter('b'),
-  },
-  pdfRight: {
-    button: { icon: PanelRight, label: 'app.pdfRight', hint: 'app.pdfRightHint' },
-    keys: [],
   },
   markFill: {
     button: { icon: Highlighter, label: 'app.markFill', hint: 'app.markFillHint' },
@@ -529,7 +515,7 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
   {
     label: 'app.tabView',
     groups: [
-      { label: 'app.groupPdf', icon: PanelLeft, items: ['togglePdf', 'pdfRight'], stays: 1 },
+      { label: 'app.groupPdf', icon: FileText, items: ['togglePdf'], stays: 1 },
       { label: 'app.groupMarks', icon: Highlighter, items: ['markFill', 'markFrame'] },
       // They are switched while working, so the group stays longest.
       {

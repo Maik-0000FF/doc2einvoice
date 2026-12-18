@@ -23,7 +23,7 @@ use crate::file;
 pub const SETTINGS_FILE: &str = "settings.json";
 
 /// The whole of a width, in the thousandths a share of it is kept in: the
-/// share of the PDF beside the form.
+/// share of the PDF beside the form, in its width or its height.
 /// A share is at most this.
 pub const SHARE_WHOLE: u16 = 1000;
 
@@ -123,16 +123,36 @@ pub enum MarkColor {
     Orange,
 }
 
-/// The side the PDF stands at beside the form.
+/// Where the PDF stands beside the form: the form takes the rest of the
+/// draft, on the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub enum Side {
-    /// On the left: what stands there is seen first.
-    #[default]
+pub enum PdfPlace {
+    /// On the left of the form.
     Left,
-    /// On the right.
+    /// On the right: the form is filled in from the left, beside the page.
+    #[default]
     Right,
+    /// Above the form.
+    Top,
+    /// Below the form.
+    Bottom,
+}
+
+/// Which of the two panes of a draft is folded to a strip: one at most, so
+/// that one of them always shows what it holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PaneFolded {
+    /// Neither: both stand open.
+    #[default]
+    None,
+    /// The form.
+    Form,
+    /// The PDF.
+    Pdf,
 }
 
 /// What Enter does in a field of the form.
@@ -204,14 +224,18 @@ pub struct Settings {
     pub mark_frame_shown: bool,
     /// The colour of the frame around the values being edited.
     pub mark_frame: MarkColor,
-    /// Where the PDF stands beside the form; on the left by default, so
-    /// that the page is read first, then written out.
-    pub pdf_side: Side,
-    /// The share of the PDF in the width beside the form, in thousandths:
-    /// fine enough that the line does not move when it is kept; at most
-    /// [`SHARE_WHOLE`]. The interface holds it within the bounds the
-    /// window allows.
-    pub pdf_share: u16,
+    /// Where the PDF stands beside the form.
+    pub pdf_place: PdfPlace,
+    /// The share of the PDF in the width, where it stands left or right of
+    /// the form, in thousandths: fine enough that the line does not move
+    /// when it is kept; at most [`SHARE_WHOLE`]. The interface holds it
+    /// within the bounds the window allows.
+    pub pdf_width_share: u16,
+    /// The same in the height, where it stands above or below the form:
+    /// kept apart, as a window is seldom as high as it is wide.
+    pub pdf_height_share: u16,
+    /// Which pane of a draft is folded to a strip.
+    pub pane_folded: PaneFolded,
     /// Whether the origin of values read and entered is marked at their
     /// fields and counted. Values calculated or suggested are marked and
     /// counted whatever is chosen here, as they do not stand in the PDF.
@@ -256,9 +280,12 @@ impl Default for Settings {
             mark_frame_shown: true,
             mark_fill: MarkColor::Yellow,
             mark_frame: MarkColor::Orange,
-            pdf_side: Side::default(),
-            // 40 %, so that the form keeps the larger part.
-            pdf_share: 400,
+            pdf_place: PdfPlace::default(),
+            // Half and half: the page and the form it is written out into
+            // are read alike.
+            pdf_width_share: SHARE_WHOLE / 2,
+            pdf_height_share: SHARE_WHOLE / 2,
+            pane_folded: PaneFolded::default(),
             // Both on: what is hidden, the user chose to hide.
             origins_shown: true,
             differences_shown: true,
@@ -283,7 +310,8 @@ impl Settings {
     #[must_use]
     pub fn in_range(&self) -> bool {
         ZOOM_STEPS.contains(&self.zoom)
-            && self.pdf_share <= SHARE_WHOLE
+            && self.pdf_width_share <= SHARE_WHOLE
+            && self.pdf_height_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
             && match self.notification_seconds {
@@ -424,8 +452,10 @@ mod tests {
             mark_fill: MarkColor::Pink,
             mark_frame_shown: true,
             mark_frame: MarkColor::Green,
-            pdf_side: Side::Right,
-            pdf_share: 550,
+            pdf_place: PdfPlace::Bottom,
+            pdf_width_share: 550,
+            pdf_height_share: 450,
+            pane_folded: PaneFolded::Pdf,
             origins_shown: false,
             differences_shown: false,
             enter_key: EnterKey::MoveOn,
@@ -491,7 +521,7 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
@@ -504,6 +534,14 @@ mod tests {
             Settings::from_json(br#"{"enterKey":"moveOn"}"#).enter_key,
             EnterKey::MoveOn
         );
+    }
+
+    #[test]
+    fn a_file_written_before_the_four_places_takes_the_arrangement_by_default() {
+        let read = Settings::from_json(br#"{"pdfSide":"left","pdfShare":400}"#);
+        assert_eq!(read, Settings::default());
+        assert_eq!(read.pdf_place, PdfPlace::Right);
+        assert_eq!(read.pdf_width_share, SHARE_WHOLE / 2);
     }
 
     #[test]
@@ -531,14 +569,14 @@ mod tests {
             }
         );
         assert_eq!(
-            read(r#"{"pdfShare":-3,"markFill":"blue"}"#),
+            read(r#"{"pdfWidthShare":-3,"markFill":"blue"}"#),
             Settings {
                 mark_fill: MarkColor::Blue,
                 ..Settings::default()
             }
         );
         assert_eq!(
-            read(r#"{"pdfShare":5000,"markFill":"blue"}"#),
+            read(r#"{"pdfHeightShare":5000,"markFill":"blue"}"#),
             Settings {
                 mark_fill: MarkColor::Blue,
                 ..Settings::default()
@@ -581,8 +619,10 @@ mod tests {
             mark_fill: MarkColor::Green,
             mark_frame_shown: false,
             mark_frame: MarkColor::Blue,
-            pdf_side: Side::Right,
-            pdf_share: 600,
+            pdf_place: PdfPlace::Top,
+            pdf_width_share: 600,
+            pdf_height_share: 300,
+            pane_folded: PaneFolded::Form,
             origins_shown: false,
             differences_shown: false,
             enter_key: EnterKey::MoveOn,
@@ -654,7 +694,7 @@ mod tests {
         assert!(file::left_pending(&folder.path().join("config"))?.is_empty());
         // A setting outside its range is refused, and not held.
         let wide = Settings {
-            pdf_share: SHARE_WHOLE + 1,
+            pdf_width_share: SHARE_WHOLE + 1,
             ..Settings::default()
         };
         assert_eq!(

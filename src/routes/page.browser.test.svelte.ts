@@ -1277,12 +1277,12 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
       await openDraft();
       await measured();
       const view = (): HTMLElement => found('.pdf-view__scroller');
-      const larger = found(`.pdf-view__head button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+      const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
       for (let step = 0; step < 3; step += 1) {
         larger.click();
         await settled();
       }
-      const zoom = (): string => found('.pdf-view__head [role="combobox"]').textContent;
+      const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
       view().scrollTop = view().scrollHeight / 2;
       await measured();
       const before = { zoom: zoom(), top: view().scrollTop };
@@ -1366,7 +1366,7 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
       toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
       await openDraft();
       await userEvent.keyboard('{Shift}');
-      const gutter = found('.draft__panes > [role="separator"]');
+      const gutter = found('.dock > [role="separator"]');
       const ground = (element: Element): string => getComputedStyle(element).backgroundColor;
       try {
         await forced('active');
@@ -1441,7 +1441,7 @@ describe('the heads of the columns of a draft', () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
-    const heads = ['.pdf-view__head', '.pane-title'].map((selector) => {
+    const heads = ['.draft__pdf .pane-title', '.draft__form-column .pane-title'].map((selector) => {
       const head = document.querySelector<HTMLElement>(selector);
       if (head === null) {
         throw new Error(`no ${selector}`);
@@ -1533,7 +1533,6 @@ describe('the menu of an origin in the status bar', () => {
       drawn(document.querySelector('.draft__form .origin-mark .app-icon')),
     );
   });
-
   /** The value of the field that holds the focus, where a field does. */
   const focusedValue = (): string | undefined => {
     const field = document.activeElement;
@@ -1777,8 +1776,8 @@ describe('the control the keys move to after a click', () => {
   it('leaves the keys of the zoom to the PDF, from its toolbar as well', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const larger = found(`.pdf-view__head button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
-    const zoom = (): string => found('.pdf-view__head [role="combobox"]').textContent;
+    const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
     await userEvent.click(page.elementLocator(larger));
     await settled();
     const before = zoom();
@@ -1791,7 +1790,7 @@ describe('the control the keys move to after a click', () => {
   it('is drawn as the focus of the keyboard in the toolbar of the PDF', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const first = document.querySelector<HTMLElement>('.pdf-view__head [role="toolbar"] button');
+    const first = document.querySelector<HTMLElement>('.pdf-view__tools [role="toolbar"] button');
     if (first === null) {
       throw new Error('no toolbar of the PDF');
     }
@@ -1810,7 +1809,7 @@ describe('the menu of a text field', () => {
   async function pageField(): Promise<HTMLInputElement> {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const field = document.querySelector<HTMLInputElement>('.pdf-view__head input');
+    const field = document.querySelector<HTMLInputElement>('.pdf-view__tools input');
     if (field === null) {
       throw new Error('no field of the page');
     }

@@ -19,10 +19,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and `pdfShown` to show where these stand.
   import { SvelteMap } from 'svelte/reactivity';
   import { scrollArea } from './base/scroll-area.ts';
-  import { type ComponentProps, flushSync, tick, untrack } from 'svelte';
+  import { type ComponentProps, flushSync, type Snippet, tick, untrack } from 'svelte';
 
   import { APP_ACTIONS, FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
-  import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
+  import {
+    DEFAULT_SETTINGS,
+    PLACE_LABEL,
+    SHARE_WHOLE,
+    settings,
+  } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
@@ -165,6 +170,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, showNumber } from '#lib/i18n/notation.ts';
+  import type { PaneFolded } from '#lib/ipc/bindings/PaneFolded.ts';
+  import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
@@ -207,6 +214,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Check from '@lucide/svelte/icons/check';
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Funnel from '@lucide/svelte/icons/funnel';
   import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
   import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
@@ -227,7 +235,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
   import type { ViewStand } from './base/pdf-view.ts';
-  import Splitter from './base/Splitter.svelte';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
   import {
@@ -247,7 +254,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { focusRowAt, rowKeys, rowPosition, ROWS_START_OPEN } from './base/rows.ts';
   import SearchField from './base/SearchField.svelte';
   import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
-  import { paneFits, pixelsOf } from './base/split.ts';
+  import Dock from './base/Dock.svelte';
+  import {
+    DOCK_EDGES,
+    FOLD_ICON,
+    type DockAxis,
+    type DockedPane,
+    type DockEdge,
+    type DockFold,
+  } from './base/dock.ts';
   import PaneHead from './base/PaneHead.svelte';
   import TextField from './base/TextField.svelte';
 
@@ -323,72 +338,55 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let shown = $state<Shown | undefined>(untrack(() => shownOf(initial)));
   // Why the draft was not saved the last time; none once it is.
   let saveFailure = $state<SaveFailure>();
-  // Where the PDF stands beside the form, and its share of the width, as the
-  // settings hold them; the share in thousandths there. While the line is
-  // moved, the share follows it here, and is kept once the line is set. It
-  // stays while the PDF is hidden, for when it is shown again.
-  const pdfRight = $derived(settings.shown.pdfSide === 'right');
-  let pdfShare = $derived(settings.shown.pdfShare / SHARE_WHOLE);
-  // The splitter measures the share of the side on its left: the PDF, or,
-  // where the PDF stands right, the form.
-  const firstShare = $derived(pdfRight ? 1 - pdfShare : pdfShare);
-  const firstHome = $derived(
-    pdfRight
-      ? 1 - DEFAULT_SETTINGS.pdfShare / SHARE_WHOLE
-      : DEFAULT_SETTINGS.pdfShare / SHARE_WHOLE,
-  );
+  // Where the PDF stands beside the form, its shares of the width and of the
+  // height, and which of the two is folded, as the settings hold them; the
+  // shares in thousandths there. All of it stays while the PDF is hidden, for
+  // when it is shown again.
+  const pdfShares = $derived({
+    across: settings.shown.pdfWidthShare / SHARE_WHOLE,
+    down: settings.shown.pdfHeightShare / SHARE_WHOLE,
+  });
+  const PDF_HOMES = {
+    across: DEFAULT_SETTINGS.pdfWidthShare / SHARE_WHOLE,
+    down: DEFAULT_SETTINGS.pdfHeightShare / SHARE_WHOLE,
+  } as const;
+  /** The setting that keeps the share of the PDF, by the way the panes stand. */
+  const SHARE_SETTING = { across: 'pdfWidthShare', down: 'pdfHeightShare' } as const;
+  /** The form is the main pane of the dock, the PDF the one beside it. */
+  const FOLD_OF_SETTING: Readonly<Record<PaneFolded, DockFold>> = {
+    none: 'none',
+    form: 'main',
+    pdf: 'aside',
+  };
+  const SETTING_OF_FOLD: Readonly<Record<DockFold, PaneFolded>> = {
+    none: 'none',
+    main: 'form',
+    aside: 'pdf',
+  };
+  /** The least width and height of the form and of the PDF: the tokens they stand in. */
+  const PANE_LEAST = {
+    main: { across: 'var(--form-pane-min-width)', down: 'var(--form-pane-min-height)' },
+    aside: { across: 'var(--pdf-pane-min-width)', down: 'var(--pdf-pane-min-height)' },
+  } as const;
 
-  function pdfShareOf(first: number): number {
-    return pdfRight ? 1 - first : first;
+  // What cannot be kept stays shown, and is kept with the next change.
+  function keepArrangement(change: Partial<Settings>): void {
+    settings.keepNow(change).catch(() => undefined);
   }
 
-  function keepPdfShare(first: number): void {
-    // A width that cannot be kept stays shown, and is kept with the next change.
-    settings
-      .keepNow({ pdfShare: Math.round(pdfShareOf(first) * SHARE_WHOLE) })
-      .catch(() => undefined);
-  }
-
-  // None before the frame is drawn, and null once it is gone with the draft.
-  let frame = $state<HTMLElement | null>();
   // The PDF gives way where there is no room for it beside the form, as in a
-  // small window or where the interface is shown very large. It comes back
-  // once there is. The least widths are those of the tokens the grid is laid
-  // out with, read where the panes stand.
+  // small window or where the interface is shown very large, unless one of
+  // the two is folded (Dock.svelte). It comes back once there is.
   //
-  // | The PDF          | Width of the panes             | It is  |
-  // | ---------------- | ------------------------------ | ------ |
-  // | hidden           | any                            | hidden |
-  // | shown            | holds both and the gutter      | shown  |
-  // | shown            | narrower                       | hidden |
-  // | shown            | not measured, tokens unknown   | shown  |
+  // | The PDF          | Room beside the form            | It is  |
+  // | ---------------- | ------------------------------- | ------ |
+  // | hidden           | any                             | hidden |
+  // | shown            | for both, or one folded         | shown  |
+  // | shown            | too little                      | hidden |
   const pdfSeen = $derived(pdfShown && pdfRoom);
   // How the PDF of the draft stood: hidden or given way, it comes back with
   // its zoom and at its place. Its view reads it only as it is put up.
   let pdfStood = $state.raw<{ readonly draft: number; readonly stand: ViewStand }>();
-
-  function measureFrame(): void {
-    if (frame === undefined || frame === null) {
-      return;
-    }
-    const style = getComputedStyle(frame);
-    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const least = (token: string): number => pixelsOf(style.getPropertyValue(token), rootFont);
-    const gutter = least(SPLIT_GUTTER);
-    pdfRoom = paneFits(frame.clientWidth, least(PDF_LEAST), gutter, least(FORM_LEAST));
-  }
-
-  $effect(() => {
-    if (frame === undefined || frame === null) {
-      return undefined;
-    }
-    measureFrame();
-    const watch = new ResizeObserver(measureFrame);
-    watch.observe(frame);
-    return () => {
-      watch.disconnect();
-    };
-  });
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -852,10 +850,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
-  /** The tokens of the least widths of the panes and of the gutter between them. */
-  const PDF_LEAST = '--pdf-pane-min-width';
-  const FORM_LEAST = '--form-pane-min-width';
-  const SPLIT_GUTTER = '--split-gutter';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
   /** What finds a dialog that is open: it has the keys to itself. */
@@ -2716,11 +2710,51 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    {#snippet pdfColumn()}
+    <!-- The menu that moves a pane to another edge, and what folds it, at
+         the end of its title row, as the model sets them. -->
+    {#snippet dockTools(dock: DockedPane)}
+      <Menu
+        label={i18n.t('draft.dock.place')}
+        hint={i18n.t('draft.dock.place')}
+        icon={Ellipsis}
+        compact
+        entries={DOCK_EDGES.map((edge) => ({
+          kind: 'item' as const,
+          id: edge,
+          label: i18n.t(PLACE_LABEL[edge]),
+          disabled: false,
+          check: 'radio' as const,
+          checked: edge === dock.edge,
+        }))}
+        onchoose={(edge: DockEdge) => {
+          dock.moveTo(edge);
+        }}
+      />
+      <Button
+        icon={FOLD_ICON}
+        label={i18n.t('draft.dock.fold')}
+        hint={i18n.t('draft.dock.fold')}
+        onclick={dock.fold}
+      />
+    {/snippet}
+    {#snippet pdfHead(dock: DockedPane, viewTools?: Snippet)}
+      <PaneHead
+        title={i18n.t('draft.pdf.title')}
+        grab={dock.grab}
+        dragging={dock.dragging}
+        middle={viewTools}
+      >
+        {#snippet tools()}
+          {@render dockTools(dock)}
+        {/snippet}
+      </PaneHead>
+    {/snippet}
+    {#snippet pdfColumn(dock: DockedPane)}
       <div class="draft__pdf pane" bind:this={pdfPane} onfocusout={leavePdf}>
         <!-- A new draft gets a view of its own: nothing of the pages of the
              draft before is kept. -->
         {#if !draft.pagesDrawable}
+          {@render pdfHead(dock)}
           <div class="draft__undrawable">
             <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
           </div>
@@ -2741,19 +2775,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
               onstand={(stand: ViewStand) => {
                 pdfStood = { draft: draftId, stand };
               }}
-            />
+            >
+              {#snippet head(viewTools: Snippet)}
+                {@render pdfHead(dock, viewTools)}
+              {/snippet}
+            </PdfView>
           {/key}
         {/if}
       </div>
     {/snippet}
-    {#snippet formColumn()}
+    {#snippet formColumn(dock: DockedPane)}
       <!-- The title row stays while the fields scroll: how many fields are
            open, which shows them alone when pressed, the search, the other
-           filters, and what opens and closes all rows. -->
+           filters, what opens and closes all rows, and what moves and folds
+           the pane. -->
       <div class="draft__form-column pane">
-        {#if draft.slots.length > 0}
-          <PaneHead title={i18n.t('draft.form.title')} count={openCount}>
-            {#snippet tools()}
+        <PaneHead
+          title={i18n.t('draft.form.title')}
+          count={draft.slots.length > 0 ? openCount : undefined}
+          grab={dock.grab}
+          dragging={dock.dragging}
+        >
+          {#snippet tools()}
+            {#if draft.slots.length > 0}
               <Button
                 icon={Search}
                 label={i18n.t('draft.search.label')}
@@ -2781,8 +2825,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
                 entries={filterEntries}
                 onchoose={chooseFilter}
               />
-            {/snippet}
-            {#snippet below()}
+            {/if}
+            {@render dockTools(dock)}
+          {/snippet}
+          {#snippet below()}
+            {#if draft.slots.length > 0}
               {#if searching}
                 <div class="draft__search">
                   <SearchField
@@ -2816,9 +2863,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
                       })}
                 </Note>
               </div>
-            {/snippet}
-          </PaneHead>
-        {/if}
+            {/if}
+          {/snippet}
+        </PaneHead>
         <div
           class="draft__form"
           bind:this={formPane}
@@ -2885,35 +2932,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </div>
       </div>
     {/snippet}
-    <!-- The PDF and the form stand in the order they are seen,
-         so that the keyboard goes through them from left to right. -->
-    <div class="draft__frame" bind:this={frame}>
-      <div
-        class="draft__panes"
-        class:draft__panes--pdf={pdfSeen}
-        class:draft__panes--pdf-right={pdfSeen && pdfRight}
-        style:--first-share={firstShare}
-      >
-        {#if pdfSeen && !pdfRight}
-          {@render pdfColumn()}
-          <Splitter
-            bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
-            home={firstHome}
-            label={i18n.t('draft.pdf.split')}
-            onsettle={keepPdfShare}
-          />
-        {/if}
-        {@render formColumn()}
-        {#if pdfSeen && pdfRight}
-          <Splitter
-            bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
-            home={firstHome}
-            label={i18n.t('draft.pdf.split')}
-            onsettle={keepPdfShare}
-          />
-          {@render pdfColumn()}
-        {/if}
-      </div>
+    <!-- The form and, where it is shown, the PDF beside it at the edge the
+         settings keep; either is dragged by its title row to another, and
+         folds to a strip. -->
+    <div class="draft__frame">
+      <Dock
+        main={formColumn}
+        aside={pdfShown ? pdfColumn : undefined}
+        place={settings.shown.pdfPlace}
+        shares={pdfShares}
+        homes={PDF_HOMES}
+        folded={FOLD_OF_SETTING[settings.shown.paneFolded]}
+        least={PANE_LEAST}
+        names={{ main: i18n.t('draft.form.title'), aside: i18n.t('draft.pdf.title') }}
+        unfold={i18n.t('draft.dock.unfold')}
+        split={i18n.t('draft.pdf.split')}
+        bind:room={pdfRoom}
+        onplace={(pdfPlace: DockEdge) => {
+          keepArrangement({ pdfPlace });
+        }}
+        onshare={(axis: DockAxis, share: number) => {
+          keepArrangement({ [SHARE_SETTING[axis]]: Math.round(share * SHARE_WHOLE) });
+        }}
+        onfold={(fold: DockFold) => {
+          keepArrangement({ paneFolded: SETTING_OF_FOLD[fold] });
+        }}
+      />
     </div>
   {/if}
 </section>
@@ -2968,46 +3012,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .draft__schemed > :global(:last-child) {
     flex: 1;
     min-width: 0;
-  }
-
-  /* The form alone keeps the width of the content; beside the PDF it takes
-     what the PDF leaves. */
-  .draft__panes {
-    display: grid;
-    grid-template-columns: min(var(--content-width), 100%);
-    justify-content: center;
-    grid-template-rows: minmax(0, 1fr);
-    gap: var(--draft-panes-gap);
-    min-width: 0;
-    min-height: 0;
-  }
-
-  /* Beside the PDF: the side on the left, the gutter and the side on the
-     right; the left one takes its share of the width both leave the gutter,
-     the right one the rest, and neither goes below its least width, also
-     when the window is made narrower after the line was moved. The splitter
-     reads the least widths of the sides as they stand. */
-  .draft__panes--pdf {
-    --split-min-first: var(--pdf-pane-min-width);
-    --split-min-second: var(--form-pane-min-width);
-
-    grid-template-columns:
-      minmax(
-        0,
-        clamp(
-          var(--split-min-first),
-          (100% - var(--split-gutter)) * var(--first-share),
-          100% - var(--split-gutter) - var(--split-min-second)
-        )
-      )
-      var(--split-gutter)
-      minmax(0, 1fr);
-    column-gap: 0;
-  }
-
-  .draft__panes--pdf-right {
-    --split-min-first: var(--form-pane-min-width);
-    --split-min-second: var(--pdf-pane-min-width);
   }
 
   .draft__pdf {

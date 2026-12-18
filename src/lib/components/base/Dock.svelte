@@ -1,0 +1,560 @@
+<!--
+SPDX-FileCopyrightText: Maik-0000FF
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script lang="ts">
+  // The one place of two panes in the interface (dock.ts): the main pane, and
+  // one beside it at any of its four sides, with the gutter between them. A
+  // pane is dragged by its title row to an edge; while it is, the place it
+  // would take is shown in the accent, and its name beside the pointer, as
+  // the model previews a panel. Either pane folds to a strip at its edge. The
+  // owner keeps where they stand, their shares and what is folded, and is
+  // told of every change.
+  //
+  // | What happens                                   | Afterwards                     |
+  // | ---------------------------------------------- | ------------------------------ |
+  // | a title row pressed and moved 6 px             | the drag begins, the preview   |
+  // |                                                | at the nearest edge            |
+  // | let go                                         | the pane at that edge          |
+  // |                                                | (`onplace`), unless it is      |
+  // |                                                | there already                  |
+  // | Escape while dragged, the window loses the     | as before                      |
+  // | focus, the pointer lost                        |                                |
+  // | a press on a button in the title row           | the button's own, no drag      |
+  // | a pane folded (`fold`)                         | a strip; the other opens       |
+  // |                                                | (`onfold`); the focus on the   |
+  // |                                                | strip                          |
+  // | the strip pressed                              | the pane opens, the focus into |
+  // |                                                | it                             |
+  // | the gutter moved and set                       | the share kept (`onshare`)     |
+  // | too little room for both and nothing folded    | the pane beside gives way      |
+  // |                                                | (`room` false); it comes back  |
+  // |                                                | once there is                  |
+  // | no pane beside                                 | the main pane fills the place  |
+  //
+  // The panes keep their place in the document as they move, so that a pane
+  // keeps what it shows; the keys go through them as the screen shows them.
+  import { tick, untrack, type Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+
+  import { focusWindowPart } from './focus.ts';
+  import { KEY } from './keys.ts';
+  import { MAIN_BUTTON } from './pointer.ts';
+  import Splitter from './Splitter.svelte';
+  import Tooltip from './Tooltip.svelte';
+  import {
+    asideFirst,
+    axisOf,
+    type DockAxis,
+    type DockedPane,
+    type DockEdge,
+    type DockFold,
+    type DockPane,
+    dragStarted,
+    dropBox,
+    edgeAt,
+    edgeOf,
+    foldedAfter,
+    placeFor,
+  } from './dock.ts';
+  import type { ScreenBox } from './overlay.ts';
+  import { paneFits, pixelsOf } from './split.ts';
+
+  let {
+    main,
+    aside,
+    place,
+    shares,
+    homes,
+    folded,
+    least,
+    names,
+    unfold,
+    split,
+    room = $bindable(true),
+    onplace,
+    onshare,
+    onfold,
+  }: {
+    /** The main pane, given how it stands. */
+    main: Snippet<[DockedPane]>;
+    /** The pane beside it; none where it is not shown. */
+    aside?: Snippet<[DockedPane]> | undefined;
+    /** The edge the pane beside stands at. */
+    place: DockEdge;
+    /** The share of the pane beside in the length both take, by the way they stand. */
+    shares: Readonly<Record<DockAxis, number>>;
+    /** The shares a double click on the gutter puts back. */
+    homes: Readonly<Record<DockAxis, number>>;
+    /** Which pane is folded to a strip. */
+    folded: DockFold;
+    /**
+     * The least width and height of each pane, as lengths of CSS in px,
+     * such as a token: the gutter and the room for both are measured by them.
+     */
+    least: Readonly<Record<DockPane, Readonly<Record<DockAxis, string>>>>;
+    /** The names of the panes, on their strips and beside the pointer. */
+    names: Readonly<Record<DockPane, string>>;
+    /** What a strip does, as its hint says. */
+    unfold: string;
+    /** The name of the gutter for assistive technology. */
+    split: string;
+    /**
+     * Whether the pane beside finds room, with both open or one folded:
+     * reported, so that the owner may say why it gave way.
+     */
+    room?: boolean;
+    onplace: (place: DockEdge) => void;
+    onshare: (axis: DockAxis, share: number) => void;
+    onfold: (folded: DockFold) => void;
+  } = $props();
+
+  /** The token of the length of the gutter, read where the panes stand. */
+  const GUTTER = '--split-gutter';
+  /** The least lengths of the two panes along the way they stand, set below. */
+  const MAIN_LEAST = '--dock-main-least';
+  const ASIDE_LEAST = '--dock-aside-least';
+  /** The token of how far the name of the pane dragged stands off the pointer. */
+  const BADGE_OFFSET = '--dock-badge-offset';
+  /** What the keys reach first in a pane opened from its strip. */
+  const FOCUSABLE = 'button:not(:disabled), input, select, textarea, [tabindex="0"]';
+  /** What a press in a title row leaves to itself instead of dragging. */
+  const INTERACTIVE = 'button, input, select, textarea, a';
+  /** The pane opened in this order: by the place first, then the other. */
+  const ORDERS: Readonly<Record<'asideFirst' | 'mainFirst', readonly DockPane[]>> = {
+    asideFirst: ['aside', 'main'],
+    mainFirst: ['main', 'aside'],
+  };
+
+  let root = $state<HTMLElement>();
+  const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
+  const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
+
+  const axis = $derived(axisOf(place));
+  const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
+  // Whether both panes fit open, as last measured.
+  let fits = $state(true);
+  // The pane beside finds room where both fit, or where a pane is folded;
+  // the owner is told.
+  const roomy = $derived(fits || folded !== 'none');
+  $effect(() => {
+    room = roomy;
+  });
+  // It is shown where the owner gives one and it finds room.
+  const asideShown = $derived(aside !== undefined && roomy);
+  const fold = $derived<DockFold>(asideShown ? folded : 'none');
+  // The panes in the order they stand; the main one alone where the other is
+  // not shown. The main pane stays the same element throughout.
+  const shown = $derived<readonly DockPane[]>(asideShown ? order : ['main']);
+  // The pane beside going with the focus in it, for want of room or hidden by
+  // its owner, leaves the focus to the part of the window around it, before
+  // it is taken away.
+  $effect.pre(() => {
+    const gone = !asideShown;
+    untrack(() => {
+      if (gone && panes.aside?.contains(document.activeElement) === true) {
+        focusWindowPart(root);
+      }
+    });
+  });
+  // While the gutter is moved, the share follows it here, and is kept once
+  // it is set.
+  let share = $derived(shares[axis]);
+  // The gutter measures the share of the pane that comes first.
+  const firstShare = $derived(order[0] === 'aside' ? share : 1 - share);
+  const firstHome = $derived(order[0] === 'aside' ? homes[axis] : 1 - homes[axis]);
+
+  function asideShareOf(first: number): number {
+    return order[0] === 'aside' ? first : 1 - first;
+  }
+
+  // The pane taken by the pointer, while it is: where it was pressed, and,
+  // once it moved far enough, where the pointer is and the edge it goes to.
+  let press: { readonly pane: DockPane; readonly x: number; readonly y: number } | undefined;
+  let dragged = $state<{
+    readonly pane: DockPane;
+    readonly x: number;
+    readonly y: number;
+    readonly edge: DockEdge | undefined;
+  }>();
+
+  function boxOf(element: HTMLElement): ScreenBox {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return { left, top, width, height };
+  }
+
+  function lengthOf(token: string): number {
+    if (root === undefined) {
+      return Number.NaN;
+    }
+    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return pixelsOf(getComputedStyle(root).getPropertyValue(token), rootFont);
+  }
+
+  // | Where the panes stand                 | Both fit                      |
+  // | ------------------------------------- | ----------------------------- |
+  // | long enough for both and the gutter   | yes                           |
+  // | shorter                               | no                            |
+  // | not laid out, tokens not known        | yes: nothing gives way        |
+  function measure(): void {
+    if (root === undefined) {
+      return;
+    }
+    const length = axis === 'across' ? root.clientWidth : root.clientHeight;
+    fits = paneFits(length, lengthOf(ASIDE_LEAST), lengthOf(GUTTER), lengthOf(MAIN_LEAST));
+  }
+
+  $effect(() => {
+    if (root === undefined) {
+      return undefined;
+    }
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(root);
+    return () => {
+      watch.disconnect();
+    };
+  });
+
+  function moveTo(pane: DockPane, edge: DockEdge): void {
+    const next = placeFor(pane, edge);
+    if (next !== place) {
+      onplace(next);
+    }
+  }
+
+  async function setFolded(pane: DockPane, on: boolean): Promise<void> {
+    onfold(foldedAfter(folded, pane, on));
+    await tick();
+    if (on) {
+      strips[pane]?.focus();
+    } else {
+      panes[pane]?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    }
+  }
+
+  function cancel(): void {
+    press = undefined;
+    dragged = undefined;
+  }
+
+  function grabOf(pane: DockPane): Attachment<HTMLElement> {
+    return (handle) => {
+      const down = (event: PointerEvent): void => {
+        if (
+          event.button !== MAIN_BUTTON ||
+          (event.target instanceof Element && event.target.closest(INTERACTIVE) !== null)
+        ) {
+          return;
+        }
+        press = { pane, x: event.clientX, y: event.clientY };
+        handle.setPointerCapture(event.pointerId);
+        // No selection of text begins with the press: the pointer would
+        // select what lies under the preview as it is dragged.
+        event.preventDefault();
+      };
+      const move = (event: PointerEvent): void => {
+        if (press?.pane !== pane || root === undefined) {
+          return;
+        }
+        if (
+          dragged === undefined &&
+          !dragStarted(event.clientX - press.x, event.clientY - press.y)
+        ) {
+          return;
+        }
+        dragged = {
+          pane,
+          x: event.clientX,
+          y: event.clientY,
+          edge: edgeAt(event.clientX, event.clientY, boxOf(root)),
+        };
+      };
+      const up = (): void => {
+        const edge = dragged?.pane === pane ? dragged.edge : undefined;
+        cancel();
+        if (edge !== undefined) {
+          moveTo(pane, edge);
+        }
+      };
+      handle.addEventListener('pointerdown', down);
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('lostpointercapture', cancel);
+      return () => {
+        handle.removeEventListener('pointerdown', down);
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('lostpointercapture', cancel);
+      };
+    };
+  }
+
+  const grabs: Readonly<Record<DockPane, Attachment<HTMLElement>>> = {
+    main: grabOf('main'),
+    aside: grabOf('aside'),
+  };
+
+  function dockedOf(pane: DockPane): DockedPane {
+    return {
+      grab: grabs[pane],
+      dragging: dragged?.pane === pane,
+      edge: edgeOf(pane, place),
+      moveTo: (edge: DockEdge) => {
+        moveTo(pane, edge);
+      },
+      fold: () => {
+        void setFolded(pane, true);
+      },
+    };
+  }
+
+  const docked = $derived({ main: dockedOf('main'), aside: dockedOf('aside') });
+
+  // Where the pane dragged would stand, within the place: the share it has
+  // where it stands that way.
+  const drop = $derived.by((): ScreenBox | undefined => {
+    if (dragged?.edge === undefined || root === undefined) {
+      return undefined;
+    }
+    const whole = boxOf(root);
+    const asideShare = shares[axisOf(dragged.edge)];
+    const own = dragged.pane === 'aside' ? asideShare : 1 - asideShare;
+    const at = dropBox(whole, dragged.edge, own, lengthOf(GUTTER));
+    return { ...at, left: at.left - whole.left, top: at.top - whole.top };
+  });
+
+  let badgeWidth = $state(0);
+  let badgeHeight = $state(0);
+  // Beside the pointer, kept within the place, as the model keeps it.
+  const badge = $derived.by(() => {
+    if (dragged === undefined || root === undefined) {
+      return undefined;
+    }
+    const whole = boxOf(root);
+    const offset = lengthOf(BADGE_OFFSET);
+    return {
+      left: Math.max(0, Math.min(dragged.x - whole.left + offset, whole.width - badgeWidth)),
+      top: Math.max(0, Math.min(dragged.y - whole.top + offset, whole.height - badgeHeight)),
+    };
+  });
+
+  function onwindowkeydown(event: KeyboardEvent): void {
+    if (press !== undefined && event.key === KEY.Escape) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    }
+  }
+</script>
+
+<svelte:window onkeydowncapture={onwindowkeydown} onblur={cancel} />
+
+<div
+  bind:this={root}
+  class="dock"
+  class:dock--down={axis === 'down'}
+  class:dock--both={asideShown && fold === 'none'}
+  class:dock--first-folded={asideShown && fold === order[0]}
+  class:dock--last-folded={asideShown && fold === order[1]}
+  class:dock--aside-first={order[0] === 'aside'}
+  class:dock--dragging={dragged !== undefined}
+  style:--first-share={firstShare}
+  style:--dock-main-least={least.main[axis]}
+  style:--dock-aside-least={least.aside[axis]}
+>
+  {#each shown as pane, index (pane)}
+    {#if fold === pane}
+      <div class="dock__strip pane">
+        <Tooltip text={unfold}>
+          {#snippet children(describedBy: string)}
+            <button
+              bind:this={strips[pane]}
+              class="control-dock-strip"
+              data-control="surface"
+              type="button"
+              aria-expanded="false"
+              aria-describedby={describedBy}
+              onclick={() => {
+                void setFolded(pane, false);
+              }}
+            >
+              <span class="dock__strip-name one-line">{names[pane]}</span>
+            </button>
+          {/snippet}
+        </Tooltip>
+      </div>
+    {/if}
+    <!-- A folded pane stays, unseen, so that it keeps what it shows. -->
+    <div class="dock__pane" class:dock__pane--folded={fold === pane} bind:this={panes[pane]}>
+      {@render (pane === 'aside' && aside !== undefined ? aside : main)(docked[pane])}
+    </div>
+    {#if index === 0 && asideShown && fold === 'none'}
+      <Splitter
+        bind:share={
+          () => firstShare,
+          (first: number) => {
+            share = asideShareOf(first);
+          }
+        }
+        home={firstHome}
+        {axis}
+        label={split}
+        onsettle={(first: number) => {
+          onshare(axis, asideShareOf(first));
+        }}
+      />
+    {/if}
+  {/each}
+  {#if dragged !== undefined}
+    {#if drop !== undefined}
+      <div
+        class="dock__drop"
+        style:left="{drop.left}px"
+        style:top="{drop.top}px"
+        style:width="{drop.width}px"
+        style:height="{drop.height}px"
+      ></div>
+    {/if}
+    {#if badge !== undefined}
+      <div
+        class="dock__badge one-line"
+        aria-hidden="true"
+        bind:clientWidth={badgeWidth}
+        bind:clientHeight={badgeHeight}
+        style:left="{badge.left}px"
+        style:top="{badge.top}px"
+      >
+        {names[dragged.pane]}
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  /* One track for a pane alone; for two, the first takes its share of the
+     length both leave the gutter, the last the rest, and neither goes below
+     its least length, also when the window is made smaller after the gutter
+     was moved. The gutter reads the least lengths as they stand. */
+  .dock {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .dock--both {
+    --dock-first-track: minmax(
+      0,
+      clamp(
+        var(--split-min-first),
+        round(down, (100% - var(--split-gutter)) * var(--first-share), var(--dock-track-step)),
+        100% - var(--split-gutter) - var(--split-min-second)
+      )
+    );
+    --dock-tracks: var(--dock-first-track) var(--split-gutter) minmax(0, 1fr);
+    --split-min-first: var(--dock-main-least);
+    --split-min-second: var(--dock-aside-least);
+  }
+
+  .dock--both.dock--aside-first {
+    --split-min-first: var(--dock-aside-least);
+    --split-min-second: var(--dock-main-least);
+  }
+
+  /* A pane folded: its strip, the gutter as a gap, the other the rest. */
+  .dock--first-folded {
+    --dock-tracks: var(--dock-strip-size) minmax(0, 1fr);
+  }
+
+  .dock--last-folded {
+    --dock-tracks: minmax(0, 1fr) var(--dock-strip-size);
+  }
+
+  .dock--first-folded,
+  .dock--last-folded {
+    gap: var(--split-gutter);
+  }
+
+  .dock:is(.dock--both, .dock--first-folded, .dock--last-folded) {
+    grid-template-columns: var(--dock-tracks);
+  }
+
+  .dock--down:is(.dock--both, .dock--first-folded, .dock--last-folded) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--dock-tracks);
+  }
+
+  .dock--dragging {
+    user-select: none;
+  }
+
+  .dock__pane {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .dock__pane--folded {
+    display: none;
+  }
+
+  .dock__strip {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The strip is the head of the pane, laid along its edge: its name turned
+     where the pane stands beside the other. */
+  .control-dock-strip {
+    --control-ground: var(--color-pane-head);
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--dock-strip-padding);
+    border-style: none;
+    font-size: var(--dock-strip-font-size);
+    font-weight: var(--dock-strip-font-weight);
+  }
+
+  .dock:not(.dock--down) .control-dock-strip {
+    padding: var(--dock-strip-padding) 0;
+    writing-mode: vertical-rl;
+  }
+
+  .dock__strip-name {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Where the pane dragged would stand, over the panes. */
+  .dock__drop {
+    position: absolute;
+    z-index: var(--layer-menu);
+    box-sizing: border-box;
+    border: var(--dock-drop-border);
+    border-radius: var(--dock-drop-radius);
+    background: var(--dock-drop-ground);
+    pointer-events: none;
+  }
+
+  .dock__badge {
+    position: absolute;
+    z-index: var(--layer-menu);
+    max-width: 100%;
+    padding: var(--dock-badge-padding);
+    border: var(--dock-badge-border);
+    border-radius: var(--dock-badge-radius);
+    background: var(--dock-badge-ground);
+    font-size: var(--dock-badge-font-size);
+    pointer-events: none;
+  }
+</style>

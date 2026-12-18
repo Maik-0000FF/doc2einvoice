@@ -292,6 +292,22 @@
   --pane-count-radius: 9px;
   --pane-count-font-size: var(--look-font-size-small);
   --pane-count-line-height: 16px;
+  /* The handle a pane is dragged by to another edge: its name behind six dots,
+     lit as a whole under the pointer, as the model draws the head of a panel:
+     the ground keeps 4 px off the edges of the head, its corners follow those
+     of the pane, and the dots stand 12 px in. */
+  --pane-title-grip-padding-start: var(--look-space-4);
+  --pane-grip-padding: 0 var(--look-space-8);
+  --pane-grip-gap: var(--look-space-8);
+  --pane-grip-radius: calc(var(--look-radius-lg) - var(--look-space-4));
+  /* The dots: two across, three down, 5 px apart, as the model sets them. */
+  --pane-grip-dots-width: var(--look-space-10);
+  --pane-grip-dots-height: calc(var(--look-space-16) + var(--look-space-2));
+  --pane-grip-dot-radius: 1.1px;
+  /* The soft edge of a dot, so that it is drawn round at any scale. */
+  --pane-grip-dot-edge: 0.4px;
+  --pane-grip-dot-step: 5px;
+  --pane-grip-dot-shift: 1.5px;
 
   /* ---- RowSection.svelte ---- */
 
@@ -548,19 +564,25 @@
   --folded-text-border: var(--look-border-width) solid var(--color-border);
   --folded-text-radius: var(--look-radius-md);
 
-  /* ---- InvoiceDraft.svelte, Splitter.svelte ---- */
+  /* ---- InvoiceDraft.svelte, Splitter.svelte, Dock.svelte ---- */
 
   /* The form of a draft is kept off the edges of its column, so that its
      fields do not run into the gutter or the edge of the window. */
   --form-inset: var(--look-space-14);
   /* The gutter between the PDF and the form (Splitter.svelte): as wide as the
-     gutter of the model, taking the pointer a little beyond its edges. */
+     gutter of the model, taking the pointer within its own width alone: a
+     bar of a pane that scrolls reaches to the border of the pane, and a
+     wider reach would lie over it. */
   --split-gutter: 7px;
-  --split-reach: 2px;
+  --split-reach: 0px;
   /* The least widths of the form and of the PDF, which the share of the gutter
      never goes below. They must stand in px: the gutter reads them as pixels. */
   --form-pane-min-width: 360px;
   --pdf-pane-min-width: 240px;
+  /* The same in the height, where one stands above the other: the form keeps
+     its title row and a few rows, the PDF its tools and a part of a page. */
+  --form-pane-min-height: 200px;
+  --pdf-pane-min-height: 160px;
   /* The least height of a draft, so that its PDF and form stay usable where
      something stands above it; below that, the content scrolls as a whole. */
   --draft-min-height: 15rem;
@@ -571,7 +593,6 @@
      the filters leave; and the legend below the rows. */
   --draft-below-head-padding: var(--look-space-6) var(--look-space-8);
   --draft-legend-padding: var(--look-space-8) var(--look-space-12);
-  --draft-panes-gap: var(--look-space-12);
   --draft-form-column-gap: var(--look-space-4);
   --draft-form-gap: var(--look-space-12);
   --draft-hidden-gap: var(--look-space-6);
@@ -581,6 +602,30 @@
   /* The width of the choice of a scheme before a value: its code, such as
      "0204", and the arrow of the list; the names show in the open list. */
   --scheme-choice-width: 6.5rem;
+
+  /* ---- Dock.svelte ---- */
+
+  /* The first pane takes whole pixels, so that its edges, and the bar of a
+     pane that scrolls inside them, fall on pixels. */
+  --dock-track-step: 1px;
+  /* A pane folded is a strip as thick as the head it folds to, its name
+     turned along it where it stands beside the other. */
+  --dock-strip-size: var(--pane-head-height);
+  --dock-strip-padding: var(--look-space-8);
+  --dock-strip-font-size: var(--look-font-size-name);
+  --dock-strip-font-weight: var(--look-font-weight-bold);
+  /* Where a pane dragged would stand, as the model previews it: the accent at
+     12 % within a line of it. */
+  --dock-drop-ground: var(--color-drop-ground);
+  --dock-drop-border: var(--look-border-width) solid var(--color-accent);
+  --dock-drop-radius: var(--look-radius-md);
+  /* The name of the pane dragged, beside the pointer. */
+  --dock-badge-offset: var(--look-space-12);
+  --dock-badge-padding: var(--look-space-4) var(--look-space-8);
+  --dock-badge-radius: var(--look-radius-sm);
+  --dock-badge-border: var(--look-border-width) solid var(--color-border);
+  --dock-badge-ground: var(--color-surface);
+  --dock-badge-font-size: var(--look-font-size-label);
 
   /* ---- Tooltip.svelte, HintCard.svelte ---- */
 

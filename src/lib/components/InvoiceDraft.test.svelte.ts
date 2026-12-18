@@ -511,37 +511,91 @@ describe('InvoiceDraft and where the PDF stands', () => {
     settings.start(DEFAULT_SETTINGS);
   });
 
-  /** The columns of the panes, from left to right, by what they hold. */
-  function columns(): string[] {
-    const panes = target.querySelector('.draft__panes');
-    // The bar of a column that scrolls stands beside it, out of the grid.
-    return [...(panes?.children ?? [])]
-      .filter((child) => !child.classList.contains('scroll-bar'))
+  /** The tracks of the dock, from the first to the last, by what they hold. */
+  function tracks(): string[] {
+    const dock = target.querySelector('.dock');
+    return [...(dock?.children ?? [])]
+      .filter((child) => !child.classList.contains('dock__pane--folded'))
       .map((child) =>
-        child.classList.contains('draft__pdf')
+        child.querySelector('.draft__pdf') !== null
           ? 'pdf'
           : child.getAttribute('role') === 'separator'
             ? 'line'
-            : 'form',
+            : child.classList.contains('dock__strip')
+              ? 'strip'
+              : 'form',
       );
   }
 
   it.each([
     ['left', ['pdf', 'line', 'form'], 0.4],
     ['right', ['form', 'line', 'pdf'], 0.6],
+    ['top', ['pdf', 'line', 'form'], 0.3],
+    ['bottom', ['form', 'line', 'pdf'], 0.7],
   ] as const)(
-    'stands the PDF %s of the form, the grid giving the left side its share',
-    async (side, order, share) => {
-      settings.start({ ...DEFAULT_SETTINGS, pdfSide: side });
+    'stands the PDF %s of the form, the grid giving the first its share',
+    async (pdfPlace, order, share) => {
+      settings.start({
+        ...DEFAULT_SETTINGS,
+        pdfPlace,
+        pdfWidthShare: 400,
+        pdfHeightShare: 300,
+      });
       answers.push(drafted(1, 1));
       prepare({ target });
       flushSync();
       await readNext();
-      expect(columns()).toEqual(order);
-      const panes = target.querySelector<HTMLElement>('.draft__panes');
-      expect(Number(panes?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
+      expect(tracks()).toEqual(order);
+      const dock = target.querySelector<HTMLElement>('.dock');
+      expect(Number(dock?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
     },
   );
+
+  it('moves the PDF to the edge chosen in the menu of its title row', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const menus = target.querySelectorAll<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.dock.place')}"]`,
+    );
+    // The form first, then the PDF on its right.
+    menus[1]?.click();
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(i18n.t('settings.placeTop')))
+      ?.click();
+    flushSync();
+    expect(settings.shown.pdfPlace).toBe('top');
+    expect(tracks()).toEqual(['pdf', 'line', 'form']);
+  });
+
+  it('folds one pane at a time to a strip, and opens it from there', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const fold = (): HTMLButtonElement[] => [
+      ...target.querySelectorAll<HTMLButtonElement>(
+        `button[aria-label="${i18n.t('draft.dock.fold')}"]`,
+      ),
+    ];
+    fold()[1]?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(tracks()).toEqual(['form', 'strip']);
+    // Folding the form opens the PDF.
+    fold()[0]?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(tracks()).toEqual(['strip', 'pdf']);
+    const strip = target.querySelector<HTMLButtonElement>('.dock__strip button');
+    expect(strip?.getAttribute('aria-expanded')).toBe('false');
+    strip?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(tracks()).toEqual(['form', 'line', 'pdf']);
+  });
 });
 
 describe('InvoiceDraft and its filters', () => {

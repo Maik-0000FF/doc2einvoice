@@ -51,7 +51,6 @@ const STATES: AppActionStates = {
   saveAs: READY,
   saveAll: READY,
   togglePdf: { available: false, running: false, pressed: false },
-  pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
   markFrame: { available: false, running: false, pressed: true },
   origins: { available: false, running: false, pressed: true },
@@ -413,7 +412,6 @@ describe('AppBar', () => {
     draw({
       ...STATES,
       togglePdf: on,
-      pdfRight: off,
       markFill: on,
       markFrame: off,
       origins: off,
@@ -424,7 +422,6 @@ describe('AppBar', () => {
     const switches = ribbonButtons().filter((button) => button.hasAttribute('aria-pressed'));
     expect(switches.map((button) => button.textContent.trim())).toEqual([
       'PDF',
-      'PDF on the right',
       'Highlighter',
       'Frame',
       'Origins',
@@ -433,7 +430,6 @@ describe('AppBar', () => {
     ]);
     expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
       'true',
-      'false',
       'true',
       'false',
       'false',
@@ -443,14 +439,7 @@ describe('AppBar', () => {
     for (const button of switches.slice(1)) {
       button.click();
     }
-    expect(reported).toEqual([
-      'pdfRight',
-      'markFill',
-      'markFrame',
-      'origins',
-      'differences',
-      'fixedWidth',
-    ]);
+    expect(reported).toEqual(['markFill', 'markFrame', 'origins', 'differences', 'fixedWidth']);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {

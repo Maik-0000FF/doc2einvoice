@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                       | failure is seen                   |
   // | the core cannot keep them             | says so as an alert, stays open   |
   import { scrollArea } from './base/scroll-area.ts';
+  import { DOCK_EDGES } from './base/dock.ts';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
@@ -27,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     DEFAULT_SETTINGS,
     NOTIFICATION_SECONDS,
+    PLACE_LABEL,
     SETTINGS_LEAST,
     settings,
   } from '#lib/app/settings.svelte.ts';
@@ -41,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
   import type { NotificationPlace } from '#lib/ipc/bindings/NotificationPlace.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import type { Side } from '#lib/ipc/bindings/Side.ts';
+  import type { PdfPlace } from '#lib/ipc/bindings/PdfPlace.ts';
   import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
@@ -106,7 +108,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.workspace',
       hint: 'settings.workspaceHint',
       icon: Columns2,
-      settings: ['pdfSide', 'pdfShare', 'originsShown', 'differencesShown', 'enterKey'],
+      settings: [
+        'pdfPlace',
+        'pdfWidthShare',
+        'pdfHeightShare',
+        'paneFolded',
+        'originsShown',
+        'differencesShown',
+        'enterKey',
+      ],
     },
   ];
 
@@ -122,12 +132,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'system', label: 'settings.appearanceSystem' },
     { value: 'light', label: 'settings.appearanceLight' },
     { value: 'dark', label: 'settings.appearanceDark' },
-  ];
-
-  /** The sides the PDF can stand at beside the form. */
-  const SIDES: readonly { value: Side; label: MessageKey }[] = [
-    { value: 'left', label: 'settings.sideLeft' },
-    { value: 'right', label: 'settings.sideRight' },
   ];
 
   /** What Enter does in a field of the form. */
@@ -506,11 +510,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Segments
               {id}
               labelledBy="{id}-label"
-              options={SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
+              options={DOCK_EDGES.map((place) => ({
+                value: place,
+                label: i18n.t(PLACE_LABEL[place]),
+              }))}
               bind:value={
-                () => settings.shown.pdfSide,
-                (pdfSide: Side) => {
-                  settings.show({ pdfSide });
+                () => settings.shown.pdfPlace,
+                (pdfPlace: PdfPlace) => {
+                  settings.show({ pdfPlace });
                 }
               }
             />
