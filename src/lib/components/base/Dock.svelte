@@ -40,8 +40,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The panes stand in the document as they are seen, so that the keys and
   // assistive technology go through them in that order. Where they change
   // places, each is moved, not put up again, and gets back where it was
-  // scrolled and the focus, which moving takes. A pane folded stays, unseen,
-  // and keeps what it shows.
+  // scrolled and the focus, which moving takes. A pane folded stays, unseen
+  // and as large as it was, so that a view that fits its pages to its width
+  // keeps them.
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
@@ -150,6 +151,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
   const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
   let gutter = $state<{ hasFocus: () => boolean }>();
+  // The size a pane had as it was folded, which it keeps unseen.
+  const frozen: Partial<
+    Record<DockPane, { readonly width: number; readonly height: number } | undefined>
+  > = $state({});
 
   const axis = $derived(axisOf(place));
   const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
@@ -193,6 +198,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const fold = $derived(effectiveFold(folding.kept, asideShown, fits, folding.forced));
   $effect(() => {
     asideOpen = asideShown && fold !== 'aside';
+  });
+  // A pane that folds keeps the size it had, however it came to fold: noted
+  // before the page changes, while it still stands open; forgotten once it
+  // opens.
+  let foldBefore: DockFold = 'none';
+  $effect.pre(() => {
+    const now = fold;
+    const before = foldBefore;
+    foldBefore = now;
+    untrack(() => {
+      for (const pane of ORDERS.mainFirst) {
+        if (now !== pane) {
+          frozen[pane] = undefined;
+        }
+      }
+      const goes = now === 'none' || now === before ? null : panes[now];
+      if (now !== 'none' && goes !== undefined && goes !== null) {
+        const { width, height } = goes.getBoundingClientRect();
+        frozen[now] = { width, height };
+      }
+    });
   });
   // The panes as the document holds them: the main one alone where the other
   // is not shown.
@@ -561,8 +587,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </Tooltip>
       </div>
     {/if}
-    <!-- A folded pane stays, unseen, so that it keeps what it shows. -->
-    <div class="dock__pane" class:dock__pane--folded={fold === pane} bind:this={panes[pane]}>
+    <!-- A folded pane stays, unseen and as large as it was. -->
+    <div
+      class="dock__pane"
+      class:dock__pane--folded={fold === pane}
+      style:width={fold === pane && frozen[pane] !== undefined
+        ? `${String(frozen[pane].width)}px`
+        : null}
+      style:height={fold === pane && frozen[pane] !== undefined
+        ? `${String(frozen[pane].height)}px`
+        : null}
+      bind:this={panes[pane]}
+    >
       {@render (pane === 'aside' && aside !== undefined ? aside : main)(docked[pane])}
     </div>
     {#if index === 0 && asideShown && fold === 'none'}
@@ -676,17 +712,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* A pane folded is laid out of the way, over the whole place, unseen, and
-     neither the pointer nor the keys reach it. It keeps what it shows: a view
-     of pages fitted to its width keeps the point at its top as it changes
-     size (PdfView.svelte). A hint of its title row went with the press or
-     the key that folded it (Tooltip.svelte). */
+  /* A pane folded is laid out of the way, at the size it had, never larger
+     than the place where the window was made smaller since; folded before
+     it was ever open, at that of the place. It is unseen, and neither the
+     pointer nor the keys reach it; a hint of its title row went with the
+     press or the key that folded it (Tooltip.svelte). */
   .dock__pane--folded {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
+    max-width: 100%;
     height: 100%;
+    max-height: 100%;
     visibility: hidden;
     pointer-events: none;
   }
@@ -753,6 +791,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .dock__badge {
     position: absolute;
     z-index: var(--layer-menu);
+    max-width: 100%;
     padding: var(--dock-badge-padding);
     border: var(--dock-badge-border);
     border-radius: var(--dock-badge-radius);
