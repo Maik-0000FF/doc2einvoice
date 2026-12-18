@@ -1533,6 +1533,26 @@ describe('the menu of an origin in the status bar', () => {
       drawn(document.querySelector('.draft__form .origin-mark .app-icon')),
     );
   });
+
+  it('stands a count of an origin in the middle of the status bar, its text as well', async () => {
+    const button = await openOrigin();
+    const middle = (element: Element | null): number => {
+      if (element === null) {
+        throw new Error('nothing to measure');
+      }
+      const { top, height } = element.getBoundingClientRect();
+      return top + height / 2;
+    };
+    const bar = found('.status-bar');
+    const inner =
+      middle(bar) + (bar.clientTop - (bar.offsetHeight - bar.clientHeight - bar.clientTop)) / 2;
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    expect(Math.abs(middle(button) - inner)).toBeLessThanOrEqual(1);
+    const lines = [...text.getClientRects()].filter((each) => each.height > 0);
+    const textMiddle = Math.max(...lines.map((each) => each.top + each.height / 2));
+    expect(Math.abs(textMiddle - middle(button))).toBeLessThanOrEqual(1);
+  });
   /** The value of the field that holds the focus, where a field does. */
   const focusedValue = (): string | undefined => {
     const field = document.activeElement;
