@@ -55,7 +55,7 @@ const NAMES: HitNames = {
 };
 
 function step(group: number, index: number | null = null): GroupStep {
-  return { group, groupIdentifier: `BG-${String(group)}`, index };
+  return { group, groupIdentifier: `BG-${String(group)}`, index, id: index };
 }
 
 /** A field of the draft that holds a value. */
@@ -155,7 +155,10 @@ describe('additionHits', () => {
   it('adds a field of a further occurrence with what that needs', () => {
     const further = hits('BT-127', lines(1))[1];
     const places = further?.kind === 'item' ? further.id : [];
-    expect(places[0]).toMatchObject({ identifier: 'BT-127', within: [{ group: 25, index: 1 }] });
+    expect(places[0]).toMatchObject({
+      identifier: 'BT-127',
+      within: [{ group: 25, index: 1, id: null }],
+    });
     expect(places.map((place) => place.identifier)).toContain('BT-129');
   });
 
@@ -163,7 +166,7 @@ describe('additionHits', () => {
     const found = hits('BT-127', []);
     expect(labels(found)).toEqual(['field BT-127, BG-25 1']);
     const places = found[0]?.kind === 'item' ? found[0].id : [];
-    expect(places[0]?.within).toEqual(occurrencesAlong([line(0)]));
+    expect(places[0]?.within).toEqual(occurrencesAlong([{ ...line(0), id: null }]));
   });
 
   it('stops at the most shown and says that there are more', () => {

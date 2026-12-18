@@ -19,10 +19,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and `pdfShown` to show where these stand.
   import { SvelteMap } from 'svelte/reactivity';
   import { scrollArea } from './base/scroll-area.ts';
-  import { type ComponentProps, tick, untrack } from 'svelte';
+  import { type ComponentProps, flushSync, type Snippet, tick, untrack } from 'svelte';
 
   import { APP_ACTIONS, FORM_ACTIONS, RIBBON_MENUS } from '#lib/app/actions.ts';
-  import { DEFAULT_SETTINGS, SHARE_WHOLE, settings } from '#lib/app/settings.svelte.ts';
+  import {
+    DEFAULT_SETTINGS,
+    PLACE_LABEL,
+    SHARE_WHOLE,
+    settings,
+  } from '#lib/app/settings.svelte.ts';
   import { PROFILE_KEYS } from '#lib/check/summary.ts';
   import { demandedThere, dutiesOf, dutyLines, dutyTexts } from '#lib/draft/duties.ts';
   import { type FieldForm, fieldForm, isFieldRefusal } from '#lib/draft/fields.ts';
@@ -48,17 +53,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     areaEntries,
   } from '#lib/draft/additions.ts';
   import { additionHits, type HitNames } from '#lib/draft/addition-search.ts';
-  import {
-    everySection,
-    fieldRowKey,
-    findIn,
-    type OutlineChoice,
-    outlineEntries,
-    type OutlineTarget,
-    outlineRows,
-    PROBLEM_MARK,
-    searchedRows,
-  } from '#lib/draft/outline.ts';
+  import { everySection, findIn, type RowChoice, rowEntries } from '#lib/draft/rows.ts';
+  import { iconOf } from '#lib/draft/section-icons.ts';
+  import { briefOf, MISSING_NAMED } from '#lib/draft/brief.ts';
   import {
     keepsRead,
     type DeleteQuestion as Question,
@@ -73,12 +70,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from '#lib/draft/steps.ts';
   import {
     type FormSection,
+    GATHERED_GROUPS,
     formSections,
+    gathered,
     originSections,
     sectionsHolding,
     pathKey,
     sectionsAlong,
-    standsWithin,
+    placesOf,
   } from '#lib/draft/sections.ts';
   import { inTurn } from '#lib/ipc/in-turn.ts';
   import {
@@ -173,6 +172,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { joinParts, withoutExtension } from '#lib/i18n/format.ts';
   import { i18n, say } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, showNumber } from '#lib/i18n/notation.ts';
+  import type { PaneFolded } from '#lib/ipc/bindings/PaneFolded.ts';
+  import type { Settings } from '#lib/ipc/bindings/Settings.ts';
   import type { DraftEntry } from '#lib/ipc/bindings/DraftEntry.ts';
   import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
   import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
@@ -182,6 +183,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { GroupPlace } from '#lib/ipc/bindings/GroupPlace.ts';
   import type { GroupProblem } from '#lib/ipc/bindings/GroupProblem.ts';
   import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
+  import type { PlaceAt } from '#lib/ipc/bindings/PlaceAt.ts';
   import type { MovedView } from '#lib/ipc/bindings/MovedView.ts';
   import type { StepView } from '#lib/ipc/bindings/StepView.ts';
   import type { InvoiceDraft as InvoiceDraftData } from '#lib/ipc/bindings/InvoiceDraft.ts';
@@ -214,7 +216,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Check from '@lucide/svelte/icons/check';
   import Calculator from '@lucide/svelte/icons/calculator';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Funnel from '@lucide/svelte/icons/funnel';
+  import ListChevronsDownUp from '@lucide/svelte/icons/list-chevrons-down-up';
+  import ListChevronsUpDown from '@lucide/svelte/icons/list-chevrons-up-down';
+  import Search from '@lucide/svelte/icons/search';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import FunnelX from '@lucide/svelte/icons/funnel-x';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -230,7 +236,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { focusWindowPart, whenFocusLeft } from './base/focus.ts';
   import Note from './base/Note.svelte';
   import PdfView from './base/PdfView.svelte';
-  import Splitter from './base/Splitter.svelte';
+  import type { ViewStand } from './base/pdf-view.ts';
   import Select from './base/Select.svelte';
   import Field from './base/Field.svelte';
   import {
@@ -243,33 +249,30 @@ SPDX-License-Identifier: GPL-3.0-or-later
   } from './base/fields.ts';
   import Menu from './base/Menu.svelte';
   import type { Fact } from './base/facts.ts';
-  import type { MenuEntry, MenuItem } from './base/menu.ts';
+  import { KEY } from './base/keys.ts';
+  import { itemsOf, type MenuEntry, type MenuItem } from './base/menu.ts';
   import FieldArea from './base/FieldArea.svelte';
-  import Section from './base/Section.svelte';
+  import RowSection from './base/RowSection.svelte';
+  import { focusRowAt, rowKeys, rowPosition, ROWS_START_OPEN } from './base/rows.ts';
+  import SearchField from './base/SearchField.svelte';
+  import { focusSection, sectionOpen, setSectionOpen } from './base/sections.svelte.ts';
+  import Dock from './base/Dock.svelte';
   import {
-    focusSection,
-    openSections,
-    sectionOpen,
-    setSectionOpen,
-  } from './base/sections.svelte.ts';
-  import {
-    paneFits,
-    pixelsOf,
-    shareKeeping,
-    sideWidths,
-    type SplitSide,
-    type SplitSpan,
-  } from './base/split.ts';
-  import Tree from './base/Tree.svelte';
-  import OutlineHead from './OutlineHead.svelte';
-  import SectionTools from './SectionTools.svelte';
-  import type { TreeRow } from './base/tree.ts';
+    DOCK_EDGES,
+    FOLD_ICON,
+    type DockAxis,
+    type DockedPane,
+    type DockEdge,
+    type DockPane,
+    type DockFold,
+  } from './base/dock.ts';
+  import PaneHead from './base/PaneHead.svelte';
   import TextField from './base/TextField.svelte';
 
   let {
     initial,
     pdfShown = $bindable(true),
-    outlineRoom = $bindable(true),
+    pdfRoom = $bindable(true),
     showing = $bindable(false),
     openName = $bindable(),
     unsaved = $bindable(false),
@@ -287,10 +290,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The pages are shown beside the form until the user hides them. */
     pdfShown?: boolean;
     /**
-     * The window has room for the outline beside the form and the PDF; where
-     * it has none, the outline gives way whatever the setting says.
+     * The window has room for the PDF beside the form; where it has none, the
+     * PDF gives way, shown or not.
      */
-    outlineRoom?: boolean;
+    pdfRoom?: boolean;
     /**
      * A draft is shown, so there is a PDF to show beside it. A refusal or a
      * failure alone is no draft: its note stands, and nothing else.
@@ -338,176 +341,58 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let shown = $state<Shown | undefined>(untrack(() => shownOf(initial)));
   // Why the draft was not saved the last time; none once it is.
   let saveFailure = $state<SaveFailure>();
-  // Where the PDF stands beside the form, and its share of the width, as the
-  // settings hold them; the share in thousandths there. While the line is
-  // moved, the share follows it here, and is kept once the line is set. It
-  // stays while the PDF is hidden, for when it is shown again.
-  const pdfRight = $derived(settings.shown.pdfSide === 'right');
-  let pdfShare = $derived(settings.shown.pdfShare / SHARE_WHOLE);
-  // The splitter measures the share of the side on its left: the PDF, or,
-  // where the PDF stands right, the form.
-  const firstShare = $derived(pdfRight ? 1 - pdfShare : pdfShare);
-  const firstHome = $derived(
-    pdfRight
-      ? 1 - DEFAULT_SETTINGS.pdfShare / SHARE_WHOLE
-      : DEFAULT_SETTINGS.pdfShare / SHARE_WHOLE,
-  );
-
-  function pdfShareOf(first: number): number {
-    return pdfRight ? 1 - first : first;
-  }
-
-  function keepPdfShare(first: number): void {
-    // A width that cannot be kept stays shown, and is kept with the next change.
-    settings
-      .keepNow({ pdfShare: Math.round(pdfShareOf(first) * SHARE_WHOLE) })
-      .catch(() => undefined);
-  }
-
-  // The outline of the draft stands at an edge of the window, beside the PDF
-  // and the form; its side and its share of the width are settings, as those
-  // of the PDF are, and its share follows the line while that is moved.
-  const outlineRight = $derived(settings.shown.outlineSide === 'right');
-  let outlineShare = $derived(settings.shown.outlineShare / SHARE_WHOLE);
-  // The splitter measures the share of the side on its left: the outline,
-  // or, where the outline stands right, the rest.
-  const outlineFirstShare = $derived(outlineRight ? 1 - outlineShare : outlineShare);
-  const outlineHome = $derived(
-    outlineRight
-      ? 1 - DEFAULT_SETTINGS.outlineShare / SHARE_WHOLE
-      : DEFAULT_SETTINGS.outlineShare / SHARE_WHOLE,
-  );
-
-  function outlineShareOf(first: number): number {
-    return outlineRight ? 1 - first : first;
-  }
-
-  // While the outline is moved, the form keeps its width and the PDF beside
-  // it takes or gives what the outline does, down to its least width; from
-  // then on the form gives way, as it does while the PDF is hidden. The
-  // width the form keeps is measured when the move begins and forgotten once
-  // the line is set, which keeps the share of the PDF it came to.
-  //
-  // | The outline        | PDF shown, above its least | PDF at its least  | PDF hidden        |
-  // | ------------------ | -------------------------- | ----------------- | ----------------- |
-  // | made wider         | the PDF narrower           | the form narrower | the form narrower |
-  // | made narrower      | the PDF wider              | the PDF wider     | the form wider    |
-  // | the window resized | both keep their shares     | the same          | the same          |
-  let formKept: number | undefined;
-
-  // Where the PDF and the form stand, in pixels, with the line of the
-  // outline at a share of its first side; none before the frame is measured
-  // or where a least width is not known.
-  function panesSpan(outlineFirst: number): SplitSpan | undefined {
-    const lengths = frameLengths;
-    if (lengths === undefined || outlineLeast === undefined) {
-      return undefined;
-    }
-    const sides = sideWidths(outlineFirst, {
-      left: 0,
-      width: lengths.width - lengths.gutter,
-      gutter: lengths.gutter,
-      minFirst: outlineLeast.first,
-      minSecond: outlineLeast.second,
-    });
-    const span: SplitSpan = {
-      left: 0,
-      width: (outlineRight ? sides.first : sides.second) - lengths.gutter,
-      gutter: lengths.gutter,
-      minFirst: pdfRight ? lengths.form : lengths.pdf,
-      minSecond: pdfRight ? lengths.pdf : lengths.form,
-    };
-    return Object.values(span).every(Number.isFinite) ? span : undefined;
-  }
-
-  function moveOutline(first: number): void {
-    const before = pdfShown ? panesSpan(outlineFirstShare) : undefined;
-    const after = pdfShown ? panesSpan(first) : undefined;
-    if (before !== undefined && after !== undefined) {
-      const form: SplitSide = pdfRight ? 'first' : 'second';
-      formKept ??= sideWidths(firstShare, before)[form];
-      pdfShare = pdfShareOf(shareKeeping(form, formKept, after));
-    }
-    outlineShare = outlineShareOf(first);
-  }
-
-  function keepOutlineShare(first: number): void {
-    // The share of the PDF the move came to is kept with that of the outline.
-    const moved = formKept === undefined ? {} : { pdfShare: Math.round(pdfShare * SHARE_WHOLE) };
-    formKept = undefined;
-    settings
-      .keepNow({ outlineShare: Math.round(outlineShareOf(first) * SHARE_WHOLE), ...moved })
-      .catch(() => undefined);
-  }
-
-  // The outline gives way where the window is too narrow for it: the form,
-  // and the PDF beside it, keep their least widths. It comes back once there
-  // is room. The least widths are those of the tokens the grid is laid out
-  // with, read where the panes stand.
-  //
-  // | Setting | Width of the panes                          | Outline |
-  // | ------- | ------------------------------------------- | ------- |
-  // | off     | any                                         | hidden  |
-  // | on      | holds the outline, the gutters and the rest | shown   |
-  // | on      | narrower                                    | hidden  |
-  // | on      | not measured yet, or the tokens unknown     | shown   |
-  //
-  // The least widths of the outline and of the rest are handed to its
-  // splitter in pixels as well: it cannot read a sum in CSS, and it learns
-  // so that they changed, as when the PDF is shown or hidden.
-  // None before the frame is drawn, and null once it is gone with the draft.
-  let frame = $state<HTMLElement | null>();
-  let outlineLeast = $state<{ readonly first: number; readonly second: number }>();
-  // The width of the frame and the lengths of its tokens, in pixels, as last
-  // measured: what the PDF gives way by while the outline is moved.
-  let frameLengths:
-    | {
-        readonly width: number;
-        readonly gutter: number;
-        readonly pdf: number;
-        readonly form: number;
-      }
-    | undefined;
-  const outlineShown = $derived(settings.shown.outlineShown && outlineRoom);
-
-  function measureFrame(): void {
-    if (frame === undefined || frame === null) {
-      return;
-    }
-    const style = getComputedStyle(frame);
-    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const least = (token: string): number => pixelsOf(style.getPropertyValue(token), rootFont);
-    const gutter = least(SPLIT_GUTTER);
-    const rest = least(FORM_LEAST) + (pdfShown ? least(PDF_LEAST) + gutter : 0);
-    outlineRoom = paneFits(frame.clientWidth, least(OUTLINE_LEAST), gutter, rest);
-    const pane = least(OUTLINE_LEAST);
-    frameLengths = {
-      width: frame.clientWidth,
-      gutter,
-      pdf: least(PDF_LEAST),
-      form: least(FORM_LEAST),
-    };
-    outlineLeast =
-      Number.isNaN(pane) || Number.isNaN(rest)
-        ? undefined
-        : outlineRight
-          ? { first: rest, second: pane }
-          : { first: pane, second: rest };
-  }
-
-  $effect(() => {
-    if (frame === undefined || frame === null) {
-      return undefined;
-    }
-    // Measured here as well, so that it is measured anew when the PDF is
-    // shown or hidden: the rest needs more or less room then.
-    measureFrame();
-    const watch = new ResizeObserver(measureFrame);
-    watch.observe(frame);
-    return () => {
-      watch.disconnect();
-    };
+  // Where the PDF stands beside the form, its shares of the width and of the
+  // height, and which of the two is folded, as the settings hold them; the
+  // shares in thousandths there. All of it stays while the PDF is hidden, for
+  // when it is shown again.
+  const pdfShares = $derived({
+    across: settings.shown.pdfWidthShare / SHARE_WHOLE,
+    down: settings.shown.pdfHeightShare / SHARE_WHOLE,
   });
+  const PDF_HOMES = {
+    across: DEFAULT_SETTINGS.pdfWidthShare / SHARE_WHOLE,
+    down: DEFAULT_SETTINGS.pdfHeightShare / SHARE_WHOLE,
+  } as const;
+  /** The setting that keeps the share of the PDF, by the way the panes stand. */
+  const SHARE_SETTING = { across: 'pdfWidthShare', down: 'pdfHeightShare' } as const;
+  /** The form is the main pane of the dock, the PDF the one beside it. */
+  const FOLD_OF_SETTING: Readonly<Record<PaneFolded, DockFold>> = {
+    none: 'none',
+    form: 'main',
+    pdf: 'aside',
+  };
+  const SETTING_OF_FOLD: Readonly<Record<DockFold, PaneFolded>> = {
+    none: 'none',
+    main: 'form',
+    aside: 'pdf',
+  };
+  /** The least width and height of the form and of the PDF: the tokens they stand in. */
+  const PANE_LEAST = {
+    main: { across: 'var(--form-pane-min-width)', down: 'var(--form-pane-min-height)' },
+    aside: { across: 'var(--pdf-pane-min-width)', down: 'var(--pdf-pane-min-height)' },
+  } as const;
+
+  // What cannot be kept stays shown, and is kept with the next change.
+  function keepArrangement(change: Partial<Settings>): void {
+    settings.keepNow(change).catch(() => undefined);
+  }
+
+  // Whether the PDF stands open beside the form, as the dock reports it: it
+  // stands as a strip where it is folded, and where there is no room for both,
+  // as in a small window or where the interface is shown very large; it opens
+  // again once there is. A strip shows no page, so none counts as the one shown.
+  //
+  // | The PDF                                  | Seen   |
+  // | ---------------------------------------- | ------ |
+  // | hidden                                   | no     |
+  // | shown, open                              | yes    |
+  // | shown, folded or as a strip for want of  | no     |
+  // | room                                     |        |
+  let pdfOpen = $state(true);
+  const pdfSeen = $derived(pdfShown && pdfOpen);
+  // How the PDF of the draft stood: hidden or given way, it comes back with
+  // its zoom and at its place. Its view reads it only as it is put up.
+  let pdfStood = $state.raw<{ readonly draft: number; readonly stand: ViewStand }>();
   // Changes go to the core one after the other, so that the last thing the
   // user did is what the core holds at the end.
   const sendInTurn = inTurn();
@@ -536,6 +421,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // it, which stands outside the form, still knows it.
   let worksIn = $state<readonly GroupStep[]>();
   let formPane = $state<HTMLElement>();
+  // The place of the form and the PDF, which opens either where it is folded.
+  let dock = $state<{ open: (pane: DockPane) => void }>();
 
   function focusField(slot: DraftSlot): void {
     const key = keyOf(slot);
@@ -791,7 +678,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     schemesChosen.clear();
   });
   const filterContext: FilterContext = $derived({
-    visiblePage: pdfShown ? visiblePage : undefined,
+    visiblePage: pdfSeen ? visiblePage : undefined,
     hasProblem: (slot: DraftSlot) =>
       slot.problems.length > 0 || shown?.problems.has(keyOf(slot)) === true,
   });
@@ -814,13 +701,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The filters as they act: the page shown in the PDF counts for nothing
   // while the PDF is hidden, so it neither shows as ticked nor counts.
   const acting: FormFilter = $derived(
-    filter.page.kind === 'visible' && !pdfShown ? { ...filter, page: ALL_PAGES } : filter,
+    filter.page.kind === 'visible' && !pdfSeen ? { ...filter, page: ALL_PAGES } : filter,
   );
-  // Whether a field shown demands a value: only then the legend of its
-  // asterisk stands in the row above the form.
-  const anyRequired = $derived(shownSlots.some((slot) => slot.requirement === 'required'));
+  // Whether a field of the draft demands a value: only then the legend of
+  // its asterisk stands at the lower edge of the form, whatever a filter or
+  // a search shows.
+  const anyRequired = $derived(
+    draft?.slots.some((slot) => slot.requirement === 'required') === true,
+  );
   const sections = $derived(
-    draft === undefined ? undefined : formSections(shownSlots, filtersInForce(acting) > 0),
+    draft === undefined
+      ? undefined
+      : gathered(formSections(shownSlots, filtersInForce(acting) > 0)),
   );
   // The field being edited is shown whatever the filters say: it is not
   // hidden, so its problem is not counted as hidden either.
@@ -861,10 +753,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
           kind: 'item',
           id: VISIBLE_PAGE,
           label: i18n.t('draft.filter.visiblePage'),
-          disabled: !pdfShown,
+          disabled: !pdfSeen,
           check: 'radio',
           checked: acting.page.kind === 'visible',
-          count: pdfShown ? countOf({ page: VISIBLE_PAGE }) : undefined,
+          count: pdfSeen ? countOf({ page: VISIBLE_PAGE }) : undefined,
         },
         ...(draft?.pages ?? []).map((_page, index) => ({
           kind: 'item' as const,
@@ -919,17 +811,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let filterMenu = $state<{ openMenu: () => void }>();
 
   // The name of the filter button, and its hint with the keys that open it.
-  const filterHint = $derived.by(() => {
-    const hint = i18n.t('draft.filter.button');
-    const keys = keysOf(FORM_ACTIONS.filter, say, MAC_OS);
-    return keys === undefined ? hint : i18n.t('action.hintWithKeys', { hint, keys });
+  const filterHint = $derived({
+    text: i18n.t('draft.filter.button'),
+    keys: keysOf(FORM_ACTIONS.filter, say, MAC_OS),
   });
 
   // What a key of the window does in the form.
   //
   // | Key           | The form                                | Done               |
   // | ------------- | --------------------------------------- | ------------------ |
-  // | Ctrl+Shift+L  | shows fields                            | the filters opened |
+  // | Ctrl+Shift+L  | shows fields, also folded               | the form opened,   |
+  // |               |                                         | the filters opened |
+  // | Ctrl+F        | shows fields, also folded               | the form opened,   |
+  // |               |                                         | the search opened, |
+  // |               |                                         | the focus in it    |
+  // | Ctrl+F        | as below                                | nothing            |
   // | Ctrl+Shift+L  | no draft, or one nothing was found in   | nothing            |
   // | Ctrl+Shift+L  | covered, as by the start page           | nothing            |
   // | Ctrl+Shift+L  | a dialog is open                        | nothing            |
@@ -938,10 +834,22 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (covered || document.querySelector(OPEN_DIALOG) !== null) {
       return;
     }
-    if (actionOfKey(FORM_ACTIONS, event) === 'filter' && filterMenu !== undefined) {
+    const action = actionOfKey(FORM_ACTIONS, event);
+    if (action === 'filter' && filterMenu !== undefined) {
       event.preventDefault();
-      filterMenu.openMenu();
+      void openFilters();
+    } else if (action === 'search' && (draft?.slots.length ?? 0) > 0) {
+      event.preventDefault();
+      void openSearch();
     }
+  }
+
+  // Opens the list of the filters, the form opened first where it is folded,
+  // so that the list stands where it is seen.
+  async function openFilters(): Promise<void> {
+    showForm();
+    await tick();
+    filterMenu?.openMenu();
   }
 
   function chooseFilter(choice: FilterChoice): void {
@@ -965,11 +873,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
   /** The level of the headings of the sections of the invoice: below the title of the page. */
   const SECTION_LEVEL = 3;
-  /** The tokens of the least widths of the panes and of the gutter between them. */
-  const OUTLINE_LEAST = '--outline-pane-min-width';
-  const PDF_LEAST = '--pdf-pane-min-width';
-  const FORM_LEAST = '--form-pane-min-width';
-  const SPLIT_GUTTER = '--split-gutter';
+  // The term a line is named by in its row: the name of its item.
+  const LINE_NAMED_BY = 'BT-153';
   /** What finds a dialog that is closed, among the elements around one in it. */
   const CLOSED_DIALOG = 'dialog:not([open])';
   /** What finds a dialog that is open: it has the keys to itself. */
@@ -1012,8 +917,56 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The heading of a section: the name of its group, with the number of its
   // occurrence where it repeats, counted as everywhere else.
+  //
+  // | Section                              | Heading                         |
+  // | ------------------------------------ | ------------------------------- |
+  // | the invoice                          | its name                        |
+  // | a group, once                        | the name of the group           |
+  // | an occurrence                        | the name with its number        |
+  // | the row of the lines (`gathered`)    | the name of the lines           |
+  // | a line with a name of its item       | its number and that name        |
+  // | a line without                       | its number, saying it has none  |
   function sectionTitle(section: FormSection): string {
-    return titleOf(section.step);
+    const step = section.step;
+    if (section.gathers === true) {
+      return i18n.t('draft.section.lines');
+    }
+    if (step?.index == null || !GATHERED_GROUPS.includes(step.groupIdentifier)) {
+      return titleOf(step);
+    }
+    const item = itemOf(section);
+    const number = occurrenceNumber(step.index);
+    return item === undefined
+      ? i18n.t('draft.section.lineUnnamed', { number })
+      : i18n.t('draft.section.line', { number, item });
+  }
+
+  // The name of the item of a line, as its row is named by it; none where
+  // it has none. It is looked for among all places of the draft, not those
+  // a filter leaves the row: the line keeps its name under any filter.
+  function itemOf(section: FormSection): string | undefined {
+    const [line] = section.path;
+    const item = draft?.slots.find(
+      (slot) =>
+        slot.term?.identifier === LINE_NAMED_BY &&
+        slot.entries[0]?.text.trim() &&
+        slot.path[0]?.group === line?.group &&
+        slot.path[0]?.index === line?.index &&
+        slot.path[0]?.id === line?.id,
+    );
+    return item === undefined ? undefined : shownText(item);
+  }
+
+  // The name a row is found by from its first letter, where its title begins
+  // with a number: the item of a line, else the name of its group.
+  function typedAsOf(section: FormSection): string | undefined {
+    if (section.step === undefined || section.gathers === true) {
+      return undefined;
+    }
+    return (
+      (GATHERED_GROUPS.includes(section.step.groupIdentifier) ? itemOf(section) : undefined) ??
+      i18n.groupName(section.step.groupIdentifier)
+    );
   }
 
   function titleOf(step: GroupStep | undefined): string {
@@ -1033,7 +986,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // A name with the identifier of the standard behind it.
   function identifiedName(name: string, identifier: string): string {
-    return i18n.t('draft.outline.field', { name, identifier });
+    return i18n.t('draft.field.identified', { name, identifier });
   }
 
   // What is added to: the section worked in last while the draft still has
@@ -1044,251 +997,200 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // one: a draft just read shows no frame, though the invoice is added to.
   const addsToKey = $derived(worksIn === undefined ? undefined : pathKey(addsTo));
 
-  // A section is open in the outline as it is in the form: opening or
-  // closing it in one does so in the other. A field with the focus stands in
-  // open sections, so its row is shown (`outlineAt`); the outline does not
-  // follow the form while that is only scrolled.
+  // What the form is searched for. The search opens the rows that hold a hit
+  // and closes the others while it lasts, and marks the hits; which fields
+  // there are is the filters' to say alone. What the user opened and closed
+  // stays as it was, and is seen again once the query is gone.
+  //
+  // | The query                          | Rows open                          |
+  // | ---------------------------------- | ---------------------------------- |
+  // | none                               | those the user left open           |
+  // | found in the name of a field       | the rows it stands in              |
+  // | found in its identifier            | the same                           |
+  // | found in the name of a section     | it and the rows it stands in       |
+  // | found nowhere                      | none                               |
+  //
+  // While a filter is in force and nothing is searched for, every row is
+  // open: what the filter leaves is what is looked for.
+  // What the user opens and closes while the rows are narrowed, by a search
+  // or a filter, holds until what narrows them changes, and is not kept.
+  let query = $state('');
+  const searched = $derived(query.trim() !== '');
+  const narrowed = $derived(searched || filtersInForce(acting) > 0);
+  const narrowing = $derived(JSON.stringify([draftId, query.trim(), acting]));
+  const turnedMeanwhile = new SvelteMap<string, boolean>();
+  let narrowedBy = untrack(() => narrowing);
+  $effect.pre(() => {
+    if (narrowing === narrowedBy) {
+      return;
+    }
+    narrowedBy = narrowing;
+    untrack(() => {
+      turnedMeanwhile.clear();
+    });
+  });
+
   function rowOpen(section: FormSection): boolean {
-    return sectionOpen(sectionKey(section));
+    const key = sectionKey(section);
+    if (!narrowed) {
+      return sectionOpen(key, ROWS_START_OPEN);
+    }
+    return turnedMeanwhile.get(key) ?? (searched ? hitsIn(section) > 0 : true);
   }
 
-  const outlineAt = $derived(fieldFocused === undefined ? undefined : fieldRowKey(fieldFocused));
-
-  // What the outline is searched for (OutlineHead.svelte). The search acts in
-  // the outline only: the form keeps showing what its filters leave.
-  let outlineQuery = $state('');
-  const outlineSearched = $derived(outlineQuery.trim() !== '');
-
-  // Whether a row matches the search: a section by its title, a field by the
-  // name of its term or by its identifier, as its hint shows both.
-  function outlineMatches(target: OutlineTarget): boolean {
-    if (target.kind === 'section') {
-      return findIn(sectionTitle(target.section), outlineQuery) !== undefined;
+  function setRowOpen(key: string, open: boolean): void {
+    if (narrowed) {
+      turnedMeanwhile.set(key, open);
+    } else {
+      setSectionOpen(key, open);
     }
+  }
+
+  // Opens or closes a row as the user does, by the pointer or by a key: the
+  // rows within it go with it, so that a group opened shows all it holds.
+  // Each of them still opens and closes by itself.
+  // The row of the lines (`gathered`) turns alone: opened, it shows the
+  // lines closed, not every field of every line.
+  function turnRow(key: string, open: boolean): void {
+    const row = everySection(sections ?? []).find((each) => sectionKey(each) === key);
+    const turned = row?.gathers === true ? [row] : everySection(row === undefined ? [] : [row]);
+    for (const section of turned) {
+      setRowOpen(sectionKey(section), open);
+    }
+  }
+
+  // Opens the form where it is folded: whatever leads into it, to a field,
+  // a section or what an undo changed, shows it first.
+  function showForm(): void {
+    dock?.open('main');
+  }
+
+  // Opens the rows at the end of a path and around it, to lead there: a
+  // folded form opens, a search gives way, as what is led to may be no hit
+  // of it, and the rows stay open after a filter. They are drawn with the
+  // next change.
+  function openAlong(path: readonly GroupStep[]): void {
+    showForm();
+    query = '';
+    for (const key of sectionsAlong(path).map(keyAt)) {
+      setSectionOpen(key, true);
+      if (narrowed) {
+        turnedMeanwhile.set(key, true);
+      }
+    }
+  }
+  // Whether the field of the search is there: its button and its key bring
+  // it, its button takes it away with the query.
+  let searching = $state(false);
+  let searchField = $state<{ focus: () => void } | null>();
+  const searchHint = $derived({
+    text: i18n.t('draft.search.label'),
+    keys: keysOf(FORM_ACTIONS.search, say, MAC_OS),
+  });
+
+  async function openSearch(): Promise<void> {
+    showForm();
+    searching = true;
+    await tick();
+    searchField?.focus();
+  }
+
+  async function toggleSearch(): Promise<void> {
+    if (searching) {
+      searching = false;
+      query = '';
+      return;
+    }
+    await openSearch();
+  }
+
+  // How much is open, beside the title of the form: the fields with a
+  // problem, and what concerns a group, as one that is missing whole.
+  // Pressed, it shows those fields alone, as the filter for problems does.
+  const openCount = $derived.by(() => {
+    const fields = (draft?.slots ?? []).filter(filterContext.hasProblem).length;
+    const count = fields + (draft?.groupProblems.length ?? 0);
+    return {
+      text: i18n.t(count === 0 ? 'draft.form.complete' : 'draft.form.open', { count }),
+      hint: i18n.t('draft.filter.problemsHint'),
+      open: count > 0,
+      usable: fields > 0,
+      pressed: filter.problems,
+      onclick: () => {
+        chooseFilter('problems');
+      },
+    };
+  });
+
+  function isHit(slot: DraftSlot): boolean {
     return (
-      findIn(nameOf(target.slot), outlineQuery) !== undefined ||
-      findIn(identifierOf(target.slot), outlineQuery) !== undefined
+      findIn(nameOf(slot), query) !== undefined || findIn(identifierOf(slot), query) !== undefined
     );
   }
 
-  // Whether a section shown is open.
-  const anySectionOpen = $derived(
-    everySection(sections ?? []).some((section) => sectionOpen(sectionKey(section))),
+  /** How many fields and sections of a section, itself among them, the query names. */
+  function hitsIn(section: FormSection): number {
+    const own = findIn(sectionTitle(section), query) === undefined ? 0 : 1;
+    return (
+      own +
+      section.slots.filter(isHit).length +
+      section.sections.reduce((sum, inner) => sum + hitsIn(inner), 0)
+    );
+  }
+
+  const hits = $derived(
+    searched ? (sections ?? []).reduce((sum, section) => sum + hitsIn(section), 0) : undefined,
   );
 
-  /** Opens or closes every section, in the outline and the form alike. */
+  // Whether a row is open that is seen: one within a closed row is not.
+  const anyRowOpen = $derived((sections ?? []).some(rowOpen));
+
+  /** Opens or closes every section of the form. */
   function setEverySectionOpen(open: boolean): void {
     for (const section of everySection(sections ?? [])) {
-      setSectionOpen(sectionKey(section), open);
+      setRowOpen(sectionKey(section), open);
     }
   }
 
-  // The tree of the outline while it is shown, to give it the focus.
-  // None while it is not drawn: a tree taken down leaves null behind.
-  let outlineView = $state<{
-    focus: (key?: string) => boolean;
-    keyWithFocus: () => string | undefined;
-  } | null>();
-  // The column of the outline while it is drawn, to tell whether it holds
-  // the focus.
-  let outlineNav = $state<HTMLElement | null>();
-  // The splitter of the outline while it is drawn, which stands beside it.
-  let outlineSplit = $state<{ hasFocus: () => boolean; focus: () => void } | null>();
-
-  // The outline keeps or gives away the focus before it is taken from the
-  // page, whatever takes it: the window too narrow, its switch or the
-  // settings, or its moving to the other side, where it is drawn anew with
-  // its splitter. Once it is gone, the focus would be on nothing.
-  //
-  // | The outline, the focus in it        | The focus                       |
-  // | ----------------------------------- | ------------------------------- |
-  // | goes, the focus on a row, in its    | to the part of the window that  |
-  // | menu or on its splitter             | takes it when a control goes    |
-  // | moves to the other side, the focus  | on the same row drawn anew      |
-  // | on a row                            |                                 |
-  // | moves, the focus in its menu        | on the row the keys are on      |
-  // | moves, the focus on its splitter    | on the splitter drawn anew      |
-  // | goes or moves, the focus elsewhere  | stays                           |
-  // | moves, the focus gone elsewhere     | stays                           |
-  // | meanwhile                           |                                 |
-  let outlineRefocus: { readonly row: string | undefined; readonly splitter: boolean } | undefined;
-
+  // The PDF giving way with the focus in it leaves the focus to the part of
+  // the window around it; its frame is forgotten, as where the PDF is hidden
+  // (`togglePdf`).
   $effect.pre(() => {
-    const now = { shown: outlineShown, right: outlineRight };
+    const gone = !pdfSeen;
     untrack(() => {
-      const onSplitter = outlineSplit?.hasFocus() === true;
-      if (!onSplitter && outlineNav?.contains(document.activeElement) !== true) {
-        return;
-      }
-      if (now.shown) {
-        outlineRefocus = { row: outlineView?.keyWithFocus(), splitter: onSplitter };
-      } else {
+      if (gone && pdfPane?.contains(document.activeElement) === true) {
+        focusedKey = undefined;
         focusWindowPart(formPane);
       }
     });
   });
 
-  $effect(() => {
-    const moved = { shown: outlineShown, right: outlineRight };
-    untrack(() => {
-      const refocus = outlineRefocus;
-      outlineRefocus = undefined;
-      if (refocus === undefined || !moved.shown) {
-        return;
-      }
-      // The tree and the splitter drawn anew are bound to their places once
-      // the turn is done.
-      void tick().then(() => {
-        const active = document.activeElement;
-        if (active !== null && active !== document.body) {
-          return;
-        }
-        if (refocus.splitter) {
-          outlineSplit?.focus();
-        } else if (outlineView?.focus(refocus.row) !== true) {
-          focusWindowPart(formPane);
-        }
-      });
+  // What the menu of a row offers (`rowEntries`), and what its entries do:
+  // what is added to a section goes there, and it is worked in from then on;
+  // deleting asks first. The row names the section, so what adding offers
+  // stands under the name of what its entries do.
+  function entriesOf(section: FormSection): MenuEntry<RowChoice>[] {
+    return rowEntries(section, {
+      additions: (at: FormSection) =>
+        at.gathers === true
+          ? linesAdditions(at, i18n.t(RIBBON_MENUS.add.button.label))
+          : additionsAt(at.path, i18n.t(RIBBON_MENUS.add.button.label)),
+      discardable: canDiscard,
+      discard: i18n.t('draft.row.discard'),
     });
-  });
-
-  // The rows of the outline as the tree draws them.
-  //
-  // | Row                                      | Shown                              |
-  // | ---------------------------------------- | ---------------------------------- |
-  // | a section                                | its heading as in the form         |
-  // | a section with problems in it            | their count at its end, as its     |
-  // |                                          | heading counts them                |
-  // | the section worked in                    | the bar at its side                |
-  // | a section that one stands in             | the fainter bar                    |
-  // | a field                                  | the name of its term; the name     |
-  // |                                          | with the identifier as its hint    |
-  // | a field of a place without a term        | its number, also as its hint       |
-  // | a field with a problem                   | a mark at its end                  |
-  const outlineTree: TreeRow<OutlineTarget>[] = $derived(
-    (outlineSearched
-      ? searchedRows(sections ?? [], outlineMatches)
-      : outlineRows(sections ?? [], rowOpen)
-    ).map((row): TreeRow<OutlineTarget> => {
-      const { target } = row;
-      const shape = {
-        id: target,
-        key: row.key,
-        depth: row.depth,
-        expandable: row.expandable,
-        open: row.open,
-      };
-      if (target.kind === 'field') {
-        const name = nameOf(target.slot);
-        return {
-          ...shape,
-          label: name,
-          // A place without a term is named by its number alone.
-          hint: target.slot.term === null ? name : identifiedName(name, identifierOf(target.slot)),
-          found: outlineSearched ? findIn(name, outlineQuery) : undefined,
-          aside: filterContext.hasProblem(target.slot) ? PROBLEM_MARK : undefined,
-          asideSaid: i18n.t('draft.outline.problem'),
-          warns: true,
-        };
-      }
-      const { section } = target;
-      const title = sectionTitle(section);
-      return {
-        ...shape,
-        label: title,
-        // Where its number stands before its name, a letter still finds it.
-        typedAs: section.step === undefined ? title : i18n.groupName(section.step.groupIdentifier),
-        hint: title,
-        found: outlineSearched ? findIn(title, outlineQuery) : undefined,
-        aside: section.problems > 0 ? String(section.problems) : undefined,
-        asideSaid: i18n.t('draft.section.problems', { count: section.problems }),
-        warns: true,
-        mark:
-          addsToKey === undefined
-            ? undefined
-            : section.key === addsToKey
-              ? 'here'
-              : standsWithin(addsToKey, section.key)
-                ? 'branch'
-                : undefined,
-      };
-    }),
-  );
-
-  // What choosing a row of the outline does.
-  //
-  // | Row         | Done                                                        |
-  // | ----------- | ----------------------------------------------------------- |
-  // | a field     | shown in the form with the focus in it (`reveal`)           |
-  // | a section   | worked in from then on, so that adding goes to it and it is |
-  // |             | framed; opened in the form with the sections it stands in,  |
-  // |             | its heading focused and so scrolled into view               |
-  async function chooseInOutline(target: OutlineTarget): Promise<void> {
-    if (target.kind === 'field') {
-      await reveal(keyOf(target.slot));
-      return;
-    }
-    const { section } = target;
-    worksIn = section.path;
-    openSections(sectionsAlong(section.path).map(keyAt));
-    await tick();
-    focusSection(formPane, keyAt(section.key));
   }
 
-  // The menu of a row of the outline (`outlineEntries`), and what its
-  // entries do: what is added to a section goes there, and it is worked in
-  // from then on, as where "Add" was chosen in it; deleting asks first, as
-  // the buttons in the form do. The row names the section, so what adding
-  // offers stands under the name of what its entries do. The keys of the
-  // rows count occurrences by their place, and an occurrence exchanged for
-  // another at the same place looks like a changed value; so every change
-  // of the draft may make a key name another row, and an open menu closes
-  // with it, also where the answer to a change made before it opened comes
-  // late: closing it then is meant. It stays open while the outline is
-  // drawn anew for anything else, as while the PDF scrolls or a check
-  // finishes.
-  const outlineRevision = $derived(
-    draft === undefined ? undefined : JSON.stringify([draft.id, draft.revision]),
-  );
-  const outlineMenu = $derived({
-    revision: outlineRevision,
-    label: (row: TreeRow<OutlineTarget>) => i18n.t('draft.outline.actions', { name: row.label }),
-    entries: (target: OutlineTarget) =>
-      outlineEntries(target, {
-        additions: (section: FormSection) =>
-          additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label)),
-        discardable: canDiscard,
-        names: {
-          discard: i18n.t('draft.outline.discard'),
-          remove: i18n.t('draft.outline.remove'),
-          restore: i18n.t('draft.outline.restore'),
-          noActions: i18n.t('draft.outline.noActions'),
-          nothing: i18n.t('app.addEmptyHint'),
-        },
-      }),
-    onchoose: (target: OutlineTarget, choice: OutlineChoice) => {
-      void chooseInOutlineMenu(target, choice);
-    },
-  });
-
-  async function chooseInOutlineMenu(target: OutlineTarget, choice: OutlineChoice): Promise<void> {
+  function chooseInRow(section: FormSection, choice: RowChoice): void {
     switch (choice.kind) {
       case 'add':
-        worksIn = target.section.path;
-        await add(choice.places);
+        // The row of the lines is no place to add to, as on entering it.
+        if (section.gathers !== true) {
+          worksIn = section.path;
+        }
+        void add(choice.places);
         return;
       case 'discard':
-        askToDiscard(target.section, sectionTitle(target.section), true);
-        return;
-      case 'remove':
-        if (target.kind === 'field') {
-          askToRemove(target.slot, true);
-        }
-        return;
-      case 'restore':
-        if (target.kind === 'field') {
-          await changeAt(target.slot, restoreDraftValue);
-        }
+        askToDiscard(section, titleOf(section.step));
     }
   }
 
@@ -1300,14 +1202,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   );
 
   // What adding offers in the group at the end of a path, the invoice itself
-  // for none: the menu at the heading of its section, the menu of a row of
-  // the outline for its section. It stands under the heading given, as the
-  // group is named already, by its heading or its row.
+  // for none: the menu of the row of its section. It stands under the heading
+  // given, as the group is named already, by its row.
   function additionsAt(path: readonly GroupStep[], heading: string): MenuEntry<Addition>[] {
     if (addable === undefined) {
       return [];
     }
     return additionEntries(addable.offerAt(path), heading, additionNames);
+  }
+
+  // What the row of the lines offers: a further line, as the invoice offers
+  // it, and nothing else of the invoice.
+  function linesAdditions(row: FormSection, heading: string): MenuEntry<Addition>[] {
+    if (addable === undefined || row.step === undefined) {
+      return [];
+    }
+    const identifier = row.step.groupIdentifier;
+    const offer = addable.offerAt([]);
+    return additionEntries(
+      {
+        terms: [],
+        groups: offer.groups.filter((group) => group.identifier === identifier),
+        further: offer.further.filter((group) => group.identifier === identifier),
+      },
+      heading,
+      additionNames,
+    );
   }
 
   // How the menus that add name what they offer, in the language shown.
@@ -1363,64 +1283,53 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // Whether a section is a group the core says can be discarded whole.
   function canDiscard(section: FormSection): boolean {
+    // The row of the lines is no occurrence: each line goes by its own row.
+    if (section.gathers === true) {
+      return false;
+    }
     const group = groupPlaceOf(section);
     return group !== undefined && discardable.has(groupKey(group));
   }
 
   // What is asked before something is deleted from the draft, a field or an
   // occurrence: the draft it stands in, what is said about it, the values
-  // that go, the change that deletes it, and whether it was asked from the
-  // outline.
+  // that go, and the change that deletes it.
   let asked = $state<Question>();
 
-  // The menu at the heading of a section that adds to it: it offers what
-  // "Add" offers there, under the name of what its entries do, and is
-  // drawn only where something can be added, so that it is seen at once
-  // where something can. What is chosen is added as "Add" adds it, and the
-  // section is worked in from then on.
+  // The menu of the row of a section: what can be added there, as "Add"
+  // offers it, and deleting it. Only a row with something to do has the
+  // button, so that it is seen at once which those are.
   //
-  // | Section                                  | Menu at its heading       |
-  // | ---------------------------------------- | ------------------------- |
-  // | offers a field or a group                | offers them               |
-  // | offers nothing                           | none                      |
-  function addOf(section: FormSection): ComponentProps<typeof Section<Addition>>['add'] {
-    const entries = additionsAt(section.path, i18n.t(RIBBON_MENUS.add.button.label));
-    if (entries.length === 0) {
-      return undefined;
-    }
-    const title = sectionTitle(section);
-    return {
-      label: i18n.t('draft.addTo.label', { section: title }),
-      hint: i18n.t('draft.addTo.hint', { section: title }),
-      entries,
-      onchoose: (places: Addition) => {
-        worksIn = section.path;
-        void add(places);
-      },
-    };
+  // | Section                                      | Its menu offers            |
+  // | -------------------------------------------- | -------------------------- |
+  // | something can be added, it cannot go         | what can be added          |
+  // | an occurrence that can go (`canDiscard`)     | deleting it, after a line  |
+  // |                                              | below what can be added    |
+  // | nothing can be added, it cannot go, as the   | no menu                    |
+  // | only line                                    |                            |
+  function menuOf(section: FormSection): ComponentProps<typeof RowSection<RowChoice>>['menu'] {
+    return itemsOf(entriesOf(section)).length === 0
+      ? undefined
+      : {
+          label: i18n.t('draft.row.actions', { name: sectionTitle(section) }),
+          entries: () => entriesOf(section),
+          onchoose: (choice: RowChoice) => {
+            chooseInRow(section, choice);
+          },
+        };
   }
-  // The button at the heading of a section that deletes it: only an
-  // occurrence the core says can go has one, so that it is seen at once
-  // which can, and what the button deletes is the section it stands at.
-  //
-  // | Section                                        | Button at its heading |
-  // | ---------------------------------------------- | --------------------- |
-  // | the invoice, or a group that stands once       | none                  |
-  // | an occurrence that is not the last of its group | none                 |
-  // | an occurrence something was read in            | none                  |
-  // | the last occurrence, nothing read in it        | deletes it, asking first |
-  function discardOf(section: FormSection): ComponentProps<typeof Section>['discard'] {
-    if (!canDiscard(section)) {
-      return undefined;
+
+  // Delete on the row of a section asks to delete it, where it can go.
+  function discardByKey(key: string): void {
+    const section = everySection(sections ?? []).find((each) => sectionKey(each) === key);
+    if (section !== undefined && canDiscard(section)) {
+      askToDiscard(section, titleOf(section.step));
     }
-    const title = sectionTitle(section);
-    return {
-      label: i18n.t('draft.discard.label', { section: title }),
-      hint: i18n.t('draft.discard.hint', { section: title }),
-      onclick: () => {
-        askToDiscard(section, title);
-      },
-    };
+  }
+
+  // A value as its closed row says it: as its field shows it.
+  function shownText(slot: DraftSlot): string {
+    return formOf(slot).show(slot.entries[0]?.text ?? '');
   }
 
   // The identifier of the term of a place as the standard writes it.
@@ -1459,8 +1368,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | fields with values, also in groups in it | each value, the name of a        |
   // |                                          | demanded one marked              |
   // | values read from the PDF, also one       | that these are kept, and where   |
-  // | replaced or emptied since                | they are found                   |
-  function askToDiscard(section: FormSection, title: string, inOutline = false): void {
+  // | replaced or emptied since                | they are found; of an occurrence |
+  // |                                          | also that they come back as the  |
+  // |                                          | last one                         |
+  // | all that an occurrence around it holds   | that this one goes with it       |
+  function askToDiscard(section: FormSection, title: string): void {
     const group = groupPlaceOf(section);
     if (draft === undefined || group === undefined) {
       return;
@@ -1478,23 +1390,56 @@ SPDX-License-Identifier: GPL-3.0-or-later
       draft: sentFor,
       title: i18n.t('draft.discard.title', { section: title }),
       notes: [
-        ...(inside.some((slot) => slot.settable && keepsRead(slot))
-          ? ['draft.discard.kept' as const]
-          : []),
-        facts.length === 0 ? ('draft.discard.empty' as const) : ('draft.discard.text' as const),
-      ].map((key) => ({ text: i18n.t(key), warns: false })),
+        ...emptiedNotes(section.path.slice(0, -1), inside),
+        ...[
+          ...(inside.some((slot) => slot.settable && keepsRead(slot))
+            ? [
+                section.path.some((step) => step.index !== null)
+                  ? ('draft.discard.keptLast' as const)
+                  : ('draft.discard.kept' as const),
+              ]
+            : []),
+          facts.length === 0 ? ('draft.discard.empty' as const) : ('draft.discard.text' as const),
+        ].map((key) => ({ text: i18n.t(key), warns: false })),
+      ],
       facts,
       key: WHOLE_DRAFT,
+      row: sectionKey(section),
       send: () => discardDraftGroup(sentFor, group),
-      inOutline,
     };
+  }
+
+  // Says which occurrence goes as well once the places given are deleted, as it
+  // holds nothing else: the outermost on the way.
+  //
+  // | Deleted                                  | Said                             |
+  // | ---------------------------------------- | -------------------------------- |
+  // | the allowance of a line with other       | nothing                          |
+  // | fields                                   |                                  |
+  // | all a line holds, a field or a group     | that the line goes               |
+  // | all an allowance holds, its line has     | that the allowance goes          |
+  // | other fields                             |                                  |
+  function emptiedNotes(path: readonly GroupStep[], gone: readonly DraftSlot[]): Question['notes'] {
+    const left = (draft?.slots ?? []).filter(
+      (slot) => (slot.entries.length > 0 || slot.added) && !gone.includes(slot),
+    );
+    const emptied = path.findIndex((step, at) => {
+      const key = pathKey(path.slice(0, at + 1));
+      return (
+        step.index !== null && !left.some((slot) => pathKey(slot.path.slice(0, at + 1)) === key)
+      );
+    });
+    const section = path[emptied];
+    return section === undefined
+      ? []
+      : [{ text: i18n.t('draft.discard.around', { section: titleOf(section) }), warns: true }];
   }
 
   // Asks whether a field is to be deleted, and says what that means
   // (`removalNotes`), with its values. The button deletes the field, every
   // time and nothing less: the text of a value is emptied in the field
   // itself.
-  function askToRemove(slot: DraftSlot, inOutline = false): void {
+  function askToRemove(slot: DraftSlot): void {
     if (draft === undefined) {
       return;
     }
@@ -1504,15 +1449,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     asked = {
       draft: sentFor,
       title: i18n.t('draft.remove.title', { term: name }),
-      notes: removalNotes(slot, demanded(slot)).map((note) => ({
-        text: i18n.t(note.key, { profile }),
-        warns: note.warns,
-      })),
+      notes: [
+        ...emptiedNotes(slot.path, [slot]),
+        ...removalNotes(slot, demanded(slot)).map((note) => ({
+          text: i18n.t(note.key, { profile }),
+          warns: note.warns,
+        })),
+      ],
       facts: slot.entries.length === 0 ? [] : [factOf(slot, name)],
       key: keyOf(slot),
       send: () =>
         removeDraftValue({ draft: sentFor, term: slot.number, within: occurrencesOf(slot) }),
-      inOutline,
     };
   }
 
@@ -1526,17 +1473,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | question that is closed                     |                                |
   // | nowhere, a field was deleted                | the field now at its place, or |
   // |                                             | the one before the end         |
-  // | nowhere, no field is left or an occurrence  | the part of the window that    |
-  // | was deleted                                 | takes it then                  |
-  // | nowhere, asked from the outline while it is | the row of the outline now at  |
-  // | shown with a row left                       | the place of the one that went |
-  // | nowhere, asked from the outline, which went | as asked from the form         |
-  // | or has no row left                          |                                |
+  // | nowhere, an occurrence was deleted          | the row now at its place, or   |
+  // |                                             | the last one                   |
+  // | nowhere, no field or row is left            | the part of the window that    |
+  // |                                             | takes it then                  |
   async function deleteAsked(confirmed: Question): Promise<void> {
     if (shown?.draft.id !== confirmed.draft) {
       return;
     }
     const place = fieldPosition(formPane, confirmed.key);
+    const row = confirmed.row === undefined ? -1 : rowPosition(formPane, confirmed.row);
     await change(confirmed.key, confirmed.send);
     await tick();
     const active = document.activeElement;
@@ -1548,10 +1494,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!nowhere) {
       return;
     }
-    if (confirmed.inOutline && outlineView?.focus() === true) {
-      return;
-    }
-    if (!focusFieldAt(formPane, place)) {
+    if (!focusRowAt(formPane, row) && !focusFieldAt(formPane, place)) {
       focusWindowPart(formPane);
     }
   }
@@ -1565,13 +1508,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | a term of the invoice itself              | the section of the invoice opened |
   // | stands in groups                          | each group on the way opened, not |
   // |                                           | the invoice beside them           |
+  // | in a row a search keeps closed            | the search emptied, then as above |
   // | no field of the draft                     | nothing: false                    |
   async function reveal(key: string): Promise<boolean> {
     const path = draft?.slots.find((slot) => keyOf(slot) === key)?.path;
     if (path === undefined) {
       return false;
     }
-    openSections(sectionsAlong(path).map(keyAt));
+    openAlong(path);
     await tick();
     return focusMarkedField(formPane, key);
   }
@@ -1593,14 +1537,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       await showField(key);
       return;
     }
-    await change(key, (draftId) =>
-      addDraftPlaces(
+    let added: PlaceAt | null | undefined;
+    await change(key, async (draftId) => {
+      const outcome = await addDraftPlaces(
         draftId,
         places.map((place) => ({ number: place.term, within: [...place.within] })),
-      ),
-    );
+      );
+      // Where it stands only the core knows: a new occurrence has an
+      // identifier from then on, and one deleted meanwhile moved it up.
+      const newest = outcome.kind === 'changed' ? outcome.draft.undo[0] : undefined;
+      added = newest?.kind === 'added' ? newest.place : undefined;
+      return outcome;
+    });
     if (shown?.draft.id === addedTo) {
-      await reveal(key);
+      await reveal(added?.number === first.term ? placeKey(added.number, added.within) : key);
     }
   }
 
@@ -1678,6 +1628,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const { step, places } = moved;
+    showForm();
     forgetTyping(places.map((place) => placeKey(place.number, place.within)));
     const position =
       step.place === null
@@ -1778,7 +1729,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // of the draft, opened from a mark beside its heading and named with the
   // number of its occurrence, as the heading is; none where it is neither
   // described nor demands anything.
-  function groupHelpOf(section: FormSection): ComponentProps<typeof Section>['help'] {
+  function groupHelpOf(section: FormSection): ComponentProps<typeof RowSection>['help'] {
     if (section.step === undefined) {
       return undefined;
     }
@@ -1794,15 +1745,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           identifier,
           paragraphs,
         };
-  }
-
-  // What a section holds, said beside its heading: its values and problems.
-  function sectionAside(section: FormSection): string {
-    const parts = [i18n.t('draft.section.values', { count: section.values })];
-    if (section.problems > 0) {
-      parts.push(i18n.t('draft.section.problems', { count: section.problems }));
-    }
-    return joinParts(parts);
   }
 
   $effect.pre(() => {
@@ -1905,7 +1847,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | none of those                             | the invoice itself           |
   function sectionOfProblem(problem: GroupProblem): FormSection | undefined {
     const all = everySection(formSections(draft?.slots ?? []));
-    const named = problem.within.map((place) => place.occurrence);
+    const named = problem.within.map(({ occurrence: { group, index } }) => ({ group, index }));
     const occurrences = (section: FormSection) =>
       section.path.flatMap((step) =>
         step.index === null ? [] : [{ group: step.group, index: step.index }],
@@ -1939,7 +1881,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // heading the focus. Returns whether it is drawn: a filter may hide it.
   async function showSection(section: FormSection): Promise<boolean> {
     worksIn = section.path;
-    openSections(sectionsAlong(section.path).map(keyAt));
+    openAlong(section.path);
     await tick();
     return focusSection(formPane, keyAt(section.key));
   }
@@ -2169,6 +2111,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     pdfShown = !pdfShown;
+    // Shown again, it stands open, also where it was folded as it went: once
+    // the dock has it beside the form, which minds the room (Dock.svelte).
+    if (pdfShown) {
+      void tick().then(() => {
+        dock?.open('aside');
+      });
+    }
     // A view hidden with the focus in it reports no leaving: its frame is
     // forgotten, so that showing it again does not scroll to it.
     if (!pdfShown && !placeFocused) {
@@ -2364,12 +2313,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The keys that open the help of a field, as its mark names them.
-  const helpHint = $derived(
-    i18n.t('action.hintWithKeys', {
-      hint: i18n.t('field.help.hint'),
-      keys: keysOf(fieldActions(MAC_OS).help, say, MAC_OS) ?? '',
-    }),
-  );
+  const helpHint = $derived({
+    text: i18n.t('field.help.hint'),
+    keys: keysOf(fieldActions(MAC_OS).help, say, MAC_OS),
+  });
 
   // The codes a place takes, each with its name in the language of the
   // interface, where its term takes codes of a list the interface names;
@@ -2573,6 +2520,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
     });
   });
 
+  // The keys of the fields shown, in the order of the form, those in closed
+  // rows as well: the next field is found among them.
+  function fieldsInOrder(): string[] {
+    return (sections ?? []).flatMap(placesOf).map(keyOf);
+  }
+
+  // Opens the rows a field stands in, where it can take the focus, and draws
+  // it at once. A search stays: the user goes on typing and leads nowhere.
+  function drawField(key: string): void {
+    const slot = shownSlots.find((each) => keyOf(each) === key);
+    if (slot?.settable !== true) {
+      return;
+    }
+    for (const around of sectionsAlong(slot.path).map(keyAt)) {
+      setRowOpen(around, true);
+    }
+    flushSync();
+  }
+
   // Takes back what the field said of a text the user gave up: Escape, or
   // the old value typed again.
   function forgetRefusal(slot: DraftSlot): void {
@@ -2674,10 +2640,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       disabled={!slot.settable}
       required={slot.requirement === 'required'}
       problem={valueTone(slot)}
+      refused={shown?.problems.has(keyOf(slot)) === true}
       oncommit={(text: string) => commitValue(slot, text)}
       taken={i18n.t('draft.field.taken')}
       nextField={settings.shown.enterKey === 'moveOn'
-        ? () => nextFieldOf(formPane, keyOf(slot))
+        ? () => nextFieldOf(formPane, fieldsInOrder(), keyOf(slot), drawField)
         : undefined}
     />
   {/key}
@@ -2720,12 +2687,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 {/snippet}
 {#snippet readValues(slot: DraftSlot)}
-  <!-- The values read keep their order; the same value may be read twice. -->
+  <!-- The values read keep their order; the same value may be read twice.
+       Each is a line of the height a field keeps free below it. -->
   {#each candidatesOf(slot) as candidate, index (index)}
     <div class="draft__candidate">
-      <span>{candidateText(slot, candidate)}</span>
+      <Note tone="text" inline>{candidateText(slot, candidate)}</Note>
       {#if takeOverOf(slot, candidate) !== 'none'}
         <Button
+          size="small"
           icon={Check}
           disabled={!slot.settable || takeOverOf(slot, candidate) === 'taken'}
           hint={i18n.t('draft.hint.takeOver')}
@@ -2745,6 +2714,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <Field
     name={slot.term === null ? String(slot.number) : i18n.termName(slot.term.identifier)}
     identifier={slot.term === null ? String(slot.number) : slot.term.identifier}
+    found={findIn(nameOf(slot), query)}
     mark={keyOf(slot)}
     meta={metaOf(slot)}
     origin={originShownAt(slot) ? valueOriginOf(slot) : undefined}
@@ -2764,31 +2734,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
     {@render readValues(slot)}
   </Field>
 {/snippet}
-{#snippet sectionOf(section: FormSection)}
-  <!-- The places keep the order the core gave them. -->
-  {#each section.slots as slot (keyOf(slot))}
-    {@render fieldOf(slot)}
-  {/each}
-  {#each section.sections as inner (sectionKey(inner))}
-    <Section
-      key={sectionKey(inner)}
-      level={SECTION_LEVEL + inner.depth - 1}
-      title={sectionTitle(inner)}
-      aside={sectionAside(inner)}
-      help={groupHelpOf(inner)}
-      keepsHelpPlace
-      current={inner.key === addsToKey}
-      add={addOf(inner)}
-      keepsAddPlace
-      discard={discardOf(inner)}
-      keepsDiscardPlace
-      onenter={() => {
-        worksIn = inner.path;
-      }}
-    >
-      {@render sectionOf(inner)}
-    </Section>
-  {/each}
+{#snippet rowOf(section: FormSection, depth: number)}
+  {@const brief = briefOf(section, filterContext.hasProblem)}
+  {@const count = brief.missing.length}
+  {@const wrong = brief.wrong.length}
+  <RowSection
+    key={sectionKey(section)}
+    level={SECTION_LEVEL + depth}
+    {depth}
+    title={sectionTitle(section)}
+    icon={iconOf(section)}
+    typedAs={typedAsOf(section)}
+    values={brief.values.map(({ slots, joinedBy }) => slots.map(shownText).join(joinedBy))}
+    missing={brief.missing.slice(0, MISSING_NAMED).map(nameOf)}
+    lacking={count}
+    lackingSaid={i18n.t(count === 1 ? 'draft.row.missingOne' : 'draft.row.missing', { count })}
+    missingSaid={(name: string) => i18n.t('draft.row.missingNamed', { name })}
+    {wrong}
+    wrongSaid={i18n.t(wrong === 1 ? 'app.problemsWrongOne' : 'app.problemsWrong', { count: wrong })}
+    help={groupHelpOf(section)}
+    current={section.key === addsToKey}
+    open={rowOpen(section)}
+    ontoggle={(open: boolean) => {
+      turnRow(sectionKey(section), open);
+    }}
+    found={findIn(sectionTitle(section), query)}
+    menu={menuOf(section)}
+    onenter={() => {
+      // The row of the lines is no place to add to: the line entered is.
+      if (section.gathers !== true) {
+        worksIn = section.path;
+      }
+    }}
+  >
+    <!-- The places and the rows within keep the order the core gave the
+         places: a row stands where its first place came. -->
+    {#each section.parts as part (part.kind === 'slot' ? keyOf(part.slot) : sectionKey(part.section))}
+      {#if part.kind === 'slot'}
+        {@render fieldOf(part.slot)}
+      {:else}
+        {@render rowOf(part.section, depth + 1)}
+      {/if}
+    {/each}
+  </RowSection>
 {/snippet}
 {#snippet placeActions(slot: DraftSlot)}
   <!-- A button shows only where it does something, and takes no place where
@@ -2849,12 +2837,54 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {/if}
 
   {#if draft !== undefined}
-    {#snippet pdfColumn()}
-      <div class="draft__pdf" bind:this={pdfPane} onfocusout={leavePdf}>
+    <!-- The menu that moves a pane to another edge, and what folds it, at
+         the end of its title row, as the model sets them. -->
+    {#snippet dockTools(dock: DockedPane)}
+      <Menu
+        label={i18n.t('draft.dock.place')}
+        hint={i18n.t('draft.dock.place')}
+        icon={Ellipsis}
+        compact
+        entries={DOCK_EDGES.map((edge) => ({
+          kind: 'item' as const,
+          id: edge,
+          label: i18n.t(PLACE_LABEL[edge]),
+          // The edge it stands at is no move; choosing another moves it and
+          // closes the menu, as the model moves a panel to the other side.
+          disabled: edge === dock.edge,
+        }))}
+        onchoose={(edge: DockEdge) => {
+          dock.moveTo(edge);
+        }}
+      />
+      <Button
+        icon={FOLD_ICON}
+        label={i18n.t('draft.dock.fold')}
+        hint={i18n.t('draft.dock.fold')}
+        onclick={dock.fold}
+      />
+    {/snippet}
+    {#snippet pdfHead(dock: DockedPane, viewTools?: Snippet)}
+      <PaneHead
+        title={i18n.t('draft.pdf.title')}
+        grab={dock.movable ? dock.grab : undefined}
+        dragging={dock.dragging}
+        middle={viewTools}
+      >
+        {#snippet tools()}
+          {#if dock.movable}{@render dockTools(dock)}{/if}
+        {/snippet}
+      </PaneHead>
+    {/snippet}
+    {#snippet pdfColumn(dock: DockedPane)}
+      <div class="draft__pdf pane" bind:this={pdfPane} onfocusout={leavePdf}>
         <!-- A new draft gets a view of its own: nothing of the pages of the
              draft before is kept. -->
         {#if !draft.pagesDrawable}
-          <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+          {@render pdfHead(dock)}
+          <div class="draft__undrawable">
+            <Note tone="warning">{i18n.t('draft.pdf.undrawable')}</Note>
+          </div>
         {:else}
           {#key draftId}
             <PdfView
@@ -2868,67 +2898,107 @@ SPDX-License-Identifier: GPL-3.0-or-later
               onpage={(page: number) => {
                 visiblePage = page;
               }}
-            />
+              stood={pdfStood?.draft === draftId ? pdfStood.stand : undefined}
+              onstand={(stand: ViewStand) => {
+                pdfStood = { draft: draftId, stand };
+              }}
+            >
+              {#snippet head(viewTools: Snippet)}
+                {@render pdfHead(dock, viewTools)}
+              {/snippet}
+            </PdfView>
           {/key}
         {/if}
       </div>
     {/snippet}
-    {#snippet sectionTools()}
-      <SectionTools
-        anyShown={(sections ?? []).length > 0}
-        anyOpen={anySectionOpen}
-        onfold={setEverySectionOpen}
-        problems={filter.problems}
-        onproblems={() => {
-          chooseFilter('problems');
-        }}
-      />
-    {/snippet}
-    {#snippet formColumn()}
-      <!-- The row above the fields stays while they scroll: what opens and
-           closes their sections, then what narrows them, the filter for
-           problems by itself as the one used most, then what the filters
-           leave. The first two stand above the outline as well, and here
-           for while it is hidden. -->
-      <div class="draft__form-column">
-        {#if draft.slots.length > 0}
-          <div class="draft__filters">
-            <div class="draft__tools">
-              {@render sectionTools()}
+    {#snippet formColumn(dock: DockedPane)}
+      <!-- The title row stays while the fields scroll: how many fields are
+           open, which shows them alone when pressed, the search, the other
+           filters, what opens and closes all rows, and what moves and folds
+           the pane. -->
+      <div class="draft__form-column pane">
+        <PaneHead
+          title={i18n.t('draft.form.title')}
+          count={draft.slots.length > 0 ? openCount : undefined}
+          grab={dock.movable ? dock.grab : undefined}
+          dragging={dock.dragging}
+        >
+          {#snippet tools()}
+            {#if draft.slots.length > 0}
+              <Button
+                icon={Search}
+                label={i18n.t('draft.search.label')}
+                hint={searchHint}
+                pressed={searching}
+                onclick={() => {
+                  void toggleSearch();
+                }}
+              />
+              <Button
+                icon={anyRowOpen ? ListChevronsDownUp : ListChevronsUpDown}
+                label={i18n.t(anyRowOpen ? 'draft.sections.closeAll' : 'draft.sections.openAll')}
+                hint={i18n.t(anyRowOpen ? 'draft.sections.closeAll' : 'draft.sections.openAll')}
+                onclick={() => {
+                  setEverySectionOpen(!anyRowOpen);
+                }}
+              />
               <Menu
                 bind:this={filterMenu}
                 label={i18n.t('draft.filter.button')}
                 hint={filterHint}
                 icon={Funnel}
                 compact
-                opens="start"
                 badge={filtersInForce(acting)}
                 entries={filterEntries}
                 onchoose={chooseFilter}
               />
-            </div>
-            <!-- Says how many fields the filters leave, once they change. -->
-            <div class="draft__shown one-line">
-              <Note role="status" inline>
-                {filtersInForce(acting) === 0
-                  ? ''
-                  : i18n.t('draft.filter.shown', {
-                      shown: shownSlots.length,
-                      all: draft.slots.length,
-                    })}
-              </Note>
-            </div>
-            <!-- What the asterisk after the name of a field says, once, at the
-                 end of the row above the form: it stays in view while the
-                 fields scroll, and takes no line of its own. -->
-            {#if anyRequired}
-              <span class="draft__legend">
-                <Note inline>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
-              </span>
             {/if}
-          </div>
-        {/if}
-        <div class="draft__form" bind:this={formPane} {@attach scrollArea('y')}>
+            {#if dock.movable}{@render dockTools(dock)}{/if}
+          {/snippet}
+          {#snippet below()}
+            {#if draft.slots.length > 0}
+              {#if searching}
+                <div class="draft__search">
+                  <SearchField
+                    bind:this={searchField}
+                    {say}
+                    bind:value={query}
+                    label={i18n.t('draft.search.label')}
+                    placeholder={i18n.t('draft.search.short')}
+                    aside={hits === undefined
+                      ? undefined
+                      : hits === 0
+                        ? i18n.t('draft.search.foundNone')
+                        : i18n.t('draft.search.found', { count: hits })}
+                    onkeydown={(event: KeyboardEvent) => {
+                      if (event.key === KEY.ArrowDown) {
+                        event.preventDefault();
+                        focusRowAt(formPane, 0);
+                      }
+                    }}
+                  />
+                </div>
+              {/if}
+              <!-- Says how many fields the filters leave, once they change. -->
+              <div class="draft__shown" class:draft__shown--none={filtersInForce(acting) === 0}>
+                <Note role="status" inline>
+                  {filtersInForce(acting) === 0
+                    ? ''
+                    : i18n.t('draft.filter.shown', {
+                        shown: shownSlots.length,
+                        all: draft.slots.length,
+                      })}
+                </Note>
+              </div>
+            {/if}
+          {/snippet}
+        </PaneHead>
+        <div
+          class="draft__form"
+          bind:this={formPane}
+          {@attach scrollArea('y')}
+          {@attach rowKeys({ setOpen: turnRow, ondelete: discardByKey })}
+        >
           {#if wholeProblem !== undefined}
             <Note tone="danger" role="alert">{messageText(wholeProblem)}</Note>
           {/if}
@@ -2975,119 +3045,49 @@ SPDX-License-Identifier: GPL-3.0-or-later
               onfocusleft={leaveFields}
             >
               {#each sections ?? [] as section (sectionKey(section))}
-                <Section
-                  key={sectionKey(section)}
-                  level={SECTION_LEVEL}
-                  title={sectionTitle(section)}
-                  aside={sectionAside(section)}
-                  help={groupHelpOf(section)}
-                  keepsHelpPlace
-                  current={section.key === addsToKey}
-                  add={addOf(section)}
-                  keepsAddPlace
-                  discard={discardOf(section)}
-                  keepsDiscardPlace
-                  onenter={() => {
-                    worksIn = section.path;
-                  }}
-                >
-                  {@render sectionOf(section)}
-                </Section>
+                {@render rowOf(section, 0)}
               {/each}
             </FieldArea>
           {/if}
         </div>
+        <!-- What the asterisk after the name of a field says, once, in a quiet
+             line at the lower right of the form that stays while the fields
+             scroll. -->
+        {#if anyRequired}
+          <div class="draft__legend">
+            <Note inline>{i18n.t('draft.requiredLegend', { mark: REQUIRED_MARK })}</Note>
+          </div>
+        {/if}
       </div>
     {/snippet}
-    {#snippet outlineColumn()}
-      <nav class="draft__outline" aria-label={i18n.t('draft.outline')} bind:this={outlineNav}>
-        <OutlineHead
-          bind:query={outlineQuery}
-          found={outlineSearched
-            ? outlineTree.filter((row) => outlineMatches(row.id)).length
-            : undefined}
-          tools={sectionTools}
-          ondown={() => {
-            outlineView?.focus();
-          }}
-        />
-        <div class="draft__outline-tree" {@attach scrollArea('y')}>
-          <Tree
-            bind:this={outlineView}
-            label={i18n.t('draft.outline')}
-            onleave={() => {
-              focusWindowPart(formPane);
-            }}
-            rows={outlineTree}
-            selected={outlineAt}
-            shown={outlineAt}
-            ontoggle={(target: OutlineTarget, open: boolean) => {
-              if (target.kind === 'section') {
-                setSectionOpen(sectionKey(target.section), open);
-              }
-            }}
-            onchoose={(target: OutlineTarget) => {
-              void chooseInOutline(target);
-            }}
-            menu={outlineMenu}
-          />
-        </div>
-      </nav>
-    {/snippet}
-    {#snippet outlineSplitter()}
-      <Splitter
-        bind:this={outlineSplit}
-        bind:share={() => outlineFirstShare, moveOutline}
-        home={outlineHome}
-        least={outlineLeast}
-        label={i18n.t('draft.outline.split')}
-        onsettle={keepOutlineShare}
+    <!-- The form and, where it is shown, the PDF beside it at the edge the
+         settings keep; either is dragged by its title row to another, and
+         folds to a strip. -->
+    <div class="draft__frame">
+      <Dock
+        bind:this={dock}
+        main={formColumn}
+        aside={pdfShown ? pdfColumn : undefined}
+        place={settings.shown.pdfPlace}
+        shares={pdfShares}
+        homes={PDF_HOMES}
+        initial={untrack(() => FOLD_OF_SETTING[settings.shown.paneFolded])}
+        least={PANE_LEAST}
+        names={{ main: i18n.t('draft.form.title'), aside: i18n.t('draft.pdf.title') }}
+        unfold={i18n.t('draft.dock.unfold')}
+        split={i18n.t('draft.pdf.split')}
+        bind:room={pdfRoom}
+        bind:asideOpen={pdfOpen}
+        onplace={(pdfPlace: DockEdge) => {
+          keepArrangement({ pdfPlace });
+        }}
+        onshare={(axis: DockAxis, share: number) => {
+          keepArrangement({ [SHARE_SETTING[axis]]: Math.round(share * SHARE_WHOLE) });
+        }}
+        onkeep={(kept: DockFold) => {
+          keepArrangement({ paneFolded: SETTING_OF_FOLD[kept] });
+        }}
       />
-    {/snippet}
-    <!-- The outline, the PDF and the form stand in the order they are seen,
-         so that the keyboard goes through them from left to right. -->
-    <div
-      class="draft__frame"
-      class:draft__frame--outline={outlineShown}
-      class:draft__frame--outline-right={outlineShown && outlineRight}
-      class:draft__frame--pdf={pdfShown}
-      style:--outline-share={outlineFirstShare}
-      bind:this={frame}
-    >
-      {#if outlineShown && !outlineRight}
-        {@render outlineColumn()}
-        {@render outlineSplitter()}
-      {/if}
-      <div
-        class="draft__panes"
-        class:draft__panes--pdf={pdfShown}
-        class:draft__panes--pdf-right={pdfShown && pdfRight}
-        style:--first-share={firstShare}
-      >
-        {#if pdfShown && !pdfRight}
-          {@render pdfColumn()}
-          <Splitter
-            bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
-            home={firstHome}
-            label={i18n.t('draft.pdf.split')}
-            onsettle={keepPdfShare}
-          />
-        {/if}
-        {@render formColumn()}
-        {#if pdfShown && pdfRight}
-          <Splitter
-            bind:share={() => firstShare, (first: number) => (pdfShare = pdfShareOf(first))}
-            home={firstHome}
-            label={i18n.t('draft.pdf.split')}
-            onsettle={keepPdfShare}
-          />
-          {@render pdfColumn()}
-        {/if}
-      </div>
-      {#if outlineShown && outlineRight}
-        {@render outlineSplitter()}
-        {@render outlineColumn()}
-      {/if}
     </div>
   {/if}
 </section>
@@ -3097,7 +3097,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--draft-gap);
     width: 100%;
   }
 
@@ -3110,14 +3110,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: var(--draft-min-height);
   }
 
-  /* The outline at an edge of the window, the gutter, and the PDF with the
-     form: the side on the left takes its share of the width, the one on the
-     right the rest, and neither goes below its least width. The rest needs
-     the least width of the form, and that of the PDF with its gutter where
-     the PDF is shown. Without the outline the panes take the whole width. */
-  .draft__frame {
-    --outline-rest-min: var(--form-pane-min-width);
+  /* With nothing above it, it is kept no higher than its form needs to show a
+     field: above that the form alone scrolls. */
+  .draft--open:has(> .draft__frame:first-child) {
+    min-height: var(--draft-alone-min-height);
+  }
 
+  .draft__frame {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -3126,40 +3125,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  .draft__frame--pdf {
-    --outline-rest-min: calc(
-      var(--pdf-pane-min-width) + var(--split-gutter) + var(--form-pane-min-width)
-    );
-  }
-
-  .draft__frame--outline {
-    --split-min-first: var(--outline-pane-min-width);
-    --split-min-second: var(--outline-rest-min);
-
-    grid-template-columns:
-      minmax(
-        0,
-        clamp(
-          var(--split-min-first),
-          (100% - var(--split-gutter)) * var(--outline-share),
-          100% - var(--split-gutter) - var(--split-min-second)
-        )
-      )
-      var(--split-gutter)
-      minmax(0, 1fr);
-  }
-
-  .draft__frame--outline-right {
-    --split-min-first: var(--outline-rest-min);
-    --split-min-second: var(--outline-pane-min-width);
-  }
-
   /* A value that names a scheme: the choice of the scheme before the text,
      as the scheme says what kind of value follows. */
   .draft__schemed {
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--draft-schemed-gap);
     min-width: 0;
   }
 
@@ -3173,59 +3144,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-width: 0;
   }
 
-  /* The head stays, the tree below it scrolls. */
-  .draft__outline {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .draft__outline-tree {
-    flex: 1;
-    min-height: 0;
-  }
-
-  /* The form alone keeps the width of the content; beside the PDF it takes
-     what the PDF leaves. */
-  .draft__panes {
-    display: grid;
-    grid-template-columns: min(var(--content-width), 100%);
-    justify-content: center;
-    grid-template-rows: minmax(0, 1fr);
-    gap: var(--space-md);
-    min-width: 0;
-    min-height: 0;
-  }
-
-  /* Beside the PDF: the side on the left, the gutter and the side on the
-     right; the left one takes its share of the width both leave the gutter,
-     the right one the rest, and neither goes below its least width, also
-     when the window is made narrower after the line was moved. The splitter
-     reads the least widths of the sides as they stand. */
-  .draft__panes--pdf {
-    --split-min-first: var(--pdf-pane-min-width);
-    --split-min-second: var(--form-pane-min-width);
-
-    grid-template-columns:
-      minmax(
-        0,
-        clamp(
-          var(--split-min-first),
-          (100% - var(--split-gutter)) * var(--first-share),
-          100% - var(--split-gutter) - var(--split-min-second)
-        )
-      )
-      var(--split-gutter)
-      minmax(0, 1fr);
-    column-gap: 0;
-  }
-
-  .draft__panes--pdf-right {
-    --split-min-first: var(--form-pane-min-width);
-    --split-min-second: var(--pdf-pane-min-width);
-  }
-
   .draft__pdf {
     min-height: 0;
   }
@@ -3235,7 +3153,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .draft__form-column {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xs);
+    gap: var(--draft-form-column-gap);
     min-width: 0;
     min-height: 0;
   }
@@ -3244,66 +3162,50 @@ SPDX-License-Identifier: GPL-3.0-or-later
      in, which stands beyond its edge: the area would cut it off there. A
      field brought into view keeps the same space to the edges. */
   .draft__form {
+    container: form / inline-size;
     display: flex;
     flex: 1;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-md);
-    padding-inline: var(--form-inset);
+    gap: var(--draft-form-gap);
     padding-block-end: var(--form-inset);
     scroll-padding-block: var(--form-inset);
     min-width: 0;
     min-height: 0;
   }
 
-  /* The rows above the fields take the whole width of the form, so that a
-     text appearing beside the buttons does not move them. */
-  .draft__filters {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    min-height: var(--pane-head-height);
-    padding-inline: var(--form-inset);
+  /* Without the row of the filters above it, the form keeps off the upper
+     edge of its column as well. */
+  .draft__form:first-child {
+    padding-block-start: var(--form-inset);
   }
 
-  .draft__tools {
-    display: flex;
-    flex: none;
-    gap: var(--icon-button-gap);
+  .draft__undrawable {
+    padding: var(--form-inset);
   }
 
-  /* The texts of the row stay on one line, as the row keeps the height of the
-     heads beside it, and give way before its buttons do: first the legend of
-     the asterisk, then what the filters leave, cut with "…". */
+  .draft__search,
   .draft__shown {
-    min-width: 0;
+    flex: none;
+    padding: var(--draft-below-head-padding);
   }
 
-  /* The legend has the room left, at the end of the row, and is seen whole or
-     not at all: where it does not fit beside the empty start of its line, it
-     goes to a second line, which is not seen. */
+  .draft__shown--none {
+    padding: 0;
+  }
+
   .draft__legend {
     display: flex;
-    flex: 1;
-    flex-wrap: wrap;
+    flex: none;
     justify-content: flex-end;
-    min-width: 0;
-    height: 1lh;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-
-  .draft__legend::before {
-    width: 0;
-    height: 1lh;
-    content: '';
+    padding: var(--draft-legend-padding);
   }
 
   .draft__hidden {
     display: flex;
     align-self: stretch;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--draft-hidden-gap);
   }
 
   .draft__candidate,
@@ -3312,5 +3214,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--icon-button-gap);
+  }
+
+  .draft__candidate {
+    align-items: center;
+    min-height: var(--field-note-height);
   }
 </style>

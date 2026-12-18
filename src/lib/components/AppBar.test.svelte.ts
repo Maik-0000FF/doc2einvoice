@@ -12,11 +12,10 @@
 // | the PDF cannot be shown                    | its button disabled, its entry too  |
 // | the PDF is shown                           | its button pressed                  |
 // | the tab "View"                             | the PDF and its side, the           |
-// |                                            | highlighter and the frame, then the |
-// |                                            | outline                             |
+// |                                            | highlighter and the frame           |
 // | a switch of the view, as its setting is    | pressed where the setting is on     |
 // | click on a switch of the view              | its action reported                 |
-// | a switch with a note, as the outline       | usable, pressed as its setting is,  |
+// | a switch with a note, as the PDF           | usable, pressed as its setting is,  |
 // | without room                               | its hint led by the note            |
 // | Ctrl+O in the window                       | `open` reported                     |
 // | Ctrl+O while a dialog is open              | nothing reported                    |
@@ -37,6 +36,7 @@ import { FIELD_VALUE_ATTRIBUTE, TYPING_ATTRIBUTE } from '#lib/components/base/fi
 import { mapEntries, type MenuEntry } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { HistoryLists, HistoryWay } from '#lib/draft/steps.ts';
+import { say } from '#lib/i18n/i18n.svelte.ts';
 import type { RecentEntry } from '#lib/ipc/bindings/RecentEntry.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 
@@ -51,12 +51,15 @@ const STATES: AppActionStates = {
   saveAs: READY,
   saveAll: READY,
   togglePdf: { available: false, running: false, pressed: false },
-  pdfRight: { available: false, running: false, pressed: false },
   markFill: { available: false, running: false, pressed: true },
   markFrame: { available: false, running: false, pressed: true },
-  outline: { available: false, running: false, pressed: true },
   origins: { available: false, running: false, pressed: true },
   differences: { available: false, running: false, pressed: true },
+  zoomOut: READY,
+  zoomReset: READY,
+  zoomIn: READY,
+  fixedWidth: { available: true, running: false, pressed: false },
+  otherAppearance: READY,
   close: { available: false, running: false },
   nextTab: { available: false, running: false },
   previousTab: { available: false, running: false },
@@ -127,11 +130,12 @@ function draw(
             choice,
           })),
         },
+        zoom: { label: '110 %', entries: [] },
       },
       onmenu: (choice: RibbonChoice) => {
         if (choice.menu === 'add') {
           added.push(choice.places);
-        } else {
+        } else if (choice.menu === 'taxLaw') {
           taxLawsChosen.push(choice.choice);
         }
       },
@@ -144,13 +148,30 @@ function draw(
   flushSync();
 }
 
+/** The buttons of the items, without those that open the lists of the groups. */
 function ribbonButtons(): HTMLButtonElement[] {
-  return [...target.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button')];
+  return [...target.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] button')].filter(
+    (button) =>
+      button.closest('.ribbon-row__opener') === null && button.closest('[data-away]') === null,
+  );
 }
 
 /** The button of the ribbon named so. */
 function ribbonButton(name: string): HTMLButtonElement | undefined {
   return ribbonButtons().find((button) => button.textContent.trim() === name);
+}
+
+/** What the card of the hint with a name says, and the keys it shows. */
+function cardOf(name: string): { text: string | undefined; keys: string | undefined } | undefined {
+  const card = [...target.querySelectorAll('[role="tooltip"] .hint-card')].find(
+    (each) => each.querySelector('strong')?.textContent === name,
+  );
+  return card === undefined
+    ? undefined
+    : {
+        text: card.querySelector('.hint-card__text')?.textContent,
+        keys: card.querySelector('kbd')?.textContent,
+      };
 }
 
 function tab(name: string): HTMLElement | undefined {
@@ -299,11 +320,20 @@ describe('AppBar', () => {
         each.textContent.includes('Seller name'),
       ),
     ).toBe(true);
-    expect(
-      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
-        each.textContent.endsWith('(Ins)'),
-      ),
-    ).toBe(true);
+    expect(cardOf('Add')).toEqual({ text: say('app.addHint'), keys: 'Ins' });
+  });
+
+  it('says at a button what it does, and why where it cannot be used', () => {
+    draw({
+      ...STATES,
+      save: { available: true, running: false, reason: 'app.unavailable.noDraft' },
+      saveAs: { available: false, running: false, reason: 'app.unavailable.noDraft' },
+      redo: { available: false, running: false, reason: 'app.unavailable.nothingToRedo' },
+    });
+    expect(cardOf('Save')?.text).toBe(say('app.saveHint'));
+    expect(cardOf('Save as')?.text).toBe(say('app.unavailable.noDraft'));
+    expect(cardOf('Redo')?.text).toBe(say('app.unavailable.nothingToRedo'));
+    expect(cardOf('Tax law')?.text).toBe(say('app.unavailable.noDraft'));
   });
 
   it('opens nothing by that key while nothing can be added', async () => {
@@ -366,18 +396,14 @@ describe('AppBar', () => {
   it('keeps a switch with a note usable, and leads its hint with the note', () => {
     draw({
       ...STATES,
-      outline: { available: true, running: false, pressed: true, note: 'app.outlineNoRoom' },
+      togglePdf: { available: true, running: false, pressed: true, note: 'app.pdfNoRoom' },
     });
     tab('View')?.click();
     flushSync();
-    const outline = ribbonButtons().find((button) => button.textContent.trim() === 'Outline');
-    expect(outline?.disabled).toBe(false);
-    expect(outline?.getAttribute('aria-pressed')).toBe('true');
-    expect(
-      [...target.querySelectorAll('[role="tooltip"]')].some((each) =>
-        each.textContent.startsWith('The window is too narrow to show the outline'),
-      ),
-    ).toBe(true);
+    const pdf = ribbonButtons().find((button) => button.textContent.trim() === 'PDF');
+    expect(pdf?.disabled).toBe(false);
+    expect(pdf?.getAttribute('aria-pressed')).toBe('true');
+    expect(cardOf('PDF')?.text).toBe(say('app.pdfNoRoom'));
   });
 
   it('shows the switches of the view as their settings are, and reports them', () => {
@@ -386,45 +412,34 @@ describe('AppBar', () => {
     draw({
       ...STATES,
       togglePdf: on,
-      pdfRight: off,
       markFill: on,
       markFrame: off,
-      outline: on,
       origins: off,
       differences: on,
     });
     tab('View')?.click();
     flushSync();
-    const switches = ribbonButtons();
+    const switches = ribbonButtons().filter((button) => button.hasAttribute('aria-pressed'));
     expect(switches.map((button) => button.textContent.trim())).toEqual([
       'PDF',
-      'PDF on the right',
       'Highlighter',
       'Frame',
-      'Outline',
       'Origins',
       'Differences',
+      'Fixed width',
     ]);
     expect(switches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
       'true',
+      'true',
+      'false',
       'false',
       'true',
       'false',
-      'true',
-      'false',
-      'true',
     ]);
     for (const button of switches.slice(1)) {
       button.click();
     }
-    expect(reported).toEqual([
-      'pdfRight',
-      'markFill',
-      'markFrame',
-      'outline',
-      'origins',
-      'differences',
-    ]);
+    expect(reported).toEqual(['markFill', 'markFrame', 'origins', 'differences', 'fixedWidth']);
   });
 
   it('opens with Ctrl+O, but not while a dialog is open', () => {
@@ -570,9 +585,11 @@ describe('AppBar', () => {
       undo: [{ id: 7, name: 'Third', value: undefined, takes: [] }],
       redo: [],
     });
-    const hints = [...target.querySelectorAll('[role="tooltip"]')].map((each) => each.textContent);
-    expect(hints).toContain('Choose a change to undo. Ctrl+Z undoes the last one: Third');
-    expect(hints).toContain('Redo the change undone last (Ctrl+Y)');
+    expect(cardOf('Undo')).toEqual({
+      text: say('app.undoChoose', { step: 'Third' }),
+      keys: 'Ctrl+Z',
+    });
+    expect(cardOf('Redo')?.keys).toBe('Ctrl+Y');
   });
 
   it('names the files opened last in the file menu, and opens one chosen', () => {

@@ -365,7 +365,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <div
             class="control-document-tab"
             class:document-tab--out={!inRow(at)}
-            class:document-tab--dragged={drag?.from === at && drag.moved}
+            data-dragging={drag?.from === at && drag.moved ? '' : undefined}
             style:translate={shiftOf(at) === 0 ? undefined : `${String(shiftOf(at))}px 0`}
             data-control="page"
             role="tab"
@@ -510,7 +510,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   /* The dragged tab is drawn over the others it passes. */
-  .document-tab--dragged {
+  .control-document-tab[data-dragging] {
     z-index: var(--layer-grip);
   }
 
@@ -526,8 +526,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--document-tab-height);
     padding: 0 calc(var(--document-tab-close) + var(--document-tab-inset)) 0
       var(--document-tab-inset);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
+    border-radius: var(--document-tab-radius);
+    font-size: var(--document-tab-font-size);
   }
 
   /* A long name is cut short; the hint says it in full. */
@@ -541,7 +541,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* The mark stays seen however short the name is cut. */
   .document-tab__mark {
     flex: none;
-    padding-left: var(--space-xs);
+    padding-left: var(--document-tab-mark-padding-left);
   }
 
   .control-document-close {
@@ -554,7 +554,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     height: var(--document-tab-close);
     padding: 0;
     border-style: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--document-close-radius);
   }
 
   /* The × is seen while the tab is on, or lit. */

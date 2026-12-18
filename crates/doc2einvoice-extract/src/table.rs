@@ -56,6 +56,8 @@ pub struct Figure {
     /// Its first word in the row, and how many it spans.
     pub first: usize,
     pub count: usize,
+    /// The characters at the end of its last word that do not belong to it.
+    pub left_out: usize,
     /// Whether it carries the sign of a rate.
     pub marked: bool,
     /// Whether it can be a monetary amount.
@@ -124,6 +126,7 @@ fn figures_read(words: &[&Word], open: Option<Reading>) -> Vec<Figure> {
                 text: read.text,
                 first: at,
                 count,
+                left_out: read.left_out,
                 marked,
                 monetary: !marked && monetary.is_some(),
             });
@@ -135,6 +138,7 @@ fn figures_read(words: &[&Word], open: Option<Reading>) -> Vec<Figure> {
                 text,
                 first: at,
                 count,
+                left_out: values::trailing(texts[at]),
                 marked: false,
             });
         }
@@ -149,7 +153,7 @@ pub fn part(row: &Row, figure: &Figure) -> Part {
         text: figure.text.clone(),
         location: row
             .span(figure.first, figure.count)
-            .and_then(|span| span.location(0, figure.count)),
+            .and_then(|span| span.location_without(0, figure.count, figure.left_out)),
         value: figure.value,
         origin: Origin::Rule,
     }
@@ -291,7 +295,7 @@ pub mod printed {
     /// The font size of every word, the width of one character, the gap
     /// between two words and the distance of two baselines.
     const FONT: f64 = 10.0;
-    const CHARACTER: f64 = 5.0;
+    pub const CHARACTER: f64 = 5.0;
     const GAP: f64 = 3.0;
     pub const PITCH: f64 = 12.0;
     /// Where the rows start.
@@ -304,11 +308,19 @@ pub mod printed {
         texts
             .iter()
             .map(|text| {
-                let right = text.chars().fold(at, |end, _| end + CHARACTER);
+                let ends: Vec<f64> = text
+                    .chars()
+                    .scan(at, |end, _| {
+                        *end += CHARACTER;
+                        Some(*end)
+                    })
+                    .collect();
+                let right = ends.last().copied().unwrap_or(at);
                 let word = Word {
                     text: (*text).to_owned(),
                     left: at,
                     right,
+                    ends,
                     baseline,
                     font_size: FONT,
                     extent: None,

@@ -20,7 +20,8 @@
 // | at rest                                   | in that colour                     |
 // | on, as a setting in effect                | in the ink of that state           |
 
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 
@@ -185,10 +186,11 @@ describe('Menu with submenus in its submenus', () => {
     await userEvent.keyboard('{End}');
     for (let step = 1; step < FIELDS; step += 1) {
       await userEvent.keyboard('{ArrowUp}');
-      const entry = document.activeElement?.getBoundingClientRect();
-      const top = title.getBoundingClientRect().bottom;
-      expect(entry?.top ?? 0).toBeGreaterThanOrEqual(top - SUBPIXEL);
-      expect(entry?.bottom ?? Infinity).toBeLessThanOrEqual(
+      // WebKit scrolls to what takes the focus a moment after it.
+      await expect
+        .poll(() => document.activeElement?.getBoundingClientRect().top)
+        .toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom - SUBPIXEL);
+      expect(document.activeElement?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
         list.getBoundingClientRect().bottom + SUBPIXEL,
       );
     }

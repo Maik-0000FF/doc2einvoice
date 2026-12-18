@@ -92,6 +92,7 @@ import type { StepView } from '#lib/ipc/bindings/StepView.ts';
 import type { ProfileKind } from '#lib/ipc/bindings/ProfileKind.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { fieldForm } from '#lib/draft/fields.ts';
+import { placeKey } from '#lib/draft/slots.ts';
 import type { DraftStatus, ProblemTarget } from '#lib/draft/problems.ts';
 import type { SaveAllResult, TaxLawMenu } from '#lib/draft/summary.ts';
 
@@ -101,6 +102,7 @@ import { i18n } from '#lib/i18n/i18n.svelte.ts';
 import { joinParts } from '#lib/i18n/format.ts';
 
 import { itemsOf } from '#lib/components/base/menu.ts';
+import { setSectionOpen } from '#lib/components/base/sections.svelte.ts';
 import { SELECT_ATTRIBUTE } from '#lib/components/base/select.ts';
 import { chooseIn, optionsOf } from '#lib/components/base/select-testing.ts';
 import type { Addition, Additions } from '#lib/draft/additions.ts';
@@ -365,7 +367,7 @@ beforeEach(() => {
   };
   // Nor does it scroll; the view scrolls to a framed place.
   HTMLElement.prototype.scrollTo = (): void => undefined;
-  // Nor does it bring an element into view; the outline does so with a row.
+  // Nor does it bring an element into view; the form does so with a field.
   HTMLElement.prototype.scrollIntoView = (): void => undefined;
   target = document.createElement('div');
   outside = document.createElement('button');
@@ -402,7 +404,7 @@ afterEach(() => {
  * of the one before, as the tab of that file is, and its pages arrive. An
  * answer that is no draft leaves what is mounted.
  */
-async function readNext(): Promise<void> {
+async function readNext(unfolded = true): Promise<void> {
   const outcome = answers.shift();
   if (outcome?.kind === 'drafted' && prepared !== undefined) {
     if (component !== undefined) {
@@ -418,6 +420,59 @@ async function readNext(): Promise<void> {
   flushSync();
   await tick();
   await vi.runAllTimersAsync();
+  flushSync();
+  if (unfolded) {
+    unfold();
+  }
+}
+
+/** Opens every row of the form, which start closed. */
+function unfold(): void {
+  // A row opened may hold others.
+  for (;;) {
+    const closed = target.querySelector<HTMLElement>('[data-row][aria-expanded="false"]');
+    if (closed === null) {
+      return;
+    }
+    // From outside, so that no row counts as the one worked in.
+    setSectionOpen(closed.getAttribute('data-row') ?? '', true);
+    flushSync();
+  }
+}
+
+/** The row of a section by its title. */
+function rowNamed(title: string): HTMLElement {
+  return rowTitled((each) => each === title, title);
+}
+
+/** The row whose title meets a test; `said` names it where there is none. */
+function rowTitled(meets: (title: string) => boolean, said: string): HTMLElement {
+  const row = [...target.querySelectorAll<HTMLElement>('[data-row]')].find((each) =>
+    meets(each.querySelector('.row-section__title')?.textContent ?? ''),
+  );
+  if (row === undefined) {
+    throw new Error(`no row ${said}`);
+  }
+  return row;
+}
+
+/** The row of a line by its number, whatever its item is named. */
+function lineRow(number: number): HTMLElement {
+  return rowTitled((title) => title.startsWith(`${String(number)} `), `line ${String(number)}`);
+}
+
+/** What the menu of a row offers, opened; none where the row has no menu. */
+function menuOfRow(title: string): HTMLElement[] {
+  rowNamed(title)
+    .closest('section')
+    ?.querySelector<HTMLButtonElement>('[data-row-menu] button')
+    ?.click();
+  flushSync();
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+}
+
+function pressOn(element: Element | null, key: string): void {
+  element?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   flushSync();
 }
 /** The addresses of the pages the view shows. */
@@ -446,11 +501,6 @@ const TOTAL: DraftSlot = {
   entries: [],
 };
 
-/** The splitter beside the outline, by its name. */
-function outlineSplitter(): HTMLElement | null {
-  return target.querySelector<HTMLElement>('[role="separator"][aria-label="Width of the outline"]');
-}
-
 /** Chooses an entry of the list of the filters, opening it first. */
 function chooseInFilters(name: string): void {
   const button = target.querySelector<HTMLButtonElement>(
@@ -471,37 +521,126 @@ describe('InvoiceDraft and where the PDF stands', () => {
     settings.start(DEFAULT_SETTINGS);
   });
 
-  /** The columns of the panes, from left to right, by what they hold. */
-  function columns(): string[] {
-    const panes = target.querySelector('.draft__panes');
-    // The bar of a column that scrolls stands beside it, out of the grid.
-    return [...(panes?.children ?? [])]
-      .filter((child) => !child.classList.contains('scroll-bar'))
+  /**
+   * The tracks of the dock, from the first to the last, by what they hold:
+   * the document has them in the order they are seen.
+   */
+  function tracks(): string[] {
+    const dock = target.querySelector('.dock');
+    return [...(dock?.children ?? [])]
+      .filter((child) => !child.classList.contains('dock__pane--folded'))
       .map((child) =>
-        child.classList.contains('draft__pdf')
+        child.querySelector('.draft__pdf') !== null
           ? 'pdf'
           : child.getAttribute('role') === 'separator'
             ? 'line'
-            : 'form',
+            : child.classList.contains('dock__strip')
+              ? 'strip'
+              : 'form',
       );
   }
 
   it.each([
     ['left', ['pdf', 'line', 'form'], 0.4],
     ['right', ['form', 'line', 'pdf'], 0.6],
+    ['top', ['pdf', 'line', 'form'], 0.3],
+    ['bottom', ['form', 'line', 'pdf'], 0.7],
   ] as const)(
-    'stands the PDF %s of the form, the grid giving the left side its share',
-    async (side, order, share) => {
-      settings.start({ ...DEFAULT_SETTINGS, pdfSide: side });
+    'stands the PDF %s of the form, the grid giving the first its share',
+    async (pdfPlace, order, share) => {
+      settings.start({
+        ...DEFAULT_SETTINGS,
+        pdfPlace,
+        pdfWidthShare: 400,
+        pdfHeightShare: 300,
+      });
       answers.push(drafted(1, 1));
       prepare({ target });
       flushSync();
       await readNext();
-      expect(columns()).toEqual(order);
-      const panes = target.querySelector<HTMLElement>('.draft__panes');
-      expect(Number(panes?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
+      expect(tracks()).toEqual(order);
+      const dock = target.querySelector<HTMLElement>('.dock');
+      expect(Number(dock?.style.getPropertyValue('--first-share'))).toBeCloseTo(share);
     },
   );
+
+  it('moves the PDF to the edge chosen in the menu of its title row', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const menus = target.querySelectorAll<HTMLButtonElement>(
+      `button[aria-label="${i18n.t('draft.dock.place')}"]`,
+    );
+    const form = target.querySelector('.draft__form-column');
+    const pdf = target.querySelector('.draft__pdf');
+    // The form first, then the PDF on its right.
+    menus[1]?.click();
+    flushSync();
+    [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')]
+      .find((entry) => entry.textContent.includes(i18n.t('settings.placeTop')))
+      ?.click();
+    flushSync();
+    expect(settings.shown.pdfPlace).toBe('top');
+    expect(tracks()).toEqual(['pdf', 'line', 'form']);
+    // Both are the panes they were, so that each keeps what it shows.
+    expect(target.querySelector('.draft__form-column')).toBe(form);
+    expect(target.querySelector('.draft__pdf')).toBe(pdf);
+  });
+
+  it('offers neither moving nor folding where the form stands alone', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target, props: { pdfShown: false } });
+    flushSync();
+    await readNext();
+    for (const label of ['draft.dock.place', 'draft.dock.fold'] as const) {
+      expect(target.querySelector(`button[aria-label="${i18n.t(label)}"]`)).toBeNull();
+    }
+    expect(target.querySelector('[data-control="grip"]')).toBeNull();
+  });
+
+  it('counts no page of a folded PDF as the one seen', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    answers.push(drafted(1, 1, [READ_NUMBER]));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    target
+      .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+      ?.click();
+    flushSync();
+    const visible = [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((entry) =>
+      entry.textContent.includes(i18n.t('draft.filter.visiblePage')),
+    );
+    expect(visible?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('folds one pane at a time to a strip, and opens it from there', async () => {
+    answers.push(drafted(1, 1));
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const fold = (): HTMLButtonElement[] => [
+      ...target.querySelectorAll<HTMLButtonElement>(
+        `button[aria-label="${i18n.t('draft.dock.fold')}"]`,
+      ),
+    ];
+    fold()[1]?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(tracks()).toEqual(['form', 'strip']);
+    // Folding the form opens the PDF.
+    fold()[0]?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(tracks()).toEqual(['strip', 'pdf']);
+    const strip = target.querySelector<HTMLButtonElement>('.dock__strip button');
+    expect(strip?.getAttribute('aria-expanded')).toBe('false');
+    strip?.click();
+    flushSync();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(tracks()).toEqual(['form', 'line', 'pdf']);
+  });
 });
 
 describe('InvoiceDraft and its filters', () => {
@@ -547,7 +686,49 @@ describe('InvoiceDraft and its filters', () => {
     covered = false;
     flushSync();
     expect(keyed()).toBe(true);
+    await tick();
+    flushSync();
     expect(open()).toBe(true);
+  });
+
+  it('opens a folded form before its filters and its search', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    try {
+      answers.push(drafted(41, 1, [READ_NUMBER]));
+      prepare({ target });
+      flushSync();
+      await readNext();
+      const press = (key: string, shiftKey: boolean): void => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey, cancelable: true }),
+        );
+        flushSync();
+      };
+      press('L', true);
+      // Opened by the program: the form stands open, how the next draft
+      // starts is left as it was.
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+      expect(settings.shown.paneFolded).toBe('form');
+      await tick();
+      flushSync();
+      expect(
+        target
+          .querySelector(`button[aria-label="${i18n.t('draft.filter.button')}"]`)
+          ?.getAttribute('aria-expanded'),
+      ).toBe('true');
+      // The search as well, once the form was folded again.
+      target
+        .querySelectorAll<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.dock.fold')}"]`)[0]
+        ?.click();
+      await tick();
+      flushSync();
+      expect(settings.shown.paneFolded).toBe('form');
+      press('f', false);
+      expect(settings.shown.paneFolded).toBe('form');
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+    } finally {
+      settings.start(DEFAULT_SETTINGS);
+    }
   });
 
   it('shows only the fields with a problem, and says how many of all', async () => {
@@ -848,6 +1029,26 @@ describe('InvoiceDraft and its status', () => {
     ).showProblem(only.id);
     flushSync();
     expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+  });
+
+  it('opens a folded form to lead to the field of a problem', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    try {
+      await drawStatus([{ ...READ_NUMBER, entries: [], problems: ['missing'] }]);
+      const [only] = itemsOf(status?.problems.flatMap((list) => list.entries) ?? []);
+      if (only?.kind !== 'item') {
+        throw new Error('no problem listed');
+      }
+      await (
+        component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+      ).showProblem(only.id);
+      flushSync();
+      expect(settings.shown.paneFolded).toBe('form');
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+      expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
+    } finally {
+      settings.start(DEFAULT_SETTINGS);
+    }
   });
 
   it('leads to the field of a problem also where a filter hides it', async () => {
@@ -1296,67 +1497,271 @@ describe('InvoiceDraft and its sections', () => {
     return target.querySelector<HTMLButtonElement>('h3 [aria-expanded]');
   }
 
-  it('opens a section closed in one draft again in the next', async () => {
-    // Drafts of their own: a section closed stays closed for its draft.
+  it('starts with every row closed, also where one was opened in the draft before', async () => {
+    // Drafts of their own: a section opened stays open for its draft.
     answers.push(drafted(51, 1, [READ_NUMBER]), drafted(52, 1, [READ_NUMBER]));
     prepare({ target });
     flushSync();
-    await readNext();
-    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+    await readNext(false);
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
     invoiceHeading()?.click();
     flushSync();
-    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
-
-    await readNext();
     expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('true');
+
+    await readNext(false);
+    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('opens and closes a section in the outline and in the form alike', async () => {
-    settings.start(DEFAULT_SETTINGS);
+  it('says the main values of a closed row, and nothing of an open one', async () => {
     answers.push(drafted(53, 1, [READ_NUMBER]));
     prepare({ target });
     flushSync();
-    await readNext();
-    const invoiceRow = (): HTMLElement | null =>
-      target.querySelector<HTMLElement>('[role="treeitem"][aria-expanded]');
-    const arrow = (): HTMLElement | null =>
-      invoiceRow()?.querySelector<HTMLElement>('.tree__arrow') ?? null;
-    expect(invoiceRow()?.getAttribute('aria-expanded')).toBe('true');
-
-    arrow()?.click();
+    await readNext(false);
+    const row = invoiceHeading();
+    const value = READ_NUMBER.entries[0]?.text ?? '';
+    expect(value).not.toBe('');
+    expect(row?.textContent).toContain(value);
+    row?.click();
     flushSync();
-    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
-
-    invoiceHeading()?.click();
-    flushSync();
-    expect(invoiceRow()?.getAttribute('aria-expanded')).toBe('true');
+    expect(row?.textContent).not.toContain(value);
   });
 
-  it('leaves the invoice as it is where a field in a group is chosen in the outline', async () => {
-    settings.start(DEFAULT_SETTINGS);
-    const sellerName: DraftSlot = {
+  it('opens the rows with hits of a search, closes the others, and gives them back as they were', async () => {
+    const seller: DraftSlot = {
       ...READ_NUMBER,
       number: 27,
       term: { identifier: 'BT-27', dataType: 'text' },
-      path: [{ group: 4, groupIdentifier: 'BG-4', index: null }],
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null, id: null }],
     };
-    answers.push(drafted(54, 1, [READ_NUMBER, sellerName]));
+    answers.push(drafted(54, 1, [READ_NUMBER, seller]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    invoiceHeading()?.click();
+    flushSync();
+    const open = (): (string | null)[] =>
+      [...target.querySelectorAll('[data-row]')].map((each) => each.getAttribute('aria-expanded'));
+    expect(open()).toEqual(['true', 'false']);
+    target
+      .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.search.label')}"]`)
+      ?.click();
+    await vi.runAllTimersAsync();
+    flushSync();
+    const search = target.querySelector<HTMLInputElement>('.draft__search input');
+    expect(document.activeElement).toBe(search);
+    const type = (text: string): void => {
+      if (search !== null) {
+        search.value = text;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      flushSync();
+    };
+    type('BT-27');
+    expect(open()).toEqual(['false', 'true']);
+    expect(target.querySelector('.draft__search')?.textContent).toContain(
+      i18n.t('draft.search.found', { count: 1 }),
+    );
+    type('seller');
+    expect(target.querySelectorAll('.found-text').length).toBeGreaterThan(1);
+    type('zzz');
+    expect(open()).toEqual(['false', 'false']);
+    type('');
+    expect(open()).toEqual(['true', 'false']);
+  });
+
+  it('opens and closes the rows within a row with it, each of them by itself as well', async () => {
+    const at = (number: number, groups: number[]): DraftSlot => ({
+      ...READ_NUMBER,
+      number,
+      term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+      path: groups.map((group) => ({
+        group,
+        groupIdentifier: `BG-${String(group)}`,
+        index: null,
+        id: null,
+      })),
+    });
+    answers.push(drafted(562, 1, [at(27, [4]), at(37, [4, 5]), at(41, [4, 6]), at(44, [7])]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const open = (): (string | null)[] =>
+      [...target.querySelectorAll('[data-row]')].map((each) => each.getAttribute('aria-expanded'));
+    const seller = rowNamed('Seller');
+    // The invoice, the seller, its address and its contact, the buyer.
+    seller.click();
+    flushSync();
+    expect(open()).toEqual(['false', 'true', 'true', 'true', 'false']);
+    rowNamed('Seller postal address').click();
+    flushSync();
+    expect(open()).toEqual(['false', 'true', 'false', 'true', 'false']);
+    // Enter on an open row leads into it and opens nothing.
+    seller.focus();
+    pressOn(seller, 'Enter');
+    await tick();
+    flushSync();
+    expect(document.activeElement).toBe(fieldOf('BT-27'));
+    expect(open()).toEqual(['false', 'true', 'false', 'true', 'false']);
+    seller.click();
+    flushSync();
+    expect(open()).toEqual(['false', 'false', 'false']);
+    pressOn(seller, 'ArrowRight');
+    expect(open()).toEqual(['false', 'true', 'true', 'true', 'false']);
+  });
+
+  // While a search or a filter narrows the rows, opening and closing holds
+  // for that long alone, and leading to a field is stronger than the search.
+  describe('while the rows are narrowed', () => {
+    const SELLER: DraftSlot = {
+      ...READ_NUMBER,
+      number: 27,
+      term: { identifier: 'BT-27', dataType: 'text' },
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null, id: null }],
+      problems: ['blank'],
+    };
+    const open = (): (string | null)[] =>
+      [...target.querySelectorAll('[data-row]')].map((each) => each.getAttribute('aria-expanded'));
+
+    async function searchFor(text: string): Promise<void> {
+      if (target.querySelector('.draft__search') === null) {
+        target
+          .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('draft.search.label')}"]`)
+          ?.click();
+        await vi.runAllTimersAsync();
+        flushSync();
+      }
+      const search = target.querySelector<HTMLInputElement>('.draft__search input');
+      if (search !== null) {
+        search.value = text;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      flushSync();
+    }
+
+    async function drawn(id: number): Promise<void> {
+      answers.push(drafted(id, 1, [READ_NUMBER, SELLER]));
+      prepare({ target });
+      flushSync();
+      await readNext(false);
+    }
+
+    it('turns a row at once, and forgets it once the search is gone', async () => {
+      await drawn(56);
+      await searchFor('BT-27');
+      expect(open()).toEqual(['false', 'true']);
+      invoiceHeading()?.click();
+      flushSync();
+      expect(open()).toEqual(['true', 'true']);
+      await searchFor('');
+      expect(open()).toEqual(['false', 'false']);
+    });
+
+    it('turns a row at once while a filter is in force, and forgets it after', async () => {
+      await drawn(57);
+      const count = (): void => {
+        target.querySelector<HTMLButtonElement>('.control-pane-count')?.click();
+        flushSync();
+      };
+      count();
+      expect(open().at(-1)).toBe('true');
+      rowNamed('Seller').click();
+      flushSync();
+      expect(open().at(-1)).toBe('false');
+      count();
+      expect(open()).toEqual(['false', 'false']);
+    });
+
+    it('leads to a field that is no hit, the search giving way', async () => {
+      await drawn(58);
+      await searchFor('BT-1');
+      expect(fieldOf('BT-27')).toBeNull();
+      await (
+        component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
+      ).showProblem({ kind: 'field', key: placeKey(27, []) });
+      flushSync();
+      expect(fieldOf('BT-27')).not.toBeNull();
+      expect(document.activeElement).toBe(fieldOf('BT-27'));
+      expect(target.querySelector<HTMLInputElement>('.draft__search input')?.value).toBe('');
+    });
+  });
+
+  it('counts a value that is wrong at its row, closed or open, apart from what is missing', async () => {
+    const at = (number: number, part: Partial<DraftSlot>): DraftSlot => ({
+      ...READ_NUMBER,
+      number,
+      term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+      path: [{ group: 4, groupIdentifier: 'BG-4', index: null, id: null }],
+      ...part,
+    });
+    answers.push(
+      drafted(59, 1, [
+        at(27, { problems: ['blank'] }),
+        at(31, { entries: [], problems: ['missing'], requirement: 'required' }),
+      ]),
+    );
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const counts = (): (string | undefined)[] =>
+      [...rowNamed('Seller').querySelectorAll('.row-section__count')].map((each) =>
+        each.querySelector('.announcer')?.textContent.trim(),
+      );
+    const both = [
+      i18n.t('draft.row.missingOne', { count: 1 }),
+      i18n.t('app.problemsWrongOne', { count: 1 }),
+    ];
+    expect(counts()).toEqual(both);
+    rowNamed('Seller').click();
+    flushSync();
+    expect(counts()).toEqual(both);
+  });
+
+  it('counts a group that is missing whole beside the title, with no field to show for it', async () => {
+    const read = drafted(60, 1, [READ_NUMBER]);
+    if (read.kind !== 'drafted') {
+      throw new Error('no draft');
+    }
+    answers.push({
+      kind: 'drafted',
+      draft: {
+        ...read.draft,
+        groupProblems: [{ groupIdentifier: 'BG-25', within: [], kind: 'gap' }],
+      },
+    });
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const count = target.querySelector<HTMLButtonElement>('.control-pane-count');
+    expect(count?.textContent.trim()).toBe(i18n.t('draft.form.open', { count: 1 }));
+    expect(count?.disabled).toBe(true);
+  });
+
+  it('gives up a refused text by Escape first, and goes back to the row by the next', async () => {
+    answers.push(drafted(61, 1, [READ_NUMBER]));
     prepare({ target });
     flushSync();
     await readNext();
-    invoiceHeading()?.click();
+    changed = { kind: 'refused', refusal: { reason: 'invalid', problem: 'blank' } };
+    const field = fieldOf('BT-1');
+    field?.focus();
+    if (field !== null) {
+      field.value = 'RE-9';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    pressOn(field, 'Enter');
+    await vi.runAllTimersAsync();
     flushSync();
-    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+    const open = (): string | undefined =>
+      target.querySelector('.control-pane-count')?.textContent.trim();
+    expect(open()).toBe(i18n.t('draft.form.open', { count: 1 }));
+    // The field shows the value of the core again: nothing typed is left.
+    expect(field?.hasAttribute('data-typing')).toBe(false);
 
-    const row = [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((each) =>
-      each.textContent.includes('Seller name'),
-    );
-    row?.click();
-    flushSync();
-    await tick();
-    flushSync();
-    expect(fieldOf('BT-27')).not.toBeNull();
-    expect(invoiceHeading()?.getAttribute('aria-expanded')).toBe('false');
+    pressOn(field, 'Escape');
+    expect(document.activeElement).toBe(field);
+    expect(open()).toBe(i18n.t('draft.form.complete'));
+    pressOn(field, 'Escape');
+    expect(document.activeElement).toBe(rowNamed('General'));
   });
 
   it('describes a group in its help, though the group demands nothing', async () => {
@@ -1365,7 +1770,7 @@ describe('InvoiceDraft and its sections', () => {
       ...READ_NUMBER,
       number: 23,
       term: { identifier: 'BT-23', dataType: 'text' },
-      path: [{ group: 2, groupIdentifier: 'BG-2', index: null }],
+      path: [{ group: 2, groupIdentifier: 'BG-2', index: null, id: null }],
     };
     answers.push(drafted(55, 1, [READ_NUMBER, processType]));
     prepare({ target });
@@ -1385,7 +1790,7 @@ describe('InvoiceDraft and its sections', () => {
 });
 
 describe('InvoiceDraft and the scheme of a value', () => {
-  const BUYER = { group: 7, groupIdentifier: 'BG-7', index: null };
+  const BUYER = { group: 7, groupIdentifier: 'BG-7', index: null, id: null };
   /** The buyer's electronic address, which names a scheme from the EAS list. */
   const ADDRESS: DraftSlot = {
     ...READ_NUMBER,
@@ -1588,7 +1993,7 @@ describe('InvoiceDraft and the scheme of a value', () => {
 });
 
 describe('InvoiceDraft and what can be added to it', () => {
-  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
   /** The name of the seller, in its group. */
   const SELLER_NAME: DraftSlot = {
     ...READ_NUMBER,
@@ -1648,21 +2053,21 @@ describe('InvoiceDraft and what can be added to it', () => {
     expect(offered).toBeUndefined();
 
     await readNext();
-    expect(labels()[0]).toBe('Invoice');
+    expect(labels()[0]).toBe('General');
     expect(labels()).toContain('Seller');
-    expect(fieldsIn('Invoice')).not.toContain('Invoice number');
+    expect(fieldsIn('General')).not.toContain('Invoice number');
 
     fieldOf('BT-27')?.focus();
     flushSync();
     outside.focus();
     flushSync();
-    expect(labels().slice(0, 3)).toEqual(['Recently edited', 'Seller', 'Invoice']);
+    expect(labels().slice(0, 3)).toEqual(['Recently edited', 'Seller', 'General']);
     expect(fieldsIn('Seller')).toContain('Seller trading name');
     expect(fieldsIn('Seller')).not.toContain('Seller name (required)');
   });
 
   it('offers what a group lacks after a press anywhere in it, the innermost first', async () => {
-    const address = { group: 5, groupIdentifier: 'BG-5', index: null };
+    const address = { group: 5, groupIdentifier: 'BG-5', index: null, id: null };
     const country: DraftSlot = {
       ...SELLER_NAME,
       number: 40,
@@ -1674,7 +2079,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     await readNext();
     const contentOf = (name: string): HTMLElement | null => {
       const heading = [...target.querySelectorAll<HTMLButtonElement>('[aria-expanded]')].find(
-        (each) => each.querySelector('.section__title')?.textContent === name,
+        (each) => each.querySelector('.row-section__title')?.textContent === name,
       );
       return document.getElementById(heading?.getAttribute('aria-controls') ?? '');
     };
@@ -1686,7 +2091,7 @@ describe('InvoiceDraft and what can be added to it', () => {
     /** The titles of the sections marked as worked in. */
     const marked = (): (string | undefined)[] =>
       [...target.querySelectorAll('[aria-current="true"]')].map(
-        (each) => each.querySelector('.section__title')?.textContent,
+        (each) => each.querySelector('.row-section__title')?.textContent,
       );
     // Nothing is marked before a section was chosen.
     expect(marked()).toEqual([]);
@@ -1768,15 +2173,8 @@ describe('InvoiceDraft and what can be added to it', () => {
     answers.push(drafted(66, 1, [READ_NUMBER, SELLER_NAME]));
     mountDraft();
     await readNext();
-    const menu = target.querySelector<HTMLButtonElement>(
-      '.section__head button[aria-label="Add to Seller"]',
-    );
-    expect(menu).toBeInstanceOf(HTMLButtonElement);
-
-    menu?.click();
-    flushSync();
-    const tradingName = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent.includes('Seller trading name'),
+    const tradingName = menuOfRow('Seller').find((item) =>
+      item.textContent.includes('Seller trading name'),
     );
     tradingName?.click();
     await vi.runAllTimersAsync();
@@ -1825,19 +2223,24 @@ describe('InvoiceDraft and what can be added to it', () => {
 });
 
 describe('InvoiceDraft and the occurrence that is discarded', () => {
-  const line = (index: number) => ({ group: 25, groupIdentifier: 'BG-25', index });
-  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null };
-  const within = (index: number) => [
-    { occurrence: { group: 25, index }, groupIdentifier: 'BG-25' },
+  const line = (index: number, id = index) => ({
+    group: 25,
+    groupIdentifier: 'BG-25',
+    index,
+    id,
+  });
+  const ITEM = { group: 31, groupIdentifier: 'BG-31', index: null, id: null };
+  const within = (index: number, id = index) => [
+    { occurrence: { group: 25, index, id }, groupIdentifier: 'BG-25' },
   ];
   /** The name of the item of a line, typed or still empty. */
-  function itemName(index: number, text?: string): DraftSlot {
+  function itemName(index: number, text?: string, id = index): DraftSlot {
     return {
       ...READ_NUMBER,
       number: 153,
       term: { identifier: 'BT-153', dataType: 'text' },
-      within: within(index),
-      path: [line(index), ITEM],
+      within: within(index, id),
+      path: [line(index, id), ITEM],
       entries:
         text === undefined
           ? []
@@ -1861,7 +2264,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   function withSecondLine(id: number, slots: DraftSlot[]): DraftOutcome {
     const outcome = drafted(id, 1, slots);
     if (outcome.kind === 'drafted') {
-      outcome.draft.discardable = [{ group: 25, within: [{ group: 25, index: 1 }] }];
+      outcome.draft.discardable = [{ group: 25, within: [{ group: 25, index: 1, id: 1 }] }];
     }
     return outcome;
   }
@@ -1873,11 +2276,10 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await readNext();
   }
 
-  /** The buttons that discard a section, by their names. */
-  const discardButtons = (): HTMLButtonElement[] =>
-    [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
-      (each) => each.getAttribute('aria-label')?.startsWith('Delete Invoice') === true,
-    );
+  /** Asks to delete the second line, by the key on its row. */
+  const askForSecond = (): void => {
+    pressOn(lineRow(2), 'Delete');
+  };
   const dialog = (): HTMLDialogElement | null => document.querySelector('dialog[open]');
   function press(name: string): void {
     [...(dialog()?.querySelectorAll('button') ?? [])]
@@ -1889,44 +2291,96 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   it('offers it at the heading of the occurrence that can go, and nowhere else', async () => {
     await drawWith(71, [itemName(0, 'First'), itemName(1)]);
 
-    expect(discardButtons().map((each) => each.getAttribute('aria-label'))).toEqual([
-      'Delete Invoice line 2',
-    ]);
+    const deletes = (title: string): boolean => {
+      const offered = menuOfRow(title).some((each) => each.textContent.includes('Delete'));
+      pressOn(document.activeElement, 'Escape');
+      return offered;
+    };
+    expect(['General', '1 First', '2 (no item name)'].map(deletes)).toEqual([false, false, true]);
+    pressOn(lineRow(1), 'Delete');
+    expect(dialog()).toBeNull();
   });
 
-  it('puts the number of an occurrence before its name in German', async () => {
+  it('names a line by its item, its number before it, under the row of the lines in German', async () => {
     i18n.locale = 'de';
     await drawWith(102, [itemName(0, 'First'), itemName(1)]);
 
     expect(
-      [...target.querySelectorAll('[role="treeitem"] .tree__label')].map((each) =>
-        each.textContent.trim(),
-      ),
-    ).toEqual(expect.arrayContaining(['1. Rechnungsposition', '2. Rechnungsposition']));
+      [...target.querySelectorAll('.row-section__title')].map((each) => each.textContent.trim()),
+    ).toEqual(expect.arrayContaining(['Rechnungspositionen', '1. First', '2. (ohne Artikelname)']));
   });
 
-  it('finds a numbered section of the outline by the letter of its name in German', async () => {
-    i18n.locale = 'de';
-    await drawWith(103, [itemName(0, 'First'), itemName(1)]);
-    const rowOf = (name: string): HTMLElement | undefined =>
-      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-        (each) => each.querySelector('.tree__label')?.textContent.trim() === name,
-      );
+  it('opens the row of the lines with each line still closed', async () => {
+    // Drawn as a draft is read, every row closed.
+    answers.push(withSecondLine(140, [READ_NUMBER, itemName(0, 'First'), itemName(1)]));
+    prepare({ target });
+    flushSync();
+    await readNext(false);
+    const lines = rowNamed('Invoice lines');
+    expect(lines.getAttribute('aria-expanded')).toBe('false');
 
-    rowOf('1. Rechnungsposition')?.focus();
-    rowOf('1. Rechnungsposition')?.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }),
+    lines.click();
+    flushSync();
+    expect(lines.getAttribute('aria-expanded')).toBe('true');
+    expect([lineRow(1), lineRow(2)].map((each) => each.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'false',
+    ]);
+    expect(fieldOf('BT-153')).toBeNull();
+  });
+
+  it('offers a further line at the row of the lines, and nothing else of the invoice', async () => {
+    await drawWith(141, [itemName(0, 'First')]);
+    const offered = menuOfRow('Invoice lines').map((each) => each.textContent.trim());
+    pressOn(document.activeElement, 'Escape');
+
+    expect(offered.some((each) => each.includes(i18n.groupName('BG-25')))).toBe(true);
+    expect(offered.some((each) => each.includes(i18n.groupName('BG-4')))).toBe(false);
+    expect(offered.some((each) => each.includes('Delete'))).toBe(false);
+  });
+
+  it('keeps the name of a line under a filter that hides its item', async () => {
+    const quantity: DraftSlot = {
+      ...itemName(0, 'x'),
+      number: 129,
+      term: { identifier: 'BT-129', dataType: 'quantity' },
+      path: [line(0)],
+      problems: ['missing'],
+    };
+    await drawWith(144, [itemName(0, 'Server'), quantity]);
+    chooseInFilters(i18n.t('draft.filter.problems'));
+
+    expect(fieldOf('BT-153')).toBeNull();
+    expect(lineRow(1).querySelector('.row-section__title')?.textContent).toBe('1 Server');
+  });
+
+  it('marks no section as worked in where a line is added from the row of the lines', async () => {
+    await drawWith(143, [READ_NUMBER, itemName(0, 'First')]);
+    const further = menuOfRow('Invoice lines').find((each) =>
+      each.textContent.includes(i18n.groupName('BG-25')),
     );
+    further?.click();
     await vi.runAllTimersAsync();
     flushSync();
-    expect(document.activeElement).toBe(rowOf('2. Rechnungsposition'));
+
+    expect(addedTerms.length).toBeGreaterThan(0);
+    expect(target.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+  });
+
+  it('finds a numbered row by the letter of its name in German', async () => {
+    i18n.locale = 'de';
+    await drawWith(103, [itemName(0, 'First'), itemName(1, 'Second')]);
+    rowNamed('1. First').focus();
+    pressOn(rowNamed('1. First'), 's');
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(rowNamed('2. Second'));
   });
 
   it('asks before it discards an empty occurrence, and says that it holds nothing', async () => {
     await drawWith(72, [itemName(0, 'First'), itemName(1)]);
 
-    discardButtons()[0]?.click();
-    flushSync();
+    askForSecond();
     expect(dialog()?.textContent).toContain('Delete Invoice line 2?');
     expect(dialog()?.textContent).toContain('It holds no entries.');
     expect(discarded).toEqual([]);
@@ -1940,8 +2394,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
   it('shows the values that go, and discards nothing where it is cancelled', async () => {
     await drawWith(73, [itemName(0, 'First'), itemName(1, 'Typed')]);
 
-    discardButtons()[0]?.click();
-    flushSync();
+    askForSecond();
     expect(dialog()?.textContent).toContain('Item name (required)');
     expect(dialog()?.textContent).not.toContain(i18n.t('draft.discard.kept'));
     expect(dialog()?.textContent).toContain('Typed');
@@ -1950,12 +2403,86 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(discarded).toEqual([]);
   });
 
+  it('keeps what is typed in a later line as that moves up', async () => {
+    const before = withSecondLine(130, [itemName(0, 'A'), itemName(1, 'B'), itemName(2, 'C')]);
+    answers.push(before);
+    prepare({ target });
+    flushSync();
+    await readNext();
+    const fields = (): HTMLInputElement[] =>
+      [...target.querySelectorAll<HTMLInputElement>('.draft__form input[type="text"]')].filter(
+        (each) => each.labels?.[0]?.textContent.includes('Item name') === true,
+      );
+    const third = fields()[2];
+    if (third === undefined) {
+      throw new Error('no third line');
+    }
+    third.value = 'not sent yet';
+    third.dispatchEvent(new InputEvent('input', { bubbles: true }));
+
+    // The second line goes: the third is the second now, and the same one.
+    if (before.kind === 'drafted') {
+      const slots = [itemName(0, 'A'), itemName(1, 'C', 2)];
+      changed = { kind: 'changed', draft: { ...before.draft, revision: 1, slots } };
+    }
+    askForSecond();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    flushSync();
+
+    expect(discarded).toEqual(['25#1']);
+    expect(fields().map((each) => each.value)).toEqual(['A', 'not sent yet']);
+    expect(fields()[1]).toBe(third);
+  });
+
+  it('says that a line goes with all it holds, and where what was read comes back', async () => {
+    const allowance = { group: 27, groupIdentifier: 'BG-27', index: 0, id: 0 };
+    const reason = (added: boolean): DraftSlot => ({
+      ...itemName(1, 'Discount'),
+      number: 139,
+      term: { identifier: 'BT-139', dataType: 'text' },
+      within: [
+        ...within(1),
+        { occurrence: { group: 27, index: 0, id: 0 }, groupIdentifier: 'BG-27' },
+      ],
+      path: [line(1), allowance],
+      read: READ_NUMBER.entries,
+      added,
+    });
+    const around = i18n.t('draft.discard.around', { section: 'Invoice line 2' });
+    for (const [id, slots, goes] of [
+      [131, [itemName(0, 'A'), reason(true)], true],
+      [132, [itemName(0, 'A'), itemName(1, 'B'), reason(true)], false],
+    ] as const) {
+      const outcome = drafted(id, 1, [...slots]);
+      if (outcome.kind === 'drafted') {
+        const { path } = reason(true);
+        outcome.draft.discardable = [
+          {
+            group: 27,
+            within: path.map(({ group, index, id: at }) => ({ group, index: index ?? 0, id: at })),
+          },
+        ];
+      }
+      answers.push(outcome);
+      prepare({ target });
+      flushSync();
+      await readNext();
+      // The allowance stands last, in the second line.
+      pressOn([...target.querySelectorAll('[data-row]')].at(-1) ?? null, 'Delete');
+      const text = dialog()?.textContent ?? '';
+      expect(text.includes(around), String(id)).toBe(goes);
+      expect(text).toContain(i18n.t('draft.discard.keptLast'));
+      press('Cancel');
+    }
+  });
+
   it('offers it at a group that stands once, and says that what was read is kept', async () => {
     const name: DraftSlot = {
       ...READ_NUMBER,
       number: 59,
       term: { identifier: 'BT-59', dataType: 'text' },
-      path: [{ group: 10, groupIdentifier: 'BG-10', index: null }],
+      path: [{ group: 10, groupIdentifier: 'BG-10', index: null, id: null }],
     };
     const outcome = drafted(117, 1, [READ_NUMBER, name]);
     if (outcome.kind === 'drafted') {
@@ -1966,9 +2493,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     flushSync();
     await readNext();
 
-    const payee = i18n.t('draft.discard.label', { section: i18n.groupName('BG-10') });
-    target.querySelector<HTMLButtonElement>(`button[aria-label="${payee}"]`)?.click();
-    flushSync();
+    pressOn(rowNamed(i18n.groupName('BG-10')), 'Delete');
     expect(dialog()?.textContent).toContain(i18n.t('draft.discard.kept'));
     expect(dialog()?.textContent).toContain(i18n.t('draft.discard.text'));
     press('Delete');
@@ -1980,8 +2505,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     await drawWith(74, [itemName(0, 'First'), itemName(1)]);
     answers.push(drafted(75, 1, [READ_NUMBER]));
 
-    discardButtons()[0]?.click();
-    flushSync();
+    askForSecond();
     expect(dialog()).not.toBeNull();
     await readNext();
 
@@ -2034,22 +2558,13 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(removedTerms).toEqual([1]);
   });
 
-  it('offers no deleting of a field that stays, neither in the form nor in the outline', async () => {
+  it('offers no deleting of a field that stays', async () => {
     await drawWith(100, [
       { ...READ_NUMBER, read: READ_NUMBER.entries, removal: 'stays' },
       itemName(0, 'First'),
     ]);
 
     expect(deleteOf('Invoice number')).toBeUndefined();
-    [...target.querySelectorAll('[role="treeitem"]')]
-      .find((each) => each.querySelector('.tree__label')?.textContent === 'Invoice number')
-      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    flushSync();
-    expect(
-      [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((each) =>
-        each.textContent.trim(),
-      ),
-    ).toEqual(['Restore']);
   });
 
   it.each([
@@ -2078,9 +2593,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     };
     await drawWith(102, [required, itemName(0, 'First')]);
     const names = (): string[] =>
-      [...target.querySelectorAll('.field__name')].map(
-        (each) => each.firstChild?.textContent ?? '',
-      );
+      [...target.querySelectorAll('.field__name')].map((each) => each.textContent.replace('*', ''));
 
     expect(target.textContent).toContain('* Required');
     expect(target.querySelectorAll('.field__required')).toHaveLength(1);
@@ -2106,42 +2619,7 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(names()).toEqual(['Invoice number']);
   });
 
-  it('narrows the outline to what a search finds, and Escape shows it whole again', async () => {
-    await drawWith(96, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    const search = (): HTMLInputElement | null =>
-      target.querySelector<HTMLInputElement>('input[role="searchbox"]');
-    const labels = (): string[] =>
-      [...target.querySelectorAll('[role="treeitem"] .tree__label')].map((each) =>
-        each.textContent.trim(),
-      );
-    const whole = labels();
-    const field = search();
-    if (field === null) {
-      throw new Error('no search field');
-    }
-
-    field.value = i18n.termName('BT-1').toUpperCase();
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    flushSync();
-    expect(labels()).toContain(i18n.termName('BT-1'));
-    expect(labels()).not.toContain(i18n.termName('BT-153'));
-    expect(labels().length).toBeLessThan(whole.length);
-    expect(target.querySelector('[role="tree"] mark')?.textContent).toBe(i18n.termName('BT-1'));
-    expect(target.textContent).toContain(i18n.t('draft.outline.found', { count: 1 }));
-
-    field.value = 'no such name';
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    flushSync();
-    expect(labels()).toEqual([]);
-    expect(target.textContent).toContain(i18n.t('draft.outline.foundNone'));
-
-    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    flushSync();
-    expect(field.value).toBe('');
-    expect(labels()).toEqual(whole);
-  });
-
-  it('closes and opens every section in the form and the outline from above the form', async () => {
+  it('closes and opens every row from above the form', async () => {
     await drawWith(97, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
     const headings = (): (string | null)[] =>
       [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
@@ -2155,63 +2633,15 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     press(i18n.t('draft.sections.closeAll'));
     expect(headings().length).toBeGreaterThan(1);
     expect(headings().every((open) => open === 'false')).toBe(true);
-    expect(target.querySelectorAll('[role="treeitem"][aria-expanded="true"]')).toHaveLength(0);
 
     press(i18n.t('draft.sections.openAll'));
     expect(headings().every((open) => open === 'true')).toBe(true);
   });
 
-  it('keeps what acts on all sections above the form while the outline is hidden', async () => {
-    settings.start({ ...DEFAULT_SETTINGS, outlineShown: false });
-    await drawWith(96, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    expect(target.querySelector('[role="tree"]')).toBeNull();
-    const names = [...target.querySelectorAll('.draft__tools button')].map((each) =>
-      each.getAttribute('aria-label'),
-    );
-    expect(names).toEqual([
-      i18n.t('draft.sections.closeAll'),
-      i18n.t('draft.filter.problems'),
-      i18n.t('draft.filter.button'),
-    ]);
-    target.querySelector<HTMLButtonElement>('.draft__tools button')?.click();
-    flushSync();
-    const open = [...target.querySelectorAll('h3 [aria-expanded]')].map((each) =>
-      each.getAttribute('aria-expanded'),
-    );
-    expect(new Set(open)).toEqual(new Set(['false']));
-    settings.start(DEFAULT_SETTINGS);
-  });
-
-  it('shows the same state at the buttons above the form and above the outline', async () => {
-    settings.start(DEFAULT_SETTINGS);
-    await drawWith(94, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    const places = ['.draft__tools', '.outline-head__tools'];
-    const at = (place: string, name: string): HTMLButtonElement | null =>
-      target.querySelector(`${place} button[aria-label="${name}"]`);
-    const [form = '', outline = ''] = places;
-
-    at(outline, i18n.t('draft.sections.closeAll'))?.click();
-    flushSync();
-    for (const place of places) {
-      expect(at(place, i18n.t('draft.sections.openAll'))).not.toBeNull();
-    }
-    at(form, i18n.t('draft.sections.openAll'))?.click();
-    flushSync();
-    for (const place of places) {
-      expect(at(place, i18n.t('draft.sections.closeAll'))).not.toBeNull();
-    }
-
-    at(form, i18n.t('draft.filter.problems'))?.click();
-    flushSync();
-    for (const place of places) {
-      expect(at(place, i18n.t('draft.filter.problems'))?.getAttribute('aria-pressed')).toBe('true');
-    }
-  });
-
-  it('shows one state of the filter for problems at its button and in the menu', async () => {
-    await drawWith(95, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    const button = (): HTMLButtonElement | null =>
-      target.querySelector(`button[aria-label="${i18n.t('draft.filter.problems')}"]`);
+  it('shows one state of the filter for problems at the count and in the menu', async () => {
+    await drawWith(95, [{ ...READ_NUMBER, problems: ['blank'] }, itemName(0, 'First')]);
+    const button = (): HTMLButtonElement | null => target.querySelector('.control-pane-count');
+    expect(button()?.textContent.trim()).toBe(i18n.t('draft.form.open', { count: 1 }));
     chooseInFilters(i18n.t('draft.filter.problems'));
     expect(button()?.getAttribute('aria-pressed')).toBe('true');
     button()?.click();
@@ -2219,16 +2649,11 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(button()?.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('switches the filter for problems from above the form', async () => {
-    await drawWith(98, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    const problems = (): HTMLButtonElement | null =>
-      target.querySelector<HTMLButtonElement>(
-        `button[aria-label="${i18n.t('draft.filter.problems')}"]`,
-      );
-    expect(problems()?.getAttribute('aria-pressed')).toBe('false');
-    problems()?.click();
-    flushSync();
-    expect(problems()?.getAttribute('aria-pressed')).toBe('true');
+  it('says that nothing is open, and offers nothing to show then', async () => {
+    await drawWith(98, [READ_NUMBER, itemName(0, 'First')]);
+    const count = target.querySelector<HTMLButtonElement>('.control-pane-count');
+    expect(count?.textContent.trim()).toBe(i18n.t('draft.form.complete'));
+    expect(count?.disabled).toBe(true);
   });
 
   it('leads a gap in a group of a line to that line', async () => {
@@ -2249,8 +2674,8 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
           {
             groupIdentifier: 'BG-27',
             within: [
-              { occurrence: { group: 25, index: 2 }, groupIdentifier: 'BG-25' },
-              { occurrence: { group: 27, index: 1 }, groupIdentifier: 'BG-27' },
+              { occurrence: { group: 25, index: 2, id: 2 }, groupIdentifier: 'BG-25' },
+              { occurrence: { group: 27, index: 1, id: 1 }, groupIdentifier: 'BG-27' },
             ],
             kind: 'gap',
           },
@@ -2266,189 +2691,6 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     flushSync();
     const section = document.activeElement?.closest<HTMLElement>('[data-section-key]');
     expect(section?.dataset['sectionKey']?.endsWith('BG-25#2')).toBe(true);
-  });
-
-  it('deletes a field and an occurrence from the menus of their rows in the outline', async () => {
-    await drawWith(78, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    /** Opens the menu of the row of the outline named, and chooses an entry. */
-    const fromOutline = (row: string, entry: string): void => {
-      [...target.querySelectorAll('[role="treeitem"]')]
-        .find((each) => each.querySelector('.tree__label')?.textContent === row)
-        ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-      flushSync();
-      [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        .find((each) => each.textContent.trim() === entry)
-        ?.click();
-      flushSync();
-    };
-
-    fromOutline('Invoice number', 'Delete field');
-    expect(dialog()?.textContent).toContain('Delete the field “Invoice number”?');
-    press('Delete');
-    await vi.runAllTimersAsync();
-    expect(removedTerms).toEqual([1]);
-
-    fromOutline('Invoice line 2', 'Delete');
-    expect(dialog()?.textContent).toContain('Delete Invoice line 2?');
-    press('Delete');
-    await vi.runAllTimersAsync();
-    expect(discarded).toEqual(['25#1']);
-  });
-
-  it('keeps the focus in the outline after deleting from it, on the row now in place', async () => {
-    await drawWith(81, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    const row = (name: string): HTMLElement | undefined =>
-      [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
-        (each) => each.getAttribute('aria-label') === name,
-      );
-    const lineTwo = row('Invoice line 2');
-    lineTwo?.focus();
-    lineTwo?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
-    flushSync();
-    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((each) => each.textContent.trim() === 'Delete')
-      ?.click();
-    flushSync();
-    press('Delete');
-    await vi.runAllTimersAsync();
-
-    expect(discarded).toEqual(['25#1']);
-    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
-  });
-
-  it('gives the focus away before the outline goes while a row of it holds it', async () => {
-    // The part of the window that takes the focus once a control goes, as
-    // the page marks it.
-    target.dataset['focusTarget'] = '';
-    target.tabIndex = -1;
-    await drawWith(84, [READ_NUMBER, itemName(0, 'First')]);
-    target.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
-    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
-
-    settings.show({ outlineShown: false });
-    flushSync();
-    expect(target.querySelector('[role="tree"]')).toBeNull();
-    expect(document.activeElement).toBe(target);
-  });
-
-  it('keeps the focus in the outline when it moves to the other side', async () => {
-    target.dataset['focusTarget'] = '';
-    target.tabIndex = -1;
-    await drawWith(86, [READ_NUMBER, itemName(0, 'First')]);
-    const rows = [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')];
-    const second = rows[1];
-    second?.focus();
-    const name = second?.getAttribute('aria-label');
-    expect(name).toBeTruthy();
-
-    settings.show({ outlineSide: 'right' });
-    flushSync();
-    await tick();
-    flushSync();
-    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(name);
-  });
-
-  it('keeps the focus on the splitter of the outline when it moves to the other side', async () => {
-    target.dataset['focusTarget'] = '';
-    target.tabIndex = -1;
-    await drawWith(87, [READ_NUMBER, itemName(0, 'First')]);
-    outlineSplitter()?.focus();
-    expect(document.activeElement).toBe(outlineSplitter());
-
-    settings.show({ outlineSide: 'right' });
-    flushSync();
-    await tick();
-    flushSync();
-    expect(document.activeElement).toBe(outlineSplitter());
-  });
-
-  it('gives the focus away before the outline goes while its splitter holds it', async () => {
-    target.dataset['focusTarget'] = '';
-    target.tabIndex = -1;
-    await drawWith(88, [READ_NUMBER, itemName(0, 'First')]);
-    outlineSplitter()?.focus();
-
-    settings.show({ outlineShown: false });
-    flushSync();
-    expect(document.activeElement).toBe(target);
-  });
-
-  it('leaves the focus where it is when the outline goes without holding it', async () => {
-    target.dataset['focusTarget'] = '';
-    target.tabIndex = -1;
-    await drawWith(85, [READ_NUMBER, itemName(0, 'First')]);
-    const field = target.querySelector<HTMLElement>('[data-field] input');
-    field?.focus();
-    expect(document.activeElement).toBe(field);
-
-    settings.show({ outlineShown: false });
-    flushSync();
-    expect(document.activeElement).toBe(field);
-  });
-
-  it('hands the focus on as from the form where the outline went while it deleted', async () => {
-    await drawWith(82, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]
-      .find((each) => each.getAttribute('aria-label') === 'Invoice number')
-      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    flushSync();
-    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((each) => each.textContent.trim() === 'Delete field')
-      ?.click();
-    flushSync();
-
-    settings.show({ outlineShown: false });
-    flushSync();
-    expect(target.querySelector('[role="tree"]')).toBeNull();
-    press('Delete');
-    await vi.runAllTimersAsync();
-
-    expect(removedTerms).toEqual([1]);
-    // The field now at the place of the one deleted, as from the form.
-    expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
-  });
-
-  it('hands the focus on as from the form where the outline went while an occurrence went', async () => {
-    // The part of the window that takes the focus once an occurrence went,
-    // as the page marks it.
-    target.dataset['focusTarget'] = '';
-    target.tabIndex = -1;
-    await drawWith(83, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    [...target.querySelectorAll<HTMLElement>('[role="treeitem"]')]
-      .find((each) => each.getAttribute('aria-label') === 'Invoice line 2')
-      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    flushSync();
-    [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((each) => each.textContent.trim() === 'Delete')
-      ?.click();
-    flushSync();
-
-    settings.show({ outlineShown: false });
-    flushSync();
-    expect(target.querySelector('[role="tree"]')).toBeNull();
-    press('Delete');
-    await vi.runAllTimersAsync();
-
-    expect(discarded).toEqual(['25#1']);
-    expect(document.activeElement).toBe(target);
-  });
-
-  it('adds what the menu of a row in the outline offers to its section, under "Add"', async () => {
-    await drawWith(79, [READ_NUMBER, itemName(0, 'First'), itemName(1)]);
-    [...target.querySelectorAll('[role="treeitem"]')]
-      .find((each) => each.querySelector('.tree__label')?.textContent === 'Invoice line 1')
-      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    flushSync();
-    expect(target.querySelector('[role="menu"] .menu__heading')?.textContent).toBe('Add');
-    const offered = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
-      (each) => each.getAttribute('aria-disabled') !== 'true',
-    );
-    expect(offered.length).toBeGreaterThan(0);
-
-    offered[0]?.click();
-    await vi.runAllTimersAsync();
-    expect(addedTerms.length).toBeGreaterThan(0);
   });
 
   it('says that only undoing restores a value read where its term cannot stand', async () => {
@@ -2504,6 +2746,57 @@ describe('InvoiceDraft and the occurrence that is discarded', () => {
     expect(next).not.toBeNull();
     expect(document.activeElement).toBe(next);
     settings.show({ enterKey: 'take' });
+  });
+
+  it('moves on in a line from its number to its item, as the line is read', async () => {
+    settings.show({ enterKey: 'moveOn' });
+    const own = (number: number, identifier: string): DraftSlot => ({
+      ...itemName(0, 'x'),
+      number,
+      term: { identifier, dataType: 'text' },
+      path: [line(0)],
+    });
+    // In the order the core gives them: number, item, quantity.
+    await drawWith(142, [own(126, 'BT-126'), itemName(0, 'First'), own(129, 'BT-129')]);
+    const number = fieldOf('BT-126');
+    number?.focus();
+    pressOn(number, 'Enter');
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
+    settings.show({ enterKey: 'take' });
+  });
+
+  it('opens the closed row of the next field after Enter', async () => {
+    settings.show({ enterKey: 'moveOn' });
+    await drawWith(91, [READ_NUMBER, itemName(0, 'First')]);
+    const line = lineRow(1);
+    line.click();
+    flushSync();
+    expect(fieldOf('BT-153')).toBeNull();
+    const number = fieldOf('BT-1');
+    number?.focus();
+    pressOn(number, 'Enter');
+    await vi.runAllTimersAsync();
+    flushSync();
+    expect(line.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(fieldOf('BT-153'));
+    settings.show({ enterKey: 'take' });
+  });
+
+  it('hands the focus to the row that takes the place of the section deleted', async () => {
+    await drawWith(92, [itemName(0, 'First'), itemName(1)]);
+    const after = withSecondLine(92, [itemName(0, 'First')]);
+    if (after.kind === 'drafted') {
+      changed = { kind: 'changed', draft: { ...after.draft, revision: 1 } };
+    }
+    askForSecond();
+    press('Delete');
+    await vi.runAllTimersAsync();
+    flushSync();
+    // The last line went: the row before it is the last one now.
+    const rows = [...target.querySelectorAll('[data-row]')];
+    expect(document.activeElement).toBe(rows.at(-1));
   });
 
   it('hands the focus to the field that takes the place of the one deleted', async () => {
@@ -2663,8 +2956,8 @@ describe('InvoiceDraft beside the pages of its PDF', () => {
 });
 
 describe('InvoiceDraft and what the tax law asks for', () => {
-  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null };
-  const ADDRESS = { group: 5, groupIdentifier: 'BG-5', index: null };
+  const SELLER = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
+  const ADDRESS = { group: 5, groupIdentifier: 'BG-5', index: null, id: null };
   /** A provision of tax law, as the core cites it. */
   const PROVISION = '§ 14 Abs. 4 Satz 1 Nr. 1 UStG';
   /** The seller's city, offered with the address, holding nothing. */
@@ -2780,13 +3073,13 @@ describe('InvoiceDraft and what the tax law asks for', () => {
 // |                                          | gone, the value of the core shown  |
 // | of another field than the one typed in   | what is typed stays                |
 describe('InvoiceDraft and undoing', () => {
-  const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1 };
+  const LINE = { group: 25, groupIdentifier: 'BG-25', index: 1, id: 1 };
   const item = (index: number): DraftSlot => ({
     ...READ_NUMBER,
     number: 153,
     term: { identifier: 'BT-153', dataType: 'text' },
-    within: [{ occurrence: { group: 25, index }, groupIdentifier: 'BG-25' }],
-    path: [{ ...LINE, index }],
+    within: [{ occurrence: { group: 25, index, id: index }, groupIdentifier: 'BG-25' }],
+    path: [{ ...LINE, index, id: index }],
     read: null,
   });
   const total: DraftSlot = { ...TOTAL, path: [], entries: READ_NUMBER.entries };
@@ -2880,7 +3173,9 @@ describe('InvoiceDraft and undoing', () => {
   it('gives the focus to the heading of an occurrence that is there again', async () => {
     const undone = step({ kind: 'discarded', path: [LINE] });
     await undoing([READ_NUMBER, item(0)], [READ_NUMBER, item(0), item(1)], undone);
-    expect(document.activeElement?.closest('.section')?.textContent).toContain('Invoice line 2');
+    expect(document.activeElement?.closest('.row-section')?.textContent).toContain(
+      `2 ${READ_NUMBER.entries[0]?.text ?? ''}`,
+    );
   });
 
   it('leaves the focus where nothing was undone', async () => {

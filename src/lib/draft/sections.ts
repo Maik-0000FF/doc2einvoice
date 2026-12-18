@@ -12,7 +12,7 @@ import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
 import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
-import { valueOriginOf } from './slots.ts';
+import { occurrenceMark, valueOriginOf } from './slots.ts';
 
 /** A section of the form: the group it is for, its places and its sections. */
 export interface FormSection {
@@ -26,11 +26,37 @@ export interface FormSection {
   readonly depth: number;
   readonly slots: readonly DraftSlot[];
   readonly sections: readonly FormSection[];
+  /**
+   * Its places and its sections mixed, in the order the core gives the
+   * places: a section stands where its first place came. The form shows
+   * them, and walks them, in this order.
+   */
+  readonly parts: readonly SectionPart[];
   /** The places within it, its sections included, that hold a value. */
   readonly values: number;
   /** The places within it, its sections included, that have a problem. */
   readonly problems: number;
+  /**
+   * Whether it is the row that holds every occurrence of its group
+   * (`gathered`), not an occurrence itself.
+   */
+  readonly gathers?: boolean;
 }
+
+/** A part of a section: a place of its own, or a section within it. */
+export type SectionPart =
+  | { readonly kind: 'slot'; readonly slot: DraftSlot }
+  | { readonly kind: 'section'; readonly section: FormSection };
+
+/** Every place of a section in the order of the form: its parts, each section with its own. */
+export function placesOf(section: FormSection): DraftSlot[] {
+  return section.parts.flatMap((part) =>
+    part.kind === 'slot' ? [part.slot] : placesOf(part.section),
+  );
+}
+
+/** The groups whose occurrences stand together under one row: the lines. */
+export const GATHERED_GROUPS: readonly string[] = ['BG-25'];
 
 /** The key of the root, the invoice itself. */
 const ROOT_KEY = 'invoice';
@@ -41,7 +67,7 @@ const STEP_SEPARATOR = '/';
 function stepKey(step: GroupStep): string {
   return step.index === null
     ? step.groupIdentifier
-    : `${step.groupIdentifier}#${String(step.index)}`;
+    : `${step.groupIdentifier}#${occurrenceMark({ id: step.id, index: step.index })}`;
 }
 
 /**
@@ -77,37 +103,44 @@ export function sectionPlace(
   return [section(path), ...around.reverse()].join(PLACE_SEPARATOR);
 }
 
+/** The step of the row that holds every occurrence of a group (`gathered`). */
+function gatheringStep(step: GroupStep): GroupStep {
+  return { ...step, index: null, id: null };
+}
+
 /**
- * Whether the section with one key stands within the section with another,
- * at any depth. The invoice itself holds no section: its groups stand beside
- * it.
- *
- * | Inner                | Outer             | Stands within |
- * | -------------------- | ----------------- | ------------- |
- * | `invoice/BG-4/BG-5`  | `invoice/BG-4`    | yes           |
- * | `invoice/BG-25#1`    | `invoice/BG-25#1` | no: itself    |
- * | `invoice/BG-25#10`   | `invoice/BG-25#1` | no: another   |
- * | `invoice/BG-4`       | `invoice`         | no            |
+ * What ends the key of such a row: no path writes it, so the row is never
+ * taken for a section of a place, also not for an occurrence of the group a
+ * place names none of.
  */
-export function standsWithin(inner: string, outer: string): boolean {
-  return outer !== ROOT_KEY && inner.startsWith(`${outer}${STEP_SEPARATOR}`);
+const GATHERING_MARK = '*';
+
+/** The key of the row that holds every occurrence of a group (`gathered`). */
+function gatheringKey(step: GroupStep): string {
+  return `${pathKey([gatheringStep(step)])}${GATHERING_MARK}`;
 }
 
 /**
  * The keys of the sections to open so that the section at a path is seen:
- * each group on the way, itself last. The invoice itself holds no group, so
- * it is opened only for its own places.
+ * the row that gathers it (`gathered`), then each group on the way, itself
+ * last. The invoice itself holds no group, so it is opened only for its own
+ * places.
  *
  * | Path                 | Opened                                      |
  * | -------------------- | ------------------------------------------- |
  * | none                 | `invoice`                                   |
  * | `BG-4`               | `invoice/BG-4`                              |
  * | `BG-4`, `BG-5`       | `invoice/BG-4`, `invoice/BG-4/BG-5`         |
+ * | `BG-25 #0`, `BG-31`  | `invoice/BG-25*`, `invoice/BG-25#…`,        |
+ * |                      | `invoice/BG-25#…/BG-31`                     |
  */
 export function sectionsAlong(path: readonly GroupStep[]): string[] {
-  return path.length === 0
-    ? [pathKey(path)]
-    : path.map((_step, index) => pathKey(path.slice(0, index + 1)));
+  const [first] = path;
+  if (first === undefined) {
+    return [pathKey(path)];
+  }
+  const gathering = GATHERED_GROUPS.includes(first.groupIdentifier) ? [gatheringKey(first)] : [];
+  return [...gathering, ...path.map((_step, index) => pathKey(path.slice(0, index + 1)))];
 }
 
 interface Building {
@@ -117,10 +150,22 @@ interface Building {
   readonly depth: number;
   readonly slots: DraftSlot[];
   readonly sections: Map<string, Building>;
+  /** Its places and the keys of its sections, in the order they came. */
+  readonly parts: (DraftSlot | string)[];
 }
 
 function finish(building: Building): FormSection {
-  const sections = [...building.sections.values()].map(finish);
+  const finished = new Map(
+    [...building.sections].map(([key, inner]) => [key, finish(inner)] as const),
+  );
+  const sections = [...finished.values()];
+  const parts = building.parts.flatMap((part): SectionPart[] => {
+    if (typeof part !== 'string') {
+      return [{ kind: 'slot', slot: part }];
+    }
+    const section = finished.get(part);
+    return section === undefined ? [] : [{ kind: 'section', section }];
+  });
   const own = (count: (slot: DraftSlot) => boolean): number => building.slots.filter(count).length;
   return {
     key: building.key,
@@ -129,6 +174,7 @@ function finish(building: Building): FormSection {
     depth: building.depth,
     slots: building.slots,
     sections,
+    parts,
     values:
       own((slot) => slot.entries.length > 0) +
       sections.reduce((sum, section) => sum + section.values, 0),
@@ -170,6 +216,7 @@ export function formSections(slots: readonly DraftSlot[], filtered = false): For
     depth: 0,
     slots: [],
     sections: new Map(),
+    parts: [],
   };
   for (const slot of slots) {
     let at = root;
@@ -184,12 +231,15 @@ export function formSections(slots: readonly DraftSlot[], filtered = false): For
           depth: at.depth + 1,
           slots: [],
           sections: new Map(),
+          parts: [],
         };
         at.sections.set(key, next);
+        at.parts.push(key);
       }
       at = next;
     }
     at.slots.push(slot);
+    at.parts.push(slot);
   }
   const { sections, ...invoice } = finish(root);
   // The invoice counts only its own places: its groups are sections beside it.
@@ -203,11 +253,6 @@ export function formSections(slots: readonly DraftSlot[], filtered = false): For
 export interface SectionPlaces {
   readonly section: FormSection;
   readonly slots: readonly DraftSlot[];
-}
-
-/** The places of a section, those of the groups within it included, in the order of the form. */
-function placesWithin(section: FormSection): DraftSlot[] {
-  return [...section.slots, ...section.sections.flatMap(placesWithin)];
 }
 
 /**
@@ -231,7 +276,7 @@ export function sectionsHolding(
   keeps: (slot: DraftSlot) => boolean,
 ): SectionPlaces[] {
   return formSections(slots).flatMap((section) => {
-    const own = placesWithin(section).filter(keeps);
+    const own = placesOf(section).filter(keeps);
     return own.length === 0 ? [] : [{ section, slots: own }];
   });
 }
@@ -242,4 +287,66 @@ export function sectionsHolding(
  */
 export function originSections(slots: readonly DraftSlot[], origin: OriginKind): SectionPlaces[] {
   return sectionsHolding(slots, (slot) => valueOriginOf(slot) === origin);
+}
+
+/** A section and those within it one step deeper, as they stand in a row around them. */
+function deeper(section: FormSection): FormSection {
+  const parts = section.parts.map((part): SectionPart =>
+    part.kind === 'slot' ? part : { kind: 'section', section: deeper(part.section) },
+  );
+  return {
+    ...section,
+    depth: section.depth + 1,
+    sections: parts.flatMap((part) => (part.kind === 'section' ? [part.section] : [])),
+    parts,
+  };
+}
+
+/**
+ * The sections with the occurrences of each group of `GATHERED_GROUPS` under
+ * one row of their own, where the first of them stood. The row has a key
+ * of its own (`gatheringKey`), counts what its occurrences count, and holds
+ * no field of its own.
+ *
+ * | Sections                                | Rows                                  |
+ * | --------------------------------------- | ------------------------------------- |
+ * | invoice, BG-4                           | invoice, BG-4: no line, no row        |
+ * | invoice, BG-25 #0, BG-25 #1, BG-22      | invoice, lines (BG-25 #0, BG-25 #1),  |
+ * |                                         | BG-22                                 |
+ * | BG-25 #0 with BG-31 within              | lines (BG-25 #0 (BG-31)), each one    |
+ * |                                         | step deeper                           |
+ * | BG-25 #0 with 2 values, BG-25 #1 with 1 | lines with 3 values                   |
+ */
+export function gathered(sections: readonly FormSection[]): FormSection[] {
+  const rows: FormSection[] = [];
+  for (const section of sections) {
+    const own = section.step;
+    if (own === undefined || !GATHERED_GROUPS.includes(own.groupIdentifier)) {
+      rows.push(section);
+      continue;
+    }
+    const step = gatheringStep(own);
+    const key = gatheringKey(own);
+    const at = rows.findIndex((row) => row.key === key);
+    const row = rows[at];
+    const lines = [...(row?.sections ?? []), deeper(section)];
+    const gathering: FormSection = {
+      key,
+      step,
+      path: [step],
+      depth: section.depth,
+      slots: [],
+      sections: lines,
+      parts: lines.map((line) => ({ kind: 'section', section: line })),
+      values: lines.reduce((sum, line) => sum + line.values, 0),
+      problems: lines.reduce((sum, line) => sum + line.problems, 0),
+      gathers: true,
+    };
+    if (row === undefined) {
+      rows.push(gathering);
+    } else {
+      rows[at] = gathering;
+    }
+  }
+  return rows;
 }

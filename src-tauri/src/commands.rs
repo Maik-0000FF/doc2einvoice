@@ -37,7 +37,7 @@ use crate::documents::{DocumentId, normalized};
 use crate::drafting;
 use crate::drafting::backup::{BackupEntry, Backups};
 use crate::drafting::document::PDF_EXTENSION;
-use crate::drafting::edit::{Change, Slot};
+use crate::drafting::edit::{Change, NamedPlace};
 use crate::drafting::lock::{self, AskedOpens, Holder, Locks, Took};
 use crate::drafting::pages::{self, DrawError, DrawingTurns};
 use crate::drafting::saved;
@@ -52,7 +52,7 @@ use crate::notices;
 use crate::preview::{self, Previews};
 use crate::recent::{RecentEntry, RecentFiles, RecentKind};
 use crate::reveal;
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{Settings, SettingsStore, ZOOM_STEPS, ZOOM_WHOLE};
 use crate::web_view;
 
 /// The kind of file the dialog offers for a check, as it names it.
@@ -868,13 +868,13 @@ pub async fn restore_draft_value(
 /// or those a group begins with, as one change.
 #[tauri::command]
 pub async fn add_draft_places(app: AppHandle, draft: u64, places: Vec<PlaceAt>) -> EditOutcome {
-    let slots: Vec<Slot> = places.into_iter().map(Into::into).collect();
+    let places: Vec<NamedPlace> = places.into_iter().map(Into::into).collect();
     off_the_event_loop(
         move || {
             drafting::add_places(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &slots,
+                &places,
             )
         },
         EDIT_LOST,
@@ -980,7 +980,7 @@ async fn change_draft(
     within: Vec<GroupOccurrence>,
     change: Change,
 ) -> EditOutcome {
-    let slot = Slot {
+    let place = NamedPlace {
         term,
         within: within.into_iter().map(Into::into).collect(),
     };
@@ -989,7 +989,7 @@ async fn change_draft(
             drafting::change_value(
                 &app.state::<DraftSession>(),
                 DocumentId::from_number(draft),
-                &slot,
+                &place,
                 change,
             )
         },
@@ -1111,6 +1111,35 @@ pub async fn keep_settings(app: AppHandle, settings: Settings) -> Result<Setting
         Err(LOST.to_owned()),
     )
     .await
+}
+
+/// Shows the whole interface in a size, in percent, without keeping it, and
+/// answers with the scale of the screen the window is on. Whether a web view
+/// counts the size into the pixel density it tells its page differs between
+/// engines and versions: the interface finds out by that scale.
+///
+/// | The size                     | Answer                             |
+/// |------------------------------|------------------------------------|
+/// | one of [`ZOOM_STEPS`]        | shown; the scale of the screen     |
+/// | any other, also 0            | refused; the size before stays     |
+/// | the web view does not take it| its error; the size before stays   |
+///
+/// # Errors
+///
+/// The text of why the size is not shown.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the framework hands a command its arguments only by value"
+)]
+pub fn zoom_interface(window: tauri::WebviewWindow, zoom: u16) -> Result<f64, String> {
+    if !ZOOM_STEPS.contains(&zoom) {
+        return Err(format!("{zoom} is no size of the interface"));
+    }
+    window
+        .set_zoom(f64::from(zoom) / f64::from(ZOOM_WHOLE))
+        .and_then(|()| window.scale_factor())
+        .map_err(|error| error.to_string())
 }
 
 /// What a command answers whose work ended without an answer.

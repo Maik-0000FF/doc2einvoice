@@ -332,12 +332,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: 1 1 auto;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--select-gap);
     min-width: 0;
-    padding: var(--space-xs) var(--space-sm);
-    border-width: var(--border-width);
+    padding: var(--select-padding);
+    border-width: var(--select-border-width);
     border-style: solid;
-    border-radius: var(--radius-md);
+    border-radius: var(--select-radius);
     text-align: start;
   }
 
@@ -364,7 +364,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* An option at rest; under the pointer, with the focus of the keyboard
      and chosen as every row (states.css, kind `item`). */
   .control-select-option {
-    padding: var(--menu-item-padding);
+    padding: var(--select-option-padding);
     white-space: nowrap;
   }
 </style>

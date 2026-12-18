@@ -185,12 +185,14 @@ export function additionHits(
     const further = offerOnce(around).further.find(
       (each) => each.identifier === step.groupIdentifier,
     );
-    const index = further?.terms[0]?.within.at(-1)?.index;
-    const taken = stepsAt(around).some((each) => each.group === step.group && each.index === index);
-    if (further === undefined || index === undefined || taken) {
+    const next = further?.terms[0]?.within.at(-1);
+    const taken = stepsAt(around).some(
+      (each) => each.group === step.group && each.index === next?.index,
+    );
+    if (further === undefined || next === undefined || taken) {
       return undefined;
     }
-    const path = [...around, { ...step, index }, ...nearest.slice(at + 1)];
+    const path = [...around, { ...step, index: next.index, id: next.id }, ...nearest.slice(at + 1)];
     const group = names.group(further.identifier);
     const named =
       further.fills === undefined ? names.further(group) : names.missing(group, further.fills);

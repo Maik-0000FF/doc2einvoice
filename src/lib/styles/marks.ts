@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The colours of the marks on the pages of a PDF, as the settings chose them.
-// Each colour stands in tokens.css twice, as a highlighter and as a frame
+// Each colour stands in look.css twice, as a highlighter and as a frame
 // (`--color-mark-<colour>-fill`, `-frame`); the marks take the chosen ones
 // through two tokens the root is given here.
 

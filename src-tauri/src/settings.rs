@@ -23,7 +23,7 @@ use crate::file;
 pub const SETTINGS_FILE: &str = "settings.json";
 
 /// The whole of a width, in the thousandths a share of it is kept in: the
-/// share of the PDF beside the form, and that of the outline in the window.
+/// share of the PDF beside the form, in its width or its height.
 /// A share is at most this.
 pub const SHARE_WHOLE: u16 = 1000;
 
@@ -31,6 +31,15 @@ pub const SHARE_WHOLE: u16 = 1000;
 /// takes when it is made narrower: wide enough for the list of pages and a
 /// label beside its control.
 pub const SETTINGS_LEAST_WIDTH: u16 = 880;
+
+/// The size of the interface that makes nothing larger or smaller, in percent.
+pub const ZOOM_WHOLE: u16 = 100;
+
+/// The sizes the interface can have, in percent, from the smallest to the
+/// largest: steps of 10 up to 200, then of 20.
+pub const ZOOM_STEPS: [u16; 18] = [
+    50, 60, 70, 80, 90, ZOOM_WHOLE, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 220, 240,
+];
 
 /// The least seconds a notification stands that goes by itself.
 pub const NOTIFICATION_LEAST_SECONDS: u16 = 3;
@@ -114,17 +123,36 @@ pub enum MarkColor {
     Orange,
 }
 
-/// The side a pane of the draft stands at: the PDF beside the form, the
-/// outline at an edge of the window.
+/// Where the PDF stands beside the form: the form takes the rest of the
+/// draft, on the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub enum Side {
-    /// On the left: what stands there is seen first.
-    #[default]
+pub enum PdfPlace {
+    /// On the left of the form.
     Left,
-    /// On the right.
+    /// On the right: the form is filled in from the left, beside the page.
+    #[default]
     Right,
+    /// Above the form.
+    Top,
+    /// Below the form.
+    Bottom,
+}
+
+/// Which of the two panes of a draft is folded to a strip: one at most, so
+/// that one of them always shows what it holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PaneFolded {
+    /// Neither: both stand open.
+    #[default]
+    None,
+    /// The form.
+    Form,
+    /// The PDF.
+    Pdf,
 }
 
 /// What Enter does in a field of the form.
@@ -182,6 +210,12 @@ pub struct Settings {
     pub notation: Notation,
     /// Light, dark or as the system is.
     pub appearance: Appearance,
+    /// The size of the whole interface in percent, one of [`ZOOM_STEPS`];
+    /// it adds to the scaling of the system.
+    pub zoom: u16,
+    /// Whether the text in fields is set in letters of one width, so that
+    /// digits and long numbers line up.
+    pub fixed_width: bool,
     /// Whether the values of the row pointed at are highlighted.
     pub mark_fill_shown: bool,
     /// The colour of the highlighter over the values pointed at.
@@ -190,24 +224,18 @@ pub struct Settings {
     pub mark_frame_shown: bool,
     /// The colour of the frame around the values being edited.
     pub mark_frame: MarkColor,
-    /// Where the PDF stands beside the form; on the left by default, so
-    /// that the page is read first, then written out.
-    pub pdf_side: Side,
-    /// The share of the PDF in the width beside the form, in thousandths:
-    /// fine enough that the line does not move when it is kept; at most
-    /// [`SHARE_WHOLE`]. The interface holds it within the bounds the
-    /// window allows.
-    pub pdf_share: u16,
-    /// Whether the outline of the draft is shown: its sections and fields,
-    /// to go to one of them.
-    pub outline_shown: bool,
-    /// At which edge of the window the outline stands; on the left by
-    /// default, before the PDF and the form, as the contents of a document.
-    pub outline_side: Side,
-    /// The share of the outline in the width of the draft, in thousandths;
-    /// at most [`SHARE_WHOLE`]. The interface holds it within the bounds
-    /// the window allows.
-    pub outline_share: u16,
+    /// Where the PDF stands beside the form.
+    pub pdf_place: PdfPlace,
+    /// The share of the PDF in the width, where it stands left or right of
+    /// the form, in thousandths: fine enough that the line does not move
+    /// when it is kept; at most [`SHARE_WHOLE`]. The interface holds it
+    /// within the bounds the window allows.
+    pub pdf_width_share: u16,
+    /// The same in the height, where it stands above or below the form:
+    /// kept apart, as a window is seldom as high as it is wide.
+    pub pdf_height_share: u16,
+    /// Which pane of a draft is folded to a strip.
+    pub pane_folded: PaneFolded,
     /// Whether the origin of values read and entered is marked at their
     /// fields and counted. Values calculated or suggested are marked and
     /// counted whatever is chosen here, as they do not stand in the PDF.
@@ -244,20 +272,20 @@ impl Default for Settings {
             language: Language::default(),
             notation: Notation::default(),
             appearance: Appearance::default(),
+            zoom: ZOOM_WHOLE,
+            fixed_width: false,
             // Both marks shown; the highlighter yellow, as a highlighter is,
             // the frame orange, to stand apart.
             mark_fill_shown: true,
             mark_frame_shown: true,
             mark_fill: MarkColor::Yellow,
             mark_frame: MarkColor::Orange,
-            pdf_side: Side::default(),
-            // 40 %, so that the form keeps the larger part.
-            pdf_share: 400,
-            outline_shown: true,
-            outline_side: Side::default(),
-            // 18 %: wide enough for the names of most terms, and narrow
-            // beside the page and the form.
-            outline_share: 180,
+            pdf_place: PdfPlace::default(),
+            // Half and half: the page and the form it is written out into
+            // are read alike.
+            pdf_width_share: SHARE_WHOLE / 2,
+            pdf_height_share: SHARE_WHOLE / 2,
+            pane_folded: PaneFolded::default(),
             // Both on: what is hidden, the user chose to hide.
             origins_shown: true,
             differences_shown: true,
@@ -276,17 +304,19 @@ impl Default for Settings {
 
 impl Settings {
     /// Whether every setting stands within its range: the types hold the
-    /// others, only a share can be larger than the whole and the settings
-    /// window smaller than its least size.
+    /// others, only a share can be larger than the whole, the settings window
+    /// smaller than its least size, and the interface of a size that is no
+    /// step.
     #[must_use]
-    pub const fn in_range(&self) -> bool {
-        self.pdf_share <= SHARE_WHOLE
-            && self.outline_share <= SHARE_WHOLE
+    pub fn in_range(&self) -> bool {
+        ZOOM_STEPS.contains(&self.zoom)
+            && self.pdf_width_share <= SHARE_WHOLE
+            && self.pdf_height_share <= SHARE_WHOLE
             && self.settings_width >= SETTINGS_LEAST_WIDTH
             && self.settings_height >= SETTINGS_LEAST_HEIGHT
             && match self.notification_seconds {
                 Some(seconds) => {
-                    seconds >= NOTIFICATION_LEAST_SECONDS && seconds <= NOTIFICATION_MOST_SECONDS
+                    (NOTIFICATION_LEAST_SECONDS..=NOTIFICATION_MOST_SECONDS).contains(&seconds)
                 }
                 None => true,
             }
@@ -300,7 +330,8 @@ impl Settings {
     /// | some settings                                 | those, the others by default |
     /// | a setting of an unknown value                 | that one by default          |
     /// | a setting outside its range (a share > 1000,  | that one by default          |
-    /// | the settings window below its least size)     |                              |
+    /// | the settings window below its least size, a   |                              |
+    /// | size of the interface that is no step)        |                              |
     /// | a key this program does not know              | passed over                  |
     /// | no object (a list, a number, broken JSON)     | all by default               |
     #[must_use]
@@ -415,15 +446,16 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            zoom: 150,
+            fixed_width: true,
             mark_fill_shown: false,
             mark_fill: MarkColor::Pink,
             mark_frame_shown: true,
             mark_frame: MarkColor::Green,
-            pdf_side: Side::Right,
-            pdf_share: 550,
-            outline_shown: false,
-            outline_side: Side::Right,
-            outline_share: 250,
+            pdf_place: PdfPlace::Bottom,
+            pdf_width_share: 550,
+            pdf_height_share: 450,
+            pane_folded: PaneFolded::Pdf,
             origins_shown: false,
             differences_shown: false,
             enter_key: EnterKey::MoveOn,
@@ -438,6 +470,22 @@ mod tests {
         assert_eq!(Settings::from_json(&json), settings);
     }
 
+    #[test]
+    fn a_size_of_the_interface_that_is_no_step_is_the_whole() {
+        for (text, zoom) in [
+            (r#"{"zoom":50}"#, 50),
+            (r#"{"zoom":240}"#, 240),
+            (r#"{"zoom":0}"#, ZOOM_WHOLE),
+            (r#"{"zoom":105}"#, ZOOM_WHOLE),
+            (r#"{"zoom":260}"#, ZOOM_WHOLE),
+            (r#"{"zoom":-50}"#, ZOOM_WHOLE),
+            (r#"{"zoom":1.5}"#, ZOOM_WHOLE),
+            (r#"{"zoom":"150"}"#, ZOOM_WHOLE),
+        ] {
+            assert_eq!(Settings::from_json(text.as_bytes()).zoom, zoom, "{text}");
+        }
+    }
+
     /// The file the defaults are written to, next to the bindings: the
     /// interface takes them from there, so that a default is set once.
     const DEFAULTS_FILE: &str = "settings-defaults.json";
@@ -450,6 +498,8 @@ mod tests {
     fn the_ranges_are_written_for_the_interface() -> io::Result<()> {
         let ranges = serde_json::json!({
             "shareWhole": SHARE_WHOLE,
+            "zoomWhole": ZOOM_WHOLE,
+            "zoomSteps": ZOOM_STEPS,
             "settingsLeastWidth": SETTINGS_LEAST_WIDTH,
             "settingsLeastHeight": SETTINGS_LEAST_HEIGHT,
             "notificationLeastSeconds": NOTIFICATION_LEAST_SECONDS,
@@ -471,19 +521,27 @@ mod tests {
         let json = serde_json::to_string(&Settings::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"language":"system","notation":"automatic","appearance":"system","markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfSide":"left","pdfShare":400,"outlineShown":true,"outlineSide":"left","outlineShare":180,"originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
+            r#"{"language":"system","notation":"automatic","appearance":"system","zoom":100,"fixedWidth":false,"markFillShown":true,"markFill":"yellow","markFrameShown":true,"markFrame":"orange","pdfPlace":"right","pdfWidthShare":500,"pdfHeightShare":500,"paneFolded":"none","originsShown":true,"differencesShown":true,"enterKey":"take","notificationsShown":true,"notificationPlace":"bottomRight","notificationSeconds":6,"autoBackup":true,"settingsWidth":880,"settingsHeight":576}"#
         );
     }
 
     #[test]
     fn a_file_written_before_enter_moved_on_reads_enter_as_taking() {
-        let read = Settings::from_json(br#"{"appearance":"dark","outlineShown":false}"#);
+        let read = Settings::from_json(br#"{"appearance":"dark","originsShown":false}"#);
         assert_eq!(read.enter_key, EnterKey::Take);
         assert_eq!(Settings::default().enter_key, EnterKey::Take);
         assert_eq!(
             Settings::from_json(br#"{"enterKey":"moveOn"}"#).enter_key,
             EnterKey::MoveOn
         );
+    }
+
+    #[test]
+    fn a_file_written_before_the_four_places_takes_the_arrangement_by_default() {
+        let read = Settings::from_json(br#"{"pdfSide":"left","pdfShare":400}"#);
+        assert_eq!(read, Settings::default());
+        assert_eq!(read.pdf_place, PdfPlace::Right);
+        assert_eq!(read.pdf_width_share, SHARE_WHOLE / 2);
     }
 
     #[test]
@@ -511,14 +569,14 @@ mod tests {
             }
         );
         assert_eq!(
-            read(r#"{"pdfShare":-3,"markFill":"blue"}"#),
+            read(r#"{"pdfWidthShare":-3,"markFill":"blue"}"#),
             Settings {
                 mark_fill: MarkColor::Blue,
                 ..Settings::default()
             }
         );
         assert_eq!(
-            read(r#"{"pdfShare":5000,"markFill":"blue"}"#),
+            read(r#"{"pdfHeightShare":5000,"markFill":"blue"}"#),
             Settings {
                 mark_fill: MarkColor::Blue,
                 ..Settings::default()
@@ -555,15 +613,16 @@ mod tests {
             language: Language::German,
             notation: Notation::GermanSwitzerland,
             appearance: Appearance::Dark,
+            zoom: 150,
+            fixed_width: true,
             mark_fill_shown: false,
             mark_fill: MarkColor::Green,
             mark_frame_shown: false,
             mark_frame: MarkColor::Blue,
-            pdf_side: Side::Right,
-            pdf_share: 600,
-            outline_shown: false,
-            outline_side: Side::Right,
-            outline_share: 300,
+            pdf_place: PdfPlace::Top,
+            pdf_width_share: 600,
+            pdf_height_share: 300,
+            pane_folded: PaneFolded::Form,
             origins_shown: false,
             differences_shown: false,
             enter_key: EnterKey::MoveOn,
@@ -635,7 +694,7 @@ mod tests {
         assert!(file::left_pending(&folder.path().join("config"))?.is_empty());
         // A setting outside its range is refused, and not held.
         let wide = Settings {
-            pdf_share: SHARE_WHOLE + 1,
+            pdf_width_share: SHARE_WHOLE + 1,
             ..Settings::default()
         };
         assert_eq!(

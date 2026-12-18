@@ -76,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the picture of the page not there yet, or     | as the engine shows it         |
   // | nothing of the selection in view              |                                |
   import { scrollArea } from './scroll-area.ts';
-  import { flushSync, onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack, type Snippet } from 'svelte';
 
   import type { PageText } from '#lib/ipc/bindings/PageText.ts';
   import { millisecondsOf } from '#lib/styles/time.ts';
@@ -86,7 +86,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Button from './Button.svelte';
   import Menu from './Menu.svelte';
   import Note from './Note.svelte';
-  import { whenDensityChanges } from './screen.ts';
+  import { pixelDensity, whenDensityChanges } from './screen.ts';
   import {
     anchorAt,
     draggedPieces,
@@ -124,6 +124,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     PageSize,
     ToolbarItem,
     ViewAction,
+    ViewStand,
     Zoom,
   } from './pdf-view.ts';
 
@@ -136,6 +137,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focusedKey,
     onpage,
     text,
+    stood,
+    onstand,
+    head,
   }: {
     /** The size of each page as it is shown, in points. */
     pages: readonly PageSize[];
@@ -160,13 +164,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * view only. Without it, the pages are pictures alone.
      */
     text?: ((page: number) => Promise<PageText | null>) | undefined;
+    /** How the view of these pages stood before it was taken down: it is put up so again. */
+    stood?: ViewStand | undefined;
+    /** Reports how the view stands, each time that changes. */
+    onstand?: ((stand: ViewStand) => void) | undefined;
+    /**
+     * The title row of the pane the view stands in, given the tools of the
+     * view to place in it; without it the tools stand in a head of their own.
+     */
+    head?: Snippet<[Snippet]> | undefined;
   } = $props();
+
+  // Taken once, as the view is put up: afterwards it stands as it is used.
+  const before = untrack(() => stood);
 
   /** The key that gives up selecting all the text while its words are asked for. */
   const GIVE_UP_KEY = KEY.Escape;
 
   /** The kinds of marks, each drawn with its own look. */
   const MARK_KINDS = ['pointed', 'focused'] as const;
+
+  /**
+   * Tells the marks of one place from those of the next, so that a mark is
+   * drawn anew, and fills, as the pointer goes from row to row. Two values
+   * may stand at one place: their order tells them apart.
+   */
+  function markKey({ left, top, right, bottom }: PageMark, position: number): string {
+    return [position, left, top, right, bottom].join(' ');
+  }
 
   /** The token of the pause before pages are drawn anew. */
   const REDRAW_PAUSE_TOKEN = '--pdf-redraw-pause';
@@ -183,14 +208,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The padding across and down, both sides together: the scroll area adds
   // room for its bars on the right and at the bottom, so the sides differ.
   let padding = $state({ across: 0, down: 0 });
-  let density = $state(window.devicePixelRatio);
-  let zoom = $state<Zoom>(FIRST_ZOOM);
-  let current = $state(0);
+  let density = $state(pixelDensity());
+  let zoom = $state<Zoom>(before?.zoom ?? FIRST_ZOOM);
+  let current = $state(before?.held?.page ?? 0);
   // The page field was given a number that names no page.
   let refused = $state(false);
   // The point at the top of the view, held when the pages change size
   // because the view did.
-  let held: Anchor | undefined;
+  let held: Anchor | undefined = before?.held;
   // The move of the wheel gathered toward the next step of the zoom.
   let wheeled = 0;
   // Whether each page is in or next to the view.
@@ -323,8 +348,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function followScroll(): void {
+    // As the view is taken down, its pages go before the area that scrolls,
+    // which may still report a last scroll: there is nothing to follow then.
+    // bind:this leaves null in place of a page taken down.
+    if ((pageElements as readonly (HTMLElement | null)[]).includes(null)) {
+      return;
+    }
     current = pageAtTop();
     held = topAnchor();
+    reportStand();
+  }
+
+  function reportStand(): void {
+    onstand?.({ zoom, held, key: shownKey });
   }
 
   /** Scrolls to the start of a page, its shadow still in sight. */
@@ -501,6 +537,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
+  // In the toolbar only the zoom has its keys, as the hints of its buttons
+  // say: the others move within its fields.
+  function onToolbarKey(event: KeyboardEvent): void {
+    const action = viewActionOfKey(event);
+    if (action === 'smaller' || action === 'larger' || action === 'width') {
+      event.preventDefault();
+      act(action);
+    }
+  }
+
   // Ctrl and the wheel zoom about the pointer, and do not also scroll.
   function onwheel(event: WheelEvent): void {
     if (!(event.ctrlKey || event.metaKey) || scroller === undefined) {
@@ -543,7 +589,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // The row the view last scrolled to the places of. Only another row
   // scrolls: the same row answered anew after a change does not.
-  let shownKey: string | undefined;
+  let shownKey: string | undefined = before?.key;
 
   // Scrolls the first framed place into sight when another row takes the
   // focus, once the pages have a size.
@@ -554,6 +600,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     shownKey = key;
+    untrack(reportStand);
     const first = untrack(() => focused[0]);
     const page = first === undefined ? undefined : untrack(() => boxes()[first.page]);
     if (first === undefined || page === undefined) {
@@ -586,9 +633,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     };
   });
 
-  // Follows a move of the window to a screen of another pixel density.
+  // Follows the window to a screen of another pixel density, and the size of
+  // the interface.
   $effect(() =>
-    whenDensityChanges(density, (now: number) => {
+    whenDensityChanges((now: number) => {
       density = now;
     }),
   );
@@ -687,6 +735,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   });
 </script>
 
+{#snippet tools()}
+  <!-- What its controls leave of the keys passes through here. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="pdf-view__tools" onkeydown={onToolbarKey}>
+    <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
+  </div>
+{/snippet}
+
 {#snippet tool(entry: ToolbarItem)}
   {#if entry.kind === 'action'}
     {@const button = VIEW_ACTIONS[entry.action].button}
@@ -746,9 +802,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {/snippet}
 
 <div class="pdf-view">
-  <div class="pdf-view__head">
-    <Toolbar label={say('draft.pdf.tools')} groups={TOOLBAR} item={tool} />
-  </div>
+  {#if head === undefined}
+    <div class="pdf-view__head pane-head">{@render tools()}</div>
+  {:else}
+    {@render head(tools)}
+  {/if}
   <div class="pdf-view__body">
     <!-- The pages take the keys of the view; the toolbar stands outside, so its
        fields keep their own. -->
@@ -803,7 +861,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
             {/if}
             {#each MARK_KINDS as kind (kind)}
               <!-- The marks of a row never change order. -->
-              {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (position)}
+              {#each (kind === 'pointed' ? pointed : focused).filter((mark) => mark.page === index) as mark, position (markKey(mark, position))}
                 {@const box = markBox(mark, scale, { left: 0, top: 0 })}
                 <div
                   class="pdf-view__mark pdf-view__mark--{kind}"
@@ -879,7 +937,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .pdf-view {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xs);
     height: 100%;
   }
 
@@ -888,7 +945,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: none;
     align-items: center;
+    box-sizing: border-box;
     min-height: var(--pane-head-height);
+    padding: var(--pane-head-padding);
+  }
+
+  /* The tools take the room the head leaves them: what finds none gives way
+     (Toolbar.svelte). */
+  .pdf-view__tools {
+    display: flex;
+    flex: 1;
+    min-width: 0;
   }
 
   /* The pages and what is said over them. */
@@ -921,13 +988,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
      the pages below. */
   .pdf-view__note {
     position: absolute;
-    top: var(--space-sm);
+    top: var(--pdf-view-note-top);
     left: 50%;
     box-sizing: border-box;
-    max-width: calc(100% - 2 * var(--space-sm));
-    padding: var(--space-xs) var(--space-sm);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
+    max-width: var(--pdf-view-note-max-width);
+    padding: var(--pdf-view-note-padding);
+    border: var(--pdf-view-note-border);
+    border-radius: var(--pdf-view-note-radius);
     background: var(--color-surface);
     box-shadow: var(--pdf-note-shadow);
     transform: translateX(-50%);
@@ -940,7 +1007,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
-    padding: var(--space-sm);
+    padding: var(--pdf-view-scroller-padding);
     background: var(--color-pdf-ground);
   }
 
@@ -950,7 +1017,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--pdf-view-pages-gap);
     width: max-content;
     min-width: 100%;
   }
@@ -981,16 +1048,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
     pointer-events: none;
   }
 
-  /* Marks lie over the page and let every pointer through to it. */
+  /* Marks lie over the page and let every pointer through to it. They keep
+     their colours where the system sets its own, as the page does: its
+     ground would cover the value, or not be seen on the paper. */
   .pdf-view__mark {
+    forced-color-adjust: none;
     position: absolute;
     box-sizing: border-box;
+    border-radius: var(--pdf-mark-radius);
     pointer-events: none;
   }
 
+  /* As ink on the paper: the print under it stays as dark. Its rim stands at
+     once and leads the eye, then it fills. */
   .pdf-view__mark--pointed {
     background: var(--color-pdf-mark-fill);
+    box-shadow: inset 0 0 0 var(--pdf-mark-rim) var(--color-pdf-mark-fill);
     mix-blend-mode: multiply;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pdf-view__mark--pointed {
+      animation: pdf-view-mark-fill var(--pdf-mark-fill-time) ease-out;
+    }
+  }
+
+  @keyframes pdf-view-mark-fill {
+    from {
+      background: transparent;
+    }
   }
 
   .pdf-view__mark--focused {
@@ -1002,9 +1088,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     inset: 0;
     display: grid;
     place-items: center;
-    padding: var(--space-md);
+    padding: var(--pdf-view-failed-padding);
     color: var(--color-danger);
-    font-size: var(--font-size-sm);
+    font-size: var(--pdf-view-failed-font-size);
     text-align: center;
   }
 

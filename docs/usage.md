@@ -32,16 +32,24 @@ PDF, **Check XML** checks an e-invoice, and the files opened recently are
 listed below, up to ten. A file of the list is opened again by a click; its
 menu shows it in its folder or removes it from the list.
 
-At the top stand the **File** menu and a ribbon with two tabs:
+At the top stand the **File** menu and the open documents, and below them a
+ribbon with two tabs:
 
-| Tab     | Group   | What it holds                                             |
-| ------- | ------- | --------------------------------------------------------- |
-| Invoice | File    | the start page, **Open PDF**, **Check XML**               |
-| Invoice | Changes | undo and redo the changes of the draft                    |
-| Invoice | Draft   | **Add**: a field or a group for the draft                 |
-| View    | PDF     | show or hide the PDF, and show it on the right instead    |
-| View    | Marks   | the highlighter and the frame that mark values on the PDF |
-| View    | Form    | show or hide the outline, the origins and the differences |
+| Tab     | Group      | What it holds                                                       |
+| ------- | ---------- | ------------------------------------------------------------------- |
+| Invoice | File       | the start page, **Open PDF**, **Check XML**                         |
+| Invoice | Changes    | undo and redo the changes of the draft                              |
+| Invoice | Draft      | **Add**: a field or a group for the draft                           |
+| View    | PDF        | show or hide the PDF, and show it on the right instead              |
+| View    | Marks      | the highlighter and the frame that mark values on the PDF           |
+| View    | Form       | show or hide the origins and the differences                        |
+| View    | Display    | the size of the whole program, and a fixed-width font in the fields |
+| View    | Appearance | switch between light and dark                                       |
+
+The name of a group with several buttons opens a list of all it holds. In a
+narrow window the buttons that no longer fit are found there: the group with the
+most buttons gives way first, until each group is a single button that opens its
+list. The last groups then go into a menu at the end of the ribbon.
 
 The **File** menu also opens the settings and the dialog about the program,
 which names its version, its licence and the libraries it contains.
@@ -97,9 +105,14 @@ does not become an invoice.
 
 The fields can be filtered: by the page their value stands on, to those with a
 problem, and to those that were changed. The form says how many fields the
-filters hide, and how many of them have a problem. The filter for problems has a
-button of its own, beside the one that closes and opens all sections. Both
-stand above the form and above the outline, and act in both.
+filters hide, and how many of them have a problem.
+
+The form is made of rows, one for each section. A row opens and closes with a
+click, and the rows within it with it; closed, it shows its main values and names
+what is missing. The three dots at its end add to the section or delete it. Above
+the rows stand the number of open fields, which shows them alone when pressed,
+the search, a button that opens or closes all rows, and the filters. The search
+opens the rows that hold a hit.
 
 ## Changing, adding and deleting
 
@@ -156,10 +169,13 @@ last comes first, then a further line; the others stand behind one entry.
 - A field or a group that brings back a value read is named so.
 
 **Deleting a group.** A group the invoice does not need, such as the delivery
-address, has a bin at its heading, and of a group that occurs more than once the
-last occurrence. The only invoice line and the only row of the VAT breakdown have
-none, as every invoice needs one. The bin deletes the whole group and asks first.
-Values read from the PDF are kept: **Add** lists them under **Deleted fields**.
+address, has a bin at its heading, and so has each occurrence of a group that
+occurs more than once, such as any invoice line. The only invoice line and the
+only row of the VAT breakdown have none, as every invoice needs one. The bin
+deletes the whole group and asks first. The later occurrences move up with all
+they hold, also where the last field of one is deleted by itself. Values read
+from the PDF are kept: **Add** lists them under **Deleted fields** and puts them
+back as the last occurrence, while undoing brings one back to its place.
 
 ## The PDF beside the form
 
@@ -176,33 +192,36 @@ field being edited. Both can be switched off, and their colours chosen.
 
 Ctrl stands for Command on macOS.
 
-| Key                | Does                                                |
-| ------------------ | --------------------------------------------------- |
-| Ctrl+O             | read an invoice from a PDF                          |
-| Ctrl+Shift+O       | check an e-invoice in XML                           |
-| Ctrl+B             | show or hide the PDF                                |
-| Insert             | open **Add**                                        |
-| Ctrl+Shift+L       | open the filters of the form                        |
-| Ctrl+,             | open the settings                                   |
-| Ctrl+Z             | undo the last change of the draft                   |
-| Ctrl+Y             | redo it; Ctrl+Shift+Z as well                       |
-| Ctrl+Q             | quit (on macOS, Command+Q of the system)            |
-| Enter, Escape      | in a field: take what was typed, or give it up      |
-| F1                 | in a field: open its help (on macOS also Command+?) |
-| Ctrl+Plus, Ctrl+-  | in the PDF: larger, smaller                         |
-| Ctrl+0             | in the PDF: the width of the page                   |
-| Page Up, Page Down | in the PDF: the previous, the next page             |
-| Home, End          | in the PDF: the first, the last page                |
+| Key                | Does                                                        |
+| ------------------ | ----------------------------------------------------------- |
+| Ctrl+O             | read an invoice from a PDF                                  |
+| Ctrl+Shift+O       | check an e-invoice in XML                                   |
+| Ctrl+B             | show or hide the PDF                                        |
+| Insert             | open **Add**                                                |
+| Ctrl+Shift+L       | open the filters of the form                                |
+| Ctrl+F             | search the form                                             |
+| Arrows, Enter      | in the rows of the form: from row to row, into the fields   |
+| Ctrl+,             | open the settings                                           |
+| Ctrl+Z             | undo the last change of the draft                           |
+| Ctrl+Y             | redo it; Ctrl+Shift+Z as well                               |
+| Ctrl+Q             | quit (on macOS, Command+Q of the system)                    |
+| Enter, Escape      | in a field: take what was typed, or give it up              |
+| F1                 | in a field: open its help (on macOS also Command+?)         |
+| Ctrl+Plus, Ctrl+-  | the whole program, or in the PDF its pages: larger, smaller |
+| Ctrl+0             | the program at 100 %, or in the PDF the width of the page   |
+| Page Up, Page Down | in the PDF: the previous, the next page                     |
+| Home, End          | in the PDF: the first, the last page                        |
 
-The hint of a button names its key.
+The hint of a button names its key. In the ribbon the hint is a card with the name,
+the key and what the button does, or why it cannot be used just then.
 
 ## Settings
 
 | Page       | Sets                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | General    | the language, English, German or that of the system, how numbers and dates are written, the backups, and whether, where and how long notifications are shown |
-| Appearance | a light or a dark theme, or that of the system, and the marks on the PDF                                                                                     |
-| Workspace  | where the PDF and the outline stand beside the form, and what the form shows                                                                                 |
+| Appearance | a light or a dark theme, or that of the system, the size of the program, the font in fields, and the marks on the PDF                                        |
+| Workspace  | where the PDF stands beside the form, and what the form shows                                                                                                |
 
 ## What is checked
 

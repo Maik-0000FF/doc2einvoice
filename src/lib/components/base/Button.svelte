@@ -31,7 +31,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import Tooltip from './Tooltip.svelte';
 
-  import type { IconDrawing } from './icon.ts';
+  import type { Hint } from './hint.ts';
+  import type { IconDrawing, IconSize } from './icon.ts';
   import type { ColorToken } from '#lib/styles/theme.ts';
 
   const {
@@ -71,7 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     label?: string | undefined;
     /** What pressing the button does, shown as a hint where its text does not say it. */
-    hint?: string | undefined;
+    hint?: Hint | undefined;
     /**
      * How icon and text stand: side by side, or the icon large above the
      * text, as on a ribbon.
@@ -117,6 +118,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // Whether the button holds the focus.
   let focused = $state(false);
   const unavailable = $derived(disabled || busy);
+  // How its icon is drawn: large on a ribbon, a thin mark beside a small
+  // text, as beside text elsewhere. The style sets its exact measure.
+  const iconSize: IconSize = $derived(
+    layout === 'stacked' ? 'md' : size === 'small' && children !== undefined ? 'mark' : 'sm',
+  );
 
   /** Puts the focus on the button, as a menu does when it closes. */
   export function focus(options?: FocusOptions): void {
@@ -163,7 +169,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }}
   >
     {#if icon !== undefined}
-      <Icon drawing={icon} />
+      <Icon drawing={icon} size={iconSize} />
     {/if}
     {@render children?.()}
     {#if badge !== undefined && badge > 0}
@@ -191,26 +197,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-xs);
-    border-width: var(--border-width);
+    gap: var(--button-parts-gap);
+    border-width: var(--button-border-width);
     border-style: solid;
-    border-radius: var(--radius-md);
+    border-radius: var(--button-radius);
+  }
+
+  /* Its own icon, not one in its content, as the arrow of a button that
+     opens a menu, which keeps its size. */
+  .control-button > :global(.app-icon) {
+    width: var(--button-icon-size);
+    height: var(--button-icon-size);
   }
 
   /* The count at the corner: the accent, small letters, round. */
   .button__badge {
     position: absolute;
-    top: calc(-1 * var(--space-xs));
-    right: calc(-1 * var(--space-xs));
-    min-width: var(--badge-size);
-    height: var(--badge-size);
-    padding: 0 var(--space-xxs);
+    top: var(--button-badge-top);
+    right: var(--button-badge-right);
+    min-width: var(--button-badge-size);
+    height: var(--button-badge-size);
+    padding: var(--button-badge-padding);
     box-sizing: border-box;
-    border-radius: calc(var(--badge-size) / 2);
+    border-radius: calc(var(--button-badge-size) / 2);
     background: var(--color-accent);
     color: var(--color-on-accent);
-    font-size: var(--font-size-xxs);
-    line-height: var(--badge-size);
+    font-size: var(--button-badge-font-size);
+    line-height: var(--button-badge-size);
     text-align: center;
   }
 
@@ -222,18 +235,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     --control-ink: var(--color-on-accent);
 
-    padding: var(--space-sm) var(--space-lg);
-    font-weight: var(--font-weight-bold);
+    padding: var(--button-primary-padding);
+    font-weight: var(--button-primary-font-weight);
   }
 
   .control-button--secondary {
-    padding: var(--space-xs) var(--space-md);
+    padding: var(--button-secondary-padding);
   }
 
   /* A button that is only an icon is as high as one with text, and square.
      Its drawing is smaller than its square, the room around it even. */
   .control-button--icon {
-    padding: calc((var(--icon-button-size) - var(--icon-button-drawing)) / 2 - var(--border-width));
+    padding: var(--button-icon-padding);
   }
 
   .control-button--icon :global(.app-icon) {
@@ -249,21 +262,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
     height: var(--button-small-height);
     padding: 0 var(--button-small-inset);
-    border-radius: var(--radius-sm);
+    border-radius: var(--button-small-radius);
     font: inherit;
   }
 
-  .control-button--small :global(.app-icon) {
-    width: var(--icon-size-xs);
-    height: var(--icon-size-xs);
+  /* Beside its text a mark, as thin and as large as those beside the names
+     of the form (OriginMark.svelte). */
+  .control-button--small > :global(.app-icon) {
+    width: var(--icon-size-mark);
+    height: var(--icon-size-mark);
   }
 
-  /* Of an icon alone: a square of 22 px with a drawing of 16 px. */
+  /* Of an icon alone: a square of 22 px with a drawing of 14 px. */
   .control-button--small-icon {
     height: auto;
-    padding: calc(
-      (var(--icon-button-small-size) - var(--icon-button-small-drawing)) / 2 - var(--border-width)
-    );
+    padding: var(--button-small-icon-padding);
   }
 
   .control-button--small-icon :global(.app-icon) {
@@ -278,9 +291,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
     --control-border: transparent;
 
     flex-direction: column;
-    gap: var(--space-xxs);
-    min-width: var(--ribbon-button-min-width);
-    padding: var(--space-xs) var(--space-sm);
-    font-size: var(--font-size-sm);
+    justify-content: flex-start;
+    height: var(--button-stacked-height);
+    border-radius: var(--button-stacked-radius);
+    gap: var(--button-stacked-gap);
+    min-width: var(--button-stacked-min-width);
+    padding: var(--button-stacked-padding);
+    font-size: var(--button-stacked-font-size);
+  }
+
+  .control-button--stacked > :global(.app-icon) {
+    width: var(--button-stacked-icon-size);
+    height: var(--button-stacked-icon-size);
+    color: var(--button-stacked-icon-color);
   }
 </style>

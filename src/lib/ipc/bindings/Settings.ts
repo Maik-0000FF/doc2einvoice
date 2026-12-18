@@ -5,7 +5,8 @@ import type { Language } from "./Language";
 import type { MarkColor } from "./MarkColor";
 import type { Notation } from "./Notation";
 import type { NotificationPlace } from "./NotificationPlace";
-import type { Side } from "./Side";
+import type { PaneFolded } from "./PaneFolded";
+import type { PdfPlace } from "./PdfPlace";
 
 /**
  * The settings of the user.
@@ -24,6 +25,16 @@ notation: Notation,
  */
 appearance: Appearance, 
 /**
+ * The size of the whole interface in percent, one of [`ZOOM_STEPS`];
+ * it adds to the scaling of the system.
+ */
+zoom: number, 
+/**
+ * Whether the text in fields is set in letters of one width, so that
+ * digits and long numbers line up.
+ */
+fixedWidth: boolean, 
+/**
  * Whether the values of the row pointed at are highlighted.
  */
 markFillShown: boolean, 
@@ -40,33 +51,25 @@ markFrameShown: boolean,
  */
 markFrame: MarkColor, 
 /**
- * Where the PDF stands beside the form; on the left by default, so
- * that the page is read first, then written out.
+ * Where the PDF stands beside the form.
  */
-pdfSide: Side, 
+pdfPlace: PdfPlace, 
 /**
- * The share of the PDF in the width beside the form, in thousandths:
- * fine enough that the line does not move when it is kept; at most
- * [`SHARE_WHOLE`]. The interface holds it within the bounds the
- * window allows.
+ * The share of the PDF in the width, where it stands left or right of
+ * the form, in thousandths: fine enough that the line does not move
+ * when it is kept; at most [`SHARE_WHOLE`]. The interface holds it
+ * within the bounds the window allows.
  */
-pdfShare: number, 
+pdfWidthShare: number, 
 /**
- * Whether the outline of the draft is shown: its sections and fields,
- * to go to one of them.
+ * The same in the height, where it stands above or below the form:
+ * kept apart, as a window is seldom as high as it is wide.
  */
-outlineShown: boolean, 
+pdfHeightShare: number, 
 /**
- * At which edge of the window the outline stands; on the left by
- * default, before the PDF and the form, as the contents of a document.
+ * Which pane of a draft is folded to a strip.
  */
-outlineSide: Side, 
-/**
- * The share of the outline in the width of the draft, in thousandths;
- * at most [`SHARE_WHOLE`]. The interface holds it within the bounds
- * the window allows.
- */
-outlineShare: number, 
+paneFolded: PaneFolded, 
 /**
  * Whether the origin of values read and entered is marked at their
  * fields and counted. Values calculated or suggested are marked and

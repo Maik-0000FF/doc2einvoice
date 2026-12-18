@@ -13,6 +13,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | What happens                                     | Hint                                   |
   // | ------------------------------------------------ | -------------------------------------- |
   // | the pointer enters the control                   | shown after the pause for hovering     |
+  // | the pointer comes from a control whose hint was  | shown at once, but on a wide control   |
+  // | just seen                                        |                                        |
   // | the pointer moves from the control onto the hint | stays                                  |
   // | the pointer leaves control and hint              | gone, unless the keyboard focus is in it |
   // | the keyboard focus enters the control, the       | shown after the pause for focus        |
@@ -22,6 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | the pointer is pressed on the control or the hint | gone, as in common programs, until    |
   // |                                                  | pointer and focus have both left: no  |
   // |                                                  | hint lies over the list or menu it opens |
+  // | the control is clicked without a press before, as | the same                              |
+  // | by assistive technology                          |                                        |
   // | a click puts the focus into the control          | not shown for the focus               |
   // | a click brings no focus, the keyboard focuses later | shown after the pause for focus     |
   // | pressed inside, let go outside, the keyboard focuses later | shown after the pause for focus |
@@ -46,10 +50,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
+  import HintCard from './HintCard.svelte';
+  import Key from './Key.svelte';
   import Overlay from './Overlay.svelte';
   import { keyboardInUse } from './focus.ts';
+  import { type Hint, partsOf } from './hint.ts';
   import { somethingCovers } from './overlay.ts';
-  import { FOCUS_DELAY_TOKEN, HOVER_DELAY_TOKEN } from './tooltip.ts';
+  import {
+    FOCUS_DELAY_TOKEN,
+    GRACE_TOKEN,
+    hintLeft,
+    hintsForgotten,
+    HOVER_DELAY_TOKEN,
+    hoverPause,
+  } from './tooltip.ts';
   import { KEY } from './keys.ts';
 
   const {
@@ -60,7 +74,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     id: given,
     children,
   }: {
-    text: string;
+    /** What it says: a text, or its parts, as of a card (hint.ts). */
+    text: Hint;
     /** The control fills the width it is given, as a text field does. */
     wide?: boolean;
     /**
@@ -82,6 +97,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** Draws the control; it is given the identifier of the hint to name in `aria-describedby`. */
     children: Snippet<[string]>;
   } = $props();
+
+  const parts = $derived(partsOf(text));
 
   const ownId = $props.id();
   const id = $derived(given ?? ownId);
@@ -111,8 +128,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (untrack(() => visible)) {
       return;
     }
-    const token = untrack(() => hovered) ? HOVER_DELAY_TOKEN : FOCUS_DELAY_TOKEN;
-    const pause = millisecondsOf(getComputedStyle(around).getPropertyValue(token));
+    const style = getComputedStyle(around);
+    const time = (token: string): number => millisecondsOf(style.getPropertyValue(token));
+    const pause = untrack(() => hovered)
+      ? hoverPause(Date.now(), time(HOVER_DELAY_TOKEN), time(GRACE_TOKEN), wide)
+      : time(FOCUS_DELAY_TOKEN);
     const timer = setTimeout(() => {
       // No hint over an open menu or list: it shows once pointer or focus
       // come to its control again after that is closed.
@@ -153,12 +173,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }}
   onpointerleave={() => {
+    if (visible) {
+      hintLeft(Date.now());
+    }
     hovered = false;
     // A press whose button is let go outside ends here as well.
     pressed = false;
     leave();
   }}
   onpointerdown={() => {
+    hintsForgotten();
     pressed = true;
     dismissed = true;
   }}
@@ -184,6 +208,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     focused = false;
     leave();
   }}
+  onclickcapture={() => {
+    // A click of assistive technology comes without a press. Clicked while
+    // nothing wants the hint, nothing is closed: no leaving would follow
+    // that lets the hint show again.
+    if (wanted) {
+      dismissed = true;
+    }
+  }}
   onkeydowncapture={(event) => {
     if (!wanted) {
       return;
@@ -204,10 +236,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
     keep
     anchor={around}
     align={atPointer && hovered && pointerLeft !== undefined ? { at: pointerLeft } : 'start'}
-    {id}
+    id={parts.name === undefined ? id : undefined}
     role="tooltip"
   >
-    {text}
+    {#if parts.name !== undefined}
+      <HintCard {...parts} {id} />
+    {:else}
+      <!-- One line, as a break in a text starts a new line here. -->
+      <!-- prettier-ignore -->
+      <span>{parts.keys === undefined ? parts.text : `${parts.text} `}{#if parts.keys !== undefined}<Key keys={parts.keys} />{/if}</span>
+    {/if}
   </Overlay>
 </span>
 

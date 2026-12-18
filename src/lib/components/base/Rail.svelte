@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
   import Icon from './Icon.svelte';
+  import Key from './Key.svelte';
   import Tooltip from './Tooltip.svelte';
   import type { RailEntry } from './rail.ts';
 
@@ -59,7 +60,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <span class="rail__label one-line">
             {back.before}<strong class="rail__name">{back.name}</strong>{back.after}
           </span>
-          <kbd class="rail__key">{back.keys}</kbd>
+          <Key keys={back.keys} />
         </button>
       {/snippet}
     </Tooltip>
@@ -95,9 +96,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--rail-gap);
     box-sizing: border-box;
-    width: var(--start-rail-width);
+    width: var(--rail-width);
     padding: var(--rail-padding-block) var(--rail-padding-inline);
     background: var(--color-rail);
     color: var(--color-on-rail);
@@ -111,17 +112,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
     width: 100%;
     height: var(--rail-row-height);
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--rail-row-gap);
     padding: 0 var(--rail-row-padding);
     border-style: none;
     border-radius: var(--rail-row-radius);
-    font-size: var(--font-size-sm);
+    font-size: var(--rail-row-font-size);
     text-align: start;
   }
 
   .rail__back {
+    --key-ground: transparent;
+    --key-border: currentcolor;
+
     height: var(--rail-back-height);
-    margin-bottom: var(--space-sm);
+    margin-bottom: var(--rail-back-margin-bottom);
+    font-size: var(--rail-back-font-size);
   }
 
   /* A label longer than the rail is cut (one-line), never drawn past its
@@ -132,29 +137,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .rail__name {
-    font-weight: var(--font-weight-bold);
+    font-weight: var(--rail-name-font-weight);
   }
 
-  .rail__keys,
-  .rail__key {
+  .rail__keys {
     flex: none;
-    font-family: var(--font-family-mono);
-    font-size: var(--font-size-xxs);
-  }
-
-  /* The key of the row back stands in a small frame, as a key does. */
-  .rail__key {
-    padding: 0 var(--space-xs);
-    border: var(--border-width) solid currentcolor;
-    border-radius: var(--radius-sm);
-    opacity: var(--rail-key-opacity);
+    font-family: var(--rail-keys-font-family);
+    font-size: var(--rail-keys-font-size);
   }
 
   .rail__separator {
     width: 100%;
-    margin: var(--space-sm) 0;
+    margin: var(--rail-separator-margin);
     border: none;
-    border-top: var(--border-width) solid var(--color-on-rail);
+    border-top: var(--rail-separator-border-top);
     opacity: var(--rail-separator-opacity);
   }
 </style>

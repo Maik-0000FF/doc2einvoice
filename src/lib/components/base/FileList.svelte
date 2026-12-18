@@ -3,9 +3,8 @@ SPDX-FileCopyrightText: Maik-0000FF
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts" generics="Item">
-  // The one list of files: a framed box with a line between its rows, each
-  // drawn by the owner (`row`, a FileRow); a sentence stands in its place
-  // while it is empty.
+  // The one list of files: a framed box of rows, each drawn by the owner
+  // (`row`, a FileRow); a sentence stands in its place while it is empty.
   //
   // A row that is taken away takes the focus with it, and the keys would
   // start again at the top of the window. The list hands it on:
@@ -124,13 +123,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     padding: 0;
     overflow: hidden;
     list-style: none;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-xl);
+    border: var(--file-list-border);
+    border-radius: var(--file-list-radius);
     background: var(--color-surface);
-  }
-
-  .file-list__item + .file-list__item {
-    border-top: var(--border-width) solid var(--color-border);
   }
 
   .file-list__empty {

@@ -28,7 +28,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | disabled or has no entry          |
   // | opened from outside, then Escape or  | closes, the focus back where it   |
   // | an entry chosen                      | stood before, if that is still    |
-  // |                                      | there, else on the button         |
+  // |                                      | there and shown, else on the      |
+  // |                                      | button                            |
   // | opened from outside, a click beside  | closes, the focus stays where it  |
   // | it                                   | went                              |
   // | opened from outside while no element | Escape gives the focus to the     |
@@ -71,6 +72,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | on "Paste"                           |                                   |
   // | closed and opened again              | the field empty                   |
   //
+  // A menu whose button is not shown for want of room (`standIn` given)
+  // opens at the element that stands in for it, the button that opens the
+  // list its own is found in; the focus goes back to that one.
+  //
   // A context menu (`opensAt` given) has no button: its owner opens it from
   // outside, at an element of its own, as a tree at the row a right click
   // or a key asked at. It follows the table above, the button aside:
@@ -89,16 +94,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                      | the window lands there            |
   // | a right click in its list            | taken, no other menu opens        |
   import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
   import { millisecondsOf } from '#lib/styles/time.ts';
 
+  import type { Hint } from './hint.ts';
   import type { IconDrawing } from './icon.ts';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
+  import RoomText from './RoomText.svelte';
   import SearchField from './SearchField.svelte';
   import type { ColorToken } from '#lib/styles/theme.ts';
   import { KEY } from './keys.ts';
@@ -133,6 +141,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     on = false,
     name,
     labels,
+    caret,
+    standIn,
     opensAt,
     entries: source,
     search,
@@ -163,7 +173,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
      * button that shows its icon only, what its hint says in place of its
      * name, such as the name with the keys that open it.
      */
-    hint?: string | undefined;
+    hint?: Hint | undefined;
     /** The menu cannot be opened: it has nothing to choose from. */
     disabled?: boolean;
     /**
@@ -181,11 +191,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
      */
     name?: string | undefined;
     /**
-     * Every text the button may show, where it shows a value: it keeps the
-     * width of the widest, so that nothing beside it moves when the value
-     * changes.
+     * Texts the button keeps the room of (RoomText.svelte): every one it may
+     * show, where it shows a value, so that nothing beside it moves when the
+     * value changes; or those of the buttons beside it, to be alike in width.
      */
     labels?: readonly string[] | undefined;
+    /**
+     * A small arrow that says a list opens: after the text of the button, or
+     * in its place, the text then being the name of the button alone.
+     */
+    caret?: 'after' | 'only' | undefined;
+    /** What stands in for the button while that is not shown: the list opens there. */
+    standIn?: HTMLElement | undefined;
     /**
      * The element of the owner a context menu opens at, in place of a
      * button of its own; its name is then the name of its list.
@@ -442,10 +459,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   // The focus back where it stood before, else on the button, or for a
-  // context menu on its element, while that is still there.
+  // context menu on its element, while that is still there. What went from
+  // the page or is not shown any more, as a button of a window made
+  // narrower, does not take it.
   function giveBack(origin: HTMLElement | undefined, still: boolean): void {
-    if (origin?.isConnected === true) {
-      origin.focus({ preventScroll: still });
+    origin?.focus({ preventScroll: still });
+    if (origin !== undefined && document.activeElement === origin) {
+      return;
+    }
+    if (standIn !== undefined) {
+      standIn.querySelector('button')?.focus({ preventScroll: still });
     } else if (opensAt === undefined) {
       button?.focus({ preventScroll: still });
     } else if (opensAt.isConnected) {
@@ -827,6 +850,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint={hint ?? name ?? label}
       {badge}
       {color}
+      {size}
       {on}
       {disabled}
       menu={{ id: menuId, open }}
@@ -843,22 +867,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
       {hint}
       {disabled}
       {on}
-      label={name}
+      label={name ?? (caret === 'only' ? label : undefined)}
       menu={{ id: menuId, open }}
       onclick={toggle}
     >
-      {#if labels === undefined}
+      {#if caret !== undefined}
+        {#if caret === 'after'}<span class="one-line">{label}</span>{/if}
+        <span class="menu__caret"><Icon drawing={ChevronDown} size="xs" /></span>
+      {:else if labels === undefined}
         {label}
       {:else}
-        <!-- Every text the button may show stands in one cell, the others
-             hidden from sight and from assistive technology: the button
-             keeps the width of the widest. -->
-        <span class="menu__value">
-          <span>{label}</span>
-          {#each labels as other, index (index)}
-            <span class="menu__value-room" aria-hidden="true">{other}</span>
-          {/each}
-        </span>
+        <RoomText text={label} rooms={labels} />
       {/if}
     </Button>
   {/if}
@@ -866,7 +885,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     kind="menu"
     tag="ul"
     {open}
-    anchor={opensAt ?? root}
+    anchor={opensAt ?? standIn ?? root}
     align={opens}
     around={root}
     escape={false}
@@ -953,19 +972,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: inline-flex;
   }
 
-  /* The texts a button may show, one over the other: the widest sets the
-     width, only the one shown is seen. */
-  .menu__value {
-    display: inline-grid;
-    justify-items: center;
-  }
-
-  .menu__value > * {
-    grid-area: 1 / 1;
-  }
-
-  .menu__value-room {
-    visibility: hidden;
+  /* As high as a line of text, also where it stands in place of one. */
+  .menu__caret {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: var(--menu-caret-height);
   }
 
   .menu--deep {
@@ -987,9 +999,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
      the edge of the list as the name of a submenu is. */
   .menu__search {
     position: sticky;
-    top: calc(-1 * var(--space-xs));
-    margin-top: calc(-1 * var(--space-xs));
-    padding: var(--space-xs) var(--space-sm);
+    top: var(--menu-search-top);
+    margin-top: var(--menu-search-margin-top);
+    padding: var(--menu-search-padding);
     background: var(--color-surface);
   }
 
@@ -1004,7 +1016,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-menu-item {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--menu-item-gap);
     padding: var(--menu-item-padding);
   }
 
@@ -1021,26 +1033,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .menu__keys {
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--menu-keys-font-size);
   }
 
   .menu__heading {
-    padding: var(--space-xs) var(--space-md) var(--space-xxs);
+    padding: var(--menu-heading-padding);
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--menu-heading-font-size);
+    font-weight: var(--menu-heading-font-weight);
   }
 
   /* Flush with the edge of the list, over the room it leaves above its first
      entry (Overlay.svelte): nothing scrolls through above it. */
   .menu__title {
     position: sticky;
-    top: calc(-1 * var(--space-xs));
-    margin-top: calc(-1 * var(--space-xs));
+    top: var(--menu-title-top);
+    margin-top: var(--menu-title-margin-top);
     padding: var(--menu-item-padding);
-    border-bottom: var(--border-width) solid var(--color-control-border);
+    border-bottom: var(--menu-title-border-bottom);
     background: var(--color-surface);
-    font-weight: var(--font-weight-bold);
+    font-weight: var(--menu-title-font-weight);
     overflow-wrap: anywhere;
   }
 
@@ -1055,7 +1067,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .menu__separator {
-    margin: var(--space-xs) 0;
-    border-top: var(--border-width) solid var(--color-border);
+    margin: var(--menu-separator-margin);
+    border-top: var(--menu-separator-border-top);
   }
 </style>

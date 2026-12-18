@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     icon,
     title,
     text,
+    main = false,
     disabled = false,
     busy = false,
     onclick,
@@ -25,6 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     title: string;
     /** What the tile does, below the title. */
     text: string;
+    /** The main thing to do on its page: it stands out, and there is one at most. */
+    main?: boolean;
     disabled?: boolean;
     /** The action of the tile is running; it cannot be pressed meanwhile. */
     busy?: boolean;
@@ -36,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   {#snippet children(describedBy: string)}
     <button
       class="control-tile"
+      class:control-tile--main={main}
       data-control="surface"
       type="button"
       disabled={disabled || busy}
@@ -56,32 +60,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* How it looks at rest; its states come from states.css. */
   .control-tile {
     --control-ground: var(--color-surface);
-    --control-border: var(--color-border);
+    --control-border: var(--color-start-border);
 
     display: flex;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--tile-gap);
     box-sizing: border-box;
     width: 100%;
     height: var(--tile-height);
-    padding: var(--space-md);
-    border-width: var(--border-width);
+    padding: var(--tile-padding);
+    border-width: var(--tile-border-width);
     border-style: solid;
-    border-radius: var(--radius-xl);
+    border-radius: var(--tile-radius);
     --control-ink: var(--color-text);
     text-align: start;
+  }
+
+  .control-tile :global(.app-icon) {
+    width: var(--tile-icon-size);
+    height: var(--tile-icon-size);
+  }
+
+  /* The main thing to do keeps its colours under the pointer. */
+  .control-tile--main {
+    --control-ground: var(--color-main-tile);
+    --control-hover-ground: var(--color-main-tile);
+    --control-border: var(--color-main-tile-border);
+    --control-ink: var(--color-main-tile-ink);
+
+    border-width: var(--tile-main-border-width);
   }
 
   .tile__words {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--tile-words-gap);
     min-width: 0;
   }
 
   .tile__title {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--tile-title-font-size);
+    font-weight: var(--tile-title-font-weight);
   }
 
   /* Two lines at most; what is cut stands in the hint. */
@@ -89,7 +108,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: -webkit-box;
     overflow: hidden;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--tile-text-font-size);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;

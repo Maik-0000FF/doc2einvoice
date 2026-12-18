@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                       | failure is seen                   |
   // | the core cannot keep them             | says so as an alert, stays open   |
   import { scrollArea } from './base/scroll-area.ts';
+  import { DOCK_EDGES } from './base/dock.ts';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Palette from '@lucide/svelte/icons/palette';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
@@ -27,9 +28,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import {
     DEFAULT_SETTINGS,
     NOTIFICATION_SECONDS,
+    PLACE_LABEL,
     SETTINGS_LEAST,
     settings,
   } from '#lib/app/settings.svelte.ts';
+  import { zoomChoices } from '#lib/app/interface-zoom.ts';
   import { joinParts } from '#lib/i18n/format.ts';
   import { i18n } from '#lib/i18n/i18n.svelte.ts';
   import { AMOUNT_PLACES, resolveNotation, showDay, showNumber } from '#lib/i18n/notation.ts';
@@ -40,7 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { Notation } from '#lib/ipc/bindings/Notation.ts';
   import type { NotificationPlace } from '#lib/ipc/bindings/NotificationPlace.ts';
   import type { Settings } from '#lib/ipc/bindings/Settings.ts';
-  import type { Side } from '#lib/ipc/bindings/Side.ts';
+  import type { PdfPlace } from '#lib/ipc/bindings/PdfPlace.ts';
   import type { EnterKey } from '#lib/ipc/bindings/EnterKey.ts';
   import { MARK_COLOR_LABELS, MARK_COLORS, type MarkPart, markToken } from '#lib/styles/marks.ts';
 
@@ -90,7 +93,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       label: 'settings.appearance',
       hint: 'settings.appearanceHint',
       icon: Palette,
-      settings: ['appearance', 'markFillShown', 'markFill', 'markFrameShown', 'markFrame'],
+      settings: [
+        'appearance',
+        'zoom',
+        'fixedWidth',
+        'markFillShown',
+        'markFill',
+        'markFrameShown',
+        'markFrame',
+      ],
     },
     {
       id: 'workspace',
@@ -98,11 +109,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
       hint: 'settings.workspaceHint',
       icon: Columns2,
       settings: [
-        'pdfSide',
-        'pdfShare',
-        'outlineShown',
-        'outlineSide',
-        'outlineShare',
+        'pdfPlace',
+        'pdfWidthShare',
+        'pdfHeightShare',
+        'paneFolded',
         'originsShown',
         'differencesShown',
         'enterKey',
@@ -122,12 +132,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     { value: 'system', label: 'settings.appearanceSystem' },
     { value: 'light', label: 'settings.appearanceLight' },
     { value: 'dark', label: 'settings.appearanceDark' },
-  ];
-
-  /** The sides a pane can stand at, the PDF beside the form and the outline at an edge. */
-  const SIDES: readonly { value: Side; label: MessageKey }[] = [
-    { value: 'left', label: 'settings.sideLeft' },
-    { value: 'right', label: 'settings.sideRight' },
   ];
 
   /** What Enter does in a field of the form. */
@@ -398,6 +402,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
           {/snippet}
         </SettingsRow>
       </Section>
+      <Section key="display" title={i18n.t('settings.displaySection')}>
+        <SettingsRow label={i18n.t('settings.zoom')} hint={i18n.t('settings.zoomHint')}>
+          {#snippet control(id)}
+            <Select
+              {id}
+              value={String(settings.shown.zoom)}
+              options={zoomChoices(settings.shown.zoom).map((percent) => ({
+                value: String(percent),
+                label: i18n.t('app.zoomPercent', { percent }),
+              }))}
+              onchange={(zoom: string) => {
+                settings.show({ zoom: Number(zoom) });
+              }}
+            />
+          {/snippet}
+        </SettingsRow>
+        <SettingsRow
+          label={i18n.t('settings.fieldFont')}
+          hint={i18n.t('settings.fieldFontHint')}
+          names="group"
+        >
+          {#snippet control(id)}
+            <Checkbox
+              label={i18n.t('settings.fieldFontFixed')}
+              labelledBy="{id}-label"
+              bind:checked={
+                () => settings.shown.fixedWidth,
+                (fixedWidth: boolean) => {
+                  settings.show({ fixedWidth });
+                }
+              }
+            />
+          {/snippet}
+        </SettingsRow>
+      </Section>
       <Section key="marks" title={i18n.t('settings.marksSection')}>
         <SettingsRow
           label={i18n.t('settings.markFill')}
@@ -471,53 +510,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <Segments
               {id}
               labelledBy="{id}-label"
-              options={SIDES.map((each) => ({ value: each.value, label: i18n.t(each.label) }))}
-              bind:value={
-                () => settings.shown.pdfSide,
-                (pdfSide: Side) => {
-                  settings.show({ pdfSide });
-                }
-              }
-            />
-          {/snippet}
-        </SettingsRow>
-      </Section>
-      <Section key="outline" title={i18n.t('settings.outlineSection')}>
-        <SettingsRow
-          label={i18n.t('settings.outlineShown')}
-          hint={i18n.t('settings.outlineShownHint')}
-          names="group"
-        >
-          {#snippet control(id)}
-            <Checkbox
-              label={i18n.t('settings.show')}
-              labelledBy="{id}-label"
-              bind:checked={
-                () => settings.shown.outlineShown,
-                (outlineShown: boolean) => {
-                  settings.show({ outlineShown });
-                }
-              }
-            />
-          {/snippet}
-        </SettingsRow>
-        <SettingsRow
-          label={i18n.t('settings.side')}
-          hint={i18n.t('settings.outlineSideHint')}
-          names="group"
-        >
-          {#snippet control(id)}
-            <Segments
-              {id}
-              labelledBy="{id}-label"
-              options={SIDES.map((each) => ({
-                value: each.value,
-                label: i18n.t(each.label),
+              options={DOCK_EDGES.map((place) => ({
+                value: place,
+                label: i18n.t(PLACE_LABEL[place]),
               }))}
               bind:value={
-                () => settings.shown.outlineSide,
-                (outlineSide: Side) => {
-                  settings.show({ outlineSide });
+                () => settings.shown.pdfPlace,
+                (pdfPlace: PdfPlace) => {
+                  settings.show({ pdfPlace });
                 }
               }
             />
@@ -622,9 +622,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 </Dialog>
 
 <style>
+  /* The list of pages beside it gives way before the page does. */
   .settings__page {
-    flex: 1;
+    flex: 1 0 min(var(--settings-page-least), 100% - var(--page-list-least-width));
+    box-sizing: border-box;
     min-width: 0;
-    padding: var(--space-md) var(--space-lg) var(--space-lg);
+    padding: var(--settings-page-padding);
   }
 </style>

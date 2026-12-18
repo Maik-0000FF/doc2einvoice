@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script lang="ts">
   import { scrollArea } from '#lib/components/base/scroll-area.ts';
   import { onDestroy, tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
 
   import {
     type AppAction,
@@ -12,10 +13,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
     type AppActionStates,
     NO_RIBBON_MENUS,
     type RibbonChoice,
+    type RibbonMenuContent,
     type RibbonMenus,
     type ViewSwitch,
     APP_ACTIONS,
     UNSAVED_MARK,
+    OTHER_APPEARANCE,
     viewSwitchChange,
     viewSwitchOn,
   } from '#lib/app/actions.ts';
@@ -31,7 +34,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     tabChoices,
     type TabChoice,
   } from '#lib/app/documents.ts';
+  import { nextZoom, ZOOM_WHOLE, ZOOM_STEPS, zoomChoices } from '#lib/app/interface-zoom.ts';
   import { settings } from '#lib/app/settings.svelte.ts';
+  import { SYSTEM_DARK, themeOf } from '#lib/styles/theme.ts';
   import { keysOf, MAC_OS } from '#lib/components/base/actions.ts';
   import { refusalMessage } from '#lib/check/summary.ts';
   import AboutDialog from '#lib/components/AboutDialog.svelte';
@@ -144,7 +149,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     readonly id: number;
     readonly initial: DraftData;
     pdfShown: boolean;
-    outlineRoom: boolean;
+    pdfRoom: boolean;
     showing: boolean;
     openName: string | undefined;
     unsaved: boolean;
@@ -210,6 +215,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // |                                                    | row back      |
   // | back, or Escape                                    | no            |
   const startShown = $derived(!starting && (!workspaceOpen || startAsked));
+  // The tab shown is a draft: its panes lie on the desk.
+  const draftSeen = $derived(
+    tabs.list.some((tab) => tab.id === tabs.active && tab.kind === 'draft'),
+  );
   // What the row back and the title name: the document shown.
   const openName = $derived(active?.openName);
   // Only a draft can be saved, so only a draft has changes that are not.
@@ -335,7 +344,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           id: outcome.draft.id,
           initial: outcome.draft,
           pdfShown: true,
-          outlineRoom: true,
+          pdfRoom: true,
           showing: true,
           openName: undefined,
           unsaved: false,
@@ -443,24 +452,48 @@ SPDX-License-Identifier: GPL-3.0-or-later
     },
   };
 
+  // What an action needs a draft shown for says so while there is none, or
+  // the start page covers it.
+  const NO_DRAFT = 'app.unavailable.noDraft';
+
   function viewSwitchState(action: ViewSwitch): AppActionState {
     return {
       available: draftShowing,
+      reason: NO_DRAFT,
       running: false,
       pressed: viewSwitchOn(action, settings.shown),
     };
   }
 
+  // Whether the system is dark, for the button that leads to the other
+  // appearance while the system decides.
+  const systemDark = new MediaQuery(SYSTEM_DARK);
+  const otherAppearance = $derived(
+    OTHER_APPEARANCE[themeOf(settings.shown.appearance, systemDark.current)],
+  );
+
+  /** Why nothing can be undone or done again in a draft that is seen. */
+  const NOTHING_LEFT = {
+    undo: 'app.unavailable.nothingToUndo',
+    redo: 'app.unavailable.nothingToRedo',
+  } as const;
+
   /** The button that undoes or does again: usable while there is a change to. */
   function historyState(way: HistoryWay): AppActionState {
     const steps = activeDraft?.status?.history[way] ?? [];
-    return { available: draftShowing && !startShown && steps.length > 0, running: false };
+    const seen = draftShowing && !startShown;
+    return {
+      available: seen && steps.length > 0,
+      running: false,
+      reason: seen ? NOTHING_LEFT[way] : NO_DRAFT,
+    };
   }
 
   /** The button of a standard: on where the draft shown is written to it. */
   function standardState(profile: ProfileKind): AppActionState {
     return {
       available: draftShowing && !startShown,
+      reason: NO_DRAFT,
       running: false,
       pressed: draftShowing && activeDraft?.standard === profile,
     };
@@ -476,42 +509,42 @@ SPDX-License-Identifier: GPL-3.0-or-later
     nextTab: { available: tabs.list.length > 1 && !startShown, running: false },
     previousTab: { available: tabs.list.length > 1 && !startShown, running: false },
     // A draft is saved where it is seen; a check holds nothing to save.
-    save: { available: draftShowing && !startShown, running: false },
-    saveAs: { available: draftShowing && !startShown, running: false },
+    save: { available: draftShowing && !startShown, running: false, reason: NO_DRAFT },
+    saveAs: { available: draftShowing && !startShown, running: false, reason: NO_DRAFT },
     undo: historyState('undo'),
     redo: historyState('redo'),
     // Every draft open is saved, whichever tab is shown, the start page too.
     saveAll: {
       available: tabs.list.some((tab) => tab.kind === 'draft'),
+      reason: 'app.unavailable.noneOpen',
       running: savingAll,
     },
     // Under the start page the draft is not seen: its PDF is neither shown
     // nor hidden there, by the button or by its key.
     togglePdf: {
       available: draftShowing && !startShown,
+      reason: NO_DRAFT,
       running: false,
       pressed: activeDraft?.pdfShown === true,
+      // Shown by its switch, but given way for want of room.
+      note: activeDraft?.pdfShown === true && !activeDraft.pdfRoom ? 'app.pdfNoRoom' : undefined,
     },
     // The switches of the view say what the settings hold, and can be set
     // once there is a view of a PDF to see them in.
-    pdfRight: viewSwitchState('pdfRight'),
     markFill: viewSwitchState('markFill'),
     markFrame: viewSwitchState('markFrame'),
-    // Where the window has no room for the outline, it is not shown whatever
-    // the setting says. The switch still says and sets the setting, as the
-    // settings do, and while it is on, its hint says why the outline cannot
-    // be seen.
-    outline: {
-      ...viewSwitchState('outline'),
-      note:
-        activeDraft === undefined ||
-        activeDraft.outlineRoom ||
-        !viewSwitchOn('outline', settings.shown)
-          ? undefined
-          : 'app.outlineNoRoom',
-    },
     origins: viewSwitchState('origins'),
     differences: viewSwitchState('differences'),
+    // How the whole program is shown can be changed without a draft.
+    zoomOut: { available: nextZoom(settings.shown.zoom, false) !== undefined, running: false },
+    zoomReset: { available: true, running: false },
+    zoomIn: { available: nextZoom(settings.shown.zoom, true) !== undefined, running: false },
+    fixedWidth: {
+      available: true,
+      running: false,
+      pressed: viewSwitchOn('fixedWidth', settings.shown),
+    },
+    otherAppearance: { available: true, running: false, button: otherAppearance.button },
     // The standard is chosen for the draft shown.
     standardEn16931: standardState('en16931'),
     standardXRechnung: standardState('xrechnung'),
@@ -530,6 +563,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // and is kept with the next change, as the width of the PDF is.
   function keepSetting(change: Partial<Settings>): void {
     settings.keepNow(change).catch(() => undefined);
+  }
+
+  /**
+   * Keeps the size of the interface by its key, also while the settings are
+   * open: what is tried out there stays tried out, and Cancel keeps the size.
+   */
+  function keepZoom(zoom: number): void {
+    settings.keepBeside({ zoom }).catch(() => undefined);
   }
 
   // The drafts whose changes are asked about, by their identifiers and
@@ -795,10 +836,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   // What the menus of the ribbon list: those of the draft shown, nothing
   // while none is, or while the start page stands over it.
+  const zoomText = (percent: number): string => i18n.t('app.zoomPercent', { percent });
+
+  // The sizes of the interface, the one now ticked: there without a draft as
+  // well.
+  const zoomMenu: RibbonMenuContent = $derived({
+    label: zoomText(settings.shown.zoom),
+    labels: ZOOM_STEPS.map(zoomText),
+    entries: zoomChoices(settings.shown.zoom).map((zoom) => ({
+      kind: 'item',
+      id: { menu: 'zoom', zoom },
+      label: zoomText(zoom),
+      check: 'radio',
+      checked: zoom === settings.shown.zoom,
+      disabled: false,
+    })),
+  });
+
   const ribbonMenus: RibbonMenus = $derived.by(() => {
     const shown = startShown ? undefined : activeDraft;
     if (shown === undefined) {
-      return NO_RIBBON_MENUS;
+      return { ...NO_RIBBON_MENUS, zoom: zoomMenu };
     }
     const { additions } = shown;
     return {
@@ -821,10 +879,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
           choice,
         })),
       },
+      zoom: zoomMenu,
     };
   });
 
-  // Does what was chosen in a menu of the ribbon, to the draft shown.
+  // Does what was chosen in a menu of the ribbon, to the draft shown or to
+  // the interface.
   function chooseInRibbon(choice: RibbonChoice): void {
     switch (choice.menu) {
       case 'add':
@@ -832,6 +892,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
         return;
       case 'taxLaw':
         shownDraft()?.chooseTaxLaw(choice.choice);
+        return;
+      case 'zoom':
+        keepSetting({ zoom: choice.zoom });
         return;
     }
   }
@@ -892,13 +955,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
       case 'standardXRechnung':
         shownDraft()?.chooseStandard('xrechnung');
         return;
-      case 'pdfRight':
       case 'markFill':
       case 'markFrame':
-      case 'outline':
       case 'origins':
       case 'differences':
+      case 'fixedWidth':
         keepSetting(viewSwitchChange(action, settings.shown));
+        return;
+      case 'zoomOut':
+      case 'zoomIn': {
+        const zoom = nextZoom(settings.shown.zoom, action === 'zoomIn');
+        if (zoom !== undefined) {
+          keepZoom(zoom);
+        }
+        return;
+      }
+      case 'zoomReset':
+        keepZoom(ZOOM_WHOLE);
+        return;
+      case 'otherAppearance':
+        keepSetting({ appearance: otherAppearance.leadsTo });
         return;
       case 'settings':
         settingsOpen = true;
@@ -965,30 +1041,40 @@ SPDX-License-Identifier: GPL-3.0-or-later
            is open, only the notes stand below. -->
       <main
         class="shell"
-        {@attach scrollArea('y')}
+        {@attach scrollArea('y', { room: 'needed' })}
+        class:shell--draft={draftSeen}
+        class:desk={draftSeen}
         class:shell--notes={startShown}
         class:shell--hidden={startShown && workspaceOpen}
         tabindex="-1"
         data-focus-target
         bind:this={workspace}
       >
-        {#if closeFailure !== undefined}
-          <Note tone="danger" size="body" role="alert">
-            {i18n.t('app.quitFailed', { detail: closeFailure })}
-          </Note>
-        {/if}
-        {#if openError !== undefined && !startShown}
-          <Note tone="danger" size="body" long role="alert">{openError}</Note>
+        {#if closeFailure !== undefined || (openError !== undefined && !startShown)}
+          <div class="shell__notes">
+            {#if closeFailure !== undefined}
+              <Note tone="danger" size="body" role="alert">
+                {i18n.t('app.quitFailed', { detail: closeFailure })}
+              </Note>
+            {/if}
+            {#if openError !== undefined && !startShown}
+              <Note tone="danger" size="body" long role="alert">{openError}</Note>
+            {/if}
+          </div>
         {/if}
         <div class="tabs">
           {#each tabs.list as tab (tab.id)}
-            <TabPanel label={tab.openName ?? ''} shown={tab.id === tabs.active}>
+            <TabPanel
+              label={tab.openName ?? ''}
+              shown={tab.id === tabs.active}
+              toEdge={tab.kind === 'draft'}
+            >
               {#if tab.kind === 'draft'}
                 <InvoiceDraft
                   bind:this={draftParts[tab.id]}
                   initial={tab.initial}
                   bind:pdfShown={tab.pdfShown}
-                  bind:outlineRoom={tab.outlineRoom}
+                  bind:pdfRoom={tab.pdfRoom}
                   bind:showing={tab.showing}
                   bind:openName={tab.openName}
                   bind:unsaved={tab.unsaved}
@@ -1142,8 +1228,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-sm);
-    padding: var(--space-lg);
+    gap: var(--shell-gap);
+    padding: var(--shell-padding);
+  }
+
+  .shell__notes {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--shell-gap);
+    width: 100%;
+  }
+
+  /* The panes of a draft keep their edge themselves (TabPanel.svelte); what
+     is said above them keeps one of its own. */
+  .shell--draft {
+    gap: 0;
+    padding: 0;
+  }
+
+  .shell--draft > .shell__notes {
+    box-sizing: border-box;
+    padding: var(--shell-draft-notes-padding);
   }
 
   /* Between the ribbon and the status bar: the start page, the work, and what

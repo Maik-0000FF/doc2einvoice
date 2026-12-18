@@ -15,10 +15,10 @@ body {
   margin: 0;
   background: var(--color-ground);
   color: var(--color-text);
-  font-family: var(--font-family-base);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--line-height-base);
+  font-family: var(--window-font-family);
+  font-size: var(--window-font-size);
+  font-weight: var(--window-font-weight);
+  line-height: var(--window-line-height);
 
   /* Only the shapes the typeface contains: no slanted or emboldened stand-ins,
      which every platform would draw differently. */
@@ -102,6 +102,13 @@ textarea {
   transition: opacity var(--scrollbar-fade);
 }
 
+/* An area out of reach, as that of a tab not shown, shows none of its bars:
+   they stand beside it, so that they would lie over the area shown. */
+[data-scroll-area][inert] + .scroll-bar,
+[data-scroll-area][inert] + .scroll-bar + .scroll-bar {
+  display: none;
+}
+
 .scroll-bar:hover,
 .scroll-bar[data-scrolling],
 .scroll-bar[data-dragging] {
@@ -146,11 +153,17 @@ textarea {
 
   box-sizing: border-box;
   width: 100%;
-  padding: var(--space-xs) var(--space-sm);
-  border-width: var(--border-width);
+  padding: var(--field-box-padding);
+  border-width: var(--field-box-border-width);
   border-style: solid;
-  border-radius: var(--radius-md);
+  border-radius: var(--field-box-radius);
   font: inherit;
+}
+
+/* The text in the fields of a form in letters of one width, where the user
+   chose so (theme.ts): digits and long numbers line up. */
+:root[data-fixed-width] .control-text-field {
+  font-family: var(--text-field-fixed-font-family);
 }
 
 .field-box::placeholder {
@@ -167,9 +180,9 @@ textarea {
    but not seen, and taking no room. */
 .announcer {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
+  width: var(--unseen-size);
+  height: var(--unseen-size);
+  margin: calc(-1 * var(--unseen-size));
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
@@ -182,4 +195,42 @@ h3,
 h4,
 p {
   margin: 0;
+}
+
+/* The ground of the start page (StartPage.svelte), which its tiles and its
+   list stand out from. */
+.start-ground {
+  background: var(--color-start-ground);
+}
+
+/* What the panes of a draft lie on (InvoiceDraft.svelte), and a pane: a card
+   with round corners, a fine border and a soft shadow, its head on a ground
+   of its own. */
+.desk {
+  background: var(--color-desk);
+}
+
+.pane {
+  overflow: clip;
+  border: var(--pane-border);
+  border-radius: var(--pane-radius);
+  background: var(--color-pane);
+  box-shadow: var(--pane-shadow);
+}
+
+/* A pane cuts off what reaches over its edge, so an area that fills it draws
+   the ring of its focus inside. */
+.pane [data-scroll-area]:focus {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* The head of a pane has less room around its buttons than the ring of the
+   focus takes elsewhere: there it lies close around them. */
+.pane-head :focus {
+  outline-offset: 0;
+}
+
+.pane-head {
+  border-bottom: var(--pane-head-border);
+  background: var(--color-pane-head);
 }

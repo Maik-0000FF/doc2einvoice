@@ -23,9 +23,9 @@ export interface DeleteQuestion {
   readonly facts: Fact[];
   /** The key of the place the change is made at, or that of the whole draft. */
   readonly key: string;
+  /** The key of the row that goes, where a section is deleted. */
+  readonly row?: string | undefined;
   readonly send: () => Promise<EditOutcome>;
-  /** Whether it was asked from the menu of a row of the outline, to give the focus back there. */
-  readonly inOutline: boolean;
 }
 
 /** What a question says about a field: the text by its name, and whether it warns. */

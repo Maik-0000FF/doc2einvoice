@@ -12,7 +12,8 @@
 // | wide, in a window wider than it | wider than a dialog that is not wide       |
 // | wide, in a narrower window      | within the window, its margin kept         |
 
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 

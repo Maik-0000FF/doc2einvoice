@@ -125,7 +125,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--font-size-sm);
+    font-size: var(--table-font-size);
     text-align: left;
   }
 
@@ -148,9 +148,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .table th,
   .table td {
-    padding: var(--space-xs) var(--space-sm) var(--space-xs) 0;
-    border-bottom: var(--border-width) solid var(--color-border);
-    font-weight: var(--font-weight-regular);
+    padding: var(--table-cell-padding);
+    border-bottom: var(--table-cell-border-bottom);
+    font-weight: var(--table-cell-font-weight);
     vertical-align: top;
   }
 

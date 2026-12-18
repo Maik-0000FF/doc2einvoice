@@ -72,7 +72,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field-mark {
     position: absolute;
     top: 50%;
-    inset-inline-end: var(--space-sm);
+    inset-inline-end: var(--field-mark-inset-inline-end);
     display: flex;
     color: var(--color-text-muted);
     pointer-events: none;

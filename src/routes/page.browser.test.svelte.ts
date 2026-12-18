@@ -30,7 +30,8 @@
 // | again                                         | to                                |
 
 import '#lib/styles/fonts.css';
-import '#lib/styles/tokens.css';
+import '#lib/styles/look.css';
+import '#lib/styles/roles.css';
 import '#lib/styles/base.css';
 import '#lib/styles/states.css';
 
@@ -39,10 +40,11 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockConvertFileSrc, mockIPC } from '@tauri-apps/api/mocks';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, server, userEvent } from 'vitest/browser';
 
+import { ZOOM_STEPS, ZOOM_WHOLE } from '#lib/app/interface-zoom.ts';
 import { DEFAULT_SETTINGS, settings } from '#lib/app/settings.svelte.ts';
-import { followKeyboard } from '#lib/components/base/focus.ts';
+import { followKeyboard, KEYBOARD_ATTRIBUTE } from '#lib/components/base/focus.ts';
 import { FOCUS_DELAY_TOKEN } from '#lib/components/base/tooltip.ts';
 import { refuseSystemMenus, SUBMENU_DELAY_TOKEN } from '#lib/components/base/menu.ts';
 import { drawnFocused, SUBPIXEL } from '#lib/components/base/layout-testing.ts';
@@ -55,12 +57,14 @@ import type { AppInfo } from '#lib/ipc/bindings/AppInfo.ts';
 import type { CheckOutcome } from '#lib/ipc/bindings/CheckOutcome.ts';
 import type { DraftOutcome } from '#lib/ipc/bindings/DraftOutcome.ts';
 import type { DraftSlot } from '#lib/ipc/bindings/DraftSlot.ts';
+import type { GroupStep } from '#lib/ipc/bindings/GroupStep.ts';
 import type { EditOutcome } from '#lib/ipc/bindings/EditOutcome.ts';
 import type { InvoiceCheck } from '#lib/ipc/bindings/InvoiceCheck.ts';
 import type { InvoiceDraft } from '#lib/ipc/bindings/InvoiceDraft.ts';
 import type { SaveOutcome } from '#lib/ipc/bindings/SaveOutcome.ts';
 import { CHECK_INVOICE_COMMAND, CHECK_START_FILE_COMMAND } from '#lib/ipc/check-invoice.ts';
 import { CLIPBOARD_TEXT_COMMAND, COPY_TEXT_COMMAND } from '#lib/ipc/clipboard.ts';
+import { KEEP_SETTINGS_COMMAND } from '#lib/ipc/settings.ts';
 import { CLOSE_ASKED_EVENT, CLOSE_WINDOW_ANYWAY_COMMAND } from '#lib/ipc/close-window.ts';
 import {
   BACKUPS_LEFT_COMMAND,
@@ -211,6 +215,8 @@ function core(command: string, payload?: InvokeArgs): unknown {
       return [];
     case CHECK_START_FILE_COMMAND:
       return null;
+    case KEEP_SETTINGS_COMMAND:
+      return args?.['settings'];
     case DRAFT_INVOICE_COMMAND:
     case CHECK_INVOICE_COMMAND: {
       const outcome = toOpen.shift() ?? { kind: 'cancelled' };
@@ -305,9 +311,20 @@ async function press(text: string): Promise<void> {
 }
 
 /** Opens the next draft the core holds ready, as Ctrl+O does. */
-async function openDraft(): Promise<void> {
+async function openDraft(unfolded = true): Promise<void> {
   await userEvent.keyboard('{Control>}o{/Control}');
   await settled();
+  // The rows of the form start closed; most tests look at the fields.
+  while (unfolded) {
+    const closed = document.querySelector<HTMLElement>(
+      '[role="tabpanel"]:not([inert]) [data-row][aria-expanded="false"]',
+    );
+    if (closed === null) {
+      return;
+    }
+    closed.click();
+    await settled();
+  }
 }
 
 /** Opens the next check the core holds ready, as Ctrl+Shift+O does. */
@@ -629,29 +646,137 @@ describe('the window as it starts', () => {
   });
 });
 
-describe('the legend of the asterisk of a required field', () => {
-  it('stands at the end of the row above the form, on one line, the row as high as the others', async () => {
-    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
-    const required: DraftSlot = { ...SLOT, requirement: 'required' };
+describe('the rows of the form', () => {
+  const step = (group: number): GroupStep => ({
+    group,
+    groupIdentifier: `BG-${String(group)}`,
+    index: null,
+    id: null,
+  });
+  const place = (number: number, path: GroupStep[], text: string): DraftSlot => ({
+    ...SLOT,
+    number,
+    term: { identifier: `BT-${String(number)}`, dataType: 'text' },
+    path,
+    entries:
+      text === ''
+        ? []
+        : [{ number, term: null, within: [], text, scheme: null, origin: 'rule', location: null }],
+    ...(text === '' ? { problems: ['missing' as const], requirement: 'required' as const } : {}),
+  });
+  const SLOTS = [
+    place(1, [], 'RE-1'),
+    place(27, [step(4)], 'Muster GmbH'),
+    place(37, [step(4), step(5)], 'Berlin'),
+    place(44, [step(7)], ''),
+  ];
+  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-row]')];
+
+  it('close up to each other, as high as each other, each within the one before it', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+    await openDraft(false);
+    const boxes = rows().map((row) => row.getBoundingClientRect());
+    expect(boxes).toHaveLength(3);
+    for (const [at, box] of boxes.slice(1).entries()) {
+      expect(Math.abs(box.top - (boxes[at]?.bottom ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+      expect(Math.abs(box.height - (boxes[0]?.height ?? 0))).toBeLessThanOrEqual(SUBPIXEL);
+    }
+  });
+
+  it('keep the button at their end within their height', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const line = (index: number): DraftSlot =>
+      place(153, [{ ...step(25), index, id: index }], `Item ${String(index)}`);
     toOpen.push({
       kind: 'drafted',
-      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [line(0), line(1)] },
     });
-    await openDraft();
-    const row = document.querySelector<HTMLElement>('.draft__filters');
-    const legend = row?.querySelector<HTMLElement>('.draft__legend');
-    const outline = document.querySelector<HTMLElement>('.outline-head');
-    if (row === null || legend === undefined || legend === null || outline === null) {
-      throw new Error('no legend in the row of the filters');
+    await openDraft(false);
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-row-menu] button')];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      const row = button.closest('.control-row-head')?.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      expect(box.top).toBeGreaterThan(row?.top ?? 0);
+      expect(box.bottom).toBeLessThan(row?.bottom ?? 0);
     }
+  });
 
-    const inset = parseFloat(getComputedStyle(row).paddingRight);
-    const end = row.getBoundingClientRect().right - inset;
-    expect(Math.abs(legend.getBoundingClientRect().right - end)).toBeLessThanOrEqual(SUBPIXEL);
-    expect(legend.scrollHeight).toBeLessThanOrEqual(legend.clientHeight + SUBPIXEL);
-    expect(
-      Math.abs(row.getBoundingClientRect().height - outline.getBoundingClientRect().height),
-    ).toBeLessThanOrEqual(SUBPIXEL);
+  // Only the protocol of Chromium lets a test force the colours.
+  it.runIf(server.browser === 'chromium')(
+    'show the focus of the keyboard where the system sets the colours',
+    async () => {
+      const forced = (value: string): Promise<unknown> =>
+        cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value }] });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+      await openDraft(false);
+      try {
+        await forced('active');
+        expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
+        rows()[0]?.focus();
+        await userEvent.keyboard('{ArrowDown}');
+        const line = (at: number): string => {
+          const head = rows()[at]?.closest('.control-row-head');
+          return head === null || head === undefined ? '' : getComputedStyle(head).outlineStyle;
+        };
+        expect([line(0), line(1)]).toEqual(['none', 'solid']);
+      } finally {
+        await forced('none');
+      }
+    },
+  );
+
+  it('are gone through by the keys, into a field and back to its row', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: SLOTS } });
+    await openDraft(false);
+    const [invoice, seller] = rows();
+    invoice?.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(seller);
+    await userEvent.keyboard('{ArrowRight}');
+    await settled();
+    expect(seller?.getAttribute('aria-expanded')).toBe('true');
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(document.activeElement instanceof HTMLInputElement).toBe(true);
+    await userEvent.keyboard('X{Escape}');
+    // What was typed is given up first; the focus stays in the field.
+    expect(document.activeElement instanceof HTMLInputElement).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(seller);
+    await userEvent.keyboard('{ArrowLeft}');
+    await settled();
+    expect(seller?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('name a missing value, and cut the values short before it in little room', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: {
+        ...draftOf(1, 'first.pdf', false),
+        slots: [
+          place(27, [step(4)], 'A name that goes on and on '.repeat(9)),
+          place(31, [step(4)], ''),
+        ],
+      },
+    });
+    await openDraft(false);
+    const values = found('.row-section__values');
+    const missing = found('.row-section__missing');
+    const row = missing.closest('.control-row')?.getBoundingClientRect();
+    expect(values.scrollWidth).toBeGreaterThan(values.clientWidth);
+    expect(missing.getBoundingClientRect().right).toBeLessThanOrEqual(row?.right ?? 0);
+    expect(missing.getBoundingClientRect().width).toBeGreaterThan(40);
+    // A heading is bold by itself: what the row says beside its name is not.
+    const regular = getComputedStyle(document.body).fontWeight;
+    expect([values, missing].map((each) => getComputedStyle(each).fontWeight)).toEqual([
+      regular,
+      regular,
+    ]);
   });
 });
 
@@ -662,8 +787,8 @@ describe('the menu "Add" of the ribbon', () => {
       ...SLOT,
       number: 131,
       term: { identifier: 'BT-131', dataType: 'amount' },
-      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
-      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index, id: index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index, id: index }],
     });
     toOpen.push({
       kind: 'drafted',
@@ -699,9 +824,14 @@ describe('the menu "Add" of the ribbon', () => {
       each.getBoundingClientRect(),
     );
     const anchors = [named(0, lines), named(1, second)].map((each) => each.getBoundingClientRect());
-    expect(lists.map((list) => Math.round(list.left))).toEqual(
-      anchors.map((anchor) => Math.round(anchor.right)),
-    );
+    // On the side of the entry with more room, so on either.
+    for (const [at, list] of lists.entries()) {
+      const anchor = anchors[at];
+      expect([
+        Math.round((anchor?.right ?? 0) - list.left),
+        Math.round((anchor?.left ?? 0) - list.right),
+      ]).toContain(0);
+    }
     expect(lapping()).toBe(false);
     for (const list of lists) {
       expect(list.right).toBeLessThanOrEqual(WINDOW_WIDTH);
@@ -720,7 +850,7 @@ describe('the menu "Add" of the ribbon', () => {
 
     await userEvent.click(named(2, i18n.termName('BT-127')));
     await settled();
-    const place = { number: 127, within: [{ group: 25, index: 1 }] };
+    const place = { number: 127, within: [{ group: 25, index: 1, id: 1 }] };
     expect(done).toContain(`add ${JSON.stringify([place])}`);
     expect(document.querySelector('[data-menu-level]')).toBeNull();
   });
@@ -740,6 +870,8 @@ function lapping(): boolean {
 }
 
 describe('the search of the menu "Add"', () => {
+  /** More steps than the menu "Add" has entries: a walk through it ends. */
+  const MENU_STEPS_MOST = 40;
   it.each([1280, 1600, 1920, 2560])(
     'opens its submenus beside each other in a window of %i pixels, none over another',
     async (width) => {
@@ -748,8 +880,8 @@ describe('the search of the menu "Add"', () => {
         ...SLOT,
         number: 131,
         term: { identifier: 'BT-131', dataType: 'amount' },
-        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
-        path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+        within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index, id: index } }],
+        path: [{ group: 25, groupIdentifier: 'BG-25', index, id: index }],
       });
       toOpen.push({
         kind: 'drafted',
@@ -758,8 +890,15 @@ describe('the search of the menu "Add"', () => {
       await openDraft();
       await userEvent.keyboard('{Insert}');
       await settled();
-      // Onto the last area, the lines, and the last of these.
-      await userEvent.keyboard('{ArrowUp}{ArrowRight}');
+      // Up onto the area of the lines, then into the last of these.
+      const lines = i18n.groupName('BG-25');
+      const label = (): string | undefined =>
+        document.activeElement?.querySelector('.menu__label')?.textContent;
+      for (let step = 0; step < MENU_STEPS_MOST && label() !== lines; step += 1) {
+        await userEvent.keyboard('{ArrowUp}');
+        await settled();
+      }
+      await userEvent.keyboard('{ArrowRight}');
       await settled();
       await userEvent.keyboard('{End}{ArrowRight}');
       await settled();
@@ -798,8 +937,8 @@ describe('the search of the menu "Add"', () => {
       ...SLOT,
       number: 131,
       term: { identifier: 'BT-131', dataType: 'amount' },
-      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index } }],
-      path: [{ group: 25, groupIdentifier: 'BG-25', index }],
+      within: [{ groupIdentifier: 'BG-25', occurrence: { group: 25, index, id: index } }],
+      path: [{ group: 25, groupIdentifier: 'BG-25', index, id: index }],
     });
     toOpen.push({
       kind: 'drafted',
@@ -884,50 +1023,816 @@ describe('the search of the menu "Add"', () => {
   });
 });
 
-describe('the row above the form', () => {
-  it('keeps its buttons and its height where the form is narrow, its texts giving way', async () => {
-    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
-    const required: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
+describe('the title row of the form', () => {
+  it('shows what is open alone as its count is pressed, and says how many that are', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const missing: DraftSlot = { ...SLOT, problems: ['missing'], requirement: 'required' };
     toOpen.push({
       kind: 'drafted',
-      draft: { ...draftOf(1, 'first.pdf', false), slots: [required] },
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [missing, { ...SLOT, number: 2 }] },
     });
     await openDraft();
-    const problems = `button[aria-label="${i18n.t('draft.filter.problems')}"]`;
-    await userEvent.click(page.elementLocator(found(problems)));
+    const fields = (): number => document.querySelectorAll('.draft__form .field').length;
+    expect(fields()).toBe(2);
+    await userEvent.click(page.elementLocator(found('.control-pane-count')));
     await settled();
-    const row = found('.draft__filters');
-    const tools = found('.draft__tools');
-    const legend = found('.draft__legend');
-    const shown = found('.draft__shown');
-    const cut = (text: HTMLElement): boolean => text.scrollWidth > text.clientWidth;
-    const height = row.getBoundingClientRect().height;
-    const width = tools.getBoundingClientRect().width;
-    const seen = (): boolean => {
-      const text = found('.draft__legend > *').getBoundingClientRect();
-      return text.top < legend.getBoundingClientRect().bottom - SUBPIXEL;
-    };
-    expect([cut(shown), seen()]).toEqual([false, true]);
+    expect(fields()).toBe(1);
+    expect(found('.draft__shown').textContent).toContain(
+      i18n.t('draft.filter.shown', { shown: 1, all: 2 }),
+    );
+  });
 
-    // Without the room for the legend, it goes whole; the number of the
-    // fields is cut only after that, and the buttons stay.
-    const spare = legend.clientWidth;
-    row.style.width = `${String(row.getBoundingClientRect().width - spare + 1)}px`;
-    expect([cut(shown), seen()]).toEqual([false, false]);
-    row.style.width = `${String(width * 2)}px`;
-    expect(cut(shown)).toBe(true);
-    expect(Math.abs(tools.getBoundingClientRect().width - width)).toBeLessThanOrEqual(SUBPIXEL);
-    expect(Math.abs(row.getBoundingClientRect().height - height)).toBeLessThanOrEqual(SUBPIXEL);
+  it('brings the search by its key, the focus in it, and the arrow down leads to the rows', async () => {
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await settled();
+    expect(document.activeElement?.closest('.draft__search')).not.toBeNull();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement?.hasAttribute('data-row')).toBe(true);
+  });
+});
+
+describe('how the whole program is shown', () => {
+  /** The button of the ribbon by its name, which for a menu says its value as well. */
+  const buttonSaying = (text: string): HTMLElement => {
+    const button = [...document.querySelectorAll<HTMLElement>('[data-ribbon-part] button')].find(
+      (each) => (each.getAttribute('aria-label') ?? each.textContent.trim()).endsWith(text),
+    );
+    if (button === undefined) {
+      throw new Error(`no button ${text}`);
+    }
+    return button;
+  };
+  const percent = (zoom: number): string => i18n.t('app.zoomPercent', { percent: zoom });
+
+  it('is chosen in the ribbon without a draft, and the keys take every step', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    document.querySelectorAll<HTMLElement>('[data-control="tab"]')[1]?.click();
+    await settled();
+    await userEvent.click(page.elementLocator(buttonSaying(percent(100))));
+    await settled();
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-menu-level="0"]')];
+    expect(rows.filter((row) => row.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+    const chosen = rows.find((row) => row.textContent.trim() === percent(130));
+    if (chosen === undefined) {
+      throw new Error('no 130 %');
+    }
+    await userEvent.click(page.elementLocator(chosen));
+    await settled();
+    expect(settings.shown.zoom).toBe(130);
+    expect(buttonSaying(percent(130))).toBeDefined();
+    await userEvent.keyboard('{Control>}+{/Control}');
+    await settled();
+    expect(settings.shown.zoom).toBe(140);
+    await userEvent.keyboard('{Control>}0{/Control}');
+    await settled();
+    expect(settings.shown.zoom).toBe(100);
+  });
+
+  it('leads to the other appearance, its button naming the one it leads to', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    settings.show({ appearance: 'light' });
+    document.querySelectorAll<HTMLElement>('[data-control="tab"]')[1]?.click();
+    await settled();
+    await userEvent.click(page.elementLocator(buttonSaying(i18n.t('app.dark'))));
+    await settled();
+    expect(settings.shown.appearance).toBe('dark');
+    await userEvent.click(page.elementLocator(buttonSaying(i18n.t('app.light'))));
+    await settled();
+    expect(settings.shown.appearance).toBe('light');
+  });
+});
+
+describe('the settings in a small window', () => {
+  it.each([
+    [500, 333],
+    [400, 300],
+    [333, 250],
+  ])(
+    'hold every control within their page at %d by %d, the keys of the size working',
+    async (width, height) => {
+      await page.viewport(width, height);
+      await settled();
+      await userEvent.keyboard('{Control>},{/Control}');
+      await settled();
+      const dialog = found('dialog[open]').getBoundingClientRect();
+      expect(dialog.right).toBeLessThanOrEqual(width);
+      for (const tab of document.querySelectorAll<HTMLElement>('dialog[open] [role="tab"]')) {
+        tab.click();
+        await settled();
+        const area = found('.settings__page');
+        const edge = area.getBoundingClientRect().left + area.clientLeft + area.clientWidth;
+        expect(area.scrollWidth).toBeLessThanOrEqual(area.clientWidth + 1);
+        for (const control of area.querySelectorAll('[data-control]')) {
+          expect(
+            control.getBoundingClientRect().right,
+            control.outerHTML.slice(0, 90),
+          ).toBeLessThanOrEqual(edge + SUBPIXEL);
+        }
+      }
+      for (const button of document.querySelectorAll('dialog[open] .dialog__actions button')) {
+        const box = button.getBoundingClientRect();
+        expect(box.left).toBeGreaterThanOrEqual(dialog.left);
+        expect(box.right).toBeLessThanOrEqual(dialog.right);
+      }
+      await userEvent.keyboard('{Control>}+{/Control}');
+      await settled();
+      expect(settings.kept.zoom).toBe(110);
+      await userEvent.keyboard('{Control>}0{/Control}');
+      await settled();
+      expect(settings.kept.zoom).toBe(ZOOM_WHOLE);
+    },
+  );
+});
+
+describe('the panes of a draft, which reach to the edge of the window', () => {
+  /** The least height of the window (tauri.conf.json). */
+  const LEAST_WINDOW_HEIGHT = 600;
+  const LOWEST = 400;
+  /** The least window with the interface at its largest, in pixels of the page. */
+  const LEAST_AT_LARGEST = 250;
+  /** The usual window and the least one, with the interface at its largest. */
+  const NARROW_WINDOWS = [500, 333];
+  /** A height no size of the interface divides evenly. */
+  const UNEVEN_HEIGHT = 1063;
+  const LONG_FORM: DraftSlot[] = Array.from({ length: 40 }, (_, at) => ({
+    ...SLOT,
+    number: at + 1,
+  }));
+
+  /** Expects the pointer to meet the bar of the form over its whole width, at its upper end. */
+  function expectBarOfFormFree(): void {
+    const bar = found('.draft__form + .scroll-bar');
+    const box = bar.getBoundingClientRect();
+    expect(box.height).toBeGreaterThan(0);
+    for (let x = box.left + SUBPIXEL; x < box.right; x += 1) {
+      const met = document.elementFromPoint(x, box.top + box.width);
+      expect(met?.closest('.scroll-bar')).toBe(bar);
+    }
+  }
+
+  /** The room between an element and the edges its pane cuts off at: left, top, right. */
+  function roomInPane(element: HTMLElement): number[] {
+    const pane = element.closest<HTMLElement>('.pane');
+    const box = pane?.getBoundingClientRect();
+    if (pane === null || box === undefined) {
+      throw new Error('in no pane');
+    }
+    const own = element.getBoundingClientRect();
+    const left = box.left + pane.clientLeft;
+    return [
+      own.left - left,
+      own.top - box.top - pane.clientTop,
+      left + pane.clientWidth - own.right,
+    ];
+  }
+
+  /** How far the ring of the focus reaches beyond the element. */
+  function ringReach(element: HTMLElement): number {
+    const style = getComputedStyle(element);
+    return Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+  }
+
+  it('leave the bar of the form to the form, whatever another tab holds', async () => {
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    toOpen.push({ kind: 'checked', id: 2, check: checkOf('long.xml', 200) });
+    await openCheck();
+    await userEvent.click(tabNamed('first.pdf'));
+    await settled();
+    expectBarOfFormFree();
+  });
+
+  it('have no bar without anything to scroll, at any size of the interface', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, UNEVEN_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const root = document.documentElement;
+    try {
+      for (const step of ZOOM_STEPS.filter((each) => each <= 150)) {
+        const zoom = step / ZOOM_WHOLE;
+        root.style.zoom = String(zoom);
+        found('.window').style.height = `calc(100vh / ${String(zoom)})`;
+        window.dispatchEvent(new Event('resize'));
+        await settled();
+        const bars = [
+          ...document.querySelectorAll<HTMLElement>('main .scroll-bar--y, main + .scroll-bar--y'),
+        ];
+        expect(bars.length).toBeGreaterThan(0);
+        expect(
+          bars.filter((bar) => !bar.hidden).map((bar) => bar.previousElementSibling?.className),
+          String(step),
+        ).toEqual([]);
+      }
+    } finally {
+      root.style.zoom = '';
+      found('.window').style.height = '';
+    }
+  });
+
+  /** What is measured of the panes follows the window by a frame. */
+  async function measured(): Promise<void> {
+    for (let frame = 0; frame < 2; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await settled();
+    }
+  }
+
+  it('keep the legend of the asterisk at the lower edge of the form while its rows scroll', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    const required = LONG_FORM.map((slot) => ({ ...slot, requirement: 'required' as const }));
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: required } });
+    await openDraft();
+    const form = found('.draft__form');
+    found('.draft__form-column [aria-expanded="false"]').click();
+    await settled();
+    const legend = found('.draft__legend');
+    const column = found('.draft__form-column');
+    for (const top of [0, form.scrollHeight]) {
+      form.scrollTop = top;
+      await settled();
+      // At the inner edge of the frame of the pane.
+      const box = legend.getBoundingClientRect();
+      const edge =
+        column.getBoundingClientRect().bottom -
+        Number.parseFloat(getComputedStyle(column).borderBlockEndWidth);
+      expect(Math.abs(box.bottom - edge)).toBeLessThanOrEqual(SUBPIXEL);
+      expect(box.top).toBeGreaterThanOrEqual(form.getBoundingClientRect().bottom - SUBPIXEL);
+      // Its text at the right, not in the middle.
+      const text = legend.firstElementChild?.getBoundingClientRect();
+      expect((text?.right ?? 0) - box.left).toBeGreaterThan(box.width / 2);
+      expect(text?.left ?? 0).toBeGreaterThan(box.left + box.width / 2);
+    }
+    expect(form.contains(legend)).toBe(false);
+  });
+
+  it('move a pane to another edge, keeping the order of the keys as seen and where the form was', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    const form = found('.draft__form');
+    form.scrollTop = form.scrollHeight / 2;
+    const scrolled = form.scrollTop;
+    const menu = found(`.draft__form-column button[aria-label="${i18n.t('draft.dock.place')}"]`);
+    menu.focus();
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    const right = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((entry) =>
+      entry.textContent.includes(i18n.t('settings.placeRight')),
+    );
+    if (right === undefined) {
+      throw new Error('no entry for the right');
+    }
+    await userEvent.click(page.elementLocator(right));
+    await settled();
+    // The form on the right, the PDF on the left: first in the document as well.
+    const panes = [...found('.dock').children].filter((child) =>
+      child.classList.contains('dock__pane'),
+    );
+    expect(panes.map((pane) => pane.querySelector('.draft__pdf') !== null)).toEqual([true, false]);
+    expect(found('.draft__form')).toBe(form);
+    expect(form.scrollTop).toBe(scrolled);
+  });
+
+  it('open the PDF from its strip in a narrow window by folding the form', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    // Forced by the room, the fold of the form is not kept, and the PDF's
+    // fold from before is gone with its opening.
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+    expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('fold the form at the size it has in a narrow window as the PDF opens', async () => {
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    const before = found('.dock__pane:has(.draft__form-column)').getBoundingClientRect();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    // The room left the form as it stands: the size it had is the one it keeps.
+    const folded = found('.dock__pane--folded:has(.draft__form-column)').getBoundingClientRect();
+    expect(Math.abs(folded.width - before.width)).toBeLessThanOrEqual(SUBPIXEL);
+    expect(Math.abs(folded.height - before.height)).toBeLessThanOrEqual(SUBPIXEL);
+  });
+
+  it('keep a strip back to the PDF when a search opens the folded form in a narrow window', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await measured();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    // Opened by the search, not by the user: how the next draft starts stays.
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
+  });
+
+  it('show the PDF open again with Ctrl+B where it was folded as it went', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    found('.dock__strip button').focus();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    // The strip had the focus as it went: the part around the panes has it.
+    expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('pdf');
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('hide a list that stood open in a pane as it folds', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`button[aria-label="${i18n.t('draft.filter.button')}"]`)),
+    );
+    await settled();
+    expect(document.querySelector('.draft__form-column .overlay--open')).not.toBeNull();
+    // Folded as assistive technology would, without a press that closes it.
+    found(`.draft__form-column button[aria-label="${i18n.t('draft.dock.fold')}"]`).click();
+    await settled();
+    const seen = [...document.querySelectorAll('.dock .overlay--open')].filter((overlay) =>
+      overlay.checkVisibility({ visibilityProperty: true }),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('open a folded form with Ctrl+F in a narrow window while the PDF is hidden', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    await measured();
+    expect(document.querySelector('.draft__pdf')).toBeNull();
+    expect(found('.draft__form-column').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(document.activeElement?.closest('.draft__search')).not.toBeNull();
+  });
+
+  it('hold the folding of an open draft, whatever the settings write', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    settings.show({ paneFolded: 'none' });
+    await measured();
+    // The settings say how the next draft starts; this one keeps its own.
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+  });
+
+  it('show the PDF open with Ctrl+B in a narrow window, the form folded beside it', async () => {
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('none');
+    expect(found('.draft__pdf').checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.form.title'));
+    // With room again, both stand open: what the room forced is forgotten.
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('open the form worked in alone when the PDF comes back with Ctrl+B', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    // This draft opened its form; how the next starts is left as it was.
+    expect(settings.shown.paneFolded).toBe('form');
+    expect(document.querySelector('.dock__strip')).toBeNull();
+  });
+
+  it('start the next draft as the user folded, not as a hidden PDF left it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'form' });
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Control>}b{/Control}');
+    await measured();
+    expect(settings.shown.paneFolded).toBe('form');
+  });
+
+  it('show a PDF above at the same place after folding it at its end and opening it', async () => {
+    settings.start({ ...DEFAULT_SETTINGS, pdfPlace: 'top' });
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight;
+    await settled();
+    await settled();
+    const before = view.scrollTop;
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await measured();
+    expect(found('.pdf-view__scroller').scrollTop).toBe(before);
+  });
+
+  it('show the PDF at the same place after the window is too narrow for a moment', async () => {
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight / 2;
+    await settled();
+    await settled();
+    const shown = (): string => (found('.pdf-view__tools input') as HTMLInputElement).value;
+    await expect.poll(shown).toBe('2');
+    await page.viewport(NARROW_WINDOWS[0] ?? WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__pane--folded .draft__pdf')).not.toBeNull();
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(document.querySelector('.dock__pane--folded')).toBeNull();
+    // Folded, it is as wide as the dock at most, so the page it shows is kept,
+    // not the pixel.
+    expect(shown()).toBe('2');
+  });
+
+  it('keep a folded pane within the place as the window gets smaller', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(WINDOW_WIDTH, LEAST_WINDOW_HEIGHT);
+    await measured();
+    const dock = found('.dock').getBoundingClientRect();
+    const folded = found('.dock__pane--folded').getBoundingClientRect();
+    expect(folded.right).toBeLessThanOrEqual(dock.right + SUBPIXEL);
+    expect(folded.bottom).toBeLessThanOrEqual(dock.bottom + SUBPIXEL);
+  });
+
+  it('leave no hint of a pane standing once it is folded', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const fold = found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`);
+    await userEvent.hover(page.elementLocator(fold));
+    // Long enough for the hint to come, as the token of its delay says.
+    const delay = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--tooltip-delay-hover'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2 * delay));
+    expect(document.querySelector('.dock .overlay--open')).not.toBeNull();
+    await settled();
+    await userEvent.click(page.elementLocator(fold));
+    await settled();
+    const standing = [...document.querySelectorAll('.dock__pane--folded .overlay')].filter(
+      (overlay) => overlay.checkVisibility({ visibilityProperty: true }),
+    );
+    expect(standing).toEqual([]);
+  });
+
+  it('give the form the room: the PDF stands as a strip, and opens again with the room', async () => {
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await openDraft();
+    const strip = (): Element | null => document.querySelector('.dock__strip');
+    expect(strip()).toBeNull();
+    found('.pdf-view__scroller').focus();
+    for (const width of NARROW_WINDOWS) {
+      await page.viewport(width, WINDOW_HEIGHT);
+      await measured();
+      expect(found('.dock__strip button').textContent.trim(), String(width)).toBe(
+        i18n.t('draft.pdf.title'),
+      );
+      expect(
+        document.querySelector('.dock__pane--folded .draft__pdf'),
+        String(width),
+      ).not.toBeNull();
+      // The form takes all the strip leaves.
+      const form = found('.draft__form-column').getBoundingClientRect();
+      const taken = found('.dock__strip').getBoundingClientRect();
+      const dock = found('.dock').getBoundingClientRect();
+      expect(form.width + taken.width, String(width)).toBeLessThanOrEqual(dock.width + SUBPIXEL);
+      expect(form.width, String(width)).toBeGreaterThan(dock.width / 2);
+    }
+    // The focus was in the PDF: the part of the window that takes it has it now.
+    expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await measured();
+    expect(strip()).toBeNull();
+    expect(settings.shown.paneFolded).toBe('none');
+  });
+
+  it.each(['given way', 'hidden'] as const)(
+    'bring the PDF back with its zoom and at its place once it was %s',
+    async (how) => {
+      const size = {
+        width: 595,
+        height: 842,
+        notes: { unreadable: 0, offAxis: 0, copied: 0 },
+      };
+      toOpen.push({
+        kind: 'drafted',
+        draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+      });
+      await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+      await openDraft();
+      await measured();
+      const view = (): HTMLElement => found('.pdf-view__scroller');
+      const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+      for (let step = 0; step < 3; step += 1) {
+        larger.click();
+        await settled();
+      }
+      const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
+      view().scrollTop = view().scrollHeight / 2;
+      await measured();
+      const before = { zoom: zoom(), top: view().scrollTop };
+      expect(before.top).toBeGreaterThan(0);
+
+      const away = async (): Promise<void> => {
+        if (how === 'hidden') {
+          await userEvent.keyboard('{Control>}b{/Control}');
+        } else {
+          await page.viewport(NARROW_WINDOWS[0] ?? 0, WINDOW_HEIGHT);
+        }
+        await measured();
+      };
+      await away();
+      // Hidden, the view is taken down; given way, it stands folded, unseen.
+      if (how === 'hidden') {
+        expect(document.querySelector('.pdf-view')).toBeNull();
+      } else {
+        expect(document.querySelector('.dock__pane--folded .pdf-view')).not.toBeNull();
+      }
+      if (how === 'hidden') {
+        await away();
+      } else {
+        await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+        await measured();
+      }
+      expect(zoom()).toBe(before.zoom);
+      expect(Math.abs(view().scrollTop - before.top)).toBeLessThanOrEqual(2);
+    },
+  );
+
+  it('keep the form high enough for a field in the lowest window, scrolling as a whole', async () => {
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await page.viewport(WINDOW_WIDTH, LEAST_AT_LARGEST);
+    await openDraft();
+    const field = found('.draft__form .field').getBoundingClientRect().height;
+    expect(found('.draft__form').clientHeight).toBeGreaterThan(field);
+    const panel = found('main [role="tabpanel"]');
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+  });
+
+  it('leave the scrolling to the form alone, in all but the lowest windows', async () => {
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM },
+    });
+    await openDraft();
+    const panel = found('main [role="tabpanel"]');
+    // As low as a screen of usual height shows it at the largest size.
+    for (const height of [WINDOW_HEIGHT, LEAST_WINDOW_HEIGHT, LOWEST]) {
+      await page.viewport(WINDOW_WIDTH, height);
+      await settled();
+      expect(panel.scrollHeight, String(height)).toBeLessThanOrEqual(panel.clientHeight);
+      expect(found('.draft__form').clientHeight, String(height)).toBeGreaterThan(0);
+    }
+  });
+
+  it('keep room for a bar of their own below a note in a low window, beside that of the form', async () => {
+    await page.viewport(WINDOW_WIDTH, LOWEST);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: LONG_FORM, readOnly: true },
+    });
+    await openDraft();
+    const panel = found('main [role="tabpanel"]');
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+    expectBarOfFormFree();
+    const outer = [...document.querySelectorAll<HTMLElement>('.tabs > .scroll-bar')].find(
+      (bar) => !bar.hidden,
+    );
+    const last = [...document.querySelectorAll('.pane')].at(-1)?.getBoundingClientRect();
+    expect(outer?.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      (last?.right ?? Infinity) - SUBPIXEL,
+    );
+  });
+
+  it.runIf(server.browser === 'chromium')(
+    'tell the gutter with the focus where the system sets the colours',
+    async () => {
+      const forced = (value: string): Promise<unknown> =>
+        cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value }] });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+      await openDraft();
+      await userEvent.keyboard('{Shift}');
+      const gutter = found('.dock > [role="separator"]');
+      const ground = (element: Element): string => getComputedStyle(element).backgroundColor;
+      try {
+        await forced('active');
+        expect(window.matchMedia('(forced-colors: active)').matches).toBe(true);
+        gutter.focus();
+        await Promise.all(gutter.getAnimations().map((each) => each.finished));
+        const chosen = document.createElement('div');
+        chosen.style.cssText = 'forced-color-adjust: none; background: Highlight';
+        document.body.append(chosen);
+        const highlight = ground(chosen);
+        chosen.remove();
+        expect(ground(gutter)).toBe(highlight);
+        // The focus still of the keyboard, the pointer used last and on it.
+        await userEvent.hover(page.elementLocator(gutter));
+        document.documentElement.removeAttribute(KEYBOARD_ATTRIBUTE);
+        await Promise.all(gutter.getAnimations().map((each) => each.finished));
+        expect(gutter.matches(':focus-visible:hover')).toBe(true);
+        expect(ground(gutter)).toBe(highlight);
+      } finally {
+        await forced('none');
+      }
+    },
+  );
+
+  it('show the whole ring of the focus, around the pages and in their heads', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    await userEvent.keyboard('{Shift}');
+    const pages = found('.pdf-view__scroller');
+    const inHeads = [...document.querySelectorAll<HTMLElement>('.pane-head button:enabled')];
+    expect(inHeads.length).toBeGreaterThan(0);
+    for (const control of [pages, ...inHeads.filter((button) => button.tabIndex >= 0)]) {
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      expect(drawnFocused(control)).toBe(true);
+      const name = control.getAttribute('aria-label') ?? control.className;
+      for (const room of roomInPane(control)) {
+        expect(room + SUBPIXEL, name).toBeGreaterThanOrEqual(ringReach(control));
+      }
+    }
   });
 });
 
 describe('the heads of the columns of a draft', () => {
+  it('lie on the desk, as far from its edges as from each other', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const desk = document.querySelector('.desk')?.getBoundingClientRect();
+    const panes = [...document.querySelectorAll('.pane')].map((pane) =>
+      pane.getBoundingClientRect(),
+    );
+    const gutter = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--split-gutter'),
+    );
+    expect(panes).toHaveLength(2);
+    const edges = [
+      (panes[0]?.left ?? 0) - (desk?.left ?? 0),
+      ...panes.slice(1).map((pane, at) => pane.left - (panes[at]?.right ?? 0)),
+      (desk?.right ?? 0) - (panes.at(-1)?.right ?? 0),
+      ...panes.map((pane) => pane.top - (desk?.top ?? 0)),
+      ...panes.map((pane) => (desk?.bottom ?? 0) - pane.bottom),
+    ];
+    for (const room of edges) {
+      expect(Math.abs(room - gutter)).toBeLessThanOrEqual(SUBPIXEL);
+    }
+  });
+
+  it.each(['right', 'bottom'] as const)(
+    'fold to a strip whose name stands in its middle, the PDF %s',
+    async (pdfPlace) => {
+      settings.start({ ...DEFAULT_SETTINGS, pdfPlace });
+      await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+      toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+      await openDraft();
+      await userEvent.click(
+        page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+      );
+      await settled();
+      const card = found('.dock__strip');
+      const strip = card.getBoundingClientRect();
+      const button = found('.dock__strip button').getBoundingClientRect();
+      const name = found('.dock__strip-name').getBoundingClientRect();
+      // The whole strip within its border is the button.
+      expect([button.width, button.height]).toEqual([card.clientWidth, card.clientHeight]);
+      // Its name is turned where the pane stands beside the other.
+      // Its name is turned where the pane stands beside the other: as it
+      // is drawn, not only as its style says.
+      expect(name.height > name.width).toBe(pdfPlace === 'right');
+      expect(
+        Math.abs(name.left + name.width / 2 - (strip.left + strip.width / 2)),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(name.top + name.height / 2 - (strip.top + strip.height / 2)),
+      ).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it('keep the zoom and the place of the PDF while it is folded', async () => {
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
+    await openDraft();
+    const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    await userEvent.click(page.elementLocator(larger));
+    await userEvent.click(page.elementLocator(larger));
+    await settled();
+    const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
+    const scroller = found('.pdf-view__scroller');
+    scroller.scrollTop = scroller.scrollHeight / 2;
+    await settled();
+    const before = [zoom(), scroller.scrollTop];
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    expect(
+      found('.dock__pane--folded .draft__pdf').checkVisibility({ visibilityProperty: true }),
+    ).toBe(false);
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await settled();
+    expect([zoom(), found('.pdf-view__scroller').scrollTop]).toEqual(before);
+  });
+
+  it('keep the page of a folded PDF shown as the window changes size meanwhile', async () => {
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight / 2;
+    await settled();
+    await settled();
+    const shown = (): string => (found('.pdf-view__tools input') as HTMLInputElement).value;
+    // Halfway down three pages, the second is at the top.
+    await expect.poll(shown).toBe('2');
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await settled();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await settled();
+    expect(shown()).toBe('2');
+  });
+
   it('stand as high as each other, their buttons on one line', async () => {
     // A window wide enough for the tools of the PDF to stand on one line.
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
     toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
     await openDraft();
-    const heads = ['.outline-head', '.pdf-view__head', '.draft__filters'].map((selector) => {
+    const heads = ['.draft__pdf .pane-title', '.draft__form-column .pane-title'].map((selector) => {
       const head = document.querySelector<HTMLElement>(selector);
       if (head === null) {
         throw new Error(`no ${selector}`);
@@ -942,49 +1847,37 @@ describe('the heads of the columns of a draft', () => {
   });
 });
 
-describe('the width of the outline', () => {
-  /** The width a column of the draft is drawn at. */
-  const widthOf = (selector: string): number =>
-    document.querySelector(selector)?.getBoundingClientRect().width ?? Number.NaN;
-  /**
-   * Moves the line of the outline by keys, one step each. It is found by its
-   * place, the one line in the frame of the draft, as its name follows the
-   * language of the browser.
-   */
-  async function widen(steps: number): Promise<void> {
-    const line = document.querySelector<HTMLElement>('.draft__frame > [role="separator"]');
-    if (line === null) {
-      throw new Error('no line of the outline');
-    }
-    line.focus();
-    for (let step = 0; step < steps; step += 1) {
-      await userEvent.keyboard('{ArrowRight}');
-    }
-    await settled();
-  }
-  /** Steps enough to bring the PDF down to its least width. */
-  const MANY_STEPS = 12;
-
-  it('takes the width from the PDF, and the form keeps its own', async () => {
+describe('what was read, said below a field', () => {
+  it('takes the room kept there, so that nothing below moves', async () => {
     await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
-    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
-    await openDraft();
-    const form = widthOf('.draft__form-column');
-    const pdf = widthOf('.draft__pdf');
-
-    await widen(1);
-    expect(Math.abs(widthOf('.draft__form-column') - form)).toBeLessThanOrEqual(SUBPIXEL);
-    expect(widthOf('.draft__pdf')).toBeLessThan(pdf);
-  });
-
-  it('takes it from the form once the PDF is at its least width', async () => {
-    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
-    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
-    await openDraft();
-    const form = widthOf('.draft__form-column');
-
-    await widen(MANY_STEPS);
-    expect(widthOf('.draft__form-column')).toBeLessThan(form);
+    const value = (text: string): DraftSlot['entries'][number] => ({
+      number: SLOT.number,
+      term: SLOT.term,
+      within: [],
+      text,
+      scheme: null,
+      origin: 'rule',
+      location: null,
+    });
+    const heights: number[] = [];
+    // Untouched, and emptied or replaced where a value was read.
+    for (const read of [null, [value('RE-1')]]) {
+      toOpen.push({
+        kind: 'drafted',
+        draft: {
+          ...draftOf(heights.length + 1, `${String(heights.length)}.pdf`, false),
+          slots: [{ ...SLOT, read }],
+        },
+      });
+      await openDraft();
+      const notes = [...document.querySelectorAll('.field__notes')].filter(
+        (each) => each.closest('[inert]') === null,
+      );
+      heights.push(notes[0]?.getBoundingClientRect().height ?? 0);
+    }
+    const [line = 0, one = 0] = heights;
+    expect(line).toBeGreaterThan(0);
+    expect(Math.abs(one - line)).toBeLessThan(SUBPIXEL);
   });
 });
 
@@ -1017,6 +1910,40 @@ describe('the menu of an origin in the status bar', () => {
     return origin;
   }
 
+  it('shows the icon of an origin as thin and as large as the one beside the field', async () => {
+    const button = await openOrigin();
+    const drawn = (icon: Element | null | undefined): unknown[] => {
+      const line = icon?.firstElementChild;
+      if (icon === null || icon === undefined || line === null || line === undefined) {
+        throw new Error('no icon');
+      }
+      const { width, height } = icon.getBoundingClientRect();
+      return [width, height, getComputedStyle(line).strokeWidth, getComputedStyle(icon).color];
+    };
+    expect(drawn(button.querySelector('.app-icon'))).toEqual(
+      drawn(document.querySelector('.draft__form .origin-mark .app-icon')),
+    );
+  });
+
+  it('stands a count of an origin in the middle of the status bar, its text as well', async () => {
+    const button = await openOrigin();
+    const middle = (element: Element | null): number => {
+      if (element === null) {
+        throw new Error('nothing to measure');
+      }
+      const { top, height } = element.getBoundingClientRect();
+      return top + height / 2;
+    };
+    const bar = found('.status-bar');
+    const inner =
+      middle(bar) + (bar.clientTop - (bar.offsetHeight - bar.clientHeight - bar.clientTop)) / 2;
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    expect(Math.abs(middle(button) - inner)).toBeLessThanOrEqual(1);
+    const lines = [...text.getClientRects()].filter((each) => each.height > 0);
+    const textMiddle = Math.max(...lines.map((each) => each.top + each.height / 2));
+    expect(Math.abs(textMiddle - middle(button))).toBeLessThanOrEqual(1);
+  });
   /** The value of the field that holds the focus, where a field does. */
   const focusedValue = (): string | undefined => {
     const field = document.activeElement;
@@ -1140,7 +2067,20 @@ describe('a field whose value is missing or wrong', () => {
     expect(below?.getBoundingClientRect().height).toBe(room);
     expect(asteriskColor(field)).toBe(colorOf('--color-warning'));
     expect(field.getAttribute('aria-invalid')).toBe('true');
-    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-warning'));
+    expect(getComputedStyle(field).borderTopColor).toBe(colorOf('--color-missing-edge'));
+  });
+
+  it('frames the field typed in by the accent on its border, with no ring around it', async () => {
+    const { field } = await drawn({ ...SLOT, problems: ['missing'], requirement: 'required' });
+    const before = field.getBoundingClientRect();
+    await userEvent.click(page.elementLocator(field));
+    const style = getComputedStyle(field);
+    expect([style.borderTopColor, style.outlineColor]).toEqual([
+      colorOf('--color-accent'),
+      colorOf('--color-accent'),
+    ]);
+    expect([style.outlineWidth, style.outlineOffset]).toEqual(['2px', '-2px']);
+    expect(field.getBoundingClientRect().height).toBe(before.height);
   });
 
   it('draws the asterisk as the name once the value demanded is there', async () => {
@@ -1244,10 +2184,24 @@ describe('the control the keys move to after a click', () => {
     expect(on === null ? false : drawnFocused(on)).toBe(true);
   });
 
+  it('leaves the keys of the zoom to the PDF, from its toolbar as well', async () => {
+    toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
+    await openDraft();
+    const larger = found(`.pdf-view__tools button[aria-label="${i18n.t('draft.pdf.larger')}"]`);
+    const zoom = (): string => found('.pdf-view__tools [role="combobox"]').textContent;
+    await userEvent.click(page.elementLocator(larger));
+    await settled();
+    const before = zoom();
+    await userEvent.keyboard('{Control>}+{/Control}');
+    await settled();
+    expect(zoom()).not.toBe(before);
+    expect(settings.shown.zoom).toBe(ZOOM_WHOLE);
+  });
+
   it('is drawn as the focus of the keyboard in the toolbar of the PDF', async () => {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const first = document.querySelector<HTMLElement>('.pdf-view__head [role="toolbar"] button');
+    const first = document.querySelector<HTMLElement>('.pdf-view__tools [role="toolbar"] button');
     if (first === null) {
       throw new Error('no toolbar of the PDF');
     }
@@ -1266,7 +2220,7 @@ describe('the menu of a text field', () => {
   async function pageField(): Promise<HTMLInputElement> {
     toOpen.push({ kind: 'drafted', draft: draftOf(1, 'first.pdf', false) });
     await openDraft();
-    const field = document.querySelector<HTMLInputElement>('.pdf-view__head input');
+    const field = document.querySelector<HTMLInputElement>('.pdf-view__tools input');
     if (field === null) {
       throw new Error('no field of the page');
     }
@@ -1404,6 +2358,9 @@ describe('the help of a field in the form', () => {
     for (const each of document.querySelectorAll<HTMLElement>('.tooltip')) {
       each.style.setProperty(FOCUS_DELAY_TOKEN, '0ms');
     }
+    // The pointer goes first: left on the mark, it would bring the hint as
+    // the mark comes back under it.
+    await userEvent.hover(page.elementLocator(found('.status-bar')));
     // Just past the mark: the rest of its field is still seen.
     form.scrollTop += mark.getBoundingClientRect().bottom - form.getBoundingClientRect().top + 1;
     await settled();

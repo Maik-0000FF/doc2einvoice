@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { KeyPress } from '#lib/components/base/actions.ts';
+import type { ActionDefinition, KeyPress } from '#lib/components/base/actions.ts';
 import { VIEW_ACTIONS } from '#lib/components/base/pdf-view.ts';
 
 import {
@@ -46,12 +46,15 @@ const ALL_READY: AppActionStates = {
   saveAs: READY,
   saveAll: READY,
   togglePdf: READY,
-  pdfRight: READY,
   markFill: READY,
   markFrame: READY,
-  outline: READY,
   origins: READY,
   differences: READY,
+  zoomOut: READY,
+  zoomReset: READY,
+  zoomIn: READY,
+  fixedWidth: READY,
+  otherAppearance: READY,
   close: READY,
   nextTab: READY,
   previousTab: READY,
@@ -97,6 +100,9 @@ describe('appActionOfKey', () => {
     ['Ctrl+S with a dialog open', press('s', CTRL), ALL_READY, true, undefined],
     ['Ctrl+Q quits', press('q', CTRL), ALL_READY, false, 'quit'],
     ['Ctrl+Q with a dialog open', press('q', CTRL), ALL_READY, true, undefined],
+    ['Ctrl+0 leads the size back', press('0', CTRL), ALL_READY, false, 'zoomReset'],
+    ['Ctrl+0 with a dialog open', press('0', CTRL), ALL_READY, true, 'zoomReset'],
+    ['Ctrl++ with a dialog open', press('+', CTRL), ALL_READY, true, 'zoomIn'],
   ])('%s', (_name, pressed, states, dialogOpen, action) => {
     expect(appActionOfKey(pressed, states, dialogOpen)).toBe(action);
   });
@@ -144,45 +150,46 @@ describe('the tables of the window', () => {
     );
   });
 
-  it('give every key to one action only, in the window and in the view of the PDF', () => {
-    const bindings = [
+  it('give every key to one action only, but for the zoom, which the PDF has for itself', () => {
+    // A key with Shift demanded is another key than the same without.
+    const namesOf = (actions: readonly ActionDefinition[]): string[] =>
+      actions
+        .flatMap((action) => action.keys)
+        .map((binding) => `${String(binding.command)}${String(binding.withShift)}${binding.key}`);
+    const ofWindow = namesOf([
       ...Object.values(APP_ACTIONS),
-      ...Object.values(VIEW_ACTIONS),
       ...Object.values(RIBBON_MENUS),
       ...Object.values(FORM_ACTIONS),
-    ].flatMap((action) => action.keys);
-    // A key with Shift demanded is another key than the same without.
-    const names = bindings.map(
-      (binding) => `${String(binding.command)}${String(binding.withShift)}${binding.key}`,
+    ]);
+    const ofPdf = namesOf(Object.values(VIEW_ACTIONS));
+    expect(new Set(ofWindow).size).toBe(ofWindow.length);
+    expect(new Set(ofPdf).size).toBe(ofPdf.length);
+    const { zoomOut, zoomReset, zoomIn } = APP_ACTIONS;
+    expect(ofWindow.filter((name) => ofPdf.includes(name)).sort()).toEqual(
+      namesOf([zoomOut, zoomReset, zoomIn]).sort(),
     );
-    expect(new Set(names).size).toBe(names.length);
   });
 });
 
 // The tables of viewSwitchOn and viewSwitchChange (actions.ts), row by row.
 describe('the switches of the view', () => {
-  const left = { ...DEFAULT_SETTINGS, pdfSide: 'left' } as const;
-  const right = { ...DEFAULT_SETTINGS, pdfSide: 'right' } as const;
   const marked = { ...DEFAULT_SETTINGS, markFillShown: true, markFrameShown: false };
   const framed = { ...DEFAULT_SETTINGS, markFillShown: false, markFrameShown: true };
-  const outlined = { ...DEFAULT_SETTINGS, outlineShown: true };
-  const plain = { ...DEFAULT_SETTINGS, outlineShown: false };
   const told = { ...DEFAULT_SETTINGS, originsShown: true, differencesShown: true };
+  const fixed = { ...DEFAULT_SETTINGS, fixedWidth: true };
   const quiet = { ...DEFAULT_SETTINGS, originsShown: false, differencesShown: false };
 
   it.each([
-    ['pdfRight', left, false, { pdfSide: 'right' }],
-    ['pdfRight', right, true, { pdfSide: 'left' }],
     ['markFill', marked, true, { markFillShown: false }],
     ['markFill', framed, false, { markFillShown: true }],
     ['markFrame', framed, true, { markFrameShown: false }],
     ['markFrame', marked, false, { markFrameShown: true }],
-    ['outline', outlined, true, { outlineShown: false }],
-    ['outline', plain, false, { outlineShown: true }],
     ['origins', told, true, { originsShown: false }],
     ['origins', quiet, false, { originsShown: true }],
     ['differences', told, true, { differencesShown: false }],
     ['differences', quiet, false, { differencesShown: true }],
+    ['fixedWidth', told, false, { fixedWidth: true }],
+    ['fixedWidth', fixed, true, { fixedWidth: false }],
   ] as const)('%s says %j is on: %s, and changes one setting', (action, shown, on, change) => {
     expect(viewSwitchOn(action, shown)).toBe(on);
     expect(viewSwitchChange(action, shown)).toEqual(change);
@@ -190,15 +197,14 @@ describe('the switches of the view', () => {
 
   it('is off again after it was pressed, with every other setting as it was', () => {
     const switches: readonly ViewSwitch[] = [
-      'pdfRight',
       'markFill',
       'markFrame',
-      'outline',
       'origins',
       'differences',
+      'fixedWidth',
     ];
     for (const action of switches) {
-      for (const shown of [left, right, marked, framed, outlined, plain, told, quiet]) {
+      for (const shown of [marked, framed, told, quiet, fixed]) {
         const pressed = { ...shown, ...viewSwitchChange(action, shown) };
         expect(viewSwitchOn(action, pressed), action).toBe(!viewSwitchOn(action, shown));
         for (const other of switches.filter((each) => each !== action)) {

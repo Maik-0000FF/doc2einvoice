@@ -48,6 +48,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-self: stretch;
     flex-direction: column;
-    gap: var(--space-md);
+    gap: var(--field-area-gap);
   }
 </style>

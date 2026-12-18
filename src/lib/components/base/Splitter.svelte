@@ -8,9 +8,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // the keys move it in steps (split.ts); a double click puts it back where
   // it starts (`home`). Once the line is set, it reports so (`onsettle`):
   // when a drag ends, on a double click, and a moment after the last key. It
-  // stands in the middle column of a grid of three, the sides left and right
-  // of it, and measures that grid. Its look in every state comes from
-  // states.css (kind `gutter`).
+  // stands in the middle track of a grid of three, the sides left and right
+  // of it (`across`) or above and below it (`down`), and measures that grid.
+  // Its look in every state comes from states.css (kind `gutter`).
   //
   // | What happens                                  | Share                        |
   // | --------------------------------------------- | ---------------------------- |
@@ -28,22 +28,32 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { onDestroy } from 'svelte';
 
   import { MAIN_BUTTON } from './pointer.ts';
-  import { shareAt, shareBounds, shareOfKey, SPLIT_SETTLE_MS, type SplitSpan } from './split.ts';
+  import {
+    shareAt,
+    shareBounds,
+    shareOfKey,
+    SPLIT_SETTLE_MS,
+    type SplitAxis,
+    type SplitSpan,
+  } from './split.ts';
   import { KEY } from './keys.ts';
 
   let {
     share = $bindable(),
     home,
+    axis = 'across',
     least: given,
     label,
     onsettle,
   }: {
-    /** The share of the first side in the width both sides take. */
+    /** The share of the first side in the length both sides take. */
     share: number;
     /** The share a double click puts the line back to. */
     home: number;
+    /** Whether the sides stand side by side, or one above the other. */
+    axis?: SplitAxis;
     /**
-     * The least widths of the sides in pixels, where the tokens cannot give
+     * The least lengths of the sides in pixels, where the tokens cannot give
      * them: a sum in CSS is handed back unworked. Without them the tokens
      * are read.
      */
@@ -58,6 +68,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const LEAST_FIRST = '--split-min-first';
   const LEAST_SECOND = '--split-min-second';
   const PERCENT = 100;
+  /**
+   * How the line runs, as the pattern names it: up and down between sides
+   * side by side, from left to right between sides one above the other.
+   */
+  const ORIENTATION: Readonly<Record<SplitAxis, 'vertical' | 'horizontal'>> = {
+    across: 'vertical',
+    down: 'horizontal',
+  };
 
   let gutter = $state<HTMLElement>();
 
@@ -132,11 +150,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return undefined;
     }
     const box = grid.getBoundingClientRect();
-    const own = gutter.getBoundingClientRect().width;
+    const across = axis === 'across';
+    const ownBox = gutter.getBoundingClientRect();
+    const own = across ? ownBox.width : ownBox.height;
     const style = getComputedStyle(gutter);
     return {
-      left: box.left,
-      width: box.width - own,
+      start: across ? box.left : box.top,
+      length: (across ? box.width : box.height) - own,
       gutter: own,
       minFirst: given?.first ?? (Number.parseFloat(style.getPropertyValue(LEAST_FIRST)) || 0),
       minSecond: given?.second ?? (Number.parseFloat(style.getPropertyValue(LEAST_SECOND)) || 0),
@@ -174,7 +194,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     if (!dragging || sides === undefined) {
       return;
     }
-    pending = shareAt(event.clientX, sides);
+    pending = shareAt(axis === 'across' ? event.clientX : event.clientY, sides);
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
       if (pending !== undefined) {
@@ -201,7 +221,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
       return;
     }
     const sides = span();
-    const moved = sides === undefined ? undefined : shareOfKey(event, share, sides);
+    const moved = sides === undefined ? undefined : shareOfKey(event, share, sides, axis);
     if (moved !== undefined) {
       event.preventDefault();
       share = moved;
@@ -218,12 +238,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div
   bind:this={gutter}
   class="control-splitter"
+  class:control-splitter--down={axis === 'down'}
   data-control="gutter"
   data-dragging={dragging ? '' : undefined}
   role="separator"
   tabindex="0"
   aria-label={label}
-  aria-orientation="vertical"
+  aria-orientation={ORIENTATION[axis]}
   aria-valuenow={Math.round(shown * PERCENT)}
   aria-valuemin={Math.round(least * PERCENT)}
   aria-valuemax={Math.round(most * PERCENT)}
@@ -245,7 +266,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-splitter {
     position: relative;
     width: var(--split-gutter);
-    border-radius: var(--radius-xs);
+    border-radius: var(--splitter-radius);
+    transition: background var(--splitter-fade);
     touch-action: none;
   }
 
@@ -253,5 +275,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
     position: absolute;
     inset: 0 calc(-1 * var(--split-reach));
     content: '';
+  }
+
+  /* Between sides one above the other, it lies across. */
+  .control-splitter--down {
+    width: auto;
+    height: var(--split-gutter);
+  }
+
+  .control-splitter--down::before {
+    inset: calc(-1 * var(--split-reach)) 0;
   }
 </style>

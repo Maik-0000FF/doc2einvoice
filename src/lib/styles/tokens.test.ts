@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: Maik-0000FF
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The colours of both appearances in tokens.css: each one the light
+// The colours of both appearances in look.css: each one the light
 // appearance sets is set again for the dark one, unless it stands in the block
 // set for both, and every text and control stands out enough from the grounds it is
 // drawn on (WCAG 2.2: 4.5:1 for text, 1.4.3; 3:1 for the borders of controls
 // and the focus ring, 1.4.11).
+//
+// And the roles in roles.css, between the look and the blocks: each takes
+// what is set, each is used, no block takes a value that has no role, and
+// none takes a role of another.
 
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
@@ -33,15 +39,14 @@ const ON_GROUNDS: readonly (readonly [string, number])[] = [
   ['--color-warning', TEXT],
   ['--color-success', TEXT],
   ['--color-notice', TEXT],
-  ['--color-control-border', NON_TEXT],
   ['--color-scrollbar', NON_TEXT],
   ['--color-focus', NON_TEXT],
 ];
 
 /**
  * The colours of where a value came from (OriginMark.svelte). They stand as
- * text and icon on every ground a field and the status bar have, the ground
- * of a section the pointer is in and of a row chosen among them.
+ * text and icon on every ground a field and the status bar have, those of a
+ * row under the pointer, of one chosen and of a missing value among them.
  */
 const ORIGINS = [
   '--color-origin-read',
@@ -51,17 +56,17 @@ const ORIGINS = [
 ];
 const ORIGIN_GROUNDS = [
   ...GROUNDS,
-  '--color-section-hover',
   '--color-hover',
   '--color-accent-soft',
+  '--color-missing-ground',
 ];
 
 /**
- * The tones the status bar takes, whose ground is a share of their colour
+ * The tones of the status bar whose ground is a share of their colour
  * over the ground of the window (`--tone-ground-share`): the counts of the
  * origins stand on it.
  */
-const STATUS_TONES = ['--color-danger', '--color-warning', '--color-success'];
+const STATUS_TONES = ['--color-danger', '--color-success'];
 
 /** The token that sets how much of its colour a tinted ground takes. */
 const TONE_SHARE = '--tone-ground-share';
@@ -85,14 +90,32 @@ const MEANINGS = [
  */
 const APART = 10;
 
+/**
+ * What a problem and a success are written in: also on a row, in a section
+ * and in an entry the pointer or the keyboard is on, and in the status bar on
+ * the ground of its own tone.
+ */
+const TONES = ['--color-danger', '--color-warning', '--color-success'];
+
 /** Pairs that stand out from each other on their own. */
 const PAIRS: readonly (readonly [string, string, number])[] = [
   ['--color-on-accent', '--color-accent', TEXT],
   ['--color-text', '--color-accent-soft', TEXT],
+  ['--color-warning', '--color-missing-ground', TEXT],
+  ['--color-text-quiet', '--color-pane', TEXT],
   ['--color-text', '--color-hover', TEXT],
   ['--color-text-muted', '--color-hover', TEXT],
   ['--color-focus', '--color-hover', NON_TEXT],
+  ['--color-on-bar', '--color-bar', TEXT],
+  ['--color-accent-soft-ink', '--color-accent-soft', TEXT],
+  ['--color-text', '--color-pane', TEXT],
+  ['--color-text-muted', '--color-pane', TEXT],
+  ['--color-text-muted', '--color-pane-head', TEXT],
   ['--color-on-rail', '--color-rail', TEXT],
+  ['--color-text', '--color-start-ground', TEXT],
+  ['--color-text-muted', '--color-start-ground', TEXT],
+  ['--color-main-tile-ink', '--color-main-tile', TEXT],
+  ['--color-text-muted', '--color-main-tile', TEXT],
   ['--color-on-rail', '--color-rail-hover', TEXT],
   ['--color-focus', '--color-accent-soft', NON_TEXT],
   ['--color-selected-ink', '--color-selected', TEXT],
@@ -111,7 +134,7 @@ function colours(): {
   both: Map<string, string>;
   elsewhere: string[];
 } {
-  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./look.css', import.meta.url), 'utf8');
   const found = {
     light: new Map<string, string>(),
     dark: new Map<string, string>(),
@@ -258,9 +281,9 @@ function mixed(one: string, share: number, other: string): string {
   return `#${parts.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** The share of its colour a tinted ground takes, from 0 to 1, as tokens.css sets it once. */
+/** The share of its colour a tinted ground takes, from 0 to 1, as look.css sets it once. */
 function toneShare(): number {
-  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./look.css', import.meta.url), 'utf8');
   const shares: string[] = [];
   postcss.parse(css).walkDecls(TONE_SHARE, (declaration) => {
     shares.push(declaration.value);
@@ -296,7 +319,7 @@ describe('the contrast formula', () => {
   });
 });
 
-describe('tokens.css', () => {
+describe('look.css', () => {
   it('sets every colour of the light appearance again for the dark one', () => {
     expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
   });
@@ -328,6 +351,24 @@ describe('tokens.css', () => {
     )('%s stands out from %s by at least %d:1', (token, ground, least) => {
       expect(contrast(value(String(token)), value(String(ground)))).toBeGreaterThanOrEqual(
         Number(least),
+      );
+    });
+
+    it.each(ORIGIN_GROUNDS.flatMap((ground) => TONES.map((token) => [token, ground])))(
+      '%s stands out from %s as text of a problem or a success',
+      (token, ground) => {
+        expect(contrast(value(token), value(ground))).toBeGreaterThanOrEqual(TEXT);
+      },
+    );
+
+    it.each(TONES)('%s stands out from the status bar in its own tone', (tone) => {
+      const ground = mixed(value(tone), toneShare(), value('--color-ground'));
+      expect(contrast(value(tone), ground)).toBeGreaterThanOrEqual(TEXT);
+    });
+
+    it.each(GROUNDS)('a border that alone says something stands out from %s', (ground) => {
+      expect(contrast(value('--color-strong-border'), value(ground))).toBeGreaterThanOrEqual(
+        NON_TEXT,
       );
     });
 
@@ -368,7 +409,7 @@ describe('tokens.css', () => {
 
 /** The layer tokens, in the order they are set, with their values. */
 function layers(): [string, string][] {
-  const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./roles.css', import.meta.url), 'utf8');
   const found: [string, string][] = [];
   postcss.parse(css).walkDecls(/^--layer-/u, (declaration) => {
     found.push([declaration.prop, declaration.value]);
@@ -394,5 +435,98 @@ describe('the layers', () => {
   it('are set once', () => {
     const names = found.map(([name]) => name);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+/** A value taken, as `var(--menu-gap)` or `var(--key-border, …)`. */
+const TAKEN = /var\((--[\w-]+)/gu;
+/** A value set where it is used: in a style, or on an element by the markup or a program. */
+const SET = /(?:^|[\s;{]|style:|setProperty\(\s*['"])(--[\w-]+)['"]?\s*[:=,]/gmu;
+
+/** The part of roles.css whose roles several blocks take on purpose. */
+const SHARED = 'Taken by several blocks';
+
+/**
+ * The files a part of roles.css belongs to, each by its whole name.
+ *
+ * | Heading                               | Files                            |
+ * | ------------------------------------- | -------------------------------- |
+ * | Menu.svelte                           | Menu.svelte                      |
+ * | Toast.svelte, ToastHost.svelte        | both                             |
+ * | The window (+page.svelte)             | +page.svelte                     |
+ * | SearchField.svelte                    | SearchField.svelte, not          |
+ * |                                       | Field.svelte                     |
+ * | Taken by several blocks               | none                             |
+ */
+const namesOfFiles = (heading: string): string[] => heading.match(/[+\w-]+\.\w+/gu) ?? [];
+
+/** The names a pattern finds in a text. */
+const namesIn = (text: string, pattern: RegExp): string[] =>
+  [...text.matchAll(pattern)].map((match) => match[1] ?? '');
+
+describe('the roles', () => {
+  const read = (file: string): string =>
+    readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
+  const look = read('./look.css');
+  const roles = read('./roles.css');
+  const names = namesIn(roles, SET);
+  const set = new Set([...namesIn(look, SET), ...names]);
+  const folder = fileURLToPath(new URL('../../', import.meta.url));
+  const sources = globSync('**/*.{svelte,css,ts}', { cwd: folder })
+    .filter((file) => !/(?:look|roles)\.css$|\.test\./u.test(file))
+    .map((file) => ({ file, text: readFileSync(`${folder}${file}`, 'utf8') }));
+
+  it('are found, each set once', () => {
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);
+  });
+
+  it('take only what is set', () => {
+    expect(namesIn(roles, TAKEN).filter((name) => !set.has(name))).toEqual([]);
+  });
+
+  it('are each used', () => {
+    const rest = [roles, ...sources.map(({ text }) => text)].join('\n');
+    const used = (name: string): boolean =>
+      new RegExp(`(?:var\\(|['"\`])${name}(?![\\w-])`, 'u').test(rest);
+    expect(names.filter((name) => !used(name))).toEqual([]);
+  });
+
+  it('are taken by the blocks they belong to, or stand with the shared ones', () => {
+    const owners = new Map<string, string>();
+    const css = readFileSync(new URL('./roles.css', import.meta.url), 'utf8');
+    for (const part of css.split(/(?=\/\* ---- )/u).slice(1)) {
+      const owner = /^\/\* ---- (.+) ---- \*\//u.exec(part)?.[1] ?? '';
+      for (const name of namesIn(part.replace(/\/\*[\s\S]*?\*\//gu, ''), SET)) {
+        owners.set(name, owner);
+      }
+    }
+    expect(owners.size).toBe(names.length);
+    // The global styles draw the states of every block (states.css).
+    const foreign = sources
+      .filter(({ file }) => file.endsWith('.svelte'))
+      .flatMap(({ file, text }) =>
+        namesIn(text, TAKEN)
+          .filter((name) => {
+            const owner = owners.get(name);
+            return (
+              owner !== undefined &&
+              owner !== SHARED &&
+              !namesOfFiles(owner).includes(basename(file))
+            );
+          })
+          .map((name) => `${file} takes ${name} of ${owners.get(name) ?? ''}`),
+      );
+    expect(foreign).toEqual([]);
+  });
+
+  it('cover all the blocks take, beside what a block sets itself', () => {
+    const own = new Set(sources.flatMap(({ text }) => namesIn(text, SET)));
+    const unknown = sources.flatMap(({ file, text }) =>
+      namesIn(text, TAKEN)
+        .filter((name) => !set.has(name) && !own.has(name) && !name.endsWith('-'))
+        .map((name) => `${file}: ${name}`),
+    );
+    expect(unknown).toEqual([]);
   });
 });

@@ -18,13 +18,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import type { OriginKind } from '#lib/ipc/bindings/OriginKind.ts';
 
   import { actionOfKey, MAC_OS } from './actions.ts';
+  import type { Hint } from './hint.ts';
   import { fieldActions } from './field-help.ts';
   import FieldHelp from './FieldHelp.svelte';
+  import FoundText from './FoundText.svelte';
   import { REQUIRED_MARK } from './fields.ts';
   import OriginMark from './OriginMark.svelte';
 
   const {
     name,
+    found,
     identifier,
     mark,
     meta,
@@ -40,6 +43,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }: {
     /** The visible name, which labels the control. */
     name: string;
+    /** Where a search found its query in the name. */
+    found?: { readonly start: number; readonly end: number } | undefined;
     /** The identifier of what the field is for, such as `BT-27`. */
     identifier: string;
     /**
@@ -75,7 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           /** The name of the mark, such as "Help on Invoice number". */
           readonly label: string;
           /** What the mark does, with its keys. */
-          readonly hint: string;
+          readonly hint: Hint;
           readonly paragraphs: readonly string[];
           /** The codes the field takes, each with its name, where it takes codes of a list. */
           readonly codes?: readonly {
@@ -124,7 +129,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <!-- One line, so that no space comes between the name and the asterisk
          other than its margin. -->
     <!-- prettier-ignore -->
-    <label class="field__name" id="{id}-name" for={id}>{name}{#if required}<span class="field__required" class:field__required--lacking={lacking} aria-hidden="true">{REQUIRED_MARK}</span>{/if}</label>
+    <label class="field__name" class:field__name--lacking={lacking} id="{id}-name" for={id}><FoundText text={name} {found} />{#if required}<span class="field__required" aria-hidden="true">{REQUIRED_MARK}</span>{/if}</label>
     {#if help !== undefined}
       <FieldHelp
         bind:this={helpOf}
@@ -159,28 +164,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field {
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--field-gap);
   }
 
   .field__head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-sm);
+    gap: var(--field-head-gap);
     min-width: 0;
   }
 
   .field__name {
     color: var(--color-text);
-    font-size: var(--font-size-sm);
+    font-size: var(--field-name-font-size);
     overflow-wrap: anywhere;
   }
 
   /* The asterisk after the name of a field that demands a value. */
   .field__required {
-    margin-left: var(--space-xxs);
+    margin-left: var(--field-required-margin-left);
   }
 
-  .field__required--lacking {
+  /* The name of a field whose required value is missing, its asterisk with it. */
+  .field__name--lacking {
     color: var(--color-required-mark);
   }
 
@@ -188,20 +194,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field__meta {
     flex: none;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--field-identifier-font-size);
   }
 
   .field__meta {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--field-meta-gap);
     margin-left: auto;
   }
 
   .field__row {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-xs);
+    gap: var(--field-row-gap);
   }
 
   .field__control {
@@ -220,9 +226,34 @@ SPDX-License-Identifier: GPL-3.0-or-later
      only read aloud stays at its field, so that it widens nothing. */
   .field__notes {
     position: relative;
-    min-block-size: calc(var(--font-size-sm) * var(--line-height-base));
+    min-block-size: var(--field-note-height);
     display: flex;
     flex-direction: column;
-    gap: var(--space-xxs);
+    gap: var(--field-notes-gap);
+  }
+
+  /* In a wide form the name stands beside its field, in a column of one
+     width; its notes stand below the field. */
+  @container form (min-width: 480px) {
+    .field {
+      display: grid;
+      grid-template-columns: var(--field-name-width) minmax(0, 1fr);
+      column-gap: var(--field-columns-gap);
+    }
+
+    .field__head {
+      flex-wrap: wrap;
+      align-content: center;
+      min-height: var(--field-head-wide-height);
+    }
+
+    .field__row,
+    .field__notes {
+      grid-column: 2;
+    }
+
+    .field__meta {
+      margin-left: 0;
+    }
   }
 </style>

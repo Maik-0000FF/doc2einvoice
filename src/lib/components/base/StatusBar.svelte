@@ -16,7 +16,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // | --------- | -------------------------------------------------- |
   // | neutral   | on the ground of the toolbars                      |
   // | success   | a green ground, its line and letters green         |
-  // | warning   | a yellow ground, its line and letters in that ink  |
+  // | warning   | the yellow ground and line of a missing value, as  |
+  // |           | at its row and its field, letters in that ink      |
   // | danger    | a red ground, its line and letters red             |
   import type { Snippet } from 'svelte';
 
@@ -51,11 +52,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     box-sizing: border-box;
     height: var(--status-bar-height);
-    padding: 0 var(--space-sm);
-    border-top: var(--border-width) solid var(--status-bar-line);
+    padding: var(--status-bar-padding);
+    border-top: var(--status-bar-border-top-width) solid var(--status-bar-line);
     background: var(--status-bar-ground);
     color: var(--status-bar-ink);
-    font-size: var(--font-size-sm);
+    font-size: var(--status-bar-font-size);
   }
 
   .status-bar--neutral {
@@ -71,8 +72,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .status-bar--warning {
-    --status-bar-ground: var(--color-warning-ground);
-    --status-bar-line: var(--color-warning);
+    --status-bar-ground: var(--color-missing-ground);
+    --status-bar-line: var(--color-missing-edge);
     --status-bar-ink: var(--color-warning);
   }
 
@@ -85,7 +86,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .status-bar__items {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
+    gap: var(--status-bar-items-gap);
     min-width: 0;
   }
 
@@ -101,7 +102,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
     overflow: hidden;
   }
 
+  /* Each takes the height of the bar, so that one that wraps goes out of
+     sight, and holds what it shows in its middle. */
   .status-bar__items--start > :global(*) {
+    align-items: center;
     height: 100%;
   }
 
@@ -114,7 +118,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   /* A short upright line before every item but the first. */
   .status-bar__items > :global(* + *) {
-    padding-left: var(--space-sm);
-    border-left: var(--border-width) solid var(--status-bar-line);
+    padding-left: var(--status-bar-item-padding-left);
+    border-left: var(--status-bar-item-border-left-width) solid var(--status-bar-line);
   }
 </style>

@@ -16,18 +16,19 @@ import Globe from '@lucide/svelte/icons/globe';
 import Info from '@lucide/svelte/icons/info';
 import X from '@lucide/svelte/icons/x';
 import Landmark from '@lucide/svelte/icons/landmark';
-import ListTree from '@lucide/svelte/icons/list-tree';
 import LogOut from '@lucide/svelte/icons/log-out';
-import PanelLeft from '@lucide/svelte/icons/panel-left';
-import PanelRight from '@lucide/svelte/icons/panel-right';
 import Scale from '@lucide/svelte/icons/scale';
+import Scaling from '@lucide/svelte/icons/scaling';
 import Save from '@lucide/svelte/icons/save';
 import SaveAll from '@lucide/svelte/icons/save-all';
+import Moon from '@lucide/svelte/icons/moon';
 import Plus from '@lucide/svelte/icons/plus';
 import Redo from '@lucide/svelte/icons/redo-2';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
+import Sun from '@lucide/svelte/icons/sun';
 import Tag from '@lucide/svelte/icons/tag';
+import Type from '@lucide/svelte/icons/type';
 import Undo from '@lucide/svelte/icons/undo-2';
 
 import {
@@ -39,20 +40,23 @@ import {
   MAC_OS,
 } from '#lib/components/base/actions.ts';
 import type { UndoWay } from '#lib/components/base/fields.ts';
+import type { IconDrawing } from '#lib/components/base/icon.ts';
 import type { MenuFound, MenuSource } from '#lib/components/base/menu.ts';
 import type { Addition } from '#lib/draft/additions.ts';
 import type { MessageKey } from '#lib/i18n/translate.ts';
 import type { RecentKind } from '#lib/ipc/bindings/RecentKind.ts';
 import type { Settings } from '#lib/ipc/bindings/Settings.ts';
+import type { Theme } from '#lib/styles/theme.ts';
 import type { TaxLawChoiceView } from '#lib/ipc/bindings/TaxLawChoiceView.ts';
 import { KEY } from '#lib/components/base/keys.ts';
 
 /**
- * What the window can do. `pdfRight`, `markFill`, `markFrame`, `outline`,
- * `origins` and `differences` are switches of settings of the view: each
- * changes the same setting the settings dialog shows, and it is kept at
- * once. `standardEn16931` and `standardXRechnung` choose the invoice
- * standard of the open draft.
+ * What the window can do. `markFill`, `markFrame`, `origins`,
+ * `differences` and `fixedWidth` are switches of settings of the
+ * view: each changes the same setting the settings dialog shows, and it is
+ * kept at once, as the size of the interface (`zoomOut`, `zoomReset`,
+ * `zoomIn`) and the other appearance are. `standardEn16931` and
+ * `standardXRechnung` choose the invoice standard of the open draft.
  */
 export type AppAction =
   | 'start'
@@ -67,12 +71,15 @@ export type AppAction =
   | 'undo'
   | 'redo'
   | 'togglePdf'
-  | 'pdfRight'
   | 'markFill'
   | 'markFrame'
-  | 'outline'
   | 'origins'
   | 'differences'
+  | 'zoomOut'
+  | 'zoomReset'
+  | 'zoomIn'
+  | 'fixedWidth'
+  | 'otherAppearance'
   | 'standardEn16931'
   | 'standardXRechnung'
   | 'settings'
@@ -82,7 +89,7 @@ export type AppAction =
 /** The actions that are switches of settings of the view. */
 export type ViewSwitch = Extract<
   AppAction,
-  'pdfRight' | 'markFill' | 'markFrame' | 'outline' | 'origins' | 'differences'
+  'markFill' | 'markFrame' | 'origins' | 'differences' | 'fixedWidth'
 >;
 
 /**
@@ -90,27 +97,24 @@ export type ViewSwitch = Extract<
  *
  * | Switch        | On while                              |
  * | ------------- | ------------------------------------- |
- * | `pdfRight`    | the PDF stands on the right           |
  * | `markFill`    | the highlighter is shown              |
  * | `markFrame`   | the frame is shown                    |
- * | `outline`     | the outline of the draft is shown     |
  * | `origins`     | the origins of all values are shown   |
  * | `differences` | the differences are shown             |
+ * | `fixedWidth`  | fields are set in one width           |
  */
 export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
   switch (action) {
-    case 'pdfRight':
-      return shown.pdfSide === 'right';
     case 'markFill':
       return shown.markFillShown;
     case 'markFrame':
       return shown.markFrameShown;
-    case 'outline':
-      return shown.outlineShown;
     case 'origins':
       return shown.originsShown;
     case 'differences':
       return shown.differencesShown;
+    case 'fixedWidth':
+      return shown.fixedWidth;
   }
 }
 
@@ -120,36 +124,54 @@ export function viewSwitchOn(action: ViewSwitch, shown: Settings): boolean {
  *
  * | Switch        | Settings shown        | Change                    |
  * | ------------- | --------------------- | ------------------------- |
- * | `pdfRight`    | the PDF on the left   | `pdfSide: 'right'`        |
- * | `pdfRight`    | the PDF on the right  | `pdfSide: 'left'`         |
  * | `markFill`    | the highlighter shown | `markFillShown: false`    |
  * | `markFill`    | not shown             | `markFillShown: true`     |
  * | `markFrame`   | the frame shown       | `markFrameShown: false`   |
  * | `markFrame`   | not shown             | `markFrameShown: true`    |
- * | `outline`     | the outline shown     | `outlineShown: false`     |
- * | `outline`     | not shown             | `outlineShown: true`      |
  * | `origins`     | all origins shown     | `originsShown: false`     |
  * | `origins`     | not all shown         | `originsShown: true`      |
  * | `differences` | the differences shown | `differencesShown: false` |
  * | `differences` | not shown             | `differencesShown: true`  |
+ * | `fixedWidth`  | fields in one width   | `fixedWidth: false`       |
+ * | `fixedWidth`  | fields as the rest    | `fixedWidth: true`        |
  */
 export function viewSwitchChange(action: ViewSwitch, shown: Settings): Partial<Settings> {
   const on = viewSwitchOn(action, shown);
   switch (action) {
-    case 'pdfRight':
-      return { pdfSide: on ? 'left' : 'right' };
     case 'markFill':
       return { markFillShown: !on };
     case 'markFrame':
       return { markFrameShown: !on };
-    case 'outline':
-      return { outlineShown: !on };
     case 'origins':
       return { originsShown: !on };
     case 'differences':
       return { differencesShown: !on };
+    case 'fixedWidth':
+      return { fixedWidth: !on };
   }
 }
+
+/**
+ * The button that leads to the other appearance: it names the one it leads
+ * to, as neither of the two is on or off.
+ *
+ * | The window is | Icon | Name  | Leads to |
+ * | ------------- | ---- | ----- | -------- |
+ * | light         | moon | Dark  | dark     |
+ * | dark          | sun  | Light | light    |
+ */
+export const OTHER_APPEARANCE: Readonly<
+  Record<Theme, { readonly leadsTo: Theme; readonly button: ActionButton }>
+> = {
+  light: {
+    leadsTo: 'dark',
+    button: { icon: Moon, label: 'app.dark', hint: 'app.darkHint' },
+  },
+  dark: {
+    leadsTo: 'light',
+    button: { icon: Sun, label: 'app.light', hint: 'app.lightHint' },
+  },
+};
 
 /** Where an action stands right now; the window sets it from its parts. */
 export interface AppActionState {
@@ -157,14 +179,18 @@ export interface AppActionState {
   readonly available: boolean;
   /** It is being done: it cannot be started again meanwhile. */
   readonly running: boolean;
+  /** Its button, where that depends on how things stand, in place of the one of the table. */
+  readonly button?: ActionButton | undefined;
   /** For a switch: whether it is on. */
   readonly pressed?: boolean | undefined;
   /**
-   * Why what it does cannot be seen right now, said before its hint, as for
-   * a switch whose setting is on while the window has no room for what it
+   * Why what it does cannot be seen right now, said in place of its hint, as
+   * for a switch whose setting is on while the window has no room for what it
    * shows.
    */
   readonly note?: MessageKey | undefined;
+  /** Why it cannot be done, said by its hint while it is not available. */
+  readonly reason?: MessageKey | undefined;
 }
 
 /** The state of every action. */
@@ -238,13 +264,9 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
     keys: [{ key: KEY.Tab, command: true, withShift: true }],
   },
   togglePdf: {
-    button: { icon: PanelLeft, label: 'app.pdf', hint: 'app.pdfHint' },
+    button: { icon: FileText, label: 'app.pdf', hint: 'app.pdfHint' },
     // Ctrl and B, as the panel at the side is shown and hidden in editors.
     keys: commandLetter('b'),
-  },
-  pdfRight: {
-    button: { icon: PanelRight, label: 'app.pdfRight', hint: 'app.pdfRightHint' },
-    keys: [],
   },
   markFill: {
     button: { icon: Highlighter, label: 'app.markFill', hint: 'app.markFillHint' },
@@ -252,10 +274,6 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   },
   markFrame: {
     button: { icon: SquareDashed, label: 'app.markFrame', hint: 'app.markFrameHint' },
-    keys: [],
-  },
-  outline: {
-    button: { icon: ListTree, label: 'app.outline', hint: 'app.outlineHint' },
     keys: [],
   },
   // The keys of every program that undoes; doing again has two habits.
@@ -276,6 +294,30 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
   // The icon the differences have in the status bar.
   differences: {
     button: { icon: Calculator, label: 'app.differences', hint: 'app.differencesSwitchHint' },
+    keys: [],
+  },
+  // The size of the interface by the keys of every browser; the ribbon has a
+  // list of sizes instead (RIBBON_MENUS). Plus is bound with and without Shift, as
+  // keyboards differ. Where the PDF has the focus, they zoom its pages.
+  zoomOut: {
+    keys: [{ key: '-', command: true }],
+  },
+  zoomReset: {
+    keys: [{ key: '0', command: true }],
+  },
+  zoomIn: {
+    keys: [
+      { key: '+', command: true, shift: true },
+      { key: '=', command: true, shift: true },
+    ],
+  },
+  fixedWidth: {
+    button: { icon: Type, label: 'app.fixedWidth', hint: 'app.fixedWidthHint' },
+    keys: [],
+  },
+  // Its button says which appearance it leads to (OTHER_APPEARANCE).
+  otherAppearance: {
+    button: OTHER_APPEARANCE.light.button,
     keys: [],
   },
   // The invoice standard of the draft: the European ground every electronic
@@ -308,9 +350,9 @@ export const APP_ACTIONS: Readonly<Record<AppAction, ActionDefinition>> = {
  * What the ribbon opens a list for. A menu is no action of the window: what
  * it lists, and what choosing does, the part that knows it says. `add` adds
  * a field or a group to the draft; `taxLaw` chooses the tax law it is
- * checked against.
+ * checked against; `zoom` the size of the whole interface.
  */
-export type RibbonMenu = 'add' | 'taxLaw';
+export type RibbonMenu = 'add' | 'taxLaw' | 'zoom';
 
 /** The name of the tax law, as the ribbon, its group and the status bar say it. */
 export const TAX_LAW_NAME: MessageKey = 'app.taxLaw';
@@ -318,7 +360,8 @@ export const TAX_LAW_NAME: MessageKey = 'app.taxLaw';
 /** What was chosen in a menu of the ribbon, with the menu it was chosen in. */
 export type RibbonChoice =
   | { readonly menu: 'add'; readonly places: Addition }
-  | { readonly menu: 'taxLaw'; readonly choice: TaxLawChoiceView };
+  | { readonly menu: 'taxLaw'; readonly choice: TaxLawChoiceView }
+  | { readonly menu: 'zoom'; readonly zoom: number };
 
 /**
  * What a menu of the ribbon lists, and the name its button shows in place of
@@ -332,6 +375,8 @@ export interface RibbonMenuContent {
   /** Every text its button may show, so that it keeps the width of the widest. */
   readonly labels?: readonly string[] | undefined;
   readonly entries: MenuSource<RibbonChoice>;
+  /** Why it lists nothing, where it does; without it, as its button says (`empty`). */
+  readonly reason?: MessageKey | undefined;
   /** What a query finds among all it can list, where it can be searched. */
   readonly find?: ((query: string) => MenuFound<RibbonChoice>) | undefined;
 }
@@ -339,8 +384,11 @@ export interface RibbonMenuContent {
 /** What each menu of the ribbon lists. */
 export type RibbonMenus = Readonly<Record<RibbonMenu, RibbonMenuContent>>;
 
-/** The menus of the ribbon while no draft is shown: none lists anything. */
-export const NO_RIBBON_MENUS: RibbonMenus = { add: { entries: [] }, taxLaw: { entries: [] } };
+/** The menus of the ribbon that concern a draft, while none is shown: they list nothing. */
+export const NO_RIBBON_MENUS: Omit<RibbonMenus, 'zoom'> = {
+  add: { entries: [], reason: 'app.unavailable.noDraft' },
+  taxLaw: { entries: [], reason: 'app.unavailable.noDraft' },
+};
 
 /**
  * How the button of each menu of the ribbon is drawn and named, and the keys
@@ -362,18 +410,26 @@ export const RIBBON_MENUS: Readonly<
   },
   taxLaw: {
     button: { icon: Scale, label: TAX_LAW_NAME, hint: 'app.taxLawHint' },
-    empty: 'app.taxLawEmptyHint',
+    empty: 'app.unavailable.noDraft',
+    keys: [],
+  },
+  // Its list is never empty; the keys take its steps (APP_ACTIONS).
+  zoom: {
+    button: { icon: Scaling, label: 'app.zoom', hint: 'app.zoomHint' },
+    empty: 'app.zoomHint',
     keys: [],
   },
 };
 
 /** What the form of a draft does by a key of the window. */
-export type FormAction = 'filter';
+export type FormAction = 'filter' | 'search';
 
-/** The actions of the form of a draft that have a key: the list of its filters. */
+/** The actions of the form of a draft that have a key: its search and the list of its filters. */
 export const FORM_ACTIONS: Readonly<Record<FormAction, ActionDefinition>> = {
   // Ctrl and Shift and L, as a table sets and takes its filter in a spreadsheet.
   filter: { keys: shiftedCommandLetter('l') },
+  // Ctrl and F, as in every program that searches what it shows.
+  search: { keys: commandLetter('f') },
 };
 
 /**
@@ -414,13 +470,17 @@ export function isRibbonMenu(item: AppAction | RibbonMenu): item is RibbonMenu {
 
 /**
  * A tab of the ribbon: its name, and its groups with their names and their
- * items, actions and menus in the order they stand in.
+ * items, actions and menus in the order they stand in. In a narrow window a
+ * group becomes a button with its icon; among groups that show as many
+ * buttons, the one that `stays` higher gives way later (ribbon-fit.ts).
  */
 export interface RibbonTabDefinition {
   readonly label: MessageKey;
   readonly groups: readonly {
     readonly label: MessageKey;
+    readonly icon: IconDrawing;
     readonly items: readonly (AppAction | RibbonMenu)[];
+    readonly stays?: number;
   }[];
 }
 
@@ -430,26 +490,45 @@ export const RIBBON: readonly RibbonTabDefinition[] = [
     label: 'app.tabInvoice',
     groups: [
       // A file is opened, then saved; checking an XML is a work of its own.
-      { label: 'app.groupFile', items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'] },
+      {
+        label: 'app.groupFile',
+        icon: FileText,
+        items: ['start', 'open', 'save', 'saveAs', 'saveAll', 'check'],
+        stays: 1,
+      },
       // Undoing far to the left, where common office programs have it: it is
-      // wanted at any time, whatever is worked on.
-      { label: 'app.groupChanges', items: ['undo', 'redo'] },
+      // wanted at any time, whatever is worked on; so it also stays longest.
+      { label: 'app.groupChanges', icon: Undo, items: ['undo', 'redo'], stays: 2 },
       // The standard beside the file: it is chosen first, as it decides which
       // fields the draft demands, before anything is added to it.
-      { label: 'app.groupStandard', items: ['standardEn16931', 'standardXRechnung'] },
+      {
+        label: 'app.groupStandard',
+        icon: Landmark,
+        items: ['standardEn16931', 'standardXRechnung'],
+      },
       // The tax law after the standard: both decide which details are
       // mandatory, so both stand before what adds them.
-      { label: TAX_LAW_NAME, items: ['taxLaw'] },
-      { label: 'app.groupDraft', items: ['add'] },
+      { label: TAX_LAW_NAME, icon: Scale, items: ['taxLaw'] },
+      { label: 'app.groupDraft', icon: Plus, items: ['add'] },
     ],
   },
   {
     label: 'app.tabView',
     groups: [
-      { label: 'app.groupPdf', items: ['togglePdf', 'pdfRight'] },
-      { label: 'app.groupMarks', items: ['markFill', 'markFrame'] },
-      // The outline orders the whole form, the others concern its fields.
-      { label: 'app.groupForm', items: ['outline', 'origins', 'differences'] },
+      { label: 'app.groupPdf', icon: FileText, items: ['togglePdf'], stays: 1 },
+      { label: 'app.groupMarks', icon: Highlighter, items: ['markFill', 'markFrame'] },
+      // They are switched while working, so the group stays longest.
+      {
+        label: 'app.groupForm',
+        icon: Tag,
+        items: ['origins', 'differences'],
+        stays: 2,
+      },
+      // After what concerns the draft, how the whole program is shown: its
+      // size, then its letters, and at the end, as it is changed most
+      // seldom, light or dark.
+      { label: 'app.groupDisplay', icon: Scaling, items: ['zoom', 'fixedWidth'] },
+      { label: 'app.groupAppearance', icon: Sun, items: ['otherAppearance'] },
     ],
   },
 ];
@@ -478,9 +557,16 @@ export const FILE_MENU: readonly (AppAction | 'separator' | 'recent')[] = [
 
 /**
  * The actions that have their keys alone: going from tab to tab, where the
- * tabs themselves are what is clicked.
+ * tabs themselves are what is clicked, and the steps of the size of the
+ * interface, which the ribbon has a list for.
  */
-export const KEY_ONLY_ACTIONS: readonly AppAction[] = ['nextTab', 'previousTab'];
+export const KEY_ONLY_ACTIONS: readonly AppAction[] = [
+  'nextTab',
+  'previousTab',
+  'zoomOut',
+  'zoomReset',
+  'zoomIn',
+];
 
 /** The tiles of the start screen, from left to right. */
 export const START_TILES: readonly AppAction[] = ['open', 'check'];
@@ -538,6 +624,12 @@ export function undoWayOfKey(pressed: KeyPress): UndoWay | undefined {
 }
 
 /**
+ * The actions whose keys work while a dialog is open as well: the size of the
+ * interface, which the dialog is shown in too.
+ */
+const DIALOG_ACTIONS: readonly AppAction[] = ['zoomOut', 'zoomReset', 'zoomIn'];
+
+/**
  * Which action of the window a key starts, or none.
  *
  * | Key           | Dialog open | State of the action      | Starts |
@@ -545,6 +637,7 @@ export function undoWayOfKey(pressed: KeyPress): UndoWay | undefined {
  * | Ctrl+O        | no          | available, not running   | open   |
  * | Ctrl+O        | yes         | any                      | none   |
  * | Ctrl+O        | no          | running                  | none   |
+ * | Ctrl+0        | yes or no   | available                | zoomReset |
  * | Ctrl+o (Caps) | no          | available, not running   | open   |
  * | Ctrl+Shift+O  | no          | available, not running   | check  |
  * | Ctrl+Shift+o (Caps) | no    | available, not running   | check  |
@@ -561,9 +654,10 @@ export function appActionOfKey(
   states: AppActionStates,
   dialogOpen: boolean,
 ): AppAction | undefined {
-  if (dialogOpen) {
-    return undefined;
-  }
   const action = actionOfKey(APP_ACTIONS, pressed);
-  return action !== undefined && canStart(states[action]) ? action : undefined;
+  return action !== undefined &&
+    canStart(states[action]) &&
+    (!dialogOpen || DIALOG_ACTIONS.includes(action))
+    ? action
+    : undefined;
 }

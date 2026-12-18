@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const {
     origin,
     text,
-    size = 'xs',
+    size = 'mark',
   }: {
     /** Where the value came from. */
     origin: OriginKind;
@@ -38,6 +38,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .origin-mark {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-xs);
+    gap: var(--origin-mark-gap);
   }
 </style>

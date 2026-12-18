@@ -1573,15 +1573,309 @@ fn number_after(id: &str, prefix: &str) -> Option<u16> {
     digits.parse().ok()
 }
 
+/// A part of the form: a business term or a business group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormPart {
+    /// The business term with this number.
+    Term(u16),
+    /// The business group with this number.
+    Group(u16),
+}
+
+/// Every business term and group in the order the form shows them, which is
+/// the order an invoice is read in, not that of their numbers: each group
+/// followed by what stands in it, its own terms and its groups mixed. The
+/// form, its search, the next field and the menus that add all follow it;
+/// the invoice written is not touched by it.
+pub const FORM_ORDER: [FormPart; 196] = [
+    // The invoice itself: what identifies it, when it falls due, what it refers
+    // to; then the rest.
+    FormPart::Term(bt::INVOICE_NUMBER),
+    FormPart::Term(bt::INVOICE_ISSUE_DATE),
+    FormPart::Term(bt::INVOICE_TYPE_CODE),
+    FormPart::Term(bt::INVOICE_CURRENCY_CODE),
+    FormPart::Term(bt::PAYMENT_DUE_DATE),
+    FormPart::Term(bt::PAYMENT_TERMS),
+    FormPart::Term(bt::BUYER_REFERENCE),
+    FormPart::Term(bt::PURCHASE_ORDER_REFERENCE),
+    FormPart::Term(bt::CONTRACT_REFERENCE),
+    FormPart::Term(bt::VALUE_ADDED_TAX_POINT_DATE),
+    FormPart::Term(bt::VALUE_ADDED_TAX_POINT_DATE_CODE),
+    FormPart::Term(bt::VAT_ACCOUNTING_CURRENCY_CODE),
+    FormPart::Term(bt::PROJECT_REFERENCE),
+    FormPart::Term(bt::SALES_ORDER_REFERENCE),
+    FormPart::Term(bt::RECEIVING_ADVICE_REFERENCE),
+    FormPart::Term(bt::DESPATCH_ADVICE_REFERENCE),
+    FormPart::Term(bt::TENDER_OR_LOT_REFERENCE),
+    FormPart::Term(bt::INVOICED_OBJECT_IDENTIFIER),
+    FormPart::Term(bt::BUYER_ACCOUNTING_REFERENCE),
+    // The seller: name, address, tax identifiers, contact, electronic address;
+    // then the other identifiers.
+    FormPart::Group(bg::SELLER),
+    FormPart::Term(bt::SELLER_NAME),
+    FormPart::Term(bt::SELLER_TRADING_NAME),
+    FormPart::Group(bg::SELLER_ADDRESS),
+    FormPart::Term(bt::SELLER_ADDRESS_LINE_1),
+    FormPart::Term(bt::SELLER_ADDRESS_LINE_2),
+    FormPart::Term(bt::SELLER_ADDRESS_LINE_3),
+    FormPart::Term(bt::SELLER_POST_CODE),
+    FormPart::Term(bt::SELLER_CITY),
+    FormPart::Term(bt::SELLER_COUNTRY_SUBDIVISION),
+    FormPart::Term(bt::SELLER_COUNTRY_CODE),
+    FormPart::Term(bt::SELLER_VAT_IDENTIFIER),
+    FormPart::Term(bt::SELLER_TAX_REGISTRATION_IDENTIFIER),
+    FormPart::Group(bg::SELLER_CONTACT),
+    FormPart::Term(bt::SELLER_CONTACT_POINT),
+    FormPart::Term(bt::SELLER_CONTACT_TELEPHONE_NUMBER),
+    FormPart::Term(bt::SELLER_CONTACT_EMAIL_ADDRESS),
+    FormPart::Term(bt::SELLER_ELECTRONIC_ADDRESS),
+    FormPart::Term(bt::SELLER_IDENTIFIER),
+    FormPart::Term(bt::SELLER_LEGAL_REGISTRATION_IDENTIFIER),
+    FormPart::Term(bt::SELLER_ADDITIONAL_LEGAL_INFORMATION),
+    // The buyer, as the seller.
+    FormPart::Group(bg::BUYER),
+    FormPart::Term(bt::BUYER_NAME),
+    FormPart::Term(bt::BUYER_TRADING_NAME),
+    FormPart::Group(bg::BUYER_ADDRESS),
+    FormPart::Term(bt::BUYER_ADDRESS_LINE_1),
+    FormPart::Term(bt::BUYER_ADDRESS_LINE_2),
+    FormPart::Term(bt::BUYER_ADDRESS_LINE_3),
+    FormPart::Term(bt::BUYER_POST_CODE),
+    FormPart::Term(bt::BUYER_CITY),
+    FormPart::Term(bt::BUYER_COUNTRY_SUBDIVISION),
+    FormPart::Term(bt::BUYER_COUNTRY_CODE),
+    FormPart::Term(bt::BUYER_VAT_IDENTIFIER),
+    FormPart::Group(bg::BUYER_CONTACT),
+    FormPart::Term(bt::BUYER_CONTACT_POINT),
+    FormPart::Term(bt::BUYER_CONTACT_TELEPHONE_NUMBER),
+    FormPart::Term(bt::BUYER_CONTACT_EMAIL_ADDRESS),
+    FormPart::Term(bt::BUYER_ELECTRONIC_ADDRESS),
+    FormPart::Term(bt::BUYER_IDENTIFIER),
+    FormPart::Term(bt::BUYER_LEGAL_REGISTRATION_IDENTIFIER),
+    // The delivery: when, the period invoiced, to whom and where.
+    FormPart::Group(bg::DELIVERY),
+    FormPart::Term(bt::ACTUAL_DELIVERY_DATE),
+    FormPart::Group(bg::INVOICING_PERIOD),
+    FormPart::Term(bt::INVOICING_PERIOD_START_DATE),
+    FormPart::Term(bt::INVOICING_PERIOD_END_DATE),
+    FormPart::Term(bt::DELIVER_TO_PARTY_NAME),
+    FormPart::Group(bg::DELIVERY_ADDRESS),
+    FormPart::Term(bt::DELIVER_TO_ADDRESS_LINE_1),
+    FormPart::Term(bt::DELIVER_TO_ADDRESS_LINE_2),
+    FormPart::Term(bt::DELIVER_TO_ADDRESS_LINE_3),
+    FormPart::Term(bt::DELIVER_TO_POST_CODE),
+    FormPart::Term(bt::DELIVER_TO_CITY),
+    FormPart::Term(bt::DELIVER_TO_COUNTRY_SUBDIVISION),
+    FormPart::Term(bt::DELIVER_TO_COUNTRY_CODE),
+    FormPart::Term(bt::DELIVER_TO_LOCATION_IDENTIFIER),
+    // An invoice line as it is read: number, item, quantity, price, allowances
+    // and charges, VAT, net amount; then what is rare.
+    FormPart::Group(bg::LINE),
+    FormPart::Term(bt::INVOICE_LINE_IDENTIFIER),
+    FormPart::Group(bg::ITEM),
+    FormPart::Term(bt::ITEM_NAME),
+    FormPart::Term(bt::ITEM_DESCRIPTION),
+    FormPart::Term(bt::ITEM_SELLERS_IDENTIFIER),
+    FormPart::Term(bt::ITEM_BUYERS_IDENTIFIER),
+    FormPart::Term(bt::ITEM_STANDARD_IDENTIFIER),
+    FormPart::Term(bt::ITEM_CLASSIFICATION_IDENTIFIER),
+    FormPart::Term(bt::ITEM_COUNTRY_OF_ORIGIN),
+    FormPart::Group(bg::ITEM_ATTRIBUTE),
+    FormPart::Term(bt::ITEM_ATTRIBUTE_NAME),
+    FormPart::Term(bt::ITEM_ATTRIBUTE_VALUE),
+    FormPart::Term(bt::INVOICED_QUANTITY),
+    FormPart::Term(bt::INVOICED_QUANTITY_UNIT_OF_MEASURE_CODE),
+    FormPart::Group(bg::PRICE),
+    FormPart::Term(bt::ITEM_NET_PRICE),
+    FormPart::Term(bt::ITEM_PRICE_BASE_QUANTITY),
+    FormPart::Term(bt::ITEM_PRICE_BASE_QUANTITY_UNIT_OF_MEASURE_CODE),
+    FormPart::Term(bt::ITEM_GROSS_PRICE),
+    FormPart::Term(bt::ITEM_PRICE_DISCOUNT),
+    FormPart::Group(bg::LINE_ALLOWANCE),
+    FormPart::Term(bt::INVOICE_LINE_ALLOWANCE_REASON),
+    FormPart::Term(bt::INVOICE_LINE_ALLOWANCE_REASON_CODE),
+    FormPart::Term(bt::INVOICE_LINE_ALLOWANCE_BASE_AMOUNT),
+    FormPart::Term(bt::INVOICE_LINE_ALLOWANCE_PERCENTAGE),
+    FormPart::Term(bt::INVOICE_LINE_ALLOWANCE_AMOUNT),
+    FormPart::Group(bg::LINE_CHARGE),
+    FormPart::Term(bt::INVOICE_LINE_CHARGE_REASON),
+    FormPart::Term(bt::INVOICE_LINE_CHARGE_REASON_CODE),
+    FormPart::Term(bt::INVOICE_LINE_CHARGE_BASE_AMOUNT),
+    FormPart::Term(bt::INVOICE_LINE_CHARGE_PERCENTAGE),
+    FormPart::Term(bt::INVOICE_LINE_CHARGE_AMOUNT),
+    FormPart::Group(bg::LINE_VAT),
+    FormPart::Term(bt::INVOICED_ITEM_VAT_CATEGORY_CODE),
+    FormPart::Term(bt::INVOICED_ITEM_VAT_RATE),
+    FormPart::Term(bt::INVOICE_LINE_NET_AMOUNT),
+    FormPart::Term(bt::INVOICE_LINE_NOTE),
+    FormPart::Group(bg::LINE_PERIOD),
+    FormPart::Term(bt::INVOICE_LINE_PERIOD_START_DATE),
+    FormPart::Term(bt::INVOICE_LINE_PERIOD_END_DATE),
+    FormPart::Term(bt::REFERENCED_PURCHASE_ORDER_LINE_REFERENCE),
+    FormPart::Term(bt::INVOICE_LINE_OBJECT_IDENTIFIER),
+    FormPart::Term(bt::INVOICE_LINE_BUYER_ACCOUNTING_REFERENCE),
+    // Allowances and charges on the invoice as a whole, as printed: why, of
+    // what, how much, then the VAT.
+    FormPart::Group(bg::ALLOWANCE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_REASON),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_REASON_CODE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_BASE_AMOUNT),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_PERCENTAGE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_AMOUNT),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_CATEGORY_CODE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_ALLOWANCE_VAT_RATE),
+    FormPart::Group(bg::CHARGE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_REASON),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_REASON_CODE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_BASE_AMOUNT),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_PERCENTAGE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_AMOUNT),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_VAT_CATEGORY_CODE),
+    FormPart::Term(bt::DOCUMENT_LEVEL_CHARGE_VAT_RATE),
+    // The VAT breakdown, as printed: the rate, of what, how much, then why
+    // exempt.
+    FormPart::Group(bg::VAT_BREAKDOWN),
+    FormPart::Term(bt::VAT_CATEGORY_CODE),
+    FormPart::Term(bt::VAT_CATEGORY_RATE),
+    FormPart::Term(bt::VAT_CATEGORY_TAXABLE_AMOUNT),
+    FormPart::Term(bt::VAT_CATEGORY_TAX_AMOUNT),
+    FormPart::Term(bt::VAT_EXEMPTION_REASON_TEXT),
+    FormPart::Term(bt::VAT_EXEMPTION_REASON_CODE),
+    // The totals, from the sum of the lines to the amount due.
+    FormPart::Group(bg::TOTALS),
+    FormPart::Term(bt::SUM_OF_INVOICE_LINE_NET_AMOUNT),
+    FormPart::Term(bt::SUM_OF_ALLOWANCES_ON_DOCUMENT_LEVEL),
+    FormPart::Term(bt::SUM_OF_CHARGES_ON_DOCUMENT_LEVEL),
+    FormPart::Term(bt::INVOICE_TOTAL_AMOUNT_WITHOUT_VAT),
+    FormPart::Term(bt::INVOICE_TOTAL_VAT_AMOUNT),
+    FormPart::Term(bt::INVOICE_TOTAL_VAT_AMOUNT_IN_ACCOUNTING_CURRENCY),
+    FormPart::Term(bt::INVOICE_TOTAL_AMOUNT_WITH_VAT),
+    FormPart::Term(bt::PAID_AMOUNT),
+    FormPart::Term(bt::ROUNDING_AMOUNT),
+    FormPart::Term(bt::AMOUNT_DUE_FOR_PAYMENT),
+    // How to pay: the means, the account (holder first), card or direct debit,
+    // then the remittance information.
+    FormPart::Group(bg::PAYMENT),
+    FormPart::Term(bt::PAYMENT_MEANS_TYPE_CODE),
+    FormPart::Term(bt::PAYMENT_MEANS_TEXT),
+    FormPart::Group(bg::CREDIT_TRANSFER),
+    FormPart::Term(bt::PAYMENT_ACCOUNT_NAME),
+    FormPart::Term(bt::PAYMENT_ACCOUNT_IDENTIFIER),
+    FormPart::Term(bt::PAYMENT_SERVICE_PROVIDER_IDENTIFIER),
+    FormPart::Group(bg::PAYMENT_CARD),
+    FormPart::Term(bt::PAYMENT_CARD_PRIMARY_ACCOUNT_NUMBER),
+    FormPart::Term(bt::PAYMENT_CARD_HOLDER_NAME),
+    FormPart::Group(bg::DIRECT_DEBIT),
+    FormPart::Term(bt::MANDATE_REFERENCE_IDENTIFIER),
+    FormPart::Term(bt::DEBITED_ACCOUNT_IDENTIFIER),
+    FormPart::Term(bt::BANK_ASSIGNED_CREDITOR_IDENTIFIER),
+    FormPart::Term(bt::REMITTANCE_INFORMATION),
+    // What is rare: payee, tax representative, notes, preceding invoices,
+    // supporting documents, process control.
+    FormPart::Group(bg::PAYEE),
+    FormPart::Term(bt::PAYEE_NAME),
+    FormPart::Term(bt::PAYEE_IDENTIFIER),
+    FormPart::Term(bt::PAYEE_LEGAL_REGISTRATION_IDENTIFIER),
+    FormPart::Group(bg::TAX_REPRESENTATIVE),
+    FormPart::Term(bt::SELLER_TAX_REPRESENTATIVE_NAME),
+    FormPart::Group(bg::TAX_REPRESENTATIVE_ADDRESS),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_ADDRESS_LINE_1),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_ADDRESS_LINE_2),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_ADDRESS_LINE_3),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_POST_CODE),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_CITY),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_COUNTRY_SUBDIVISION),
+    FormPart::Term(bt::TAX_REPRESENTATIVE_COUNTRY_CODE),
+    FormPart::Term(bt::SELLER_TAX_REPRESENTATIVE_VAT_IDENTIFIER),
+    FormPart::Group(bg::NOTE),
+    FormPart::Term(bt::INVOICE_NOTE_SUBJECT_CODE),
+    FormPart::Term(bt::INVOICE_NOTE),
+    FormPart::Group(bg::PRECEDING_INVOICE),
+    FormPart::Term(bt::PRECEDING_INVOICE_REFERENCE),
+    FormPart::Term(bt::PRECEDING_INVOICE_ISSUE_DATE),
+    FormPart::Group(bg::SUPPORTING_DOCUMENT),
+    FormPart::Term(bt::SUPPORTING_DOCUMENT_REFERENCE),
+    FormPart::Term(bt::SUPPORTING_DOCUMENT_DESCRIPTION),
+    FormPart::Term(bt::EXTERNAL_DOCUMENT_LOCATION),
+    FormPart::Term(bt::ATTACHED_DOCUMENT),
+    FormPart::Group(bg::PROCESS_CONTROL),
+    FormPart::Term(bt::BUSINESS_PROCESS_TYPE),
+    FormPart::Term(bt::SPECIFICATION_IDENTIFIER),
+];
+
+/// Where a part stands in [`FORM_ORDER`]; none for a number that is no
+/// business term or group.
+#[must_use]
+pub fn form_rank(part: FormPart) -> Option<usize> {
+    FORM_ORDER.iter().position(|each| *each == part)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::draft::Occurrence;
     use crate::numbers::{LAST_TERM, UNASSIGNED_TERMS, bg, bt};
 
     use super::{
-        GROUPS, LAST_GROUP, Misplacement, TERMS, group_by_number, group_chain, group_id,
-        group_number, repeatable_groups, stands_at, term_by_id, term_by_number,
+        FORM_ORDER, FormPart, GROUPS, LAST_GROUP, Misplacement, TERMS, form_rank, group_by_number,
+        group_chain, group_id, group_number, repeatable_groups, stands_at, term_by_id,
+        term_by_number,
     };
+
+    #[test]
+    fn the_form_names_every_term_and_group_once() {
+        for term in &TERMS {
+            let count = FORM_ORDER
+                .iter()
+                .filter(|part| **part == FormPart::Term(term.number))
+                .count();
+            assert_eq!(count, 1, "BT-{}", term.number);
+        }
+        for group in &GROUPS {
+            let count = FORM_ORDER
+                .iter()
+                .filter(|part| **part == FormPart::Group(group.number))
+                .count();
+            assert_eq!(count, 1, "BG-{}", group.number);
+        }
+        assert_eq!(FORM_ORDER.len(), TERMS.len() + GROUPS.len());
+    }
+
+    // Walked in order, each part must stand in the group last opened and not
+    // yet left: so a group is followed by all that stands in it, and by
+    // nothing else, before the parts after it come.
+    #[test]
+    fn the_form_shows_a_group_whole_after_its_name() {
+        let mut open: Vec<u16> = Vec::new();
+        for part in FORM_ORDER {
+            let parent = match part {
+                FormPart::Term(number) => term_by_number(number).and_then(|term| term.group),
+                FormPart::Group(number) => group_by_number(number).and_then(|group| group.parent),
+            };
+            while open.last().copied() != parent {
+                assert!(open.pop().is_some(), "{part:?} stands apart from its group");
+            }
+            if let FormPart::Group(number) = part {
+                open.push(number);
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_is_read_from_its_item_to_its_net_amount() {
+        let rank = |part| form_rank(part).unwrap_or(usize::MAX);
+        let read = [
+            FormPart::Term(bt::INVOICE_LINE_IDENTIFIER),
+            FormPart::Group(bg::ITEM),
+            FormPart::Term(bt::INVOICED_QUANTITY),
+            FormPart::Group(bg::PRICE),
+            FormPart::Group(bg::LINE_ALLOWANCE),
+            FormPart::Group(bg::LINE_VAT),
+            FormPart::Term(bt::INVOICE_LINE_NET_AMOUNT),
+            FormPart::Term(bt::INVOICE_LINE_NOTE),
+        ];
+        assert!(read.windows(2).all(|pair| rank(pair[0]) < rank(pair[1])));
+        assert_eq!(form_rank(FormPart::Term(4)), None);
+    }
 
     #[test]
     fn every_assigned_number_has_one_term_in_order() {

@@ -161,6 +161,7 @@ pub fn run(file: Option<std::path::PathBuf>) -> tauri::Result<Ending> {
             commands::set_draft_tax_law,
             commands::set_draft_value,
             commands::undo_draft_change,
+            commands::zoom_interface,
         ])
         .setup(move |app| {
             // The list of the files opened last is kept in the data folder of

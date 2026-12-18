@@ -33,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import Icon from './Icon.svelte';
   import Overlay from './Overlay.svelte';
   import { backInPlace, type Closing } from './overlay.ts';
+  import type { Hint } from './hint.ts';
   import Tooltip from './Tooltip.svelte';
 
   const {
@@ -47,7 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     /** The name of the mark, such as "Help on Invoice number". */
     label: string;
     /** What the mark does, with its keys. */
-    hint: string;
+    hint: Hint;
     /** The name of what the field is for, the heading of the help. */
     title: string;
     /** The identifier of what the field is for, such as `BT-1`. */
@@ -190,23 +191,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field-help__head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-sm);
-    margin: 0 0 var(--space-xs);
+    gap: var(--field-help-head-gap);
+    margin: var(--field-help-head-margin);
   }
 
   .field-help__title {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--field-help-title-font-size);
+    font-weight: var(--field-help-title-font-weight);
   }
 
   .field-help__identifier {
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--field-help-identifier-font-size);
   }
 
   .field-help__text {
-    margin: var(--space-xs) 0 0;
-    font-size: var(--font-size-sm);
+    margin: var(--field-help-text-margin);
+    font-size: var(--field-help-text-font-size);
   }
 
   /* The codes of a list as the model lists them: the code in a fixed width
@@ -214,13 +215,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .field-help__codes {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: var(--space-xxs) var(--space-sm);
-    margin: var(--space-sm) 0 0;
-    font-size: var(--font-size-sm);
+    gap: var(--field-help-codes-gap);
+    margin: var(--field-help-codes-margin);
+    font-size: var(--field-help-codes-font-size);
   }
 
   .field-help__code {
-    font-family: var(--font-family-mono);
+    font-family: var(--field-help-code-font-family);
   }
 
   .field-help__code-name {

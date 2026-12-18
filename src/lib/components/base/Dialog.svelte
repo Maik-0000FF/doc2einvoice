@@ -323,12 +323,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 <style>
   .dialog {
-    width: min(var(--dialog-width), calc(100vw - 2 * var(--space-lg)));
-    max-height: calc(100vh - 2 * var(--space-lg));
+    width: var(--dialog-box-width);
+    max-height: var(--dialog-box-max-height);
     padding: 0;
     overflow: hidden;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-xl);
+    border: var(--dialog-border);
+    border-radius: var(--dialog-radius);
     background: var(--color-surface);
     color: var(--color-text);
   }
@@ -345,25 +345,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .dialog--wide {
     --note-measure: var(--text-measure);
 
-    width: min(var(--dialog-width-wide), calc(100vw - 2 * var(--space-lg)));
+    width: var(--dialog-box-wide-width);
   }
 
   .dialog:not(.dialog--panes) > .dialog__header {
     flex: none;
-    margin-bottom: calc(var(--space-md) - var(--focus-ring-reach));
-    padding: var(--space-lg) var(--space-lg) 0;
+    margin-bottom: var(--dialog-plain-header-margin-bottom);
+    padding: var(--dialog-plain-header-padding);
   }
 
   .dialog__body {
     flex: 1 1 auto;
     min-height: 0;
-    padding: var(--focus-ring-reach) var(--space-lg);
+    padding: var(--dialog-body-padding);
   }
 
   .dialog:not(.dialog--panes) > .dialog__actions {
     flex: none;
     margin-top: 0;
-    padding: calc(var(--space-lg) - var(--focus-ring-reach)) var(--space-lg) var(--space-lg);
+    padding: var(--dialog-plain-actions-padding);
   }
 
   /* The dialog takes the focus only so that reading starts at its top; it is
@@ -377,8 +377,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: var(--space-md);
-    margin-bottom: var(--space-md);
+    gap: var(--dialog-header-gap);
+    margin-bottom: var(--dialog-header-margin-bottom);
   }
 
   /* The panes stand between a header and a row of buttons that stay; each
@@ -386,8 +386,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   /* Only an open dialog is laid out: a closed one stays hidden. */
   .dialog--panes {
     flex-direction: column;
-    width: min(var(--dialog-panes-width), calc(100vw - 2 * var(--space-lg)));
-    height: min(var(--dialog-panes-height), calc(100vh - 2 * var(--space-lg)));
+    width: min(var(--dialog-panes-width), calc(100vw - 2 * var(--dialog-panes-edge-inline)));
+    height: min(var(--dialog-panes-height), calc(100vh - 2 * var(--dialog-panes-edge-block)));
     padding: 0;
     overflow: hidden;
   }
@@ -398,8 +398,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .dialog--panes .dialog__header {
     margin: 0;
-    padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
-    border-bottom: var(--border-width) solid var(--color-border);
+    padding: var(--dialog-panes-header-padding);
+    border-bottom: var(--dialog-header-border-bottom);
   }
 
   .dialog__panes {
@@ -414,8 +414,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .dialog--panes .dialog__actions {
     margin: 0;
-    padding: var(--space-sm) var(--space-md);
-    border-top: var(--border-width) solid var(--color-border);
+    padding: var(--dialog-panes-actions-padding);
+    border-top: var(--dialog-actions-border-top);
     background: var(--color-ground);
   }
 
@@ -491,15 +491,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .dialog__title {
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--dialog-title-font-size);
+    font-weight: var(--dialog-title-font-weight);
   }
 
   .dialog__actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--button-gap);
-    margin-top: var(--space-lg);
+    margin-top: var(--dialog-actions-margin-top);
   }
 </style>

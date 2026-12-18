@@ -18,9 +18,9 @@ const NAMES: StepNames = {
       : `${step.groupIdentifier} #${String(step.index + 1)}`,
 };
 
-const LINE: GroupStep = { group: 25, groupIdentifier: 'BG-25', index: 1 };
-const ITEM: GroupStep = { group: 31, groupIdentifier: 'BG-31', index: null };
-const SELLER: GroupStep = { group: 4, groupIdentifier: 'BG-4', index: null };
+const LINE: GroupStep = { group: 25, groupIdentifier: 'BG-25', index: 1, id: 1 };
+const ITEM: GroupStep = { group: 31, groupIdentifier: 'BG-31', index: null, id: null };
+const SELLER: GroupStep = { group: 4, groupIdentifier: 'BG-4', index: null, id: null };
 
 function step(part: Partial<StepView>): StepView {
   return { id: 1, with: [], kind: 'set', place: null, path: [], term: null, value: null, ...part };
@@ -41,7 +41,10 @@ describe('stepSubject', () => {
     ['a group added', { kind: 'added', path: [LINE] }, 'BG-25 #2'],
     [
       'a group added in an occurrence',
-      { kind: 'added', path: [LINE, { group: 31, groupIdentifier: 'BG-31', index: null }] },
+      {
+        kind: 'added',
+        path: [LINE, { group: 31, groupIdentifier: 'BG-31', index: null, id: null }],
+      },
       'BG-31, BG-25 #2',
     ],
     ['an occurrence deleted', { kind: 'discarded', path: [LINE] }, 'BG-25 #2'],

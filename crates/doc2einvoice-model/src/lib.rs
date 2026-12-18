@@ -59,8 +59,9 @@ pub use numbers::{LAST_GROUP, LAST_TERM, STANDARD_EDITION, UNASSIGNED_TERMS, bg,
 pub use party::{Buyer, Contact, Payee, PostalAddress, Seller, TaxRepresentative};
 pub use payment::{CreditTransfer, DirectDebit, PaymentCard, PaymentInstructions};
 pub use terms::{
-    DataType, GROUPS, Group, Misplacement, TERMS, Term, ValueForm, group_by_number, group_chain,
-    group_id, group_number, repeatable_groups, stands_at, term_by_id, term_by_number, term_form,
+    DataType, FORM_ORDER, FormPart, GROUPS, Group, Misplacement, TERMS, Term, ValueForm, form_rank,
+    group_by_number, group_chain, group_id, group_number, repeatable_groups, stands_at, term_by_id,
+    term_by_number, term_form,
 };
 pub use totals::{DocumentAdjustment, DocumentTotals, VatBreakdown};
 pub use unit_codes::{COMMON_UNIT_CODES, UNIT_CODES};

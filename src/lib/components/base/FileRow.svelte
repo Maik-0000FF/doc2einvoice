@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   import { breakablePath, joinParts } from '#lib/i18n/format.ts';
 
   import Icon from './Icon.svelte';
-  import { whenDensityChanges } from './screen.ts';
+  import { pixelDensity, whenDensityChanges } from './screen.ts';
   import Tooltip from './Tooltip.svelte';
 
   import type { IconDrawing } from './icon.ts';
@@ -64,9 +64,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   let slotWidth = $state(0);
   let picture = $state<'loading' | 'shown' | 'failed'>('loading');
   // The picture is asked for as sharp as the screen the window is on.
-  let density = $state(window.devicePixelRatio);
+  let density = $state(pixelDensity());
   $effect(() =>
-    whenDensityChanges(density, (now: number) => {
+    whenDensityChanges((now: number) => {
       density = now;
     }),
   );
@@ -162,8 +162,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .control-file-row {
     display: flex;
     align-items: center;
-    gap: var(--space-xs);
-    padding-right: var(--space-sm);
+    gap: var(--file-row-gap);
+    padding-right: var(--file-row-padding-right);
+    border-radius: var(--file-row-radius);
   }
 
   /* The hint around the button takes what the action at the end leaves. */
@@ -178,11 +179,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       var(--file-row-preview-width) minmax(0, 2fr) minmax(0, 3fr)
       max-content max-content;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--file-row-open-gap);
     box-sizing: border-box;
     width: 100%;
     height: var(--file-row-height);
-    padding: var(--space-sm) var(--space-md);
+    padding: var(--file-row-open-padding);
     border: none;
     background: transparent;
     color: var(--color-text);
@@ -197,7 +198,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     align-items: center;
     justify-content: center;
     height: 100%;
-    border-radius: var(--radius-md);
+    border-radius: var(--file-row-preview-radius);
     background: var(--color-pdf-ground);
     color: var(--color-text-muted);
   }
@@ -207,7 +208,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     max-width: var(--file-row-page-share);
     max-height: var(--file-row-page-share);
     background: var(--color-paper);
-    box-shadow: var(--pdf-page-shadow);
+    box-shadow: var(--file-row-page-shadow);
     opacity: 0;
     /* Rises a little while the row is lit (`--control-lit` is 0 or 1). */
     transform: translateY(calc(var(--control-lit) * var(--file-row-lift)))
@@ -237,7 +238,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   .file-row__name {
-    font-weight: var(--font-weight-bold);
+    font-size: var(--file-row-name-font-size);
+    font-weight: var(--file-row-name-font-weight);
   }
 
   .control-file-row--missing .file-row__name {
@@ -246,14 +248,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   .file-row__folder {
     color: var(--color-text-muted);
-    font-family: var(--font-family-mono);
-    font-size: var(--font-size-sm);
+    font-family: var(--file-row-folder-font-family);
+    font-size: var(--file-row-folder-font-size);
   }
 
   .file-row__when,
   .file-row__kind {
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--file-row-when-font-size);
     white-space: nowrap;
   }
 
@@ -261,9 +263,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .file-row__kind::before {
     content: '';
     display: inline-block;
-    width: var(--space-sm);
-    height: var(--space-sm);
-    margin-right: var(--space-xs);
+    width: var(--file-row-kind-mark-width);
+    height: var(--file-row-kind-mark-height);
+    margin-right: var(--file-row-kind-mark-gap);
     border-radius: 50%;
     background: var(--color-rail);
   }
