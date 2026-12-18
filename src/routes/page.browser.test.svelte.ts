@@ -1293,7 +1293,8 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     await measured();
     await userEvent.keyboard('{Control>}f{/Control}');
     await measured();
-    expect(settings.shown.paneFolded).toBe('none');
+    // Opened by the search, not by the user: how the next draft starts stays.
+    expect(settings.shown.paneFolded).toBe('form');
     expect(found('.dock__strip button').textContent.trim()).toBe(i18n.t('draft.pdf.title'));
   });
 
@@ -1309,7 +1310,7 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     expect(document.activeElement?.hasAttribute('data-focus-target')).toBe(true);
     await userEvent.keyboard('{Control>}b{/Control}');
     await measured();
-    expect(settings.shown.paneFolded).toBe('none');
+    expect(settings.shown.paneFolded).toBe('pdf');
     expect(document.querySelector('.dock__strip')).toBeNull();
   });
 
@@ -1385,21 +1386,6 @@ describe('the panes of a draft, which reach to the edge of the window', () => {
     // This draft opened its form; how the next starts is left as it was.
     expect(settings.shown.paneFolded).toBe('form');
     expect(document.querySelector('.dock__strip')).toBeNull();
-  });
-
-  it('keep the size a PDF would have open where the draft starts with it folded', async () => {
-    settings.start({ ...DEFAULT_SETTINGS, paneFolded: 'pdf' });
-    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
-    toOpen.push({ kind: 'drafted', draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT] } });
-    await openDraft();
-    await measured();
-    const kept = found('.dock__pane--folded').getBoundingClientRect().width;
-    await userEvent.click(page.elementLocator(found('.dock__strip button')));
-    await measured();
-    const open = [...found('.dock').children]
-      .find((child) => child.querySelector('.draft__pdf') !== null)
-      ?.getBoundingClientRect().width;
-    expect(Math.abs((open ?? 0) - kept)).toBeLessThanOrEqual(1);
   });
 
   it('start the next draft as the user folded, not as a hidden PDF left it', async () => {
@@ -1714,6 +1700,32 @@ describe('the heads of the columns of a draft', () => {
     await userEvent.click(page.elementLocator(found('.dock__strip button')));
     await settled();
     expect([zoom(), found('.pdf-view__scroller').scrollTop]).toEqual(before);
+  });
+
+  it('keep the page of a folded PDF shown as the window changes size meanwhile', async () => {
+    const size = { width: 595, height: 842, notes: { unreadable: 0, offAxis: 0, copied: 0 } };
+    await page.viewport(WIDE_WINDOW_WIDTH, WINDOW_HEIGHT);
+    toOpen.push({
+      kind: 'drafted',
+      draft: { ...draftOf(1, 'first.pdf', false), slots: [SLOT], pages: [size, size, size] },
+    });
+    await openDraft();
+    const view = found('.pdf-view__scroller');
+    view.scrollTop = view.scrollHeight / 2;
+    await settled();
+    await settled();
+    const shown = (): string => (found('.pdf-view__tools input') as HTMLInputElement).value;
+    // Halfway down three pages, the second is at the top.
+    await expect.poll(shown).toBe('2');
+    await userEvent.click(
+      page.elementLocator(found(`.draft__pdf button[aria-label="${i18n.t('draft.dock.fold')}"]`)),
+    );
+    await settled();
+    await page.viewport(WINDOW_WIDTH, WINDOW_HEIGHT);
+    await settled();
+    await userEvent.click(page.elementLocator(found('.dock__strip button')));
+    await settled();
+    expect(shown()).toBe('2');
   });
 
   it('stand as high as each other, their buttons on one line', async () => {

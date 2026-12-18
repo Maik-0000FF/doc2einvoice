@@ -348,6 +348,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   }
 
   function followScroll(): void {
+    // As the view is taken down, its pages go before the area that scrolls,
+    // which may still report a last scroll: there is nothing to follow then.
+    // bind:this leaves null in place of a page taken down.
+    if ((pageElements as readonly (HTMLElement | null)[]).includes(null)) {
+      return;
+    }
     current = pageAtTop();
     held = topAnchor();
     reportStand();

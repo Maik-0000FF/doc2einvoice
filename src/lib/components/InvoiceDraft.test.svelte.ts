@@ -695,7 +695,10 @@ describe('InvoiceDraft and its filters', () => {
         flushSync();
       };
       press('L', true);
-      expect(settings.shown.paneFolded).toBe('none');
+      // Opened by the program: the form stands open, how the next draft
+      // starts is left as it was.
+      expect(target.querySelector('.dock__pane--folded')).toBeNull();
+      expect(settings.shown.paneFolded).toBe('form');
       await tick();
       flushSync();
       expect(
@@ -711,7 +714,7 @@ describe('InvoiceDraft and its filters', () => {
       flushSync();
       expect(settings.shown.paneFolded).toBe('form');
       press('f', false);
-      expect(settings.shown.paneFolded).toBe('none');
+      expect(settings.shown.paneFolded).toBe('form');
       expect(target.querySelector('.dock__pane--folded')).toBeNull();
     } finally {
       settings.start(DEFAULT_SETTINGS);
@@ -1030,7 +1033,7 @@ describe('InvoiceDraft and its status', () => {
         component as unknown as { showProblem: (target: ProblemTarget) => Promise<void> }
       ).showProblem(only.id);
       flushSync();
-      expect(settings.shown.paneFolded).toBe('none');
+      expect(settings.shown.paneFolded).toBe('form');
       expect(target.querySelector('.dock__pane--folded')).toBeNull();
       expect(document.activeElement?.closest('[data-field]')).not.toBeNull();
     } finally {

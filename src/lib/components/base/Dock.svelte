@@ -40,9 +40,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // The panes stand in the document as they are seen, so that the keys and
   // assistive technology go through them in that order. Where they change
   // places, each is moved, not put up again, and gets back where it was
-  // scrolled and the focus, which moving takes. A pane folded stays, unseen
-  // and as large as it was, so that a view that fits its pages to its width
-  // keeps them.
+  // scrolled and the focus, which moving takes. A pane folded stays, unseen,
+  // and keeps what it shows.
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
@@ -151,10 +150,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const panes: Partial<Record<DockPane, HTMLElement>> = $state({});
   const strips: Partial<Record<DockPane, HTMLElement>> = $state({});
   let gutter = $state<{ hasFocus: () => boolean }>();
-  // The size a pane had as it was folded, which it keeps unseen.
-  const frozen: Partial<
-    Record<DockPane, { readonly width: number; readonly height: number } | undefined>
-  > = $state({});
 
   const axis = $derived(axisOf(place));
   const order = $derived(ORDERS[asideFirst(place) ? 'asideFirst' : 'mainFirst']);
@@ -168,11 +163,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   // What this dock holds of the folding, changed only by `foldStep`: each
   // dock, so each draft, holds its own. It starts from what the owner gives.
   let folding = $state<FoldState>({ kept: untrack(() => initial), forced: 'none' });
-  function step(event: FoldEvent): void {
+  // Changes the folding. Only what the user folds or opens by a pane is
+  // told (`byUser`): the program opening a pane to lead into it, the owner
+  // taking the pane beside away, or the room coming back, say nothing of
+  // how the next draft starts.
+  function step(event: FoldEvent, byUser = false): void {
     const next = foldStep(folding, event, fits, asideShown);
-    // Only what the user does is told: the owner taking the pane beside away,
-    // or the room coming back, says nothing of how the next draft starts.
-    if (next.kept !== folding.kept && (event.kind === 'fold' || event.kind === 'open')) {
+    if (byUser && next.kept !== folding.kept) {
       onkeep(next.kept);
     }
     folding = next;
@@ -196,44 +193,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   const fold = $derived(effectiveFold(folding.kept, asideShown, fits, folding.forced));
   $effect(() => {
     asideOpen = asideShown && fold !== 'aside';
-  });
-  // A pane that folds keeps the size it had, however it came to fold: noted
-  // before the page changes, while it still stands open; forgotten once it
-  // opens.
-  let foldBefore: DockFold = 'none';
-  $effect.pre(() => {
-    const now = fold;
-    const before = foldBefore;
-    foldBefore = now;
-    untrack(() => {
-      for (const pane of ORDERS.mainFirst) {
-        if (now !== pane) {
-          frozen[pane] = undefined;
-        }
-      }
-      const goes = now === 'none' || now === before ? null : panes[now];
-      if (now !== 'none' && goes !== undefined && goes !== null) {
-        const { width, height } = goes.getBoundingClientRect();
-        frozen[now] = { width, height };
-      }
-    });
-  });
-  // A draft that starts folded has no size of the pane to keep: it is given
-  // the one the pane would have open, from its share of the place, so that
-  // it is not drawn anew at another size once it opens.
-  $effect(() => {
-    const now = fold;
-    if (now === 'none' || frozen[now] !== undefined || root === undefined) {
-      return;
-    }
-    const whole = boxOf(root);
-    const gutter = lengthOf(GUTTER);
-    const asideShare = shares[axis];
-    const own = now === 'aside' ? asideShare : 1 - asideShare;
-    frozen[now] =
-      axis === 'across'
-        ? { width: Math.max(0, whole.width - gutter) * own, height: whole.height }
-        : { width: whole.width, height: Math.max(0, whole.height - gutter) * own };
   });
   // The panes as the document holds them: the main one alone where the other
   // is not shown.
@@ -415,9 +374,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     }
   }
 
-  // Folds or opens a pane, through `foldStep` as every change of the folding.
+  // Folds or opens a pane as the user asks, by its title row or its strip.
   function foldTo(pane: DockPane, on: boolean): void {
-    step({ kind: on ? 'fold' : 'open', pane });
+    step({ kind: on ? 'fold' : 'open', pane }, true);
   }
 
   /**
@@ -425,7 +384,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
    * a field shown; the focus is left to the caller.
    */
   export function open(pane: DockPane): void {
-    foldTo(pane, false);
+    step({ kind: 'open', pane });
   }
 
   // Folds or opens a pane from its title row or its strip, and gives the
@@ -602,18 +561,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </Tooltip>
       </div>
     {/if}
-    <!-- A folded pane stays, unseen and as large as it was. -->
-    <div
-      class="dock__pane"
-      class:dock__pane--folded={fold === pane}
-      style:width={fold === pane && frozen[pane] !== undefined
-        ? `${String(frozen[pane].width)}px`
-        : null}
-      style:height={fold === pane && frozen[pane] !== undefined
-        ? `${String(frozen[pane].height)}px`
-        : null}
-      bind:this={panes[pane]}
-    >
+    <!-- A folded pane stays, unseen, so that it keeps what it shows. -->
+    <div class="dock__pane" class:dock__pane--folded={fold === pane} bind:this={panes[pane]}>
       {@render (pane === 'aside' && aside !== undefined ? aside : main)(docked[pane])}
     </div>
     {#if index === 0 && asideShown && fold === 'none'}
@@ -727,19 +676,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
     min-height: 0;
   }
 
-  /* A pane folded is laid out of the way, at the size it had, never larger
-     than the place where the window was made smaller since; folded before
-     it was ever open, at that of the place. It is unseen, and neither the
-     pointer nor the keys reach it; a hint of its title row went with the
-     press or the key that folded it (Tooltip.svelte). */
+  /* A pane folded is laid out of the way, over the whole place, unseen, and
+     neither the pointer nor the keys reach it. It keeps what it shows: a view
+     of pages fitted to its width keeps the point at its top as it changes
+     size (PdfView.svelte). A hint of its title row went with the press or
+     the key that folded it (Tooltip.svelte). */
   .dock__pane--folded {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
-    max-width: 100%;
     height: 100%;
-    max-height: 100%;
     visibility: hidden;
     pointer-events: none;
   }
@@ -806,7 +753,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   .dock__badge {
     position: absolute;
     z-index: var(--layer-menu);
-    max-width: 100%;
     padding: var(--dock-badge-padding);
     border: var(--dock-badge-border);
     border-radius: var(--dock-badge-radius);
